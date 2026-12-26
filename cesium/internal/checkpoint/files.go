@@ -119,7 +119,6 @@ type Part struct {
 	// DB is the identity of the database that wrote the part, and Switch the generation
 	// of the switch that wrote it.
 	DB, Switch uint64
-	header     Header
 	channels   []channel
 }
 
@@ -139,7 +138,7 @@ func ReadPart(fs xfs.FS, id uint64) (Part, error) {
 	if err != nil {
 		return Part{}, err
 	}
-	return Part{DB: h.DB, Switch: h.sequence, header: h, channels: bd.channels}, nil
+	return Part{DB: h.DB, Switch: h.sequence, channels: bd.channels}, nil
 }
 
 // check returns a corrupt error when h is not the header of p in database db.
@@ -168,10 +167,6 @@ func readFullAt(f xfs.File, b []byte, off uint64) error {
 	return err
 }
 
-// errAbsent marks a file that the root lacks when load opens it, unlike a read that
-// fails with os.ErrNotExist after the open.
-var errAbsent = errors.Wrap(os.ErrNotExist, "file is absent")
-
 // missingPart returns the error of a read of the part id, which a head names and the
 // root lacks.
 func missingPart(id uint64) error {
@@ -192,9 +187,6 @@ func (f *format) load(
 		return err
 	}
 	if err = again(open(), open); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			err = errors.Wrap(errAbsent, name)
-		}
 		return Header{}, nil, err
 	}
 	defer func() {

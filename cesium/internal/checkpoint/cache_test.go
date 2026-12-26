@@ -316,6 +316,22 @@ var _ = Describe("Part cache", func() {
 			Expect(fs.Reads(bodyStart)).To(Equal(3))
 		})
 
+		DescribeTable(
+			"Should try a failed open of a part a second time, when the part",
+			func(s *state.Snapshot) {
+				switchTo(2, s)
+				fs.failOpens = 2
+				Expect(read(2, 1, 1)).Error().To(SatisfyAll(
+					MatchError(checkpoint.ErrPartReadFailed), MatchError(errRead),
+				))
+				fs.failOpens = 1
+				Expect(read(2, 1, 1)).To(Equal(records(s.Channels[0])))
+				Expect(fs.failOpens).To(BeZero())
+			},
+			Entry("fits in a chunk", wide(3, 2)),
+			Entry("spans chunks", wide(300, 10)),
+		)
+
 		It("Should not cache a part forgotten during a read", func() {
 			switchTo(2, wide(1, 2))
 			fs.mu.Lock()
@@ -1030,23 +1046,32 @@ var _ = Describe("Part cache", func() {
 					long(1, 70_000, 40_000, 30_000, 2)),
 			)
 
-			It("Should return the error of a chunk after the records of the batches "+
-				"before it", func() {
-				s := wide(1, 9_000)
-				switchTo(2, s)
-				// The records fill 10 chunks, and the last one also holds the tables.
-				flip(fs, partFile, bodyStart+8*chunkSize+100)
-				got, err := everything()
-				Expect(err).To(SatisfyAll(
-					MatchError(checkpoint.ErrPartReadFailed),
-					MatchError(place.ErrCorrupt),
-				))
-				want := records(s.Channels[0])
-				Expect(got[1]).To(Equal(want[:len(got[1])]))
-				Expect(len(got[1])).To(And(
-					BeNumerically(">", 0), BeNumerically("<", len(want)),
-				))
-			})
+			DescribeTable(
+				"Should return the error of a chunk after the records of the "+
+					"batches before it, when a part has",
+				func(s *state.Snapshot, chunk int64) {
+					switchTo(2, s)
+					flip(fs, partFile, bodyStart+chunk*chunkSize+100)
+					got, err := everything()
+					Expect(err).To(SatisfyAll(
+						MatchError(checkpoint.ErrPartReadFailed),
+						MatchError(place.ErrCorrupt),
+					))
+					want := records(s.Channels[0])
+					Expect(got[1]).To(Equal(want[:len(got[1])]))
+					Expect(len(got[1])).To(And(
+						BeNumerically(">", 0), BeNumerically("<", len(want)),
+					))
+				},
+				// The last chunk of each part also holds the tables.
+				Entry(
+					"more segments than a batch, in 10 chunks",
+					wide(1, 9_000),
+					int64(8),
+				),
+				Entry("more pointers than a batch, in 44 chunks",
+					long(40_000, 40_000), int64(42)),
+			)
 
 			It(
 				"Should leave out a record that a dead mark or a kill ends, and each "+

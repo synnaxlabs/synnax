@@ -104,27 +104,30 @@ func (c *Cache) loadSegments(
 	if err != nil {
 		return nil, nil, err
 	}
-	segs := make([]state.Segment, next-lo)
+	segs := make([]state.Segment, end-lo)
 	starts := make([]uint64, end-lo+1)
 	starts[end-lo] = ps.count
-	for i := range segs {
-		if segs[i], starts[i], err = partFormat.decodeSegment(
-			b[uint64(i)*size:],
-		); err != nil {
+	var last uint64
+	for i := range next - lo {
+		seg, start, err := partFormat.decodeSegment(b[i*size:])
+		if err != nil {
 			return nil, nil, err
 		}
-		// The pointer records rise in the part, and the identities in each key.
-		if i > 0 && (starts[i] < starts[i-1] ||
-			segs[i].ID <= segs[i-1].ID && !l.startsKey(lo+uint64(i))) {
+		// The pointer records rise from 0 in the part, and the identities in each key.
+		if start > ps.count || (lo+i == 0 && start != 0) ||
+			(i > 0 && (start < starts[i-1] || seg.ID <= last && !l.startsKey(lo+i))) {
 			return nil, nil, partFormat.corrupt(
-				"segment %d after segment %d is out of order in part %d",
-				segs[i].ID,
-				segs[i-1].ID,
+				"segment %d of part %d is out of order",
+				seg.ID,
 				l.h.Generation,
 			)
 		}
+		if i < end-lo {
+			segs[i] = seg
+		}
+		starts[i], last = start, seg.ID
 	}
-	return segs[:end-lo], starts, nil
+	return segs, starts, nil
 }
 
 // startsKey reports whether segment record i is the first one of its key.

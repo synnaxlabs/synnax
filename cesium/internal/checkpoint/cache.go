@@ -578,8 +578,8 @@ func (c *Cache) Newest(ch *state.Channel) (state.Ref, bool, error) {
 // Scan calls yield with the key and each live record of the part hp, in rising order of
 // key and of identity. kills returns the kills of a key, and false for a key of which
 // hp holds no live record. Scan reads the part in pieces, and keeps nothing of it in
-// the
-// cache. It returns the errors of Reaching, and can do so after some calls of yield.
+// the cache. It returns the errors of Reaching, and can do so after some calls of
+// yield.
 func (c *Cache) Scan(
 	hp state.Part,
 	kills func(key uint32) ([]state.Kill, bool),

@@ -656,7 +656,8 @@ var _ = Describe("Parts", func() {
 
 	DescribeTable("Should refuse a part that passes its checksums, but where",
 		func(record, field uint64, value uint32) {
-			switchTo(2, wide(300, 10), partFile)
+			const perKey = 10
+			switchTo(2, wide(500, perKey), partFile)
 			b := fileBytes(fs, partFile)
 			put32(b, layoutOf(b, 4).offs[1]+32*record+field, value)
 			Expect(
@@ -674,10 +675,11 @@ var _ = Describe("Parts", func() {
 			refused := And(
 				MatchError(checkpoint.ErrPartReadFailed),
 				MatchError(place.ErrCorrupt),
-				MatchError(ContainSubstring("is out of order in part 1")),
+				MatchError(ContainSubstring("of part 1 is out of order")),
 			)
-			Expect(partRecords(cache, 1, x.Parts(), 1, 1, nil)).Error().To(refused)
-			ch := &state.Channel{Key: 1, Parts: x.Parts(), Oldest: 1, Newest: 1}
+			key := uint32(record/perKey + 1)
+			Expect(partRecords(cache, key, x.Parts(), 1, 1, nil)).Error().To(refused)
+			ch := &state.Channel{Key: key, Parts: x.Parts(), Oldest: 1, Newest: 1}
 			Expect(cache.Reaching(
 				&state.Preload{},
 				ch,
@@ -687,8 +689,14 @@ var _ = Describe("Parts", func() {
 			)).Error().To(refused)
 		},
 		Entry("a key names a segment twice", uint64(1), uint64(0), uint32(1)),
+		Entry("a key names a segment twice across two batches of a scan",
+			uint64(4096), uint64(0), uint32(4096)),
 		Entry("the pointers of a segment start before those of the segment before it",
 			uint64(2), uint64(20), uint32(0)),
+		Entry("the first pointer belongs to no segment",
+			uint64(0), uint64(20), uint32(1)),
+		Entry("the pointers of the last segment start after the last pointer",
+			uint64(4999), uint64(20), uint32(5001)),
 	)
 
 	Describe("ReadPart", func() {

@@ -217,14 +217,17 @@ var _ = Describe("Repair of a bad part", func() {
 		}, uint64(3)),
 	)
 
-	It("Should salvage a part whose chunk fails after a scan of it gave records",
-		func(ctx SpecContext) {
+	Context("When a chunk fails after a scan of the part gave records", func() {
+		// The part has nine chunks. A scan reads 4,096 records at a time, and the last
+		// chunk holds the tables.
+		const late = 7
+		BeforeEach(func(ctx SpecContext) {
 			create(ctx, 7000, 9)
-			// A scan reads 4,096 records at a time, and the last chunk holds the
-			// tables.
-			const late = 7
 			Expect(ptrs + 36*4096).To(BeNumerically("<", bodyStart+late*chunkSize))
 			damage(func(b []byte) { b[bodyStart+late*chunkSize+100] ^= 0xFF })
+		})
+
+		It("Should salvage the part", func(ctx SpecContext) {
 			rep := repair(ctx)
 			kept, lost := expected(late)
 			Expect(lost).ToNot(BeEmpty())
@@ -232,6 +235,30 @@ var _ = Describe("Repair of a bad part", func() {
 			Expect(fileKeys(rep.Unrecovered)).To(ConsistOf(lost))
 			Expect(rep.Unread).To(Equal(unread(rep, 1, lost...)))
 		})
+
+		It("Should keep every segment file at a start", func(ctx SpecContext) {
+			files := func() (names []string) {
+				GinkgoHelper()
+				for _, key := range append([]cesium.ChannelKey{idx}, keys...) {
+					dir := strconv.Itoa(int(key))
+					for _, info := range MustSucceed(fs.List(dir)) {
+						names = append(names, dir+"/"+info.Name())
+					}
+				}
+				return names
+			}
+			before := files()
+			var errs errorLog
+			db := MustSucceed(cesium.Open(ctx, "", append(opts(), errs.handler())...))
+			stop := StartRun(db.Run)
+			Eventually(errs.sent).Should(ContainElement(
+				MatchError(cesium.ErrPartReadFailed),
+			))
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			Expect(files()).To(Equal(before))
+		})
+	})
 
 	It(
 		"Should read no sample that a delete after the repair covers",

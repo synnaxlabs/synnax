@@ -404,7 +404,7 @@ func (e *engine) usedInParts(
 
 // clockUsers returns, for each clock, the other keys with samples on it. It reads the
 // records of all keys in one pass. A part that it cannot read goes to the error
-// handler, and the users that only that part names stay out.
+// handler, and the users that only that part names can stay out.
 func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
 	users := make(map[ChannelKey]set.Set[ChannelKey])
 	return users, e.scanSegments(
