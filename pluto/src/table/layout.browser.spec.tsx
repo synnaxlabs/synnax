@@ -12,18 +12,20 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, id, text } from "@synnaxlabs/x";
+import { box, color, id, notation, text } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { cleanup } from "vitest-browser-react";
 
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -73,6 +75,7 @@ const layoutOf = async (key: table.Key) => {
       ...aetherTable.REGISTRY,
       ...value.REGISTRY,
       ...button.REGISTRY,
+      ...stateIndicator.REGISTRY,
     },
     telemFactories: [],
     renderContext: canvasTest.record(),
@@ -384,6 +387,55 @@ describe("Table layout", () => {
       const units = measure("degC", fontOf(text.downLevel("p")));
       await expect.poll(() => width("c1")).toBeGreaterThan(width("c0") + units);
     });
+
+    it.each<notation.Notation>(["scientific", "engineering"])(
+      "should leave room for a long %s exponent",
+      async (form) => {
+        const config = { variant: "readout", notation: form, level: "p", precision: 2 };
+        await renderNarrow([table.cellConfigZ.parse(config)]);
+        await fit("A");
+        const { typography, sizes } = Theming.SYNNAX_LIGHT;
+        const longest = measure(notation.stringifyNumber(-8.88e-88, 2, form), {
+          fontFamily: typography.family,
+          fontSize: `${typography.p.size * sizes.base}px`,
+          fontVariantNumeric: "tabular-nums",
+        });
+        await expect.poll(() => width("c0")).toBeGreaterThan(longest);
+      },
+    );
+
+    it.each<text.Level>(["p", "h2"])(
+      "should show the longest %s name of a readout that has no sample",
+      async (level) => {
+        const names = await createEnumeration(client, [
+          createEntry("Off", 0),
+          createEntry("Waiting for the purge to end", 1),
+        ]);
+        await renderNarrow([
+          table.cellConfigZ.parse({
+            variant: "readout",
+            enumeration: names.key,
+            level,
+          }),
+        ]);
+        await fit("A");
+        const name = document.createElement(level);
+        name.className = `lyra-text lyra-text--${level} lyra-text--numeric`;
+        name.style.width = "max-content";
+        name.textContent = "Waiting for the purge to end";
+        get(".region").append(name);
+        const longest = name.getBoundingClientRect().width;
+        name.remove();
+        // The name fades when it is wider than the content box of its cell.
+        const room = (): number => {
+          const cell = get("#c0");
+          const { paddingLeft, paddingRight } = getComputedStyle(cell);
+          return cell.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+        };
+        await expect.poll(room).toBeGreaterThanOrEqual(longest);
+        expect(room()).toBeLessThan(longest + 20);
+      },
+    );
 
     it("should keep the size of a column with no content", async () => {
       const empty = table.cellConfigZ.parse({ variant: "text", value: "" });
