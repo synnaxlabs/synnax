@@ -111,15 +111,15 @@ func (r *usageRoot) commit(
 	}
 	series := make([]telem.Series, len(keys))
 	for i, key := range keys {
-		switch usageTypes[key] {
-		case telem.StringT:
+		switch key {
+		case usageString:
 			var data []byte
 			for range n {
 				data = binary.LittleEndian.AppendUint32(data, 4)
 				data = append(data, "text"...)
 			}
 			series[i] = telem.Series{DataType: telem.StringT, Data: data}
-		case telem.VideoT:
+		case usageVideo:
 			frames := make([]videoFrame, n)
 			for j := range frames {
 				frames[j] = videoFrame{n: first + j, key: true}
@@ -128,7 +128,7 @@ func (r *usageRoot) commit(
 				DataType: telem.VideoT,
 				Data:     encodeVideo(1_000, frames...),
 			}
-		case telem.Int64T:
+		case usageInt, usageAlone, usageAlone2:
 			series[i] = telem.NewSeries(make([]int64, n))
 		default:
 			stamps := make([]telem.TimeStamp, n)

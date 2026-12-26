@@ -321,22 +321,30 @@ var _ = Describe("PreviewDelete", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 	})
 
+	// writeOldFile leaves 1,000 seconds after each write.
+	const second, end = 4_096 * 1_001, 4_097 * 1_001
 	DescribeTable("Should free an old data file only when the delete takes its last "+
 		"sample",
 		func(ctx SpecContext, first span, size telem.Size) {
+			// One segment holds the records of at most 4096 writes.
+			writes := make([]int, 4_096, 4_097)
+			for i := range writes {
+				writes[i] = 1
+			}
 			fs := xfs.NewMem()
-			writeOldFile(fs, 100, 50)
+			writeOldFile(fs, append(writes, 50)...)
 			r = createUsageRoot(ctx, fs)
 			keys := []cesium.ChannelKey{usageIndex}
 			Expect(check(ctx, keys, first)).To(Equal(cesium.DeletePreview{
 				Size: size, Inside: []telem.Size{size},
 			}))
-			Expect(check(ctx, keys, span{0, 2_000})).To(Equal(cesium.DeletePreview{
-				Size: 1_200 - size, Freed: 1_200, Inside: []telem.Size{1_200 - size},
+			all, rest := telem.Size(8*(4_096+50)), 8*(4_096+50)-size
+			Expect(check(ctx, keys, span{0, end})).To(Equal(cesium.DeletePreview{
+				Size: rest, Freed: all, Inside: []telem.Size{rest},
 			}))
 		},
-		Entry("in the second record", span{0, 500}, telem.Size(800)),
-		Entry("in the first record", span{500, 2_000}, telem.Size(400)),
+		Entry("in the second segment", span{0, second}, telem.Size(8*4_096)),
+		Entry("in the first segment", span{second, end}, telem.Size(8*50)),
 	)
 
 	It("Should return for many channels what it returns for one with samples", func(
@@ -352,12 +360,12 @@ var _ = Describe("PreviewDelete", func() {
 		one := MustSucceed(r.db.PreviewDelete(ctx, keys, nil, trs, inside))
 		Expect(one.Inside[0]).To(BeNumerically("~", 800, 8))
 		Expect(one.Inside[1]).To(BeNumerically("~", 2*blockSize-400, 16))
-		empty := make([]cesium.ChannelKey, 100)
-		for i := range empty {
-			empty[i] = 1_000 + cesium.ChannelKey(i)
+		many := make([]cesium.ChannelKey, 100)
+		for i := range many {
+			many[i] = 1_000 + cesium.ChannelKey(i)
 		}
-		keys = append(keys, empty...)
-		Expect(r.db.PreviewDelete(ctx, keys, nil, trs, inside)).To(Equal(one))
+		many[50] = usageInt
+		Expect(r.db.PreviewDelete(ctx, many, nil, trs, inside)).To(Equal(one))
 	})
 
 	It("Should take nothing with no time range", func(ctx SpecContext) {
