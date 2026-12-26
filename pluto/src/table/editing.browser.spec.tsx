@@ -516,7 +516,7 @@ describe("Table editing", () => {
     });
 
     it("should keep the focus of the table and select no text", async () => {
-      await setup({ start: ["a1"] });
+      const { onSelectionChange } = await setup({ start: ["a1"] });
       await userEvent.click(cellOf("a1"));
       const el = get(".pluto-table");
       expect(document.activeElement).toBe(el);
@@ -527,6 +527,9 @@ describe("Table editing", () => {
         page.elementLocator(get(HANDLE)),
         page.elementLocator(cellOf("b3")),
       );
+      await expect
+        .poll(() => onSelectionChange.mock.lastCall)
+        .toEqual([["a1", "a2", "a3"]]);
       expect(dragged).toBe("");
       expect(document.activeElement).toBe(el);
       await userEvent.click(page.elementLocator(get(HANDLE)));

@@ -367,6 +367,19 @@ describe("a fill of a table", () => {
     });
   });
 
+  it("should come back whole on undo", () => {
+    const format = { fillColor: RED, borders: { bottom: THICK } };
+    const t = tableOf([
+      [text("Heater 1"), readout(HT_1)],
+      [text("lost", format as Partial<table.Cell>), text()],
+    ]);
+    const { actions } = fill(t, ["a1", "b1"], 3);
+    const encoded = actions.map((action) => table.encode(t, action));
+    const { next, inverse } = table.reduceAll(t, encoded);
+    expect(next.rows).toHaveLength(4);
+    expect(table.reduceAll(next, inverse).next).toEqual(t);
+  });
+
   it("should pass over a row that is short of cells", () => {
     const t = tableOf([[text("a"), text("1")], [text("b")], [text("c"), text("")]]);
     const plan = fill(t, ["b1"], 2);
