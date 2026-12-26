@@ -1078,7 +1078,9 @@ var _ = Describe("Layer", func() {
 			))), &env)).To(Succeed())
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				id, err = layer.ImEx.Import(
+					ctx, tx, env, imex.ImportOptions{RenameIfTaken: true},
+				)
 				return err
 			})).To(Succeed())
 			read(uuid.MustParse(id.Key))

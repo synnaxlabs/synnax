@@ -725,7 +725,7 @@ var _ = Describe("References", Ordered, func() {
 			proj project.Project
 		)
 		BeforeEach(func(ctx SpecContext) {
-			proj = project.Project{Name: "Visuals"}
+			proj = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Project.NewWriter(tx).Create(ctx, &proj)
 			})).To(Succeed())

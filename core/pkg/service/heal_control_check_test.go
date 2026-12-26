@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -47,7 +49,7 @@ var _ = Describe(
 			layer = MustOpenContext(svclayer.Open(ctx, node))
 			proj = project.Project{Name: "Control heals"}
 			sym = defaults.Fill(symbol.Symbol{
-				Name: "Valve",
+				Name: uuid.New().String(),
 				Data: symbol.Spec{
 					Drawing: symbol.Drawing{
 						Variant: symbol.SVGDrawing{Markup: "<svg/>"},
@@ -111,7 +113,7 @@ var _ = Describe(
 			bind func(channel.Key) schematic.NodeConfig,
 		) (schematic.NodeConfig, channel.Key, channel.Key) {
 			GinkgoHelper()
-			sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+			sch := schematic.Schematic{Name: uuid.New().String(), Project: &proj.Key}
 			dead, live := replaced(ctx, func(tx gorp.Tx, k channel.Key) error {
 				sch.Nodes = []schematic.Node{{Key: "control", Config: bind(k)}}
 				return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
@@ -127,7 +129,9 @@ var _ = Describe(
 
 		It("Should move the state channel of each control cell and leave its command "+
 			"channel when a create heals its path", func(ctx SpecContext) {
-			tbl := defaults.Fill(table.Table{Name: "heaters", Project: &proj.Key})
+			tbl := defaults.Fill(
+				table.Table{Name: uuid.New().String(), Project: &proj.Key},
+			)
 			dead, live := replaced(ctx, func(tx gorp.Tx, k channel.Key) error {
 				var button table.ButtonCellConfig
 				button.SetDefaults()

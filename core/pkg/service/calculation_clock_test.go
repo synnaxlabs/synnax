@@ -272,8 +272,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 	}
 	// holder returns the text by which the warning names the record of type noun named
 	// record, which loses the channel named name that it holds through ref.
-	holder := func(noun resource.Type, record, ref, name string) string {
-		return string(noun) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
+	holder := func(t resource.Type, record, ref, name string) string {
+		return resource.Noun(t) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
 	}
 	const (
 		deletedMessage = "Retired the time channels of calculated channels"

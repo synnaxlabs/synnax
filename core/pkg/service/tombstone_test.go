@@ -12,6 +12,7 @@ package service_test
 import (
 	"fmt"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -100,7 +101,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			}
 			value.Channel = ch.Key()
 			return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    "pid",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",
@@ -312,7 +313,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		}
 		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
-		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		sch := schematic.Schematic{Name: uuid.New().String(), Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
 				return err
@@ -379,7 +380,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			}
 			dead, kept := create(UniqueChannelName()), create(UniqueChannelName())
 			t := defaults.Fill(table.Table{
-				Name:    "readings",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Columns: []table.Column{{Key: "column", Size: 72}},
 				Rows: []table.Row{{Key: "row", Size: 36, Cells: []table.Cell{
@@ -450,7 +451,11 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		) lineplot.LinePlot {
 			GinkgoHelper()
 			plot := defaults.Fill(lineplot.LinePlot{
-				Name: "plot", Project: &proj.Key, Channels: chs, Lines: lines,
+				Name: uuid.New().
+					String(),
+				Project:  &proj.Key,
+				Channels: chs,
+				Lines:    lines,
 			})
 			if chs.X1 != nil {
 				plot.Axes.X1.Kind = lineplot.XAxisKind{
@@ -478,7 +483,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		createLog := func(ctx SpecContext, entries ...log.ChannelEntry) log.Log {
 			GinkgoHelper()
 			l := defaults.Fill(log.Log{
-				Name: "log", Project: &proj.Key, Channels: entries,
+				Name: uuid.New().String(), Project: &proj.Key, Channels: entries,
 			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Log.NewWriter(tx).Create(ctx, &l)
@@ -668,7 +673,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		}
 		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
-		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		sch := schematic.Schematic{Name: uuid.New().String(), Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
 				return err
@@ -702,7 +707,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	createSymbol := func(ctx SpecContext) symbol.Symbol {
 		GinkgoHelper()
 		sym := defaults.Fill(symbol.Symbol{
-			Name: "Valve",
+			Name: uuid.New().String(),
 			Data: symbol.Spec{
 				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
 				States: []symbol.State{{Variant: symbol.NumberState{
@@ -870,7 +875,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		}
 		var button schematic.ButtonNodeConfig
 		button.SetDefaults()
-		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		sch := schematic.Schematic{Name: uuid.New().String(), Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
 				return err
