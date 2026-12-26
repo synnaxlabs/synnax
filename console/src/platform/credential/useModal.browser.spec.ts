@@ -9,6 +9,7 @@
 
 import {
   type auth,
+  InvalidCredentialsError,
   rack,
   type Synnax,
   TimeSpan,
@@ -22,10 +23,12 @@ import {
   createTestClientWithRole,
   createTestUser,
 } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uuid } from "@synnaxlabs/x";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { answerMethods } from "@/platform/core/testutil";
@@ -41,6 +44,7 @@ import {
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
+  CaptureStatuses,
   clickAndSettle,
   createTestClientWithGrants,
   getIconButton,
@@ -660,6 +664,30 @@ describe("useModal", () => {
     await expectPassword(username, "changed123");
   });
 
+  it("should notify when a login fails while an owner sets a password", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    let statuses: Status.NotificationSpec[] = [];
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+      extra: createElement(CaptureStatuses, {
+        onStatuses: (next) => (statuses = next),
+      }),
+    });
+    vi.spyOn(client.auth.passwords, "set").mockRejectedValue(
+      new InvalidCredentialsError("invalid credentials"),
+    );
+    await type("New password", "changed123");
+    fireEvent.click(findButton("Set password"));
+    await waitFor(() =>
+      expect(statuses.map(({ message }) => message)).toEqual([
+        "Failed to set password",
+      ]),
+    );
+  });
+
   it("should keep a typed password when the username changes", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
@@ -696,6 +724,33 @@ describe("useModal", () => {
     await type("Username", username);
     fireEvent.click(findButton("Set username"));
     await expectPassword(username, password);
+  });
+
+  it.each([
+    ["rename", "Set username"],
+    ["create", "Create password"],
+  ])("should show a taken username at its field on a %s", async (change, action) => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { username: taken } = await createTestUser(client, {
+      role,
+      username: uniqueName("user"),
+    });
+    const { key } =
+      change === "create"
+        ? await client.users.create({ name: uniqueName("user"), role })
+        : (await createTestUser(client, { role, username: uniqueName("user") })).user;
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(key) },
+    });
+    await screen.findByText(action);
+    await type("Username", taken);
+    if (change === "create") await type("Password", "created123");
+    fireEvent.click(findButton(action));
+    expect(await screen.findByText("Username is already taken")).toBeTruthy();
+    await type("Username", uniqueName("free"));
+    expect(screen.queryByText("Username is already taken")).toBeNull();
   });
 
   it("should create a password for a user who has none", async () => {
