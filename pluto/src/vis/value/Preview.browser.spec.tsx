@@ -75,7 +75,7 @@ const rectOf = (screen: Screen, text: string): DOMRect =>
 
 // The colors of the opaque pixels that the preview drew between two heights, left of
 // right.
-const drawnBetween = (top: number, bottom: number, right = SIZE.width): number[][] => {
+const drawnBetween = (top: number, bottom: number, right: number): number[][] => {
   const source = document.querySelector<HTMLCanvasElement>(".pluto-canvas--upper2d");
   if (source == null) throw new Error("the preview has no canvas");
   const { width, height } = SIZE;
