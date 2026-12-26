@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -86,21 +87,9 @@ T convert_input(const T v, const types::Type &type) {
 class Node {
     friend class State;
     State &state;
-    std::vector<ir::Edge> inputs;
-    std::vector<size_t> input_source_idx;
-    std::vector<size_t> output_idx;
 
     /// @brief marks an input whose source output is absent from program state.
     static constexpr size_t NO_SOURCE = ~size_t{0};
-
-    struct InputEntry {
-        size_t source{NO_SOURCE};
-        Series data;
-        Series time;
-        /// @brief the source value's revision when this entry was taken.
-        uint64_t last_rev{0};
-        bool consumed{true};
-    };
 
     /// @brief selects when a consumed input re-arms and fires again.
     enum class Rearm : uint8_t {
@@ -114,59 +103,64 @@ class Node {
         OnArrival,
     };
 
-    std::vector<InputEntry> accumulated;
-    std::vector<Series> aligned_data;
-    std::vector<Series> aligned_time;
-    // is_reference marks inputs that are channel references rather than value
-    // streams. Reference inputs carry no data series and never gate execution.
-    std::vector<bool> is_reference;
-    /// @brief marks inputs fed by a configured value rather than an edge. A
-    /// configured value has no time of its own.
-    std::vector<bool> literal;
+    /// @brief one input: where its values come from, and what the node took.
+    struct Input {
+        /// @brief index of the source in State::values, or NO_SOURCE.
+        size_t source = NO_SOURCE;
+        /// @brief marks a channel or variable reference. It carries no data series and
+        /// never gates execution.
+        bool reference = false;
+        /// @brief marks an input fed by a configured value rather than an edge. A
+        /// configured value has no time of its own.
+        bool literal = false;
+        /// @brief selects when the input fires again after it is consumed.
+        Rearm rearm = Rearm::Always;
+        /// @brief the value last taken from the source.
+        Value taken;
+        /// @brief true once the node ran on taken.
+        bool consumed = false;
+        /// @brief marks an input whose series an earlier run consumed. It holds only
+        /// its last sample until new data arrives.
+        bool stale = false;
+        /// @brief the series that the last run read.
+        Series data;
+        Series time;
+    };
+
+    /// @brief the declared inputs in order, then the trigger edges that gate a node
+    /// with no edge-fed input.
+    std::vector<Input> inputs;
+    std::vector<size_t> output_idx;
     /// @brief true when an edge feeds at least one data input. reset leaves the
     /// literals of such a node consumed, so only fresh edge data re-runs it.
     bool edge_fed = false;
-    /// @brief rearm[i] selects when a consumed input i fires again.
-    std::vector<Rearm> rearm;
-    /// @brief stale[i] marks an input whose series an earlier run consumed. It holds
-    /// only its last sample until new data arrives.
-    std::vector<bool> stale;
     /// @brief params holds the node's input params with their configured values.
     types::Params params;
 
     Node(
         State &state,
-        std::vector<ir::Edge> inputs,
-        std::vector<size_t> input_source_idx,
+        std::vector<Input> inputs,
         std::vector<size_t> output_idx,
-        std::vector<InputEntry> accumulated,
-        std::vector<Series> aligned_data,
-        std::vector<Series> aligned_time,
-        std::vector<bool> is_reference,
-        std::vector<bool> literal,
-        std::vector<Rearm> rearm,
         types::Params params
     ):
         state(state),
         inputs(std::move(inputs)),
-        input_source_idx(std::move(input_source_idx)),
         output_idx(std::move(output_idx)),
-        accumulated(std::move(accumulated)),
-        aligned_data(std::move(aligned_data)),
-        aligned_time(std::move(aligned_time)),
-        is_reference(std::move(is_reference)),
-        literal(std::move(literal)),
-        rearm(std::move(rearm)),
-        stale(this->inputs.size(), false),
-        params(std::move(params)) {
-        for (size_t i = 0; i < this->literal.size(); i++)
-            if (!this->literal[i] && !this->is_reference[i]) {
-                this->edge_fed = true;
-                break;
-            }
-    }
+        edge_fed(
+            std::ranges::any_of(
+                this->inputs,
+                [](const Input &in) { return !in.literal && !in.reference; }
+            )
+        ),
+        params(std::move(params)) {}
 
-    /// @brief marks input i consumed at its current source revision.
+    /// @brief reports whether in holds data that the node has not consumed.
+    [[nodiscard]] bool pending(const Input &in) const;
+
+    /// @brief takes the current value of the source of in and marks it consumed.
+    void consume(Input &in) const;
+
+    /// @brief consumes input i, unless it is a reference or has no source.
     void absorb_input(size_t i);
 
 public:
@@ -178,13 +172,13 @@ public:
     bool refresh_inputs();
 
     [[nodiscard]] const Series &input(const size_t param_index) const {
-        return this->aligned_data[param_index];
+        return this->inputs[param_index].data;
     }
 
     /// @brief reports whether the input at param_index was consumed by an earlier
     /// run.
     [[nodiscard]] bool input_stale(const size_t param_index) const {
-        return param_index < this->stale.size() && this->stale[param_index];
+        return param_index < this->inputs.size() && this->inputs[param_index].stale;
     }
 
     [[nodiscard]] const Series &input_time(size_t param_index) const;
@@ -307,21 +301,20 @@ public:
     /// the node re-emit a value it already emitted, which duplicates writes
     /// downstream.
     void reset() {
-        for (size_t i = 0; i < this->accumulated.size(); i++) {
-            switch (this->rearm[i]) {
+        for (size_t i = 0; i < this->inputs.size(); i++) {
+            auto &in = this->inputs[i];
+            switch (in.rearm) {
                 case Rearm::OnFresh:
                     break;
                 case Rearm::OnArrival:
                     this->absorb_input(i);
                     break;
                 case Rearm::Always:
-                    if (!this->literal[i] || this->edge_fed) break;
-                    this->accumulated[i].consumed = false;
-                    this->accumulated[i].last_rev = 0;
-                    break;
+                    if (!in.literal || this->edge_fed) break;
+                    [[fallthrough]];
                 case Rearm::OnReset:
-                    this->accumulated[i].consumed = false;
-                    this->accumulated[i].last_rev = 0;
+                    in.consumed = false;
+                    in.taken.rev = 0;
                     break;
             }
         }
@@ -359,6 +352,18 @@ class State {
         std::shared_ptr<stl::series::State> series,
         std::shared_ptr<stl::stateful::Variables> vars
     );
+
+    /// @brief returns the index in values of the output at handle, or NO_SOURCE.
+    [[nodiscard]] size_t source_of(const ir::Handle &handle) const;
+    [[nodiscard]] bool
+    has_edge(const std::string &source, const std::string &target) const;
+    /// @brief selects the rearm rule of an input of the node at key that source feeds.
+    /// Register reads re-arm on fresh values; deref reads on post-entry values;
+    /// self-write feeders on Reset only.
+    [[nodiscard]] Node::Rearm
+    rearm_rule(const std::string &key, const std::string &source) const;
+    /// @brief returns the input param of the node at key, wired to its source.
+    Node::Input bind_input(const std::string &key, const types::Param &param);
 
 public:
     /// @brief opens the state of prog with new module state slices.
