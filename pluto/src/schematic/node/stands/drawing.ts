@@ -1161,7 +1161,7 @@ const chiller = (width: Sketch.Width): Sketch.Sketch => {
   const [W, H] = [150, 110];
   const win = rect(84, 12, 56, 88, 3);
   const [cx, cy] = [112, 56];
-  const evap = Sketch.open(Sketch.boxPoints(cx, cy, 26, 66, 8), [
+  const evaporator = Sketch.open(Sketch.boxPoints(cx, cy, 26, 66, 8), [
     {
       side: "right",
       at: cy - 20,
@@ -1176,7 +1176,7 @@ const chiller = (width: Sketch.Width): Sketch.Sketch => {
     },
   ]);
   const slot = Sketch.rounded(70, -7, 76, 8, 1);
-  const [supply, back] = evap.ports;
+  const [supply, back] = evaporator.ports;
   return {
     shapes:
       F(
@@ -1195,8 +1195,8 @@ const chiller = (width: Sketch.Width): Sketch.Sketch => {
       F(Sketch.plate(12, 14, 30, 16, 2)) +
       Sketch.fill(rect(15, 17, 24, 10, 1.5), Sketch.GROUND) +
       wall("M19 22H33", 1.4) +
-      Sketch.inside(evap.outline, LIQUID) +
-      wall(evap.walls) +
+      Sketch.inside(evaporator.outline, LIQUID) +
+      wall(evaporator.walls) +
       wall(
         [-7, -2.5, 2, 6.5].map((x) => `M${cx + x} ${cy - 24}V${cy + 24}`).join(""),
         1,

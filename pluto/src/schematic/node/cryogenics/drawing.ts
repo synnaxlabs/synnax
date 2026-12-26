@@ -391,7 +391,7 @@ const coldHead = (y0: number, s: 1 | -1, { l1, l2, w1, w2 }: Head): string => {
     return plate(x0, a, x1 - x0, b - a, r);
   };
   const [t1, t2] = [l1 + 5, l1 + 5 + l2];
-  let [finger, fingerWalls, regen, hatch] = ["", "", "", ""];
+  let [finger, fingerWalls, regenerator, hatch] = ["", "", "", ""];
   const stages: Array<[hw: number, t0: number, t1: number]> = [
     [w1 / 2, 0, l1],
     [w2 / 2, t1, t2],
@@ -408,7 +408,7 @@ const coldHead = (y0: number, s: 1 | -1, { l1, l2, w1, w2 }: Head): string => {
   for (const [hw, a, b] of matrices) {
     if (hw < 2 || b - a < 4) continue;
     const [ya, yb] = Y(a, b);
-    regen += box(-hw, hw, ya, yb, 1);
+    regenerator += box(-hw, hw, ya, yb, 1);
     const bounds = { x0: -hw, x1: hw, y0: ya, y1: yb };
     const count = Math.ceil((yb - ya + 2 * hw) / 3.2);
     for (let i = 0; i < count; i++) {
@@ -420,11 +420,11 @@ const coldHead = (y0: number, s: 1 | -1, { l1, l2, w1, w2 }: Head): string => {
   return (
     Sketch.inside(finger, GAS) +
     walls(fingerWalls, WALL, "butt") +
-    (regen === ""
+    (regenerator === ""
       ? ""
-      : Sketch.fill(regen, Sketch.GROUND) +
+      : Sketch.fill(regenerator, Sketch.GROUND) +
         Sketch.stroke(hatch, Sketch.REST, 0.8, { extra: ' stroke-opacity="0.55"' }) +
-        Sketch.stroke(regen, Sketch.REST, 1.1, { className: ROTOR })) +
+        Sketch.stroke(regenerator, Sketch.REST, 1.1, { className: ROTOR })) +
     Sketch.stroke(`M0 ${n(r0)}V${n(r1)}`, Sketch.REST, 1.4, { className: ROTOR }) +
     F(
       ...FITS.map((t) => pl(20, FIT, -t - 3.5, -t + 3.5, 1.2)),

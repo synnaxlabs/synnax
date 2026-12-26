@@ -386,9 +386,11 @@ const supply = (): Sketch.Sketch => {
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
 };
 
-/** eload draws an electronic load: an instrument with the variable resistor on its
- * display, and a fan for the heat it sinks. Power enters on the left. */
-const eload = (): Sketch.Sketch => {
+/**
+ * electronicLoad draws an electronic load: an instrument with the variable resistor on
+ * its display, and a fan for the heat it sinks. Power enters on the left.
+ */
+const electronicLoad = (): Sketch.Sketch => {
   const [w, h] = [56, 30];
   const shapes =
     F(box(0, 0, w, h)) +
@@ -414,8 +416,8 @@ const inverter = (): Sketch.Sketch => {
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
 };
 
-/** dcdc draws a DC-DC converter: a low brick with the converter of DC to DC. */
-const dcdc = (): Sketch.Sketch => {
+/** dcConverter draws a DC-DC converter: a low brick with the converter of DC to DC. */
+const dcConverter = (): Sketch.Sketch => {
   const [w, h] = [44, 28];
   const shapes =
     F(box(0, 0, w, h)) +
@@ -826,9 +828,9 @@ const KINDS = {
   bms: { draw: bms, behavior: "report" },
   cycler: { draw: cycler, behavior: "report" },
   supply: { draw: supply, behavior: "report" },
-  eload: { draw: eload, behavior: "report" },
+  electronicLoad: { draw: electronicLoad, behavior: "report" },
   inverter: { draw: inverter, behavior: "report" },
-  dcdc: { draw: dcdc, behavior: "report" },
+  dcConverter: { draw: dcConverter, behavior: "report" },
   bank: { draw: bank, behavior: "report" },
   contactor: { draw: contactor, behavior: "switch", on: "Closed", off: "Open" },
   breaker: {
