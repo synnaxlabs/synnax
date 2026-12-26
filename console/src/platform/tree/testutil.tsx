@@ -247,7 +247,7 @@ export const retrieveChildGroupKeys = async (
 export interface CreateSelectionParams {
   ids: resource.ID[];
   rootID?: resource.ID;
-  parentID?: resource.ID;
+  parentID?: resource.ID | null;
 }
 
 /** Builds the selection portion of {@link Tree.ContextMenuProps}. */
@@ -588,7 +588,7 @@ export interface RenderTreeContextMenuOptions extends Pick<
   /** The tree root; defaults to the channel type ID. */
   rootID?: resource.ID;
   /** The tree parent of the selection; defaults to the root. */
-  parentID?: resource.ID;
+  parentID?: resource.ID | null;
   store?: TestStore;
   baseOverrides?: Partial<Tree.BaseProps>;
   stateOverrides?: StateOptions;
