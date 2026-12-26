@@ -184,8 +184,9 @@ func (s *Service) Retrieve(
 // DispatchRequest carries an action sequence to apply to one device.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are always empty: the
+// Core broadcasts each action that it adds, such as the project of a new chassis, and
+// does not return it.
 type DispatchResponse = actions.DispatchResponse[device.Action]
 
 // Dispatch applies the action sequence to the device atomically. Subscribers to

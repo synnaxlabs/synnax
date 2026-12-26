@@ -26,6 +26,7 @@ apicertificate
 apichannel
 apicolor
 apicontrol
+apicontroller
 apidevice
 apienumeration
 apiframer
@@ -80,6 +81,7 @@ arraydimensions
 asname
 assetsv
 asyncua
+authenticode
 authtestutil
 authv
 autocapture
@@ -88,6 +90,7 @@ automations
 autosequence
 aveva
 azerty
+backplane
 backticked
 badc
 basex
@@ -172,6 +175,7 @@ colorv
 configdc
 configlegacy
 confluencetestutil
+controllerpb
 copyrightignore
 coverprofile
 cppjson
@@ -193,6 +197,7 @@ curlu
 curlupart
 dacl
 daqmx
+dasio
 dataless
 dbirth
 ddeath
@@ -327,6 +332,7 @@ githubcli
 gleak
 globex
 glog
+goback
 gocognit
 gocoverdir
 gofips
@@ -354,10 +360,12 @@ gridlines
 groupv
 groupversions
 grpcauth
+grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
+grpclogixcontroller
 grpcserver
 grpcstatus
 größe
@@ -446,6 +454,7 @@ libgcrypt
 liblto
 libmodbus
 libopenblas
+libplctag
 librsvg
 libwebkit
 lifecycles
@@ -463,8 +472,12 @@ llvmpipe
 loadgen
 localappdata
 localsubnet
+logix
+logixcontroller
+logixcontrollerversions
 logtext
 lookback
+lreal
 lsan
 lvclass
 lvdt
@@ -604,6 +617,7 @@ pingv
 pirani
 piwheels
 pjdotson
+plctag
 plottable
 plugindomain
 pointee
@@ -676,6 +690,7 @@ retargets
 rigetti
 rngs
 rnode
+rockwellautomation
 rodata
 roleversions
 rotameter
@@ -754,6 +769,7 @@ stlstrings
 stltest
 stltestutil
 stltime
+storagetest
 storagetestutil
 straightenable
 stratifier
@@ -769,6 +785,7 @@ superproject
 svcarc
 svcauth
 svcchannel
+svccontroller
 svcdevice
 svcframer
 svclayer
@@ -847,9 +864,11 @@ txitem
 typeless
 typeutil
 typev
+udint
 udpsocket
 ufeff
 uform
+ulint
 unacked
 unactivated
 unaries
@@ -916,12 +935,14 @@ usbmodem
 userns
 userv
 userversions
+usint
 uuidjson
 uuidt
 valtype
 valuerank
 vcan
 versionless
+versiontest
 vmihailenco
 vmsgpack
 vxcan

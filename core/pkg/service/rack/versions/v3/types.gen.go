@@ -53,6 +53,8 @@ const (
 	IntegrationKafka Integration = "kafka"
 	// IntegrationLabjack reads and writes LabJack devices.
 	IntegrationLabjack Integration = "labjack"
+	// IntegrationLogix reads and writes Allen-Bradley Logix controllers.
+	IntegrationLogix Integration = "logix"
 	// IntegrationModbus reads and writes Modbus devices.
 	IntegrationModbus Integration = "modbus"
 	// IntegrationMqtt reads and writes MQTT brokers.
@@ -81,7 +83,7 @@ const (
 // values.
 func (i Integration) IsValid() bool {
 	switch i {
-	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationRTSP, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
+	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationLogix, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationRTSP, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
 		return true
 	default:
 		return false
@@ -99,6 +101,7 @@ func IntegrationValues() []Integration {
 		IntegrationHTTP,
 		IntegrationKafka,
 		IntegrationLabjack,
+		IntegrationLogix,
 		IntegrationModbus,
 		IntegrationMqtt,
 		IntegrationNI,

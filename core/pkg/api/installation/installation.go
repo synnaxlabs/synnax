@@ -144,10 +144,7 @@ func (s *Service) Retrieve(
 	if err := s.enforceUpdate(ctx); err != nil || s.internal == nil {
 		return RetrieveResponse{}, err
 	}
-	info, err := s.internal.Info(isEncrypted(ctx))
-	if err != nil {
-		return RetrieveResponse{}, err
-	}
+	info := s.internal.Info(isEncrypted(ctx))
 	return RetrieveResponse{Installation: &info}, nil
 }
 

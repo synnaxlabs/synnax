@@ -1,0 +1,217 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/group"
+import "schemas/synnax/project"
+import "schemas/synnax/rack"
+import "schemas/synnax/status"
+import "schemas/x/filter"
+import "schemas/x/net"
+import "schemas/x/patch"
+
+@cpp output "client/cpp/logix/controller"
+@go output  "core/pkg/service/logix/controller"
+@pb
+@py output  "client/py/synnax/logix/controller"
+@ts output  "client/ts/src/logix/controller"
+
+Key = uuid {
+    @doc value "uniquely identifies a Logix controller."
+}
+
+Read struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
+    tag     string      {
+        @doc value         """
+            is the name of the tag as Studio 5000 shows it, such as
+            Program:Main.Pump.Speed or Temps[3].
+        """
+        @validate required
+    }
+    channel channel.Key {
+        @doc value         "is the channel that holds the samples of the tag."
+        @ref direction     write
+        @ref kind          use
+        @ref on_delete     detach
+        @validate required
+    }
+
+    @doc value  "binds a tag to the channel that holds its samples."
+    @go marshal
+}
+
+Write struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
+    tag     string      {
+        @doc value         """
+            is the name of the tag as Studio 5000 shows it, such as
+            Program:Main.Pump.Speed or Temps[3].
+        """
+        @validate required
+    }
+    channel channel.Key {
+        @doc value         "is the channel that commands the tag."
+        @ref direction     read
+        @ref kind          use
+        @ref on_delete     detach
+        @validate required
+    }
+
+    @doc value  "binds a tag to the channel that commands it."
+    @go marshal
+}
+
+StatusDetails struct {
+    rack       rack.Key {
+        @doc value "is the key of the rack the controller belongs to."
+    }
+    controller Key      {
+        @doc value "is the key of the controller."
+    }
+    connected  bool = false {
+        @doc value "is true when the controller answered the last health check."
+    }
+
+    @doc value "identifies the controller and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of a controller."
+}
+
+Controller struct {
+    key     Key = create {
+        @doc value "uniquely identifies the controller."
+        @key
+    }
+    rack    rack.Key     {
+        @doc value         """
+            is the key of the rack whose Driver connects to the controller.
+        """
+        @patch
+        @ref kind          place
+        @ref on_delete     restrict
+        @validate required
+    }
+    name    string       {
+        @doc value         "is a human-readable name for the controller."
+        @filter
+        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sorted
+        @patch
+        @search
+        @validate required
+    }
+    address net.Address  {
+        @doc value """
+            is the address of the controller, or of the Ethernet module in its chassis.
+            An absent port takes 44818.
+        """
+        @patch
+    }
+    path    string = "1,0" {
+        @doc value        """
+            is the CIP path from the address to the controller, as pairs of a port and
+            an address. 1,0 is the backplane and slot 0.
+        """
+        @patch
+        @validate pattern "^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$" "Path must be pairs of a port and an address separated by commas, such as 1,0"
+    }
+    reads   Read[] = [] {
+        @doc value       "bind the tags that read tasks sample to channels."
+        @patch
+        @validate unique channel
+    }
+    writes  Write[] = [] {
+        @doc value       "bind the tags that write tasks command to channels."
+        @patch
+        @validate unique channel
+    }
+    status  Status?      {
+        @doc value  "is the current connection status of the controller."
+        @go marshal omit
+        @include
+    }
+    group   group.Key?   {
+        @cpp omit
+        @doc value     "is the group the controller sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
+    }
+    project project.Key? {
+        @cpp omit
+        @doc value     """
+            is the project that holds the controller. Absent when the controller is
+            Core-wide.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+    }
+
+    action Create {
+        controller Controller
+
+        @doc value """
+            replaces the controller with the given created state. Emitted by the Core
+            when a controller is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     """
+        is an Allen-Bradley ControlLogix or CompactLogix controller that a rack's Driver
+        connects to over EtherNet/IP.
+    """
+    @go entry      "logix_controller"
+    @go marshal
+    @go migrate
+    @resource type "logix_controller"
+    @retrieve
+}
+
+Where filter Controller {
+    key
+    name
+    rack
+    groups   group.Key[]   {
+        @cpp omit
+        @doc value "matches the controllers in any of the given groups."
+    }
+    grouped  bool          {
+        @cpp omit
+        @doc value "matches the controllers in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the controllers in any of the given projects."
+        @pb omit
+    }
+
+    @doc value         "is a filter that selects Logix controllers."
+    @go request_output "core/pkg/api/logix/controller"
+}

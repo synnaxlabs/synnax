@@ -36,6 +36,11 @@ describe("Core.formatAddress", () => {
     expect(Core.formatAddress(address(host, false))).toBe(want);
   });
 
+  it("should name the computer in place of a host that only its programs can use", () => {
+    const shared = { ...address("localhost", false), networkHost: "test-cell-2" };
+    expect(Core.formatAddress(shared)).toBe("test-cell-2:9090");
+  });
+
   it("should not name the computer when only its own programs can connect", () => {
     expect(Core.formatAddress(address("test-cell-2", true))).toBe("localhost:9090");
   });
@@ -102,6 +107,7 @@ describe("Core.describe", () => {
     ["services", "Loading channels and users"],
     ["port", "Opening its port"],
     ["driver", "Starting the Driver"],
+    ["serve", "Serving clients"],
   ])("should name the step %s of a start", (step, reason) => {
     const snapshot = pretendSnapshot("starting", { state: { step } });
     expect(Core.describe(snapshot).reason).toBe(reason);
