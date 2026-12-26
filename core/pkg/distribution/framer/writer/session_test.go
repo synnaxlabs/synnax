@@ -614,7 +614,7 @@ var _ = Describe("Session", func() {
 				return clockedFrame(w, groupA, 10, 11).Extend(timedFrame(
 					w, []telem.TimeStamp{10}, groupB, telem.NewSeriesV[int64](3, 4),
 				))
-			}, ""),
+			}, "must have the same length for all series"),
 	)
 
 	It("Should send the error of the failed writes of an async writer once",
@@ -639,7 +639,7 @@ var _ = Describe("Session", func() {
 				}
 			}
 			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
-			// The commit answers right after the first write, so no later write sent the
+			// The commit answers right after the first write: no later write sent the
 			// error.
 			for _, command := range []writer.Command{
 				writer.CommandWrite, writer.CommandCommit,

@@ -317,15 +317,8 @@ var _ = Describe("End domain", func() {
 				next = MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), taker))
 			}
 			gate := s.gates.Hold(dataSync(cfg.Keys[0]))
-			ended, took, wrote := make(
-				chan bool,
-				1,
-			), make(
-				chan struct{},
-			), make(
-				chan bool,
-				1,
-			)
+			ended, wrote := make(chan bool, 1), make(chan bool, 1)
+			took := make(chan struct{})
 			go func() {
 				defer GinkgoRecover()
 				ended <- MustSucceed(w.EndDomain(clocksOf(w, cfg.Keys)))
