@@ -134,6 +134,8 @@ type DB struct {
 	// run orders the start of Run against Close, and started is true once Run began.
 	run     lifetime.Guard
 	started atomic.Bool
+	// runErr is the error of the engine, which Close returns again after Run.
+	runErr error
 }
 
 // Identity is the identity of a database, and what the Open that returned it did.
@@ -167,13 +169,7 @@ type UnreadFile struct {
 }
 
 // Identity returns the identity of the database, and what its Open did.
-func (db *DB) Identity() Identity {
-	return Identity{
-		DB:        db.engine.files.db,
-		Converted: db.engine.converted,
-		Unread:    db.engine.unread,
-	}
-}
+func (db *DB) Identity() Identity { return db.engine.opened }
 
 // Read reads from the database at the specified time range and outputs a frame.
 func (db *DB) Read(
@@ -234,13 +230,13 @@ func (db *DB) Run(ctx context.Context) error {
 // runEngine runs the engine until ctx ends, and then wakes each WaitRemoved, as no
 // removal follows.
 func (db *DB) runEngine(ctx context.Context) error {
-	err := db.engine.run(ctx, background{
+	db.runErr = db.engine.run(ctx, background{
 		segment:       db.check.add,
 		start:         db.startWork,
 		removeDeleted: db.removeDeleted,
 	})
 	db.engine.keys.end()
-	return err
+	return db.runErr
 }
 
 // startWork starts the check pass and the compactor. The returned stop stops the check
@@ -287,7 +283,7 @@ func (db *DB) Close(ctx context.Context) error {
 		return nil
 	}
 	if db.started.Load() {
-		return db.engine.closeErr
+		return db.runErr
 	}
 	// The owners stop only while they run, so a DB that never ran runs them with a
 	// done context, which stops them in order.

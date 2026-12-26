@@ -1329,7 +1329,7 @@ func (w *logWriter) nextStart(
 	p []byte,
 ) (n, at int, ok bool) {
 	if !lk.ch.DataType.HasKeyframes() || lk.split > 0 ||
-		(!lk.ends && !w.reached(lk, w.e.bounds)) {
+		(!lk.ends && !w.reached(lk, w.e.state.Bounds())) {
 		return 0, 0, false
 	}
 	for ; n < int(samples); n++ {
@@ -1836,10 +1836,11 @@ func (w *logWriter) rise(lk *logKey, first telem.TimeStamp) error {
 // next segment of a type with keyframes starts at the first one past the bounds of e,
 // so that a read of a segment needs no sample of the segment before it.
 func (e *engine) sealBounds(dt telem.DataType) state.Bounds {
+	b := e.state.Bounds()
 	if dt.HasKeyframes() {
-		return e.lateBounds
+		b.Length, b.Pointers, b.Span = 2*b.Length, 2*b.Pointers, 2*b.Span
 	}
-	return e.bounds
+	return b
 }
 
 // reached returns true when the segment of lk is at a bound of b at its last stamp.
