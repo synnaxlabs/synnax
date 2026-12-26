@@ -41,16 +41,14 @@ sets its times, and the errors that clients raise.
 <Field.Item name="color" type="color.Ref">
   A named color from the color library, or a fixed color. An [Arc
   automation](/reference/ranges/arc) or the swatch in the Console can set it. Python
-  also takes a hex color such as `"#FF0000"` and stores it as a fixed color. TypeScript
-  takes a hex color only when it changes the color. The client returns the reference.
-  Python and TypeScript can change or clear it later. Line plots show only ranges that
-  have a color.
+  also takes a hex color such as `"#FF0000"` and stores it as a fixed color. The client
+  returns the reference. Python and TypeScript can change or clear it later. Line plots
+  show only ranges that have a color.
 </Field.Item>
 
 <Field.Item name="parent" type="Range | UUID">
-  The parent range. Python takes the range or its key. TypeScript takes the key when it
-  creates the range, and the range or its key when it changes the parent. Set it when
-  you create the range, or change or clear it later from Python or TypeScript.
+  The parent range. Python takes the range or its key. TypeScript takes the key. Set it
+  when you create the range, or change or clear it later from Python or TypeScript.
 </Field.Item>
 
 <Field.Item name="labels" type="UUID[]">
