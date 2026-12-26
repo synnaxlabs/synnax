@@ -539,6 +539,7 @@ nolint
 nolintnextline
 nonroot
 norecursedirs
+noservice
 nosniff
 notef
 npcap
