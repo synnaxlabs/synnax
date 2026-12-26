@@ -10,6 +10,7 @@
 import "@/platform/task/views/List.css";
 
 import type { Component } from "@synnaxlabs/lyra/component";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import type { List as PList } from "@synnaxlabs/lyra/list";
 import { useState } from "react";
 
@@ -38,12 +39,7 @@ export interface ListProps<C extends Channel>
       | "emptyContent"
       | "addLabel"
       | "tareable"
-      | "onDragOver"
-      | "onDrop"
-      | "onDragEnter"
-      | "onDragLeave"
-      | "data-droppable"
-      | "data-drag-over"
+      | keyof Haul.UseDropTargetReturn
     >,
     Required<Pick<ChannelListProps<C>, "createChannel">> {
   /**
