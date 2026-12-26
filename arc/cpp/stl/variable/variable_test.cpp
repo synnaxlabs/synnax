@@ -540,6 +540,7 @@ TEST_F(ExprReadTest, DoesNotAliasTheDispatchersOutputBuffer) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
 }
 
+/// @brief it should emit the sole derivation when no sel input exists.
 TEST(ExprReadSoleDerivationTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
     Program p(sole_derivation_ir());
     std::vector<size_t> marked;

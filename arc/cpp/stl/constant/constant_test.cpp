@@ -128,7 +128,7 @@ TEST(ConstantTest, NextOutputsValueOnFirstCall) {
     expect_emits(types::Kind::F32, 42.5f, 42.5f, x::telem::FLOAT32_T);
 }
 
-/// @brief Test that next() re-emits the configured value on every call.
+/// @brief it should re-emit the configured value on every next() call.
 TEST_F(FloatConstantTest, ReEmitsTheValueOnEveryNextCall) {
     auto ctx = make_context();
     node.next(ctx);
@@ -141,7 +141,7 @@ TEST_F(FloatConstantTest, ReEmitsTheValueOnEveryNextCall) {
     EXPECT_FLOAT_EQ(output->at<float>(0), 42.5f);
 }
 
-/// @brief Test that reset() succeeds and the value is still emitted.
+/// @brief it should still emit the value after reset().
 TEST_F(FloatConstantTest, StillEmitsAfterReset) {
     auto ctx = make_context();
     node.next(ctx);
@@ -190,7 +190,7 @@ TEST(ConstantModuleTest, CreatesBoolConstantFromJsonTrue) {
     EXPECT_EQ(output->at<uint8_t>(0), 1);
 }
 
-/// @brief Test that is_output_truthy delegates to state.
+/// @brief it should delegate is_output_truthy to the state.
 TEST_F(FloatConstantTest, IsOutputTruthyDelegatesToState) {
     auto ctx = make_context();
     node.next(ctx);
@@ -198,7 +198,7 @@ TEST_F(FloatConstantTest, IsOutputTruthyDelegatesToState) {
     EXPECT_TRUE(node.is_output_truthy(0));
 }
 
-/// @brief Test that mark_changed is called on first next().
+/// @brief it should call mark_changed on the first next().
 TEST_F(FloatConstantTest, MarkChangedCalledOnFirstNext) {
     std::vector<size_t> marked;
     auto ctx = make_context();
@@ -210,7 +210,7 @@ TEST_F(FloatConstantTest, MarkChangedCalledOnFirstNext) {
     EXPECT_EQ(marked[0], 0);
 }
 
-/// @brief Test that mark_changed is called on every next() call.
+/// @brief it should call mark_changed on every next() call.
 TEST_F(FloatConstantTest, MarksChangedOnEveryNextCall) {
     auto ctx = make_context();
     node.next(ctx);
@@ -224,7 +224,7 @@ TEST_F(FloatConstantTest, MarksChangedOnEveryNextCall) {
     EXPECT_EQ(call_count, 2);
 }
 
-/// @brief Test that the cycle stamp is populated on first next().
+/// @brief it should populate the cycle stamp on the first next().
 TEST_F(FloatConstantTest, TimestampOutputOnFirstNext) {
     auto ctx = make_context();
     ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
@@ -263,7 +263,7 @@ TEST(ConstantTest, StringStillEmitsAfterReset) {
     EXPECT_EQ(output->at<std::string>(0), val);
 }
 
-/// @brief Test that every next() carries the stamp of its own cycle.
+/// @brief it should stamp every next() with the stamp of its own cycle.
 TEST_F(FloatConstantTest, StampsEveryNextFromItsCycle) {
     auto ctx = make_context();
     ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
