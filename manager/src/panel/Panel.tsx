@@ -268,6 +268,9 @@ export const Panel = (): ReactElement => {
                 <Icon.Time />
                 Cancel update to {update?.to}
                 <span className={CSS.BE("panel", "end")}>
+                  <Text.Text el="span" level="small" color={9}>
+                    Waiting
+                  </Text.Text>
                   <Change.Lock />
                 </span>
               </Menu.Item>
