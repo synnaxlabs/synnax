@@ -24,7 +24,7 @@ const renderIndicator = (props: Partial<React.ComponentProps<typeof Indicator.It
             itemKey="c0"
             value={80}
             editable
-            onChange={() => {}}
+            onResizeStart={() => () => {}}
             onSelect={() => {}}
             {...props}
           />
@@ -67,15 +67,17 @@ describe("Indicator.Item", () => {
 describe("Indicator.Item resize", () => {
   const at = (x: number) => ({ pointerId: 1, button: 0, isPrimary: true, clientX: x });
 
-  it("reports the new size with the key of its row or column", async () => {
-    const onChange = vi.fn();
-    const { getByLabelText } = renderIndicator({ editable: true, onChange });
+  it("starts with the key of its row or column and reports each new size", async () => {
+    const resize = vi.fn();
+    const onResizeStart = vi.fn(() => resize);
+    const { getByLabelText } = renderIndicator({ editable: true, onResizeStart });
     fireEvent.pointerDown(getByLabelText("Resize column A"), at(100));
     fireEvent.pointerMove(window, at(130));
     // Moves are coalesced and delivered on the next animation frame.
     await act(scheduler.nextFrame);
     fireEvent.pointerUp(window, at(130));
-    expect(onChange).toHaveBeenLastCalledWith(110, "c0");
+    expect(onResizeStart).toHaveBeenCalledExactlyOnceWith("c0");
+    expect(resize).toHaveBeenLastCalledWith(110);
   });
 });
 
@@ -114,7 +116,7 @@ describe("Indicator.Columns", () => {
             editable
             onSelect={() => {}}
             onSelectAll={() => {}}
-            onResize={() => {}}
+            onResizeStart={() => () => {}}
           />
         </tbody>
       </table>,
