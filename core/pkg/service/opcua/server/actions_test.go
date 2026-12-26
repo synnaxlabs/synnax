@@ -110,6 +110,9 @@ var _ = Describe("Actions", func() {
 		pinned := server.Trust{
 			Variant: server.PinnedTrust{Certificate: cert},
 		}
+		unconfirmed := server.Trust{
+			Variant: server.PinnedTrust{Certificate: cert, Unconfirmed: true},
+		}
 		firstUse := server.Trust{Variant: server.FirstUseTrust{}}
 		DescribeTable("Should refuse a path action that changes the trust",
 			func(trust server.Trust, a server.Action) {
@@ -126,6 +129,10 @@ var _ = Describe("Actions", func() {
 			Entry("a set of the pinned certificate", pinned, set(
 				[]string{"connection", "security", "server_trust", "certificate"},
 				uuid.New(),
+			)),
+			Entry("a set of the unconfirmed flag", unconfirmed, set(
+				[]string{"connection", "security", "server_trust", "unconfirmed"},
+				false,
 			)),
 			Entry("a set of the security that holds the trust", pinned, set(
 				[]string{"connection", "security"},
@@ -147,11 +154,22 @@ var _ = Describe("Actions", func() {
 					"server_trust": map[string]any{
 						"type":        "pinned",
 						"certificate": cert,
+						"unconfirmed": false,
 					},
 				},
 			)))
 			Expect(res.Connection.Security.Variant).
 				To(BeAssignableToTypeOf(server.SignAndEncryptSecurity{}))
+		})
+
+		It("Should keep an unconfirmed pin when a set changes the endpoint", func() {
+			base.Connection.Security = signed(unconfirmed)
+			res := MustSucceed(server.Reduce(base, set(
+				[]string{"connection", "endpoint"},
+				"opc.tcp://other:4840",
+			)))
+			Expect(res.Connection.Endpoint).To(Equal("opc.tcp://other:4840"))
+			Expect(res.Connection.Security).To(Equal(signed(unconfirmed)))
 		})
 
 		It("Should secure a connection without security at first use", func() {
@@ -176,6 +194,7 @@ var _ = Describe("Actions", func() {
 					"server_trust": map[string]any{
 						"type":        "pinned",
 						"certificate": uuid.New(),
+						"unconfirmed": false,
 					},
 				},
 			))).Error().To(
@@ -198,6 +217,26 @@ var _ = Describe("Actions", func() {
 			Entry("disable validation of a pin", pinned, disable, disabled),
 			Entry("reset a pin", pinned, reset, firstUse),
 			Entry("reset disabled validation", disabled, reset, firstUse),
+		)
+
+		DescribeTable("Should record who trusted a pinned certificate",
+			func(from server.Trust, unconfirmedPin bool, to server.Trust) {
+				base.Connection.Security = signed(from)
+				res := MustSucceed(server.Reduce(base, server.NewPinAction(
+					server.PinPayload{
+						Endpoint:    base.Connection.Endpoint,
+						Policy:      server.SecurityPolicyBasic256Sha256,
+						Certificate: cert,
+						Unconfirmed: unconfirmedPin,
+					},
+				)))
+				Expect(res.Connection.Security).To(Equal(signed(to)))
+			},
+			Entry("the Driver pins at first use", firstUse, true, unconfirmed),
+			Entry("a person pins at first use", firstUse, false, pinned),
+			Entry("a person confirms an unconfirmed pin", unconfirmed, false, pinned),
+			Entry("the Driver repeats its pin", unconfirmed, true, unconfirmed),
+			Entry("the Driver repeats a confirmed pin", pinned, true, pinned),
 		)
 
 		DescribeTable("Should refuse a trust action on a connection without security",
