@@ -947,13 +947,8 @@ var _ = Describe("Change channels", func() {
 			"Should send a change to a calculation only to a subject that can read "+
 				"every channel that it links",
 			func(ctx SpecContext, name string) {
-				open, secret := createVirtual(
-					ctx,
-					telem.Float32T,
-				), createVirtual(
-					ctx,
-					telem.Float32T,
-				)
+				open := createVirtual(ctx, telem.Float32T)
+				secret := createVirtual(ctx, telem.Float32T)
 				readable := calculate(ctx, times(open, 2))
 				denied := calculate(ctx, times(secret, 2))
 				settle(ctx, name)
@@ -964,21 +959,24 @@ var _ = Describe("Change channels", func() {
 					[]resource.ID{calculation.ResourceID(readable.Key)},
 				))
 			},
-			Entry("a calculation set", "sy_calculation_set"),
-			Entry("a calculation action", "sy_calculation_action_set"),
+			Entry(
+				"a calculation set",
+				"sy_calculation_set",
+				SpecTimeout(30*time.Second),
+			),
+			Entry(
+				"a calculation action",
+				"sy_calculation_action_set",
+				SpecTimeout(30*time.Second),
+			),
 		)
 
 		DescribeTable(
 			"Should not send the change that makes a calculation read a channel "+
 				"that the subject cannot read",
 			func(ctx SpecContext, name string) {
-				open, secret := createVirtual(
-					ctx,
-					telem.Float32T,
-				), createVirtual(
-					ctx,
-					telem.Float32T,
-				)
+				open := createVirtual(ctx, telem.Float32T)
+				secret := createVirtual(ctx, telem.Float32T)
 				c := calculate(ctx, times(open, 2))
 				witness := calculate(ctx, times(open, 4))
 				settle(ctx, name)
@@ -1001,8 +999,16 @@ var _ = Describe("Change channels", func() {
 					got,
 				)
 			},
-			Entry("a calculation set", "sy_calculation_set"),
-			Entry("a calculation action", "sy_calculation_action_set"),
+			Entry(
+				"a calculation set",
+				"sy_calculation_set",
+				SpecTimeout(30*time.Second),
+			),
+			Entry(
+				"a calculation action",
+				"sy_calculation_action_set",
+				SpecTimeout(30*time.Second),
+			),
 		)
 
 		// A subject who can retrieve a status gets it, whatever its owner.
@@ -1034,13 +1040,8 @@ var _ = Describe("Change channels", func() {
 
 		It("Should send a missed marker to a stream that lags past the checks of its "+
 			"changes, and keep the stream open", func(ctx SpecContext) {
-			in, other := createVirtual(
-				ctx,
-				telem.Float32T,
-			), createVirtual(
-				ctx,
-				telem.Float32T,
-			)
+			in := createVirtual(ctx, telem.Float32T)
+			other := createVirtual(ctx, telem.Float32T)
 			c := calculate(ctx, times(in, 2))
 			find(ctx, "sy_calculation_action_set")
 			u := newUser(ctx, links(other, c)...)
@@ -1146,16 +1147,9 @@ var _ = Describe("Change channels", func() {
 				"Should send only the calculated flag of an existing output to a "+
 					"subject that cannot read its calculation",
 				func(ctx SpecContext) {
-					in, output, witness := createVirtual(
-						ctx,
-						telem.Float32T,
-					), createVirtual(
-						ctx,
-						telem.Float32T,
-					), createVirtual(
-						ctx,
-						telem.Float32T,
-					)
+					in := createVirtual(ctx, telem.Float32T)
+					output := createVirtual(ctx, telem.Float32T)
+					witness := createVirtual(ctx, telem.Float32T)
 					streamPast(
 						ctx,
 						witness,
@@ -1188,16 +1182,9 @@ var _ = Describe("Change channels", func() {
 				"Should send the calculation of an existing output to a subject that "+
 					"reads its calculation",
 				func(ctx SpecContext) {
-					in, output, witness := createVirtual(
-						ctx,
-						telem.Float32T,
-					), createVirtual(
-						ctx,
-						telem.Float32T,
-					), createVirtual(
-						ctx,
-						telem.Float32T,
-					)
+					in := createVirtual(ctx, telem.Float32T)
+					output := createVirtual(ctx, telem.Float32T)
+					witness := createVirtual(ctx, telem.Float32T)
 					streamPast(
 						ctx,
 						witness,
@@ -1219,13 +1206,8 @@ var _ = Describe("Change channels", func() {
 				"Should send the create of a new output with no calculation to a subject "+
 					"that cannot read its calculation",
 				func(ctx SpecContext) {
-					in, witness := createVirtual(
-						ctx,
-						telem.Float32T,
-					), createVirtual(
-						ctx,
-						telem.Float32T,
-					)
+					in := createVirtual(ctx, telem.Float32T)
+					witness := createVirtual(ctx, telem.Float32T)
 					streamPast(ctx, witness, resource.ID{Type: resource.TypeChannel})
 					c := calculate(ctx, times(in, 2))
 					rename(ctx, witness)

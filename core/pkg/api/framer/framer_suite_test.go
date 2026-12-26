@@ -11,6 +11,7 @@ package framer_test
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"uuid"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -178,12 +180,14 @@ func sessionCtx(ctx SpecContext, session auth.Session) freighter.Context {
 	return fCtx
 }
 
-// createChannel creates ch, with a new name when it has none, and returns it.
-func createChannel(ctx SpecContext, ch channel.Channel) channel.Channel {
+// createChannel creates a channel of data type dt with a unique name.
+func createChannel(
+	ctx SpecContext,
+	dt telem.DataType,
+	virtual bool,
+) channel.Channel {
 	GinkgoHelper()
-	if ch.Name == "" {
-		ch.Name = UniqueChannelName()
-	}
+	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: virtual}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
@@ -193,13 +197,45 @@ func createChannel(ctx SpecContext, ch channel.Channel) channel.Channel {
 // createStored creates a channel of data type dt whose samples the Core stores.
 func createStored(ctx SpecContext, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	return createChannel(ctx, channel.Channel{DataType: dt})
+	return createChannel(ctx, dt, false)
 }
 
 // createVirtual creates a virtual channel of data type dt.
 func createVirtual(ctx SpecContext, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	return createChannel(ctx, channel.Channel{DataType: dt, Virtual: true})
+	return createChannel(ctx, dt, true)
+}
+
+// calculate creates a calculated channel and returns its calculation.
+func calculate(ctx SpecContext, expression string) calculation.Calculation {
+	GinkgoHelper()
+	output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+		Name:       UniqueChannelName(),
+		Expression: expression,
+	}))
+	return MustSucceed(creator.CalculationOf(ctx, output.Key()))
+}
+
+// setExpression returns the action that sets the expression of a calculation.
+func setExpression(expression string) calculation.Action {
+	return calculation.NewSetExpressionAction(
+		calculation.SetExpressionPayload{Expression: expression},
+	)
+}
+
+// edit sets the expression of c through an action.
+func edit(ctx SpecContext, c calculation.Calculation, expression string) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := svc.Calculation.NewWriter(tx).
+			Apply(ctx, c.Key, setExpression(expression))
+		return err
+	})).To(Succeed())
+}
+
+// times returns an expression that multiplies ch by n.
+func times(ch channel.Channel, n int) string {
+	return fmt.Sprintf("return %s * %d", ch.Name, n)
 }
 
 // createUserWith creates a user that may do actions on the objects.

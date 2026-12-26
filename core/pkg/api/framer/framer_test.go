@@ -202,13 +202,8 @@ var _ = Describe("Framer", func() {
 			"Should deny a calculation that only its record holds and whose input the "+
 				"subject cannot read",
 			func(ctx SpecContext) {
-				input, output := createVirtual(
-					ctx,
-					telem.Float32T,
-				), createVirtual(
-					ctx,
-					telem.Float32T,
-				)
+				input := createVirtual(ctx, telem.Float32T)
+				output := createVirtual(ctx, telem.Float32T)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					c := calculation.Calculation{
 						Output:     output.Key(),
@@ -918,10 +913,7 @@ var _ = Describe("Framer", func() {
 		DescribeTable(
 			"Should list only an open writer that saves data",
 			func(ctx SpecContext, virtual bool, mode svcframer.WriterMode, listed bool) {
-				c := createChannel(
-					ctx,
-					channel.Channel{DataType: telem.Float32T, Virtual: virtual},
-				)
+				c := createChannel(ctx, telem.Float32T, virtual)
 				name := c.Name + " writer"
 				entry := HaveField("Variant", And(
 					BeAssignableToTypeOf(installation.WriterActivity{}),
@@ -1584,10 +1576,7 @@ var _ = Describe("Framer", func() {
 			records  channel.Channel
 			other    channel.Channel
 			writer   *svcframer.Writer
-			client   freighter.ClientStream[
-				apiframer.StreamerRequest,
-				apiframer.StreamerResponse,
-			]
+			client   streamerClient
 		)
 		samples := func(ids ...resource.ID) telem.Series {
 			series := telem.Series{DataType: telem.JSONT}
@@ -1701,16 +1690,12 @@ var _ = Describe("Framer", func() {
 		)
 
 		Describe("Access control", func() {
-			type streamClient = freighter.ClientStream[
-				apiframer.StreamerRequest,
-				apiframer.StreamerResponse,
-			]
 			// stream opens a stream on keys, and returns its client and a channel that
 			// receives the error Stream returns.
 			stream := func(
 				ctx freighter.Context,
 				keys channel.Keys,
-			) (streamClient, <-chan error) {
+			) (streamerClient, <-chan error) {
 				GinkgoHelper()
 				client, server := freightertestutil.NewStreams[
 					apiframer.StreamerRequest,
@@ -1747,13 +1732,8 @@ var _ = Describe("Framer", func() {
 			It(
 				"Should end the stream on a later request for an unreadable channel",
 				func(ctx SpecContext) {
-					readable, secret := createVirtual(
-						ctx,
-						telem.Float32T,
-					), createVirtual(
-						ctx,
-						telem.Float32T,
-					)
+					readable := createVirtual(ctx, telem.Float32T)
+					secret := createVirtual(ctx, telem.Float32T)
 					streamer, done := stream(
 						readerCtx(ctx, readable),
 						channel.Keys{readable.Key()},
@@ -1772,13 +1752,8 @@ var _ = Describe("Framer", func() {
 			It(
 				"Should apply a later request that adds a channel the subject can read",
 				func(ctx SpecContext) {
-					first, second := createVirtual(
-						ctx,
-						telem.Float32T,
-					), createVirtual(
-						ctx,
-						telem.Float32T,
-					)
+					first := createVirtual(ctx, telem.Float32T)
+					second := createVirtual(ctx, telem.Float32T)
 					streamer, _ := stream(
 						readerCtx(ctx, first, second),
 						channel.Keys{first.Key()},

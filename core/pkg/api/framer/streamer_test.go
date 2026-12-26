@@ -10,19 +10,14 @@
 package framer_test
 
 import (
-	"fmt"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -72,36 +67,4 @@ func receiveSamples(client streamerClient, ch channel.Key) [][]byte {
 		}
 	}
 	return out
-}
-
-// calculate creates a calculated channel and returns its calculation.
-func calculate(ctx SpecContext, expression string) calculation.Calculation {
-	GinkgoHelper()
-	output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-		Name:       UniqueChannelName(),
-		Expression: expression,
-	}))
-	return MustSucceed(creator.CalculationOf(ctx, output.Key()))
-}
-
-// setExpression returns the action that sets the expression of a calculation.
-func setExpression(expression string) calculation.Action {
-	return calculation.NewSetExpressionAction(
-		calculation.SetExpressionPayload{Expression: expression},
-	)
-}
-
-// edit sets the expression of c through an action.
-func edit(ctx SpecContext, c calculation.Calculation, expression string) {
-	GinkgoHelper()
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		_, err := svc.Calculation.NewWriter(tx).
-			Apply(ctx, c.Key, setExpression(expression))
-		return err
-	})).To(Succeed())
-}
-
-// times returns an expression that multiplies ch by n.
-func times(ch channel.Channel, n int) string {
-	return fmt.Sprintf("return %s * %d", ch.Name, n)
 }

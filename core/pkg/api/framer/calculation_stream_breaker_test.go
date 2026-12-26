@@ -166,13 +166,8 @@ var _ = Describe("Calculation change stream breaker", func() {
 		"Should not send an edit that makes a calculation read a channel that the "+
 			"subject cannot read when a later edit in the same commit undoes it",
 		func(ctx SpecContext) {
-			visible, secret := createVirtual(
-				ctx,
-				telem.Float32T,
-			), createVirtual(
-				ctx,
-				telem.Float32T,
-			)
+			visible := createVirtual(ctx, telem.Float32T)
+			secret := createVirtual(ctx, telem.Float32T)
 			c := calculate(ctx, times(visible, 2))
 			ch := find(ctx, "sy_calculation_action_set")
 			open(ctx, ch, links(c)...)
@@ -278,13 +273,8 @@ var _ = Describe("Calculation change stream breaker", func() {
 		"Should send the delete of a calculation only to a subject that may "+
 			"retrieve it",
 		func(ctx SpecContext) {
-			visible, secret := createVirtual(
-				ctx,
-				telem.Float32T,
-			), createVirtual(
-				ctx,
-				telem.Float32T,
-			)
+			visible := createVirtual(ctx, telem.Float32T)
+			secret := createVirtual(ctx, telem.Float32T)
 			readable := calculate(ctx, times(visible, 2))
 			denied := calculate(ctx, times(secret, 2))
 			ch := find(ctx, "sy_calculation_delete")
