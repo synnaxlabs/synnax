@@ -176,6 +176,15 @@ impl Snapshot {
         state["data"].as_str()
     }
 
+    /// Returns the newest release, unless the Core went back from it and refuses it now.
+    pub fn offer(&self) -> Option<Version> {
+        self.latest.filter(|latest| {
+            self.update.as_ref().is_none_or(|update| {
+                update["refused"] != true || update["to"] != latest.to_string()
+            })
+        })
+    }
+
     /// Returns whether a Core that works still has the password that it made itself.
     pub fn is_setup_left(&self) -> bool {
         self.condition == Condition::Running
