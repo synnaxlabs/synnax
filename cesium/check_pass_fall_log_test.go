@@ -667,27 +667,19 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			To(Equal(keptSeconds(map[int64]int32{1: 1, 3: 2, 4: 0, 5: 5})))
 	})
 
-	// commitDuringPass writes an old root of index 1, with the stamps in seconds, and
-	// of key 2 with one pointer over the samples from pointer[0] up to pointer[1]. It
-	// holds the pass before its first read and makes each of commits, a second and a
-	// value, in order, each with its own writer of key 2 with the index as its clock.
-	// With parted, the switch at the open moves the records of both keys to a part
-	// first. It returns the database once the pass ends its round, with the errors of
-	// each writer.
-	commitDuringPass := func(
+	// changeDuringPass writes an old root of keys, holds the pass before its first
+	// read, and calls change. With parted, the switch at the open first moves the
+	// records of the keys to a part. It returns the database once the pass ends its
+	// round.
+	changeDuringPass := func(
 		ctx SpecContext,
-		stamps []int64,
-		pointer [2]int,
 		parted bool,
-		commits ...[2]int64,
-	) (*cesium.DB, xfs.FS, *observer.ObservedLogs, func(), []error) {
+		change func(*cesium.DB),
+		keys ...oldlayout.Key,
+	) (*cesium.DB, xfs.FS, *observer.ObservedLogs, func()) {
 		GinkgoHelper()
 		disk := xfs.NewMem()
-		Expect(oldlayout.Write(
-			disk,
-			fallenKey(1, 1, stamps, [2]int{0, len(stamps)}),
-			fallenKey(2, 1, stamps, pointer),
-		)).To(Succeed())
+		Expect(oldlayout.Write(disk, keys...)).To(Succeed())
 		gate := newOpGateFS(disk)
 		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 		opts := []cesium.Option{cesium.WithInstrumentation(ins)}
@@ -708,30 +700,55 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 				Expect(ch.Len()).To(BeZero())
 			}
 		}
-		errs := make([]error, len(commits))
-		for i, c := range commits {
-			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{2},
-				Types:    testutil.Types(withIndex(1, 2, telem.Int32T)...),
-				Clock:    1,
-				Start:    telem.TimeStamp(c[0]) * telem.SecondTS,
-			})
-			if err != nil {
-				errs[i] = err
-				continue
-			}
-			frame := telem.UnaryFrame(
-				cesium.ChannelKey(2),
-				telem.NewSeriesV(int32(c[1])),
-			)
-			if _, _, err = w.Write(ctx, frame, nil); err == nil {
-				_, _, err = w.Commit(ctx, nil)
-			}
-			// A writer closes with the error of its failed write or commit.
-			errs[i] = errors.Join(err, w.Close(ctx))
-		}
+		change(db)
 		close(gate.release)
 		Eventually(counted(logs, roundDone)).Should(Equal(1))
+		return db, disk, logs, closeDB
+	}
+
+	// commitDuringPass is changeDuringPass of index 1, with the stamps in seconds, and
+	// of key 2 with one pointer over the samples from pointer[0] up to pointer[1]. It
+	// makes each of commits, a second and a value, in order, each with its own writer
+	// of key 2 with the index as its clock, and also returns the errors of each writer.
+	commitDuringPass := func(
+		ctx SpecContext,
+		stamps []int64,
+		pointer [2]int,
+		parted bool,
+		commits ...[2]int64,
+	) (*cesium.DB, xfs.FS, *observer.ObservedLogs, func(), []error) {
+		GinkgoHelper()
+		errs := make([]error, len(commits))
+		change := func(db *cesium.DB) {
+			for i, c := range commits {
+				w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{2},
+					Types:    testutil.Types(withIndex(1, 2, telem.Int32T)...),
+					Clock:    1,
+					Start:    telem.TimeStamp(c[0]) * telem.SecondTS,
+				})
+				if err != nil {
+					errs[i] = err
+					continue
+				}
+				frame := telem.UnaryFrame(
+					cesium.ChannelKey(2),
+					telem.NewSeriesV(int32(c[1])),
+				)
+				if _, _, err = w.Write(ctx, frame, nil); err == nil {
+					_, _, err = w.Commit(ctx, nil)
+				}
+				// A writer closes with the error of its failed write or commit.
+				errs[i] = errors.Join(err, w.Close(ctx))
+			}
+		}
+		db, disk, logs, closeDB := changeDuringPass(
+			ctx,
+			parted,
+			change,
+			fallenKey(1, 1, stamps, [2]int{0, len(stamps)}),
+			fallenKey(2, 1, stamps, pointer),
+		)
 		return db, disk, logs, closeDB, errs
 	}
 
@@ -889,9 +906,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 
 	It(
 		"Should cut a key whose records all lie in a part with the clock that falls",
-		func(
-			ctx SpecContext,
-		) {
+		func(ctx SpecContext) {
 			db, disk, logs, _, _ := commitDuringPass(
 				ctx,
 				[]int64{10, 20, 30, 25, 40},
@@ -912,32 +927,63 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		"Should cut a clock that falls after a delete of a channel with all its records "+
 			"in a part",
 		func(ctx SpecContext) {
-			disk := xfs.NewMem()
 			stamps := []int64{10, 20, 30, 25, 40}
-			Expect(oldlayout.Write(
-				disk,
+			db, _, logs, _ := changeDuringPass(
+				ctx,
+				true,
+				func(db *cesium.DB) {
+					Expect(db.Delete([]cesium.ChannelKey{3})).To(Succeed())
+				},
 				fallenKey(1, 1, stamps, [2]int{0, 5}),
 				fallenKey(2, 1, stamps, [2]int{0, 5}),
 				fallenKey(3, 1, stamps, [2]int{0, 5}),
-			)).To(Succeed())
-			gate := newOpGateFS(disk)
-			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
-			db, _ := startPass(
-				ctx,
-				gate,
-				func() { gate.arm("read", ".domain") },
-				cesium.WithInstrumentation(ins),
-				cesium.WithPartSize(telem.Byte),
 			)
-			Eventually(gate.waiting).Should(Receive())
-			(&heads{logs: logs}).await(2)
-			Expect(db.Delete([]cesium.ChannelKey{3})).To(Succeed())
-			close(gate.release)
-			Eventually(counted(logs, roundDone)).Should(Equal(1))
 			Expect(logs.FilterMessage(failedCheck).AllUntimed()).To(BeEmpty())
 			Expect(counted(logs, riseCut)()).To(Equal(1))
 			Expect(valuesAt(ctx, db, 25)).To(BeEmpty())
 			Expect(valuesAt(ctx, db, 40)).To(Equal([]int32{5}))
+		},
+	)
+
+	It(
+		"Should keep the samples of a key on another clock at the times of a cut of the "+
+			"clock of its deleted samples",
+		func(ctx SpecContext) {
+			// The cut of the stamp 25 takes the times after 30 and before 40.
+			stamps, seconds := []int64{10, 20, 30, 25, 40}, []int64{10, 20, 30, 35, 40}
+			db, _, logs, _ := changeDuringPass(
+				ctx,
+				true,
+				func(db *cesium.DB) {
+					keys := []cesium.ChannelKey{2}
+					Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).
+						To(Succeed())
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{3, 2},
+						Types:    testutil.Types(withIndex(3, 2, telem.Int32T)...),
+						Clock:    3,
+						Start:    10 * telem.SecondTS,
+					}))
+					for _, s := range seconds {
+						mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{3, 2},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(telem.TimeStamp(s)),
+								telem.NewSeriesV(int32(s)),
+							},
+						))
+						Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+					}
+					Expect(w.Close(ctx)).To(Succeed())
+				},
+				fallenKey(1, 1, stamps, [2]int{0, 5}),
+				fallenKey(2, 1, stamps, [2]int{0, 5}),
+			)
+			for _, s := range seconds {
+				Expect(valuesAt(ctx, db, s)).To(Equal([]int32{int32(s)}))
+			}
+			Expect(logs.FilterMessage(failedCheck).AllUntimed()).To(BeEmpty())
+			Expect(counted(logs, riseCut)()).To(Equal(1))
 		},
 	)
 
