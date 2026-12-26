@@ -44,7 +44,9 @@ export const Preview = ({
   const base = { direction, selected, sources };
   const names =
     planOf(current, { ...base, count: ahead(count), named: NONE })?.names ?? [];
-  const { data: found } = Channel.useResultMultiple({ where: { name: { in: names } } });
+  const { data: found } = Channel.useResultMultiple(
+    names.length === 0 ? null : { where: { name: { in: names } } },
+  );
   const plan = planOf(current, {
     ...base,
     count,

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, table } from "@synnaxlabs/client";
+import { type channel, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -489,6 +489,30 @@ describe("Table editing", () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(await retrieve()).toEqual(before);
       expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should fill from the table as it was at the release", async () => {
+      const [first, second, , , fifth] = await createChannels(1, 2, 3, 4, 5);
+      const { key, stored } = await setup({ start: ["b1"], channel: first.key });
+      const to = dragBy(1);
+      await expect.poll(texts).toEqual([second.name]);
+      const { config } = await stored("b1");
+      const retrieve = client.channels.retrieve.bind(client.channels);
+      // Another person changes the source while the fill looks up its channels.
+      const spy = vi
+        .spyOn(client.channels, "retrieve")
+        .mockImplementationOnce(async () => {
+          const changed = { ...config, channel: fifth.key } as Table.Cell.Config;
+          await client.tables.dispatch(key, [
+            table.setCell({ cell: { key: "b1", config: changed } }),
+          ]);
+          return await retrieve([first.key]);
+        });
+      pointer("Up", document.body, to);
+      await expect
+        .poll(async () => (await stored("b2")).config)
+        .toMatchObject({ units: "u1", channel: second.key });
+      spy.mockRestore();
     });
 
     it("should keep the focus of the table and select no text", async () => {

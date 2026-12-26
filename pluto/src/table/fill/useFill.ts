@@ -56,27 +56,20 @@ export const useFill = ({
   const addStatus = Status.useAdder();
   return (options) =>
     handleError(async () => {
-      const { selected } = options;
-      const before = getCurrent();
-      if (before == null) return;
-      const keys = sourcesOf(before, selected);
-      let sources = new Map<channel.Key, channel.Payload>();
-      let named = new Map<string, channel.Payload[]>();
-      if (keys.length > 0) {
-        if (client == null)
-          throw new DisconnectedError("Cannot fill cells: no Core connected.");
-        const found = await client.channels.retrieve({ where: { key: { in: keys } } });
-        sources = new Map(found.map((ch) => [ch.key, ch]));
-        const { names = [] } = planOf(before, { ...options, sources, named }) ?? {};
-        if (names.length > 0)
-          named = byName(
-            names,
-            await client.channels.retrieve({ where: { name: { in: names } } }),
-          );
-      }
+      if (client == null)
+        throw new DisconnectedError("Cannot fill cells: no Core connected.");
+      // An edit that lands during the lookups must not change what the preview showed.
       const current = getCurrent();
       if (current == null) return;
-      const plan = planOf(current, { ...options, sources, named });
+      const { selected } = options;
+      const held = await client.channels.retrieve(sourcesOf(current, selected));
+      const base = { ...options, sources: new Map(held.map((ch) => [ch.key, ch])) };
+      const { names = [] } = planOf(current, { ...base, named: new Map() }) ?? {};
+      const found =
+        names.length === 0
+          ? []
+          : await client.channels.retrieve({ where: { name: { in: names } } });
+      const plan = planOf(current, { ...base, named: byName(names, found) });
       if (plan == null || plan.cells.length === 0) return;
       const { actions, cells, missing } = plan;
       dispatch(actions);
