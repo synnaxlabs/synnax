@@ -78,6 +78,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -371,6 +372,9 @@ type Layer struct {
 	// LabJack owns the LabJack devices and the stored configuration records of the
 	// LabJack task types.
 	LabJack *labjack.Service
+	// Logix owns the Allen-Bradley Logix controllers and the stored configuration
+	// records of the Logix task types.
+	Logix *logix.Service
 	// Modbus owns the Modbus servers and the stored configuration records of the
 	// Modbus task types.
 	Modbus *modbus.Service
@@ -1423,6 +1427,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
+	if l.Logix, err = logix.OpenService(ctx, logix.ServiceConfig{
+		Instrumentation: cfg.Child("logix"),
+		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
+	}); !ok(err, l.Logix) {
+		return nil, err
+	}
 	if l.Modbus, err = modbus.OpenService(ctx, modbus.ServiceConfig{
 		Instrumentation: cfg.Child("modbus"),
 		DB:              cfg.Distribution.DB,
@@ -1599,7 +1612,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
-		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(),
+		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {
@@ -1698,6 +1711,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
+			resource.TypeLogixController: l.Logix.Controllers.Resources(),
 			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
 			resource.TypeRTSPCamera:      l.RTSP.Cameras.Resources(),
 			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
@@ -2043,6 +2057,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeSerialPort,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeLogixController,
 	resource.TypeRTSPCamera,
 }
 
@@ -2084,6 +2099,7 @@ var typedDevices = []resource.Type{
 	resource.TypeUDPSocket,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeLogixController,
 	resource.TypeRTSPCamera,
 }
 

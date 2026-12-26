@@ -107,6 +107,8 @@ const (
 	TypeRTSPCamera Type = versions.TypeRTSPCamera
 	// TypeVideo identifies a video view.
 	TypeVideo Type = versions.TypeVideo
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = versions.TypeLogixController
 )
 
 // ID is a unique identifier for a Resource. An example:
