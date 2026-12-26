@@ -81,7 +81,6 @@ var _ = Describe("Check: a calculation opened on a quiet rig", func() {
 			write(r, "pf")
 		}
 		MustSucceed2(r.w.Commit())
-		// A commit can return before its frames pass, and a read must not get them.
 		first.skip(r.flow[0], 3*frameSize)
 		first.close()
 		return r

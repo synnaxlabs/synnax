@@ -220,7 +220,9 @@ func (s useStream) next(description ...any) framer.Frame {
 	return res.Frame
 }
 
-// skip reads frames until they have given n samples of key.
+// skip reads frames until they have given n samples of key. A write or a commit can
+// return before its frames pass, and a read that opens then still gets them. A spec
+// whose read must not get them skips them on another stream first.
 func (s useStream) skip(key channel.Key, n int) {
 	GinkgoHelper()
 	for n > 0 {
@@ -650,9 +652,12 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 					telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(value),
 				}, group))).To(BeTrue())
 			}
+			first := c.streamKeys(ctx, pressure)
 			write(offset, 0, 1000)
 			write(pressure, 1, 1)
 			MustSucceed2(w.Commit())
+			first.skip(pressure[0], 1)
+			first.close()
 			s := c.stream(ctx, output, echo)
 			var got []useOutput
 			pass := func(at float64) {
@@ -726,10 +731,12 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			s             useStream
 			got, averages []useOutput
 			sent          []float64
+			first         = c.streamKeys(ctx, pressure)
 		)
 		for at := 0.0; at <= last; at++ {
 			if at == opens {
 				MustSucceed2(w.Commit())
+				first.close()
 				s = c.stream(ctx, output, average)
 			}
 			if at < quietFrom && math.Mod(at, 10) == 0 {
@@ -739,6 +746,9 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 				}
 			}
 			write(pressure, at+0.5, at)
+			if at < opens {
+				first.skip(pressure[0], 1)
+			}
 			for at >= opens && (len(got) == 0 || got[len(got)-1].stamp < at+0.5) {
 				fr := s.next("no output at %v s", at+0.5)
 				got = outputsOf(fr, output, got)
@@ -943,8 +953,7 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				Expect(w.Write(framed(w, a, pressure))).To(BeTrue())
 			}
 			// At the first stamps of all, flow has no value yet, and then no input
-			// leads, so the outputs differ from the echoes. A write returns before its
-			// frame passes, so without a wait the first read can get those stamps.
+			// leads, so the outputs differ from the echoes.
 			first := c.streamKeys(ctx, pressure)
 			for range 3 {
 				write()
@@ -1234,7 +1243,10 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				telem.NewSeries(late), telem.NewSeries(values),
 			}, pressure, flow))).To(BeTrue())
 		}
+		first := c.streamKeys(ctx, pressure)
 		write(0, 1)
+		first.skip(pressure[0], 1)
+		first.close()
 		s := c.stream(ctx, output)
 		write(1, frameSize)
 		var got []useOutput
