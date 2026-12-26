@@ -168,23 +168,24 @@ var _ = Describe("Old time-series files", func() {
 		dropBackup()
 		disk := &spaceFS{FS: vfs.Default, free: free, total: 1000 * gb, err: readErr}
 		// The clock stands still, so after the reading of the open, only the engine
-		// reads the space, once for each old file in a pass.
+		// reads the space, once in a pass with no room.
 		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 		l, stop := start(ctx, storage.LayerConfig{
 			Instrumentation: ins,
 			KVFS:            disk,
 			Clock:           timetestutil.NewClock(time.Now()),
 		})
-		Eventually(disk.readings).Should(BeNumerically(">=", 3))
-		// A delete starts another pass. Its first reading comes after the end of each
-		// copy of the pass before.
+		Eventually(disk.readings).Should(BeNumerically(">=", 2))
+		// A delete starts another pass. Its reading comes after the end of each copy of
+		// the pass before.
+		before := disk.readings()
 		Expect(l.TS.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{dataCh.Key},
 			nil,
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
-		Eventually(disk.readings).Should(BeNumerically(">=", 4))
+		Eventually(disk.readings).Should(BeNumerically(">", before))
 		stop()
 		Expect(olds()).To(HaveLen(2))
 		Expect(files("*.seg")()).To(BeEmpty())

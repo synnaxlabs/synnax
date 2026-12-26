@@ -180,7 +180,7 @@ func (c *checker) run(ctx context.Context) error {
 		again, err := c.round(ctx)
 		if err == nil {
 			c.l.Debug("finished a round of the check pass")
-			// It copies an old data file only once each of its segments is checked.
+			// The compactor waits for the checks of each segment of an old data file.
 			c.e.rewrites.signal()
 			if !again {
 				return nil

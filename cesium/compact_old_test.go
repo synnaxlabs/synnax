@@ -38,18 +38,22 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// oldFilesOf returns the paths of the old data files under fs that hold bytes.
-func oldFilesOf(fs xfs.FS) []string {
-	GinkgoHelper()
+// oldFilesOf returns the paths of the old data files under fs that hold bytes. It fails
+// when a file goes while it reads.
+func oldFilesOf(fs xfs.FS) ([]string, error) {
+	files, err := treeOf(fs)
+	if err != nil {
+		return nil, err
+	}
 	var olds []string
-	for name, b := range filesOf(fs) {
+	for name, b := range files {
 		n, ok := strings.CutSuffix(path.Base(name), ".domain")
 		if _, err := strconv.ParseUint(n, 10, 16); ok && err == nil && len(b) > 0 {
 			olds = append(olds, name)
 		}
 	}
 	slices.Sort(olds)
-	return olds
+	return olds, nil
 }
 
 // noRenameFS refuses each rename of a file of an old compaction, as Windows does while
@@ -123,7 +127,7 @@ var _ = Describe("Copies of old data files", func() {
 		closeDB()
 		return held
 	}
-	olds := func() []string { return oldFilesOf(disk) }
+	olds := func() ([]string, error) { return oldFilesOf(disk) }
 	copyOf := func() *fault.FS {
 		GinkgoHelper()
 		disk.Writeback()
@@ -415,7 +419,7 @@ var _ = Describe("Copies of old data files", func() {
 		check(ctx, 1)
 		zero(disk, "1/1.domain", 3*blockSamples*8, 8)
 		_, closeDB := open(ctx, roomy)
-		// The files go in rising order of key.
+		// Files of one size go in rising order of key.
 		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
 		closeDB()
 		Expect(errs.sent()).To(ConsistOf(MatchError(place.ErrCorrupt)))
@@ -470,7 +474,7 @@ var _ = Describe("Copies of old data files", func() {
 			)
 			const step = 10 * time.Millisecond
 			var took time.Duration
-			Eventually(func() []string {
+			Eventually(func() ([]string, error) {
 				if fake.Pending() > base {
 					fake.Advance(step)
 					took += step
@@ -513,7 +517,7 @@ var _ = Describe("Copies of old data files", func() {
 		) {
 			probe := copyOf()
 			_, closeDB := openConverted(ctx, probe, options(roomy)...)
-			Eventually(func() []string { return oldFilesOf(probe) }).Should(BeEmpty())
+			Eventually(oldFilesOf).WithArguments(probe).Should(BeEmpty())
 			closeDB()
 			size := int64(0)
 			for name, b := range filesOf(probe) {
@@ -524,7 +528,7 @@ var _ = Describe("Copies of old data files", func() {
 			Expect(size).To(BeNumerically(">", 8*oldSamples))
 			room.Store(size - 1)
 			_, closeDB = open(ctx, free)
-			Eventually(asked.Load).Should(BeNumerically(">=", 2))
+			Eventually(asked.Load).Should(BeNumerically(">=", 1))
 			closeDB()
 			Expect(olds()).To(Equal([]string{"1/1.domain", "2/1.domain"}))
 			room.Store(size)
@@ -533,10 +537,29 @@ var _ = Describe("Copies of old data files", func() {
 			Expect(errs.sent()).To(BeEmpty())
 		})
 
+		It("Should copy the smallest file that frees nothing first", func(
+			ctx SpecContext,
+		) {
+			// A delete of one block of eight frees too little for a copy of its own.
+			db, closeDB := open(ctx, nil)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{oldData},
+				nil,
+				stamp(0).Range(stamp(blockSamples)),
+			)).To(Succeed())
+			closeDB()
+			// Only the copy of seven blocks fits, and only at the first call.
+			room.Store(8 * oldSamples)
+			open(ctx, func() telem.Size { return telem.Size(room.Swap(0)) })
+			Eventually(olds).Should(Equal([]string{"1/1.domain"}))
+			Expect(errs.sent()).To(BeEmpty())
+		})
+
 		It("Should copy a file with deleted samples with no room, and try the others "+
 			"again once it is gone", func(ctx SpecContext) {
 			db, _ := open(ctx, free)
-			Eventually(asked.Load).Should(BeNumerically(">=", 2))
+			Eventually(asked.Load).Should(BeNumerically(">=", 1))
 			before := asked.Load()
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -571,7 +594,7 @@ var _ = Describe("Copies of old data files", func() {
 			db, _ := openConverted(ctx, gate, options(free)...)
 			release := sync.OnceFunc(func() { close(gate.release) })
 			DeferCleanup(release)
-			Eventually(asked.Load).Should(BeNumerically(">=", 2))
+			Eventually(asked.Load).Should(BeNumerically(">=", 1))
 			before := asked.Load()
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -588,6 +611,35 @@ var _ = Describe("Copies of old data files", func() {
 			Eventually(olds).Should(BeEmpty())
 			Expect(errs.sent()).To(BeEmpty())
 		})
+	})
+
+	It("Should make no copy of a deleted clock that data still uses", func(
+		ctx SpecContext,
+	) {
+		write(oldSamples)
+		check(ctx, 1)
+		db, closeDB := open(ctx, nil)
+		Expect(db.Delete([]cesium.ChannelKey{oldIndex})).To(Succeed())
+		closeDB()
+		var created atomic.Int32
+		fs := createFS{FS: disk, onCreate: func(name string) {
+			if strings.HasSuffix(name, ".seg") {
+				created.Add(1)
+			}
+		}}
+		db, _ = openConverted(ctx, fs, options(roomy)...)
+		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
+		data := []cesium.ChannelKey{oldData}
+		for i := range 3 {
+			// Each delete starts another pass, and frees too little for a copy.
+			Expect(db.DeleteTimeRange(
+				ctx, data, nil, stamp(i).Range(stamp(i+1)),
+			)).To(Succeed())
+			Consistently(created.Load).Should(BeEquivalentTo(1))
+		}
+		Expect(db.Delete(data)).To(Succeed())
+		Eventually(disk.Exists).WithArguments("1").Should(BeFalse())
+		Expect(errs.sent()).To(BeEmpty())
 	})
 
 	DescribeTable("Should preview the space that a delete frees", func(
@@ -624,7 +676,7 @@ var _ = Describe("Copies of old data files", func() {
 			hold.Store(false)
 			db, closeDB = openConverted(ctx, fs, opts...)
 			if room != nil {
-				Eventually(func() []string { return oldFilesOf(fs) }).Should(BeEmpty())
+				Eventually(oldFilesOf).WithArguments(fs).Should(BeEmpty())
 			}
 			size = MustSucceed(db.DiskSize(ctx))
 			closeDB()
@@ -703,16 +755,14 @@ var _ = Describe("Copies of old data files", func() {
 			for i, image := range im.list {
 				for _, fs := range []*fault.FS{image.strict, image.lossy} {
 					By(fmt.Sprintf("image %d, lossy %v", i, fs == image.lossy))
-					if len(oldFilesOf(fs)) < 2 {
+					if len(MustSucceed(oldFilesOf(fs))) < 2 {
 						gone++
 					}
 					db, closeDB := openConverted(ctx, fs, options(nil)...)
 					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
 					closeDB()
 					db, closeDB = openConverted(ctx, fs, options(roomy)...)
-					Eventually(
-						func() []string { return oldFilesOf(fs) },
-					).Should(BeEmpty())
+					Eventually(oldFilesOf).WithArguments(fs).Should(BeEmpty())
 					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
 					Expect(segFiles(fs, oldData)).To(HaveLen(1))
 					closeDB()

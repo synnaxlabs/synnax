@@ -297,11 +297,12 @@ func (s *State) Bounds() Bounds { return s.cfg.Bounds }
 
 // Replay applies the records of the durable entry of sequence, in replay mode, before
 // Run. For a Tombstone, it first gets the part records that the Tombstone cuts from
-// Config.Preload, and for a Check, the record of its key at its stamp when only a part
-// holds its segment, unless PutBack put them back. It returns the error of
-// Config.Preload. It returns an error that wraps ErrRefused for a record that breaks a
-// rule, or log.ErrUnknown for one this binary does not apply. It reads no part for a
-// Commit, whose writer checked the parts before it logged it.
+// Config.Preload, unless PutBack put them back. For a Check, and for a Replace whose
+// old segment Gone did not mark, it does so for the record of the segment when only a
+// part holds it. It returns the error of Config.Preload. It returns an error that wraps
+// ErrRefused for a record that breaks a rule, or log.ErrUnknown for one this binary
+// does not apply. It reads no part for a Commit, whose writer checked the parts before
+// it logged it.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.pushDead()
 	defer s.core.count.end()
@@ -347,14 +348,9 @@ func (s *State) restore(records []log.Record) error {
 		case *log.Check:
 			s.core.putBackSegment(r.Key, r.Segment, telem.TimeStamp(r.At), &s.pre)
 		case *log.Replace:
-			if s.core.gone.Contains(r.Old) {
-				continue
-			}
-			// The entry of a Replace holds the Create of its new segment.
-			for _, r2 := range records {
-				if made, ok := r2.(*log.Create); ok && made.Segment == r.New {
-					s.core.putBackReplaced(made.Key, r, &s.pre)
-				}
+			key, ok := createdKey(records, r.New)
+			if ok && !s.core.gone.Contains(r.Old) {
+				s.core.putBackReplaced(key, r, &s.pre)
 			}
 		case *log.Tombstone:
 			ch := s.core.channels[r.Key]

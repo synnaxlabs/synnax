@@ -34,7 +34,7 @@ type oldFiles struct {
 	// files holds the files in rising order of key, then of number. Only the start and
 	// run of the compactor use it.
 	files []*oldData
-	// short is true once a pass left a file for want of room.
+	// short is true once a pass ended for want of room.
 	short bool
 }
 
@@ -118,8 +118,9 @@ func (o *oldFiles) search(f oldFile) (int, bool) {
 }
 
 // refreshOld reads again the old segments that changed names, and the size of each file
-// that has none yet. It drops each file with no live segment left, and each file of a
-// key whose records it cannot read, whose error goes to the error handler.
+// that has none yet. It drops each file that is gone or has no live segment left. It
+// also drops each file whose size it cannot read, and each file of a key whose records
+// it cannot read, and sends the error to the error handler.
 func (c *compactor) refreshOld(changed map[ChannelKey]telem.TimeRange) {
 	for key, tr := range changed {
 		if err := c.refreshKey(key, tr); err != nil {
@@ -257,8 +258,11 @@ func (c *compactor) copyOldSegment(
 	count := c.e.register()
 	defer c.e.unregister(count)
 	seg, ok, err := c.e.record(key, s)
-	if err != nil || !ok {
-		return !ok && err == nil, err
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return true, nil
 	}
 	cand, ok := c.e.state.OldCandidate(key, seg)
 	if !ok {

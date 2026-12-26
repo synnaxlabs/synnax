@@ -1024,16 +1024,7 @@ func (e *engine) orphans(
 		named[seg.ID] = max(named[seg.ID], com.FileOffset(com.Length))
 	}
 	files := make(map[oldFile]int)
-	// olds names the old data files of segments: true for a live segment, and false for
-	// dead ones alone, whose unlink the replay asked for.
-	olds := make(map[string]bool)
-	e.cover.Lock()
-	for _, d := range e.cover.dead {
-		if d.File != 0 {
-			olds[names.Data(d.Key, 0, d.File)] = false
-		}
-	}
-	e.cover.Unlock()
+	olds := oldNames{live: set.New[string](), dead: e.deadOldNames()}
 	name := func(key ChannelKey, seg state.Segment) {
 		each(key, seg)
 		if seg.Checked {
@@ -1041,7 +1032,7 @@ func (e *engine) orphans(
 		}
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
-			olds[names.Data(key, seg.ID, seg.File)] = true
+			olds.live.Add(names.Data(key, seg.ID, seg.File))
 			return
 		}
 		keep(key, seg)
@@ -1079,6 +1070,37 @@ func (e *engine) orphans(
 	return e.removeOld(copies, detached)
 }
 
+// oldNames holds the names of the old data files of live segments, and those of the
+// segments that were dead before the orphan pass, whose unlink can be in progress.
+type oldNames struct{ live, dead set.Set[string] }
+
+// deadOldNames returns the name of the old data file of each dead segment of cover.
+func (e *engine) deadOldNames() set.Set[string] {
+	dead := set.New[string]()
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	for _, d := range e.cover.dead {
+		if d.File != 0 {
+			dead.Add(names.Data(d.Key, d.Segment, d.File))
+		}
+	}
+	return dead
+}
+
+// warnUnnamed logs info, the file name, when it is an old data file with bytes that
+// olds does not hold. No later open removes it.
+func (e *engine) warnUnnamed(name string, info xfs.FileInfo, olds oldNames) {
+	if _, old := names.ParseOldData(info.Name()); !old || info.Size() == 0 ||
+		olds.live.Contains(name) || olds.dead.Contains(name) {
+		return
+	}
+	e.L.Warn(
+		"an old data file that no record names stays on the disk",
+		zap.String("file", name),
+		zap.Int64("size", info.Size()),
+	)
+}
+
 // sweepDirs runs orphansOf on each channel directory of a key that unread does not
 // hold, and returns the directories that an old delete renamed and the copies of old
 // truncates.
@@ -1087,7 +1109,7 @@ func (e *engine) sweepDirs(
 	unread set.Set[ChannelKey],
 	named map[uint64]int64,
 	checked set.Set[uint64],
-	olds map[string]bool,
+	olds oldNames,
 ) (detached, copies []string, err error) {
 	infos, err := e.fs.List("")
 	if err != nil {
@@ -1229,18 +1251,17 @@ func mayHold(p state.Part, ch *state.Channel) bool {
 // orphansOf runs the orphan pass in the directory of key. It removes each segment file
 // that named does not name, and each check file of a segment that checked does not
 // hold. It cuts each other segment file to the size that named gives its identity.
-// stored is true when the head or a part holds a segment of key, and olds holds the old
-// data files that a segment names, true for a live one. With WithVersion0Rewritable, it
-// logs each other old data file with bytes, which no later open removes. The conversion
-// skipped the directory of any other key, or found no sample in it, so the pass changes
-// no leftover there, and only the open that converts logs them. It returns copies with
-// the copies of old truncates in the directory added.
+// stored is true when the head or a part holds a segment of key. The conversion skipped
+// the directory of any other key, or found no sample in it, so the pass changes no
+// leftover there, and only the open that converts logs them. With
+// WithVersion0Rewritable, it logs each old data file that olds does not hold. It
+// returns copies with the copies of old truncates in the directory added.
 func (e *engine) orphansOf(
 	key ChannelKey,
 	stored bool,
 	named map[uint64]int64,
 	checked set.Set[uint64],
-	olds map[string]bool,
+	olds oldNames,
 	copies []string,
 ) ([]string, error) {
 	dir := names.Dir(key)
@@ -1261,15 +1282,8 @@ func (e *engine) orphansOf(
 			}
 		}
 		if !names.IsSegmentOrCheck(name) {
-			_, old := names.ParseOldData(info.Name())
-			_, used := olds[name]
-			if old && !used && info.Size() > 0 && stored && !e.converted &&
-				e.rewritesOld {
-				e.L.Warn(
-					"an old data file that no record names stays on the disk",
-					zap.String("file", name),
-					zap.Int64("size", info.Size()),
-				)
+			if stored && !e.converted && e.rewritesOld {
+				e.warnUnnamed(name, info, olds)
 			}
 			continue
 		}
@@ -1335,10 +1349,10 @@ func (e *engine) removeCopies(copies []string) error {
 func (e *engine) oldCompaction(
 	name string,
 	infos []xfs.FileInfo,
-	olds map[string]bool,
+	olds oldNames,
 ) bool {
 	old, temp := strings.CutSuffix(name, convert.TempSuffix)
-	read := temp && olds[old] &&
+	read := temp && olds.live.Contains(old) &&
 		!slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
 			return info.Name() == path.Base(old)
 		})

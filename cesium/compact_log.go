@@ -37,9 +37,10 @@ const lengthSize = 4
 // errNoFit stops the first read of an encoding that takes more than its limit.
 var errNoFit = errors.New("progressions do not fit")
 
-// compactor rewrites the candidates of the state into new segments that hold only their
-// live bytes, one segment at a time. Each job of a rewrite runs on the executor: it
-// reads, checks, and copies at most rewriteChunk live bytes of the old segment.
+// compactor rewrites the candidates of the state, and the segments of the old data
+// files of olds, into new segments that hold only their live bytes, one segment at a
+// time. Each job of a rewrite runs on the executor: it reads, checks, and copies at
+// most rewriteChunk live bytes of the old segment.
 type compactor struct {
 	e *engine
 	// reads paces the bytes that the jobs read, and files the copies that free no
@@ -133,20 +134,27 @@ var errSourceFailed = errors.New("failed to read the file of the segment")
 type unit struct {
 	cand state.Candidate
 	old  *oldData
-	// rank orders the units, and size those of the lowest rank: the bytes to copy.
-	rank int
+	// rank orders the units, and size those of one rank: the bytes to copy, or zero for
+	// a candidate that a rewrite only encodes.
+	rank rank
 	size telem.Size
 }
 
-// The ranks of the units of a pass.
+// rank is the place of a unit in the order of a pass.
+type rank int8
+
 const (
-	reclaims int = iota
+	// reclaims is a unit whose copy frees enough space.
+	reclaims rank = iota
+	// encodesNext is a candidate that a rewrite only encodes, past the last one that a
+	// pass tried, and encodes is each other one.
 	encodesNext
 	encodes
+	// converts is an old data file whose copy frees too little space.
 	converts
 )
 
-// files returns the number of files that the copy of u makes.
+// files returns the number of files that the copy of u leaves.
 func (u unit) files() int64 {
 	if u.old != nil {
 		return int64(len(u.old.segs))
@@ -157,7 +165,8 @@ func (u unit) files() int64 {
 // units returns candidates and the old data files that can go, in the order of a pass:
 // first each one that a rewrite frees enough of, the one with the fewest live bytes
 // first, then the candidates that a rewrite only encodes, in rising order of identity
-// from the last one that a pass tried, then the other old data files.
+// from the last one that a pass tried, then the other old data files, the one with the
+// smallest copy first.
 func (c *compactor) units(candidates []state.Candidate) []unit {
 	units := make([]unit, 0, len(candidates)+len(c.olds.files))
 	for _, cand := range candidates {
@@ -172,10 +181,14 @@ func (c *compactor) units(candidates []state.Candidate) []unit {
 		}
 		units = append(units, u)
 	}
+	c.e.keys.RLock()
+	defer c.e.keys.RUnlock()
 	for _, d := range c.olds.files {
 		copied, ready := d.copied()
 		switch {
-		case !ready:
+		// Replace refuses a segment of a deleted key, such as a clock that the data of
+		// other keys still uses.
+		case !ready || c.e.deleteRunning(d.key):
 		case c.olds.reclaimable(d, copied):
 			units = append(units, unit{old: d, size: copied})
 		default:
@@ -183,10 +196,7 @@ func (c *compactor) units(candidates []state.Candidate) []unit {
 		}
 	}
 	slices.SortStableFunc(units, func(a, b unit) int {
-		if a.rank != reclaims || b.rank != reclaims {
-			return cmp.Compare(a.rank, b.rank)
-		}
-		return cmp.Compare(a.size, b.size)
+		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.size, b.size))
 	})
 	return units
 }
@@ -197,9 +207,11 @@ func (c *compactor) units(candidates []state.Candidate) []unit {
 // once a signal waits, so that run frees the space of a new delete first. The next pass
 // goes on after the last candidate that it tried to encode, and wraps around, so a
 // clock that deletes keep changing holds up no other. It ends at the first failure that
-// the next one would meet too, such as a refused log write, and at the end of ctx.
+// the next one would meet too, such as a refused log write, at the first old data file
+// that frees nothing and has no room, and at the end of ctx.
 func (c *compactor) pass(ctx context.Context) error {
-	// The state has each change that takeChanged returns before the call of Candidates.
+	// Candidates returns after the state applied each of these changes, so refreshOld
+	// reads them.
 	changed := c.e.rewrites.takeChanged()
 	candidates, err := c.e.state.Candidates()
 	if err != nil {
@@ -217,9 +229,10 @@ func (c *compactor) pass(ctx context.Context) error {
 			}
 			yields = true
 			if u.rank == converts && u.size > c.olds.room() {
-				// The next removal of a file can make the room.
+				// No later copy is smaller. The next removal of a file can make the
+				// room.
 				c.olds.short = true
-				continue
+				return nil
 			}
 			c.files.limit.reserve(u.files() * newFileCost)
 		}

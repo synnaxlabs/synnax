@@ -65,7 +65,7 @@ func (c *core) candidacyOf(s *segEntry, pointers Pointers, length uint32) candid
 // the old file holds the rest of its space until each segment in it is copied. It is in
 // no list of candidates, which a head holds in memory.
 func (c *core) oldCandidacy(key uint32, seg *Segment) candidacy {
-	if !c.olds || c.threshold == 0 || seg.Version != 0 || !seg.Checked ||
+	if !c.takesOld || c.threshold == 0 || seg.Version != 0 || !seg.Checked ||
 		seg.Pointers.Len() > c.pointers {
 		return candidacy{}
 	}
@@ -338,6 +338,17 @@ func (c *core) checkReplace(r *log.Replace) error {
 		)
 	}
 	return nil
+}
+
+// createdKey returns the key of segment, which a Create of records makes, and false
+// when none does. The entry of a Replace holds the Create of its new segment.
+func createdKey(records []log.Record, segment uint64) (uint32, bool) {
+	for _, r := range records {
+		if made, ok := r.(*log.Create); ok && made.Segment == segment {
+			return made.Key, true
+		}
+	}
+	return 0, false
 }
 
 // putBackReplaced puts back from p the record of the old segment of r, a Replace of

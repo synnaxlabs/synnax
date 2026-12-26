@@ -551,9 +551,10 @@ segment. A block that fails its check keeps the whole file until the next open.
 
 An old file whose dead bytes pass the threshold of compaction goes with the rewrites
 that free space, and can use the same room as they do. Each other old file goes last,
-and only when its copy fits in the free space above twice the disk reserve of the Core.
-Without that rule, the copies of files of up to 1 GB would stop each recording on a disk
-that is nearly full.
+the smallest copy first, and only when its copy fits in the free space above twice the
+disk reserve of the Core. Without that rule, the copies of files of up to 1 GB would
+stop each recording on a disk that is nearly full. No pass copies a file of a deleted
+key, such as a clock that the data of other keys still uses.
 
 A binary refuses to open on a format version it does not know.
 
