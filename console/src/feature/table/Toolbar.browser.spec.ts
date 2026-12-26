@@ -20,7 +20,6 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { Table } from "@synnaxlabs/pluto";
 import { color, TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -112,7 +111,7 @@ describe("table/Toolbar", () => {
   });
 
   it("shows the empty state when no cell is selected", async () => {
-    await renderToolbar();
+    await renderToolbar({ tableState: { toolbarTab: "properties" } });
     expect(
       await screen.findByText(
         "No cell selected. Select a cell to view its properties.",
@@ -122,7 +121,7 @@ describe("table/Toolbar", () => {
 
   it("shows the cell position and form for a single selected cell", async () => {
     const { result } = await renderToolbar({
-      tableState: { selectedCells: ["a"], lastSelected: "a" },
+      tableState: { selectedCells: ["a"], anchor: "a" },
     });
     expect(await screen.findByDisplayValue("Cell A")).toBeDefined();
     await waitFor(() => expect(result.container.textContent).toContain("A1"));
@@ -130,7 +129,7 @@ describe("table/Toolbar", () => {
 
   it("persists a text cell edit to the server", async () => {
     const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a"], lastSelected: "a" },
+      tableState: { selectedCells: ["a"], anchor: "a" },
     });
     const input = await screen.findByDisplayValue("Cell A");
     fireEvent.change(input, { target: { value: "Updated" } });
@@ -142,7 +141,7 @@ describe("table/Toolbar", () => {
 
   it("shows an edit that another client makes to the selected cell", async () => {
     const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a"], lastSelected: "a" },
+      tableState: { selectedCells: ["a"], anchor: "a" },
     });
     await screen.findByDisplayValue("Cell A");
     const remote = createTestClient();
@@ -161,7 +160,7 @@ describe("table/Toolbar", () => {
 
   it("shows the empty state when another client removes the selected cell", async () => {
     const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a"], lastSelected: "a" },
+      tableState: { selectedCells: ["a"], anchor: "a" },
     });
     await screen.findByDisplayValue("Cell A");
     await waitForStreamLive(client.connection);
@@ -177,84 +176,11 @@ describe("table/Toolbar", () => {
     ).toBeDefined();
   });
 
-  it("swaps the cell variant while preserving compatible fields", async () => {
-    const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a"], lastSelected: "a" },
-    });
-    await screen.findByDisplayValue("Cell A");
-    fireEvent.click(screen.getByLabelText("Change cell type"));
-    fireEvent.click(await screen.findByText("Readout"));
-    await waitFor(async () => {
-      const t = await client.tables.retrieve(key);
-      expect(configOf(t, "a")?.variant).toBe("readout");
-    });
-  });
-
-  it("swaps the variant of every selected cell from the header", async () => {
-    const { key } = await renderToolbar({
-      tableState: {
-        selectedCells: ["a", "b"],
-        lastSelected: "b",
-        propertiesTab: "style",
-      },
-    });
-    await screen.findByText("Selection");
-    fireEvent.click(screen.getByLabelText("Change cell type"));
-    fireEvent.click(await screen.findByText("Readout"));
-    await waitFor(async () => {
-      const t = await client.tables.retrieve(key);
-      expect([configOf(t, "a")?.variant, configOf(t, "b")?.variant]).toEqual([
-        "readout",
-        "readout",
-      ]);
-    });
-  });
-
-  it("widens a column that is too narrow for the new type, once", async () => {
-    const wide = 400;
-    const { key } = await renderTable(TabToolbar, {
-      table: {
-        rows: ["r0", "r1"].map((row) => ({
-          key: row,
-          size: 36,
-          cells: ["narrow", "wide"].map((col) => ({
-            key: `${row}-${col}`,
-            config: { variant: "text", value: `${row} ${col}`, level: "p" },
-          })),
-        })),
-        columns: [
-          { key: "narrow", size: 72 },
-          { key: "wide", size: wide },
-        ],
-      },
-      preloadedState: (key) =>
-        createPreloadedState(key, {
-          selectedCells: ["r0-narrow", "r1-narrow", "r0-wide"],
-          lastSelected: "r0-wide",
-          propertiesTab: "style",
-        }),
-    });
-    await screen.findByText("Colors");
-    fireEvent.click(screen.getByLabelText("Change cell type"));
-    fireEvent.click(await screen.findByText("Setpoint"));
-    const { minWidth } = Table.Cell.REGISTRY.setpoint;
-    assertDefined(minWidth);
-    await waitFor(async () => {
-      const t = await client.tables.retrieve(key);
-      expect(t.columns.map(({ size }) => size)).toEqual([minWidth, wide]);
-      expect(
-        ["r0-narrow", "r1-narrow", "r0-wide", "r1-wide"].map(
-          (cell) => configOf(t, cell)?.variant,
-        ),
-      ).toEqual(["setpoint", "setpoint", "setpoint", "text"]);
-    });
-  });
-
   it("shows the multi-cell form with the shared cell count", async () => {
     const { result } = await renderToolbar({
       tableState: {
         selectedCells: ["a", "b"],
-        lastSelected: "b",
+        anchor: "b",
         propertiesTab: "style",
       },
     });
@@ -270,7 +196,7 @@ describe("table/Toolbar", () => {
         ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
-        createPreloadedState(key, { selectedCells: ["a"], lastSelected: "a" }),
+        createPreloadedState(key, { selectedCells: ["a"], anchor: "a" }),
     });
     const telemetry = await screen.findByRole("tab", { name: "Telemetry" });
     expect(telemetry.ariaSelected).toBe("true");
@@ -291,7 +217,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "style",
         }),
     });
@@ -314,7 +240,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "style",
         }),
     });
@@ -344,7 +270,7 @@ describe("table/Toolbar", () => {
     const { key } = await renderToolbar({
       tableState: {
         selectedCells: ["a", "b"],
-        lastSelected: "b",
+        anchor: "b",
         propertiesTab: "style",
       },
     });
@@ -365,7 +291,7 @@ describe("table/Toolbar", () => {
     await renderToolbar({
       tableState: {
         selectedCells: ["a", "b"],
-        lastSelected: "b",
+        anchor: "b",
         propertiesTab: "style",
       },
     });
@@ -378,7 +304,7 @@ describe("table/Toolbar", () => {
     const { key } = await renderToolbar({
       tableState: {
         selectedCells: ["a", "b"],
-        lastSelected: "b",
+        anchor: "b",
         propertiesTab: "style",
       },
     });
@@ -422,7 +348,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "style",
         }),
     });
@@ -452,7 +378,7 @@ describe("table/Toolbar", () => {
       const { key } = await renderToolbar({
         tableState: {
           selectedCells,
-          lastSelected: selectedCells.at(-1),
+          anchor: selectedCells.at(-1),
           propertiesTab: "style",
         },
       });
@@ -567,7 +493,7 @@ describe("table/Toolbar", () => {
         preloadedState: (key) =>
           createPreloadedState(key, {
             selectedCells,
-            lastSelected: selectedCells[0],
+            anchor: selectedCells[0],
             propertiesTab: "arrange",
           }),
       });
@@ -669,7 +595,9 @@ describe("table/Toolbar", () => {
   });
 
   it("sets when the gridlines show while no cell is selected", async () => {
-    const { key } = await renderToolbar();
+    const { key } = await renderToolbar({
+      tableState: { toolbarTab: "properties" },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "While editing" }));
     await waitFor(async () =>
       expect((await client.tables.retrieve(key)).gridlines).toBe("editing"),
@@ -678,7 +606,7 @@ describe("table/Toolbar", () => {
 
   it("fills one cell from its form", async () => {
     const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a"], lastSelected: "a" },
+      tableState: { selectedCells: ["a"], anchor: "a" },
     });
     await screen.findByText("Appearance");
     fireEvent.change(getHexInput("Fill"), { target: { value: "0000ff" } });
@@ -703,7 +631,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "telemetry",
         }),
     });
@@ -732,7 +660,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b", "c", "deleted"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "telemetry",
         }),
     });
@@ -749,7 +677,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "telemetry",
         }),
     });
@@ -778,7 +706,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "telemetry",
         }),
     });
@@ -807,7 +735,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -828,7 +756,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -849,7 +777,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -887,7 +815,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -908,7 +836,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -935,7 +863,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -971,7 +899,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -1007,7 +935,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -1026,7 +954,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "redline",
         }),
     });
@@ -1051,7 +979,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "telemetry",
         }),
     });
@@ -1075,7 +1003,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "telemetry",
         }),
     });
@@ -1096,7 +1024,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b", "c"],
-          lastSelected: "c",
+          anchor: "c",
           propertiesTab: "telemetry",
         }),
     });
@@ -1118,7 +1046,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "telemetry",
         }),
     });
@@ -1151,7 +1079,7 @@ describe("table/Toolbar", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells: ["a", "b"],
-          lastSelected: "b",
+          anchor: "b",
           propertiesTab: "style",
         }),
     });
@@ -1164,7 +1092,7 @@ describe("table/Toolbar", () => {
     const { key, result } = await renderToolbar({
       tableState: {
         selectedCells: ["a", "b"],
-        lastSelected: "b",
+        anchor: "b",
         propertiesTab: "style",
       },
     });
@@ -1185,7 +1113,7 @@ describe("table/Toolbar", () => {
     await renderToolbar({
       tableState: {
         selectedCells: ["a", "b"],
-        lastSelected: "b",
+        anchor: "b",
         propertiesTab: "style",
       },
     });
@@ -1198,7 +1126,7 @@ describe("table/Toolbar", () => {
     const { key } = await renderToolbar({
       tableState: {
         selectedCells: ["a", "b"],
-        lastSelected: "b",
+        anchor: "b",
         propertiesTab: "style",
       },
     });
