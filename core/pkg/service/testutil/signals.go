@@ -187,8 +187,8 @@ func ReceiveJSON[T any](responses confluence.Outlet[framer.StreamerResponse]) T 
 	return v
 }
 
-// ReceiveSetKey waits for the next frame on the set channel that responses streams and
-// returns the key of the record it sets.
+// ReceiveSetKey waits for the next frame on the set or action channel that responses
+// streams and returns the key of its record.
 func ReceiveSetKey(responses confluence.Outlet[framer.StreamerResponse]) uuid.UUID {
 	ginkgo.GinkgoHelper()
 	return ReceiveJSON[struct {

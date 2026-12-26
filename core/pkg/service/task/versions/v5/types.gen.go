@@ -78,7 +78,7 @@ type Task struct {
 	Internal bool `json:"internal" msgpack:"internal"`
 	// Status is the current execution status of the task.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
-	// Project is the project that holds the task. Absent when the task is Core-wide.
+	// Project is the project that holds the task. Absent when the task is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

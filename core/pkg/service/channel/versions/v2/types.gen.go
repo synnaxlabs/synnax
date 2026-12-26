@@ -132,7 +132,7 @@ type Tombstone struct {
 	// Group is the group of the deleted channel, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project of a channel deleted from the top of the project. Absent
-	// for a channel deleted from a group or from the Core-wide top.
+	// for a channel deleted from a group or from the top of the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

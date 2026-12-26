@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from hypothesis import given, strategies as st
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 import x.telem as sy
 from x.exceptions import ContiguityError
@@ -1164,6 +1164,17 @@ class TestSize:
     )
     def test_construction(self, crude: sy.CrudeSize, expected: sy.Size) -> None:
         assert sy.Size(crude) == expected
+
+    def test_model_field(self) -> None:
+        """Should be a field of a model that reads and writes a number"""
+
+        class Model(BaseModel):
+            size: sy.Size
+
+        model = Model.model_validate_json('{"size": 1024}')
+        assert model.size == sy.Size.KB
+        assert type(model.size) is sy.Size
+        assert model.model_dump_json() == '{"size":1024}'
 
     @pytest.mark.parametrize(
         ("value", "expected"),

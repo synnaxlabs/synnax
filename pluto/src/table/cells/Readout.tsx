@@ -21,11 +21,11 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Cell as Base } from "@/table/cells/Cell";
 import type { CellProps } from "@/table/cells/Cells";
+import { StaleBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
 import { Readout as BaseReadout } from "@/vis/readout";
-import { Staleness } from "@/vis/staleness";
 import { staleness } from "@/vis/staleness/aether";
 import { StringValue } from "@/vis/stringValue";
 import { Value } from "@/vis/value";
@@ -100,8 +100,7 @@ interface FrameProps extends Pick<
   | "level"
   | "deleted"
 > {
-  /** The color of the deleted channel text. */
-  deletedColor?: color.Color;
+  stale: boolean;
   /** What the bar under the content shows. A cell with no bar leaves it out. */
   bar?: ReactNode;
   children?: ReactNode;
@@ -117,7 +116,7 @@ const Frame = ({
   bottomInset = 0,
   level,
   deleted,
-  deletedColor,
+  stale,
   bar,
   children,
 }: FrameProps): ReactElement => {
@@ -140,7 +139,8 @@ const Frame = ({
       style={cellStyle}
       className={CSS.BEM("table", "cell", "readout")}
     >
-      {deleted && <Channel.Deleted color={deletedColor} />}
+      {deleted && <Channel.Deleted />}
+      {stale && !deleted && <StaleBadge />}
       {children}
       {bar != null && (
         <Bar cell={b} bottomInset={bottomInset}>
@@ -153,17 +153,13 @@ const Frame = ({
 
 // The color is for text on the page. A number on the canvas takes only a color that the
 // person picked, because the canvas may replace it to keep the number legible.
-const useColors = ({
+const useTextColor = ({
   textColor,
-  stalenessColor,
   fill,
-}: Pick<KindProps, "textColor" | "stalenessColor" | "fill">) => {
+}: Pick<KindProps, "textColor" | "fill">): color.Color => {
   const resolve = Color.useResolve();
   const t = Theming.use();
-  return {
-    color: resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill),
-    stalenessColor: Staleness.resolveColor(resolve(stalenessColor), t),
-  };
+  return resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill);
 };
 
 // The text of a deleted channel takes the place of the dashes.
@@ -192,8 +188,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   } = props;
   const resolve = Color.useResolve();
   const t = Theming.use();
-  const colors = useColors(props);
-  const sample = Value.numberSource({ channel, rollingAverage });
+  const source = telem.streamChannelValue({ channel, rollingAverage });
   const hasRedline = redline.bands.length > 0;
   // A number with a sparkline has no fixed place to put its units beside.
   const showUnits = units !== "" && !sparkline.visible;
@@ -202,18 +197,17 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     groupWidth,
     width: unitsLeft,
   } = Value.use({
-    ...colors,
     color: resolve(textColor),
     fill,
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
-    telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
+    telem: source,
     level,
     stalenessTimeout,
     precision,
     notation,
     location: sparkline.visible ? place : location.CENTER,
-    group: showUnits ? { width: box.width(b), units, sample } : undefined,
+    group: showUnits ? { width: box.width(b), units } : undefined,
     sparkline: sparkline.visible
       ? {
           ...Value.sparklineSources({
@@ -234,15 +228,15 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   return (
     <Frame
       {...props}
-      deletedColor={stale ? colors.stalenessColor : undefined}
+      stale={stale}
       bar={
         hasRedline ? (
           <BandStrip.BandStrip
             aetherKey={redlineKey(cellKey)}
             box={barBox(b, bottomInset)}
-            source={sample}
+            source={source}
             scale={redline}
-            stale={stale}
+            stalenessTimeout={stalenessTimeout}
             borderRadius={BAR_RADIUS}
           />
         ) : undefined
@@ -265,9 +259,9 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
 
 const TextReadout = (props: KindProps): ReactElement => {
   const { cellKey, channel, level, box: b, fill, stalenessTimeout, deleted } = props;
-  const colors = useColors(props);
+  const color = useTextColor(props);
   const { stale } = StringValue.use({
-    ...colors,
+    color,
     fill,
     aetherKey: cellKey,
     box: box.construct(
@@ -280,7 +274,7 @@ const TextReadout = (props: KindProps): ReactElement => {
     stalenessTimeout,
     placeholder: placeholderOf(deleted),
   });
-  return <Frame {...props} deletedColor={stale ? colors.stalenessColor : undefined} />;
+  return <Frame {...props} stale={stale} />;
 };
 
 // Unnamed draws the number of a channel that names no entry where its name would show.
@@ -303,7 +297,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     bottomInset = 0,
   } = props;
   const resolve = Color.useResolve();
-  const colors = useColors(props);
+  const nameColor = useTextColor(props);
   const { states, ready, entry, unnamed, stale } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
     loading,
@@ -312,7 +306,6 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     stalenessTimeout,
   });
   const hasBar = states.some((s) => s.color != null);
-  const nameColor = stale ? colors.stalenessColor : colors.color;
   const stateStyle = {
     [STATE]: color.hex(entry?.color),
     opacity: stale ? staleness.OPACITY : undefined,
@@ -320,7 +313,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
   return (
     <Frame
       {...props}
-      deletedColor={stale ? colors.stalenessColor : undefined}
+      stale={stale}
       bar={
         hasBar ? (
           <div className={CSS.BE("table", "state")} style={stateStyle} />
@@ -342,12 +335,11 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
       )}
       {unnamed && (
         <Unnamed
-          {...colors}
           color={resolve(textColor)}
           fill={fill}
           aetherKey={cellKey}
           box={b}
-          telem={Value.stringSource({ channel })}
+          telem={telem.streamChannelValue({ channel })}
           level={level}
           location={location.CENTER}
           stalenessTimeout={stalenessTimeout}

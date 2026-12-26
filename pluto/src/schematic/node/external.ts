@@ -10,10 +10,9 @@
 export {
   ALIASES,
   BUILTINS,
-  flangeFaced,
-  frameOf,
-  labelInside,
-  mounted,
+  clampScale,
+  definitionOf,
+  scaleBounds,
 } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";

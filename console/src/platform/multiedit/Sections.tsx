@@ -38,7 +38,7 @@ export const ColorsSection = ({
   </Form.Section>
 );
 
-export interface StalenessSectionProps extends SectionProps, PropsWithChildren {
+export interface StalenessSectionProps extends SectionProps {
   /** The timeout in nanoseconds. */
   timeout?: number;
   /** Whether the timeouts differ across the elements, so the field shows Mixed. */
@@ -46,16 +46,14 @@ export interface StalenessSectionProps extends SectionProps, PropsWithChildren {
   onTimeoutChange: (value: number) => void;
 }
 
-/** Edits the staleness timeout of several elements, below the fields in children. */
+/** Edits the staleness timeout of several elements. */
 export const StalenessSection = ({
-  children,
   timeout,
   mixed = false,
   onTimeoutChange,
   actions,
 }: StalenessSectionProps): ReactElement => (
   <Form.Section title="Staleness" actions={actions}>
-    {children}
     <Input.Item label="Timeout" align="start" padHelpText={false}>
       <Input.TimeSpan
         inline

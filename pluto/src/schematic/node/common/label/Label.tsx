@@ -9,8 +9,8 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { bounds, dimensions, location } from "@synnaxlabs/x";
-import { type CSSProperties, type FC, memo, type ReactElement } from "react";
+import type { bounds, location } from "@synnaxlabs/x";
+import type { CSSProperties } from "react";
 
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
@@ -19,8 +19,6 @@ import {
   type TextHandlers,
   writeText,
 } from "@/schematic/node/common/label/text";
-import type { Primitive } from "@/schematic/node/common/primitive";
-import type { NodeProps } from "@/schematic/node/spec";
 
 export const configZ = schematic.labelConfigZ;
 export type Config = schematic.LabelConfig;
@@ -92,55 +90,3 @@ Label.displayName = "Label.GridItem";
 
 export const labeledConfigZ = schematic.labeledConfigZ;
 export type LabeledConfig = schematic.LabeledConfig;
-
-interface LabeledOverrides<C extends LabeledConfig> {
-  grid?: Pick<Grid.GridProps, "allowRotate" | "keepAspectRatio">;
-  resizeValue: (config: C) => Grid.GridProps["resizeValue"];
-  onResize: (dimensions: dimensions.Dimensions, config: C) => Partial<C>;
-}
-
-export const createLabeled = <C extends LabeledConfig>(
-  BaseSymbol: FC<Omit<C, "label"> & Primitive.SVGBasedProps>,
-  { grid, resizeValue, onResize }: LabeledOverrides<C>,
-): FC<NodeProps<C>> => {
-  // BaseSymbol's prop type is derived from C so callers are checked, but the node only
-  // renders it with the shared SVG props; the config's symbol-specific fields reach it
-  // at runtime via the rest spread.
-  const Sym = BaseSymbol as FC<Primitive.SVGBasedProps>;
-  const Inner = ({
-    nodeKey,
-    name,
-    onNameChange,
-    onConfigChange,
-    selected,
-    config,
-  }: NodeProps<LabeledConfig>): ReactElement => {
-    const { label, orientation = "left", places, ...rest } = config;
-    return (
-      <Grid.Grid
-        {...grid}
-        editable={selected}
-        nodeKey={nodeKey}
-        orientation={orientation}
-        onRotate={onConfigChange}
-        places={places}
-        onPlacesChange={onConfigChange}
-        resizeValue={resizeValue(config as C)}
-        onResize={(d: dimensions.Dimensions) =>
-          onConfigChange(onResize(d, config as C))
-        }
-      >
-        <Label
-          config={label}
-          name={name}
-          onChange={onConfigChange}
-          onNameChange={onNameChange}
-        />
-        <Sym orientation={orientation} {...rest} />
-      </Grid.Grid>
-    );
-  };
-  const M = memo(Inner) as unknown as FC<NodeProps<C>>;
-  M.displayName = BaseSymbol.displayName;
-  return M;
-};

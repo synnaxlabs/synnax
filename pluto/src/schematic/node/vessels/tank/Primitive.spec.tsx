@@ -7,21 +7,38 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { border } from "@synnaxlabs/x";
+import { schematic } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { border, color } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Tank } from "@/schematic/node/vessels/tank";
 
 const SIZE = { width: 40, height: 80 };
 
-const renderTank = (props: Parameters<typeof Tank.Primitive>[0]): HTMLElement => {
+type Props = Partial<schematic.TankNodeConfig>;
+
+const renderTank = (config: Props): HTMLElement => {
   const { container } = render(
     <ReactFlowProvider>
-      <div data-id="t1">
-        <Tank.Primitive dimensions={SIZE} {...props} />
-      </div>
+      <Haul.Provider>
+        <div data-id="t1">
+          <Tank.spec.Node
+            nodeKey="t1"
+            selected={false}
+            name=""
+            onNameChange={vi.fn()}
+            onConfigChange={vi.fn()}
+            config={schematic.tankNodeConfigZ.parse({
+              variant: "tank",
+              dimensions: SIZE,
+              ...config,
+            })}
+          />
+        </div>
+      </Haul.Provider>
     </ReactFlowProvider>,
   );
   const tank = container.querySelector<HTMLElement>(".pluto-tank");
@@ -30,20 +47,20 @@ const renderTank = (props: Parameters<typeof Tank.Primitive>[0]): HTMLElement =>
 };
 
 /** ring returns the path of the wall's ring: its outer edge, then its inner edge. */
-const ring = (props: Parameters<typeof Tank.Primitive>[0]): string => {
+const ring = (props: Props): string => {
   const path = renderTank(props).querySelector(".pluto-tank__ring");
   if (path == null) throw new Error("expected a wall path");
   expect(path.getAttribute("fill-rule")).toBe("evenodd");
   return path.getAttribute("d") ?? "";
 };
 
-describe("Tank.Primitive", () => {
+describe("Tank.spec.Node drawing", () => {
   it("should leave the tank clear inside the jacket at the specified coverage", () => {
     const tank = renderTank({
       dimensions: { width: 132, height: 166 },
       jacketCoverage: 75,
       borderRadius: border.constructRadius(0),
-      fillColor: "#808080",
+      fillColor: { type: "fixed", value: color.construct("#808080") },
     });
     const path = tank.querySelector(".pluto-tank__body")?.getAttribute("d");
     expect(path).toContain("M0,0H16V150H116V0H132");
@@ -91,35 +108,21 @@ describe("Tank.Primitive", () => {
       );
     });
 
-    it("should thicken the ring inward for a wider stroke", () => {
-      expect(ring({ borderRadius: border.constructRadius(0), strokeWidth: 4 })).toBe(
-        "M0,0H40V80H0V0ZM4,4H36V76H4V4Z",
-      );
-    });
-
-    it("should round a box by its radius in pixels", () => {
-      expect(ring({ boxBorderRadius: 3 })).toBe(
-        "M3,0H37A3,3 0 0 1 40,3V77A3,3 0 0 1 37,80H3A3,3 0 0 1 0,77V3A3,3 0 0 1 3,0Z" +
-          "M3,2H37A1,1 0 0 1 38,3V77A1,1 0 0 1 37,78H3A1,1 0 0 1 2,77V3A1,1 0 0 1 3,2Z",
-      );
-    });
-
-    it("should keep the outer corners of a box round under a stroke wider than them", () => {
-      expect(ring({ boxBorderRadius: 3, strokeWidth: 10 })).toBe(
-        "M3,0H37A3,3 0 0 1 40,3V77A3,3 0 0 1 37,80H3A3,3 0 0 1 0,77V3A3,3 0 0 1 3,0Z" +
-          "M10,10H30V70H10V10Z",
-      );
-    });
-
-    it("should fill the tank's outline with the fill color, and leave it empty without one", () => {
-      const filled = renderTank({ fillColor: "#ff0000" });
+    it("should fill the tank's outline with the fill color, and tint it without one", () => {
+      const filled = renderTank({
+        fillColor: { type: "fixed", value: color.construct("#ff0000") },
+      });
       const body = filled.querySelector(".pluto-tank__body");
       expect(body?.getAttribute("fill")).toBe("#ff0000");
       expect(body?.getAttribute("d")).toBe(
         "M20,0H20A20,8 0 0 1 40,8V72A20,8 0 0 1 20,80H20A20,8 0 0 1 0,72V8A20,8 0 0 1 20,0Z",
       );
       expect(filled.style.backgroundColor).toBe("");
-      expect(renderTank({}).querySelector(".pluto-tank__body")).toBeNull();
+      const tinted = renderTank({}).querySelectorAll(".pluto-tank__body");
+      expect([...tinted].map((el) => el.getAttribute("fill"))).toEqual([
+        "var(--pluto-gray-l0)",
+        "var(--pluto-symbol-display)",
+      ]);
     });
 
     it("should lay its tint on its outline, under its wall", () => {
@@ -182,7 +185,7 @@ describe("Tank.Primitive", () => {
     });
 
     it("should keep the wall's width along a cone", () => {
-      const d = ring({ heads: "cone", strokeWidth: 4 });
+      const d = ring({ heads: "cone" });
       const points = [...d.matchAll(/L(-?[\d.]+),(-?[\d.]+)/g)].map(([, x, y]) => ({
         x: Number(x),
         y: Number(y),
@@ -195,7 +198,7 @@ describe("Tank.Primitive", () => {
       const across = (p: { x: number; y: number }): number =>
         ((p.x - outerKnee.x) * along.y - (p.y - outerKnee.y) * along.x) /
         Math.hypot(along.x, along.y);
-      expect(Math.abs(across(innerTip))).toBeCloseTo(4, 1);
+      expect(Math.abs(across(innerTip))).toBeCloseTo(1.5, 1);
     });
 
     it("should fit heads that are too deep for the height", () => {
@@ -247,12 +250,10 @@ describe("Tank.Primitive", () => {
   });
 });
 
-describe("Tank.Primitive supports", () => {
+describe("Tank.spec.Node supports", () => {
   const TALL = { width: 125, height: 200 };
   const ROUND = { width: 125, height: 125 };
   const WIDE = { width: 200, height: 90 };
-
-  type Props = Parameters<typeof Tank.Primitive>[0];
 
   const supportsOf = (tank: HTMLElement): Element[] => [
     ...tank.querySelectorAll(".pluto-tank__support"),
@@ -346,11 +347,5 @@ describe("Tank.Primitive supports", () => {
     const mask = tank.querySelector("mask path[fill='black']")?.getAttribute("d");
     expect(outline).toBeDefined();
     expect(mask?.startsWith(outline ?? "-")).toBe(true);
-  });
-
-  it("should draw no stand for a box", () => {
-    const tank = renderTank({ boxBorderRadius: 3, supports: "legs" });
-    expect(tank.querySelector(".pluto-tank__stand")).toBeNull();
-    expect(tank.style.marginBottom).toBe("");
   });
 });

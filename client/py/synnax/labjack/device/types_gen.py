@@ -795,8 +795,7 @@ class Device(BaseModel):
         model: Is the model of the device. It selects the ports the device has.
         ports: Holds the channel maps and the accessories of the device's model.
         group: Is the group the device sits in, if any.
-        project: Is the project that holds the device. Absent when the device is
-            Core-wide.
+        project: Is the project that holds the device. Absent when the device is global.
     """
 
     key: Key = Field(default_factory=uuid4)

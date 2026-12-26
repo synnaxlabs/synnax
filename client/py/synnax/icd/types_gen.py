@@ -966,7 +966,7 @@ class ICD(BaseModel):
             each message arrives whole.
         uses: Are the tasks that use the ICD and that the caller can read, filled only
             when a retrieve request asks for them.
-        project: Is the project that holds the ICD. Absent when Core-wide.
+        project: Is the project that holds the ICD. Absent when global.
     """
 
     key: Key = Field(default_factory=uuid4)

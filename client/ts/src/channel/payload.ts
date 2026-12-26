@@ -58,7 +58,7 @@ export type Params = Lookup | Payload | (Lookup | Payload)[];
 export const projectOptionsZ = z.object({
   /**
    * The project to read each path in, by key or by name: from the top of the project
-   * and of the Core-wide part. Without it, a path that several projects hold fails with
+   * and of the Global tier. Without it, a path that several projects hold fails with
    * a MultipleFoundError. A channel key needs no project.
    */
   project: project.lookupZ.optional(),

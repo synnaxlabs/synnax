@@ -191,12 +191,15 @@ type Transport struct {
 	InstallationResumeUpdate freighter.UnaryServer[installation.ResumeUpdateRequest, struct{}]
 	InstallationCancelUpdate freighter.UnaryServer[installation.CancelUpdateRequest, struct{}]
 	// FRAME
-	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
-	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
-	FrameStreamer      freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
-	FrameDelete        freighter.UnaryServer[framer.DeleteRequest, struct{}]
-	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
-	FrameTimesWithData freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
+	FrameWriter              freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
+	FrameIterator            freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
+	FrameStreamer            freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
+	FrameDelete              freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameDeleteOutsideRanges freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameDeletePreview       freighter.UnaryServer[framer.PreviewDeleteRequest, framer.DeletePreview]
+	FrameDiskUsage           freighter.UnaryServer[framer.DiskUsageRequest, framer.DiskUsage]
+	FrameRead                freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameTimesWithData       freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -761,6 +764,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameIterator,
 		t.FrameStreamer,
 		t.FrameDelete,
+		t.FrameDeleteOutsideRanges,
+		t.FrameDeletePreview,
+		t.FrameDiskUsage,
 		t.FrameRead,
 		t.FrameTimesWithData,
 
@@ -1179,8 +1185,10 @@ func (l *Layer) BindTo(t Transport) {
 	t.FrameWriter.BindHandler(l.Framer.Write)
 	t.FrameIterator.BindHandler(l.Framer.Iterate)
 	t.FrameStreamer.BindHandler(l.Framer.Stream)
-	// Frame delete changes Cesium data, not Gorp records, so it checks its own access.
-	t.FrameDelete.BindHandler(bind.WriteUnchecked(db, l.Framer.Delete))
+	t.FrameDelete.BindHandler(l.Framer.Delete)
+	t.FrameDeleteOutsideRanges.BindHandler(l.Framer.DeleteOutsideRanges)
+	t.FrameDeletePreview.BindHandler(l.Framer.PreviewDelete)
+	t.FrameDiskUsage.BindHandler(l.Framer.DiskUsage)
 	t.FrameRead.BindHandler(l.Framer.Read)
 	t.FrameTimesWithData.BindHandler(l.Framer.TimesWithData)
 
@@ -1727,6 +1735,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Namer:           l.namer,
 		Task:            cfg.Service.Task,
 		Activity:        cfg.Service.Activity,
+		Ranger:          cfg.Service.Ranger,
 	}); err != nil {
 		return nil, err
 	}

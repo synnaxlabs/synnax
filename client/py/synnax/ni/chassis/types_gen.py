@@ -187,7 +187,7 @@ class Chassis(BaseModel):
         status: Is the current operational status of the chassis.
         group: Is the group the chassis sits in, if any.
         project: Is the project that holds the chassis. Absent when the chassis is
-            Core-wide.
+            global.
     """
 
     key: Key = Field(default_factory=uuid4)
