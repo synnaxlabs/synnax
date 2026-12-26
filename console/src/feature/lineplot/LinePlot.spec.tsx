@@ -16,6 +16,8 @@ import { LinePlot } from "@/feature/lineplot";
 import {
   ContentInPointer,
   createPreloadedState,
+  createStubRegistry,
+  dragSelect,
   renderLinePlot,
   STUB_REGISTRY,
 } from "@/feature/lineplot/testutil";
@@ -92,6 +94,26 @@ describe("LinePlot tab content", () => {
         documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.measure.mode;
       press("Digit2", "2");
       await expect.poll(mode).toBe("one");
+    });
+  });
+
+  describe("selection", () => {
+    it("should store the time range of the box at the end of a select drag", async () => {
+      const { key, result, store } = await renderLinePlot(ContentInPointer, {
+        additionalRegistry: createStubRegistry({
+          x1Bounds: { lower: 1_000_000_000, upper: 2_000_000_000 },
+        }),
+      });
+      const timeRange = () =>
+        documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.selection
+          .timeRange;
+      dragSelect(result.container, { x: 20, y: 20 }, { x: 80, y: 80 });
+      await waitFor(() =>
+        expect(timeRange()).toEqual({
+          start: 1_000_000_000,
+          end: 2_000_000_000,
+        }),
+      );
     });
   });
 });
