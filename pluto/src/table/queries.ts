@@ -14,6 +14,7 @@ import { deep, grid, id, map, verbs, type xy } from "@synnaxlabs/x";
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
+import { formatOf } from "@/table/format";
 import { Scope } from "@/table/scope";
 
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
@@ -76,6 +77,16 @@ export const useRows = Scope.bindHook(
 
 export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns));
 
+// Value equality keeps the reference stable across edits that change only a cell config
+// or a size, so they redraw no line.
+export const useFormats = Scope.bindHook(
+  createSelector(({ rows }) => formatOf(rows), deep.equal),
+);
+
+export const useGridlines = Scope.bindHook(
+  createSelector(({ gridlines }) => gridlines),
+);
+
 export interface CellParams extends KeyParams {
   cellKey: string;
 }
@@ -88,15 +99,19 @@ export interface RowCellParams extends CellParams {
 const rowOf = (rows: table.Row[], cellKey: string): table.Row | undefined =>
   rows.find((r) => r.cells.some((c) => c.key === cellKey));
 
-const configIn = (row: table.Row | undefined, cellKey: string) =>
-  row?.cells.find((c) => c.key === cellKey)?.config;
+const cellIn = (
+  rows: table.Row[],
+  { row, cellKey }: Pick<RowCellParams, "row" | "cellKey">,
+): table.Cell | undefined =>
+  rows.find((r) => r.key === row)?.cells.find((c) => c.key === cellKey);
+
+/** What a cell draws itself. The table draws its lines. */
+export interface CellContent extends Pick<table.Cell, "config" | "fillColor"> {}
 
 export const useCell = Scope.bindHook(
-  createSelector<Cell.Config | undefined, RowCellParams>(({ rows }, { row, cellKey }) =>
-    configIn(
-      rows.find((r) => r.key === row),
-      cellKey,
-    ),
+  createSelector<CellContent | undefined, RowCellParams>(
+    ({ rows }, query) => cellIn(rows, query),
+    (a, b) => a?.config === b?.config && a?.fillColor === b?.fillColor,
   ),
 );
 
@@ -116,11 +131,7 @@ const useDocumentCellForm = Flux.createDocumentForm<
   schema: Cell.configZ,
   domain: (client) => client.tables,
   useEnsure,
-  toValues: ({ rows }, { row, cellKey }) =>
-    configIn(
-      rows.find((r) => r.key === row),
-      cellKey,
-    ),
+  toValues: ({ rows }, query) => cellIn(rows, query)?.config,
   pathOf: ({ row, cellKey }) => ["rows", row, "cells", cellKey, "config"],
 });
 
@@ -150,6 +161,15 @@ export const useCells = Scope.bindHook(
   }, map.equal),
 );
 
+/** @returns a function that reads the table as it is now, for an edit to act on. */
+export const useGetCurrent = ({ key }: KeyParams): (() => table.Table | undefined) => {
+  const client = Synnax.use();
+  return () => {
+    const cached = client?.tables.watch(key).getCached();
+    return query.isLive(cached) ? cached : undefined;
+  };
+};
+
 // useSetChanged returns a function that lists the actions writing only the fields of
 // each cell config that differ between base and next. A cell that no row holds yields
 // none.
@@ -158,12 +178,11 @@ const useSetChangedBase = ({
 }: KeyParams): ((
   changes: Array<Omit<table.SetChangedArgs, "row">>,
 ) => table.Action[]) => {
-  const client = Synnax.use();
+  const getCurrent = useGetCurrent({ key });
   return (changes) => {
-    const cached = client?.tables.watch(key).getCached();
-    if (!query.isLive(cached)) return [];
+    const rows = getCurrent()?.rows ?? [];
     return changes.flatMap((c) => {
-      const row = rowOf(cached.rows, c.key);
+      const row = rowOf(rows, c.key);
       return row == null ? [] : table.setChanged({ ...c, row: row.key });
     });
   };

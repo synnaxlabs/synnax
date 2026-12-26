@@ -228,10 +228,11 @@ describe("Cell.Readout", () => {
     });
 
     it("should place its value at its location only while visible", async () => {
-      const valueLocation = location.TOP_RIGHT;
-      expect((await stateOf({ valueLocation })).location).toEqual(location.CENTER);
-      const visible = await stateOf({ visible: true, valueLocation });
-      expect(visible.location).toEqual(valueLocation);
+      const config = { location: location.TOP_RIGHT };
+      expect((await stateOf({}, config)).location).toEqual(location.CENTER);
+      const visible = await stateOf({ visible: true }, config);
+      expect(visible.location).toEqual(location.TOP_RIGHT);
+      expect((await stateOf({ visible: true })).location).toEqual(location.CENTER_LEFT);
     });
 
     it("should leave no room for units while visible", async () => {

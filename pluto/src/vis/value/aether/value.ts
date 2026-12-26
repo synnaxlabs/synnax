@@ -299,10 +299,11 @@ export class Value
   }
 
   private getTextColor(): color.Color {
-    const { l0, l11 } = this.internal.theme.colors.gray;
+    const { theme: t } = this.internal;
+    const { l0, l11 } = t.colors.gray;
     const { stale, stalenessColor, fill = color.TRANSPARENT, color: c } = this.state;
     if (stale && stalenessColor != null) return stalenessColor;
-    if (c == null) return l11;
+    if (c == null) return theme.textOn(t, l11, fill);
     const opacity = color.opacity(fill);
     const background = color.over(fill, l0, opacity);
     const reads = (on: color.Color): boolean =>

@@ -46,6 +46,7 @@ const mkValue = (units?: string): table.CellConfig =>
 const textCell = (key: string, value: string): table.Cell => ({
   key,
   config: mkText(value),
+  borders: {},
 });
 
 // configOf returns the config of the cell with the given key, if a row holds it.
@@ -660,7 +661,7 @@ describe("table queries", () => {
           actions: [table.setCell({ cell: { key: "a", config: mkValue("psi") } })],
         });
       });
-      await waitFor(() => expect(result.current.cell?.variant).toBe("readout"));
+      await waitFor(() => expect(result.current.cell?.config.variant).toBe("readout"));
       expect(result.current.rows).toBe(initial);
     });
 
@@ -687,7 +688,7 @@ describe("table queries", () => {
         cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
         dispatch: Table.useDispatch(),
       }));
-      const initial = result.current.cell;
+      const initial = result.current.cell?.config;
       expect(initial?.variant).toEqual("text");
       if (initial?.variant === "text") expect(initial.value).toEqual("A");
       await act(async () => {
@@ -701,7 +702,7 @@ describe("table queries", () => {
         });
       });
       await waitFor(() => {
-        const next = result.current.cell;
+        const next = result.current.cell?.config;
         expect(next?.variant).toEqual("readout");
         if (next?.variant === "readout") expect(next.units).toEqual("psi");
       });

@@ -9,6 +9,8 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -27,16 +29,24 @@ const Preview = ({
   level,
 }: schematic.ReadoutNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
+  const t = Theming.use();
+  const fill = resolve(fillColor);
+  // Text on no fill takes the color of the page, as a drag preview has no theme.
+  const autoColor = fill && theme.textOn(t, t.colors.text, fill);
   return (
     <Primitive.Readout
       strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       orientation={orientation}
       units={units}
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       level={level}
     >
-      <Text.Text level={level} variant="numeric" color={resolve(textColor)}>
+      <Text.Text
+        level={level}
+        variant="numeric"
+        color={resolve(textColor) ?? autoColor}
+      >
         50.00
       </Text.Text>
     </Primitive.Readout>

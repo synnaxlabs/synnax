@@ -143,12 +143,12 @@ describe("ReadoutForm", () => {
       const { getByLabelText } = show();
       expect(getByLabelText("Left").ariaPressed ?? "true").toBe("true");
       fireEvent.click(getByLabelText("Bottom right"));
-      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
+      expect(methods.get(path.location).value).toEqual({
         x: "right",
         y: "bottom",
       });
       fireEvent.click(getByLabelText("Center"));
-      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
+      expect(methods.get(path.location).value).toEqual({
         x: "center",
         y: "center",
       });

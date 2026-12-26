@@ -9,8 +9,7 @@
 
 import { NotFoundError, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import type { Theming } from "@synnaxlabs/lyra/theming";
-import { type color, deep, type record } from "@synnaxlabs/x";
+import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import type { z } from "zod";
 
@@ -29,13 +28,7 @@ import {
   Setpoint,
   Switch,
 } from "@/table/cells/Controls";
-import {
-  colorFallbacks,
-  controlColorFallback,
-  type FormProps,
-  ReadoutForm,
-  TextForm,
-} from "@/table/cells/Forms";
+import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
 import { Readout } from "@/table/cells/Readout";
 
 export const variantZ = table.cellConfigTypeZ;
@@ -141,11 +134,26 @@ export const resolveSpec = (variant: string): Spec => {
 export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
 
-const isControl = (variant: Variant): boolean => variant in CONTROL_NAMES;
-
-/** @returns the fill a cell paints while its fill color is absent. */
-export const fillFallback = ({ variant }: Config, theme: Theming.Theme): color.Color =>
-  isControl(variant) ? controlColorFallback(theme) : colorFallbacks.fillColor();
+/**
+ * @returns the config with no channel and no text, so a new cell can take the look and
+ * the settings of another.
+ */
+export const clearContent = (config: Config): Config => {
+  switch (config.variant) {
+    case "text":
+      return { ...config, value: "" };
+    case "readout":
+      return {
+        ...config,
+        channel: 0,
+        sparkline: { ...config.sparkline, channels: [] },
+      };
+    case "button":
+      return { ...config, commandChannel: 0 };
+    default:
+      return { ...config, commandChannel: 0, stateChannel: 0 };
+  }
+};
 
 /**
  * @returns the config of a cell after a change to another variant. A field that both
@@ -160,8 +168,6 @@ export const changeConfig = <V extends Variant>(
   const from: record.Unknown = { ...config };
   if ("channel" in config) from.stateChannel = config.channel;
   if ("stateChannel" in config) from.channel = config.stateChannel;
-  // The fill of a control is its own color, and any other fill is behind the content.
-  if (isControl(config.variant) !== isControl(variant)) delete from.fillColor;
   return deep.overrideValidItems(
     defaultConfig(variant),
     from,

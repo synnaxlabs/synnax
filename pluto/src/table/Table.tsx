@@ -13,8 +13,9 @@ import { table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { box, id, math, xy } from "@synnaxlabs/x";
+import { box, math, xy } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
   type ReactElement,
@@ -30,11 +31,14 @@ import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
+import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
 import { ERASE_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
+import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
+import { addCols, addRows, type InsertOptions } from "@/table/insert";
 import { Move } from "@/table/move";
 import {
   cellsInRegion,
@@ -43,6 +47,9 @@ import {
   type RowLayout,
   useColumns,
   useDispatch,
+  useFormats,
+  useGetCurrent,
+  useGridlines,
   useRedo,
   useRows,
   useUndo,
@@ -54,8 +61,6 @@ import { Canvas } from "@/vis/canvas";
 
 const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
-const BASE_ROW_SIZE = table.rowZ.parse({}).size;
-const BASE_COL_SIZE = table.columnZ.parse({}).size;
 const NONE_HIDDEN: string[] = [];
 
 // fullySelectedRows returns the keys of the rows whose every cell is selected.
@@ -100,10 +105,12 @@ const displacedCells = (
 const centerOffset = (space: number, cells: number, indicatorSize: number): number =>
   Math.max(0, Math.floor((space - cells) / 2) - indicatorSize);
 
-const newDefaultCell = (): table.Cell => ({
-  key: id.create(),
-  config: Cell.defaultConfig("text"),
-});
+// arrange returns the items in the order that a move in progress gives them.
+const arrange = <T,>(items: T[], move: Move.Plan | null): T[] =>
+  move == null ? items : Move.order(items.length, move).map((i) => items[i]);
+
+const arrangeCells = (rows: RowFormat[], move: Move.Plan | null): RowFormat[] =>
+  move == null ? rows : rows.map((r) => ({ ...r, cells: arrange(r.cells, move) }));
 
 export interface TableProps
   extends
@@ -167,34 +174,29 @@ export const Table = ({
   const rows = useRows({ key });
   const columns = useColumns({ key });
   const { dispatch } = useDispatch();
-
-  const addRow = (atIndex?: number, count: number = 1) => {
-    if (count < 1) return;
-    const actions: table.Action[] = [];
-    for (let i = 0; i < count; i++)
-      actions.push(
-        table.addRow({
-          index: atIndex ?? math.MAX_UINT32,
-          size: BASE_ROW_SIZE,
-          cells: [],
-          cellTemplate: newDefaultCell(),
-        }),
-      );
-    dispatch({ key, actions });
+  const formats = useFormats({ key });
+  const gridlines = useGridlines({ key });
+  const { sizes } = Theming.use();
+  const strokeOptions = {
+    gridlines: gridlines === "always" || (gridlines === "editing" && editable),
+    indicators: showIndicators,
   };
-  const addCol = (atIndex?: number, count: number = 1) => {
-    if (count < 1) return;
-    const actions: table.Action[] = [];
-    for (let i = 0; i < count; i++)
-      actions.push(
-        table.addCol({
-          index: atIndex ?? math.MAX_UINT32,
-          size: BASE_COL_SIZE,
-          cells: [],
-          cellTemplate: newDefaultCell(),
-        }),
-      );
-    dispatch({ key, actions });
+  const strokes = Borders.construct(formats, strokeOptions);
+  const bottomInsets = Borders.bottomInsets(strokes);
+  const corners = Borders.corners(strokes, {
+    indicators: showIndicators,
+    radius: sizes.border.radius.small * sizes.base,
+  });
+
+  const getCurrent = useGetCurrent({ key });
+
+  const addRow = (options: InsertOptions) => {
+    const current = getCurrent();
+    if (current != null) dispatch({ key, actions: addRows(current, options) });
+  };
+  const addCol = (options: InsertOptions) => {
+    const current = getCurrent();
+    if (current != null) dispatch({ key, actions: addCols(current, options) });
   };
   const removeRow = (keys: string[]) => {
     if (keys.length === 0) return;
@@ -331,6 +333,13 @@ export const Table = ({
   const rowShifts = rowMove.move == null ? undefined : Move.shifts(rows, rowMove.move);
   const colShifts =
     colMove.move == null ? undefined : Move.shifts(columns, colMove.move);
+  // The lines take the order that a move previews, as its cells do.
+  const { move: movedRows } = rowMove;
+  const { move: movedCols } = colMove;
+  const drawnRows = arrange(rowSizes, movedRows);
+  const drawnCols = arrange(colSizes, movedCols);
+  const drawnFormats = arrangeCells(arrange(formats, movedRows), movedCols);
+  const drawnStrokes = Borders.construct(drawnFormats, strokeOptions);
   // The canvas does not slide, so value cells a move displaces draw nothing until it
   // ends.
   const hidden = displacedCells(rows, rowShifts, colShifts);
@@ -610,6 +619,8 @@ export const Table = ({
                         size={row.size}
                         editable={editable}
                         last={rowIndex === rows.length - 1}
+                        corners={corners}
+                        bottomInsets={bottomInsets[rowIndex]}
                         showIndicator={showIndicators}
                         onSelect={handleRowSelect}
                         onResize={handleRowResize}
@@ -624,6 +635,23 @@ export const Table = ({
               </tbody>
             </table>
           </Menu.ContextMenu>
+          <Borders.Overlay
+            strokes={drawnStrokes}
+            corners={corners}
+            columns={drawnCols}
+            rows={drawnRows}
+            inset={indicatorSize}
+          />
+          {selected.length > 0 && (
+            <Borders.Overlay
+              className={CSS.BM("table-borders", "selection")}
+              strokes={Borders.outline(drawnFormats, selected)}
+              corners={corners}
+              columns={drawnCols}
+              rows={drawnRows}
+              inset={indicatorSize}
+            />
+          )}
           {rowMove.move != null && rowShifts != null && (
             <Move.Overlay
               direction="y"
@@ -647,12 +675,12 @@ export const Table = ({
               <AddCountControl
                 className={CSS.BE("table-frame", "add-col")}
                 resourceName="column"
-                onAdd={(n) => addCol(undefined, n)}
+                onAdd={(count) => addCol({ count })}
               />
               <AddCountControl
                 className={CSS.BE("table-frame", "add-row")}
                 resourceName="row"
-                onAdd={(n) => addRow(undefined, n)}
+                onAdd={(count) => addRow({ count })}
               />
             </>
           )}

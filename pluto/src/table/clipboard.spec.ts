@@ -52,7 +52,11 @@ const valueCfg = (units: string): table.CellConfig =>
 const textCfg = (value: string): table.CellConfig =>
   table.cellConfigZ.parse({ variant: "text", value });
 
-const cell = (key: string, config: table.CellConfig): table.Cell => ({ key, config });
+const cell = (key: string, config: table.CellConfig): table.Cell => ({
+  key,
+  config,
+  borders: {},
+});
 
 // configOf returns the config of the cell with the given key, if a row holds it.
 const configOf = (t: table.Table | undefined, key: string) =>
@@ -122,7 +126,7 @@ describe("table clipboard", () => {
     return hook.result;
   };
 
-  const pasteEvent = (cells: unknown[], version = 1) =>
+  const pasteEvent = (cells: unknown[], version = 2) =>
     makeClipboardEvent({ [MIME]: JSON.stringify({ version, cells }) });
 
   describe("copy", () => {
@@ -135,7 +139,7 @@ describe("table clipboard", () => {
         version: number;
         cells: Array<{ row: number; col: number; config: table.CellConfig }>;
       };
-      expect(payload.version).toEqual(1);
+      expect(payload.version).toEqual(2);
       const positions = new Map(
         payload.cells.map((c) => [`${c.row},${c.col}`, c.config.variant]),
       );
