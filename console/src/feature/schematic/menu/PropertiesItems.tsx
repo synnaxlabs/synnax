@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -20,6 +18,7 @@ import {
   targetsOf,
   useClipboard,
 } from "@/feature/schematic/properties";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 /**
@@ -37,42 +36,13 @@ export const PropertiesItems = (): ReactElement | null => {
   const pastable = copied == null ? [] : pastableOf(copied, targets);
   if (!copyable && pastable.length === 0) return null;
   return (
-    <>
-      {copyable && (
-        <Menu.Item
-          itemKey="copy-properties"
-          onClick={() => copy(keys)}
-          shortcut={PROPERTIES_COMMANDS.copy.key}
-        >
-          <Icon.Copy />
-          Copy properties
-        </Menu.Item>
-      )}
-      {pastable.length > 0 && (
-        <Menu.Sub itemKey="paste-properties" textValue="Paste properties">
-          <Menu.SubTrigger>
-            <Icon.Paste />
-            Paste properties
-          </Menu.SubTrigger>
-          <Menu.Dialog aria-label="Paste properties">
-            <Menu.Menu gap="small">
-              <Menu.Item
-                itemKey="all"
-                onClick={() => paste(keys, Category.KEYS)}
-                shortcut={PROPERTIES_COMMANDS.paste.key}
-              >
-                All
-              </Menu.Item>
-              <Menu.Divider />
-              {pastable.map((c) => (
-                <Menu.Item key={c} itemKey={c} onClick={() => paste(keys, [c])}>
-                  {Category.NAMES[c]}
-                </Menu.Item>
-              ))}
-            </Menu.Menu>
-          </Menu.Dialog>
-        </Menu.Sub>
-      )}
-    </>
+    <Vis.PropertiesItems
+      commands={PROPERTIES_COMMANDS}
+      copyable={copyable}
+      pastable={pastable}
+      names={Category.NAMES}
+      onCopy={() => copy(keys)}
+      onPaste={(c) => paste(keys, c == null ? Category.KEYS : [c])}
+    />
   );
 };
