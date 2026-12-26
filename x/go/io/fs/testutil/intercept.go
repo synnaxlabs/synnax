@@ -19,6 +19,7 @@ import (
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/ginkgo/v2/types"
 	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
@@ -48,8 +49,7 @@ const (
 // Call is one call of an intercepted file system or of a file that it opened.
 type Call struct {
 	Op Op
-	// Path is the path of the call from the root of the intercepted file system,
-	// through
+	// Path is the path of the call from the root of the intercepted file system, through
 	// each Sub. The root itself is ".".
 	Path string
 	// To is the new path of a rename, from the same root.
@@ -132,7 +132,7 @@ func (i *Interceptor) Add(match Match, do Do) *Rule {
 	return r
 }
 
-// Try is Add for a rule that a spec MAY never meet, as in a spec with random steps.
+// Try is Add for a rule that a spec may never meet, as in a spec with random steps.
 func (i *Interceptor) Try(match Match, do Do) *Rule {
 	r := &Rule{rules: i.rules, match: match, do: do}
 	i.rules.change(func(all []*Rule) []*Rule { return append(all, r) })
@@ -245,7 +245,7 @@ func (f *interceptFS) Open(name string, flag int) (file xfs.File, err error) {
 		return err
 	}); err != nil {
 		if file != nil {
-			_ = file.Close()
+			err = errors.Join(err, file.Close())
 		}
 		return nil, err
 	}
