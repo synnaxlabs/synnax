@@ -42,6 +42,7 @@ from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.times_with_data import times_with_data
+from synnax.framer.usage import DeletePreview, DiskUsage, DiskUsageRequest, Usage
 from synnax.framer.writer import (
     AsyncWriter,
     CrudeWriterMode,
@@ -56,6 +57,7 @@ from synnax.telem import (
     CrudeTimestamp,
     MultiSeries,
     Reduction,
+    Size,
     StrideReduction,
     TimeRange,
     TimeSpan,
@@ -787,9 +789,10 @@ class Client:
     def delete(
         self,
         channels: channel.Params,
-        tr: TimeRange,
+        tr: CrudeTimeRange,
         *,
         project: project_.Lookup | None = None,
+        keep_ranges: bool = False,
     ) -> None:
         """
         delete deletes data in the specified channels in the specified time range.
@@ -803,8 +806,72 @@ class Client:
         the project. A name starts at the top of the project or of the Core-wide part.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
+        :param keep_ranges: keeps the data inside every range that exists when the
+            delete starts, also a range that the user cannot see.
         """
-        self._deleter.delete(channels, tr, project)
+        self._deleter.delete(channels, tr, project=project, keep_ranges=keep_ranges)
+
+    def preview_delete(
+        self,
+        channels: channel.Params,
+        tr: CrudeTimeRange,
+        *,
+        project: project_.Lookup | None = None,
+        keep_ranges: bool = False,
+    ) -> DeletePreview:
+        """
+        Returns what delete would take with the same arguments, and deletes nothing. The
+        sizes are estimates, because the Core reads no samples for them.
+        :param channels: channels the delete would take data from.
+        :param tr: time range the delete would take data from.
+        :param project: The project to read each channel name in, as in delete.
+        :param keep_ranges: true for a delete that keeps the data inside every range.
+        :returns: the size of the data, the disk space that comes back, and the ranges
+            that lose data.
+        """
+        return self._deleter.preview(
+            channels, tr, project=project, keep_ranges=keep_ranges
+        )
+
+    def disk_usage(
+        self,
+        channels: channel.Params | None = None,
+        time_ranges: Sequence[CrudeTimeRange] = (),
+        *,
+        project: project_.Lookup | None = None,
+    ) -> DiskUsage:
+        """
+        Returns the disk space that the data of channels uses.
+        :param channels: channels to measure. By default, every channel that the user
+            can read.
+        :param time_ranges: time ranges to measure. By default, all time.
+        :param project: The project to read each channel name in, as in delete.
+        :returns: the usage of each channel, and the size in each time range.
+        """
+        refs = [] if channels is None else channel.lookups(channels)
+        if channels is not None and len(refs) == 0:
+            # The Core reads a request with no channels as one for every channel.
+            return DiskUsage(
+                channels=[],
+                clocks=Usage(size=Size(0), deleted=Size(0)),
+                time_ranges=[Size(0) for _ in time_ranges],
+                unread=[],
+            )
+        names = [r for r in refs if isinstance(r, str)]
+        return self._unary_client.send(
+            "/frame/disk-usage",
+            DiskUsageRequest(
+                keys=[r for r in refs if not isinstance(r, str)],
+                names=names,
+                project=(
+                    None
+                    if project is None or len(names) == 0
+                    else project_.look_up_key(self._unary_client, project)
+                ),
+                time_ranges=[TimeRange(tr) for tr in time_ranges],
+            ),
+            DiskUsage,
+        )
 
 
 def _warn_streamer_keep_alive(
