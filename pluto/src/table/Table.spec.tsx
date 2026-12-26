@@ -9,6 +9,7 @@
 
 import { color as clientColor, DataType, table } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -21,7 +22,15 @@ import {
   scheduler,
   xy,
 } from "@synnaxlabs/x";
-import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
+import { assertDefined } from "@synnaxlabs/x/testutil";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 import {
   afterEach,
@@ -885,6 +894,12 @@ describe("Table", () => {
   describe("renders", () => {
     const INDICES = [0, 1, 2];
 
+    const Source = (): ReactElement => {
+      const haul = Haul.useContext();
+      const items = [Cell.createHaulItem("readout")];
+      return <button onClick={() => haul?.start(Haul.ZERO_ITEM, items)}>Drag</button>;
+    };
+
     // The table hides its indicators, so all four of its corners are round. Returns the
     // keys of the cells that render for each new set of props.
     const renderCounted = async (props: Partial<Table.TableProps>) => {
@@ -902,9 +917,12 @@ describe("Table", () => {
       const cell = vi.spyOn(Cell.REGISTRY.text, "Cell");
       const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
       const element = (props: Partial<Table.TableProps>): ReactElement => (
-        <Table.Suspended tableKey={tableKey}>
-          <Table.Table visible showIndicators={false} {...props} />
-        </Table.Suspended>
+        <Haul.Provider>
+          <Source />
+          <Table.Suspended tableKey={tableKey}>
+            <Table.Table visible showIndicators={false} {...props} />
+          </Table.Suspended>
+        </Haul.Provider>
       );
       const { rerender } = render(element(props), { wrapper });
       await waitFor(() => expect(new Set(rendered()).size).toBe(9));
@@ -931,6 +949,21 @@ describe("Table", () => {
     it("should render no cell when the table moves in its container", async () => {
       const rerender = await renderCounted({ centered: false });
       expect(rerender({ centered: true })).toEqual([]);
+    });
+
+    it("should render no cell while a cell type drags over the table", async () => {
+      await renderCounted({ editable: true, onChangeVariant: vi.fn() });
+      const cell = vi.mocked(Cell.REGISTRY.text.Cell);
+      cell.mockClear();
+      fireEvent.click(screen.getByText("Drag"));
+      ["00", "11"].forEach((key, x) => {
+        const el = document.getElementById(key);
+        assertDefined(el);
+        fireEvent.dragEnter(el);
+        fireEvent.dragOver(el, { screenX: x });
+        expect(document.querySelectorAll(".pluto-table-drop__target")).toHaveLength(1);
+      });
+      expect(cell).not.toHaveBeenCalled();
     });
   });
 
