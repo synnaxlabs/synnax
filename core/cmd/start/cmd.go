@@ -349,6 +349,7 @@ func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 		},
 		noDriver:             new(viper.GetBool(FlagNoDriver)),
 		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
+		resetSecretsKey:      viper.GetBool(FlagResetSecretsKey),
 		readsChecked:         new(viper.GetBool(FlagCheckReads)),
 		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
 		disabledIntegrations: viper.GetStringSlice(FlagDisableIntegrations),
