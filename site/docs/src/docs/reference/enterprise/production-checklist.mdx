@@ -6,6 +6,7 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 
+import { Note } from "@/components/note";
 import { Platform } from "@/components/platform";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -40,9 +41,12 @@ the page with the steps.
    [Monitor the Core](/reference/enterprise/service#monitor-the-core).
 8. **Backups** -> you copy the data folder on a schedule while the Core is stopped, and
    before each upgrade. See [Back up the Core](#back-up-the-core).
-9. **Clock** -> the computer syncs its clock with NTP. A clock that moves back more than
-   24 hours stops a license with an expiry date from applying, unless its version cap
-   covers the Core.
+9. **Disk encryption** -> if a stolen disk is a risk, the operating system encrypts the
+   disk of the data folder and the disk of its backups. See
+   [Encrypt the data disk](#encrypt-the-data-disk).
+10. **Clock** -> the computer syncs its clock with NTP. A clock that moves back more
+    than 24 hours stops a license with an expiry date from applying, unless its version
+    cap covers the Core.
 
 <Divider.Divider x />
 
@@ -135,6 +139,88 @@ docker run --rm -v synnax-data:/data -v "$PWD":/backup alpine \
   tar czf /backup/synnax-data.tar.gz -C /data .
 docker start synnax
 ```
+
+</Fragment>
+</Platform.Tabs>
+
+<Divider.Divider x />
+
+## Encrypt the data disk
+
+The Core does not encrypt telemetry. It encrypts its secrets, such as the passwords of
+devices, but by default [the key](/reference/enterprise/cryptography#stored-secrets) is
+in the same data folder. To protect both on a lost or stolen disk, encrypt the whole
+disk with the operating system. Encrypt the disk of your backups too. Disk encryption
+does not stop a person who can sign in to the computer.
+
+Where the operating system can, make the disk unlock without a person. Otherwise, the
+Core stays down after a power loss until someone unlocks the disk.
+
+<Platform.Tabs>
+<Fragment slot="Linux">
+
+<Note.Note variant="warning">
+  `cryptsetup luksFormat` destroys the data on the disk, so [back up the
+  Core](#back-up-the-core) first.
+</Note.Note>
+
+Use LUKS. To unlock the disk at startup, add it to `/etc/crypttab` with a key file on an
+encrypted system disk, or with the TPM of the computer (`tpm2-device=auto`). Keep a
+recovery key in a safe place. See the manuals of
+[`cryptsetup`](https://man7.org/linux/man-pages/man8/cryptsetup.8.html),
+[`crypttab`](https://man7.org/linux/man-pages/man5/crypttab.5.html), and
+[`systemd-cryptenroll`](https://man7.org/linux/man-pages/man1/systemd-cryptenroll.1.html).
+
+If the data folder is on its own disk, the service must wait for that disk. Otherwise,
+when the disk does not unlock, the Core can start with a new, empty data folder on the
+system disk. The service that `synnax service install` makes waits for a disk that
+`/etc/fstab` mounts at `/var/lib/synnax`.
+
+To move a Core to the new disk:
+
+1. Stop the Core with `sudo systemctl stop synnax`.
+2. Mount the new disk at a temporary folder, such as `/mnt/new`. Copy all of
+   `/var/lib/synnax`, which holds the data folder and the certificates, with
+   `sudo cp -a /var/lib/synnax/. /mnt/new/`. Then unmount the disk.
+3. Rename the old folder with `sudo mv /var/lib/synnax /var/lib/synnax.old`, and make an
+   empty one with `sudo mkdir /var/lib/synnax`.
+4. Add the disk to `/etc/fstab` at `/var/lib/synnax`. Mount it with
+   `sudo mount /var/lib/synnax`, and start the Core with `sudo systemctl start synnax`.
+5. Check that the Core has your data, then delete `/var/lib/synnax.old`. Until then, the
+   system disk holds an unencrypted copy. Deleted files can stay readable on a disk, so
+   encrypt the system disk too.
+
+For a disk at another folder, or a unit that you wrote yourself, run
+`sudo systemctl edit synnax` and add these lines, with the folder where you mount the
+disk:
+
+```ini
+[Unit]
+RequiresMountsFor=/mnt/synnax
+```
+
+</Fragment>
+<Fragment slot="Windows">
+
+Use BitLocker. Turn it on for the system drive with the TPM of the computer. If the data
+folder is on another drive, turn it on there too, and turn on automatic unlock for that
+drive. Save the recovery passwords in a safe place. See the
+[BitLocker guide](https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/operations-guide)
+of Microsoft.
+
+</Fragment>
+<Fragment slot="macOS">
+
+Use FileVault. A Mac with FileVault needs the password of a user each time it starts, so
+the Core stays down after a restart until a person signs in. See the
+[FileVault guide](https://support.apple.com/guide/deployment/intro-to-filevault-dep82064ec40/web)
+of Apple.
+
+</Fragment>
+<Fragment slot="Docker">
+
+Encrypt the disk of the computer that runs Docker, where Docker keeps the `synnax-data`
+volume. Follow the steps for the operating system of that computer.
 
 </Fragment>
 </Platform.Tabs>
