@@ -212,6 +212,32 @@ export const isPathAction = (action: unknown): action is patch.Action =>
   narrow.isObject(action) && PATH_TYPES.has(String(action.type));
 
 /**
+ * Drops each action that the next one on the same part of the doc replaces, so the list
+ * does the same to a doc with fewer actions.
+ * @param partOf - Names the part of the doc that an action changes. An action with no
+ * part stays.
+ * @param replaces - Whether next leaves nothing of what action does to their part.
+ */
+export const compact = <A>(
+  actions: A[],
+  partOf: (action: A) => string | undefined,
+  replaces: (next: A, action: A) => boolean,
+): A[] => {
+  const nextOn = new Map<string, A>();
+  const kept: A[] = [];
+  for (const action of actions.toReversed()) {
+    const part = partOf(action);
+    if (part != null) {
+      const next = nextOn.get(part);
+      if (next != null && replaces(next, action)) continue;
+      nextOn.set(part, action);
+    }
+    kept.push(action);
+  }
+  return kept.reverse();
+};
+
+/**
  * @returns whether the action is a path action that changes one of the top-level
  * fields, named by wire name.
  */

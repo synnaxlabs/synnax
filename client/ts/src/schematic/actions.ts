@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, patch, record } from "@synnaxlabs/x";
+import { caseconv, deep, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -197,6 +197,26 @@ export const encode = (state: Schematic, action: Action): Action => {
       return action;
   }
 };
+
+const partOf = (action: Action): string | undefined => {
+  if (action.type === "set_node_position") return action.setNodePosition.key;
+  if (!actions.isPathAction(action)) return undefined;
+  return patch.pathOf(action).slice(0, 2).join(".");
+};
+
+const replaces = (next: Action, action: Action): boolean => {
+  if (action.type === "set_node_position") return next.type === action.type;
+  if (action.type !== "set" || next.type !== "set") return false;
+  const { path, guards } = action.set;
+  return deep.equal(next.set.path, path) && deep.equal(next.set.guards, guards);
+};
+
+/**
+ * Drops each move of a node that a later one replaces, and each set of a field that the
+ * next edit of its node or edge sets again.
+ */
+export const compact = (list: Action[]): Action[] =>
+  actions.compact(list, partOf, replaces);
 
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.schematic : undefined;

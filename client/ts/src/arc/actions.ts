@@ -251,6 +251,14 @@ export const isUndoable = (action: Action): boolean =>
   action.type !== "delete_char" &&
   action.type !== "forget_chars";
 
+/** Drops each move of a node that a later one replaces. */
+export const compact = (list: Action[]): Action[] =>
+  actions.compact(
+    list,
+    (a) => (a.type === "set_node_position" ? a.setNodePosition.key : undefined),
+    () => true,
+  );
+
 // kindOf classifies an action batch for the undo coalesce window. A
 // node drag dispatches a stream of set_node_position actions for a single
 // gesture; classifying them all as "move" collapses them into one undoable.

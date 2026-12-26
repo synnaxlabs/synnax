@@ -347,6 +347,11 @@ export interface ControllerParams<
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
   /**
+   * Drops the actions of an undo or a redo that later ones replace. The entry of a drag
+   * holds the actions of every frame, too many for one request.
+   */
+  compact?: (actions: Action[]) => Action[];
+  /**
    * Returns the document carried by a create action, undefined otherwise.
    * Lets remote frames for never-cached documents ingest instead of drop.
    */
@@ -553,6 +558,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       encode: opts.encode,
       isUndoable: opts.isUndoable ?? (() => true),
       kindOf: opts.kindOf ?? (() => "default"),
+      compact: opts.compact ?? ((actions) => actions),
       createOf: opts.createOf ?? (() => undefined),
       listed: opts.listed ?? (() => false),
       coalesceWindow: opts.coalesceWindow ?? DEFAULT_COALESCE_WINDOW,
@@ -1136,7 +1142,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const other = side === "undo" ? "redo" : "undo";
     return {
       entryKey: entry.key,
-      actions: side === "undo" ? entry.inverse : entry.forward,
+      actions: this.params.compact(side === "undo" ? entry.inverse : entry.forward),
       commit: () =>
         this.updateUndo(key, (s) => ({
           ...s,
