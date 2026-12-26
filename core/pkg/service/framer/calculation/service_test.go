@@ -2932,6 +2932,18 @@ var _ = Describe("Calculation", Ordered, func() {
 			return st, err
 		}
 
+		// edit sets the expression of the calculation that writes ch.
+		edit := func(ctx context.Context, ch channel.Channel, expression string) {
+			GinkgoHelper()
+			Expect(creator.Apply(
+				ctx,
+				ch.Key(),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: expression,
+				}),
+			)).To(Succeed())
+		}
+
 		// refuseEdit requests calc and a reader of it, then saves an edit of calc that
 		// the reader cannot compile with. It returns the reader and its requests.
 		refuseEdit := func(
@@ -2942,7 +2954,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			compileErr.Store(nil)
 			reader := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: fmt.Sprintf("return i64(1) + %s", calc.Name),
+				Expression: "return i64(1) + " + calc.Name,
 			}))
 			rm, reading := request(ctx), svc.OpenRequestManager()
 			DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
@@ -2992,13 +3004,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				reader channel.Channel,
 				_ *calculation.RequestManager,
 			) {
-				Expect(creator.Apply(
-					ctx,
-					reader.Key(),
-					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
-						Expression: fmt.Sprintf("return %s", base.Name),
-					}),
-				)).To(Succeed())
+				edit(ctx, reader, "return "+base.Name)
 			}),
 		)
 
@@ -3016,9 +3022,16 @@ var _ = Describe("Calculation", Ordered, func() {
 			},
 		)
 
-		It(
-			"Should take an edit refused for a cycle once the calculation between stops",
-			func(ctx SpecContext) {
+		DescribeTable(
+			"Should take an edit refused for a cycle once the calculation between",
+			func(
+				ctx SpecContext,
+				release func(
+					ctx context.Context,
+					middle, top channel.Channel,
+					reading *calculation.RequestManager,
+				),
+			) {
 				setUp(ctx)
 				compileErr.Store(nil)
 				create := func(expression string) channel.Channel {
@@ -3038,21 +3051,32 @@ var _ = Describe("Calculation", Ordered, func() {
 				// The graph keeps the middle that reads calc, since top cannot compile
 				// with the new one. So the edit of calc closes a cycle in the graph,
 				// and none in the store.
-				Expect(creator.Apply(
-					ctx,
-					middle.Key(),
-					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
-						Expression: fmt.Sprintf("return f64(%s)", base.Name),
-					}),
-				)).To(Succeed())
+				edit(ctx, middle, fmt.Sprintf("return f64(%s)", base.Name))
 				Eventually(reported, 5*time.Second).WithContext(ctx).
 					WithArguments(middle).Should(failed)
 				setExpression(ctx, fmt.Sprintf("return i64(%s) + 4", middle.Name))
 				Eventually(reported, 5*time.Second).WithContext(ctx).
 					WithArguments(calc).Should(failed)
-				Expect(reading.Close()).To(Succeed())
+				release(ctx, middle, top, reading)
 				expectOutput(1, 5)
+				Expect(reading.Close()).To(Succeed())
 			},
+			Entry("stops", func(
+				ctx context.Context,
+				_, _ channel.Channel,
+				reading *calculation.RequestManager,
+			) {
+				Expect(reading.Set(ctx, nil)).To(Succeed())
+			}),
+			// The edit of top lets the graph take the one of middle, and only that lets
+			// it take the one of calc.
+			Entry("changes", func(
+				ctx context.Context,
+				middle, top channel.Channel,
+				_ *calculation.RequestManager,
+			) {
+				edit(ctx, top, "return f64(1) + "+middle.Name)
+			}),
 		)
 
 		It(

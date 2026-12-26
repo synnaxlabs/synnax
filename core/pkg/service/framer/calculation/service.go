@@ -399,8 +399,8 @@ func (s *Service) keep(key channel.Key, r refusal) {
 // settle tries the refused work for the channels in keys, and the refused work that an
 // edit of a channel in changed, or the end of a calculation in held, can help. An edit
 // that the graph takes can help more work, so settle goes on until none does. It
-// returns true when the graph took work. When it cannot read the store, it schedules a
-// retry.
+// returns true when the graph took work that the caller must start, also with an error.
+// When it cannot read the store, it schedules a retry.
 func (s *Service) settle(
 	ctx context.Context,
 	held, keys, changed set.Set[channel.Key],
@@ -532,8 +532,7 @@ func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error
 }
 
 // retry tries the refused work for the channel with key again after the channels that
-// it
-// reads changed during each of its compiles.
+// it reads changed during each of its compiles.
 func (s *Service) retry(ctx context.Context, key channel.Key) {
 	running := s.state.graph.CalculatedKeys()
 	took, err := s.settle(ctx, running, set.New(key), nil)
