@@ -192,6 +192,15 @@ describe("Panel", () => {
       expect(change).not.toHaveBeenCalled();
     });
 
+    it("should not offer a version that the Core refuses", () => {
+      const update = pretendUpdate({ phase: "failed", refused: true });
+      renderPanel(
+        pretendSnapshot("running", { snapshot: { latest: "0.64.0", update } }),
+      );
+      expect(screen.getByText("Failed to update to 0.64.0")).toBeTruthy();
+      expect(screen.queryByText(/^Update to/)).toBeNull();
+    });
+
     it("should cancel an update that waits, and offer no second one", () => {
       const { change } = renderPanel(
         pretendSnapshot("running", {

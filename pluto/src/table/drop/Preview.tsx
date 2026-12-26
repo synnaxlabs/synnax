@@ -7,16 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/table/drop/Preview.css";
-
 import type { channel } from "@synnaxlabs/client";
-import { Text } from "@synnaxlabs/lyra/text";
-import { math, type xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
-import { CSS } from "@/css";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
+import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
 
 export interface PreviewProps extends Pick<PlanOptions, "target" | "selected"> {
@@ -41,25 +38,12 @@ export const Preview = ({
   const { grown, cells } = planOf(current, entries, { target, selected });
   // A column that the drop widens keeps its width here, so each cell stays in place.
   const columns = grown.columns.map(({ size }, x) => current.columns[x]?.size ?? size);
-  const rows = grown.rows.map(({ size }) => size);
   return (
-    <div className={CSS.B("table-preview")} style={{ left: origin.x, top: origin.y }}>
-      {cells.map(({ x, y, label }) => (
-        <div
-          key={`${x}-${y}`}
-          className={CSS.BE("table-preview", "cell")}
-          style={{
-            left: math.sum(columns.slice(0, x)),
-            top: math.sum(rows.slice(0, y)),
-            width: columns[x],
-            height: rows[y],
-          }}
-        >
-          <Text.Text level="small" color={10} overflow="fade">
-            {label}
-          </Text.Text>
-        </div>
-      ))}
-    </div>
+    <Base.Cells
+      cells={cells.map(({ x, y, label }) => ({ x, y, labels: [{ text: label }] }))}
+      rowSizes={grown.rows.map(({ size }) => size)}
+      colSizes={columns}
+      origin={origin}
+    />
   );
 };

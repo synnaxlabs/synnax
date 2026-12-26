@@ -36,6 +36,14 @@ std::shared_ptr<stl::time::Module> make_time_module() {
     );
 }
 
+/// @brief returns a channel state over digests, whose outputs are in groups.
+std::shared_ptr<stl::channels::State> channel_state_of(
+    const std::vector<stl::channels::Digest> &digests,
+    const std::vector<stl::channels::Group> &groups = {}
+) {
+    return std::make_shared<stl::channels::State>(digests, groups);
+}
+
 /// @brief Creates a minimal Runtime for testing queue behavior.
 std::shared_ptr<Runtime> create_test_runtime(
     size_t input_capacity,
@@ -53,6 +61,7 @@ std::shared_ptr<Runtime> create_test_runtime(
     return std::make_shared<Runtime>(
         cfg,
         testutil::empty_module(),
+        nullptr,
         nullptr,
         nullptr,
         nullptr,
@@ -83,13 +92,12 @@ std::shared_ptr<Runtime> create_runtime(
     const Config &cfg = runtime_config(),
     arc::runtime::errors::Handler error_handler = arc::runtime::errors::noop_handler
 ) {
-    const auto state = ASSERT_NIL_P(
-        state::State::open(state::Config{.ir = prog, .channels = {}})
-    );
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
     return std::make_shared<Runtime>(
         cfg,
         testutil::empty_module(),
         state,
+        std::make_shared<stl::channels::State>(),
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::move(loop),
         make_time_module(),
@@ -149,12 +157,12 @@ TEST(RuntimeTest, LoadRejectsAConfigWithoutAReporter) {
 
 /// @brief returns a config that loads a program with no nodes, whose authorities name
 /// the channels of digests.
-Config authority_config(const std::vector<state::ChannelDigest> &digests) {
+Config authority_config(const std::vector<stl::channels::Digest> &digests) {
     Config cfg{
         .program = {},
         .retrieve_channels = [digests](const std::vector<types::ChannelKey> &keys)
-            -> std::pair<std::vector<state::ChannelDigest>, x::errors::Error> {
-            std::vector<state::ChannelDigest> found;
+            -> std::pair<std::vector<stl::channels::Digest>, x::errors::Error> {
+            std::vector<stl::channels::Digest> found;
             for (const auto key: keys)
                 for (const auto &d: digests)
                     if (d.key == key) found.push_back(d);
@@ -780,7 +788,7 @@ TEST(MockLoopTest, WakeReasonIsConfigurable) {
 
 /// @brief Mock node that writes one sample to a channel on each of its first runs.
 struct WriteNode final : public node::Node {
-    state::Node state;
+    std::shared_ptr<stl::channels::State> channels;
     /// @brief how many runs write a sample.
     int writes;
     /// @brief how many runs call the `spin` function of mod.
@@ -789,12 +797,15 @@ struct WriteNode final : public node::Node {
     int runs = 0;
 
     WriteNode(
-        state::Node &&state,
+        std::shared_ptr<stl::channels::State> channels,
         const int writes,
         const int spins,
         std::shared_ptr<wasm::Module> mod
     ):
-        state(std::move(state)), writes(writes), spins(spins), mod(std::move(mod)) {}
+        channels(std::move(channels)),
+        writes(writes),
+        spins(spins),
+        mod(std::move(mod)) {}
 
     x::errors::Error next(node::Context &ctx) override {
         ctx.mark_self_changed();
@@ -805,7 +816,7 @@ struct WriteNode final : public node::Node {
             std::ignore = spin.call({}, results);
         }
         if (this->runs++ >= this->writes) return x::errors::NIL;
-        return this->state.write_series(
+        return this->channels->write_value(
             1,
             x::mem::make_local_shared<x::telem::Series>(1.0),
             x::mem::make_local_shared<x::telem::Series>(ctx.cycle.now)
@@ -820,12 +831,15 @@ struct WriteNode final : public node::Node {
 /// @brief Mock node that writes one sample to channel 1 at a stamp it reserves, and on
 /// its next run one at late.
 struct StampNode final : public node::Node {
-    state::Node state;
+    std::shared_ptr<stl::channels::State> channels;
     std::optional<x::telem::Timestamp> late;
     int runs = 0;
 
-    StampNode(state::Node &&state, const std::optional<x::telem::Timestamp> late):
-        state(std::move(state)), late(late) {}
+    StampNode(
+        std::shared_ptr<stl::channels::State> channels,
+        const std::optional<x::telem::Timestamp> late
+    ):
+        channels(std::move(channels)), late(late) {}
 
     x::errors::Error next(node::Context &ctx) override {
         ctx.mark_self_changed();
@@ -842,7 +856,7 @@ struct StampNode final : public node::Node {
 
 private:
     [[nodiscard]] x::errors::Error write(const x::telem::Timestamp stamp) const {
-        return this->state.write_series(
+        return this->channels->write_value(
             1,
             x::mem::make_local_shared<x::telem::Series>(1.0),
             x::mem::make_local_shared<x::telem::Series>(stamp)
@@ -858,25 +872,15 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
                     .node("second")
                     .strata({{"first", "second"}})
                     .build();
-    const auto state = ASSERT_NIL_P(
-        state::State::open(
-            state::Config{
-                .ir = prog,
-                .channels =
-                    {
-                        {.key = 1, .data_type = x::telem::FLOAT64_T},
-                    },
-                .groups = {{1}},
-            }
-        )
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+        {{1}}
     );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    node_impls["first"] = std::make_unique<StampNode>(
-        ASSERT_NIL_P(state->node("first")),
-        std::nullopt
-    );
+    node_impls["first"] = std::make_unique<StampNode>(channels, std::nullopt);
     node_impls["second"] = std::make_unique<StampNode>(
-        ASSERT_NIL_P(state->node("second")),
+        channels,
         start - x::telem::SECOND
     );
     auto cfg = runtime_config();
@@ -885,6 +889,7 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
         cfg,
         testutil::empty_module(),
         state,
+        channels,
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::make_unique<testutil::MockLoop>(),
         make_time_module(),
@@ -917,22 +922,13 @@ struct ComputeFixture {
                         .node("write")
                         .strata({{"write"}})
                         .build();
-        auto [state, open_err] = state::State::open(
-            state::Config{
-                .ir = prog,
-                .channels = {{.key = 1, .data_type = x::telem::FLOAT64_T}},
-            }
-        );
+        auto [state, open_err] = state::State::open(prog);
         if (open_err) throw std::runtime_error(open_err.message());
-        auto [node_state, err] = state->node("write");
-        if (err) throw std::runtime_error(err.message());
-        auto mod = spins > 0 ? testutil::spin_module() : testutil::empty_module();
-        auto write_node = std::make_unique<WriteNode>(
-            std::move(node_state),
-            writes,
-            spins,
-            mod
+        const auto channels = channel_state_of(
+            {{.key = 1, .data_type = x::telem::FLOAT64_T}}
         );
+        auto mod = spins > 0 ? testutil::spin_module() : testutil::empty_module();
+        auto write_node = std::make_unique<WriteNode>(channels, writes, spins, mod);
         auto *node_ptr = write_node.get();
         std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
         node_impls["write"] = std::move(write_node);
@@ -940,6 +936,7 @@ struct ComputeFixture {
             Config{},
             mod,
             state,
+            channels,
             std::make_unique<scheduler::Scheduler>(prog, node_impls),
             std::make_unique<testutil::MockLoop>(),
             make_time_module(),
@@ -961,22 +958,17 @@ TEST(RuntimeSkipTest, ReportsAChannelOnce) {
         reports.emplace_back(message, description);
     };
     const auto prog = arc::ir::testutil::Builder().build();
-    const auto state = ASSERT_NIL_P(
-        state::State::open(
-            state::Config{
-                .ir = prog,
-                .channels = {
-                    {.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
-                    {.key = 2, .data_type = x::telem::INT64_T}
-                },
-            }
-        )
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+         {.key = 2, .data_type = x::telem::INT64_T}}
     );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     Runtime rt(
         cfg,
         testutil::empty_module(),
         state,
+        channels,
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::make_unique<testutil::MockLoop>(),
         make_time_module(),
@@ -1029,22 +1021,17 @@ TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
         reports.emplace_back(message, description);
     };
     const auto prog = arc::ir::testutil::Builder().build();
-    const auto state = ASSERT_NIL_P(
-        state::State::open(
-            state::Config{
-                .ir = prog,
-                .channels = {
-                    {.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
-                    {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}
-                },
-            }
-        )
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+         {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}}
     );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     Runtime rt(
         cfg,
         testutil::empty_module(),
         state,
+        channels,
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::make_unique<testutil::MockLoop>(),
         make_time_module(),
@@ -1131,10 +1118,9 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
         {.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
         {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
     };
-    const auto state = ASSERT_NIL_P(
-        state::State::open(state::Config{.ir = prog, .channels = digests})
-    );
-    stl::channels::Module module(nullptr, nullptr);
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(digests);
+    stl::channels::Module module(channels, nullptr);
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     for (const auto &n: prog.nodes)
         node_impls[n.key] = ASSERT_NIL_P(
@@ -1146,6 +1132,7 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
         runtime_config(),
         testutil::empty_module(),
         state,
+        channels,
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::move(loop),
         make_time_module(),

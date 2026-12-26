@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 #include "x/cpp/breaker/breaker.h"
-#include "x/cpp/json/json.h"
 
 #include "driver/common/factory.h"
 #include "driver/common/scan_task.h"

@@ -31,7 +31,10 @@ export interface DropEntry {
 const COMMAND = "_cmd";
 const STATE = "_state";
 
-const kindOf = ({ dataType }: Dropped): ValueKind | null => {
+/** @returns how a readout shows the channel, or null when none can. */
+export const valueKindOf = ({
+  dataType,
+}: Pick<Dropped, "dataType">): ValueKind | null => {
   if (dataType.matches(DataType.TIMESTAMP, DataType.VIDEO)) return null;
   if (dataType.isVariable) return "text";
   return dataType.isNumeric ? "number" : null;
@@ -68,7 +71,7 @@ export const dropEntriesOf = (channels: Dropped[]): DropEntry[] => {
   const named = Map.groupBy(channels, ({ name }) => name);
   const used = new Set<channel.Key>();
   return channels.flatMap((ch): DropEntry[] => {
-    const kind = kindOf(ch);
+    const kind = valueKindOf(ch);
     if (kind == null || used.has(ch.key)) return [];
     used.add(ch.key);
     const pair = kind === "number" ? pairOf(ch, named) : null;
