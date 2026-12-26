@@ -617,3 +617,54 @@ describe("bridgeVertices of tails", () => {
     ]);
   });
 });
+
+describe("strokesAt", () => {
+  const op = (
+    start: number,
+    end: number,
+    x: number[],
+    y: number[],
+    offset = 0,
+  ): line.DrawOperation => ({
+    x: new Series(new Float32Array(x)),
+    y: new Series(new Float32Array(y)),
+    xOffset: offset,
+    yOffset: offset,
+    count: x.length - offset,
+    span: new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end)),
+    clock: 0,
+  });
+
+  it("should stroke at a point and between two points of an op", () => {
+    const a = op(0, 10, [0, 10, 20], [1, 2, 3]);
+    expect(line.strokesAt([a], 10)).toBe(true);
+    expect(line.strokesAt([a], 15)).toBe(true);
+  });
+
+  it("should not stroke outside the points of every op", () => {
+    const a = op(0, 10, [0, 10, 20], [1, 2, 3]);
+    expect(line.strokesAt([a], -1)).toBe(false);
+    expect(line.strokesAt([a], 21)).toBe(false);
+  });
+
+  it("should not stroke before the first point an op draws", () => {
+    expect(line.strokesAt([op(0, 10, [0, 10, 20], [1, 2, 3], 1)], 5)).toBe(false);
+  });
+
+  it("should not stroke across a non-finite point", () => {
+    expect(line.strokesAt([op(0, 10, [0, 10, 20], [1, NaN, 3])], 5)).toBe(false);
+    expect(line.strokesAt([op(0, 10, [0, NaN, 20], [1, 2, 3])], 5)).toBe(false);
+  });
+
+  it("should stroke across the bridge between two ops that join", () => {
+    const a = op(0, 10, [0, 10], [1, 2]);
+    const b = op(10, 20, [30, 40], [3, 4]);
+    expect(line.strokesAt([b, a], 20)).toBe(true);
+  });
+
+  it("should not stroke across a gap between two ops", () => {
+    const a = op(0, 10, [0, 10], [1, 2]);
+    const b = op(11, 20, [30, 40], [3, 4]);
+    expect(line.strokesAt([a, b], 20)).toBe(false);
+  });
+});

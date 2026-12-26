@@ -122,7 +122,7 @@ interface InternalState {
 }
 
 export interface TooltipProps {
-  findByXDecimal: (position: number) => line.FindResult[];
+  findByXDecimal: (position: number) => line.DrawnFindResult[];
   /**
    * @returns the values that a closed break at a decimal position across the region
    * hides, or null.
@@ -142,6 +142,8 @@ export interface Layout {
   hidden: bounds.Bounds | null;
   /** The values of the lines at the pointer, with finite x. */
   values: line.FindResult[];
+  /** The values of the lines near the pointer. The tooltip marks only these. */
+  marked: line.FindResult[];
   hovered: Hovered | null;
 }
 
@@ -206,28 +208,42 @@ export class Tooltip
   }
 
   layout({ pointer: cursor, region, hiddenAt, findByXDecimal }: LayoutContext): Layout {
-    const none = { region, cursor: null, hidden: null, values: [], hovered: null };
+    const none = {
+      region,
+      cursor: null,
+      hidden: null,
+      values: [],
+      marked: [],
+      hovered: null,
+    };
     if (cursor == null) return none;
     const x = scale.XY.scale(region).scale(box.DECIMAL).x.pos(cursor.x);
     const hidden = hiddenAt(x);
     if (hidden != null) return { ...none, cursor, hidden };
     const values = findByXDecimal(x).filter((c) => Number.isFinite(c.value.x));
     const toPixels = scale.XY.scale(box.DECIMAL).scale(region);
-    return { ...none, cursor, values, hovered: nearest(values, toPixels, cursor) };
+    const marked = values.filter((r) => r.near);
+    return {
+      ...none,
+      cursor,
+      values,
+      marked,
+      hovered: nearest(marked, toPixels, cursor),
+    };
   }
 
-  draw({ region, cursor, hidden, values, hovered }: Layout): void {
+  draw({ region, cursor, hidden, values, marked, hovered }: Layout): void {
     if (cursor == null) return;
     if (hidden != null) return this.drawHidden(hidden, region, cursor);
+    if (values.length === 0 || !bounds.contains(box.xBounds(region), cursor.x)) return;
     const scale_ = scale.XY.scale(box.DECIMAL).scale(region);
     const { upper2d } = this.internal.render;
-    const avgXPosition = values.reduce((p, c) => p + c.position.x, 0) / values.length;
-    const avgX = values.reduce((p, c) => p + c.value.x, 0) / values.length;
+    // With no line near the cursor, the heading takes the time of every value.
+    const timed = marked.length > 0 ? marked : values;
+    const avgX = timed.reduce((p, c) => p + c.value.x, 0) / timed.length;
     const timeValue = this.state.relative
       ? axis.formatRelativeTime(avgX, MILLISECOND)
       : new TimeStamp(avgX).toString("preciseDate", "local");
-    const rulePosition = scale_.x.pos(avgXPosition);
-    if (!bounds.contains(box.xBounds(region), rulePosition)) return;
 
     upper2d.rule({
       stroke: this.internal.ruleColor,
@@ -235,10 +251,10 @@ export class Tooltip
       lineDash: this.state.ruleStrokeDash,
       direction: "y",
       region,
-      position: rulePosition,
+      position: cursor.x,
     });
 
-    values.forEach((r) => {
+    marked.forEach((r) => {
       if (!Number.isFinite(r.value.y)) return;
       const position = scale_.pos(r.position);
       upper2d.circle({ fill: color.setOpacity(r.color, 0.5), radius: 8, position });
