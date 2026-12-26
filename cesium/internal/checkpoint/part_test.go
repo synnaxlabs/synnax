@@ -654,39 +654,59 @@ var _ = Describe("Parts", func() {
 		))
 	})
 
+	// expectRefused writes a part of 500 keys with 10 segments each, applies damage to
+	// its bytes, sets its checksums again, and checks that a scan and a keyed read of
+	// key refuse it with an error that holds msg.
+	expectRefused := func(damage func(b []byte), key uint32, msg string) {
+		GinkgoHelper()
+		switchTo(2, wide(500, 10), partFile)
+		b := fileBytes(fs, partFile)
+		damage(b)
+		Expect(xfs.WriteFile(fs, partFile, resealAs(b, place.Part))).To(Succeed())
+		head := fileBytes(fs, checkpoint.Name(2))
+		put32(
+			head,
+			at(head, sectionParts, 0, 44),
+			binary.LittleEndian.Uint32(b[sectorCRC:]),
+		)
+		Expect(xfs.WriteFile(fs, checkpoint.Name(2), reseal(head))).To(Succeed())
+		h, s := MustSucceed2(checkpoint.Read(fs, 2))
+		cache, x := readParts(fs, h, s)
+		refused := And(
+			MatchError(checkpoint.ErrPartReadFailed),
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring(msg)),
+		)
+		// partRecords scans the whole part.
+		Expect(partRecords(cache, key, x.Parts(), 1, 1, nil)).Error().To(refused)
+		Expect(cache.Reaching(
+			&state.Preload{},
+			&state.Channel{Key: key, Parts: x.Parts(), Oldest: 1, Newest: 1},
+			telem.TimeStampMin,
+			telem.TimeStampMax,
+			false,
+		)).Error().To(refused)
+	}
+
+	It("Should refuse a part with segment records but no channel record", func() {
+		expectRefused(func(b []byte) {
+			// The segment section starts at the channel section, and takes its bytes.
+			const entry, segmentSize = 24, 32
+			l := layoutOf(b, 4)
+			binary.LittleEndian.PutUint64(b[l.table+16:], 0)
+			binary.LittleEndian.PutUint64(b[l.table+entry+8:], l.offs[0])
+			binary.LittleEndian.PutUint64(
+				b[l.table+entry+16:],
+				(l.offs[2]-l.offs[0])/segmentSize,
+			)
+		}, 1, "but no channel record")
+	})
+
 	DescribeTable("Should refuse a part that passes its checksums, but where",
 		func(record, field uint64, value uint32) {
-			const perKey = 10
-			switchTo(2, wide(500, perKey), partFile)
-			b := fileBytes(fs, partFile)
-			put32(b, layoutOf(b, 4).offs[1]+32*record+field, value)
-			Expect(
-				xfs.WriteFile(fs, partFile, resealAs(b, place.Part)),
-			).To(Succeed())
-			head := fileBytes(fs, checkpoint.Name(2))
-			put32(
-				head,
-				at(head, sectionParts, 0, 44),
-				binary.LittleEndian.Uint32(b[sectorCRC:]),
-			)
-			Expect(xfs.WriteFile(fs, checkpoint.Name(2), reseal(head))).To(Succeed())
-			h, s := MustSucceed2(checkpoint.Read(fs, 2))
-			cache, x := readParts(fs, h, s)
-			refused := And(
-				MatchError(checkpoint.ErrPartReadFailed),
-				MatchError(place.ErrCorrupt),
-				MatchError(ContainSubstring("of part 1 is out of order")),
-			)
-			key := uint32(record/perKey + 1)
-			Expect(partRecords(cache, key, x.Parts(), 1, 1, nil)).Error().To(refused)
-			ch := &state.Channel{Key: key, Parts: x.Parts(), Oldest: 1, Newest: 1}
-			Expect(cache.Reaching(
-				&state.Preload{},
-				ch,
-				telem.TimeStampMin,
-				telem.TimeStampMax,
-				false,
-			)).Error().To(refused)
+			expectRefused(func(b []byte) {
+				put32(b, layoutOf(b, 4).offs[1]+32*record+field, value)
+			}, uint32(record/10+1), "of part 1 is out of order")
 		},
 		Entry("a key names a segment twice", uint64(1), uint64(0), uint32(1)),
 		Entry("a key names a segment twice across two batches of a scan",
