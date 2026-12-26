@@ -198,8 +198,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   }
 
   /**
-   * @returns whether the client holds the project with the key. False does not mean that
-   * the Core has no such project.
+   * @returns whether the client holds the project with the key. False does not mean
+   * that the Core has no such project.
    */
   isCached(key: Key): boolean {
     return this.store.has(key);
