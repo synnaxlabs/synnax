@@ -214,7 +214,7 @@ func (s *appliedMoves[K, E, A, W]) itRejectsGroups() {
 		"Should reject a group of another scope",
 		func(ctx ginkgo.SpecContext) {
 			channels := group.Group{Name: "channels", Scope: resource.TypeChannel}
-			s.m.createGroup(ctx, &channels)
+			s.m.createTempGroup(ctx, &channels)
 			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(channels.Key))).
 				Error().
 				To(gomega.MatchError(fmt.Sprintf(

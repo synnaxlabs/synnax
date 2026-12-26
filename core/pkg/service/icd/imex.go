@@ -80,14 +80,13 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
-	f.Project = nil
 	for i := range f.Enumerations {
 		f.Enumerations[i].Project = nil
 	}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: f.Name,
 	}
-	if err := env.Encode(f); err != nil {
+	if err := env.Encode(f, "project"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

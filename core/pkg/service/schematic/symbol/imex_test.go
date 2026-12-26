@@ -228,6 +228,20 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Group).To(Equal(g))
 		})
 
+		It("Should put a symbol in the project of the group it goes into", func(
+			ctx SpecContext,
+		) {
+			g := group.Group{
+				Name:   "Valves",
+				Scope:  resource.TypeSchematicSymbol,
+				Parent: new(project.ResourceID(proj.Key)),
+			}
+			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+			res := importAndRetrieve(ctx, "versions/testdata/import_v2.json", &g.Key)
+			Expect(res.Group).To(HaveValue(Equal(g.Key)))
+			Expect(res.Project).To(HaveValue(Equal(proj.Key)))
+		})
+
 		It("Should put the imported symbol in no group", func(ctx SpecContext) {
 			res := importAndRetrieve(ctx, "versions/testdata/import_v2.json", nil)
 			Expect(res.Group).To(BeNil())
@@ -346,20 +360,6 @@ var _ = Describe("ImEx", func() {
 				Expect(importState(ctx, env).Enumeration).To(BeNil())
 			},
 		)
-
-		It("Should put a symbol in the project of the group it goes into", func(
-			ctx SpecContext,
-		) {
-			g := group.Group{
-				Name:   "Valves",
-				Scope:  resource.TypeSchematicSymbol,
-				Parent: new(project.ResourceID(proj.Key)),
-			}
-			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-			res := importAndRetrieve(ctx, "versions/testdata/import_v2.json", &g.Key)
-			Expect(res.Group).To(HaveValue(Equal(g.Key)))
-			Expect(res.Project).To(HaveValue(Equal(proj.Key)))
-		})
 	})
 
 	Describe("Round trip", func() {
