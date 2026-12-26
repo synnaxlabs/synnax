@@ -1216,6 +1216,21 @@ describe("Plot", () => {
     expect(points.value().series.length).toBeGreaterThan(0);
   });
 
+  it("should draw the whole window at once when a zoomed view leaves", async () => {
+    const core = createCore();
+    await using h = createPlot(core);
+    const range = new TimeRange(START, START.add(TimeSpan.minutes(8)));
+    const view = new TimeRange(START, START.add(TimeSpan.minutes(1)));
+    const points = h.subscribe(core.index.key, staticWindow(range), TILED);
+    await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+    const whole = points.value().series.bounds;
+    points.update(staticWindow(range), { ...TILED, view });
+    expect(points.value().status.variant).toBe("loading");
+    await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+    points.update(staticWindow(range), TILED);
+    expect(points.value().series.bounds).toEqual(whole);
+  });
+
   it("should draw a view that reaches past a static window", async () => {
     const core = createCore();
     await using h = createPlot(core);
