@@ -106,27 +106,40 @@ func mapLinks(
 		}
 		here := append(slices.Clip(at), step)
 		rest, l, linked := follow(links, c.name)
+		keep := true
 		if linked && c.value.Kind() == '"' {
-			text, err := c.text()
-			if err != nil {
-				return nil, err
-			}
-			to, keep, err := change(l, here, text)
-			if err != nil {
-				return nil, err
-			}
-			if !keep {
-				continue
-			}
-			if c.value, err = json.Marshal(to); err != nil {
-				return nil, err
-			}
-		} else if c.value, err = mapLinks(c.value, rest, here, change); err != nil {
+			c.value, keep, err = mapLink(c, l, here, change)
+		} else {
+			c.value, err = mapLinks(c.value, rest, here, change)
+		}
+		if err != nil {
 			return nil, err
 		}
-		kept = append(kept, c)
+		if keep {
+			kept = append(kept, c)
+		}
 	}
 	return joined(v.Kind(), kept)
+}
+
+// mapLink returns the text that change gives for c, the field of l at the path at. It
+// returns false when change leaves the field out.
+func mapLink(
+	c child,
+	l Link,
+	at []string,
+	change func(l Link, at []string, text string) (string, bool, error),
+) (jsontext.Value, bool, error) {
+	text, err := c.text()
+	if err != nil {
+		return nil, false, err
+	}
+	text, keep, err := change(l, at, text)
+	if err != nil || !keep {
+		return nil, false, err
+	}
+	to, err := json.Marshal(text)
+	return to, err == nil, err
 }
 
 // held returns the links that an object with the fields children can hold: it leaves
@@ -267,9 +280,10 @@ func keep(
 		links, _, linked := follow(links, s.name)
 		i := slices.IndexFunc(children, s.same)
 		if i < 0 {
-			listed := slices.ContainsFunc(links, func(l Link) bool {
-				return l.Path == anyStep
-			})
+			listed, err := holdsLink(links, s.value)
+			if err != nil {
+				return nil, err
+			}
 			if taken || linked || listed {
 				children = append(children, s)
 			}
@@ -282,6 +296,15 @@ func keep(
 		}
 	}
 	return joined(v.Kind(), children)
+}
+
+// holdsLink returns whether v is a list or a map whose items are links, with an item.
+func holdsLink(links []Link, v jsontext.Value) (bool, error) {
+	if !slices.ContainsFunc(links, func(l Link) bool { return l.Path == anyStep }) {
+		return false, nil
+	}
+	children, err := childrenOf(v)
+	return len(children) > 0, err
 }
 
 // child is a field of a JSON object or an item of a JSON list.
