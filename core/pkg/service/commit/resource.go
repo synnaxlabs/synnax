@@ -17,14 +17,13 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Commit] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Commit]{
 		Table:     s.table,
 		Search:    s.indexes.search,
-		ID:        ResourceID,
+		ID:        resourceID,
 		Key:       resource.ParseUUIDKey,
 		Name:      func(c *Commit) string { return c.Hash },
 		HiddenKey: func(Key) bool { return true },
 	})
 }
 
-// ResourceID returns the resource ID of the commit with the given key.
-func ResourceID(k Key) resource.ID {
+func resourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypeCommit, Key: k.String()}
 }

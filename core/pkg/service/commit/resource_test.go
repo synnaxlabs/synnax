@@ -24,7 +24,7 @@ var _ = Describe("Resources", func() {
 			Project: createProject(ctx),
 			Hash:    hashA,
 		})
-		id := commit.ResourceID(c.Key)
+		id := c.ResourceID()
 		Expect(id).To(Equal(resource.ID{
 			Type: resource.TypeCommit,
 			Key:  c.Key.String(),
