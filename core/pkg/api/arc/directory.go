@@ -86,7 +86,7 @@ func (s *Service) CreateDirectory(
 type DispatchDirectoryRequest = actions.DispatchRequest[directory.Key, directory.Action]
 
 // DispatchDirectoryResponse is the response to a directory dispatch. Its actions are
-// always empty, as the Core adds none.
+// always empty, as the Core broadcasts the actions that it adds.
 type DispatchDirectoryResponse = actions.DispatchResponse[directory.Action]
 
 // DispatchDirectory applies the action sequence to the directory in tx.

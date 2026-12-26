@@ -611,16 +611,11 @@ void Manager::stop_all_tasks() {
     while (x::telem::Timestamp::now() < deadline) {
         {
             std::lock_guard<std::mutex> lock(this->mu);
-            if (this->op_queue.empty()) {
-                bool any_processing = false;
-                for (auto &[key, entry]: this->entries) {
-                    if (entry && entry->processing) {
-                        any_processing = true;
-                        break;
-                    }
-                }
-                if (!any_processing) break;
-            }
+            if (this->op_queue.empty() &&
+                std::ranges::none_of(this->entries, [](const auto &e) {
+                    return e.second && e.second->processing;
+                }))
+                break;
         }
         std::this_thread::sleep_for((50 * x::telem::MILLISECOND).chrono());
     }

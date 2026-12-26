@@ -12,7 +12,9 @@ package session_test
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -98,6 +100,9 @@ var _ = Describe("Run", func() {
 			}
 			if other.Restart != nil {
 				cfg.Restart = other.Restart
+			}
+			if other.Updater != nil {
+				cfg.Updater = other.Updater
 			}
 		}
 		errs := make(chan error, 1)
@@ -185,6 +190,60 @@ var _ = Describe("Run", func() {
 			logIn().Post("installation/restart", struct{}{})
 			Expect(restarts).To(Receive())
 			Consistently(errs).ShouldNot(Receive())
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should follow the setting for updates from the Console", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx, session.Config{Updater: &installation.Updater{
+				Check:  func() error { return nil },
+				Update: func(string, bool) (uint32, error) { return 0, nil },
+				Resume: func() (uint32, error) { return 0, nil },
+				Cancel: func(context.Context) error { return nil },
+			}})
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			started, client := read().Started, logIn()
+			blocks := func() []installation.UpdateBlock {
+				GinkgoHelper()
+				var res struct {
+					Installation installation.Info `json:"installation"`
+				}
+				Expect(json.Unmarshal(
+					client.Post("installation/retrieve", struct{}{}),
+					&res,
+				)).To(Succeed())
+				return res.Installation.UpdateBlocks
+			}
+			shown := func() (bool, error) {
+				state, err := installation.ReadState(state)
+				return err == nil && state != nil && state.ConsoleUpdates, err
+			}
+			Expect(shown()).To(BeFalse())
+			// The plain connection of this client counts in each answer.
+			Expect(blocks()).To(Equal([]installation.UpdateBlock{
+				installation.UpdateBlockSettingOff,
+				installation.UpdateBlockNotEncrypted,
+			}))
+			write(valid + "console-updates: true\n")
+			Expect(blocks()).To(Equal([]installation.UpdateBlock{
+				installation.UpdateBlockNotEncrypted,
+			}))
+			Eventually(shown).WithContext(ctx).Should(BeTrue())
+			status, answer := client.Try(
+				"installation/update",
+				map[string]any{"version": "99.0.0"},
+			)
+			Expect(status).ToNot(Equal(http.StatusOK))
+			Expect(string(answer)).To(ContainSubstring("is not encrypted"))
+			write(valid)
+			Eventually(shown).WithContext(ctx).Should(BeFalse())
+			// None of this restarted the Core.
+			Expect(read().Started).To(Equal(started))
 			stop()
 			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		}, SpecTimeout(2*time.Minute))

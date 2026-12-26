@@ -12,6 +12,7 @@ package group
 import (
 	"context"
 	"slices"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -20,6 +21,16 @@ import (
 
 // Path is the chain of groups from the top down to a group.
 type Path []Group
+
+// Project returns the key of the project whose top holds the first group of p, or zero
+// when that group sits anywhere else.
+func (p Path) Project() uuid.UUID {
+	if len(p) == 0 {
+		return uuid.Nil()
+	}
+	place, _ := siblingOf(p[0])
+	return place.Project
+}
 
 // Paths returns the path of each group with keys, as seen by snap. A path stops at a
 // group whose parent is not a group, and at a group that it already holds, since a

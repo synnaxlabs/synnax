@@ -136,7 +136,7 @@ var _ = Describe("Service", func() {
 						stamp := telem.SecondTS + telem.TimeStamp(i)
 						fr := frame.NewUnary(key, telem.NewSeriesV(stamp))
 						if stored {
-							fr = fr.Append(w.Clocks[key], telem.NewSeriesV(stamp))
+							fr = fr.Append(w.Clocks()[key], telem.NewSeriesV(stamp))
 						}
 						MustSucceed(w.Write(fr))
 					}

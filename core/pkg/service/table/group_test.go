@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/defaults"
 )
 
 var _ = svctestutil.DescribeAppliedMoves("table", "tables", moves)
@@ -36,7 +37,7 @@ func moves() svctestutil.Moves[table.Key, *table.Table, table.Action, table.Writ
 		Project:   proj.Key,
 		NewWriter: svc.NewWriter,
 		New: func(name string, p project.Key) *table.Table {
-			return &table.Table{Name: name, Project: &p}
+			return new(defaults.Fill(table.Table{Name: name, Project: &p}))
 		},
 		Retrieve: func(
 			ctx context.Context,

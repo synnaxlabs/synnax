@@ -330,6 +330,34 @@ class TestTaskClient:
         drafts = client.tasks.retrieve(name=[name], on_rack=False)
         assert [(t.key, t.rack) for t in drafts] == [(draft.key, None)]
 
+    def test_retrieve_by_projects(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should create a task in a project and return only the project's tasks."""
+        project = client.projects.create(name=str(uuid4()))
+        name = str(uuid4())
+        task = client.tasks.create(
+            name=name, type="pagerduty_alert", rack=rack.key, project=project.key
+        )
+        core_wide = client.tasks.create(
+            name=name, type="pagerduty_alert", rack=rack.key
+        )
+        assert task.project == project.key
+        assert core_wide.project is None
+        res = client.tasks.retrieve(name=[name], projects=project.key)
+        assert [(t.key, t.project) for t in res] == [(task.key, project.key)]
+
+    def test_configure_keeps_project(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the project of a stored task that is configured again."""
+        project = client.projects.create(name=str(uuid4()))
+        task = client.tasks.create(
+            name="test", type="pagerduty_alert", rack=rack.key, project=project.key
+        )
+        again = sy.Task(
+            key=task.key, name="renamed", type="pagerduty_alert", rack=rack.key
+        )
+        client.tasks.configure(again)
+        assert again.project == project.key
+        assert client.tasks.retrieve(task.key).project == project.key
+
     def test_retrieve_by_types_and_rack(self, client: sy.Synnax) -> None:
         """Should return a list of the tasks matching both the types and the rack."""
         rack = client.racks.create(name=str(uuid4()))

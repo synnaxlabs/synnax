@@ -24,8 +24,14 @@ import { batch } from "@/batch";
 import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { group } from "@/group";
-import { DisconnectedError, NotFoundError, ValidationError } from "@/index";
+import {
+  DisconnectedError,
+  MultipleFoundError,
+  NotFoundError,
+  ValidationError,
+} from "@/index";
 import type { node } from "@/node";
+import { project } from "@/project";
 import { query } from "@/query";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
@@ -145,12 +151,14 @@ const createStreamedClient = async ({
   });
   onTestFinished(async () => await cache.close());
   const coreURL = new url.URL(testCoreAddress());
+  const file = new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC });
   const frames = new framer.Client({
     stream: new WebSocketClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     unary,
-    file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
+    file,
     retrieveChannels: async () => [],
     retrieveTopLevel: async () => [],
+    lookUpProject: async () => "",
   });
   const moveNothing = (): batch.Request[] => {
     throw new Error("no spec here moves a member into a group");
@@ -167,6 +175,7 @@ const createStreamedClient = async ({
       batch: batches,
       setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
     }),
+    projects: new project.Client({ unary, file, cache }),
     node: () => host ?? undefined,
   });
   await cache.ensureStreaming();
@@ -206,6 +215,47 @@ const createStreamedClient = async ({
 };
 
 describe("channel.Client", () => {
+  describe("a list that finds two channels at one path", () => {
+    const PATH = "pressure.pt_01";
+    const IN_3: channel.Payload = { ...RENAMED, key: 11, name: "pt_01", path: PATH };
+    const IN_4: channel.Payload = { ...IN_3, key: 12 };
+    const PROJECT = "7c1f0a52-4c8e-4a55-9b0e-0d6b1a4f2c11";
+
+    it("should fail with the error of the Core when the list holds the path", async () => {
+      const refused = new MultipleFoundError(`multiple channels found at ${PATH}`);
+      const { channels } = await createStreamedClient({
+        retrieve: async ({ strict }) => {
+          if (strict === true) throw refused;
+          return [IN_3, IN_4];
+        },
+      });
+      await expect(channels.retrieve([PATH])).rejects.toBe(refused);
+    });
+
+    it("should return both when the keys of the list name them", async () => {
+      const facility = { ...RENAMED, key: 13, name: "pt_02", path: "facility.pt_02" };
+      const { channels } = await createStreamedClient({
+        retrieve: async ({ strict }) => {
+          expect(strict).not.toBe(true);
+          return [IN_3, IN_4, facility];
+        },
+      });
+      const found = await channels.retrieve([IN_3.key, IN_4.key, facility.path]);
+      expect(found.map(({ key }) => key)).toEqual([11, 12, 13]);
+    });
+
+    it("should return the channel of the project and the channel of a key", async () => {
+      const { channels } = await createStreamedClient({
+        retrieve: async ({ project }) => {
+          expect(project).toBe(PROJECT);
+          return [IN_3, IN_4];
+        },
+      });
+      const found = await channels.retrieve([IN_4.key, PATH], { project: PROJECT });
+      expect(found.map(({ key }) => key)).toEqual([12, 11]);
+    });
+  });
+
   describe("two renames of one channel", () => {
     it("should keep the second name when the echo of the first arrives late", async () => {
       const { channels, pushLateEcho } = await createStreamedClient();

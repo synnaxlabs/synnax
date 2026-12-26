@@ -44,11 +44,8 @@ export const createChannels = (
         return source;
       }
       if (spec.type !== CHANNEL_VALUE_TYPE) return null;
-      let source = sources.get(channel);
-      if (source == null) {
-        source = telemTest.source(channel in values ? values[channel] : NaN);
-        sources.set(channel, source);
-      }
+      const source = sources.get(channel) ?? telemTest.source(values[channel] ?? NaN);
+      sources.set(channel, source);
       return source;
     },
   };
