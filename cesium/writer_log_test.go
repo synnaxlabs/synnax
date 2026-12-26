@@ -1748,7 +1748,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			),
 		)
 		stop = GoRun(ctx, db.Run)
-		Expect(db.Keys()).To(BeEmpty())
+		Eventually(db.Keys).Should(BeEmpty())
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir).
