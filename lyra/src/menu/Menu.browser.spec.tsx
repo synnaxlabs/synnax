@@ -333,7 +333,7 @@ describe("Menu", () => {
       expect(document.activeElement).toBe(field);
     });
 
-    it("should keep the top of a menu taller than the window in the window", async () => {
+    it("should fit a menu taller than the window and scroll to its last item", async () => {
       const count = Math.ceil((window.innerHeight * 1.3) / 28);
       const { getByText } = await renderThemed(<AreaMenu count={count} />);
       const y = window.innerHeight / 2;
@@ -341,10 +341,14 @@ describe("Menu", () => {
         button: "right",
         position: { x: 20, y },
       });
-      await expect
-        .poll(() => menuBox()?.height ?? 0)
-        .toBeGreaterThan(window.innerHeight);
+      await expect.poll(() => menuBox()?.height).toBe(window.innerHeight);
       expect(menuBox()?.top).toBe(0);
+      const last = [...document.querySelectorAll("[role=menuitem]")].at(-1);
+      const bottom = () => last?.getBoundingClientRect().bottom;
+      expect(bottom()).toBeGreaterThan(window.innerHeight);
+      await userEvent.keyboard("{ArrowUp}");
+      expect(document.activeElement).toBe(last);
+      await expect.poll(bottom).toBeLessThanOrEqual(window.innerHeight);
     });
 
     it("should stay in the window once its opening animation ends", async () => {
