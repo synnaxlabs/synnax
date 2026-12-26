@@ -112,6 +112,20 @@ func (k keyed) covering(s telem.Series) (telem.Series, bool) {
 	return telem.Series{}, false
 }
 
+// endsBefore reports whether k holds the stamps of s, a series of a data channel, and
+// each one is before ts.
+func (k keyed) endsBefore(s telem.Series, ts telem.TimeStamp) bool {
+	if s.Len() == 0 {
+		return false
+	}
+	stamps, ok := k.covering(s)
+	if !ok {
+		return false
+	}
+	last, _ := stampAt(stamps, s.AlignmentBounds().Upper-1)
+	return last < ts
+}
+
 // batchSize is the most requests that one batch holds.
 const batchSize = 256
 
@@ -165,7 +179,7 @@ func encode(
 	through telem.TimeStamp,
 	emit func(batch) error,
 ) error {
-	byClock, err := f.byClock(fr)
+	byClock, err := f.byClock(fr, from)
 	if err != nil {
 		return err
 	}
@@ -216,14 +230,18 @@ func encode(
 }
 
 // byClock returns the series of the channels of f in fr by their clock, and then by the
-// position of the channel. It returns an error that wraps errNoClock for a series with
-// no clock.
-func (f flow) byClock(fr keyed) (map[uint32][][]telem.Series, error) {
+// position of the channel. It leaves out a series that ends before the time of its
+// channel in from. It returns an error that wraps errNoClock for a series with no
+// clock.
+func (f flow) byClock(fr keyed, from Positions) (map[uint32][][]telem.Series, error) {
 	out := make(map[uint32][][]telem.Series)
 	for i, ch := range f.channels {
 		for _, s := range fr[ch.Key()] {
 			if s.Clock == 0 {
 				return nil, errors.Wrapf(errNoClock, "channel %s", ch.Name)
+			}
+			if fr.endsBefore(s, from[ch.Key()]) {
+				continue
 			}
 			if out[s.Clock] == nil {
 				out[s.Clock] = make([][]telem.Series, len(f.channels))

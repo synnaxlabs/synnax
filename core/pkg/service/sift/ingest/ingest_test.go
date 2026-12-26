@@ -1853,6 +1853,42 @@ var _ = Describe("Engine", func() {
 			})
 
 			It(
+				"Should skip a late live sample before the position that does not convert",
+				func(ctx SpecContext) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(10),
+						probe.Key(): at(0),
+					})
+					waitLive(sent)
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Start:          at(2),
+						ControlSubject: testSubject,
+						DataTypes: map[channel.Key]telem.DataType{
+							ch.Key(): telem.StringT,
+						},
+						Sync: new(true),
+					}))
+					put(w, []int{2}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV("open"),
+					})
+					Expect(w.Close()).To(Succeed())
+					w = openGroups(ctx, 11, channel.Keys{ch.Key()})
+					put(w, []int{11}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(11.0),
+					})
+					Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
+						Should(Equal([]telem.TimeStamp{at(11)}))
+					Expect(w.Close()).To(Succeed())
+					Expect(stop()).To(Succeed())
+				},
+			)
+
+			It(
 				"Should not read an active channel again from the position of an idle one",
 				func(ctx SpecContext) {
 					idle, active := free(ctx), free(ctx)
