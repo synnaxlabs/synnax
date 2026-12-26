@@ -33,7 +33,16 @@ describe("Video.Base strip", () => {
 
   const strip = (): Locator => page.getByRole("group", { name: "Recorded video" });
 
-  const mount = async (props: Video.BaseProps = {}): Promise<HTMLElement> => {
+  // The part of the canvas that the newest request to draw the strip covers.
+  const drawn = (): box.Box =>
+    recorder.loopCalls
+      .flatMap(({ args }) => args)
+      .findLast(({ canvases }) => canvases.includes("upper2d"))!.region;
+
+  const mount = async (
+    props: Video.BaseProps = {},
+    viewHeight: number = HEIGHT,
+  ): Promise<HTMLElement> => {
     const source = new videoTest.TestVideoSource();
     const Wrapper = createSynnaxWrapper({
       client: null,
@@ -43,7 +52,7 @@ describe("Video.Base strip", () => {
     });
     await renderThemed(
       <Wrapper>
-        <div style={{ width: WIDTH, height: HEIGHT }}>
+        <div style={{ width: WIDTH, height: viewHeight }}>
           <Video.Base telem={{ live: source.spec, player: player.spec }} {...props} />
         </div>
       </Wrapper>,
@@ -52,10 +61,13 @@ describe("Video.Base strip", () => {
   };
 
   // The worker draws the strip once, which gives the element its height.
-  const mountRecorded = async (props?: Video.BaseProps): Promise<HTMLElement> => {
+  const mountRecorded = async (
+    props?: Video.BaseProps,
+    viewHeight?: number,
+  ): Promise<HTMLElement> => {
     const now = TimeStamp.now();
     player.recorded = [new TimeRange(now.sub(TimeSpan.minutes(5)), now)];
-    const area = await mount(props);
+    const area = await mount(props, viewHeight);
     await strip().findElement();
     await act(async () => recorder.renderLast(video.Video.TYPE));
     await waitFor(() => expect(height(strip().element())).toBeGreaterThan(0));
@@ -82,10 +94,6 @@ describe("Video.Base strip", () => {
 
   it("should draw the strip where it moves when the view changes height", async () => {
     const area = await mountRecorded();
-    const drawn = (): box.Box =>
-      recorder.loopCalls
-        .flatMap(({ args }) => args)
-        .findLast(({ canvases }) => canvases.includes("upper2d"))!.region;
     // The growth of the strip reports its place too, so the view resizes after it.
     await waitFor(() =>
       expect(box.height(drawn())).toBeGreaterThan(height(strip().element())),
@@ -93,6 +101,16 @@ describe("Video.Base strip", () => {
     const before = box.bottom(drawn());
     area.parentElement!.style.height = `${HEIGHT / 2}px`;
     await waitFor(() => expect(box.bottom(drawn())).toBe(before - HEIGHT / 2));
+  });
+
+  it("should draw the strip where it is in a view too short for a picture", async () => {
+    const area = await mountRecorded({}, 1);
+    expect(height(area.children[0])).toBe(0);
+    await waitFor(() =>
+      expect(box.bottom(drawn())).toBe(
+        strip().element().getBoundingClientRect().bottom,
+      ),
+    );
   });
 
   it("should show keyframes during a drag, and the exact picture on release", async () => {

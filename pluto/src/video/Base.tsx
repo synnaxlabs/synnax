@@ -132,8 +132,8 @@ export const Base = ({
   }, [memoProps, setState]);
   const trackRef = useRef<HTMLDivElement>(null);
   const toCanvas = Canvas.useToCanvas();
-  // The strip can move and keep its size, which reports nothing. The picture takes the
-  // height that the strip leaves, so it resizes each time the strip moves or resizes.
+  // The strip can move and keep its size, which its own observer does not report. The
+  // picture above it resizes then, so its report reads the place of the strip too.
   const resizeRef = Canvas.useRegion((region) => {
     const track = trackRef.current;
     const strip =
@@ -214,7 +214,12 @@ export const Base = ({
           {content}
         </div>
         {hasRecording && (
-          <Strip trackRef={trackRef} height={stripHeight} methods={methods} />
+          <Strip
+            trackRef={trackRef}
+            height={stripHeight}
+            methods={methods}
+            onRegionChange={(strip) => setState((s) => ({ ...s, strip }))}
+          />
         )}
         <PlaybackContext value={context}>{children}</PlaybackContext>
       </div>

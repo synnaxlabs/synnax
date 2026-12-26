@@ -9,12 +9,15 @@
 
 import "@/video/Strip.css";
 
+import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
+import type { box } from "@synnaxlabs/x";
 import { type PointerEvent, type ReactElement, type RefObject, useEffect } from "react";
 
 import type { Aether } from "@/aether";
 import { CSS } from "@/css";
 import type { video } from "@/video/aether";
+import { Canvas } from "@/vis/canvas";
 
 export interface StripProps {
   /** Gets the element that the worker draws over. */
@@ -28,6 +31,8 @@ export interface StripProps {
     >["methods"],
     "dragStrip" | "releaseStrip" | "hoverStrip" | "wheelStrip"
   >;
+  /** Called when the element resizes, but not when it only moves. */
+  onRegionChange: (region: box.Box) => void;
 }
 
 const HEIGHT = CSS.variable("video-strip-height");
@@ -36,7 +41,13 @@ const xOf = (e: { clientX: number }, el: Element): number =>
   e.clientX - el.getBoundingClientRect().left;
 
 /** Takes the pointer of the time strip that the worker draws. */
-export const Strip = ({ trackRef, height, methods }: StripProps): ReactElement => {
+export const Strip = ({
+  trackRef,
+  height,
+  methods,
+  onRegionChange,
+}: StripProps): ReactElement => {
+  const ref = useCombinedRefs(trackRef, Canvas.useRegion(onRegionChange));
   const { wheelStrip } = methods;
   useEffect(() => {
     const el = trackRef.current;
@@ -56,7 +67,7 @@ export const Strip = ({ trackRef, height, methods }: StripProps): ReactElement =
   return (
     <div className={CSS.B("video-strip")} onDoubleClick={stopPropagation}>
       <div
-        ref={trackRef}
+        ref={ref}
         role="group"
         aria-label="Recorded video"
         className={CSS.BE("video-strip", "track")}
