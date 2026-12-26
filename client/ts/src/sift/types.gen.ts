@@ -95,6 +95,11 @@ const uploadDetailsZSchema = z.object({
   positions: positionZ.array().default(() => []),
   /** samples is the number of values Sift has confirmed. */
   samples: z.int().nonnegative().default(0),
+  /**
+   * ended is true once the upload has ended. A warning on an upload that has not ended
+   * means that it retries.
+   */
+  ended: z.boolean().default(false),
 });
 type UploadDetailsZSchema = typeof uploadDetailsZSchema;
 export interface UploadDetailsZ extends UploadDetailsZSchema {}

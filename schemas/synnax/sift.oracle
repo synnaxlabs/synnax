@@ -117,6 +117,12 @@ UploadDetails struct {
         @doc value "is the number of values Sift has confirmed."
         @ts type   "number"
     }
+    ended      bool = false {
+        @doc value """
+            is true once the upload has ended. A warning on an upload that has not ended
+            means that it retries.
+        """
+    }
 
     @doc value "is the state of an upload to Sift, held in the details of its status."
 }

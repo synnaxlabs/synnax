@@ -575,6 +575,7 @@ oici
 okalias
 okdot
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -738,6 +739,7 @@ shiki
 shirou
 shownormal
 siftstack
+siftv
 siifind
 siigetbyte
 siistring
