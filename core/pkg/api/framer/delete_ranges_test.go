@@ -150,8 +150,8 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 	It("Should delete the samples in ranges by default, and preview each loss once",
 		func(ctx SpecContext) {
 			ch := written(ctx)
-			outer := createRange(ctx, "outer", 1, 6)
 			inner := createRange(ctx, "inner", 2, 4)
+			outer := createRange(ctx, "outer", 1, 6)
 			createRange(ctx, "outside", 8, 10)
 			createRange(ctx, "empty", 100, 200)
 			req := apiframer.DeleteRequest{

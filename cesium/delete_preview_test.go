@@ -395,11 +395,8 @@ var _ = Describe("PreviewDelete", func() {
 	})
 
 	It("Should return the errors of a delete", func(ctx SpecContext) {
-		keys, whole := []cesium.ChannelKey{
-			usageInt,
-		}, []telem.TimeRange{
-			telem.TimeRangeMax,
-		}
+		keys := []cesium.ChannelKey{usageInt}
+		whole := []telem.TimeRange{telem.TimeRangeMax}
 		wrong := []telem.TimeRange{{Start: 2, End: 1}}
 		Expect(r.db.PreviewDelete(ctx, keys, nil, wrong, nil)).Error().
 			To(MatchError(validate.ErrValidation))

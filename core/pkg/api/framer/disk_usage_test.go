@@ -45,14 +45,8 @@ var _ = Describe("DiskUsage", func() {
 	It("Should return the usage of the channels that keys and names hold", func(
 		ctx SpecContext,
 	) {
-		byKey, byName, empty := written(
-			ctx,
-		), written(
-			ctx,
-		), createStored(
-			ctx,
-			telem.Int64T,
-		)
+		byKey, byName := written(ctx), written(ctx)
+		empty := createStored(ctx, telem.Int64T)
 		usage := MustSucceed(apiSvc.DiskUsage(rootCtx(ctx), apiframer.DiskUsageRequest{
 			Keys:  channel.Keys{empty.Key(), byName.Key(), byKey.Key()},
 			Names: []string{byName.Name},
