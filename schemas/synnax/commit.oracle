@@ -26,17 +26,15 @@ Commit struct {
         @key
     }
     project project.Key?    {
-        @doc value        """
+        @doc value     """
             is the project that is the unit. Absent for the Core-wide part.
         """
-        @ref kind         place
-        @ref on_delete    cascade
-        @validate non_nil
+        @ref kind      place
+        @ref on_delete cascade
     }
     hash    string          {
-        @doc value        "is the hash of the commit."
+        @doc value "is the hash of the commit."
         @search
-        @validate pattern "^([0-9a-f]{40}|[0-9a-f]{64})$" "must be a full commit hash"
     }
     path    string          {
         @doc value """
@@ -45,12 +43,11 @@ Commit struct {
         """
     }
     user    user.Key?       {
-        @doc value        """
+        @doc value     """
             is who applied or pushed the commit. Absent after that user is deleted.
         """
-        @ref kind         use
-        @ref on_delete    detach
-        @validate non_nil
+        @ref kind      use
+        @ref on_delete detach
     }
     time    telem.TimeStamp {
         @doc value "is when the commit was applied or pushed."
