@@ -92,7 +92,7 @@ struct WriteTaskConfig : synnax::task::PersistConfig {
         if (this->channels.empty())
             parser.field_err("channels", "task must have at least one enabled channel");
         if (!parser.ok()) return;
-        this->controller = *device;
+        this->controller = device.value();
         if (const auto err = Locator(client, this->controller).locate().second)
             parser.field_err("device", common::config_err_description(err));
         std::vector<synnax::channel::Key> keys;

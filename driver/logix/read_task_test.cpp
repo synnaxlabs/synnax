@@ -40,8 +40,8 @@
 
 namespace driver::logix {
 namespace {
-using RetrieveRequest = ::api::logix_controller::pb::RetrieveRequest;
-using RetrieveResponse = ::api::logix_controller::pb::RetrieveResponse;
+using ::api::logix_controller::pb::RetrieveRequest;
+using ::api::logix_controller::pb::RetrieveResponse;
 
 /// @brief what a Core answers when a task retrieves its controller.
 struct CoreAnswer {
@@ -162,7 +162,7 @@ TEST_F(LogixReadTest, Reads) {
     EXPECT_TRUE(res.warning.empty());
     EXPECT_EQ(fr.at<float>(rate.key, 0), 2.5F);
     EXPECT_EQ(fr.at<std::int32_t>(count.key, 0), 7);
-    const auto time = fr.time(0);
+    const auto *const time = fr.time(0);
     ASSERT_NE(time, nullptr);
     ASSERT_EQ(time->size(), 1);
     EXPECT_GE(time->at<x::telem::Timestamp>(0), before);
@@ -180,7 +180,7 @@ TEST_F(LogixReadTest, SamplesPerRead) {
     x::telem::Frame fr;
     ASSERT_NIL(source->read(this->breaker, fr).error);
     ASSERT_EQ(fr.length(), 4);
-    const auto time = fr.time(0);
+    const auto *const time = fr.time(0);
     ASSERT_NE(time, nullptr);
     for (int i = 1; i < 4; i++)
         EXPECT_GT(
@@ -214,10 +214,12 @@ TEST_F(LogixReadTest, Converts) {
     );
 }
 
-/// @brief it should skip every stored channel when one of them has a bad value, and
-/// keep the virtual ones.
+/// @brief it should skip every stored channel when one of them has a bad value, keep
+/// the virtual ones, and warn once for the bad channel, not once for each sample.
 TEST_F(LogixReadTest, BadValueSkips) {
     this->controller.set<float>("Rate", 2.5F);
+    this->config["sample_rate"] = 100;
+    this->config["stream_rate"] = 25;
     const auto stored = create_stored_channel(*this->client);
     const auto missing = create_stored_channel(*this->client);
     const auto live = create_virtual_channel(*this->client);

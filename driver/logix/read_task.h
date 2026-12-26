@@ -91,7 +91,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             parser.field_err("channels", "task must have at least one enabled channel");
         if (!parser.ok()) return;
         check_read_size(parser, this->samples_per_chan, this->channels.size());
-        this->controller = *device;
+        this->controller = device.value();
         if (const auto err = Locator(client, this->controller).locate().second)
             parser.field_err("device", common::config_err_description(err));
         std::vector<synnax::channel::Key> keys;
@@ -148,6 +148,8 @@ class ReadTaskSource final : public common::Source {
     std::vector<x::telem::Series> samples;
     /// @brief the time of each sample of the timed channels in the current read.
     std::vector<x::telem::Timestamp> stamps;
+    /// @brief the first problem of each channel in the current read.
+    std::vector<x::errors::Error> faults;
 
     /// @brief points the reader at the address of the controller in the Core.
     x::errors::Error locate() {
@@ -170,7 +172,7 @@ class ReadTaskSource final : public common::Source {
 
     /// @brief reads every tag once and adds a sample to each channel. Skips every
     /// stored channel when one of them has a bad value.
-    x::errors::Error sample(Problems &problems) {
+    x::errors::Error sample() {
         if (this->lost)
             if (auto err = this->locate()) return err;
         const auto start = x::telem::Timestamp::now();
@@ -185,7 +187,7 @@ class ReadTaskSource final : public common::Source {
         std::vector<std::optional<x::telem::SampleValue>> values(readings.size());
         bool skipped = false;
         for (std::size_t i = 0; i < readings.size(); i++) {
-            const auto &[tag, _, ch] = this->cfg.channels[i];
+            const auto &ch = this->cfg.channels[i].ch;
             auto [value, problem] = readings[i];
             if (!problem) {
                 std::tie(value, problem) = x::telem::convert(value, ch.data_type);
@@ -200,7 +202,7 @@ class ReadTaskSource final : public common::Source {
                 values[i] = value;
                 continue;
             }
-            problems.add(ch.name, tag, problem);
+            if (!this->faults[i]) this->faults[i] = problem;
             if (this->cfg.nan_fill_enabled && (ch.data_type == x::telem::FLOAT32_T ||
                                                ch.data_type == x::telem::FLOAT64_T))
                 values[i] = ch.data_type.cast(std::numeric_limits<double>::quiet_NaN());
@@ -210,7 +212,7 @@ class ReadTaskSource final : public common::Source {
         for (std::size_t i = 0; i < values.size(); i++)
             if (values[i].has_value() &&
                 (this->cfg.channels[i].ch.is_virtual || !skipped))
-                this->samples[i].write(*values[i]);
+                this->samples[i].write(values[i].value());
         if (!skipped) this->stamps.push_back(time);
         return x::errors::NIL;
     }
@@ -265,9 +267,9 @@ public:
         for (auto &s: this->samples)
             s.clear();
         this->stamps.clear();
-        Problems problems;
+        this->faults.assign(this->cfg.channels.size(), x::errors::NIL);
         for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
-            if (res.error = this->sample(problems); res.error) break;
+            if (res.error = this->sample(); res.error) break;
             this->timer.wait(breaker);
         }
         fr.clear();
@@ -279,6 +281,10 @@ public:
                 fr.emplace(this->cfg.channels[i].ch.key, this->samples[i].deep_copy());
         if (timed && !this->stamps.empty())
             fr.emplace_time(0, x::telem::Series(this->stamps));
+        Problems problems;
+        for (std::size_t i = 0; i < this->faults.size(); i++)
+            if (const auto &[tag, _, ch] = this->cfg.channels[i]; this->faults[i])
+                problems.add(ch.name, tag, this->faults[i]);
         res.warning = problems.warning("Received bad values");
         return res;
     }

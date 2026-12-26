@@ -113,7 +113,7 @@ Writer::send(const std::vector<Command *> &commands, const Clock::time_point lat
             command->error = err;
             if (!err) accepted = target.handle->set_bit(on);
         } else {
-            const auto [data, err] = value::encode(*target.type, command->value);
+            const auto [data, err] = value::encode(target.type.value(), command->value);
             command->error = err;
             if (!err) accepted = target.handle->set(data);
         }

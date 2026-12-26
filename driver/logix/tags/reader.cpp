@@ -124,7 +124,7 @@ x::errors::Error Reader::settle(Request &request, std::vector<Request> &next) {
         // the bad ones and keeps the rest together.
         const auto middle = request.fields.begin() +
                             static_cast<std::ptrdiff_t>(request.fields.size() / 2);
-        for (auto &half:
+        for (const auto &half:
              {std::vector(request.fields.begin(), middle),
               std::vector(middle, request.fields.end())})
             next.push_back({

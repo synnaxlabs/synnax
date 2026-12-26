@@ -199,12 +199,12 @@ TEST_F(LogixScanTest, SavesStatuses) {
     Scanner live(core_ctx, this->task, std::make_shared<connection::Groups>());
     ASSERT_NIL(live.scan({}));
     const auto message = [&](const ctl::Key &key) {
-        const auto stored = client->logix.controllers.retrieve(
+        const auto [stored, err] = client->logix.controllers.retrieve(
             key,
             {.include_status = true}
         );
-        EXPECT_NIL(stored.second);
-        return stored.first.status.value_or(ctl::Status{}).message;
+        EXPECT_NIL(err);
+        return stored.status.value_or(ctl::Status{}).message;
     };
     EXPECT_EQ(message(record.key), "Controller connected");
     EXPECT_EQ(message(other.key), "Waiting for the Driver");

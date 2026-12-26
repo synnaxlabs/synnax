@@ -97,6 +97,7 @@ protected:
 /// @returns the whole numbers from 0 to count - 1.
 std::vector<std::int32_t> count_to(const std::size_t count) {
     std::vector<std::int32_t> values(count);
+    // NOLINTNEXTLINE(modernize-use-ranges): macOS libc++ has no std::ranges::iota.
     std::iota(values.begin(), values.end(), 0);
     return values;
 }

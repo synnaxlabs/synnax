@@ -254,7 +254,8 @@ TEST(Controller, testServesLibrary) {
 TEST(Controller, testServesLargeArray) {
     Controller controller;
     std::vector<std::int32_t> values(5000);
-    std::ranges::iota(values, 0);
+    // NOLINTNEXTLINE(modernize-use-ranges): macOS libc++ has no std::ranges::iota.
+    std::iota(values.begin(), values.end(), 0);
     controller.set("Block", values);
     controller.start();
     const Handle block(controller, "Block", "&elem_count=5000");
