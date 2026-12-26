@@ -909,6 +909,39 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 	)
 
 	It(
+		"Should cut a clock that falls after a delete of a channel with all its records "+
+			"in a part",
+		func(ctx SpecContext) {
+			disk := xfs.NewMem()
+			stamps := []int64{10, 20, 30, 25, 40}
+			Expect(oldlayout.Write(
+				disk,
+				fallenKey(1, 1, stamps, [2]int{0, 5}),
+				fallenKey(2, 1, stamps, [2]int{0, 5}),
+				fallenKey(3, 1, stamps, [2]int{0, 5}),
+			)).To(Succeed())
+			gate := newOpGateFS(disk)
+			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
+			db, _ := startPass(
+				ctx,
+				gate,
+				func() { gate.arm("read", ".domain") },
+				cesium.WithInstrumentation(ins),
+				cesium.WithPartSize(telem.Byte),
+			)
+			Eventually(gate.waiting).Should(Receive())
+			(&heads{logs: logs}).await(2)
+			Expect(db.Delete([]cesium.ChannelKey{3})).To(Succeed())
+			close(gate.release)
+			Eventually(counted(logs, roundDone)).Should(Equal(1))
+			Expect(logs.FilterMessage(failedCheck).AllUntimed()).To(BeEmpty())
+			Expect(counted(logs, riseCut)()).To(Equal(1))
+			Expect(valuesAt(ctx, db, 25)).To(BeEmpty())
+			Expect(valuesAt(ctx, db, 40)).To(Equal([]int32{5}))
+		},
+	)
+
+	It(
 		"Should refuse a delete that cuts a pointer above its last stamp until the pass "+
 			"checks the clock",
 		func(ctx SpecContext) {

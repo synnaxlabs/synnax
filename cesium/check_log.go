@@ -398,9 +398,10 @@ func (e *engine) reaching(
 	return segs, true, nil
 }
 
-// usersOf returns the keys of snap other than clock whose segments, or live records in
-// the parts of the last head over all time, name clock as their clock. Call it between
-// a register and its unregister. It returns the errors of checkpoint.Cache.Users.
+// usersOf returns the keys other than clock whose segments of snap, or records in the
+// parts of the last head over all time, name clock as their clock. A key that a cut
+// took off clock can stay in it until the next checkpoint. Call it between a register
+// and its unregister. It returns the errors of checkpoint.Cache.Users.
 func (e *engine) usersOf(
 	snap *state.Snapshot,
 	clock ChannelKey,
@@ -420,15 +421,9 @@ func (e *engine) usersOf(
 	if err != nil {
 		return nil, err
 	}
-	chs := []*state.Channel{nil}
 	for _, u := range records {
-		// A channel of a snapshot has no parts and no kills.
-		e.state.Load([]uint32{u.Key}, chs)
-		ch, part := chs[0], u.Segment.Part
-		if ch != nil && ch.Oldest != 0 && ch.Oldest <= part && part <= ch.Newest &&
-			!slices.ContainsFunc(ch.Kills, func(k state.Kill) bool {
-				return k.Segment == u.Segment.ID
-			}) {
+		// The record of a deleted channel stays in its part until a checkpoint.
+		if e.state.Channel(u.Key) != nil {
 			users.Add(u.Key)
 		}
 	}
