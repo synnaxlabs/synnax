@@ -433,7 +433,7 @@ var _ = Describe("Create", func() {
 		req.Labels = []label.Label{{Name: name, Color: labelColor}}
 		second := MustSucceed(client.Send(ctx, addr, req))
 		Expect(second.Labels[0].Key).To(Equal(first.Labels[0].Key))
-		Expect(second.Labels[0].Name).To(Equal("sealed a"))
+		Expect(second.Labels[0].Name).To(Equal("sealed " + name))
 	})
 
 	retrieveLabels := func(

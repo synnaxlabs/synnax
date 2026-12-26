@@ -1374,7 +1374,7 @@ var _ = Describe("Imported v13 state overrides", func() {
 		"Should import an old file with the look that the upgrade gives it",
 		func(ctx SpecContext, src v4.Spec, overrides []v4.State, want string) {
 			db := openShipped(ctx)
-			sym := v4.Symbol{Key: uuid.New(), Name: "Valve", Data: src}
+			sym := v4.Symbol{Key: uuid.New(), Name: "Vent valve", Data: src}
 			Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
 				To(Succeed())
 			old := panel(sym.Key, overrides)

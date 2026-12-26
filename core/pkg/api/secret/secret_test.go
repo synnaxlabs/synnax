@@ -159,7 +159,7 @@ var _ = Describe("Service", func() {
 			idemKey := uuid.New().String()
 			req := apisecret.CreateRequest{Secrets: []apisecret.Input{{
 				Source: secret.SourceStored,
-				Name:   "Keyed",
+				Name:   "Keyed " + idemKey,
 				Value:  "a",
 			}}}
 			res := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
@@ -354,14 +354,15 @@ var _ = Describe("Service", func() {
 					{
 						Key:      key,
 						Source:   secret.SourceFile,
-						Name:     "Keyed",
+						Name:     "Keyed " + key.String(),
 						Filename: "k",
 						Rack:     svc.Rack.EmbeddedKey,
 					},
 				}},
 			))
 			Expect(res.Secrets[1].Base().Key).To(Equal(key))
-			Expect(retrieveSecret(ctx, key).Base().Name).To(Equal("Keyed"))
+			Expect(retrieveSecret(ctx, key).Base().Name).
+				To(Equal("Keyed " + key.String()))
 		})
 	})
 

@@ -1085,11 +1085,11 @@ class TestTaskClient:
         )
         client.tasks.configure(tsk)
         routing_key = str(create_routing_key())
-        tsk.name = "renamed"
+        tsk.name = f"renamed {uuid4()}"
         tsk.config = {"routing_key": routing_key}
         client.tasks.configure(tsk)
         res = client.tasks.retrieve(key=tsk.key)
-        assert res.name == "renamed"
+        assert res.name == tsk.name
         assert res.config["routing_key"] == routing_key
         assert tsk.config_hash == res.config_hash
 

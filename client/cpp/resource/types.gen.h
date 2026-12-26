@@ -62,4 +62,5 @@ constexpr const char *TYPE_WEBSOCKET_SERVER = "websocket_server";
 constexpr const char *TYPE_RTSP_CAMERA = "rtsp_camera";
 constexpr const char *TYPE_VIDEO = "video";
 constexpr const char *TYPE_LOGIX_CONTROLLER = "logix_controller";
+constexpr const char *TYPE_COMMIT = "commit";
 }

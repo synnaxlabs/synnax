@@ -66,6 +66,9 @@ type ServiceConfig struct {
 	// DeleteMembers maps a scope to the hook that each delete of its groups runs first.
 	// A delete of a group whose scope has no hook removes only an empty group.
 	DeleteMembers map[resource.Type]DeleteMembers
+	// Builtins holds the groups that the Core ships. Each one keeps its name in
+	// Service.NumberDuplicateNames.
+	Builtins []Key
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -77,6 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.MoveMembers = override.Nil(c.MoveMembers, other.MoveMembers)
 	c.NameRules = override.Nil(c.NameRules, other.NameRules)
 	c.DeleteMembers = override.Nil(c.DeleteMembers, other.DeleteMembers)
+	c.Builtins = override.Slice(c.Builtins, other.Builtins)
 	return c
 }
 
@@ -527,7 +531,7 @@ func (w Writer) parentScope(
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,

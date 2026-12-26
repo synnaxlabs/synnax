@@ -216,6 +216,30 @@ TEST_F(LogixReadTest, Converts) {
     );
 }
 
+/// @brief it should read a BOOL and one bit of an integer into boolean channels.
+TEST_F(LogixReadTest, ReadsBooleans) {
+    this->controller.set<bool>("Run", true);
+    this->controller.set<std::int32_t>("Faults", 0b0100);
+    const auto on = create_virtual_channel(*this->client, x::telem::BOOLEAN_T, "on");
+    const auto low = create_virtual_channel(*this->client, x::telem::BOOLEAN_T, "low");
+    const auto high = create_virtual_channel(
+        *this->client,
+        x::telem::BOOLEAN_T,
+        "high"
+    );
+    this->bind("Run", on);
+    this->bind("Faults.1", low);
+    this->bind("Faults.2", high);
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    const auto res = source->read(this->breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty());
+    EXPECT_EQ(fr.at<std::uint8_t>(on.key, 0), 1);
+    EXPECT_EQ(fr.at<std::uint8_t>(low.key, 0), 0);
+    EXPECT_EQ(fr.at<std::uint8_t>(high.key, 0), 1);
+}
+
 /// @brief it should skip every stored channel when one of them has a bad value, keep
 /// the virtual ones, and warn once for the bad channel, not once for each sample.
 TEST_F(LogixReadTest, BadValueSkips) {

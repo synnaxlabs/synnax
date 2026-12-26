@@ -319,7 +319,7 @@ func BenchmarkCalculator_NestedTwoLevel(b *testing.B) {
 	}
 	c2 := env.openCalculator(b, nil, calc2)
 
-	group := calculator.Group{c1, c2}
+	group := groupOf(c1, c2)
 	defer closeBench(b, group)
 
 	inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](10, 20, 30))
@@ -412,7 +412,7 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 					bases = base
 				}
 				c := env.openCalculator(b, bases, calcCh)
-				group = append(group, c)
+				group = append(group, &calculator.Member{Calculator: c})
 				prevName = calcCh.Name
 			}
 			defer closeBench(b, group)
@@ -447,11 +447,12 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 						bases = base
 					}
 					name := fmt.Sprintf("chain_%d", i)
-					group[i] = env.openCalculator(b, bases, calctestutil.Calculation{
+					c := env.openCalculator(b, bases, calctestutil.Calculation{
 						Name:       name,
 						DataType:   telem.Int64T,
 						Expression: "return " + prev + " + 1",
 					})
+					group[i] = &calculator.Member{Calculator: c}
 					prev = name
 				}
 				defer closeBench(b, group)

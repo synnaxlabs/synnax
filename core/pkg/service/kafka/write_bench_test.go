@@ -210,7 +210,7 @@ func liftWrite(ctx context.Context, in kafka.InlineWrite) []kafka.WriteTarget {
 		if err != nil {
 			return err
 		}
-		return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		return icdSvc.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &ic)
 	})).To(Succeed())
 	return cfg.Targets
 }

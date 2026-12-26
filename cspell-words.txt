@@ -834,6 +834,7 @@ testpass
 testpaths
 testutil
 tetratelabs
+textutil
 thans
 thermowell
 thrmcpl

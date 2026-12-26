@@ -540,28 +540,29 @@ var _ = Describe("ICD", func() {
 	})
 
 	Describe("Dispatch", func() {
-		rename := []icd.Action{icd.NewSetAction(icd.SetPayload{
-			Path:  []string{"name"},
-			Value: "New",
-		})}
+		rename := func(key icd.Key) apiicd.DispatchRequest {
+			return apiicd.DispatchRequest{
+				Key:         key,
+				DispatchKey: "dk",
+				Actions: []icd.Action{icd.NewSetAction(icd.SetPayload{
+					Path:  []string{"name"},
+					Value: "New " + key.String(),
+				})},
+			}
+		}
 
 		It("Should apply the actions when update is granted", func(ctx SpecContext) {
 			ic := createICD(ctx, "Old")
 			u := createUser(ctx)
 			grantOn(ctx, u.ResourceID(), access.ActionUpdate, ic.ResourceID())
-			MustSucceed(dispatch(
-				AuthedCtx(ctx, u),
-				apiicd.DispatchRequest{Key: ic.Key, DispatchKey: "dk", Actions: rename},
-			))
-			Expect(retrieveICD(ctx, ic.Key).Name).To(Equal("New"))
+			MustSucceed(dispatch(AuthedCtx(ctx, u), rename(ic.Key)))
+			Expect(retrieveICD(ctx, ic.Key).Name).To(Equal("New " + ic.Key.String()))
 		})
 
 		It("Should reject a dispatch that is not granted", func(ctx SpecContext) {
 			ic := createICD(ctx, "Fixed")
-			Expect(dispatch(
-				AuthedCtx(ctx, createUser(ctx)),
-				apiicd.DispatchRequest{Key: ic.Key, DispatchKey: "dk", Actions: rename},
-			)).Error().To(MatchError(access.ErrDenied))
+			Expect(dispatch(AuthedCtx(ctx, createUser(ctx)), rename(ic.Key))).Error().
+				To(MatchError(access.ErrDenied))
 			Expect(retrieveICD(ctx, ic.Key).Name).To(Equal("Fixed"))
 		})
 
@@ -569,10 +570,8 @@ var _ = Describe("ICD", func() {
 			u := createUser(ctx)
 			key := uuid.New()
 			grantOn(ctx, u.ResourceID(), access.ActionUpdate, icd.ResourceID(key))
-			Expect(dispatch(
-				AuthedCtx(ctx, u),
-				apiicd.DispatchRequest{Key: key, DispatchKey: "dk", Actions: rename},
-			)).Error().To(MatchError(query.ErrNotFound))
+			Expect(dispatch(AuthedCtx(ctx, u), rename(key))).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 

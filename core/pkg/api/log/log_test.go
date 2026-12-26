@@ -240,21 +240,23 @@ var _ = Describe("Dispatch", func() {
 			Actions: acts,
 		})
 	}
-	rename := log.NewSetAction(
-		log.SetPayload{Path: []string{"name"}, Value: "Renamed"},
-	)
+	rename := func() log.Action {
+		return log.NewSetAction(log.SetPayload{
+			Path: []string{"name"}, Value: "Renamed " + l.Key.String(),
+		})
+	}
 	It(
 		"Should refuse a dispatch without update on the log and write nothing",
 		func(ctx SpecContext) {
-			Expect(dispatchAs(ctx, rename)).Error().
+			Expect(dispatchAs(ctx, rename())).Error().
 				To(Denied(u, access.ActionUpdate, l.ResourceID()))
 			Expect(retrieveLog(ctx, l.Key).Name).To(Equal(l.Name))
 		},
 	)
 	It("Should apply the actions with update on the log", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), l.ResourceID())
-		MustSucceed(dispatchAs(ctx, rename))
-		Expect(retrieveLog(ctx, l.Key).Name).To(Equal("Renamed"))
+		MustSucceed(dispatchAs(ctx, rename()))
+		Expect(retrieveLog(ctx, l.Key).Name).To(Equal("Renamed " + l.Key.String()))
 	})
 	It("Should require retrieve on a channel that an action adds", func(
 		ctx SpecContext,

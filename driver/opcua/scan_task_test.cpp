@@ -1075,9 +1075,9 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to read certificate");
-    EXPECT_TRUE(
-        status.description.starts_with("Failed to read certificate \"Missing\"")
-    ) << status.description;
+    EXPECT_TRUE(status.description.starts_with(
+        "Failed to read certificate \"" + file.name + "\""
+    )) << status.description;
     EXPECT_FALSE(status.details.connected);
 }
 

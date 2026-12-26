@@ -275,13 +275,15 @@ var _ = Describe("Dispatch", func() {
 			Actions:     acts,
 		})
 	}
-	rename := lineplot.NewSetAction(
-		lineplot.SetPayload{Path: []string{"name"}, Value: "Renamed"},
-	)
+	rename := func() lineplot.Action {
+		return lineplot.NewSetAction(lineplot.SetPayload{
+			Path: []string{"name"}, Value: "Renamed " + lp.Key.String(),
+		})
+	}
 	It(
 		"Should refuse a dispatch without update on the line plot and write nothing",
 		func(ctx SpecContext) {
-			Expect(dispatchAs(ctx, rename)).Error().
+			Expect(dispatchAs(ctx, rename())).Error().
 				To(Denied(u, access.ActionUpdate, lp.ResourceID()))
 			Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal(lp.Name))
 			Expect(rec.Snapshot()).To(BeEmpty())
@@ -289,12 +291,13 @@ var _ = Describe("Dispatch", func() {
 	)
 	It("Should stamp the dispatch key onto the action batch", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), lp.ResourceID())
-		MustSucceed(dispatchAs(ctx, rename))
-		Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal("Renamed"))
+		MustSucceed(dispatchAs(ctx, rename()))
+		Expect(retrieveLinePlot(ctx, lp.Key).Name).
+			To(Equal("Renamed " + lp.Key.String()))
 		Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
 			HaveField("Key", lp.Key),
 			HaveField("DispatchKey", "dk-dispatch"),
-			HaveField("Actions", []lineplot.Action{rename}),
+			HaveField("Actions", []lineplot.Action{rename()}),
 		)))
 	})
 })

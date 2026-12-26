@@ -19,7 +19,7 @@ const client = createTestClient();
 
 const createSymbol = async (): Promise<symbol.Symbol> => {
   const symbolGroup = await client.groups.create({
-    name: "Test Symbols",
+    name: `Test Symbols ${id.create()}`,
     scope: "schematic_symbol",
   });
   return await client.schematics.symbols.create({
@@ -62,7 +62,7 @@ describe("schematic_symbol", () => {
         actions: ["create", "update"],
       });
       const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
+        name: `Test Symbols ${id.create()}`,
         scope: "schematic_symbol",
       });
       await userClient.schematics.symbols.create({
@@ -82,7 +82,7 @@ describe("schematic_symbol", () => {
         actions: [],
       });
       const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
+        name: `Test Symbols ${id.create()}`,
         scope: "schematic_symbol",
       });
       await expect(

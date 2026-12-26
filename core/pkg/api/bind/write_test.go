@@ -740,7 +740,9 @@ var _ = Describe("Write", func() {
 			}
 		}),
 		Entry("a use target created", func(context.Context) (apply, []need) {
-			l := label.Label{Key: uuid.New(), Name: "new", Color: labelColor}
+			l := label.Label{
+				Key: uuid.New(), Name: uuid.New().String(), Color: labelColor,
+			}
 			r := newRange(nil, l.Key)
 			return func(ctx context.Context, tx gorp.Tx) error {
 				if err := svc.Label.NewWriter(tx).Create(ctx, &l); err != nil {
@@ -1305,8 +1307,8 @@ var _ = Describe("Carried records", func() {
 				rack.IntegrationNI, rack.IntegrationEtherCAT,
 			},
 		}
-		stand3 = project.Project{Name: "stand_3"}
-		stand4 = project.Project{Name: "stand_4"}
+		stand3 = project.Project{Name: uuid.New().String()}
+		stand4 = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
 				return err
