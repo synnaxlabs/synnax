@@ -159,56 +159,58 @@ func (db *DB) Clocks(
 	return db.clocksLog(ctx, keys, tr)
 }
 
-// DeleteTimeRange deletes a time range of data in the database in the given channels
-// This method return an error if the channel to be deleted is an index channel and
-// there are other channels depending on it in the time range. DeleteTimeRange is
+// DeleteTimeRange deletes the data of the given channels in each of timeRanges. It
+// deletes nothing with no time range. It returns an error if one of the channels is an
+// index channel and other channels depend on it in a time range. DeleteTimeRange is
 // idempotent, but when the channel does not exist, it returns ErrChannelNotFound, and
 // ErrMetaInvalid when Open skipped its directory. It deletes nothing and returns
-// ctx.Err() if ctx is already canceled. It also deletes nothing and returns an error
-// when tr reaches only a part of a domain that no read shows, because a delete of
-// v0.62.0 lost its start or end, and that the next Open can show again. The same holds
-// for a delete of an index whose timestamps such a domain of one of its channels needs,
-// unless keys holds that channel.
+// ctx.Err() if ctx is already canceled. A step, as below, deletes nothing and returns
+// an error when one of its time ranges reaches only a part of a domain that no read
+// shows, because a delete of v0.62.0 lost its start or end, and that the next Open can
+// show again. The same holds for a delete of an index whose timestamps such a domain of
+// one of its channels needs, unless keys holds that channel.
 //
-// Writers that open on tr in a channel it deletes, or in a dependent of an index it
-// deletes, wait until it releases tr. It releases tr before it calls the history
-// handlers, so a handler may call the DB. DeleteTimeRange waits until Run or Close
-// starts, deletes from every channel or from none, and returns ErrDBClosed after Close
-// or the stop of Run. While the recovery entry of Open is pending, it deletes nothing
-// and returns the cause. A commit that reaches tr waits until the delete ends.
-// DeleteTimeRange fails with a HeldError when the claim of a bounded writer, or the
-// range of a DeleteTimeRange in flight on one of its channels, reaches tr. Otherwise,
-// it waits until no other DeleteTimeRange is in flight on one of its channels.
+// It deletes the time ranges from the newest to the oldest, in as few steps as the log
+// can take. Each step deletes its time ranges from every channel or from none. A step
+// that fails, or a ctx that ends, ends the call, and what the steps before it deleted
+// stays deleted.
+//
+// Writers that open on a time range in a channel it deletes, or in a dependent of an
+// index it deletes, wait until its step ends. It calls the history handlers after each
+// step ends, so a handler may call the DB. DeleteTimeRange waits until Run or Close
+// starts, and returns ErrDBClosed after Close or the stop of Run. While the recovery
+// entry of Open is pending, it deletes nothing and returns the cause. A commit that
+// reaches a time range waits until its step ends. A step fails with a HeldError when
+// the claim of a bounded writer, or the range of a DeleteTimeRange in flight on one of
+// its channels, reaches one of its time ranges. Otherwise, it waits until no other
+// DeleteTimeRange is in flight on one of its channels. A claim between the time ranges
+// changes nothing.
 //
 // A writer that is not bounded goes on during the delete. In each channel that it
 // records, the delete keeps the newest durable sample and each sample that is not
-// durable yet, and in an index each timestamp that a sample left needs. When tr also
-// holds data of such a channel that is newer than its recording, the delete deletes
-// nothing and returns an error that wraps validate.ErrValidation.
+// durable yet, and in an index each timestamp that a sample left needs. When a time
+// range also holds data of such a channel that is newer than its recording, its step
+// deletes nothing and returns an error that wraps validate.ErrValidation.
 //
-// In a channel of a type with keyframes, the delete can end before tr does: at the
-// keyframe that the first sample after tr needs. The delete of the clock of that
+// In a channel of a type with keyframes, the delete can end before a time range does:
+// at the keyframe that the first sample after it needs. The delete of the clock of that
 // channel then ends there too, and a delete with nothing left before that keyframe
 // takes no sample of the channel.
 //
-// DeleteTimeRange also deletes, in the same entry, the parts of tr in the stamps of
-// each of clocks, a clock with no channel, that no key outside keys uses. Clocks
-// returns the clocks to pass, and nil passes none. The reach of a writer claim, and
-// samples that are not durable yet, keep their stamps, and never refuse the delete.
+// DeleteTimeRange also deletes, in the same steps, the parts of timeRanges in the
+// stamps of each of clocks, a clock with no channel, that no key outside keys uses.
+// Clocks returns the clocks to pass, and nil passes none. The reach of a writer claim,
+// and samples that are not durable yet, keep their stamps, and never refuse the delete.
 // When no key uses a clock after the delete, DeleteTimeRange deletes the whole clock as
 // Delete does. It skips a key of clocks that has a channel or that is not a clock, and
 // reports no history change for a clock.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	keys, clocks []ChannelKey,
-	tr telem.TimeRange,
+	timeRanges ...telem.TimeRange,
 ) error {
 	db.guard.check()
-	changes, err := db.deleteTimeRangeLog(ctx, keys, tr, clocks)
-	for _, c := range changes {
-		db.historyChanges.Notify(ctx, c)
-	}
-	return err
+	return db.deleteTimeRangesLog(ctx, keys, clocks, timeRanges)
 }
 
 // clockInUse returns the refusal of a delete of tr from clock while dependent, a

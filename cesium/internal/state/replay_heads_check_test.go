@@ -388,7 +388,7 @@ func (r *headsRig) remove() {
 		keys = append(keys, headsClock)
 		r.reached.clockDeletes++
 	}
-	d := MustSucceed(r.s.BeginDelete(keys, r.s.Drops(), lo, hi))
+	d := MustSucceed(beginDelete(r.s, keys, r.s.Drops(), lo, hi))
 	ts := make([]*log.Tombstone, 0, len(d.Ends))
 	for _, e := range d.Ends {
 		ts = append(ts, &log.Tombstone{

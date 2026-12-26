@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -245,30 +244,5 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 		}))
 		Expect(commits).To(Equal(2))
 		Expect(samples(ctx, ch)).To(Equal([]int64{4, 5}))
-	})
-
-	It("Should stop when someone deletes the channel during the delete", func(
-		ctx SpecContext,
-	) {
-		ch, other := written(ctx), written(ctx)
-		createRange(ctx, "kept", 4, 6)
-		disconnect := framerSvc.OnHistoryChange(func(
-			hCtx context.Context,
-			change svcframer.HistoryChange,
-		) {
-			if change.Key != ch.Key() {
-				return
-			}
-			defer GinkgoRecover()
-			Expect(db.WithTx(hCtx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Delete(hCtx, ch.Key(), false)
-			})).To(Succeed())
-		})
-		defer disconnect()
-		Expect(apiSvc.DeleteOutsideRanges(rootCtx(ctx), apiframer.DeleteRequest{
-			Keys:   channel.Keys{ch.Key()},
-			Bounds: between(0, 10),
-		})).Error().To(MatchError(cesium.ErrChannelNotFound))
-		Expect(samples(ctx, other)).To(HaveLen(10))
 	})
 })

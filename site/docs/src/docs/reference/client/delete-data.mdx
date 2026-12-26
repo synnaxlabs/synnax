@@ -126,9 +126,10 @@ await client.delete(["temperature", "pressure"], tr, { keepRanges: true });
 </Client.Tabs>
 
 The Core deletes the newest data first. When it fails, the older data stays, and you can
-send the same delete again. A delete that keeps hundreds of ranges can take longer than
-the client waits for an answer. The client then raises a timeout, the Core stops, and
-the same delete goes on where it stopped.
+send the same delete again. A very large delete, such as one of hundreds of channels
+that keeps thousands of ranges, can take longer than the client waits for an answer. The
+client then raises a timeout, the Core stops, and the same delete goes on where it
+stopped.
 
 <Divider.Divider x />
 

@@ -656,13 +656,13 @@ var _ = Describe("Service", func() {
 				[]float32{1, 2, 3, 1, 2, 3}),
 		)
 
-		It("Should delete nothing older when a recording refuses the newest part", func(
-			ctx SpecContext,
-		) {
+		It("Should delete nothing when a recording refuses one of the times between "+
+			"those to keep", func(ctx SpecContext) {
 			ch := createStored(ctx)
 			keys := channel.Keys{ch.Key()}
 			write(ctx, ch, 1)
 			write(ctx, ch, 20)
+			write(ctx, ch, 40)
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          10 * telem.SecondTS,
 				Keys:           keys,
@@ -676,10 +676,11 @@ var _ = Describe("Service", func() {
 				},
 			))).To(BeTrue())
 			MustCommit(w)
-			keep := telem.NewRangeSeconds(5, 6)
+			keep := telem.NewRangeSeconds(35, 36)
 			Expect(framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax, keep)).
 				To(MatchError(validate.ErrValidation))
-			Expect(stored(ctx, ch)).To(ContainElements(float32(1), float32(2)))
+			Expect(stored(ctx, ch)).
+				To(Equal([]float32{1, 2, 3, 4, 5, 6, 1, 2, 3, 1, 2, 3}))
 		})
 
 		It("Should refuse a time range that ends before it starts", func(

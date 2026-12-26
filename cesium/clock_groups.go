@@ -147,9 +147,10 @@ func (e *engine) clocksIn(key ChannelKey, tr telem.TimeRange) []ChannelKey {
 	if ch == nil || (!tr.IsZero() && tr.Start == tr.End) {
 		return nil
 	}
-	clocks := memoryClocks(ch, tr)
+	times := lo.Ternary(tr.IsZero(), nil, []telem.TimeRange{tr})
+	clocks := memoryClocks(ch, times...)
 	if ch.Oldest != 0 {
-		inParts, err := e.partClocks(ch, tr)
+		inParts, err := e.partClocks(ch, times...)
 		if err != nil {
 			e.errorHandler(errors.Wrapf(
 				err, "failed to read the clocks of channel %d in parts", key,
@@ -161,12 +162,12 @@ func (e *engine) clocksIn(key ChannelKey, tr telem.TimeRange) []ChannelKey {
 	return slices.Sorted(maps.Keys(clocks))
 }
 
-// memoryClocks returns the clocks of the segments of ch in memory that can reach tr, or
-// of all of them when tr is zero.
-func memoryClocks(ch *state.Channel, tr telem.TimeRange) set.Set[ChannelKey] {
+// memoryClocks returns the clocks of the segments of ch in memory that can reach one of
+// times, which rise and do not overlap, or of all of them when there is no time.
+func memoryClocks(ch *state.Channel, times ...telem.TimeRange) set.Set[ChannelKey] {
 	clocks := set.New[ChannelKey]()
 	for seg := range ch.All() {
-		if tr.IsZero() || reaches(seg.Pointers, tr) {
+		if len(times) == 0 || reaches(seg.Pointers, times...) {
 			clocks.Add(seg.Clock)
 		}
 	}

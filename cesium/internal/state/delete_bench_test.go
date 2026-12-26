@@ -61,7 +61,7 @@ func deleteLog(b *testing.B, n uint32) {
 	})
 	b.ReportAllocs()
 	for b.Loop() {
-		d, err := s.BeginDelete(keys, s.Drops(), 0, 10)
+		d, err := beginDelete(s, keys, s.Drops(), 0, 10)
 		if err != nil {
 			b.Fatal(err)
 		}

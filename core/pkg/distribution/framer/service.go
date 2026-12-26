@@ -253,17 +253,18 @@ func (s *Service) OnControlUpdate(
 	return s.writer.OnControlUpdate(handler)
 }
 
-// DeleteTimeRange deletes a time range in the specified channels. It keeps the newest
-// saved sample of a channel that a writer records, and the writer goes on. It fails
-// with control.ErrUnauthorized, naming the writer, when a persist only writer holds
-// part of tr, and with validate.ErrValidation, naming the channel, when tr holds both
-// samples that a writer records and stored samples that are newer than them.
+// DeleteTimeRange deletes timeRanges in the specified channels, as
+// cesium.DB.DeleteTimeRange does. It keeps the newest saved sample of a channel that a
+// writer records, and the writer goes on. It fails with control.ErrUnauthorized, naming
+// the writer, when a persist only writer holds part of a time range, and with
+// validate.ErrValidation, naming the channel, when a time range holds both samples that
+// a writer records and stored samples that are newer than them.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
-	tr telem.TimeRange,
+	timeRanges ...telem.TimeRange,
 ) error {
-	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr))
+	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, timeRanges...))
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
