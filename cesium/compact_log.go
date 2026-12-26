@@ -163,7 +163,7 @@ var errSourceFailed = errors.New("failed to read the file of the segment")
 // failure that the next candidate would meet too, such as a refused log write, and at
 // the end of ctx.
 func (c *compactor) pass(ctx context.Context) error {
-	cands, err := c.e.state.Candidates()
+	candidates, err := c.e.state.Candidates()
 	if err != nil {
 		return err
 	}
@@ -178,19 +178,19 @@ func (c *compactor) pass(ctx context.Context) error {
 		}
 	}
 	live := make(map[uint64]telem.Size)
-	for _, cand := range cands {
+	for _, cand := range candidates {
 		if cand.Reclaimable {
 			live[cand.Segment.ID] = cand.Segment.Pointers.Size()
 		}
 	}
-	slices.SortStableFunc(cands, func(a, b state.Candidate) int {
+	slices.SortStableFunc(candidates, func(a, b state.Candidate) int {
 		return cmp.Or(
 			cmp.Compare(rank(a), rank(b)),
 			cmp.Compare(live[a.Segment.ID], live[b.Segment.ID]),
 		)
 	})
 	encoding := false
-	for _, cand := range cands {
+	for _, cand := range candidates {
 		if c.failed.Contains(cand.Segment.ID) {
 			continue
 		}
