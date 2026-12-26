@@ -22,19 +22,30 @@ import { Session } from "@/session";
 export const UPDATE_GUIDE_URL =
   "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
 
-/** The start of the key of a status about a Core that the Console can update. */
+/** The start of the key of a status that leads to the Core page in Settings. */
 export const CORE_UPDATE_KEY_PREFIX = "coreUpdateFromConsole";
 
-const canUpdateHere = async (client: Client | null, to: string): Promise<boolean> => {
-  if (client == null) return false;
+/**
+ * @returns what a person does on the Core page in Settings to get the version, or null
+ * when only the command can install it.
+ */
+const describePage = async (
+  client: Client | null,
+  to: string,
+): Promise<string | null> => {
+  if (client == null) return null;
   try {
     const info = await client.installation.retrieve();
-    if (info == null) return false;
-    return info.updateBlocks.length === 0 && info.undoneVersion !== to;
+    if (info == null) return null;
+    // The command refuses this version too, and the page says how to allow it again.
+    if (info.undoneVersion === to) return "See the Core page in Settings.";
+    return info.updateBlocks.length === 0
+      ? "Install it on the Core page in Settings."
+      : null;
   } catch (error) {
     // The command works also when the Console cannot tell.
     console.warn(error);
-    return false;
+    return null;
   }
 };
 
@@ -63,16 +74,16 @@ export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => 
         return;
       }
       if (signal.aborted || latest == null) return;
-      const here = await canUpdateHere(client, latest);
+      const page = await describePage(client, latest);
       if (signal.aborted) return;
       addStatus({
-        key: `${here ? CORE_UPDATE_KEY_PREFIX : "coreUpdate"}-${latest}`,
+        key: `${page == null ? "coreUpdate" : CORE_UPDATE_KEY_PREFIX}-${latest}`,
         variant: "info",
         name: "Core",
         message: `Version ${format(latest)} available`,
-        description: here
-          ? "Install it on the Core page in Settings."
-          : `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the update guide at ${UPDATE_GUIDE_URL}.`,
+        description:
+          page ??
+          `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the update guide at ${UPDATE_GUIDE_URL}.`,
       });
     },
     [client, target?.endpoint, target?.version, target?.latestGranted],

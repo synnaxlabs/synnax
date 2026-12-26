@@ -30,7 +30,6 @@ import {
   mockLatestCore,
   mockUpdater,
   requestedLatestCore,
-  RESOURCE_ID,
 } from "@/platform/version/testutil";
 import { awaitGranted, createTestClientWithGrants } from "@/testutil";
 
@@ -62,10 +61,10 @@ const renderNotifications = async (
   coreVersion = "1.5.0",
 ): Promise<{ current: Status.NotificationSpec[] }> => {
   const user = granted
-    ? await createTestClientWithGrants(client, { update: [RESOURCE_ID] })
+    ? await createTestClientWithGrants(client, { update: [installation.RESOURCE_ID] })
     : null;
   // The first check then has the grant, so the Provider checks only once.
-  if (user != null) await awaitGranted(user, RESOURCE_ID, "update");
+  if (user != null) await awaitGranted(user, installation.RESOURCE_ID, "update");
   const { result } = renderHook(() => Status.useNotifications().statuses, {
     wrapper: await createWrapper({ client: user, coreVersion }),
   });
@@ -98,12 +97,30 @@ describe("version Core notice", () => {
     );
   });
 
-  it("should lead to the Core page when the Console can update the Core", async () => {
+  it.each<[string, installation.Info, string]>([
+    [
+      "the Console can update the Core",
+      createInstallation([]),
+      "Install it on the Core page in Settings.",
+    ],
+    [
+      "the Core refuses the version",
+      createInstallation([], "1.6.0"),
+      "See the Core page in Settings.",
+    ],
+    [
+      "the Core refuses the version, and the Console cannot update it",
+      createInstallation(["setting_off"], "1.6.0"),
+      "See the Core page in Settings.",
+    ],
+  ])("should lead to the Core page when %s", async (_, info, description) => {
     mockLatestCore("1.6.0");
-    const user = await createTestClientWithGrants(client, { update: [RESOURCE_ID] });
-    await awaitGranted(user, RESOURCE_ID, "update");
+    const user = await createTestClientWithGrants(client, {
+      update: [installation.RESOURCE_ID],
+    });
+    await awaitGranted(user, installation.RESOURCE_ID, "update");
     const retrieve = vi.spyOn(user.installation, "retrieve");
-    retrieve.mockResolvedValue(createInstallation([]));
+    retrieve.mockResolvedValue(info);
     const { result } = renderHook(() => Status.useNotifications().statuses, {
       wrapper: await createWrapper({ client: user }),
     });
@@ -112,7 +129,7 @@ describe("version Core notice", () => {
         expect.objectContaining({
           key: `${Version.CORE_UPDATE_KEY_PREFIX}-1.6.0`,
           message: "Version v1.6.0 available",
-          description: "Install it on the Core page in Settings.",
+          description,
         }),
       ),
     );
@@ -120,7 +137,10 @@ describe("version Core notice", () => {
 
   it.each<[string, () => Promise<installation.Info | null>]>([
     ["is blocked", async () => createInstallation(["setting_off"])],
-    ["failed before", async () => createInstallation([], "1.6.0")],
+    [
+      "is blocked after another one failed",
+      async () => createInstallation(["setting_off"], "1.5.9"),
+    ],
     [
       "fails to answer",
       async () => {
@@ -130,8 +150,10 @@ describe("version Core notice", () => {
   ])("should keep the command when the update %s", async (_, retrieve) => {
     mockLatestCore("1.6.0");
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const user = await createTestClientWithGrants(client, { update: [RESOURCE_ID] });
-    await awaitGranted(user, RESOURCE_ID, "update");
+    const user = await createTestClientWithGrants(client, {
+      update: [installation.RESOURCE_ID],
+    });
+    await awaitGranted(user, installation.RESOURCE_ID, "update");
     vi.spyOn(user.installation, "retrieve").mockImplementation(retrieve);
     const { result } = renderHook(() => Status.useNotifications().statuses, {
       wrapper: await createWrapper({ client: user }),
