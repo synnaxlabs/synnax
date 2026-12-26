@@ -682,7 +682,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 	rd := segment.NewReader(nil)
 	var checks tails
 	var seals []takeoverSeal
-	defer func() { checks.reportTakeover(w.e, seals) }()
+	defer func() { checks.reportHeld(w.e, takeoverErrors(seals)) }()
 	for _, lk := range keys {
 		seg, held, err := w.st.Held(lk.ch.Key)
 		if err != nil {
@@ -691,7 +691,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 		if !held {
 			continue
 		}
-		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID, issue: -1}
+		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID}
 		if !w.e.sealBounds(lk.ch.DataType).Reached(seg, start) {
 			failed, err := w.resume(rd, &checks, lk, seg)
 			if err == nil {
@@ -699,23 +699,17 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 				w.reclaimable.Store(true)
 				continue
 			}
-			pending.failed, pending.issue = failed, len(checks.errs)
-			if _, bad := checks.damaged[seg.Clock][seg.ID]; bad {
-				checks.errs = append(checks.errs, err)
-			} else {
-				checks.fail(seg.Clock, err)
-			}
+			checks.unresumed(seg)
+			pending.failed, pending.err = failed, err
 		}
 		seals = append(seals, pending)
 	}
-	if len(checks.damaged) > 0 {
-		if err := w.e.repairHeld(
-			w.st,
-			telem.TimeRange{Start: w.start, End: w.lastCommit},
-			&checks,
-		); err != nil {
-			return err
-		}
+	if err := w.e.repairHeld(
+		w.st,
+		telem.TimeRange{Start: w.start, End: w.lastCommit},
+		&checks,
+	); err != nil {
+		return err
 	}
 	// A refused repair must leave the segment open for the next takeover.
 	for i, pending := range seals {
@@ -729,35 +723,32 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 	return nil
 }
 
+// takeoverSeal is an open segment that a takeover seals.
 type takeoverSeal struct {
 	key ChannelKey
 	id  uint64
-	// failed is what failed, when the writer could not resume the segment.
+	// failed is what failed and err its cause, when the writer could not resume the
+	// segment.
 	failed string
-	// issue is the index of the cause in the errors of the check, or -1 with none.
-	issue  int
+	err    error
 	sealed bool
 }
 
-func (t *tails) reportTakeover(e *engine, seals []takeoverSeal) {
+// takeoverErrors returns an error for each of seals that the writer could not resume.
+func takeoverErrors(seals []takeoverSeal) []error {
+	var errs []error
 	for _, s := range seals {
-		if s.issue < 0 {
+		if s.err == nil {
 			continue
 		}
 		action := "cannot resume"
 		if s.sealed {
 			action = "sealed"
 		}
-		t.errs[s.issue] = errors.Wrapf(t.errs[s.issue],
-			"%s segment %d of channel %d, whose %s", action, s.id, s.key, s.failed)
+		errs = append(errs, errors.Wrapf(s.err,
+			"%s segment %d of channel %d, whose %s", action, s.id, s.key, s.failed))
 	}
-	if len(t.damaged) > 0 {
-		t.report(e, nil)
-	} else {
-		for _, err := range t.errs {
-			e.errorHandler(err)
-		}
-	}
+	return errs
 }
 
 // resume leaves the file held only when the writer can append to it. With an error, it
