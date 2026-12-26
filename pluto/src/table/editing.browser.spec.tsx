@@ -24,8 +24,11 @@ import { page, userEvent } from "vitest/browser";
 import { Channel } from "@/channel";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -70,6 +73,8 @@ interface SetupOptions extends Partial<Table.TableProps> {
   items?: Haul.Item[];
   /** The channel of b1. */
   channel?: channel.Key;
+  /** Takes the place of the readout in b1. Its channels then hold no value. */
+  b1?: Table.Cell.Config;
 }
 
 const READOUT = [Table.Cell.createHaulItem("readout")];
@@ -79,6 +84,7 @@ const setup = async ({
   start = [],
   items = READOUT,
   channel = 0,
+  b1,
   ...props
 }: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
@@ -92,11 +98,14 @@ const setup = async ({
         { key: `a${row}`, config: { variant: "text", value: `text ${row}` } },
         {
           key: `b${row}`,
-          config: {
-            variant: "readout",
-            units: `u${row}`,
-            channel: row === 1 ? channel : 0,
-          },
+          config:
+            row === 1 && b1 != null
+              ? b1
+              : {
+                  variant: "readout",
+                  units: `u${row}`,
+                  channel: row === 1 ? channel : 0,
+                },
         },
       ],
     })),
@@ -104,8 +113,14 @@ const setup = async ({
   });
   const Synnax = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
-    telemFactories: [],
+    additionalRegistry: {
+      ...aetherTable.REGISTRY,
+      ...value.REGISTRY,
+      ...setpoint.REGISTRY,
+      ...stateIndicator.REGISTRY,
+    },
+    // The other cells look their channels up in the Core.
+    telemFactories: b1 == null ? [] : [TelemTest.createChannels().factory],
     renderContext: canvasTest.record(),
   });
   const onSelectionChange = vi.fn<(cells: string[]) => void>();
@@ -115,7 +130,7 @@ const setup = async ({
     const [editable, setEditable] = useState(true);
     return (
       <>
-        <button className="view" onClick={() => setEditable(false)} />
+        <button className="view" onClick={() => setEditable((prev) => !prev)} />
         <Table.Table
           visible
           editable={editable}
@@ -181,6 +196,28 @@ const choose = async (name: string) =>
   await userEvent.click(page.getByRole("menuitem", { name }));
 
 describe("Table editing", () => {
+  it("should keep the selection on a click in a dialog that a cell opened", async () => {
+    const { key: commandChannel } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.UINT8,
+      virtual: true,
+    });
+    const { onSelectionChange } = await setup({
+      b1: Table.Cell.configZ.parse({ variant: "switch", commandChannel }),
+    });
+    const toggleEditing = () => fireEvent.click(get(".view"));
+    toggleEditing();
+    // With no state from the device, a click asks for the value.
+    await userEvent.click(page.getByRole("checkbox"));
+    const off = page.getByRole("menuitem", { name: "Off" });
+    await expect.element(off).toBeVisible();
+    toggleEditing();
+    fireEvent.click(off.element());
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    fireEvent.click(cellOf("b1"));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(["b1"]);
+  });
+
   describe("clipboard from the menu", () => {
     it("should copy a cell and paste it over another", async () => {
       const { stored } = await setup();
