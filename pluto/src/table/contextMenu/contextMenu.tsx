@@ -12,7 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement, ReactNode } from "react";
 
-import { ERASE_COMMAND } from "@/table/commands";
+import { ERASE_COMMAND, SELECT_ALL_COMMAND } from "@/table/commands";
 import { Indicator } from "@/table/indicator";
 import type { InsertOptions } from "@/table/insert";
 import {
@@ -48,6 +48,8 @@ export interface DefaultProps {
   /** Removes the columns with the given keys. */
   onRemoveCol: (keys: string[]) => void;
   onEraseCells: (cells: string[]) => void;
+  /** Selects every cell of the table. */
+  onSelectAll: () => void;
   extra?: ReactNode;
 }
 
@@ -136,6 +138,7 @@ export const Default = ({
   onRemoveRow,
   onRemoveCol,
   onEraseCells,
+  onSelectAll,
   extra,
 }: DefaultProps): ReactElement => {
   const resizer = targetID != null ? parseResizer(targetID) : null;
@@ -248,8 +251,20 @@ export const Default = ({
           {selected.length > 1 ? "Erase cells" : "Erase cell"}
         </Menu.Item>
       )}
-      {editable && (rowIdx != null || colIdx != null || selected.length > 0) && (
-        <Menu.Divider />
+      {editable && (
+        <>
+          <Menu.Divider />
+          <Menu.Item
+            size="small"
+            itemKey="selectAll"
+            onClick={onSelectAll}
+            shortcut={SELECT_ALL_COMMAND}
+          >
+            <Icon.Selection />
+            Select all
+          </Menu.Item>
+          <Menu.Divider />
+        </>
       )}
       {canCommand && <ControlItems cellKey={editable ? null : cellKey} />}
       <Menu.Divider />

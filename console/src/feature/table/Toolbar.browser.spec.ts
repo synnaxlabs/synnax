@@ -37,10 +37,10 @@ import {
   ROW_KEY,
   TabToolbar,
 } from "@/feature/table/testutil";
-import { getHexInput, getHexInputs, getSwatches } from "@/platform/multiedit/testutil";
+import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { getInputByItemLabel } from "@/testutil";
+import { dragHandle, getInputByItemLabel } from "@/testutil";
 
 interface RenderToolbarOptions {
   tableState?: Partial<Session.Table.State>;
@@ -177,7 +177,11 @@ describe("table/Toolbar", () => {
 
   it("swaps the variant of every selected cell from the header", async () => {
     const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a", "b"], lastSelected: "b" },
+      tableState: {
+        selectedCells: ["a", "b"],
+        lastSelected: "b",
+        propertiesTab: "style",
+      },
     });
     await screen.findByText("Selection");
     fireEvent.click(screen.getByLabelText("Change cell type"));
@@ -212,6 +216,7 @@ describe("table/Toolbar", () => {
         createPreloadedState(key, {
           selectedCells: ["r0-narrow", "r1-narrow", "r0-wide"],
           lastSelected: "r0-wide",
+          propertiesTab: "style",
         }),
     });
     await screen.findByText("Colors");
@@ -232,7 +237,11 @@ describe("table/Toolbar", () => {
 
   it("shows the multi-cell form with the shared cell count", async () => {
     const { result } = await renderToolbar({
-      tableState: { selectedCells: ["a", "b"], lastSelected: "b" },
+      tableState: {
+        selectedCells: ["a", "b"],
+        lastSelected: "b",
+        propertiesTab: "style",
+      },
     });
     expect(await screen.findByText("Selection")).toBeDefined();
     expect(screen.getByText("Size")).toBeDefined();
@@ -265,7 +274,11 @@ describe("table/Toolbar", () => {
     const { key } = await renderTable(TabToolbar, {
       table: { name: uniqueName("table"), ...createUncoloredGrid() },
       preloadedState: (key) =>
-        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "style",
+        }),
     });
     await screen.findByText("Colors");
     expect(getHexInput("Fill").placeholder).toBe("Auto");
@@ -284,7 +297,11 @@ describe("table/Toolbar", () => {
     const { key } = await renderTable(TabToolbar, {
       table: { name: uniqueName("table"), ...createUncoloredGrid() },
       preloadedState: (key) =>
-        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "style",
+        }),
     });
     await screen.findByText("Colors");
     const send = spyOnSend(client);
@@ -310,7 +327,11 @@ describe("table/Toolbar", () => {
       group: palette.key,
     });
     const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a", "b"], lastSelected: "b" },
+      tableState: {
+        selectedCells: ["a", "b"],
+        lastSelected: "b",
+        propertiesTab: "style",
+      },
     });
     await screen.findByText("Colors");
     fireEvent.click(getSwatches("Fill")[0]);
@@ -327,7 +348,11 @@ describe("table/Toolbar", () => {
 
   it("shows Mixed when the selected fills differ", async () => {
     await renderToolbar({
-      tableState: { selectedCells: ["a", "b"], lastSelected: "b" },
+      tableState: {
+        selectedCells: ["a", "b"],
+        lastSelected: "b",
+        propertiesTab: "style",
+      },
     });
     await screen.findByText("Colors");
     expect(getHexInput("Fill").placeholder).toBe("Mixed");
@@ -336,7 +361,11 @@ describe("table/Toolbar", () => {
 
   it("recolors only the cells that hold a selection color", async () => {
     const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a", "b"], lastSelected: "b" },
+      tableState: {
+        selectedCells: ["a", "b"],
+        lastSelected: "b",
+        propertiesTab: "style",
+      },
     });
     await screen.findByText("Selection");
     const swatches = getSwatches("Selection");
@@ -376,7 +405,11 @@ describe("table/Toolbar", () => {
         ],
       },
       preloadedState: (key) =>
-        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "style",
+        }),
     });
     await screen.findByText("Selection");
     const send = spyOnSend(client);
@@ -402,7 +435,11 @@ describe("table/Toolbar", () => {
       screen.getByRole("button", { name });
     const renderBorders = async (selectedCells: string[]) => {
       const { key } = await renderToolbar({
-        tableState: { selectedCells, lastSelected: selectedCells.at(-1) },
+        tableState: {
+          selectedCells,
+          lastSelected: selectedCells.at(-1),
+          propertiesTab: "style",
+        },
       });
       await screen.findByText("Borders");
       const bordersOf = async (cell: string) =>
@@ -493,6 +530,129 @@ describe("table/Toolbar", () => {
     });
   });
 
+  describe("size", () => {
+    const CELLS = ["r0-c0", "r0-c1", "r1-c0", "r1-c1"];
+
+    const renderSizes = async (selectedCells: string[]) => {
+      const handle = await renderTable(TabToolbar, {
+        table: {
+          rows: [40, 60].map((size, y) => ({
+            key: `r${y}`,
+            size,
+            cells: ["c0", "c1"].map((col) => ({
+              key: `r${y}-${col}`,
+              config: { variant: "text", value: `r${y} ${col}`, level: "p" },
+            })),
+          })),
+          columns: [
+            { key: "c0", size: 100 },
+            { key: "c1", size: 200 },
+          ],
+        },
+        preloadedState: (key) =>
+          createPreloadedState(key, {
+            selectedCells,
+            lastSelected: selectedCells[0],
+            propertiesTab: "arrange",
+          }),
+      });
+      const width = await screen.findByLabelText<HTMLInputElement>("Column width");
+      const height = screen.getByLabelText<HTMLInputElement>("Row height");
+      const expectSizes = async (columns: number[], rows: number[]): Promise<void> =>
+        await waitFor(async () => {
+          const t = await client.tables.retrieve(handle.key);
+          expect({
+            columns: t.columns.map(({ size }) => size),
+            rows: t.rows.map(({ size }) => size),
+          }).toEqual({ columns, rows });
+        });
+      return { key: handle.key, width, height, expectSizes };
+    };
+
+    const type = (input: HTMLInputElement, value: string): void => {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+
+    it("sets the column and the row of one cell", async () => {
+      const { width, height, expectSizes } = await renderSizes(["r0-c0"]);
+      expect([width.value, height.value]).toEqual(["100", "40"]);
+      type(width, "150");
+      await expectSizes([150, 200], [40, 60]);
+      type(height, "50");
+      await expectSizes([150, 200], [50, 60]);
+    });
+
+    it("gives a typed size to every selected column and row", async () => {
+      const { width, height, expectSizes } = await renderSizes(CELLS);
+      expect([width.value, height.value]).toEqual(["", ""]);
+      expect([width.placeholder, height.placeholder]).toEqual(["Mixed", "Mixed"]);
+      type(width, "120");
+      await expectSizes([120, 120], [40, 60]);
+      type(height, "48");
+      await expectSizes([120, 120], [48, 48]);
+    });
+
+    it("makes the columns and the rows equal and keeps the table's size", async () => {
+      const { expectSizes } = await renderSizes(CELLS);
+      fireEvent.click(screen.getByLabelText("Make columns equal"));
+      await expectSizes([150, 150], [40, 60]);
+      fireEvent.click(screen.getByLabelText("Make rows equal"));
+      await expectSizes([150, 150], [50, 50]);
+    });
+
+    it("offers equal sizes only for two or more columns or rows", async () => {
+      await renderSizes(["r0-c0", "r0-c1"]);
+      const equal = (noun: string) =>
+        screen.getByRole("button", { name: `Make ${noun} equal` });
+      expect(equal("columns").ariaDisabled).toBeNull();
+      expect(equal("rows").ariaDisabled).toBe("true");
+    });
+
+    it("fits each selected column to its own content", async () => {
+      const { key } = await renderSizes(["r0-c0", "r0-c1"]);
+      await client.tables.dispatch(
+        key,
+        table.setCell({
+          cell: {
+            key: "r1-c1",
+            config: { variant: "text", value: "Oxidizer tank pressure, upstream" },
+          },
+        }),
+      );
+      fireEvent.click(screen.getByLabelText("Fit columns to content"));
+      await waitFor(async () => {
+        const [short, long] = (await client.tables.retrieve(key)).columns;
+        expect(short.size).toBeLessThan(100);
+        expect(long.size).toBeGreaterThan(200);
+      });
+    });
+
+    it("moves mixed sizes by the same amount in a drag", async () => {
+      const { height, expectSizes } = await renderSizes(CELLS);
+      const { release } = dragHandle(height, 15 + 40);
+      release();
+      await expectSizes([100, 200], [60, 80]);
+    });
+
+    it("stops mixed sizes at the smallest in a drag", async () => {
+      const { height, expectSizes } = await renderSizes(CELLS);
+      const { move, release } = dragHandle(height, -15 - 40);
+      await expectSizes([100, 200], [32, 40]);
+      move(-15 - 200);
+      await expectSizes([100, 200], [32, 32]);
+      move(-15 - 210);
+      release();
+      await expectSizes([100, 200], [32, 32]);
+    });
+
+    it("takes no size under the smallest that a drag allows", async () => {
+      const { width, expectSizes } = await renderSizes(["r0-c0"]);
+      type(width, "5");
+      await expectSizes([table.MIN_CELL_DIM, 200], [40, 60]);
+    });
+  });
+
   it("sets when the gridlines show while no cell is selected", async () => {
     const { key } = await renderToolbar();
     fireEvent.click(await screen.findByRole("button", { name: "While editing" }));
@@ -526,7 +686,11 @@ describe("table/Toolbar", () => {
         }),
       },
       preloadedState: (key) =>
-        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
     });
     await screen.findByText("Number format");
     expect(screen.getByText("Staleness")).toBeDefined();
@@ -541,6 +705,26 @@ describe("table/Toolbar", () => {
     expect(configOf(t, "a")).not.toHaveProperty("precision");
   });
 
+  it("counts the cells that a section reaches among the cells that exist", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        ...createCellRow({
+          a: { variant: "text", value: "Cell A" },
+          b: { variant: "readout" },
+          c: { variant: "readout" },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b", "c", "deleted"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
+    });
+    await screen.findByText("3 cells");
+    expect(screen.getAllByText("2 of 3")).toHaveLength(2);
+  });
+
   it("stores a multi-cell staleness timeout in nanoseconds", async () => {
     const { key } = await renderTable(TabToolbar, {
       table: {
@@ -548,7 +732,11 @@ describe("table/Toolbar", () => {
         ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
-        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
     });
     const input = (await screen.findByText("Timeout"))
       .closest(".lyra-input__item")
@@ -573,11 +761,14 @@ describe("table/Toolbar", () => {
         ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
-        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
     });
     await screen.findByText("Staleness");
-    // The borders have a color too, before this one.
-    fireEvent.change(getHexInputs("Color")[1], { target: { value: "0000ff" } });
+    fireEvent.change(getHexInput("Color"), { target: { value: "0000ff" } });
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
       expect(
@@ -589,9 +780,111 @@ describe("table/Toolbar", () => {
     });
   });
 
+  it("tells how many cells a section edits, and that their values differ", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout", precision: 1 },
+          b: { variant: "readout", precision: 3 },
+          c: { variant: "text", value: "Cell C" },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b", "c"],
+          lastSelected: "c",
+          propertiesTab: "telemetry",
+        }),
+    });
+    const section = (await screen.findByText("Number format")).closest<HTMLElement>(
+      ".lyra-form-section",
+    );
+    assertDefined(section);
+    expect(section.textContent).toContain("2 of 3");
+    const precision = getInputByItemLabel(section, "Precision");
+    expect([precision.value, precision.placeholder]).toEqual(["", "Mixed"]);
+  });
+
+  it("shows two decimals for readouts that set no precision", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
+    });
+    const section = (await screen.findByText("Number format")).closest<HTMLElement>(
+      ".lyra-form-section",
+    );
+    assertDefined(section);
+    expect(getInputByItemLabel(section, "Precision").value).toBe("2");
+  });
+
+  it("shows Auto for texts that each suit a different fill", async () => {
+    const [black, white] = ["#000000", "#ffffff"].map(
+      (hex) => ({ type: "fixed", value: color.construct(hex) }) as const,
+    );
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        columns: [{ size: 72 }, { size: 72 }],
+        rows: [
+          {
+            key: ROW_KEY,
+            size: 36,
+            cells: [
+              { key: "a", config: { variant: "text", value: "A" }, fillColor: black },
+              { key: "b", config: { variant: "text", value: "B" }, fillColor: white },
+            ],
+          },
+        ],
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "style",
+        }),
+    });
+    await screen.findByText("Fill");
+    expect(getHexInput("Fill").placeholder).toBe("Mixed");
+    expect(getHexInput("Text").placeholder).toBe("Auto");
+  });
+
+  it("sets the weight and the alignment of every text cell", async () => {
+    const { key, result } = await renderToolbar({
+      tableState: {
+        selectedCells: ["a", "b"],
+        lastSelected: "b",
+        propertiesTab: "style",
+      },
+    });
+    fireEvent.click(await screen.findByText("Bold"));
+    const right = result.container.querySelector(".lyra-icon--text-align-right");
+    assertDefined(right);
+    fireEvent.click(right);
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      expect(["a", "b"].map((cell) => configOf(t, cell))).toMatchObject([
+        { weight: 600, align: "end" },
+        { weight: 600, align: "end" },
+      ]);
+    });
+  });
+
   it("hides the value groups when only text cells are selected", async () => {
     await renderToolbar({
-      tableState: { selectedCells: ["a", "b"], lastSelected: "b" },
+      tableState: {
+        selectedCells: ["a", "b"],
+        lastSelected: "b",
+        propertiesTab: "style",
+      },
     });
     await screen.findByText("Colors");
     expect(screen.queryByText("Number format")).toBeNull();
@@ -600,7 +893,11 @@ describe("table/Toolbar", () => {
 
   it("applies a size change to every selected cell", async () => {
     const { key } = await renderToolbar({
-      tableState: { selectedCells: ["a", "b"], lastSelected: "b" },
+      tableState: {
+        selectedCells: ["a", "b"],
+        lastSelected: "b",
+        propertiesTab: "style",
+      },
     });
     await screen.findByText("Size");
     fireEvent.click(screen.getByText("M"));

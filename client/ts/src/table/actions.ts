@@ -36,7 +36,8 @@ import {
   tableZ,
 } from "@/table/types.gen";
 
-const MIN_CELL_DIM = 32;
+/** The least size in px of a row or a column. */
+export const MIN_CELL_DIM = 32;
 // baseRow and baseCol are the entries an action gives the opposing axis when it
 // bootstraps that axis on an empty table. Both take their size from the schema.
 const baseRow = (key: string) => rowZ.parse({ key });
