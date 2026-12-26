@@ -9,14 +9,8 @@
 
 import "@/vis/bandStrip/BandStrip.css";
 
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { color } from "@synnaxlabs/x";
-import {
-  type ComponentPropsWithRef,
-  type ReactElement,
-  useEffect,
-  useSyncExternalStore,
-} from "react";
+import { type ComponentPropsWithRef, type ReactElement, useEffect } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
@@ -61,26 +55,13 @@ export const BandStrip = ({
   const clock = bands.some((b) => b.flashing)
     ? telem.flashClock()
     : telem.noopNumericSourceSpec;
-  const memoProps = useMemoDeepEqual({
-    box,
-    source,
-    clock,
-    scale,
-    stale,
-    borderRadius,
-    faded,
-  });
-  const { setState, subscribe, getSnapshot } = Aether.useLifecycle({
+  const { reported: offNominal } = Aether.useControlled({
     aetherKey,
     type: bandStrip.BandStrip.TYPE,
     schema: bandStrip.stateZ,
-    initialState: memoProps,
+    props: { box, source, clock, scale, stale, borderRadius, faded },
+    select: (state) => state.offNominal,
   });
-  useEffect(
-    () => setState((state) => ({ ...state, ...memoProps })),
-    [memoProps, setState],
-  );
-  const offNominal = useSyncExternalStore(subscribe, () => getSnapshot().offNominal);
   useEffect(() => onOffNominalChange?.(offNominal), [offNominal, onOffNominalChange]);
   const extent = bandStrip.extent(bands);
   return (

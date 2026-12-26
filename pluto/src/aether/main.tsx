@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
-import { useSyncedRef, useUniqueKey } from "@synnaxlabs/lyra/hooks";
+import {
+  useSyncedRef,
+  useSyncExternalStoreWithSelector,
+  useUniqueKey,
+} from "@synnaxlabs/lyra/hooks";
 import { type CrudeTimeSpan, deep, type destructor, type record } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
@@ -228,6 +232,19 @@ export interface UseUnidirectionalReturn<
   methods: aether.CallersFromSchema<Methods>;
 }
 
+/** Calls push with the props after each render that changes them, compared with
+ * `deep.equal`. The mounting render calls nothing: the create message carries them. */
+const usePush = <Props,>(props: Props, push: (props: Props) => void): void => {
+  const sent = useRef(props);
+  // In an effect rather than in render: a render React discards must not push state to
+  // the worker. The store buffers to a microtask either way, so nothing lands later.
+  useLayoutEffect(() => {
+    if (deep.equal(sent.current, props)) return;
+    sent.current = props;
+    push(props);
+  });
+};
+
 /** One-way binding for components whose state lives in React. Pushes `state` to the
  * worker on every change (compared with `deep.equal`); worker-side updates do not
  * propagate back. Use {@link use} for bidirectional state. */
@@ -242,17 +259,58 @@ export const useUnidirectional = <
     ...rest,
     initialState: state,
   });
-  // Seeded with the state the component staged with, so the mounting render does not
-  // re-send what the create message already carries.
-  const ref = useRef<z.input<StateSchema>>(state);
-  // In an effect rather than in render: a render React discards must not push state to
-  // the worker. The store buffers to a microtask either way, so nothing lands later.
-  useLayoutEffect(() => {
-    if (deep.equal(ref.current, state)) return;
-    ref.current = state;
-    setState(state);
-  });
+  usePush(state, setState);
   return { path, methods };
+};
+
+export interface UseControlledProps<
+  StateSchema extends z.ZodType,
+  Reported,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
+> extends Pick<
+  UseLifecycleProps<StateSchema, Methods>,
+  "type" | "schema" | "aetherKey" | "methods"
+> {
+  /** The fields of the state that the caller owns. */
+  props: z.input<StateSchema>;
+  /** Picks what the worker reports from the state. */
+  select: (state: z.infer<StateSchema>) => Reported;
+}
+
+export interface UseControlledReturn<
+  Reported,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
+> extends UseUnidirectionalReturn<Methods> {
+  reported: Reported;
+}
+
+/** Binding for components whose caller owns some fields of the state, and whose worker
+ * reports the others. Pushes `props` on every change, and renders again only when what
+ * `select` picks changes, both compared with `deep.equal`. */
+export const useControlled = <
+  StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
+  Reported,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
+>({
+  props,
+  select,
+  ...rest
+}: UseControlledProps<StateSchema, Reported, Methods>): UseControlledReturn<
+  Reported,
+  Methods
+> => {
+  const { path, setState, methods, subscribe, getSnapshot } = useLifecycle<
+    StateSchema,
+    Methods
+  >({ ...rest, initialState: props });
+  usePush(props, (next) => setState((state) => ({ ...state, ...next })));
+  const reported = useSyncExternalStoreWithSelector(
+    subscribe,
+    getSnapshot,
+    select,
+    deep.equal,
+  );
+  return { path, methods, reported };
 };
 
 /** Bidirectional binding: registers the component, subscribes React to its state via

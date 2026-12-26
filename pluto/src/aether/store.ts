@@ -587,20 +587,20 @@ export class Store {
       if (entry.displaced) return;
       const prev = entry.state;
       const raw = state.resolve<z.input<StateSchema>, z.infer<StateSchema>>(next, prev);
-      entry.state = zod.parse(entry.schema, raw, { label: entry.type });
+      const parsed = zod.parse(entry.schema, raw, { label: entry.type });
+      const changed = aether.delta(prev, parsed);
+      if (Object.keys(changed).length === 0) return;
+      entry.state = parsed;
       // Before the create message flushes the worker has no component to update, so
       // the state rides along on that message instead and the transfer list merges
       // into it. Ownership of each Transferable still moves exactly once.
       if (entry.phase !== "live") entry.transfer.push(...transfer);
       else {
-        const changed = aether.delta(prev, entry.state);
-        if (Object.keys(changed).length > 0) {
-          this.recordWrites(entry, "main", changed);
-          this.outbound.send(
-            { variant: "update", path: entry.path, state: changed, type: entry.type },
-            transfer,
-          );
-        }
+        this.recordWrites(entry, "main", changed);
+        this.outbound.send(
+          { variant: "update", path: entry.path, state: changed, type: entry.type },
+          transfer,
+        );
       }
       this.listeners.get(id)?.forEach((l) => l());
     };
