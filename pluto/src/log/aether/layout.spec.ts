@@ -59,17 +59,17 @@ describe("layout", () => {
     });
 
     it("should break a word that is longer than a row", () => {
-      expect(wrap("abcdefghijklmnopqrstuvwxyz", 16)).toEqual([
+      expect(wrap("abcdefghijklmnop0123456789", 16)).toEqual([
         "abcdefghijklmnop",
-        "qrstuvwxyz",
+        "0123456789",
       ]);
     });
 
     it("should start a long word on a new row before it breaks", () => {
-      expect(wrap("ab abcdefghijklmnopqrst", 16)).toEqual([
+      expect(wrap("ab abcdefghijklmnop0123", 16)).toEqual([
         "ab ",
         "abcdefghijklmnop",
-        "qrst",
+        "0123",
       ]);
     });
 
