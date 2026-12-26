@@ -175,7 +175,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	})
 
 	It("Should take the commit of the project with it", func(ctx SpecContext) {
-		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		stand3, stand4 := createProject(ctx), createProject(ctx)
 		applied := commit.Commit{
 			Project: stand3,
 			Hash:    strings.Repeat("a", 40),
