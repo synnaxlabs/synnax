@@ -104,10 +104,10 @@ writer opens. No channel record, task config, or client library keeps it.
   (RFC 0121 §5.8). At a handoff on one clock the new holder takes over at once, with the
   old holder's records that are not yet queued ahead of its own, so nothing waits.
 - **Stretches**: A session takes one alignment number per clock. A clean next session
-  whose first stamp comes less than 1.5 steps after the clock's last stamp continues the
-  stretch of its clock (RFC 0121 §5.7). So a loop of sessions draws one line and takes
-  no new number, and a task stop still breaks the line, as it does today
-  (`pluto/src/vis/line/aether/draw.ts:117-123`).
+  that opens with a start and whose first stamp comes less than 1.5 steps after the
+  clock's last stamp continues the stretch of its clock (RFC 0121 §5.7). So a loop of
+  `client.write` calls draws one line and takes no new number, and a task stop still
+  breaks the line, as it does today (`pluto/src/vis/line/aether/draw.ts:117-123`).
 - **Pauses**: A pause costs one pointer on the clock. In an adaptive group, the keys
   that reach P pauses (64) together, with one last present frame, move to one clock in
   the `Write` that holds them, which makes the files of the move, and move back at the
@@ -1873,17 +1873,19 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     "imports always migrate". Rejected: one PR with the channel step, over 2,000 lines.
 41. **A stretch continues only across a gap of less than 1.5 steps**: A line plot draws
     one line through a stretch. A missed sample makes the gap two steps, so its time
-    stays free for a later write. Rejected: 3 steps, whose gap held the samples that a
-    Driver missed in an outage and sent later; continuation at every clean close, which
-    draws a straight line across a task stop of any length, and a new number per
-    session, which uses 2^31 numbers in 6.8 years for one 10 Hz `client.write` loop.
+    stays free for a later write. At an uneven pace it can be less, so a session with no
+    start, as a Driver opens it, never continues one. Rejected: 3 steps, whose gap held
+    the samples that a Driver missed in an outage and sent later; continuation at every
+    clean close, which draws a straight line across a task stop of any length, and a new
+    number per session, which uses 2^31 numbers in 6.8 years for one 10 Hz
+    `client.write` loop.
 42. **Line time's clock rules, as one set**: Storage names each clock at open, and no
     producer, config, or record names one. A clock ends with its last user, with no note
     at its making and no sweep. A clock with no record at start is accounted for, never
     warned. The handoff commits first (decision 22). A stretch continues across a gap of
-    less than 1.5 steps. A declared group is whole, and only the adaptive group takes
-    any subset. No `Line` flag marks a clock (decision 25). One database counter gives
-    the alignment numbers.
+    less than 1.5 steps, in a session with a start. A declared group is whole, and only
+    the adaptive group takes any subset. No `Line` flag marks a clock (decision 25). One
+    database counter gives the alignment numbers.
 43. **Authority per channel from Phase 50**: Rejected: authority per clock, which would
     hang on a key that no user sees.
 44. **A clock with a record takes data, never the stamps of other data**: The Core names
