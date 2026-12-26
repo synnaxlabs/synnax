@@ -191,7 +191,7 @@ const baseZSchema = z.object({
    * each node config holds its own.
    */
   writes: channel.keyZ.array().default(() => []),
-  /** project is the project that holds the Arc. Absent when the Arc is Core-wide. */
+  /** project is the project that holds the Arc. Absent when the Arc is global. */
   project: project.keyZ.optional(),
 });
 type BaseZSchema = typeof baseZSchema;

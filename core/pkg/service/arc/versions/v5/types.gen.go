@@ -78,7 +78,7 @@ type Base struct {
 	// that succeeded found them. A graph holds only the channels its functions write,
 	// since each node config holds its own.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
-	// Project is the project that holds the Arc. Absent when the Arc is Core-wide.
+	// Project is the project that holds the Arc. Absent when the Arc is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

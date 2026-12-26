@@ -565,7 +565,7 @@ class Client:
         :param include_path: Attaches each channel's path. A channel gets None when the
             subject cannot retrieve every folder on its path.
         :param project: The project to read each path in: its key, its name, or the
-            project. A path starts at the top of the project or of the Core-wide part.
+            project. A path starts at the top of the project or of the Global tier.
             Without it, a path that several projects hold fails when it names one
             channel or an item of a list, and a filter returns the channel of each
             project. A channel key needs no project.

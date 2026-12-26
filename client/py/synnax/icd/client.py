@@ -121,7 +121,7 @@ class Client:
         :param name: The name of the ICD to create when ``icds`` is omitted.
         :param messages: The messages of the ICD to create when ``icds`` is omitted.
         :param project: The key of the project that holds the ICD when ``icds`` is
-            omitted. When None, the ICD is Core-wide.
+            omitted. When None, the ICD is global.
         :returns: The created ICD, or a list of created ICDs when ``icds`` is a list.
         :raises ValidationError: If an ICD with the same key exists, or if an ICD or one
             of its messages breaks a rule of its schema. Problems that ``check`` finds

@@ -923,6 +923,8 @@ Test-Check "An updated Core starts by itself once its port is free" {
 
 Test-Check "An update with no installer keeps the entry of the last stable release" {
     Uninstall-Core
+    # The last stable release does not open the data of a newer Core.
+    Remove-Item -Recurse -Force $state
     $null = Install-Core $Stable
     & $synnax service install --data $data --auto-start --insecure
     Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"

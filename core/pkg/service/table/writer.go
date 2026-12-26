@@ -202,9 +202,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err := validateUniqueKeys(next); err != nil {
 				return nil, err
 			}
-			if err := validateRowLengths(next); err != nil {
-				return nil, err
-			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, err

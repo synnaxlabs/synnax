@@ -279,6 +279,7 @@ ethcat
 ethercat
 ethercatmaster
 ethercatslave
+etimes
 excit
 expandednodeid
 failf
@@ -314,6 +315,7 @@ fromdate
 fset
 fspath
 fstestutil
+FTDI
 funlen
 furb
 fuzztime
@@ -512,6 +514,7 @@ millidays
 millihertz
 minimumsamplinginterval
 minisign
+minusassign
 mjson
 mldsa
 mlkem
@@ -614,6 +617,7 @@ pebblefs
 pebblekv
 pebblev
 pems
+percentassign
 persistable
 pflag
 pform
@@ -630,6 +634,7 @@ plctag
 plottable
 plugindomain
 PLUGINSDIR
+plusassign
 pointee
 pointwise
 policyversions
@@ -753,6 +758,7 @@ simdaq
 sizekind
 sizeversions
 skia
+slashassign
 socketcan
 soem
 soheilhy
@@ -764,6 +770,8 @@ splitn
 spsc
 srcs
 stageless
+starassign
+statedeclare
 statefuls
 statused
 statusv
@@ -945,6 +953,7 @@ unvalidated
 upserts
 uptrace
 usbmodem
+usbserial
 userns
 userv
 userversions
