@@ -31,6 +31,23 @@ export const newChannelName = <C extends Channel>(tag: string, side: Side<C>): s
   `${channel.escapeInvalidName(tag.replace(PROGRAM_PREFIX, ""))}${side.suffix}`;
 
 /**
+ * @returns the Synnax channel of a task channel, or 0 when the controller does not bind
+ * it to the tag. A deploy then gives the task channel another one.
+ */
+export const getBoundChannel = <C extends Channel>(
+  controller: logix.controller.Controller,
+  c: C,
+  side: Side<C>,
+): channel.Key => {
+  const own = side.get(c);
+  const tag = tagKey(c.tag);
+  const isBound = controller[side.bindings].some(
+    (b) => b.channel === own && tagKey(b.tag) === tag,
+  );
+  return isBound ? own : 0;
+};
+
+/**
  * Plans the channel of each enabled task channel that names a tag. It keeps its own
  * channel while the controller binds it to the tag, else it takes a stored channel that
  * the controller binds to the tag, else deploying creates one. It never takes a channel

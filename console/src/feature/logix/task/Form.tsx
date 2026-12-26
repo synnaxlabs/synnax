@@ -18,10 +18,14 @@ import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
 import { DataType, deep } from "@synnaxlabs/x";
-import type { FC, ReactElement } from "react";
+import { createContext, type FC, type ReactElement, useContext } from "react";
 
 import { Controller } from "@/feature/logix/controller";
-import { newChannelName, planChannels } from "@/feature/logix/task/configure";
+import {
+  getBoundChannel,
+  newChannelName,
+  planChannels,
+} from "@/feature/logix/task/configure";
 import type { Side } from "@/feature/logix/task/side";
 import { type Channel, tagKey } from "@/feature/logix/task/types";
 import { Device } from "@/platform/device";
@@ -67,7 +71,7 @@ const UNSUPPORTED_DATA_TYPES = DataType.ALL.filter(
 const TRIGGER_PROPS: Select.SingleTriggerProps = { variant: "shadow" };
 
 interface DataTypeFieldProps extends FieldProps {
-  /** The channel of the tag, or 0 before deploying creates it. */
+  /** The channel that the controller binds to the tag, or 0 for none. */
   channel: channel.Key;
 }
 
@@ -99,6 +103,10 @@ const DataTypeField = ({ path, channel: key }: DataTypeFieldProps): ReactElement
   );
 };
 
+/** The controller of the form, for each entry of its list. */
+const ControllerContext = createContext<logix.controller.Controller | null>(null);
+ControllerContext.displayName = "Logix.Task.ControllerContext";
+
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 const EMPTY_CONTENT = (
@@ -129,6 +137,8 @@ export const createForm = <C extends Channel>({
     const fields = deep.widen<Channel>(entry);
     const channel = PForm.useFieldValue<C>(entry);
     const planned = Task.usePlannedName(channel.key);
+    const controller = useContext(ControllerContext);
+    const bound = controller == null ? 0 : getBoundChannel(controller, channel, side);
     const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
     return (
       <Task.Views.ListChannelItem
@@ -142,7 +152,7 @@ export const createForm = <C extends Channel>({
           <TagField path={fields} />
         </List.Cell>
         <List.Cell>
-          <DataTypeField path={fields} channel={side.get(channel)} />
+          <DataTypeField path={fields} channel={bound} />
         </List.Cell>
       </Task.Views.ListChannelItem>
     );
@@ -173,7 +183,7 @@ export const createForm = <C extends Channel>({
     // The Synnax channel can have another data type than the task stores for it.
     const createCopy = (channels: C[], copy?: string): C => {
       const source = Task.channelToCopy(channels, copy);
-      const key = source == null ? 0 : side.get(source);
+      const key = source == null ? 0 : getBoundChannel(controller, source, side);
       const bound = key === 0 ? undefined : client?.channels.watch(key).getCached();
       const created = createChannel(channels, copy);
       if (!query.isLive(bound)) return created;
@@ -211,21 +221,23 @@ export const createForm = <C extends Channel>({
     const resolve = (c: C): Partial<C> | null =>
       plan == null || c.disabled ? null : side.set(plan.channels.get(c.key) ?? 0);
     return (
-      <Task.PlannedNames value={plan?.creates ?? NO_NAMES}>
-        {!isPreview && <Controller.Browser controller={controller} />}
-        <Task.Views.List
-          path={path}
-          createChannel={createCopy}
-          contextMenuItems={Task.readChannelContextMenuItem}
-          tareable={tareable}
-          listItem={listItem}
-          resolve={resolve}
-          columns={COLUMNS}
-          checkable
-          emptyContent={isPreview ? undefined : EMPTY_CONTENT}
-          {...(isPreview ? {} : dropProps)}
-        />
-      </Task.PlannedNames>
+      <ControllerContext value={controller}>
+        <Task.PlannedNames value={plan?.creates ?? NO_NAMES}>
+          {!isPreview && <Controller.Browser controller={controller} />}
+          <Task.Views.List
+            path={path}
+            createChannel={createCopy}
+            contextMenuItems={Task.readChannelContextMenuItem}
+            tareable={tareable}
+            listItem={listItem}
+            resolve={resolve}
+            columns={COLUMNS}
+            checkable
+            emptyContent={isPreview ? undefined : EMPTY_CONTENT}
+            {...(isPreview ? {} : dropProps)}
+          />
+        </Task.PlannedNames>
+      </ControllerContext>
     );
   };
   return Device.wrapTaskForm({

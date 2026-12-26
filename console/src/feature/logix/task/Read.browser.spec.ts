@@ -236,6 +236,45 @@ describe("Logix read task form", () => {
     expect(dataType.toString()).toBe("float64");
   });
 
+  it("should not change a channel that the controller binds to another tag", async () => {
+    const controller = await createController(client);
+    const first = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Rate")),
+    ]);
+    const [{ channel: key }] = (await deploy(first.key)).config.channels;
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Speed"), { channel: key, dataType: "int16" }),
+    ]);
+    const { container } = await renderRead(draft.key);
+    await selectFromDropdown("int16", "int32");
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Logix.Task.READ_SCHEMAS,
+    );
+    const [created, old] = await Promise.all(
+      [config.channels[0].channel, key].map(
+        async (k) => await client.channels.retrieve(k),
+      ),
+    );
+    expect(created.key).not.toBe(key);
+    expect(created.dataType.toString()).toBe("int32");
+    expect(old.dataType.toString()).toBe("float32");
+  });
+
+  it("should show the data type of the channel that another task gave a tag", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const first = await createDraft(client, controller.key, [createChannel(tag)]);
+    await deploy(first.key);
+    const second = await createDraft(client, controller.key, [
+      createChannel(tag, { dataType: "int16" }),
+    ]);
+    await renderRead(second.key);
+    expect(await findDialogTriggerByText("float32")).toBeTruthy();
+  });
+
   it("should give an added channel the data type that the last one shows", async () => {
     const controller = await createController(client);
     const draft = await createDraft(client, controller.key, [
