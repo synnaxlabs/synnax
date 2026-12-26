@@ -762,23 +762,28 @@ class TestStreamerMissed:
     async def test_missed_marker(
         self, is_async: bool, callback: bool, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """Should ask for the markers, warn and call on_missed for each one, and keep
-        reading."""
+        """Should ask for the markers, warn and call on_missed for each one, and give
+        the frame after it."""
         on_missed = Mock() if callback else None
-        core = _StreamerCore(_EMPTY, _MISSED, _EMPTY)
+        sent = sy.Frame({1: sy.Series([1.0])})
+        core = _StreamerCore(_EMPTY, _MISSED, sent)
 
         def read(client: sy.framer.Client) -> None:
-            with client.open_streamer([], on_missed=on_missed) as s:
-                assert s.read(timeout=READ_TIMEOUT) is not None
+            with client.open_streamer(1, on_missed=on_missed) as s:
+                frame = s.read(timeout=READ_TIMEOUT)
+                assert frame is not None
+                assert list(frame[1]) == [1]
                 assert s.read(timeout=0) is None
 
         with caplog.at_level(logging.WARNING):
-            async with connect(core) as client:
+            async with connect(core, SlowUnaryClient("a")) as client:
                 if is_async:
                     async with await client.open_async_streamer(
-                        [], on_missed=on_missed
+                        1, on_missed=on_missed
                     ) as s:
-                        assert await s.read(timeout=READ_TIMEOUT) is not None
+                        frame = await s.read(timeout=READ_TIMEOUT)
+                        assert frame is not None
+                        assert list(frame[1]) == [1]
                         assert await s.read(timeout=0) is None
                 else:
                     await asyncio.to_thread(read, client)
