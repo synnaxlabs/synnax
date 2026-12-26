@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "client/cpp/logix/controller/types.gen.h"
-#include "client/cpp/synnax.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/common/scan_task.h"

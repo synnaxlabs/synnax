@@ -14,7 +14,8 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/rack/rack.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/logix/connection/connection.h"
