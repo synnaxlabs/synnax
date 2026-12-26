@@ -107,32 +107,6 @@ var _ = Describe("Framer", func() {
 		})
 	})
 
-	// writeStored writes series to ch, one sample each second from start on, and
-	// returns the clock of the samples.
-	writeStored := func(
-		ctx SpecContext,
-		ch channel.Channel,
-		start telem.TimeStamp,
-		series telem.Series,
-	) channel.Key {
-		GinkgoHelper()
-		w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-			Start:          start,
-			Keys:           channel.Keys{ch.Key()},
-			ControlSubject: testSubject,
-		}))
-		stamps := make([]telem.TimeStamp, series.Len())
-		for i := range stamps {
-			stamps[i] = start + telem.TimeStamp(i)*telem.SecondTS
-		}
-		clock := w.Clocks()[ch.Key()]
-		Expect(w.Write(frame.NewMulti(
-			channel.Keys{clock, ch.Key()},
-			[]telem.Series{telem.NewSeries(stamps), series},
-		))).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
-		return clock
-	}
 	createCalculated := func(ctx SpecContext, input channel.Channel) channel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{

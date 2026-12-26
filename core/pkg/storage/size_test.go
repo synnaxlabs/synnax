@@ -122,7 +122,7 @@ var _ = Describe("Size of the telemetry", func() {
 		)))
 	})
 
-	It("Should keep the last size and log once while the files do not list", func(
+	It("Should keep the last size and log once per outage of the file lists", func(
 		ctx SpecContext,
 	) {
 		l := MustOpenContext(storage.OpenLayer(ctx, cfg))
@@ -142,5 +142,9 @@ var _ = Describe("Size of the telemetry", func() {
 		clock.Advance(time.Minute)
 		expectNext()
 		Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_500)))
+		faulty.SetOptions(fstestutil.WithFailList())
+		clock.Advance(time.Minute)
+		expectNext()
+		Expect(logs.FilterMessage(msg).Len()).To(Equal(2))
 	})
 })
