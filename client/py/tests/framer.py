@@ -9,8 +9,10 @@
 
 """Builds a framer client for specs that run with no Core."""
 
+import threading
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
+from typing import override
 
 from pydantic import BaseModel
 
@@ -24,48 +26,7 @@ from synnax.framer.deleter import Deleter
 from tests.loop import LoopResponse
 from x.exceptions import Registry
 from x.fs import FilePath
-
-
-class FakeUnaryClient:
-    def use(self, *middleware: Middleware) -> None:
-        pass
-
-    def send[Q: BaseModel, R: BaseModel](
-        self,
-        target: str,
-        req: Q,
-        res_t: type[R],
-        *,
-        params: dict[str, str] | None = None,
-    ) -> R:
-        raise NotImplementedError
-
-
-class SlowUnaryClient:
-    """Waits for the event loop to answer before returning a channel. answers holds
-    whether the loop answered, for each request.
-    """
-
-    def __init__(self) -> None:
-        self._response = LoopResponse()
-        self.answers: list[bool] = []
-
-    def use(self, *middleware: Middleware) -> None:
-        pass
-
-    def send[Q: BaseModel, R: BaseModel](
-        self,
-        target: str,
-        req: Q,
-        res_t: type[R],
-        *,
-        params: dict[str, str] | None = None,
-    ) -> R:
-        self._response.request_and_wait()
-        self.answers.append(self._response.received)
-        return res_t.model_validate(
-            {"channels": [{"key": 1, "name": "slow", "data_type": "float64"}]}
-        )
+from x.telem import DataType
 
 
 class ChannelUnaryClient:
@@ -106,6 +67,67 @@ class ChannelUnaryClient:
             raise NotFoundError(f"{missing[0]} does not exist")
         found = [self._by_ref[r].model_dump() for r in refs if r in self._by_ref]
         return res_t.model_validate({"channels": found})
+
+
+class SlowUnaryClient(ChannelUnaryClient):
+    """Waits for the event loop to answer before it answers. answers holds whether the
+    loop answered, for each request. Its channels have names, and the keys from 1.
+    """
+
+    def __init__(self, *names: str) -> None:
+        super().__init__(
+            [
+                Payload(key=i, name=name, data_type=DataType.FLOAT64)
+                for i, name in enumerate(names or ("slow",), 1)
+            ]
+        )
+        self._response = LoopResponse()
+        self.answers: list[bool] = []
+
+    @override
+    def send[Q: BaseModel, R: BaseModel](
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> R:
+        self._response.request_and_wait()
+        self.answers.append(self._response.received)
+        return super().send(target, req, res_t, params=params)
+
+
+class HeldUnaryClient(ChannelUnaryClient):
+    """Holds the lookup of one channel until release is set, and sets started when that
+    lookup comes. Its channels are a, with key 1, and b, with key 2.
+    """
+
+    def __init__(self, held: int | str) -> None:
+        super().__init__(
+            [
+                Payload(key=i, name=name, data_type=DataType.FLOAT64)
+                for i, name in enumerate(("a", "b"), 1)
+            ]
+        )
+        self._held = held
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    @override
+    def send[Q: BaseModel, R: BaseModel](
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> R:
+        res = super().send(target, req, res_t, params=params)
+        if self._held in self.requests[-1]:
+            self.started.set()
+            assert self.release.wait(timeout=5)
+        return res
 
 
 class _FakeFileTransport:
