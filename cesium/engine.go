@@ -11,7 +11,6 @@ package cesium
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path"
 	"slices"
@@ -24,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -37,8 +37,6 @@ import (
 )
 
 const (
-	// segmentVersion is the format version of new segments.
-	segmentVersion = 1
 	// handleLimit is the most segment files that the database holds open.
 	handleLimit = 1024
 	// syncWidth is the most segment and directory syncs that run at once.
@@ -84,6 +82,9 @@ type engine struct {
 	compact *compactor
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
+	// lateBounds are the bounds at which an open segment of a type with keyframes seals
+	// when no keyframe came since bounds.
+	lateBounds state.Bounds
 	// reserve is the delete reserve of the log.
 	reserve int64
 	// entryLimit is the size of the records since the last sync at which a commit
@@ -201,6 +202,11 @@ func openEngine(
 		}
 	}
 	e.bounds = e.state.Bounds()
+	e.lateBounds = state.Bounds{
+		Length:   2 * e.bounds.Length,
+		Pointers: 2 * e.bounds.Pointers,
+		Span:     2 * e.bounds.Span,
+	}
 	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
 		return nil, nil, err
 	}
@@ -277,8 +283,10 @@ func (e *engine) openState(
 // its owner.
 func stateConfig(o *options) state.Config {
 	return state.Config{
-		Versions:   set.New[uint16](0, segmentVersion, segment.ProgressionVersion),
-		Version:    segmentVersion,
+		Versions: set.New[uint16](
+			0, segment.RawVersion, segment.ProgressionVersion, segment.KeyframeVersion,
+		),
+		Version:    segment.VersionOf,
 		Threshold:  o.gcCfg.Threshold,
 		Block:      segment.BlockSize,
 		EntryLimit: log.EntryLimitAt(o.logDeleteReserve),
@@ -396,7 +404,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if !r.clean || r.frameStart()+log.FrameHeaderSize > r.size {
 		checks = e.scanTails()
 		if len(checks.damaged) > 0 {
-			records = e.repairTails(e.state.Replayed(), &checks)
+			records = e.repairTails(e.state.ReplaySnapshot(), &checks)
 		}
 		records = append(records, &log.Restart{})
 	}
@@ -759,7 +767,7 @@ func (e *engine) readHandles(key ChannelKey, id uint64, file uint16) *segmentHan
 		e.handles.m[key] = segs
 	}
 	if hs = segs[id]; hs == nil {
-		hs = &segmentHandles{name: dataFileName(key, id, file)}
+		hs = &segmentHandles{name: names.Data(key, id, file)}
 		hs.idle, hs.all = hs.idleArr[:0], hs.allArr[:0]
 		segs[id] = hs
 	}
@@ -976,26 +984,6 @@ func (e *engine) closeAllHandles() error {
 	return err
 }
 
-// segmentName returns the file name of segment id of key.
-func segmentName(key ChannelKey, id uint64) string {
-	return fmt.Sprintf("%d/%016x.seg", key, id)
-}
-
-// dataFileName returns the name of the file that holds the samples of segment id of
-// key: old data file n for a version 0 segment, whose n is not zero, and the segment
-// file otherwise. Only a sealed segment has an old data file.
-func dataFileName(key ChannelKey, id uint64, n uint16) string {
-	if n != 0 {
-		return fmt.Sprintf("%d/%d.domain", key, n)
-	}
-	return segmentName(key, id)
-}
-
-// checkName returns the file name of the check file of version 0 segment id of key.
-func checkName(key ChannelKey, id uint64) string {
-	return fmt.Sprintf("%d/%016x.chk", key, id)
-}
-
 // dataFS returns the file system that opens the data file of a segment whose old data
 // file is n: convert.OldFS of e.fs for a version 0 segment, and e.fs otherwise.
 func (e *engine) dataFS(n uint16) xfs.FS {
@@ -1003,11 +991,6 @@ func (e *engine) dataFS(n uint16) xfs.FS {
 		return convert.OldFS{FS: e.fs}
 	}
 	return e.fs
-}
-
-// segmentFile reports whether name is the file of a segment or of its check.
-func segmentFile(name string) bool {
-	return strings.HasSuffix(name, ".seg") || strings.HasSuffix(name, ".chk")
 }
 
 // orphans removes each segment file of a channel directory that neither snapshot nor a
@@ -1040,7 +1023,7 @@ func (e *engine) orphans(
 		}
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
-			olds.Add(dataFileName(key, seg.ID, seg.File))
+			olds.Add(names.Data(key, seg.ID, seg.File))
 			return
 		}
 		keep(key, seg)
@@ -1100,8 +1083,8 @@ func (e *engine) sweepDirs(
 			detached = append(detached, info.Name())
 			continue
 		}
-		key, err := dirNameToKey(info.Name())
-		if err != nil || unread.Contains(key) {
+		key, ok := names.ParseDir(info.Name())
+		if !ok || unread.Contains(key) {
 			continue
 		}
 		_, stored := slices.BinarySearch(keys, key)
@@ -1151,7 +1134,8 @@ func storedKeys(snapshot *state.Snapshot) set.Set[ChannelKey] {
 // scanSegments calls f with each live record of keys, which rise, in one load. A switch
 // can move a record from the head to a part between loads. For a part that it cannot
 // read, it sends the error to the error handler and calls unread with the loaded
-// Channels of keys, while the parts that they name stay.
+// Channels of keys, while the parts that they name stay. It can call f with some
+// records of that part first.
 func (e *engine) scanSegments(
 	keys []ChannelKey,
 	f func(key ChannelKey, record state.Segment),
@@ -1240,7 +1224,7 @@ func (e *engine) orphansOf(
 	olds set.Set[string],
 	copies []string,
 ) ([]string, error) {
-	dir := keyToDirName(key)
+	dir := names.Dir(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
 		return nil, err
@@ -1257,13 +1241,14 @@ func (e *engine) orphansOf(
 				changed = e.oldCompaction(name, infos, olds) || changed
 			}
 		}
-		if !segmentFile(name) {
+		if !names.IsSegmentOrCheck(name) {
 			continue
 		}
-		if id, ok := numberOf(info.Name(), ".chk"); ok && checked.Contains(id) {
+		id, ok := names.ParseNumber(info.Name(), ".chk")
+		if ok && checked.Contains(id) {
 			continue
 		}
-		id, ok := numberOf(info.Name(), ".seg")
+		id, ok = names.ParseNumber(info.Name(), ".seg")
 		end, live := named[id]
 		if !ok || !live {
 			// No read opens a file that neither the state nor a part names, so no read
@@ -1434,7 +1419,7 @@ func (e *engine) readCommitted(
 		return com, nil
 	}
 	checks, err := e.readHandles(key, seg.ID, seg.File).
-		loadChecks(e.fs, checkName(key, seg.ID), com)
+		loadChecks(e.fs, names.Check(key, seg.ID), com)
 	if err != nil {
 		return segment.Committed{}, errors.Wrapf(err, "key %d", key)
 	}

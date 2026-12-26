@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -314,10 +315,11 @@ func (p importPass) standing(
 	return stand, others, nil
 }
 
-// convert moves a off the index channels (retired.Convert), and reports what changed
-// and what a person must change, as the upgrade did. When it cannot plan the move, or
-// the Core refuses a new channel, a stays as it was, with a warning. It fails when a
-// write fails for another reason.
+// convert moves a off the index channels (retired.Convert), writes its graph as text
+// (convertGraph), and reports what changed and what a person must change, as the
+// upgrade did. When it cannot plan the move, or the Core refuses a new channel, a keeps
+// its old time channels, with a warning. It fails when a write fails for another
+// reason, or when a read fails while it writes the text.
 func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 	name := a.Base().Name
 	m, err := p.plan(ctx, *a)
@@ -333,10 +335,17 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 		if ctx.Err() != nil {
 			return err
 		}
-		return p.warn(ctx, name, "Failed to move to the time of a data channel",
-			"The import kept the text of the file, so the Arc does not start when it "+
+		if err = p.warn(
+			ctx,
+			name,
+			"Failed to move to the time of a data channel",
+			"The import kept the program of the file, so the Arc does not start when it "+
 				"uses an old time channel. To read one, write `time.of` and a data "+
-				"channel, such as `time.of(ai_0)`. The cause: "+err.Error())
+				"channel, such as `time.of(ai_0)`. The cause: "+err.Error(),
+		); err != nil {
+			return err
+		}
+		return p.convertGraph(ctx, a)
 	}
 	if m.Parsed {
 		*a = withProgram(*a, retired.Retarget(m.Program, m.facts, to))
@@ -346,7 +355,36 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 			return err
 		}
 	}
-	return p.reportUnknown(ctx, arcProgram(p.arcs, *a))
+	if err = p.reportUnknown(ctx, arcProgram(p.arcs, *a)); err != nil {
+		return err
+	}
+	return p.convertGraph(ctx, a)
+}
+
+// convertGraph writes the graph of a as text, as newGraphMigration does. When the
+// importer may not retrieve a channel of the graph or a folder above it, a stays as it
+// is, with a warning that names no channel. It returns a failed read as it is.
+func (p importPass) convertGraph(ctx context.Context, a *arc.Arc) error {
+	inputs := p.arcs.NodeInputs(a.Base().Source)
+	used := make([]channel.Key, len(inputs))
+	for i, in := range inputs {
+		used[i] = in.Channel
+	}
+	paths, err := p.channels.LinkPaths(ctx, p.tx, p.readable, used...)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(slices.Collect(maps.Values(paths)), "") {
+		err = errors.Wrap(
+			graph.ErrNoText, "the importer may not read each channel that it uses",
+		)
+	} else {
+		err = p.arcs.ConvertGraph(ctx, p.tx, a)
+	}
+	if errors.Is(err, graph.ErrNoText) {
+		return p.tell(ctx, keptGraphStatus(a.Base().Name, err))
+	}
+	return err
 }
 
 // programMove is how the import moves an Arc.

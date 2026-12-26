@@ -67,16 +67,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 
 	createFolder, createChannel := r.createFolder, r.createChannel
 	deleteShown, shown, groupOf := r.deleteShown, r.shown, r.groupOf
-	createUser := func(
-		ctx SpecContext,
-		actions []access.Action,
-		objects ...resource.ID,
-	) user.User {
-		GinkgoHelper()
-		u := CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, u, actions, objects...)
-		return u
-	}
+	createUser := r.createUserWith
 	moveChannels := func(g group.Group, keys ...channel.Key) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
 			Channels: keys,
@@ -432,6 +423,74 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
 			Expect(returns(ctx, a)).To(Equal(fn(live.Name)))
 		})
+
+		DescribeTable(
+			"Should list each Arc that a folder edit with a pick and no token "+
+				"edits, and refuse one that the subject cannot retrieve",
+			func(
+				ctx SpecContext,
+				// edit returns the edit of folder, a folder in from, and the path of
+				// the folder after it.
+				edit func(from, folder, other group.Group) (apiimpact.Change, string),
+			) {
+				from, other := createFolder(ctx, nil), createFolder(ctx, nil)
+				folder := createFolder(ctx, &from)
+				ch := createChannel(ctx, UniqueChannelName(), &folder.Key)
+				before := from.Name + "." + folder.Name + "." + ch.Name
+				a := createArc(ctx, before)
+				u := createUser(
+					ctx,
+					all,
+					from.ResourceID(),
+					folder.ResourceID(),
+					other.ResourceID(),
+					ch.ResourceID(),
+				)
+				change, path := edit(from, folder, other)
+				req := apiimpact.ApplyRequest{
+					Change: change,
+					// The plan lists no entry of the channel, so the pick has no
+					// effect.
+					Picks: map[string]impact.Effect{
+						ch.ResourceID().String(): impact.EffectKeep,
+					},
+				}
+				Expect(applyAnswer(AuthedCtx(ctx, u), req)).Error().To(refused(a.Key))
+				Expect(returns(ctx, a)).To(Equal(fn(before)))
+				MustSucceed(rbactestutil.Grant(
+					ctx, db, layer.RBAC, layer.User, u.Key, all, a,
+				))
+				res := MustSucceed(applyAnswer(AuthedCtx(ctx, u), req))
+				Expect(res.Variant).To(HaveField(
+					"Plan.Entries", ConsistOf(HaveField("Record", a)),
+				))
+				Expect(returns(ctx, a)).To(Equal(fn(path + "." + ch.Name)))
+			},
+			Entry("of a rename", func(
+				from, folder, _ group.Group,
+			) (apiimpact.Change, string) {
+				name := UniqueChannelName()
+				return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
+					Group: folder.Key,
+					Name:  name,
+				}}, from.Name + "." + name
+			}),
+			Entry("of a move into a folder", func(
+				_, folder, other group.Group,
+			) (apiimpact.Change, string) {
+				return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+					Groups: []group.Key{folder.Key},
+					Parent: &other.Key,
+				}}, other.Name + "." + folder.Name
+			}),
+			Entry("of a move to the top", func(
+				_, folder, _ group.Group,
+			) (apiimpact.Change, string) {
+				return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+					Groups: []group.Key{folder.Key},
+				}}, folder.Name
+			}),
+		)
 
 		It("Should refuse a rename of a channel the subject may only retrieve", func(
 			ctx SpecContext,

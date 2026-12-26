@@ -8,6 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export { default as DownloadURL } from "@/components/core/DownloadURL.astro";
+export { default as InstallerButton } from "@/components/core/InstallerButton.astro";
 export { default as MoveCommand } from "@/components/core/MoveCommand.astro";
 export { default as VersionOutput } from "@/components/core/VersionOutput.astro";
-export { default as WindowsDownloadButton } from "@/components/core/WindowsDownloadButton.astro";

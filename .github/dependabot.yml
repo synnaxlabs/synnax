@@ -121,9 +121,11 @@ updates:
       - dependencies
       - review/human
 
-  # A bump changes the code that the Console releases build from.
+  # A bump changes the code that the Console and Core releases build from.
   - package-ecosystem: cargo
-    directory: /console/src-tauri
+    directories:
+      - /console/src-tauri
+      - /manager/src-tauri
     schedule:
       interval: monthly
     cooldown:

@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package segment writes and reads Cesium segment files. A version 1 segment is a
-// stream of sample bytes cut into blocks, each full block followed by a trailer that
-// holds its checksum. Lengths and offsets count stream bytes, with no trailers.
+// Package segment writes and reads Cesium segment files. A segment is a stream of
+// sample bytes cut into blocks, each full block followed by a trailer that holds its
+// checksum. Lengths and offsets count stream bytes, with no trailers. The format
+// version of a segment sets the layout of its stream and trailers.
 package segment
 
 import (
@@ -33,13 +34,25 @@ const (
 	// variableTrailer is the size of the trailer of a block of a variable-density type:
 	// first_pos, first_off, crc, and tcrc.
 	variableTrailer = 16
+	// keyframeTrailer is the size of the trailer of a block of KeyframeVersion:
+	// first_pos, first_off, last_key, crc, and tcrc.
+	keyframeTrailer = 20
+	// maxTrailer is the size of the longest trailer.
+	maxTrailer = keyframeTrailer
 	// noStart is the first_off of a block in which no sample starts.
 	noStart uint32 = 0xFFFFFFFF
-	// rawVersion is the format version of the segments that writers write: raw samples.
-	rawVersion uint16 = 1
+	// noKeyframe is the last_key of a block with no keyframe in it or before it.
+	noKeyframe uint32 = 0xFFFFFFFF
+	// RawVersion is the format version of the segments that writers write for each type
+	// without keyframes: raw samples.
+	RawVersion uint16 = 1
 	// ProgressionVersion is the format version of a sealed clock segment that holds its
 	// stamps as progressions.
 	ProgressionVersion uint16 = 2
+	// KeyframeVersion is the format version of the segments that writers write for a
+	// type with keyframes. It is the raw format with the stream offset of the last
+	// keyframe in the trailer of each block. The type is of variable density.
+	KeyframeVersion uint16 = 4
 	// lengthSize is the size of the length that starts each variable-density sample.
 	lengthSize = 4
 	// stampSize is the size of a stamp of a clock segment.
@@ -48,6 +61,15 @@ const (
 	// state hold a stream length in 32 bits.
 	maxLength = math.MaxUint32
 )
+
+// VersionOf returns the format version of a new segment that holds samples of the data
+// type code dataType.
+func VersionOf(dataType uint8) uint16 {
+	if telem.DataTypeCode(dataType).DataType().HasKeyframes() {
+		return KeyframeVersion
+	}
+	return RawVersion
+}
 
 // Config is the identity of a segment, which every checksum of its blocks binds, and
 // the layout of its blocks.
@@ -70,7 +92,7 @@ type Config struct {
 	Clock uint32
 	// Version is the format version of the segment, which every checksum binds.
 	//
-	// [OPTIONAL] Default: 1, the raw format that writers write.
+	// [OPTIONAL] Default: 1, the raw format.
 	Version uint16
 	// Variable is true for a variable-density type. Each of its samples is a uint32
 	// length and then that many bytes, and a sample can cross blocks.
@@ -93,7 +115,7 @@ func (c Config) place(offset int64) place.Place {
 		c.DB,
 		c.ID,
 		uint64(offset),
-		override.Numeric(rawVersion, c.Version),
+		override.Numeric(RawVersion, c.Version),
 		c.DataType,
 		c.Clock,
 	)
@@ -103,10 +125,20 @@ func (c Config) trailer() int64 {
 	switch {
 	case c.Bare:
 		return 0
+	case c.Version == KeyframeVersion:
+		return keyframeTrailer
 	case c.Variable:
 		return variableTrailer
 	}
 	return fixedTrailer
+}
+
+// crcOffset returns the offset of the checksum of the block in its trailer.
+func (c Config) crcOffset() int64 {
+	if !c.Variable {
+		return 0
+	}
+	return c.trailer() - 8
 }
 
 // FileOffset returns the file offset of stream offset x of the segment.
@@ -161,6 +193,9 @@ type cursor struct {
 	samples  uint32
 	blockPos uint32
 	blockOff uint32
+	// lastKey is the stream offset of the last keyframe before length, or noKeyframe.
+	// Only a segment of KeyframeVersion counts it.
+	lastKey uint32
 }
 
 // Writer appends samples to one open segment. It is not safe for concurrent use.
@@ -169,7 +204,10 @@ type Writer struct {
 	handle    *Handle
 	at        cursor
 	committed cursor
-	buf       []byte
+	// split is where the next Commit ends when hasSplit is true.
+	split    cursor
+	hasSplit bool
+	buf      []byte
 }
 
 // NewWriter returns the writer of the empty segment of cfg in h. It returns an error
@@ -181,7 +219,7 @@ func NewWriter(h *Handle, cfg Config) (*Writer, error) {
 		return nil, err
 	}
 	w := &Writer{cfg: cfg, handle: h}
-	w.at = cursor{crc: cfg.place(0).Start(), blockOff: noStart}
+	w.at = cursor{crc: cfg.place(0).Start(), blockOff: noStart, lastKey: noKeyframe}
 	w.committed = w.at
 	return w, nil
 }
@@ -212,7 +250,7 @@ func (s *Committed) Damage(
 	if tail > 0 && disk < s.FileOffset(tail) {
 		err = rd.hold(r, *s, tail-BlockSize, tail, false)
 		if err == nil && s.Variable {
-			var trailer [variableTrailer]byte
+			var trailer [maxTrailer]byte
 			_, _, err = s.trailerAt(r, trailer[:], tail/BlockSize-1)
 		}
 		if err != nil {
@@ -286,7 +324,12 @@ func Resume(rd *Reader, h *Handle, s Committed) (*Writer, error) {
 	if s.Config, err = s.limited(); err != nil {
 		return nil, err
 	}
-	at := cursor{length: s.Length, crc: s.TailCRC, blockOff: noStart}
+	at := cursor{
+		length:   s.Length,
+		crc:      s.TailCRC,
+		blockOff: noStart,
+		lastKey:  noKeyframe,
+	}
 	if s.Variable {
 		if err := resumeStarts(rd, h, &s, &at); err != nil {
 			return nil, err
@@ -295,11 +338,12 @@ func Resume(rd *Reader, h *Handle, s Committed) (*Writer, error) {
 	return &Writer{cfg: s.Config, handle: h, at: at, committed: at}, nil
 }
 
-// resumeStarts counts samples from the last full block that holds a start.
+// resumeStarts counts samples from the last full block that holds a start. In a segment
+// of KeyframeVersion, it also finds the last keyframe.
 func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 	tail := at.length - at.length%BlockSize
 	var (
-		trailer [variableTrailer]byte
+		trailer [maxTrailer]byte
 		base    uint32
 		next    int64
 	)
@@ -308,10 +352,19 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 		if err != nil {
 			return err
 		}
+		if k == tail/BlockSize-1 {
+			at.lastKey = s.lastKey(trailer[:])
+		}
 		if off != noStart {
 			base, next = pos, k*BlockSize+int64(off)
 			break
 		}
+	}
+	// head is the bytes at the start of a sample that the walk reads: its length, and
+	// the byte that tells a keyframe.
+	head := int64(lengthSize)
+	if s.Version == KeyframeVersion {
+		head++
 	}
 	var before, total uint32
 	for next < at.length {
@@ -324,7 +377,10 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 			at.blockOff = uint32(next - tail)
 		}
 		data := rd.block[:end-start]
-		for next+lengthSize <= end {
+		for next+head <= end {
+			if s.keyframeAt(data[next-start:]) {
+				at.lastKey = uint32(next)
+			}
 			next += lengthSize + int64(binary.LittleEndian.Uint32(data[next-start:]))
 			total++
 		}
@@ -333,12 +389,16 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 				return errors.Wrapf(place.ErrCorrupt,
 					"length at %d crosses the end of segment %d", next, s.ID)
 			}
-			// A split length belongs to this block. Read replaces the held bytes.
-			var length [lengthSize]byte
-			if err := rd.Read(h, *s, length[:], next); err != nil {
+			// A split head belongs to this block. Read replaces the held bytes.
+			var b [lengthSize + 1]byte
+			split := b[:min(head, at.length-next)]
+			if err := rd.Read(h, *s, split, next); err != nil {
 				return err
 			}
-			next += lengthSize + int64(binary.LittleEndian.Uint32(length[:]))
+			if s.keyframeAt(split) {
+				at.lastKey = uint32(next)
+			}
+			next += lengthSize + int64(binary.LittleEndian.Uint32(split))
 			total++
 		}
 		if start < tail {
@@ -409,7 +469,7 @@ func (w *Writer) write(p []byte, count bool) error {
 	for i := 0; i < len(p); {
 		inBlock := int(w.at.length % BlockSize)
 		n := min(BlockSize-inBlock, len(p)-i)
-		if len(w.buf)+n+int(w.cfg.trailer()) > BlockSize+variableTrailer {
+		if len(w.buf)+n+int(w.cfg.trailer()) > BlockSize+maxTrailer {
 			if err := flush(); err != nil {
 				return err
 			}
@@ -444,6 +504,9 @@ func (w *Writer) countStarts(p []byte, next, i, n int) int {
 		if w.at.blockOff == noStart {
 			w.at.blockOff = uint32(inBlock + next - i)
 		}
+		if w.cfg.keyframeAt(p[next:]) {
+			w.at.lastKey = uint32(w.at.length) + uint32(next-i)
+		}
 		next += lengthSize + int(binary.LittleEndian.Uint32(p[next:]))
 	}
 	return next
@@ -457,8 +520,11 @@ func (w *Writer) appendTrailer(dst []byte) []byte {
 		t := len(dst)
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.blockPos)
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.blockOff)
+		if w.cfg.Version == KeyframeVersion {
+			dst = binary.LittleEndian.AppendUint32(dst, w.at.lastKey)
+		}
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.crc)
-		tcrc := w.cfg.place(next - variableTrailer).Sum(dst[t:])
+		tcrc := w.cfg.place(next - w.cfg.trailer()).Sum(dst[t:])
 		dst = binary.LittleEndian.AppendUint32(dst, tcrc)
 		w.at.blockPos, w.at.blockOff = w.at.samples, noStart
 	} else {
@@ -466,6 +532,17 @@ func (w *Writer) appendTrailer(dst []byte) []byte {
 	}
 	w.at.crc = w.cfg.place(next).Start()
 	return dst
+}
+
+// keyframeAt reports whether c is of KeyframeVersion and p starts with a keyframe. p
+// starts with the length of a sample.
+func (c Config) keyframeAt(p []byte) bool {
+	return c.Version == KeyframeVersion && len(p) > lengthSize &&
+		binary.LittleEndian.Uint32(p) > 0 &&
+		telem.IsKeyframe(
+			telem.DataTypeCode(c.DataType).DataType(),
+			p[lengthSize:lengthSize+1],
+		)
 }
 
 func wholeSamples(p []byte) error {
@@ -497,10 +574,24 @@ func (w *Writer) Pending() (length, tailCRC uint32) {
 	return uint32(w.at.length), w.at.crc
 }
 
-// Commit marks the written bytes as committed, and returns what Pending returns.
+// Split ends the next Commit at the bytes written so far, so that the bytes written
+// after the call stay uncommitted until the Commit after it. A second Split before the
+// next Commit does nothing.
+func (w *Writer) Split() {
+	if !w.hasSplit {
+		w.split, w.hasSplit = w.at, true
+	}
+}
+
+// Commit marks the written bytes as committed, up to the last Split, and returns the
+// stream length of the committed bytes and the running checksum of the unfinished last
+// block there.
 func (w *Writer) Commit() (length, tailCRC uint32) {
 	w.committed = w.at
-	return w.Pending()
+	if w.hasSplit {
+		w.committed, w.hasSplit = w.split, false
+	}
+	return uint32(w.committed.length), w.committed.crc
 }
 
 // Uncommitted returns the written bytes past the last commit, read back from the file
@@ -520,6 +611,6 @@ func (w *Writer) Uncommitted(buf []byte) ([]byte, error) {
 	return buf, nil
 }
 
-// PutBack puts the writer back to its last commit. Later writes overwrite the bytes
-// past it.
-func (w *Writer) PutBack() { w.at = w.committed }
+// PutBack puts the writer back to its last commit, and takes back a Split since. Later
+// writes overwrite the bytes past it.
+func (w *Writer) PutBack() { w.at, w.hasSplit = w.committed, false }

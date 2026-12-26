@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -102,7 +103,7 @@ func ckClocksOpen(ctx context.Context, more ...state.Segment) *state.State {
 	}
 	s := MustSucceed(state.Open(state.Config{
 		Versions: set.New[uint16](1),
-		Version:  1,
+		Version:  testutil.Version(1),
 		Append:   l.append,
 		Executor: func(f func()) { f() },
 		OnHead:   func(uint64, *state.Snapshot) {},

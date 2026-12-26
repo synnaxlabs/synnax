@@ -34,11 +34,11 @@ const openModal = async (c: Synnax | null = null): Promise<ModalOpenerHandle<voi
   return handle;
 };
 
+const createStored = async (dataType: DataType): Promise<channel.Channel> =>
+  await client.channels.create({ name: uniqueName("data"), dataType });
+
 const createWritten = async (): Promise<channel.Channel> => {
-  const data = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT64,
-  });
+  const data = await createStored(DataType.FLOAT64);
   await client.write(TimeStamp.seconds(1), {
     time: SAMPLES.map((i) => TimeStamp.seconds(i)),
     [data.key]: SAMPLES,
@@ -121,6 +121,34 @@ describe("DeleteModal", () => {
         pressSubmit();
       });
       await expectDeleted(data.key);
+    });
+
+    describe("for video", () => {
+      const KEPT = /^Video channels keep the frames/;
+
+      it("should say that it keeps frames only when the time range has an end", async () => {
+        const video = await createStored(DataType.VIDEO);
+        await openModal(client);
+        await selectChannel(video.name);
+        fireEvent.click(getSwitch("To end of time"));
+        await goToConfirmStep();
+        await screen.findByText(KEPT);
+        fireEvent.click(findButton("Back"));
+        await screen.findByText("Delete data");
+        fireEvent.click(getSwitch("To end of time"));
+        await goToConfirmStep();
+        expect(screen.queryByText(KEPT)).toBeNull();
+      });
+
+      it("should not say so for channels with no video", async () => {
+        const data = await createStored(DataType.FLOAT64);
+        await openModal(client);
+        await selectChannel(data.name);
+        fireEvent.click(getSwitch("To end of time"));
+        await goToConfirmStep();
+        await act(async () => {});
+        expect(screen.queryByText(KEPT)).toBeNull();
+      });
     });
 
     it("should preserve the selection and delete nothing when backing out of the confirmation", async () => {

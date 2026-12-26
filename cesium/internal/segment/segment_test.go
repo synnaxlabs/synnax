@@ -25,6 +25,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -50,6 +51,14 @@ var (
 		DataType: 9,
 		Clock:    0x00200001,
 		Version:  version,
+		Variable: true,
+	}
+	keyframeCfg = segment.Config{
+		DB:       7,
+		ID:       3,
+		DataType: uint8(telem.CodeOf(telem.VideoT)),
+		Clock:    0x00200001,
+		Version:  segment.KeyframeVersion,
 		Variable: true,
 	}
 )
@@ -459,6 +468,7 @@ var _ = Describe("Segment", func() {
 		Entry("fixed, inside a block", cfg, pattern(512)),
 		Entry("fixed, over blocks", cfg, pattern(3*segment.BlockSize)),
 		Entry("variable, over blocks", varCfg, first(samples(200_000, 7))),
+		Entry("keyframes, over blocks", keyframeCfg, first(samples(200_000, 7))),
 	)
 
 	DescribeTable(
@@ -473,6 +483,8 @@ var _ = Describe("Segment", func() {
 		Entry("variable, inside the first block", varCfg, int64(65_535), int64(65_535)),
 		Entry("variable, second block", varCfg, int64(65_536), int64(65_552)),
 		Entry("variable, third block", varCfg, int64(131_073), int64(131_105)),
+		Entry("keyframes, second block", keyframeCfg, int64(65_536), int64(65_556)),
+		Entry("keyframes, third block", keyframeCfg, int64(131_073), int64(131_113)),
 	)
 
 	DescribeTable(

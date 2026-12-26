@@ -46,9 +46,9 @@ type ungrouping struct {
 // PlanUngroup returns the plan of the ungroup of the channel folders groups, as seen by
 // snap, and the token that ApplyUngroup checks. Each tombstone in the folders whose new
 // path is taken drops: it is an entry with the effect drop and its current path. A
-// channel that moves onto the path of a tombstone heals it, as PlanMove plans, and each
-// record that the heal moves is an entry with the effect retarget. Each Arc and
-// calculation whose text names a path below the folders is an entry with the effect
+// channel that moves onto the path of a tombstone heals it, as Plan of a Move plans,
+// and each record that the heal moves is an entry with the effect retarget. Each Arc
+// and calculation whose text names a path below the folders is an entry with the effect
 // update_text. No entry offers a choice. A group that is not a channel folder fails
 // with a validation error, and so does a member whose new path is taken, unless allowed
 // refuses the holder of the path: the apply then refuses it. pass is what
@@ -167,14 +167,13 @@ func (s *Service) planUngroup(
 	if err != nil {
 		return ungrouping{}, err
 	}
-	holders, err := s.checkTexts(ctx, snap, c, pass)
-	if err != nil {
-		return ungrouping{}, err
-	}
 	var entries []impact.Entry
-	if entries, u.text, err = mergeTexts(
+	if entries, u.text, err = s.mergeTexts(
+		ctx,
+		snap,
+		c,
+		pass,
 		slices.Concat(drops, u.heals.entries),
-		holders,
 		nil,
 	); err != nil {
 		return ungrouping{}, err

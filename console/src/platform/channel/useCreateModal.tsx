@@ -18,14 +18,12 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel } from "@synnaxlabs/pluto";
-import { DataType } from "@synnaxlabs/x";
+import { Channel, Telem } from "@synnaxlabs/pluto";
 import { useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
-import { SelectDataType } from "@/platform/channel/SelectDataType";
 import { Modals } from "@/platform/modals";
 
 const path = Channel.formPath;
@@ -53,13 +51,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
   });
   Modals.useBusy(variant === "loading");
   const isVirtual = Form.useFieldValue(path.virtual, { ctx: form });
-  const handleKindChange = (kind: Kind) => {
-    const virtual = kind === "virtual";
-    // A data channel cannot hold video, so the data type goes back to the default.
-    if (!virtual && DataType.VIDEO.equals(form.get(path.dataType).value))
-      form.set(path.dataType, Channel.ZERO_FORM_VALUES.dataType);
-    form.set(path.virtual, virtual);
-  };
+  const handleKindChange = (kind: Kind) => form.set(path.virtual, kind === "virtual");
   return (
     <Modal.Frame>
       <Modal.Header icon={<Icon.Channel />}>Channel.Create</Modal.Header>
@@ -97,7 +89,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               </Select.Buttons>
             </Input.Item>
             <Form.Field path={path.dataType} label="Data type" grow>
-              {(p) => <SelectDataType {...p} virtual={isVirtual} />}
+              {(p) => <Telem.SelectDataType {...p} hideDataTypes={[]} full="x" />}
             </Form.Field>
           </Flex.Box>
           <Form.Field path={path.group} label="Folder">

@@ -414,9 +414,10 @@ The unfinished last block has no trailer. Its checksum is `tail_crc`: the runnin
 the block, stored in the log with each commit. A writer continues from that value.
 
 - **Limits**: A segment seals at 2^30 sample bytes, at 7 days between its first and last
-  stamp, at 4,096 pointers (all config defaults), before 2^32 samples, on a change of
-  type or clock key, after an unclean stop, and after a failed sync. Files are not
-  preallocated: the file length is never data.
+  stamp, at 4,096 pointers (all config defaults; version 4 can pass them, as below),
+  before 2^32 samples, on a change of type or clock key, after an unclean stop, after a
+  failed sync, and early after a delete (§5.6). Files are not preallocated: the file
+  length is never data.
 - **Write**: `WriteAt` at the end, split at block ends, with the trailer of a full block
   in the same append. A failed write or a refused commit puts the length and the running
   CRC back to the last commit.
@@ -436,13 +437,33 @@ the block, stored in the log with each commit. A writer continues from that valu
   the same error, also when the disk reports the failure to one handle only, and a write
   never waits for a sync. The directory sync of a new segment takes the same lock.
 
+**Version 4, samples with keyframes**: The version of each segment of a type with
+keyframes, today `video` alone (RFC 0098 §4.2). A keyframe is a sample that a reader can
+decode with no earlier one. It is version 1 with a 20-byte trailer:
+
+| Offset | Size | Type          | Meaning                                                                                            |
+| ------ | ---- | ------------- | -------------------------------------------------------------------------------------------------- |
+| 65,536 | 8    | `uint32` each | `first_pos` and `first_off`, as in the variable trailer                                            |
+| 65,544 | 4    | `uint32`      | `last_key`: stream offset of the last keyframe that starts in or before the block, or `0xFFFFFFFF` |
+| 65,548 | 4    | `uint32`      | `crc` of the block                                                                                 |
+| 65,552 | 4    | `uint32`      | `tcrc` of the 16 bytes before it. Place offset: the file offset of the trailer                     |
+
+The writer reads the keyframe flag of each sample, so a rewrite sets `last_key` again. A
+writer that continues a segment takes it from the last trailer and the last block. A
+segment starts at a keyframe where it can: once a commit takes one to a limit of bytes,
+time, or pointers, the next one starts at the next keyframe that a write brings. When
+that keyframe follows samples of the same commit, the commit takes effect in two steps,
+up to the keyframe and then the rest, in one log entry. When the second step fails, the
+first stays. With no keyframe, the segment seals at twice the limit. Once no writer
+holds it, a log switch seals it at the limit itself (§5.3).
+
 **Version 2, a sealed clock as progressions**: The compactor rewrites a sealed version 1
 clock segment when the result is at most half the size. The encoding refuses a repeated
 stamp, so a converted clock that repeats one stays at version 1. The file is a version 1
 block stream that holds a raw area, an entry table, fences, and a footer, in that order.
-Every rewrite, of version 1 or 2, pads its output with zeros to a whole number of
-blocks, so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2
-footer ends its last block.
+Every rewrite, of any version, pads its output with zeros to a whole number of blocks,
+so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2 footer
+ends its last block.
 
 | Structure | Offset | Size        | Type          | Meaning                                                                                                                              |
 | --------- | ------ | ----------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -528,31 +549,32 @@ allocate call, and a written file gives each log sync no size change. Every entr
 1 MiB before the end, at the commit limit, except the entries of the delete reserve: a
 delete (Tombstone, Intent, Drop), its own Seals, and a Restart. So a delete can be
 logged on a full disk of a file system that overwrites in place (§6). A delete's own
-Seals are the Seal of an open segment that its Tombstone left with no live pointer
-(§5.6), and the Seal that its Tombstone or Drop carries for a segment that §5.4 step 4
-sealed in memory: a delete frees nothing until its segment is sealed. The last 64 KiB of
-that room take only Restarts and the frames of the open check. Every frame stops two
-blocks before the end of the file, so the idle mark after a frame past the commit limit
-still fits, and it covers that frame at once. The log owner takes its size as a `Config`
-field: 64 MiB in a database, and at least 8 MiB, so a 4 MiB entry fits before three
-quarters. `C` makes the file of the next log right after each switch, so a switch at
-three quarters finds it ready. A batch goes out as frames of at most 16 MiB, and a frame
-never ends past the commit limit unless it holds only entries of the delete reserve, and
-never past the end of the file. A frame that would cross three quarters goes to the next
-log once its file is ready; until then frames stop at those limits. The first entry that
-does not fit before them waits, with every later entry, until the next log is ready, so
-the log stays a prefix of queue order; the `Sync` that sent them waits for one file
-create, and no `Commit` waits. When the file of the next log fails to be made, the first
-commit entry that does not fit is refused instead, and so is every later commit entry
-until the next log is ready, so the log stays a prefix of queue order for commits; each
-refused writer takes §5.4 step 4 and gets the error, as `main` returns a failed write. A
-log write that fails with ENOSPC is refused the same way: it leaves no synced byte in
-doubt, so each `Sync` tries the frame again. The entries of the delete reserve still go,
-and each `Sync` asks `C` to try the next log again, with one try in flight. The log
-owner sends a refusal only after the acks of each entry ahead of it. An entry larger
-than a frame is refused, so the compactor and progression encoding try no rewrite whose
-Replace would be larger than a frame. The file header is 64 bytes at offset 0, and again
-at 4,096. Frames start at 8,192.
+Seals are the Seal of an open segment that its Tombstone left with no live pointer, or
+with enough dead bytes for a rewrite (§5.6), and the Seal that its Tombstone or Drop
+carries for a segment that §5.4 step 4 sealed in memory: a delete frees nothing until
+its segment is sealed. The last 64 KiB of that room take only Restarts and the frames of
+the open check. Every frame stops two blocks before the end of the file, so the idle
+mark after a frame past the commit limit still fits, and it covers that frame at once.
+The log owner takes its size as a `Config` field: 64 MiB in a database, and at least 8
+MiB, so a 4 MiB entry fits before three quarters. `C` makes the file of the next log
+right after each switch, so a switch at three quarters finds it ready. A batch goes out
+as frames of at most 16 MiB, and a frame never ends past the commit limit unless it
+holds only entries of the delete reserve, and never past the end of the file. A frame
+that would cross three quarters goes to the next log once its file is ready; until then
+frames stop at those limits. The first entry that does not fit before them waits, with
+every later entry, until the next log is ready, so the log stays a prefix of queue
+order; the `Sync` that sent them waits for one file create, and no `Commit` waits. When
+the file of the next log fails to be made, the first commit entry that does not fit is
+refused instead, and so is every later commit entry until the next log is ready, so the
+log stays a prefix of queue order for commits; each refused writer takes §5.4 step 4 and
+gets the error, as `main` returns a failed write. A log write that fails with ENOSPC is
+refused the same way: it leaves no synced byte in doubt, so each `Sync` tries the frame
+again. The entries of the delete reserve still go, and each `Sync` asks `C` to try the
+next log again, with one try in flight. The log owner sends a refusal only after the
+acks of each entry ahead of it. An entry larger than a frame is refused, so the
+compactor and progression encoding try no rewrite whose Replace would be larger than a
+frame. The file header is 64 bytes at offset 0, and again at 4,096. Frames start at
+8,192.
 
 | Offset | Size | Type     | Meaning                                                      |
 | ------ | ---- | -------- | ------------------------------------------------------------ |
@@ -752,10 +774,10 @@ end limits, so a delete can still be logged on a file system that overwrites in 
    stays open, so a later session takes it over (§5.8). While the pointers of unheld
    open segments in the durable view pass 16 MiB (a config default), it also seals the
    unheld open segments with the most pointers, largest first. So the head holds open
-   segments of at most 4,096 pointers each, unheld ones of at most 7 days and at most 16
-   MiB of pointers in all. It sends the durable view, as references to immutable channel
-   states, to `C`. `L` sends later batches to log `g + 1`. A crash now recovers from
-   head `g` and both logs.
+   segments of at most 4,096 pointers each, or 8,192 at version 4, unheld ones of at
+   most 7 days and at most 16 MiB of pointers in all. It sends the durable view, as
+   references to immutable channel states, to `C`. `L` sends later batches to log
+   `g + 1`. A crash now recovers from head `g` and both logs.
 3. `C`, when the sealed records pass 8 MiB or a part must be written again: create
    `<p>.part`, write its body, sync, write its header sector, sync. A part that fails a
    read during its rewrite stays as it is, with its marks in the head. For each sealed
@@ -865,8 +887,10 @@ first error of a request, as `main` does: each later request gets it until the s
 closes (`core/pkg/distribution/framer/writer/branch.go:20-23`). The one exception is the
 background `Sync`, whose failure raises a status and keeps the writer and its stream
 running (§4.2). Every writer gets the error, so the drainer keeps its spool copy (RFC
-0113 §3.3). Specs: a full disk, EIO, and a read-only file system each return the error
-to a writer, and the Core and its other writers go on.
+0113 §3.3). At `--disk-reserve`, before the file system has no space, a writer that
+streams goes on and stores nothing. Only a writer that does not stream, or that takes
+the stamps of another channel, gets the error. Specs: a full disk, EIO, and a read-only
+file system each return the error to a writer, and the Core and its other writers go on.
 
 **Data against stored stamps**: Each write of such a writer brings the times of its
 samples. Cesium finds the visible sample of the source with exactly each time, first the
@@ -1003,7 +1027,7 @@ The writer reads the end of its channel and goes on after it.
     the listing waits for the pass. In the root it keeps what the switch keeps: the live
     head, the older head, each log from the older generation on, each part that either
     head names, the next log, and every `.damaged` and `.undone` file. The pass then
-    cuts version 1 and version 2 segments to their lengths, and no other.
+    cuts each segment to its length, but no version 0 segment.
 11. When the sealed records of the head pass the part size (8 MiB), or the head is older
     than the live log, open asks the log for one switch (§5.3) and does not wait for it,
     so a switch that cannot run does not keep the database closed. It asks only while
@@ -1026,28 +1050,40 @@ The writer reads the end of its channel and goes on after it.
   on the failure path (§5.4 step 4). Past the commit limit the failure path seals in
   memory, and a delete's entry, the next log, or a Restart logs the Seal later. The file
   is not written.
-- **Delete of a time range**: One Tombstone per key. The delete is refused, with the
-  claim error, while the claim of an open writer holds part of the range (RFC 0095
-  §4.0), or while a pointer in the range is visible and not durable, which also covers a
-  Commit that extends a pointer; a pointer outside the range never blocks it. The state
-  owner holds both views, so it is one check in one place, and it covers each path that
-  moves a claim before a Commit is durable, such as a cross-clock handoff. The file of a
+- **Delete of a time range**: One Tombstone per key. In a key with keyframes, the range
+  can end early, at the keyframe of the first sample that stays (RFC 0098 §4.2), and the
+  claim and the Tombstone of the key end there too. The delete is refused, with the
+  claim error, while the claim of a `Bounded` writer holds part of the range (RFC 0095
+  §4.0), or while the range holds visible samples of one that are not durable. A live
+  writer goes on: the range of a key that it records ends at the newest durable sample
+  of the recording, or at the newest durable one before the first sample that is not
+  durable, and a Commit that reaches the claim of a delete waits. An index ends at the
+  first stamp that a live writer can use or that a sample left on it uses. When the
+  range also holds stored samples of a recorded key that are newer than its recording,
+  the delete is refused, since one range cannot leave out its middle. The state owner
+  holds both views, so it is one check in one place, and it covers each path that moves
+  a claim before a Commit is durable, such as a cross-clock handoff. The file of a
   sealed segment with no live pointer is unlinked, an old file by the rule of §5.1. When
   the state owner applies a Tombstone that leaves an open segment that no writer holds
   with no live pointer, it seals that segment in the same step, the step that serves
   takeovers, and sends the Seal to the log owner (§5.4, invariant 7). So no takeover
-  passes the Seal, and the segment unlinks too. From RFC 0120 Phase 27 the Core passes
-  each clock that `DB.Clocks` returns for the keys and the range and that has no record
-  (§4.1). In the same entry, Cesium logs a Tombstone of the clock over each part of the
-  range that no live pointer of another key names, judged by alignment (§5.2), after the
-  cuts of the same entry. A part leaves out the reach of each writer claim, a pinned
-  claim too and an idle claim not, and each visible sample that is not durable yet,
-  since a writer moves its claim before its old stretch is durable. One key can get
-  several Tombstones in one entry, one for each free part. A clock is never refused: it
-  loses only what is free. A delete claim on each free part makes a writer open that
-  reaches it wait. When no live pointer of another key stays on the clock after the
-  entry, the entry ends the whole clock with its Intent in place of its Tombstones. A
-  range delete logs no other Intent.
+  passes the Seal, and the segment unlinks too. It does the same when the Tombstone
+  leaves enough dead bytes for a rewrite. A segment that a writer holds ends early in
+  both cases: at the next sync of the writer, at its next Commit when it has uncommitted
+  samples, or, for a type with keyframes, at the next keyframe. The next write of the
+  key starts a new segment. From RFC 0120 Phase 27 the Core passes each clock that
+  `DB.Clocks` returns for the keys and the range and that has no record (§4.1). In the
+  same entry, Cesium logs a Tombstone of the clock over each part of the range that no
+  live pointer of another key names, judged by alignment (§5.2), after the cuts of the
+  same entry. A part leaves out the reach of each `Bounded` or pinned claim, an idle
+  claim not, and each visible sample that is not durable yet, since a writer moves its
+  claim before its old stretch is durable. The parts of a clock that a live writer
+  records end where a range of that clock would. One key can get several Tombstones in
+  one entry, one for each free part. A clock is never refused: it loses only what is
+  free. A delete claim on each free part makes a writer open that reaches it wait. When
+  no live pointer of another key stays on the clock after the entry, the entry ends the
+  whole clock with its Intent in place of its Tombstones. A range delete logs no other
+  Intent.
 - **Compaction**: When a rewrite of a sealed segment would free more than the threshold
   of its length (today `GCConfig`, `cesium/delete.go:36`), with its padding counted, the
   compactor copies the live ranges to a new segment, syncs the file and its directory,
@@ -1056,7 +1092,9 @@ The writer reads the end of its channel and goes on after it.
   segments unless `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing
   entry is acked, and rewrite one segment to one segment. A version 2 segment is never
   compacted: it holds at most half the bytes of its stamps, and it is unlinked when
-  nothing in it is live.
+  nothing in it is live. The segment with the fewest live bytes goes first, since its
+  copy needs the least room on a full disk. A pass that ended because the disk was full
+  starts again once a segment file is removed.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
   a Replace, or in a Kept record when the result is more than half the size or the
@@ -1101,32 +1139,37 @@ through the log (`cesium/internal/state/writer.go:554-565`).
   The first sample of a stretch has index 0. A new segment inside a stretch takes no
   number.
 - **Continued stretches**: A session can go on with the stretch of its clock, with no
-  new number, only if the whole first write fits in the stretch. The previous session on
-  the clock must have written that stretch and closed cleanly. It must have committed
-  every alignment it gave and made those commits durable. The first stamp must come
-  after the last stamp the state owner keeps for the clock by less than 1.5 times the
-  step it keeps. No claim of a writer or a delete and no stored sample of the session's
-  keys may lie in that gap. The new session must hold the open segment of the clock
-  whose last pointer ends that stretch. In the same state step, the claim of the new
-  session moves back to the start of the gap. Its first commit extends that pointer over
-  the gap, so the gap stays stored after the session closes, and a later write into it
-  is refused as an overlap, as in the pause of one open session. So two stretches of a
-  clock never cross in time. The step is the smallest time between two stamps of the
-  stretch that follow each other. It holds the gap that a session goes on over, and a
-  gap with no step before it, but never a gap that breaks a stretch. One missed sample
-  makes a gap two steps long, so the claimed gap holds no time at which a steady
-  producer owed a sample, and a later write of a missed sample finds its time free. A
-  producer with uneven steps can miss a sample in a gap shorter than 1.5 times each step
-  so far, and a later write of that sample is refused. After a backfill, a live session
-  fails the gap. A close keeps its stretch only when its last stamp is after the one
-  that the clock keeps. A range delete of the stretch's tail and a Seal of the clock's
-  segment (§5.1) both end the stretch, since no open pointer then ends it: the next
-  session takes a new number. A reader draws one line through a stretch, so the gap rule
-  keeps a task stop out of a line, and a loop at a steady rate stays in one. The state
-  owner keeps the last number, the next index, the last stamp, and the step of each
-  clock in memory only, so after a restart each clock takes a new number at its next
-  session. So a `client.write` loop of one stamp per call takes a number at its first
-  two calls, at the two calls from a break on, and at each new segment of its clock.
+  new number, only if it opened with a start and the whole first write fits in the
+  stretch. The previous session on the clock must have written that stretch and closed
+  cleanly. It must have committed every alignment it gave and made those commits
+  durable. The first stamp must come after the last stamp the state owner keeps for the
+  clock by less than 1.5 times the step it keeps. No claim of a writer or a delete and
+  no stored sample of the session's keys may lie in that gap. The new session must hold
+  the open segment of the clock whose last pointer ends that stretch. In the same state
+  step, the claim of the new session moves back to the start of the gap. Its first
+  commit extends that pointer over the gap, so the gap stays stored after the session
+  closes, and a later write into it is refused as an overlap, as in the pause of one
+  open session. So two stretches of a clock never cross in time. The step is the
+  smallest time between two stamps of the stretch that follow each other. It holds the
+  gap that a session goes on over, and a gap with no step before it, but never a gap
+  that breaks a stretch. One missed sample makes a gap two steps long, so the claimed
+  gap holds no time at which a steady producer owed a sample, and a later write of a
+  missed sample finds its time free. A producer with uneven steps, or with one sample in
+  each session, can miss a sample in a gap shorter than 1.5 times each step so far, and
+  a later write of that sample is refused. So a session with no start never goes on with
+  a stretch, also not on a clock that a pause moves its keys to: it claims no time until
+  its first write, and the time before that write stays free. A Driver opens its live
+  writers so, and stores the samples of an outage behind them. After a backfill, a live
+  session fails the gap. A close keeps its stretch only when its last stamp is after the
+  one that the clock keeps. A range delete of the stretch's tail and a Seal of the
+  clock's segment (§5.1) both end the stretch, since no open pointer then ends it: the
+  next session takes a new number. A reader draws one line through a stretch, so the gap
+  rule keeps a task stop out of a line, and a loop at a steady rate stays in one. The
+  state owner keeps the last number, the next index, the last stamp, and the step of
+  each clock in memory only, so after a restart each clock takes a new number at its
+  next session. So a `client.write` loop of one stamp per call, which always gives a
+  start, takes a number at its first two calls, at the two calls from a break on, and at
+  each new segment of its clock.
 - **Data follows its clock**: The channels of a clock write take the alignment of the
   clock, and data written against stored stamps takes the alignment of the stamp of each
   sample (§5.4). Each pointer stores the alignment of its first sample, so a live stream
@@ -1306,17 +1349,18 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   one stored stamp per sample and ends where the stretch of its first stamp ends, so the
   writer sends one Commit per stretch. Its `Sync` waits for those stamps (§5.4).
 
-| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                                                                      |
-| -------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                                                                        |
-| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live session opens its own Cesium writer with no claim on the key, and its first write of the key moves the key through `DB.Takeover` (above)                 |
-| No start, next to a live writer: opens                   | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live session holds no claim on the key until its first write moves it through `DB.Takeover` |
-| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                                                                                     |
-| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                                                                |
-| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                                                                          |
-| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                                                                            |
-| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between                                                       |
-| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                                                                                   |
+| Case of RFC 0095 §4.0                                        | Decided by | How                                                                                                                                                                                                      |
+| ------------------------------------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start before every other claim: opens                        | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                                                                        |
+| Start inside another claim, at any authority: fails          | Both       | Cesium refuses a `Bounded` claim. A second live session opens its own Cesium writer with no claim on the key, and its first write of the key moves the key through `DB.Takeover` (above)                 |
+| No start, next to a live writer: opens                       | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live session holds no claim on the key until its first write moves it through `DB.Takeover` |
+| A commit reaches a stored domain: write conflict             | Cesium     | The commit overlaps a stored pointer                                                                                                                                                                     |
+| A live writer opens over a persist claim: opens              | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                                                                |
+| A commit reaches another claim: fails, the other goes on     | Cesium     | The commit rule                                                                                                                                                                                          |
+| A live writer moves back over uncommitted time: it wins      | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                                                                            |
+| A delete reaches time that a `Bounded` writer claims: fails  | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between                                                       |
+| A delete reaches committed time of a live writer: both go on | Cesium     | The delete ends at the newest durable sample of the recording (§5.6). A commit that reaches the claim of the delete waits                                                                                |
+| The writer opens on a virtual channel: samples drop          | The framer | A virtual channel never reaches Cesium                                                                                                                                                                   |
 
 ### 5.9 Struct storage, designed and not built
 
@@ -1388,7 +1432,7 @@ again, as the old files hold every sample. Cesium does not panic.
 | 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                                       |
 | 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again                     |
-| 8 Full disk                                                                                   | A write fails with no space                                                                                       | The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                                                                                                                      |
+| 8 Full disk                                                                                   | A write fails with no space                                                                                       | `--disk-reserve` stops the writes before this, unless other software fills the disk (§5.4). The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                          |
 
 **The metadata store**: Gorp runs on Pebble, the only channel registry, and its bounds
 are Pebble's (v2.1.7, measured on the crash harness). Lasting corruption of the last 32

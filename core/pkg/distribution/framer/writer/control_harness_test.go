@@ -52,6 +52,8 @@ type testDB struct {
 	virtual map[channel.Key]channel.Channel
 	stored  map[channel.Key]channel.Channel
 	mu      sync.Mutex
+	// full is what the writers read as the state of the disk.
+	full atomic.Bool
 }
 
 // storageConfig is the configuration of a Cesium writer before control moved to the
@@ -173,19 +175,19 @@ func newTestDBOn(
 	)
 	db := MustSucceed(cesium.Open(ctx, "", opts...))
 	db.SetRecordedClocks(nil)
-	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
+	tdb := &testDB{
+		DB:      db,
+		writes:  r.Stream,
+		virtual: make(map[channel.Key]channel.Channel),
+	}
+	tdb.svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:           db,
 		Writes:       r,
 		RelayStopped: r.stopped,
 		Clock:        xtime.Real,
+		DiskFull:     tdb.full.Load,
 	}))
-	tdb := &testDB{
-		DB:      db,
-		svc:     svc,
-		writes:  r.Stream,
-		virtual: make(map[channel.Key]channel.Channel),
-	}
-	svc.SetChannelResolver(tdb)
+	tdb.svc.SetChannelResolver(tdb)
 	return tdb
 }
 
@@ -541,8 +543,8 @@ type storageWriter struct {
 // clock returns the clock that storage picked for key, a stored channel of the writer.
 func (w *storageWriter) clock(key cesium.ChannelKey) cesium.ChannelKey {
 	GinkgoHelper()
-	Expect(w.w.Clocks).To(HaveKey(channel.Key(key)))
-	return uint32(w.w.Clocks[channel.Key(key)])
+	Expect(w.w.Clocks()).To(HaveKey(channel.Key(key)))
+	return uint32(w.w.Clocks()[channel.Key(key)])
 }
 
 // frame returns a frame that holds a sample of each of keys, stored int64 channels, at
@@ -582,8 +584,8 @@ func timedFrame(
 	GinkgoHelper()
 	var fr frame.Frame
 	for i, key := range keys {
-		Expect(w.Clocks).To(HaveKey(key))
-		clock := w.Clocks[key]
+		Expect(w.Clocks()).To(HaveKey(key))
+		clock := w.Clocks()[key]
 		if len(fr.Get(clock).Series) == 0 {
 			fr = fr.Append(clock, telem.NewSeriesSecondsTSV(seconds...))
 		}
@@ -596,8 +598,8 @@ func timedFrame(
 func clocksOf(w *writer.Writer, keys channel.Keys) channel.Keys {
 	GinkgoHelper()
 	return lo.Uniq(lo.Map(keys, func(key channel.Key, _ int) channel.Key {
-		Expect(w.Clocks).To(HaveKey(key))
-		return w.Clocks[key]
+		Expect(w.Clocks()).To(HaveKey(key))
+		return w.Clocks()[key]
 	}))
 }
 

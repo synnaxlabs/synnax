@@ -1,0 +1,53 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { Core } from "@/core";
+
+/** What the pages of the tool ask of its native side. */
+export interface Bridge {
+  platform: "macos" | "windows";
+  /**
+   * Calls onChange with the state of the Core now, and again at each change.
+   * @returns a function that ends the calls.
+   */
+  watchCore: (onChange: (snapshot: Core.Snapshot) => void) => () => void;
+  /**
+   * Calls onAsk with each question that the panel hands to the window, one from before
+   * this call included.
+   * @returns a function that ends the calls.
+   */
+  watchQuestion: (onAsk: (question: Core.Question) => void) => () => void;
+  /**
+   * Asks the system for the change. The snapshot tells how it goes. After a setup, the
+   * Console opens in the browser.
+   * @param password - The first password, for a setup. No snapshot ever holds it.
+   */
+  change: (change: Core.Change, password?: string) => void;
+  /** Reads the state of the Core again now. */
+  check: () => void;
+  /** Looks for a new release now. The snapshot tells what it finds. */
+  checkRelease: () => void;
+  /** Lets the person choose a file, then asks in the window whether to install it. */
+  chooseFile: () => void;
+  /** Hides the error of the last update, also after the tool starts again. */
+  dismissUpdate: () => void;
+  /** Lets the person save a copy of the certificate that other computers must trust. */
+  saveCertificate: () => void;
+  /** Opens the Console of this Core in the browser. */
+  openConsole: () => void;
+  /** Opens the window, or brings it to the front, and asks the question in it. */
+  openWindow: (question?: Core.Question) => void;
+  closeWindow: () => void;
+  minimizeWindow: () => void;
+  closePanel: () => void;
+  /** Gives the panel the height of its page, in CSS pixels. */
+  resizePanel: (height: number) => void;
+  showIcon: () => void;
+  hideIcon: () => void;
+}

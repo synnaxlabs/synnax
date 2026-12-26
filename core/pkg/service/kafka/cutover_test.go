@@ -103,6 +103,7 @@ var _ = Describe("DeviceMigration", func() {
 				"[::1]:9093",
 				"b.local",
 				"2001:db8::10",
+				"192.168.001.005:9092",
 			},
 		})
 		Expect(c.Name).To(Equal("Plant"))
@@ -112,6 +113,7 @@ var _ = Describe("DeviceMigration", func() {
 			{Host: "::1", Port: new(uint16(9093))},
 			{Host: "b.local"},
 			{Host: "2001:db8::10"},
+			{Host: "192.168.1.5", Port: new(uint16(9092))},
 		}))
 		Expect(c.Transport.Variant).To(Equal(kcluster.PlaintextTransport{}))
 		Expect(c.Auth.Variant).To(Equal(kcluster.NoneAuth{}))
@@ -149,6 +151,27 @@ var _ = Describe("DeviceMigration", func() {
 			Entry(&cert).
 			Exec(ctx, db)).To(Succeed())
 		Expect(cert.Base().Name).To(Equal("Plant CA"))
+	})
+
+	It("Should keep only the certificates of a CA that holds more", func(
+		ctx SpecContext,
+	) {
+		pem, key := certtestutil.NewPair()
+		c := move(ctx, map[string]any{
+			"brokers":        []any{"a:9092"},
+			"secure":         true,
+			"ca_certificate": key + pem,
+		})
+		t, ok := c.Transport.Variant.(kcluster.TLSTransport)
+		Expect(ok).To(BeTrue())
+		ca, ok := t.ServerTrust.Variant.(tls.CertificateAuthorityServerTrust)
+		Expect(ok).To(BeTrue())
+		var cert certificate.Certificate
+		Expect(certSvc.NewRetrieve().
+			Where(certificate.MatchKeys(ca.Certificate)).
+			Entry(&cert).
+			Exec(ctx, db)).To(Succeed())
+		Expect(cert.Variant).To(HaveField("Pem", pem))
 	})
 
 	DescribeTable("Should store the SASL password as a secret",
@@ -237,14 +260,64 @@ var _ = Describe("DeviceMigration", func() {
 			"secure":         true,
 			"ca_certificate": "not a certificate",
 		}),
-		Entry("a bad host after a secret", map[string]any{
-			"brokers": []any{"a b:9092"},
+		Entry("a CA whose only certificate does not parse", map[string]any{
+			"brokers": []any{"a:9092"},
+			"secure":  true,
+			"ca_certificate": "-----BEGIN CERTIFICATE-----\nAAAA\n" +
+				"-----END CERTIFICATE-----\n",
+		}),
+		Entry("a host that can mean two addresses", map[string]any{
+			"brokers": []any{"192.168.1.010:9092"},
+		}),
+		Entry("no broker with a valid host", map[string]any{
+			"brokers": []any{"a b:9092", "b:0"},
+		}),
+	)
+
+	It("Should leave no secret of a device that the cluster table refuses", func(
+		ctx SpecContext,
+	) {
+		secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
+		dev := create(ctx, "kafka", map[string]any{
+			"brokers": []any{"a:9092"},
 			"sasl": map[string]any{
 				"mechanism": "plain",
 				"username":  "user",
 				"password":  "pw",
 			},
-		}),
+		})
+		dev.Name = ""
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+			To(Succeed())
+		run(ctx)
+		Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
+		Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
+	})
+
+	// The client of v0.62.1 went on to the next broker.
+	DescribeTable("Should leave out and report a broker that is not valid",
+		func(ctx SpecContext, bad, named string) {
+			dev := create(ctx, "kafka", map[string]any{
+				"brokers": []any{bad, "a:9092"},
+			})
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Brokers).
+				To(HaveExactElements(HaveField("Host", "a")))
+			var all []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", dev.Name),
+				HaveField("Message", "Removed brokers in the update"),
+				HaveField("Description", HaveSuffix("left them out: `"+named+"`.")),
+			)))
+		},
+		Entry("a port above 65535", "b:99092", "b:99092"),
+		Entry("port 0", "b:0", "b:0"),
+		Entry("a port that is not a number", "b:x", "b:x"),
+		Entry("a scheme before the host", "http://b:9092", "http://b:9092"),
+		Entry("a login", "me:hunter@b:0", "b:0"),
+		Entry("two addresses", "192.168.1.010:9092", "192.168.1.010:9092"),
 	)
 
 	It("Should move each device once", func(ctx SpecContext) {

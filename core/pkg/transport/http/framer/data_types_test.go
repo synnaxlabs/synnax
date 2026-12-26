@@ -10,16 +10,19 @@
 package framer_test
 
 import (
+	"bytes"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Stored segments of mixed data types", func() {
@@ -72,6 +75,29 @@ var _ = Describe("Stored segments of mixed data types", func() {
 		Expect(series[1].DataType).To(Equal(telem.StringT))
 		Expect(series[1].Data).To(Equal(telem.NewSeriesV("a", "bb").Data))
 	})
+
+	DescribeTable(
+		"Should refuse a CSV or TDMS read of stored video before the first byte",
+		func(ctx SpecContext, encoder http.Encoder) {
+			frame := telem.EncodeVideoSample(telem.VideoSample{
+				Codec: telem.VideoCodecH264, Keyframe: true, Data: []byte{1},
+			})
+			writeAs(ctx, telem.NewSeriesSecondsTSV(5), telem.Series{
+				DataType: telem.VideoT,
+				Data:     telem.NewSeriesV(frame).Data,
+			})
+			var buf bytes.Buffer
+			Expect(encoder.EncodeStream(ctx, &buf, read(ctx, ch))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("cannot hold video: remove channel "+ch.Name),
+				),
+			))
+			Expect(buf.Len()).To(BeZero())
+		},
+		Entry("CSV", csvEncoder),
+		Entry("TDMS", tdmsEncoder),
+	)
 
 	It("Should write each CSV cell in the type of its stored segment", func(
 		ctx SpecContext,

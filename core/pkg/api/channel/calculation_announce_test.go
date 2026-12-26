@@ -79,6 +79,7 @@ var _ = Describe("Calculation announcements", func() {
 			Password:    layer.Password,
 			Rack:        layer.Rack,
 			Task:        layer.Task,
+			Activity:    layer.Activity,
 			Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
 				DB:      db,
 				Channel: channelSvc,

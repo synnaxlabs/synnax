@@ -303,7 +303,7 @@ describe("DigitalWrite", () => {
     first.unmount();
     const [{ cmdChannel, stateChannel }] = firstTask.config.channels;
     await client.tasks.delete(first.draft.key);
-    // The Core refuses to delete a channel that the device holds, so clear it first.
+    // Clear it here too, so the next deploy reads no cached device that holds it.
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({

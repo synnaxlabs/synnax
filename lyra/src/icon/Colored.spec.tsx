@@ -98,6 +98,7 @@ describe("Colored", () => {
         "Modbus",
         "EtherCAT",
         "LinkedIn",
+        "Rockwell",
         "Windows",
       ] as const;
       for (const name of names) {

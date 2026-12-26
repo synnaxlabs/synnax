@@ -20,7 +20,7 @@ import (
 
 // SeekFrom returns the stream offset where the sample k positions after the sample at
 // stream offset from starts, in s, a variable-density segment in r. buf is scratch
-// space of at least 16 bytes. SeekFrom walks the sample lengths to the end of the block
+// space of at least 20 bytes. SeekFrom walks the sample lengths to the end of the block
 // of from, reads the trailers of a logarithmic number of blocks, then walks the sample
 // lengths of at most one block and the tail. It reads the lengths through rd as Read
 // does, or as ReadStored does when rd is nil. It checks each trailer that it reads
@@ -94,8 +94,9 @@ func (s *Committed) CountWithin(
 }
 
 // skipTo returns the stream offset of a sample near stream offset to that starts at or
-// before it, and the count of the samples from x to that sample. x is the first start
-// of its block.
+// before it: x, a sample start at or before to, or the first start of a block from that
+// of x on. When x is the first start of its block, skipTo also returns the count of the
+// samples from x to that sample.
 func (s *Committed) skipTo(
 	r io.ReaderAt,
 	buf []byte,
@@ -258,8 +259,8 @@ func (s *Committed) trailerAt(
 	buf []byte,
 	b int64,
 ) (firstPos, firstOff uint32, err error) {
-	at := s.FileOffset((b+1)*BlockSize) - variableTrailer
-	t := buf[:variableTrailer]
+	at := s.FileOffset((b+1)*BlockSize) - s.trailer()
+	t := buf[:s.trailer()]
 	if err = s.readTrailer(r, t, at); err != nil {
 		if err = s.readTrailer(r, t, at); errors.Is(err, place.ErrCorrupt) {
 			err = errors.Wrapf(err, "trailer of segment block %d of segment %d of key "+
@@ -278,12 +279,22 @@ func (s *Committed) trailerAt(
 	return firstPos, firstOff, nil
 }
 
+// lastKey returns the last_key of t, a trailer that trailerAt read, or noKeyframe when
+// s is not of KeyframeVersion.
+func (s *Committed) lastKey(t []byte) uint32 {
+	if s.Version != KeyframeVersion {
+		return noKeyframe
+	}
+	return binary.LittleEndian.Uint32(t[8:])
+}
+
 // readTrailer reads the trailer at file offset at into t, and checks it.
 func (s *Committed) readTrailer(r io.ReaderAt, t []byte, at int64) error {
 	if _, err := r.ReadAt(t, at); err != nil {
 		return corruptIfShort(err)
 	}
-	if s.place(at).Sum(t[:12]) != binary.LittleEndian.Uint32(t[12:]) {
+	body := len(t) - 4
+	if s.place(at).Sum(t[:body]) != binary.LittleEndian.Uint32(t[body:]) {
 		return errors.Wrapf(
 			place.ErrCorrupt,
 			"trailer at file offset %d fails its check",

@@ -62,15 +62,6 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 			Exec(ctx, db)).To(Succeed())
 		return ch
 	}
-	// storeName writes name past the writer, as a Core that ran with the old flag
-	// stored it.
-	storeName := func(ctx context.Context, k channel.Key, name string) {
-		GinkgoHelper()
-		ch := stored(ctx, k)
-		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
-			To(Succeed())
-	}
 	quoted := func(s string) string { return fmt.Sprintf("%+q", s) }
 	// lastRename returns the name of the last rename action the writer attached,
 	// quoted so that two normal forms print apart.
@@ -200,7 +191,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 		func(ctx SpecContext) {
 			ch := virtual(UniqueChannelName())
 			Expect(create(ctx, &ch)).To(Succeed())
-			storeName(ctx, ch.Key(), "o\u0308_brk_self")
+			storeName(ctx, db, bsvc, ch.Key(), "o\u0308_brk_self")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return bsvc.NewWriter(tx).
 					Rename(ctx, ch.Key(), "\u00F6_brk_self", false)
@@ -311,7 +302,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 		func(ctx SpecContext) {
 			ch := virtual(UniqueChannelName())
 			Expect(create(ctx, &ch)).To(Succeed())
-			storeName(ctx, ch.Key(), "brk.kept")
+			storeName(ctx, db, bsvc, ch.Key(), "brk.kept")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := bsvc.NewWriter(tx).Apply(
 					ctx,

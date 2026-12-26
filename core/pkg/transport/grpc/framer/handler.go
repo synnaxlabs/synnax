@@ -167,6 +167,7 @@ func (frameWriterResponseTranslator) Forward(
 		Unauthorized: !msg.Authorized,
 		Clocks:       msg.Clocks.Uint32(),
 		Late:         late,
+		Unsaved:      msg.Unsaved,
 		SubjectKey:   msg.SubjectKey,
 	}, nil
 }

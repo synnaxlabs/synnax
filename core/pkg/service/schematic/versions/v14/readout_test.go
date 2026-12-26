@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	colorv2 "github.com/synnaxlabs/x/color/versions/v2"
 	color "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/defaults"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -111,6 +112,16 @@ var _ = Describe("Readouts", func() {
 		want.Places = unplaced
 		want.Redline.Bands = []color.Band{}
 		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).To(Equal(want))
+	})
+
+	It("Should drop the fill of a value with bands", func(ctx SpecContext) {
+		green := colorv2.Color{G: 200, A: 255}
+		old := v13.ValueNodeConfig{FillColor: &green}
+		Expect(lift(ctx, old).FillColor).ToNot(BeNil())
+		old.Redline.Bands = []colorv2.Band{{Key: "high", Threshold: 7}}
+		got := lift(ctx, old)
+		Expect(got.FillColor).To(BeNil())
+		Expect(got.Redline.Bands).To(HaveLen(1))
 	})
 })
 

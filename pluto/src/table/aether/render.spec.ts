@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, TimeSpan } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { box } from "@synnaxlabs/x";
+import { describe, expect, it } from "vitest";
 
 import { table } from "@/table/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { mountCanvas } from "@/testutil/internal";
+import { mountCanvas, specTextRedraws } from "@/testutil/internal";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -72,28 +72,12 @@ const scrollOneRow = (m: ReturnType<typeof mount>): void =>
   });
 
 describe("table render counts", () => {
-  beforeEach(() => {
-    vi.useFakeTimers({
-      toFake: ["requestAnimationFrame", "setInterval", "clearInterval"],
-    });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("should draw only the changed cell when one cell changes", () => {
-    const m = mount();
-    m.sources[0].setValue("1");
-    m.frame();
-    const { frames, requests } = m.stats();
-    expect(frames).toHaveLength(1);
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: 1 });
-    expect(requests[KEY].passes).toEqual({
-      upper2d: { renders: 1, cpu: expect.any(Number), text: 1 },
-    });
-    // Each value is one glyph, which the text atlas copies onto the canvas.
-    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(1);
+  specTextRedraws({
+    mount,
+    key: KEY,
+    count: CELLS,
+    noun: "cell",
+    resized: box.construct(0, 0, 400, 600),
   });
 
   it("should draw every cell when the table scrolls", () => {
@@ -138,53 +122,5 @@ describe("table render counts", () => {
     );
     expect(redAt).toBeGreaterThan(glyphs[2]);
     expect(redAt).toBeLessThan(glyphs[3]);
-  });
-
-  it("should draw every cell again when the 2D canvases restore", () => {
-    const m = mount();
-    m.restore();
-    m.recorder.clear();
-    m.frame();
-    const { requests } = m.stats();
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
-    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
-  });
-
-  it("should ask for no render when the 2D canvases restore while hidden", () => {
-    const m = mount();
-    m.hide();
-    m.frame();
-    m.stats();
-    m.restore();
-    m.frame();
-    expect(m.stats().requests[KEY]).toBeUndefined();
-  });
-
-  it("should ask for no render when the 2D canvases restore after a delete", () => {
-    const m = mount();
-    m.remove();
-    m.frame();
-    m.stats();
-    m.restore();
-    m.frame();
-    expect(m.stats().requests[KEY]).toBeUndefined();
-  });
-
-  it("should draw every cell once when the canvas resizes", () => {
-    const m = mount();
-    m.resize(box.construct(0, 0, 400, 600));
-    m.frame();
-    const { frames, requests } = m.stats();
-    expect(frames).toHaveLength(1);
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
-    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
-  });
-
-  it("should draw no frame and ask for none while nothing changes", () => {
-    const m = mount();
-    vi.advanceTimersByTime(TimeSpan.seconds(2).milliseconds);
-    const { frames, idleFrames } = m.stats();
-    expect(frames).toHaveLength(0);
-    expect(idleFrames).toBe(0);
   });
 });

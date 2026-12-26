@@ -33,7 +33,6 @@ import (
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
@@ -56,31 +55,6 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-type (
-	// KVEngine is an enumeration of  the available key-value storage engines Synnax can
-	// use.
-	KVEngine uint8
-	// TSEngine is an enumeration of the available time-series storage engines Synnax
-	// can use.
-	TSEngine uint8
-)
-
-//go:generate go tool stringer -type=KVEngine
-const (
-	// KVEnginePebble uses CockroachDB's pebble key-value store.
-	KVEnginePebble KVEngine = iota + 1
-)
-
-var kvEngines = []KVEngine{KVEnginePebble}
-
-//go:generate go tool stringer -type=TSEngine
-const (
-	// TSEngineCesium uses Synnax's Cesium time-series engine.
-	TSEngineCesium TSEngine = iota + 1
-)
-
-var tsEngines = []TSEngine{TSEngineCesium}
-
 // LayerConfig is used to configure the Synnax storage layer. See fields for details on
 // defining the configuration.
 type LayerConfig struct {
@@ -101,14 +75,6 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to xfs.UserRWX.
 	Perm fs.FileMode
-	// KVEngine is the key-value engine storage will use.
-	//
-	// [OPTIONAL] - Defaults to KVEnginePebble.
-	KVEngine KVEngine
-	// TSEngine is the time-series engine storage will use.
-	//
-	// [OPTIONAL] - Defaults to TSEngineCesium.
-	TSEngine TSEngine
 	// KVFS is the file system of the key-value store and the directory lock.
 	//
 	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
@@ -117,8 +83,8 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
 	TSFS xfs.FS
-	// Clock is the clock that the time-series engine reads the time from. It also times
-	// the messages of a conversion and an undo.
+	// Clock is the clock that the time-series engine and the watch of the free space
+	// read the time from. It also times the messages of a conversion and an undo.
 	//
 	// [OPTIONAL] - Defaults to the clock of the engine.
 	Clock xtime.Clock
@@ -177,6 +143,13 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
+	// DiskReserve is the free space of the disk of the time-series engine at which
+	// saving stops. It starts again at 1.25 times the reserve. Zero never stops saving
+	// and never reports a disk that fills.
+	//
+	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk. A Layer with
+	// InMemory true never stops saving.
+	DiskReserve *telem.Size
 	// GorpWaitWarning is the wait for a lock, a commit delivery, or the start of the
 	// index populates past which the key-value layer logs a warning. It must not be
 	// negative.
@@ -184,13 +157,13 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to 500 ms. Zero means the default.
 	GorpWaitWarning time.Duration
 	// ErrorHandler gets each error that the time-series engine survives and no call
-	// returns. It must not block.
+	// returns, a DiskFullError, and a DiskLowError. It must not block.
 	//
-	// [OPTIONAL] - Defaults to the engine's log of the error at the Error level.
+	// [OPTIONAL] - Defaults to a log of the error at the Error level.
 	ErrorHandler func(error)
 	// ClearHandler gets the marker of each kind of fault of ErrorHandler that cleared,
 	// such as cesium.ErrCheckpointFailed, which it also gets at the first checkpoint of
-	// each open. It must not block.
+	// each open, ErrDiskFull, or ErrDiskLow. It must not block.
 	//
 	// [OPTIONAL] - Defaults to none.
 	ClearHandler func(error)
@@ -202,8 +175,6 @@ func defaultLayerConfig() LayerConfig {
 	return LayerConfig{
 		Perm:                 xfs.UserRWX,
 		InMemory:             new(false),
-		KVEngine:             KVEnginePebble,
-		TSEngine:             TSEngineCesium,
 		UpdateBackupDisabled: new(false),
 		UpdateDisabled:       new(false),
 		ReadsChecked:         new(false),
@@ -216,8 +187,6 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.Dirname = override.String(cfg.Dirname, other.Dirname)
 	cfg.Perm = override.Numeric(cfg.Perm, other.Perm)
 	cfg.InMemory = override.Nil(cfg.InMemory, other.InMemory)
-	cfg.KVEngine = override.Numeric(cfg.KVEngine, other.KVEngine)
-	cfg.TSEngine = override.Numeric(cfg.TSEngine, other.TSEngine)
 	cfg.KVFS = override.Nil(cfg.KVFS, other.KVFS)
 	cfg.TSFS = override.Nil(cfg.TSFS, other.TSFS)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
@@ -237,6 +206,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 		other.UpdateBackupDisabled,
 	)
 	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
+	cfg.DiskReserve = override.Nil(cfg.DiskReserve, other.DiskReserve)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
 	cfg.GorpWaitWarning = override.Numeric(cfg.GorpWaitWarning, other.GorpWaitWarning)
@@ -250,20 +220,13 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 func (cfg LayerConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("dirname", !*cfg.InMemory && cfg.Dirname == "", "dirname must be set")
-	v.Ternaryf(
-		"kv_engine",
-		!lo.Contains(kvEngines, cfg.KVEngine),
-		"invalid key-value engine %s",
-		cfg.KVEngine,
-	)
-	v.Ternaryf(
-		"ts_engine",
-		!lo.Contains(tsEngines, cfg.TSEngine),
-		"invalid time-series engine %s",
-		cfg.TSEngine,
-	)
 	v.Ternary("permissions", cfg.Perm == 0, "insufficient permission bits on directory")
 	v.Ternary("gorp_wait_warning", cfg.GorpWaitWarning < 0, "must not be negative")
+	v.Ternary(
+		"disk_reserve",
+		cfg.DiskReserve != nil && *cfg.DiskReserve < 0,
+		"must not be negative",
+	)
 	v.Ternaryf(
 		"version",
 		!*cfg.InMemory && !version.IsDev(cfg.Version) && !version.Valid(cfg.Version),
@@ -279,8 +242,6 @@ func (cfg LayerConfig) Report() alamos.Report {
 		"dirname":                cfg.Dirname,
 		"permissions":            cfg.Perm,
 		"in_memory":              cfg.InMemory,
-		"kv_engine":              cfg.KVEngine.String(),
-		"ts_engine":              cfg.TSEngine.String(),
 		"version":                cfg.Version,
 		"update_backup_disabled": cfg.UpdateBackupDisabled,
 		"reads_checked":          cfg.ReadsChecked,
@@ -305,6 +266,8 @@ type Layer struct {
 	// none. The caller commits it before the Core serves clients. If the Core fails
 	// before that, the caller closes the Layer, then undoes the update.
 	Update *Update
+	// disk is nil when nothing watches the free space.
+	disk *disk
 	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
@@ -444,19 +407,28 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
+	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
 	return l, nil
 }
 
-// Run runs the time-series engine and the Gorp DB until ctx ends or one of them fails,
-// then waits for both to stop and returns the first error. Writes to the engine, its
-// streamers, and the opening of Gorp tables with indexes or references need Run to
-// run. Call Run once.
+// Run runs the time-series engine, the Gorp DB, and the watch of the free space until
+// ctx ends or one of them fails, then waits for all to stop and returns the first
+// error. Writes to the engine, its streamers, and the opening of Gorp tables with
+// indexes or references need Run to run. Call Run once.
 func (s *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return s.TS.Run(ctx) })
 	g.Go(func() error { return s.Gorp.Run(ctx) })
+	if s.disk != nil {
+		g.Go(func() error { return s.disk.run(ctx) })
+	}
 	return g.Wait()
 }
+
+// DiskFull reports whether the disk has no room for telemetry. The first reading comes
+// in OpenLayer, and the later ones while Run runs. It never blocks and is safe for
+// concurrent use.
+func (s *Layer) DiskFull() bool { return s.disk != nil && s.disk.full.Load() }
 
 // Close closes the Layer, releasing the lock on the storage directory. Close
 // must be called when the Layer is no longer in use, and after Run returns. The caller
@@ -476,9 +448,6 @@ func (s *Layer) KVSize() telem.Size { return s.KV.Size() }
 
 // TSSize returns the disk space used by the time-series store in bytes.
 func (s *Layer) TSSize() telem.Size { return s.TS.Metrics().DiskSize }
-
-// Size returns the total disk space used by the storage layer in bytes.
-func (s *Layer) Size() telem.Size { return s.KVSize() + s.TSSize() }
 
 func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 	kvFS, tsFS := cfg.KVFS, cfg.TSFS
@@ -675,12 +644,6 @@ func openPebbleCache(cfg LayerConfig) (*pebble.Cache, io.Closer, error) {
 }
 
 func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
-	if cfg.KVEngine != KVEnginePebble {
-		return nil, errors.Newf(
-			"[storage] - unsupported key-value engine: %s",
-			cfg.KVEngine,
-		)
-	}
 	ins := cfg.Child("kv")
 	dirname := fs.PathJoin(cfg.Dirname, kvDir)
 	requiresMigration, err := pebblekv.RequiresMigration(dirname, fs)
@@ -733,12 +696,6 @@ func openTS(
 	fs xfs.FS,
 	db kv.DB,
 ) (*cesium.DB, error) {
-	if cfg.TSEngine != TSEngineCesium {
-		return nil, errors.Newf(
-			"[storage] - unsupported time-series engine: %s",
-			cfg.TSEngine,
-		)
-	}
 	held, err := readIdentity(db)
 	if err != nil {
 		return nil, err

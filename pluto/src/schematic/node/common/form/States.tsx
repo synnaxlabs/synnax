@@ -8,8 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { enumeration } from "@synnaxlabs/client";
-import { Form } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -28,19 +26,6 @@ export const EnumerationField = ({
   path,
   symbolName,
 }: EnumerationFieldProps): ReactElement => {
-  const { set, remove } = Form.useContext();
-  const { name } = Label.useNamed();
-  const key = Form.useFieldValue(path, { optional: true }) ?? undefined;
-  return (
-    <Input.Item label="Enumeration" padHelpText={false}>
-      <Enumeration.Picker
-        value={key}
-        onChange={(next) => (next == null ? remove(path) : set(path, next))}
-        draft={() => ({
-          name: name.trim() || symbolName,
-          entries: Enumeration.createEntries(),
-        })}
-      />
-    </Input.Item>
-  );
+  const draftName = Label.useDraftName(symbolName);
+  return <Enumeration.Field path={path} draftName={draftName} />;
 };

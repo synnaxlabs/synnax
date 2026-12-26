@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -398,9 +399,11 @@ func (e *engine) reaching(
 	return segs, true, nil
 }
 
-// usersOf returns the keys of snap other than clock whose segments, or live records in
-// the parts of the last head over all time, name clock as their clock. Call it between
-// a register and its unregister. It returns the errors of checkpoint.Cache.Users.
+// usersOf returns the keys other than clock with a segment of snap, or a record in the
+// parts of the last head, that names clock as its clock. It can also return a deleted
+// key, or one with no sample left on clock, until a checkpoint marks its records dead.
+// Call it between a register and its unregister. It returns the errors of
+// checkpoint.Cache.Users.
 func (e *engine) usersOf(
 	snap *state.Snapshot,
 	clock ChannelKey,
@@ -421,23 +424,7 @@ func (e *engine) usersOf(
 		return nil, err
 	}
 	for _, u := range records {
-		i, ok := slices.BinarySearchFunc(
-			snap.Channels,
-			u.Key,
-			func(ch *state.Channel, key ChannelKey) int {
-				return cmp.Compare(ch.Key, key)
-			},
-		)
-		if !ok {
-			continue
-		}
-		ch, part := snap.Channels[i], u.Segment.Part
-		if ch.Oldest != 0 && ch.Oldest <= part && part <= ch.Newest &&
-			!slices.ContainsFunc(ch.Kills, func(k state.Kill) bool {
-				return k.Segment == u.Segment.ID
-			}) {
-			users.Add(u.Key)
-		}
+		users.Add(u.Key)
 	}
 	return users, nil
 }
@@ -524,18 +511,22 @@ func (c *checker) cut(ctx context.Context, clock ChannelKey, spans []badSpan) er
 		return cmp.Compare(aFrom, bFrom)
 	})
 	for len(spans) > 0 {
-		timed, n, err := c.cutEntry(clock, spans)
+		keys, n, err := c.cutEntry(clock, spans)
 		if err != nil {
 			return err
 		}
 		var entry []badSpan
 		spans, entry = spans[:len(spans)-n], spans[len(spans)-n:]
+		if len(keys) == 0 {
+			// A delete took the samples after the check read them.
+			continue
+		}
 		samples, tr := 0, entry[0].timeRange()
 		for _, b := range entry {
 			samples += int(b.n)
 			tr = tr.Union(b.timeRange())
 		}
-		for _, key := range append(timed, clock) {
+		for _, key := range keys {
 			c.history(ctx, HistoryChange{Key: key, TimeRange: tr})
 		}
 		done, ok := c.cuts[clock]
@@ -544,7 +535,8 @@ func (c *checker) cut(ctx context.Context, clock ChannelKey, spans []badSpan) er
 		}
 		done.samples += samples
 		done.tr = done.tr.Union(tr)
-		done.timed.Add(timed...)
+		done.timed.Add(keys...)
+		done.timed.Remove(clock)
 		c.cuts[clock] = done
 	}
 	return nil
@@ -565,15 +557,15 @@ func (c *checker) warnCuts() {
 }
 
 // cutEntry cuts the samples of the last of spans, as many as fit in one log entry and
-// whose Tombstones fall in each key, and returns the keys that clock times where it cut
-// a sample, and the number of spans that it cut. The cuts are by position, since the
-// stamps there do not rise. A span inside its pointer splits it around the span, and
-// one that reaches the end of its pointer cuts it there. The timed keys go first, since
-// the state refuses a cut of a range of clock that a key still uses.
+// whose Tombstones fall in each key, and returns the keys where it cut a sample, and
+// the number of spans that it took. The cuts are by position, since the stamps there do
+// not rise. A span inside its pointer splits it around the span, and one that reaches
+// the end of its pointer cuts it there. The keys that clock times go first, since the
+// state refuses a cut of a range of clock that a key still uses.
 func (c *checker) cutEntry(
 	clock ChannelKey,
 	spans []badSpan,
-) (timed []ChannelKey, _ int, _ error) {
+) (cut []ChannelKey, _ int, _ error) {
 	drops := c.e.state.Drops()
 	snap, err := c.e.state.Snapshot()
 	if err != nil {
@@ -628,21 +620,20 @@ func (c *checker) cutEntry(
 	for _, of := range ofs {
 		n = min(n, falling(of))
 	}
-	timed, ts := lastTombstones(keys, clock, ofs, n)
+	cut, ts := lastTombstones(keys, ofs, n)
 	if err = d.Log(ts); err != nil {
 		return nil, 0, err
 	}
-	return timed, n, nil
+	return cut, n, nil
 }
 
 // lastTombstones returns the Tombstones of the last n spans of each of keys from ofs,
-// last span first, and the keys other than clock that they cut.
+// last span first, and the keys that they cut.
 func lastTombstones(
 	keys []ChannelKey,
-	clock ChannelKey,
 	ofs [][]*log.Tombstone,
 	n int,
-) (timed []ChannelKey, ts []*log.Tombstone) {
+) (cut []ChannelKey, ts []*log.Tombstone) {
 	ts = make([]*log.Tombstone, 0, len(keys)*n)
 	for i, of := range ofs {
 		of = slices.DeleteFunc(
@@ -650,12 +641,12 @@ func lastTombstones(
 			func(t *log.Tombstone) bool { return t == nil },
 		)
 		slices.Reverse(of)
-		if keys[i] != clock && len(of) > 0 {
-			timed = append(timed, keys[i])
+		if len(of) > 0 {
+			cut = append(cut, keys[i])
 		}
 		ts = append(ts, of...)
 	}
-	return timed, ts
+	return cut, ts
 }
 
 // falling returns how many of the last spans of an entry can cut a key in it, from of,
@@ -686,12 +677,11 @@ func (c *checker) tombstones(
 	spans []badSpan,
 	tr telem.TimeRange,
 ) ([]*log.Tombstone, error) {
-	segs, found, err := c.e.reaching(key, tr.Start, tr.End-1)
+	// The state can lack key here: a removal that checked the claims before the cut
+	// began can still log its Drop. Then key holds no sample.
+	segs, _, err := c.e.reaching(key, tr.Start, tr.End-1)
 	if err != nil {
 		return nil, channel.Wrap(key, err)
-	}
-	if !found {
-		return nil, nil
 	}
 	ts := make([]*log.Tombstone, len(spans))
 	for _, seg := range segs {
@@ -823,7 +813,7 @@ func (c *checker) cutAt(
 // the Check, so the file stays for the orphan pass of the next open. It returns an
 // error that wraps state.ErrStale when a Drop took key.
 func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
-	name := checkName(key, seg.ID)
+	name := names.Check(key, seg.ID)
 	b := c.sg.com.EncodeChecks(c.sg.from, c.sg.sums)
 	if err := c.writeChecks(key, name, b); err != nil {
 		return err
@@ -853,7 +843,7 @@ func (c *checker) writeChecks(key ChannelKey, name string, b []byte) error {
 	if err := c.createChecks(key, name, b); err != nil {
 		return err
 	}
-	err := c.e.fs.SyncDir(keyToDirName(key))
+	err := c.e.fs.SyncDir(names.Dir(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.Wrapf(state.ErrStale, "a Drop took key %d during the sync of "+
 			"%s: %v", key, name, err)

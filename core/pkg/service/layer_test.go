@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -75,6 +76,7 @@ import (
 	lineplotv0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logv0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -160,6 +162,19 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 			)
 		}),
 	})).To(Succeed())
+}
+
+// forgetApplied records in db that the migration with key of namespace has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
+	GinkgoHelper()
+	applied := []byte("gorp.migration." + namespace)
+	raw, closer := MustSucceed2(db.Get(applied))
+	var keys []string
+	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(keys).To(ContainElement(key))
+	Expect(db.Set(ctx, applied, MustSucceed(json.Marshal(lo.Without(keys, key))))).
+		To(Succeed())
 }
 
 // storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
@@ -1508,6 +1523,53 @@ var _ = Describe("Layer", func() {
 		})
 	})
 
+	Describe("First setup", func() {
+		var (
+			node testutil.Node
+			cfg  service.LayerConfig
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			cfg = service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "root"},
+				RootPasswordFile: filepath.Join(GinkgoT().TempDir(), "root-password"),
+			}
+		})
+		// report opens a layer, and returns the first report of its setup, or nil when
+		// nothing is left.
+		report := func(ctx SpecContext) *installation.Setup {
+			GinkgoHelper()
+			l := MustOpenContext(svclayer.Open(ctx, node, cfg))
+			watched, stop := context.WithCancel(ctx)
+			defer stop()
+			var left *installation.Setup
+			Expect(l.Setup.Watch(watched, func(s *installation.Setup) {
+				left = s
+				stop()
+			})).To(Succeed())
+			return left
+		}
+		It("Should be left while the generated password logs in", func(
+			ctx SpecContext,
+		) {
+			Expect(report(ctx)).To(Equal(&installation.Setup{Username: "root"}))
+		})
+		It("Should not be left with a password in the start settings", func(
+			ctx SpecContext,
+		) {
+			cfg.RootCredentials.Password = "p"
+			Expect(os.WriteFile(cfg.RootPasswordFile, []byte("p"), 0o600)).To(Succeed())
+			Expect(report(ctx)).To(BeNil())
+		})
+		It("Should not be left when no person can log in with a password", func(
+			ctx SpecContext,
+		) {
+			cfg.AuthMethods = []auth.Method{auth.MethodAPIKey}
+			Expect(report(ctx)).To(BeNil())
+			Expect(cfg.RootPasswordFile).To(BeAnExistingFile())
+		})
+	})
+
 	Describe("Root password rotation log", func() {
 		var (
 			node testutil.Node
@@ -1961,6 +2023,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("LabjackDevice", resource.TypeLabjackDevice),
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
+		Entry("LogixController", resource.TypeLogixController),
 		Entry("MqttBroker", resource.TypeMqttBroker),
 		Entry("ModbusServer", resource.TypeModbusServer),
 		Entry("NiChassis", resource.TypeNIChassis),
@@ -2195,6 +2258,28 @@ var _ = Describe("Resource search", Ordered, func() {
 		})).To(ConsistOf(c.ResourceID()))
 	})
 
+	It("Should find Logix controllers by name", func(ctx SpecContext) {
+		c := logixcontroller.Controller{
+			Key:     uuid.New(),
+			Rack:    layer.Rack.EmbeddedKey,
+			Name:    "Turbine PLC",
+			Address: net.Address{Host: "turbine"},
+			Path:    "1,0",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[logixcontroller.Key, *logixcontroller.Controller]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "turbine",
+			Types: []resource.Type{resource.TypeLogixController},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
+	})
+
 	It("Should find Modbus servers by name", func(ctx SpecContext) {
 		s := modbusserver.Server{
 			Key:  uuid.New(),
@@ -2258,7 +2343,7 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Log.NewWriter(tx).Create(ctx, &lg)
 		})).To(Succeed())
-		tb := table.Table{Name: "Table", Group: &g.Key}
+		tb := defaults.Fill(table.Table{Name: "Table", Group: &g.Key})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())

@@ -18,7 +18,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Status as PStatus } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
+import { DataType, deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Asset } from "@/feature/sift/asset";
@@ -43,9 +43,10 @@ const Properties = () => (
   />
 );
 
-// Sift stores only persisted channels.
+// Sift stores only persisted channels, and no video.
 const CHANNEL_QUERY: Channel.ListQuery = {
   where: {
+    not: { dataType: { eq: DataType.VIDEO } },
     virtual: false,
     builtin: { eq: false },
   },

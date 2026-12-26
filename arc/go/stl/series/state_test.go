@@ -135,6 +135,36 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
+	Describe("Mutable", func() {
+		It("Should return the stored series of a handle", func() {
+			ser := telem.NewSeriesV[int64](1, 2)
+			h := s.Store(ser)
+			Expect(MustBeOK(s.Mutable(h))).To(Equal(ser))
+		})
+
+		It("Should return false for an unknown handle", func() {
+			_, ok := s.Mutable(42)
+			Expect(ok).To(BeFalse())
+		})
+
+		It("Should copy a view one time", func() {
+			shared := telem.NewSeriesV[int64](1, 2)
+			h := s.StoreView(shared)
+			MustBeOK(s.Mutable(h)).SetValueAt(0, int64(9))
+			MustBeOK(s.Mutable(h)).SetValueAt(1, int64(8))
+			Expect(MustBeOK(s.Get(h)).Unmarshal[int64]()).To(Equal([]int64{9, 8}))
+			Expect(shared.Unmarshal[int64]()).To(Equal([]int64{1, 2}))
+		})
+
+		It("Should count the copy of a view toward MaxBytes", func() {
+			h := s.StoreView(telem.MakeSeries(telem.Uint8T, series.MaxBytes/2+1))
+			s.Store(
+				telem.MakeSeries(telem.Uint8T, series.MaxBytes/2-series.HandleBytes*2),
+			)
+			Expect(func() { s.Mutable(h) }).To(PanicWith(series.ErrLimit))
+		})
+	})
+
 	Describe("Limits", func() {
 		It("Should hold one small series for each of 100,000 samples", func() {
 			ser := telem.NewSeriesV[uint8](1)

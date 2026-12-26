@@ -103,6 +103,7 @@ const setupStore = (
   opts: Partial<{
     isUndoable: (a: Action) => boolean;
     kindOf: (acts: Action[]) => string;
+    compact: (acts: Action[]) => Action[];
     coalesceWindow: TimeSpan;
     stackCap: number;
     now: () => TimeStamp;
@@ -138,6 +139,7 @@ const setupStore = (
     encode: opts.encode,
     isUndoable: opts.isUndoable,
     kindOf: opts.kindOf,
+    compact: opts.compact,
     createOf: (a) => (a.type === "create" ? a.doc : undefined),
     coalesceWindow: opts.coalesceWindow,
     stackCap: opts.stackCap,
@@ -713,6 +715,33 @@ describe("actions.Controller", () => {
       controller.prepareUndo("k")?.commit();
       expect(controller.prepareRedo("k")?.actions).toEqual([
         { type: "set", key: "a", value: 1 },
+      ]);
+    });
+
+    it("compacts the actions of an undo and a redo, not the entry", async () => {
+      const compact = (acts: Action[]) =>
+        actions.compact(
+          acts,
+          (a) => (a.type === "set" ? a.key : undefined),
+          () => true,
+        );
+      const { docs, controller, send } = setupStore({ compact });
+      prime(docs, "k", { a: 0, b: 0 });
+      const tx = controller.transaction("k");
+      for (let i = 1; i <= 5; i++)
+        await controller.dispatch("k", [set("a", i), set("b", -i)]);
+      await tx.commit({ gathers: true });
+      send.mockClear();
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+      expect(await controller.redo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 5, b: -5 });
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+      expect(send.mock.calls.map(([, acts]) => acts)).toEqual([
+        [set("b", 0), set("a", 0)],
+        [set("a", 5), set("b", -5)],
+        [set("b", 0), set("a", 0)],
       ]);
     });
 
@@ -2239,6 +2268,28 @@ describe("actions.Controller", () => {
       expect(valuesSeen(encode)).toEqual([{ a: 0 }, { a: 1 }, { a: 1, b: 2 }]);
     });
 
+    it("reduces the actions before a path action together, and none after the last one", async () => {
+      const encode = createEncode();
+      const reduce = vi.fn(reducer);
+      const { docs, controller, send } = setupStore({ encode, reduce });
+      prime(docs, "k", { a: 0 });
+      const tag = (key: string): Action => ({ type: "tag", key, tag: "t" });
+      const around = (path: Action): Action[] => [
+        tag("x"),
+        tag("y"),
+        path,
+        tag("z"),
+        tag("w"),
+      ];
+      const sent = around(set("a", 1));
+      await controller.dispatch("k", around(set("A", 1)));
+      expect(send).toHaveBeenCalledWith("k", sent, expect.any(String));
+      expect(reduce.mock.calls.map(([, acts]) => acts)).toEqual([
+        sent.slice(0, 2),
+        sent,
+      ]);
+    });
+
     it("sends undo and redo actions as they are stored", async () => {
       const encode = createEncode();
       const { docs, controller, send } = setupStore({ encode });
@@ -2991,6 +3042,30 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 1, b: 4, c: 2 } });
     });
 
+    it("applies a pending dispatch once on a create that another writer sends", async () => {
+      const { send, calls } = createHeldSend();
+      // Adds instead of sets, so a second apply shows.
+      const reduce: typeof reducer = (doc, acts) =>
+        reducer(
+          doc,
+          acts.map((a) =>
+            a.type === "set" ? { ...a, value: (doc.values[a.key] ?? 0) + a.value } : a,
+          ),
+        );
+      const { docs, controller } = setupStore({ send, reduce });
+      prime(docs, "k", { a: 1, b: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 10)]);
+      controller.applyRemote("k", 1, "", [
+        { type: "create", doc: { values: { a: 1 } } },
+      ]);
+      expect(docs.get("k")).toEqual({ values: { a: 11 } });
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 10)]);
+      expect(docs.get("k")).toEqual({ values: { a: 11 } });
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
     it("applies a frame whose dispatch key is not pending as foreign", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -3138,7 +3213,7 @@ describe("actions.Controller", () => {
       docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
       await controller.dispatch("k", [set("a", 1)]);
       const refreshed = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       controller.applyRemote("k", 2, send.mock.calls[0][2], [set("a", 1)]);
       held.calls[0](readOf(3, { a: 1, b: 5 }));
       await refreshed;
@@ -3150,7 +3225,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore({ fetch: held.fetch });
       docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
       const refreshed = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       controller.applyRemote("k", 2, "foreign", [set("a", 1)]);
       held.calls[0](readOf(3, { a: 1, b: 5 }));
       await refreshed;
@@ -3162,7 +3237,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore({ fetch: held.fetch });
       docs.ingest("k", { values: { a: 0 } }, { seq: 10 });
       const refreshed = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       controller.applyRemote("k", 9, "foreign", [set("a", 0)]);
       held.calls[0](readOf(12, { a: 3 }));
       await refreshed;
@@ -3182,7 +3257,7 @@ describe("actions.Controller", () => {
       const { docs, epochs, downs, controller } = setupStore({ fetch: held.fetch });
       docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
       const refreshed = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       controller.applyRemote("k", 2, "foreign", [set("a", 1)]);
       downs.notify();
       docs.streamOpened();
@@ -3197,7 +3272,7 @@ describe("actions.Controller", () => {
       // frame.
       held.calls[1](readOf(3, { a: 1, b: 0 }));
       await reconciled;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      await expect.poll(() => held.calls).toHaveLength(3);
       held.calls[2](readOf(3, { a: 1, b: 0 }));
       await sleep.sleep(TimeSpan.milliseconds(1));
       expect(docs.get("k")?.values).toEqual({ a: 1, b: 3 });
@@ -3218,9 +3293,9 @@ describe("actions.Controller", () => {
       // The read holds the edit and a change that the stream missed.
       held.calls[0](readOf(3, { a: 1, b: 2 }));
       await reconciled;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       held.calls[1](readOf(3, { a: 1, b: 2 }));
-      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 }));
+      await expect.poll(() => docs.get("k")?.values).toEqual({ a: 1, b: 2 });
     });
 
     it("fetches the doc once after an edit when several reads skip it", async () => {
@@ -3229,9 +3304,9 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore({ send, fetch: held.fetch });
       docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
       const first = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       const second = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       const dispatched = controller.dispatch("k", [set("a", 1)]);
       held.calls[0](readOf(1, { a: 0, b: 0 }));
       held.calls[1](readOf(1, { a: 0, b: 0 }));
@@ -3242,7 +3317,7 @@ describe("actions.Controller", () => {
       controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 1)]);
       calls[0].resolve();
       await dispatched;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      await expect.poll(() => held.calls).toHaveLength(3);
       held.calls[2](readOf(2, { a: 1, b: 0 }));
       await sleep.sleep(TimeSpan.milliseconds(20));
       expect(held.calls).toHaveLength(3);
@@ -3254,16 +3329,16 @@ describe("actions.Controller", () => {
       const { docs } = setupStore({ fetch: held.fetch });
       docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
       const first = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       const second = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       docs.set("k", { values: { a: 0, b: 1 } });
       held.calls[0](readOf(1, { a: 0, b: 0 }));
       held.calls[1](readOf(1, { a: 0, b: 0 }));
       await Promise.all([first, second]);
-      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      await expect.poll(() => held.calls).toHaveLength(3);
       held.calls[2](readOf(2, { a: 5, b: 1 }));
-      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
+      await expect.poll(() => docs.get("k")?.values).toEqual({ a: 5, b: 1 });
       await sleep.sleep(TimeSpan.milliseconds(20));
       expect(held.calls).toHaveLength(3);
     });
@@ -3273,15 +3348,15 @@ describe("actions.Controller", () => {
       const { docs } = setupStore({ fetch: held.fetch });
       docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
       const first = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       const second = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       docs.set("k", { values: { a: 0, b: 1 } });
       held.calls[0](readOf(1, { a: 0, b: 0 }));
       await first;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      await expect.poll(() => held.calls).toHaveLength(3);
       held.calls[2](readOf(2, { a: 5, b: 1 }));
-      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
+      await expect.poll(() => docs.get("k")?.values).toEqual({ a: 5, b: 1 });
       held.calls[1](readOf(1, { a: 0, b: 0 }));
       await second;
       await sleep.sleep(TimeSpan.milliseconds(20));
@@ -3294,20 +3369,20 @@ describe("actions.Controller", () => {
       const { docs, errors } = setupStore({ fetch: held.fetch });
       docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
       const first = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       const second = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       docs.set("k", { values: { a: 0, b: 1 } });
       held.calls[0](readOf(1, { a: 0, b: 0 }));
       await first;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      await expect.poll(() => held.calls).toHaveLength(3);
       held.fails[2](new Error("fetch failed"));
-      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      await expect.poll(() => errors).toHaveLength(1);
       held.calls[1](readOf(1, { a: 0, b: 0 }));
       await second;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(4));
+      await expect.poll(() => held.calls).toHaveLength(4);
       held.calls[3](readOf(2, { a: 5, b: 1 }));
-      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
+      await expect.poll(() => docs.get("k")?.values).toEqual({ a: 5, b: 1 });
     });
 
     it("fetches the doc again when a frame during a plain refresh comes over a stale write", async () => {
@@ -3317,13 +3392,13 @@ describe("actions.Controller", () => {
       // A copy from before commit 1, written with no seq.
       docs.set("k", { values: { a: 0, b: 0 } });
       const refreshed = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       controller.applyRemote("k", 3, "foreign", [set("a", 3)]);
       held.calls[0](readOf(2, { a: 0, b: 1 }));
       await refreshed;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       held.calls[1](readOf(3, { a: 3, b: 1 }));
-      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 3, b: 1 }));
+      await expect.poll(() => docs.get("k")?.values).toEqual({ a: 3, b: 1 });
     });
 
     it("fetches the doc again when a write keeps out the read of its fetch", async () => {
@@ -3331,16 +3406,16 @@ describe("actions.Controller", () => {
       const { docs } = setupStore({ fetch: held.fetch });
       docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
       const refreshed = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       docs.set("k", { values: { a: 0, b: 1 } });
       held.calls[0](readOf(1, { a: 0, b: 0 }));
       await refreshed;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       docs.set("k", { values: { a: 0, b: 2 } });
       held.calls[1](readOf(2, { a: 5, b: 1 }));
-      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      await expect.poll(() => held.calls).toHaveLength(3);
       held.calls[2](readOf(3, { a: 5, b: 2 }));
-      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 2 }));
+      await expect.poll(() => docs.get("k")?.values).toEqual({ a: 5, b: 2 });
       await sleep.sleep(TimeSpan.milliseconds(20));
       expect(held.calls).toHaveLength(3);
     });
@@ -3354,13 +3429,13 @@ describe("actions.Controller", () => {
       controller.applyRemote("k", 3, "foreign", [set("a", 1)]);
       held.calls[0](readOf(2, { a: 0, b: 2 }));
       await reconciled;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       // A frame during the fetch again keeps its read out too.
       controller.applyRemote("k", 4, "foreign", [set("a", 2)]);
       held.calls[1](readOf(3, { a: 1, b: 2 }));
-      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      await expect.poll(() => held.calls).toHaveLength(3);
       held.calls[2](readOf(4, { a: 2, b: 2 }));
-      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 2, b: 2 }));
+      await expect.poll(() => docs.get("k")?.values).toEqual({ a: 2, b: 2 });
       await sleep.sleep(TimeSpan.milliseconds(20));
       expect(held.calls).toHaveLength(3);
     });
@@ -3369,18 +3444,18 @@ describe("actions.Controller", () => {
       const held = createHeldFetch();
       const { docs, controller } = setupStore({ fetch: held.fetch });
       const retrieved = docs.retrieve(["k"]);
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       // The stream missed the frame at seq 6, which set b to 6.
       docs.streamOpened();
       await docs.reconcile();
       held.calls[0](readOf(5, { a: 0, b: 0 }));
       await retrieved;
-      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      await expect.poll(() => held.calls).toHaveLength(2);
       controller.applyRemote("k", 7, "foreign", [set("a", 7)]);
       held.calls[1](readOf(6, { a: 0, b: 6 }));
-      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      await expect.poll(() => held.calls).toHaveLength(3);
       held.calls[2](readOf(7, { a: 7, b: 6 }));
-      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 7, b: 6 }));
+      await expect.poll(() => docs.get("k")?.values).toEqual({ a: 7, b: 6 });
     });
 
     it("fetches nothing more when a frame keeps out the read of a refresh", async () => {
@@ -3388,7 +3463,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore({ fetch: held.fetch });
       docs.ingest("k", { values: { a: 2, b: 2 } }, { seq: 4 });
       const refreshed = docs.retrieve(["k"], { refresh: true });
-      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      await expect.poll(() => held.calls).toHaveLength(1);
       controller.applyRemote("k", 6, "foreign", [set("b", 3)]);
       held.calls[0](readOf(5, { a: 2, b: 2 }));
       await refreshed;

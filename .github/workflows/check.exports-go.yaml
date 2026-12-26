@@ -8,10 +8,9 @@
 # included in the file licenses/APL.txt.
 
 # Reports every exported Go identifier that no other package uses, in every Go module
-# for three GOOS values. CI fails a change only on the findings it adds, for Linux and
-# Windows. It fails when the caller of an entry in .github/exports-go/ is no open branch
-# or pull request of this repository, because that caller never lands and the entry
-# hides its identifiers.
+# for three GOOS values. CI fails a change only on the findings it adds. It fails when
+# the caller of an entry in .github/exports-go/ is no open branch or pull request of
+# this repository, because that caller never lands and the entry hides its identifiers.
 
 name: Check - Go exports
 

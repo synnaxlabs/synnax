@@ -233,7 +233,7 @@ TEST(WriterTests, testWriteErrOnUnauthorized) {
 }
 
 /// @brief it should read a commit response without the unauthorized field as
-/// authorized.
+/// authorized, and one without the unsaved field as saved.
 TEST(WriterTests, testCommitResultFromProto) {
     grpc::framer::WriterResponse res;
     res.set_end(5);
@@ -242,6 +242,9 @@ TEST(WriterTests, testCommitResultFromProto) {
     ASSERT_EQ(authorized.end, x::telem::Timestamp(5));
     res.set_unauthorized(true);
     ASSERT_FALSE(synnax::framer::CommitResult::from_proto(res).authorized);
+    ASSERT_FALSE(authorized.unsaved);
+    res.set_unsaved(true);
+    ASSERT_TRUE(synnax::framer::CommitResult::from_proto(res).unsaved);
 }
 
 /// @brief it should report a commit without control and keep the writer open.

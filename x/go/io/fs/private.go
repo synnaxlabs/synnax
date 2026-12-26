@@ -33,3 +33,9 @@ func CreatePrivateDir(path string) error {
 	}
 	return err
 }
+
+// OwnByAdmins makes the local Administrators group of Windows the owner of the file at
+// path. A file that an administrator makes in Git Bash belongs to that account alone,
+// so a program that trusts only the group refuses it. This process must have the rights
+// of the group. OwnByAdmins does nothing on Linux and macOS.
+func OwnByAdmins(path string) error { return ownByAdmins(path) }

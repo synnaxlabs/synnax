@@ -123,20 +123,20 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			if err := l.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 				return err
 			}
-			tbl := table.Table{
+			tbl := defaults.Fill(table.Table{
 				Name:    "Table",
 				Project: &proj.Key,
 				Columns: []table.Column{{Key: "c0", Size: 80}},
 				Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{{
 					Key: "cell",
 					Config: defaults.Fill(table.CellConfig{
-						Variant: table.ValueCellConfig{
+						Variant: table.ReadoutCellConfig{
 							Channel:   key,
 							Sparkline: table.Sparkline{Channels: []channel.Key{key}},
 						},
 					}),
 				}}}},
-			}
+			})
 			if err := l.Table.NewWriter(tx).Create(ctx, &tbl); err != nil {
 				return err
 			}
@@ -281,7 +281,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		tbl := inProject(tbls, func(t table.Table) *project.Key {
 			return t.Project
 		}, imported)
-		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cell.Channel).To(Equal(key))
 		Expect(cell.Sparkline.Channels).To(Equal([]channel.Key{key}))

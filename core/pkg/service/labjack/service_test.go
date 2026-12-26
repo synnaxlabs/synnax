@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
@@ -549,7 +550,7 @@ var _ = Describe("Service", func() {
 				}))
 				freshDevices := MustSucceed(device.OpenService(
 					ctx,
-					device.ServiceConfig{DB: fresh, Status: freshStatus},
+					hardware.Config{DB: fresh, Status: freshStatus},
 				))
 				const t7Legacy, goneLegacy = "470010001", "470010002"
 				const t8Legacy, t4Legacy = "470010003", "470010004"

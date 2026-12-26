@@ -10,17 +10,22 @@
 package cert
 
 import (
+	"cmp"
+	"fmt"
+
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 )
 
-// NewCmd returns the command that generates self-signed certificates, with its ca and
-// node subcommands.
-func NewCmd() *cobra.Command {
+// NewCmd returns the command that generates self-signed certificates, with its ca,
+// node, and code subcommands. serviceDir returns the certificate directory of the Core
+// service, or an empty string when there is none.
+func NewCmd(serviceDir func() (string, error)) *cobra.Command {
 	group := &cobra.Command{
 		Use:   "cert",
 		Short: "Generate self-signed certificates for a Synnax Core",
@@ -28,6 +33,11 @@ func NewCmd() *cobra.Command {
 See each sub-command's help for details on how to use them.`,
 		Args: cobra.NoArgs,
 	}
+	group.AddCommand(newCACmd(), newNodeCmd(), newCodeCmd(serviceDir))
+	return group
+}
+
+func newCACmd() *cobra.Command {
 	caCmd := &cobra.Command{
 		Use:   "ca",
 		Short: "Generate a self-signed CA certificate",
@@ -43,7 +53,7 @@ See each sub-command's help for details on how to use them.`,
 				return err
 			}
 			defer func() { err = errors.Combine(err, closeLog()) }()
-			cfg := BuildCertFactoryConfig(ins)
+			cfg := BuildCertFactoryConfig(viper.GetViper(), ins)
 			if err = CheckDir(cfg.LoaderConfig); err != nil {
 				return err
 			}
@@ -54,6 +64,11 @@ See each sub-command's help for details on how to use them.`,
 			return factory.CreateCAPair()
 		},
 	}
+	AddFlags(caCmd)
+	return caCmd
+}
+
+func newNodeCmd() *cobra.Command {
 	nodeCmd := &cobra.Command{
 		Use:   "node",
 		Short: "Generate a self-signed node certificate",
@@ -69,7 +84,7 @@ See each sub-command's help for details on how to use them.`,
 				return err
 			}
 			defer func() { err = errors.Combine(err, closeLog()) }()
-			cfg := BuildCertFactoryConfig(ins)
+			cfg := BuildCertFactoryConfig(viper.GetViper(), ins)
 			if err = CheckDir(cfg.LoaderConfig); err != nil {
 				return err
 			}
@@ -91,8 +106,56 @@ See each sub-command's help for details on how to use them.`,
 			return factory.CreateNodePair()
 		},
 	}
-	AddFlags(caCmd)
 	AddFlags(nodeCmd)
-	group.AddCommand(caCmd, nodeCmd)
-	return group
+	return nodeCmd
+}
+
+func newCodeCmd(serviceDir func() (string, error)) *cobra.Command {
+	codeCmd := &cobra.Command{
+		Use:   "code",
+		Short: "Show the code of the CA certificate",
+		Long: "Show the code of the CA certificate. When the Console connects to this " +
+			"Core for the first time, it shows the code that it got. If both codes " +
+			"are the same, the Console reached this Core. Without --certs-dir, the " +
+			"command reads the certificates of the Core service, if there is one.",
+		Args: cobra.NoArgs,
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			return viper.BindPFlags(cmd.Flags())
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cmd.SilenceUsage = true
+			cfg := BuildLoaderConfig(viper.GetViper(), alamos.Instrumentation{})
+			if !viper.IsSet(FlagCertsDir) {
+				dir, err := serviceDir()
+				if err != nil {
+					return err
+				}
+				cfg.CertsDir = cmp.Or(dir, cfg.CertsDir)
+			}
+			code, err := readCode(cfg)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), code)
+			return err
+		},
+	}
+	AddFlags(codeCmd)
+	return codeCmd
+}
+
+// readCode returns the code of the CA certificate in the certificates folder.
+func readCode(cfg cert.LoaderConfig) (string, error) {
+	l, err := cert.NewLoader(cfg)
+	if err != nil {
+		return "", err
+	}
+	cas, err := l.LoadCAs()
+	if err != nil {
+		return "", errors.Wrap(err, "failed to read the CA certificate")
+	}
+	if len(cas) == 0 {
+		return "", errors.New("the CA certificate file holds no certificate")
+	}
+	return cert.Code(cert.Fingerprint(cas[0]))
 }

@@ -46,6 +46,7 @@ import {
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
 import { Synnax } from "@/synnax";
+import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
@@ -138,7 +139,7 @@ const EnumerationFields = ({
 }: EnumerationFieldsProps): ReactElement => {
   const shown = binding.enumeration ?? state.enumeration;
   const value = binding.default ?? state.default;
-  // A valve that draws hollow shows no default, so a pick of any entry sets one.
+  // A valve that shows no state shows no default, so a pick of any entry sets one.
   const stateless = Custom.isStateless(
     { ...state, enumeration: shown },
     { builtin, sourced: bind.sourced(binding), defaulted: binding.default != null },
@@ -508,7 +509,7 @@ const ControlForm = (): ReactElement => {
             label="Clickable"
             padHelpText={false}
           />
-          <NodeForm.ActivationDelayField />
+          <Command.DelayField />
         </Base.Section>
       )}
     </Base.Sections>

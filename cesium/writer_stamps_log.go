@@ -531,12 +531,14 @@ func (w *logWriter) writeData(
 			if w.streamed || w.stamps.source != 0 {
 				s.Clock = p.clock
 			}
-			w.track(lk, p.alignment, p.samples, p.first(), p.last())
-			if !w.unstored {
-				if err := w.append(ctx, lk, s.Data); err != nil {
-					w.putBack()
-					return fr, false, err
-				}
+			if err := w.store(ctx, lk, keyRange{
+				alignment: p.alignment,
+				samples:   p.samples,
+				first:     p.first(),
+				last:      p.last(),
+			}, p.times, s.Data); err != nil {
+				w.putBack()
+				return fr, false, err
 			}
 			if j == 0 {
 				fr.SetRawSeriesAt(i, s)
@@ -582,18 +584,19 @@ func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 func (w *logWriter) checkStamps() error {
 	var checked []keyRange
 	for _, lk := range w.batch {
-		w.end = max(w.end, lk.ranges[len(lk.ranges)-1].last)
-		if w.unstored || slices.EqualFunc(checked, lk.ranges, keyRange.sameSamples) {
+		ready := lk.ready()
+		w.end = max(w.end, ready[len(ready)-1].last)
+		if w.unstored || slices.EqualFunc(checked, ready, keyRange.sameSamples) {
 			continue
 		}
-		for rest := lk.ranges; len(rest) > 0; {
+		for rest := ready; len(rest) > 0; {
 			n, err := w.e.checkRanges(w.clock, rest)
 			if err != nil {
 				return channel.Wrap(lk.ch.Key, err)
 			}
 			rest = rest[n:]
 		}
-		checked = lk.ranges
+		checked = ready
 	}
 	return nil
 }

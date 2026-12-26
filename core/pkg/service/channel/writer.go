@@ -180,7 +180,7 @@ func (w Writer) checkDataType(
 
 // checkTypeChange returns a path error on the data type, wrapping
 // validate.ErrValidation, when the data type of c cannot change to dt: c is a built-in
-// channel, dt is not a known data type, or validateVideo refuses c with dt.
+// channel, or dt is not a known data type.
 func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 	var err error
 	switch {
@@ -192,9 +192,6 @@ func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 		)
 	case telem.CodeOf(dt) == telem.DataTypeCodeUnknown:
 		err = errors.Wrapf(validate.ErrValidation, "unknown data type %q", dt)
-	default:
-		c.DataType = dt
-		return validateVideo(c)
 	}
 	return validate.PathedError(err, "data_type")
 }
@@ -265,8 +262,7 @@ func (w Writer) CreateMany(
 // attaches a set of the data type. It is the write path of the calculation graph, which
 // derives the data type of each calculation output, so unlike Apply it does not refuse
 // a calculated channel. It returns an error wrapping validate.ErrValidation for a
-// built-in channel, an unknown data type, or a stored channel that would become a video
-// channel.
+// built-in channel or an unknown data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
@@ -491,9 +487,6 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 		if err := validateDescription(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
-		if err := validateVideo(ch); err != nil {
-			return validate.PathedError(err, strconv.Itoa(i))
-		}
 		if err := group.CheckMember(
 			ctx,
 			w.tx,
@@ -633,17 +626,6 @@ func (w Writer) allocateNew(
 	return written, nil
 }
 
-// validateVideo refuses a video channel that stores its samples, because Cesium has no
-// segment format for video yet.
-func validateVideo(ch Channel) error {
-	if ch.Virtual || ch.DataType != telem.VideoT {
-		return nil
-	}
-	return validate.PathedError(
-		validate.Errorf("a video channel must be virtual"), "data_type",
-	)
-}
-
 func sameGroup(a, b *group.Key) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -742,19 +724,15 @@ func (w Writer) refuseTakenNames(
 	newIndices []int,
 ) error {
 	for _, i := range newIndices {
-		s := siblingOf(channels[i].Group, channels[i].Name)
-		holder, found, err := w.svc.indexes.sibling.Taken(ctx, w.tx, s)
+		clash, found, err := w.svc.indexes.sibling.Taken(
+			ctx, w.tx, siblingOf(channels[i].Group, channels[i].Name),
+		)
 		if err != nil {
 			return err
 		}
-		if !found {
-			continue
+		if found {
+			return nameTaken(clash, siblings(channels))
 		}
-		return nameTaken(gorp.UniqueError{
-			Space:  group.SiblingSpace(resource.TypeChannel),
-			Holder: holder,
-			Value:  s,
-		}, siblings(channels))
 	}
 	return nil
 }
@@ -1033,6 +1011,7 @@ func checkChainedRenames(renamed []Channel, keys Keys, places []group.Sibling) e
 				Space:  group.SiblingSpace(resource.TypeChannel),
 				Holder: targetOf(k),
 				Value:  s,
+				Held:   s,
 			}
 		}
 	}

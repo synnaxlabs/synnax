@@ -49,6 +49,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// DiskFull is writer.ServiceConfig.DiskFull.
+	//
+	// [OPTIONAL] - Defaults to a disk that is never full.
+	DiskFull func() bool
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -68,6 +72,7 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
+	c.DiskFull = override.Nil(c.DiskFull, other.DiskFull)
 	return c
 }
 
@@ -103,6 +108,7 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		TS:              cfg.TS,
 		Writes:          writes,
 		RelayStopped:    s.relay.Stopped(),
+		DiskFull:        cfg.DiskFull,
 	}); err != nil {
 		return nil, err
 	}
@@ -238,8 +244,11 @@ func (s *Service) OnControlUpdate(
 	return s.writer.OnControlUpdate(handler)
 }
 
-// DeleteTimeRange deletes a time range in the specified channels. It fails with
-// control.ErrUnauthorized, naming the writer, when a writer holds part of tr.
+// DeleteTimeRange deletes a time range in the specified channels. It keeps the newest
+// saved sample of a channel that a writer records, and the writer goes on. It fails
+// with control.ErrUnauthorized, naming the writer, when a persist only writer holds
+// part of tr, and with validate.ErrValidation, naming the channel, when tr holds both
+// samples that a writer records and stored samples that are newer than them.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,

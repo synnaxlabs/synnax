@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -404,7 +405,7 @@ func (e *engine) usedInParts(
 
 // clockUsers returns, for each clock, the other keys with samples on it. It reads the
 // records of all keys in one pass. A part that it cannot read goes to the error
-// handler, and the users that only that part names stay out.
+// handler, and the users that only that part names can stay out.
 func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
 	users := make(map[ChannelKey]set.Set[ChannelKey])
 	return users, e.scanSegments(
@@ -439,12 +440,7 @@ func clockUsers(s *state.Snapshot) map[ChannelKey]set.Set[ChannelKey] {
 	return users
 }
 
-// droppedFile is the empty file that marks a channel directory as that of a dropped key
-// when Open would not remove it by its files alone, such as one with files of the old
-// layout. The Drop clears the intent of the key, so only the mark tells the next Open.
-const droppedFile = "0000000000000000.dropped"
-
-// markDropped writes droppedFile in the channel directory dir when dir holds a file
+// markDropped writes names.Dropped in the channel directory dir when dir holds a file
 // that cutShortFile does not report. The caller syncs dir.
 func markDropped(fs xfs.FS, dir string) error {
 	infos, err := fs.List(dir)
@@ -456,7 +452,7 @@ func markDropped(fs xfs.FS, dir string) error {
 	}) {
 		return nil
 	}
-	f, err := fs.Open(path.Join(dir, droppedFile), os.O_CREATE|os.O_WRONLY)
+	f, err := fs.Open(path.Join(dir, names.Dropped), os.O_CREATE|os.O_WRONLY)
 	if err != nil {
 		return err
 	}
@@ -468,7 +464,7 @@ func markDropped(fs xfs.FS, dir string) error {
 // Drop, which takes the key's segments out of the state and clears its intent. It
 // returns the sequence of the Drop.
 func (db *DB) dropKey(key ChannelKey) (uint64, error) {
-	dir := keyToDirName(key)
+	dir := names.Dir(key)
 	exists, err := db.fs.Exists(dir)
 	if err != nil {
 		return 0, err
@@ -477,7 +473,7 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 		if err = markDropped(db.fs, dir); err != nil {
 			return 0, err
 		}
-		if err = db.fs.Remove(path.Join(dir, channelFile)); err != nil {
+		if err = db.fs.Remove(path.Join(dir, names.Channel)); err != nil {
 			return 0, err
 		}
 		if err = db.fs.SyncDir(dir); err != nil {
@@ -493,7 +489,7 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 // reports whether it kept the directory. It keeps the files of an undone pointer log
 // layout and the segment files that a repair set aside, and then syncs the directory
 // so that the removals of the other files last. A failed sync is marked with
-// errUnsynced. It removes droppedFile only once the removals of the other files last,
+// errUnsynced. It removes names.Dropped only once the removals of the other files last,
 // so a removal that a crash or a failed sync cuts short leaves it for the next Open. A
 // missing directory counts as removed.
 func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
@@ -506,15 +502,15 @@ func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	}
 	dropped := false
 	for _, e := range entries {
-		dropped = dropped || e.Name() == droppedFile
-		kept = kept || undoneFile(e.Name()) || unrecoveredFile(e.Name())
+		dropped = dropped || e.Name() == names.Dropped
+		kept = kept || names.IsUndone(e.Name()) || names.IsUnrecovered(e.Name())
 	}
 	if !kept && !dropped {
 		return false, fs.Remove(name)
 	}
 	for _, e := range entries {
 		file := e.Name()
-		if undoneFile(file) || unrecoveredFile(file) || file == droppedFile {
+		if names.IsUndone(file) || names.IsUnrecovered(file) || file == names.Dropped {
 			continue
 		}
 		if err = fs.Remove(path.Join(name, file)); err != nil {
@@ -530,7 +526,7 @@ func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	if !kept {
 		return false, fs.Remove(name)
 	}
-	if err = fs.Remove(path.Join(name, droppedFile)); err != nil {
+	if err = fs.Remove(path.Join(name, names.Dropped)); err != nil {
 		return true, err
 	}
 	if err = fs.SyncDir(name); err != nil {
@@ -619,11 +615,7 @@ func (db *DB) deleteTimeRangeLog(
 	if len(ended) > 0 {
 		db.endClocks(ended)
 	}
-	changes := make([]HistoryChange, len(deleted))
-	for i, key := range deleted {
-		changes[i] = HistoryChange{Key: key, TimeRange: tr}
-	}
-	return changes, nil
+	return deleted, nil
 }
 
 // clocksLog returns the clocks of Clocks on the pointer log layout. It takes a
@@ -850,17 +842,18 @@ func (db *DB) readRangeDelete(
 	return keys, hidden, drops, nil
 }
 
-// clocksLast returns keys, which holds no key twice, with each key before the clocks of
-// its samples in tr. The state refuses the Tombstones of a clock ahead of those of a
-// key that it times. A key can be the clock of its old samples and have another clock
-// for its new ones, so the clocks come from every record in tr. No order serves two
-// keys that time each other in tr, and the state then refuses the delete. It returns
-// the error of a part that it cannot read. The caller holds a registered count and a
-// claim of tr in keys, since a cut or a commit in tr can change the order.
+// clocksLast returns the keys of the Ends of d, a delete from start on, with each key
+// before the clocks of its samples in its range. The state refuses the Tombstones of a
+// clock ahead of those of a key that it times. A key can be the clock of its old
+// samples and have another clock for its new ones, so the clocks come from every record
+// in the range. No order serves two keys that time each other there, and the state then
+// refuses the delete. It returns the error of a part that it cannot read. The caller
+// holds a registered count.
 func (e *engine) clocksLast(
-	keys []ChannelKey,
-	tr telem.TimeRange,
+	d *state.Delete,
+	start telem.TimeStamp,
 ) ([]ChannelKey, error) {
+	keys := lo.Map(d.Ends, func(ends state.Ends, _ int) ChannelKey { return ends.Key })
 	if len(keys) < 2 {
 		return keys, nil
 	}
@@ -871,6 +864,7 @@ func (e *engine) clocksLast(
 		if ch == nil {
 			continue
 		}
+		tr := start.Range(d.EndOf(key))
 		clocks[key] = memoryClocks(ch, tr)
 		if ch.Oldest == 0 {
 			continue
@@ -939,8 +933,9 @@ func (db *DB) endClocks(clocks []ChannelKey) {
 }
 
 // deleteRange logs a durable Tombstone of tr for each of keys with data in tr, in one
-// entry in the order of clocksLast, and returns those keys. After them, the entry holds
-// the Tombstones of the parts of tr in the stamps of each of clocks that no key outside
+// entry in the order of clocksLast, and returns the change of each of those keys. The
+// range of a key can end early, as beginDelete says. After them, the entry holds the
+// Tombstones of the parts of tr in the stamps of each of clocks that no key outside
 // keys uses, as many as fit in the entry. Further entries take the free parts that do
 // not fit, and a failure of one goes to the error handler. It ends a clock that no key
 // uses after an entry with a delete intent in place of its Tombstones, and returns it
@@ -953,7 +948,7 @@ func (e *engine) deleteRange(
 	clocks []ChannelKey,
 	drops uint64,
 	tr telem.TimeRange,
-) (deleted, ended []ChannelKey, _ error) {
+) (deleted []HistoryChange, ended []ChannelKey, _ error) {
 	if !e.appends.enter() {
 		return nil, nil, ErrDBClosed
 	}
@@ -963,37 +958,35 @@ func (e *engine) deleteRange(
 	// ends, so the cuts read no file that an unlink took.
 	count := e.register()
 	defer e.unregister(count)
-	d, err := e.state.BeginDelete(keys, drops, tr.Start, tr.End, clocks...)
-	if err != nil {
-		return nil, nil, err
-	}
-	// A channel Delete of a key that d claims waits for d to end.
+	// A channel Delete of a key that the delete claims waits for it to end.
 	defer e.askDelete()
 	rd := e.segmentReader()
 	defer e.giveSegmentReader(rd)
+	d, err := e.beginDelete(rd, keys, clocks, drops, tr)
+	if err != nil {
+		return nil, nil, err
+	}
 	byKey := lo.KeyBy(d.Ends, func(ends state.Ends) ChannelKey { return ends.Key })
 	// The begin can wait for a cut that gives a key samples in tr, so the order comes
 	// from the records that the claim holds in place.
-	order, err := e.clocksLast(
-		lo.Map(d.Ends, func(ends state.Ends, _ int) ChannelKey { return ends.Key }),
-		tr,
-	)
+	order, err := e.clocksLast(d, tr.Start)
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
 	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
-	deleted = make([]ChannelKey, 0, len(d.Ends))
+	deleted = make([]HistoryChange, 0, len(d.Ends))
 	for _, key := range order {
-		ends := byKey[key]
-		if buf == nil && variableEnds(ends) {
+		if buf == nil && variableEnds(byKey[key]) {
 			buf = make([]byte, segment.BlockSize)
 		}
-		t, err := e.tombstone(rd, buf, key, ends, tr)
+		change := HistoryChange{Key: key, TimeRange: tr}
+		change.TimeRange.End = d.EndOf(key)
+		t, err := e.tombstone(rd, buf, key, byKey[key], change.TimeRange)
 		if err != nil {
 			return nil, nil, errors.Join(err, d.Release())
 		}
 		if t != nil {
-			ts, deleted = append(ts, t), append(deleted, key)
+			ts, deleted = append(ts, t), append(deleted, change)
 		}
 	}
 	ts, rest, err := e.addFree(rd, d, ts, len(clocks))
@@ -1312,7 +1305,7 @@ func (r *stampReader) open(sp stampSpan) (*segment.Reader, error) {
 		}
 		r.h = r.e.budget.Open(
 			r.e.dataFS(sp.seg.File),
-			dataFileName(r.clock, sp.seg.ID, sp.seg.File),
+			names.Data(r.clock, sp.seg.ID, sp.seg.File),
 		)
 		r.hSeg, r.com = sp.seg.ID, com
 	}
@@ -1361,7 +1354,7 @@ func (e *engine) variableOffset(
 	}
 	h := e.budget.Open(
 		e.dataFS(edge.Segment.File),
-		dataFileName(key, edge.Segment.ID, edge.Segment.File),
+		names.Data(key, edge.Segment.ID, edge.Segment.File),
 	)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {

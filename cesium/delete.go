@@ -12,11 +12,11 @@ package cesium
 import (
 	"context"
 	"path"
-	"strconv"
 	"time"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -61,21 +61,6 @@ func (cfg GCConfig) Validate() error {
 	v.Positive("gc_threshold", cfg.Threshold)
 	v.Positive("gc_rate", cfg.Rate)
 	return v.Error()
-}
-
-func keyToDirName(ch ChannelKey) string { return strconv.FormatUint(uint64(ch), 10) }
-
-// dirNameToKey returns the key whose directory is name. A name that keyToDirName does
-// not write, such as 07, names no channel.
-func dirNameToKey(name string) (ChannelKey, error) {
-	key, err := strconv.ParseUint(name, 10, 32)
-	if err != nil {
-		return 0, err
-	}
-	if keyToDirName(ChannelKey(key)) != name {
-		return 0, errors.Newf("%s is not the directory of a channel", name)
-	}
-	return ChannelKey(key), nil
 }
 
 // Delete deletes the channels with the given keys and skips keys with no channel. It
@@ -131,7 +116,7 @@ func removeChannelDir(fs xfs.FS, name string) error {
 	}
 	undone := false
 	for _, e := range entries {
-		if undoneFile(e.Name()) {
+		if names.IsUndone(e.Name()) {
 			undone = true
 			continue
 		}
@@ -190,11 +175,21 @@ func (db *DB) Clocks(
 // handlers, so a handler may call the DB. DeleteTimeRange waits until Run or Close
 // starts, deletes from every channel or from none, and returns ErrDBClosed after Close
 // or the stop of Run. While the recovery entry of Open is pending, it deletes nothing
-// and returns the cause. A commit that reaches tr fails with a HeldError that also
-// wraps validate.ErrValidation, and DeleteTimeRange fails with a HeldError when the
-// claim of an open writer, or the range of a DeleteTimeRange in flight on one of its
-// channels, reaches tr. Otherwise, it waits until no other DeleteTimeRange is in flight
-// on one of its channels.
+// and returns the cause. A commit that reaches tr waits until the delete ends.
+// DeleteTimeRange fails with a HeldError when the claim of a bounded writer, or the
+// range of a DeleteTimeRange in flight on one of its channels, reaches tr. Otherwise,
+// it waits until no other DeleteTimeRange is in flight on one of its channels.
+//
+// A writer that is not bounded goes on during the delete. In each channel that it
+// records, the delete keeps the newest durable sample and each sample that is not
+// durable yet, and in an index each timestamp that a sample left needs. When tr also
+// holds data of such a channel that is newer than its recording, the delete deletes
+// nothing and returns an error that wraps validate.ErrValidation.
+//
+// In a channel of a type with keyframes, the delete can end before tr does: at the
+// keyframe that the first sample after tr needs. The delete of the clock of that
+// channel then ends there too, and a delete with nothing left before that keyframe
+// takes no sample of the channel.
 //
 // DeleteTimeRange also deletes, in the same entry, the parts of tr in the stamps of
 // each of clocks, a clock with no channel, that no key outside keys uses. Clocks

@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -156,6 +157,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 
 // Close closes the service and releases its resources.
 func (s *Service) Close() error { return s.table.Close() }
+
+// Observe returns an observable that notifies on each committed change to the stored
+// passwords.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Password]] {
+	return s.table.Observe()
+}
 
 // NewRetrieve opens a query for stored passwords.
 func (s *Service) NewRetrieve() Retrieve {

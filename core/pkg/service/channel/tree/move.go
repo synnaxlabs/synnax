@@ -25,100 +25,6 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// PlanMove returns the plan of the move of the channels keys to the channel folder to,
-// or out of any folder for nil, as seen by snap, with the picks of opts, and the token
-// that ApplyMove checks. A channel that moves onto the path of a tombstone heals it.
-// Each record that holds the deleted channel through a link that the heal moves is an
-// entry with the effect retarget, or keep when picked, and the choices retarget and
-// keep. The tombstone is an entry with the effect delete and its path, and offers no
-// choice. A record that holds the deleted channel only through links that a heal leaves
-// counts in Plan.Kept when opts.Allowed accepts it. Each Arc and calculation whose text
-// names a moved channel by its path, or by a bare name when the move puts the channel
-// in a folder, is an entry, as PlanRenameGroup lists it. A pick that no entry of its
-// record offers, or a folder that is not a channel folder, fails with a validation
-// error. A move onto a name that is taken fails as channel.Service.CheckMove does, so a
-// name whose holder opts.Allowed refuses fails only at the apply. pass is what
-// PrepareMove prepared, or nil.
-func (s *Service) PlanMove(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []channel.Key,
-	to *group.Key,
-	pass *TextPass,
-	opts impact.PlanOptions,
-) (impact.Plan, error) {
-	chosen, err := impact.NewPicks(opts)
-	if err != nil {
-		return impact.Plan{}, err
-	}
-	p, _, _, err := s.planMove(ctx, snap, keys, to, pass, chosen, opts.Allowed)
-	if err != nil {
-		return impact.Plan{}, err
-	}
-	if err = s.cfg.Channel.CheckMove(ctx, snap, keys, to, opts.Allowed); err != nil {
-		return impact.Plan{}, err
-	}
-	if p.Token, err = s.token(ctx, snap, moveChange, p); err != nil {
-		return impact.Plan{}, err
-	}
-	return p, nil
-}
-
-// ApplyMove moves the channels keys to the channel folder to in tx, or out of any
-// folder for nil, edits the text that names their paths, heals each tombstone at a new
-// path, with the picks of opts, as PlanMove plans. It plans the move in tx, as PlanMove
-// does, and fails with an impact.PlanChangedError before any write when opts.Token
-// names another plan. An empty token skips the check. With no picks and no token, the
-// plan it returns holds no entries; otherwise it holds the entries that it applied. A
-// channel whose new path holds a channel that the plan does not delete fails the move,
-// as channel.Writer.SetGroup does.
-func (s *Service) ApplyMove(
-	ctx context.Context,
-	tx gorp.Tx,
-	keys []channel.Key,
-	to *group.Key,
-	pass *TextPass,
-	opts impact.ApplyOptions,
-) (impact.Plan, error) {
-	chosen, err := impact.NewPicks(impact.PlanOptions{Picks: opts.Picks})
-	if err != nil {
-		return impact.Plan{}, err
-	}
-	p, h, t, err := s.planMove(ctx, tx, keys, to, pass, chosen, opts.Allowed)
-	if err != nil {
-		return impact.Plan{}, err
-	}
-	if p, err = s.check(ctx, tx, moveChange, p, opts.Token); err != nil {
-		return impact.Plan{}, err
-	}
-	w := s.cfg.Channel.NewWriter(tx)
-	if err = w.SetGroup(ctx, to, keys...); err != nil {
-		return impact.Plan{}, err
-	}
-	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
-		return impact.Plan{}, err
-	}
-	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {
-		return impact.Plan{}, err
-	}
-	if len(opts.Picks) == 0 && opts.Token == "" {
-		return impact.Plan{Records: p.Records}, nil
-	}
-	return p, nil
-}
-
-// PrepareMove prepares the text part of the plan of the move of the channels keys to
-// the folder to, outside the write lock, for PlanMove and ApplyMove.
-func (s *Service) PrepareMove(
-	ctx context.Context,
-	keys []channel.Key,
-	to *group.Key,
-) (*TextPass, error) {
-	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
-		return s.movePaths(ctx, snap, keys, to)
-	})
-}
-
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
 // with dispatchKey on their broadcast. When the actions change the path of the channel,
 // it edits the text that names the old path, and heals the tombstone at each new path
@@ -136,11 +42,7 @@ func (s *Service) Dispatch(
 	if err != nil {
 		return nil, err
 	}
-	holders, err := s.checkTexts(ctx, tx, c, pass)
-	if err != nil {
-		return nil, err
-	}
-	_, t, err := mergeTexts(nil, holders, nil)
+	_, t, err := s.mergeTexts(ctx, tx, c, pass, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -232,50 +134,6 @@ func sameGroup(a, b *group.Key) bool {
 		return a == b
 	}
 	return *a == *b
-}
-
-// planMove returns the plan of the move of keys to to with chosen, as PlanMove
-// describes, with no token, the heals that applying it makes, and its text part,
-// checked against pass. Plan.Kept counts only the records that allowed accepts, or
-// each record when allowed is nil.
-func (s *Service) planMove(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []channel.Key,
-	to *group.Key,
-	pass *TextPass,
-	chosen impact.Picks,
-	allowed func(resource.ID) (bool, error),
-) (impact.Plan, healing, texting, error) {
-	records := channel.ResourceIDsFromKeys(keys)
-	if to != nil {
-		_, folder, err := s.channelFolders(ctx, snap, []group.Key{*to})
-		if err != nil {
-			return impact.Plan{}, healing{}, texting{}, err
-		}
-		records = append(records, folder...)
-	}
-	moves := make(map[channel.Key]*group.Key, len(keys))
-	for _, k := range keys {
-		moves[k] = to
-	}
-	h, err := s.planHeals(ctx, snap, moves, nil, &chosen, allowed)
-	if err != nil {
-		return impact.Plan{}, healing{}, texting{}, err
-	}
-	c, err := s.movePaths(ctx, snap, keys, to)
-	if err != nil {
-		return impact.Plan{}, healing{}, texting{}, err
-	}
-	holders, err := s.checkTexts(ctx, snap, c, pass)
-	if err != nil {
-		return impact.Plan{}, healing{}, texting{}, err
-	}
-	entries, t, err := mergeTexts(h.entries, holders, &chosen)
-	if err != nil {
-		return impact.Plan{}, healing{}, texting{}, err
-	}
-	return impact.Plan{Records: records, Entries: entries, Kept: h.kept}, h, t, nil
 }
 
 // healing is the plan of the heals of a move, and what applying it leaves.

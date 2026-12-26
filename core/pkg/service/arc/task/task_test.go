@@ -1986,6 +1986,106 @@ var _ = Describe("Task", func() {
 		})
 	})
 
+	Describe("Graph converted to text", func() {
+		It("Should set the statuses that the graph of a comparison sets", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtualCh(ctx, "gt_status", telem.Float32T)
+			// alarm returns a graph that sets the status name when ch is above 500.
+			alarm := func(name string) graph.Graph {
+				nodes, configs := buildGraphNodes(
+					graphNodeSpec{
+						key: "on",
+						typ: "on",
+						cfg: map[string]any{"channel": ch.Key()},
+					},
+					graphNodeSpec{
+						key: "constant",
+						typ: "constant",
+						cfg: map[string]any{"value": 500},
+					},
+					graphNodeSpec{key: "gt", typ: "gt"},
+					graphNodeSpec{
+						key: "set",
+						typ: "status.set",
+						cfg: map[string]any{
+							"key_or_name": name,
+							"message":     "Pressure high",
+							"variant":     "error",
+						},
+					},
+				)
+				return graph.Graph{
+					Nodes:  nodes,
+					Inputs: configs,
+					Edges: graph.Edges{
+						{
+							Source: ir.Handle{Node: "on", Param: ir.DefaultOutputParam},
+							Target: ir.Handle{Node: "gt", Param: ir.LHSInputParam},
+						},
+						{
+							Source: ir.Handle{
+								Node:  "constant",
+								Param: ir.DefaultOutputParam,
+							},
+							Target: ir.Handle{Node: "gt", Param: ir.RHSInputParam},
+						},
+						{
+							Source: ir.Handle{Node: "gt", Param: ir.DefaultOutputParam},
+							Target: ir.Handle{Node: "set", Param: ir.DefaultInputParam},
+						},
+					},
+				}
+			}
+			// run runs factory on samples below and above 500, and returns the
+			// status named name that it sets.
+			run := func(factory driver.Factory, name string) status.Status[struct{}] {
+				GinkgoHelper()
+				t := newTask(ctx, factory)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV[float32](100, 400, 600),
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				var stat status.Status[struct{}]
+				Eventually(func(g Gomega) {
+					g.Expect(statusSvc.NewRetrieve[struct{}]().
+						Where(status.Match(func(
+							_ gorp.Context,
+							_ status.Retrieve[struct{}],
+							s *status.Status[struct{}],
+						) (bool, error) {
+							return s.Name == name, nil
+						})).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+				}).Should(Succeed())
+				return stat
+			}
+			fromName := "graph_" + uuid.New().String()[:8]
+			textName := "text_" + uuid.New().String()[:8]
+			root := symbol.NewRoot(
+				resolver.New(channelSvc, db),
+				slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
+			)
+			text := MustSucceed(graph.ToText(ctx, alarm(textName), root))
+			Expect(text).To(Equal("import ( status )\n\n" + ch.Name +
+				" -> gt(b=500) -> status.set(key_or_name=\"" + textName +
+				"\", message=\"Pressure high\", variant=\"error\")\n"))
+			fromGraph := run(newGraphFactory(alarm(fromName)), fromName)
+			fromText := run(newTextFactory(ctx, arc.Text{Raw: text}), textName)
+			Expect(fromText.Variant).To(Equal(fromGraph.Variant))
+			Expect(fromText.Message).To(Equal(fromGraph.Message))
+			Expect(fromText.Description).To(Equal(fromGraph.Description))
+		})
+	})
+
 	Describe("Time of a calculation", func() {
 		// reading is what an Arc that a time channel fired read in one cycle.
 		type reading struct {

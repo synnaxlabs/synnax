@@ -137,7 +137,7 @@ const around = (a: number, x: number): Extent => ({
 });
 
 /** body draws a closed body, such as a filter's, that hides the pipe inside it. */
-const body = (d: string, inner: string): string => fill(d) + fill(inner, true);
+const body = (d: string, inner: string): string => fill(d) + Sketch.inside(inner);
 
 interface ArrestorOptions {
   /** elements is the count of flame elements: two for a detonation arrestor. */
@@ -188,7 +188,7 @@ const arrestor =
     return {
       shapes:
         stroke(side(-1) + side(1), 2 * wall, { cap: "butt" }) +
-        fill(inside, true) +
+        Sketch.inside(inside) +
         stroke(xs.map(element).join(""), 0.75, { light: true, cap: "butt" }),
       x0: -L - 1,
       x1: L + (hood ? 3 : 1),

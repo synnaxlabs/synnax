@@ -61,8 +61,7 @@ var _ = Describe("Graph", func() {
 	Describe("ChannelKey", func() {
 		DescribeTable("Should read a number as a channel key",
 			func(v any, want uint32) {
-				k, ok := graph.ChannelKey(v)
-				Expect(ok).To(BeTrue())
+				k := MustBeOK(graph.ChannelKey(v))
 				Expect(k).To(Equal(want))
 			},
 			Entry("a decoded JSON number", float64(12), uint32(12)),
@@ -110,8 +109,9 @@ var _ = Describe("Graph", func() {
 					},
 				},
 			}
-			g = MustSucceed(graph.Parse(g))
-			Expect(g.Functions[0].Body.AST).ToNot(BeNil())
+			parsed := MustSucceed(graph.Parse(g))
+			Expect(parsed.Functions[0].Body.AST).ToNot(BeNil())
+			Expect(g.Functions[0].Body.AST).To(BeNil())
 		})
 
 		It("Should correctly parse a single function", func() {

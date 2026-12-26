@@ -9,6 +9,7 @@
 
 import "schemas/synnax/group"
 import "schemas/synnax/node"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/control"
 import "schemas/x/filter"
@@ -49,15 +50,21 @@ Name = string {
 }
 
 Tombstone struct {
-    key   Key        {
+    key     Key          {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name  Name       {
+    name    Name         {
         @doc value "is the name of the deleted channel."
     }
-    group group.Key? {
+    group   group.Key?   {
         @doc value "is the group of the deleted channel, if any."
+    }
+    project project.Key? {
+        @doc value """
+            is the project of a channel deleted from the top of the project. Absent for
+            a channel deleted from a group or from the Core-wide top.
+        """
     }
 
     @cpp omit
@@ -151,13 +158,13 @@ CommandStatePair struct {
         @doc value     "is the channel that commands the port."
         @ref direction read
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
     state   Key? {
         @doc value     "is the channel that holds the state of the port."
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
 
     @doc value  "is the pair of channels that writes to one port."
@@ -385,12 +392,17 @@ Where filter Channel {
     @go marshal
     @go output         "core/pkg/service/channel"
     @go request_output "core/pkg/api/channel"
+    @request project   project.Key """
+        is the project to read each path of the where in, and each name of a strict
+        where: from the top of the project and of the Core-wide part. An absent project
+        reads them in every project. A project that does not exist fails as not found.
+    """
     @request strict    """
         looks up each key, name, and path of the where as the Core does: a name is the
         channel of that name at the top level, and a missing one fails as not found. A
         strict where holds only key, name, and path matches, at the top level or as the
         branches of one or. A strict retrieve takes no search term, order, cursor, or
-        limit.
+        limit. A name or path at which several projects hold a channel fails.
     """
     @response type     APIChannel
 }

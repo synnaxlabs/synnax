@@ -9,7 +9,6 @@
 
 import {
   bounds,
-  color,
   DataType,
   MultiSeries,
   Series,
@@ -23,8 +22,6 @@ import * as z from "zod";
 import type { Factory } from "@/telem/aether/factory";
 import {
   AbstractSource,
-  type ColorSource,
-  type ColorSourceSpec,
   type NumberSource,
   type NumberSourceSpec,
   type Result,
@@ -46,8 +43,6 @@ export class StaticFactory implements Factory {
         return new FixedNumber(spec.props);
       case FixedString.TYPE:
         return new FixedString(spec.props);
-      case FixedColorSource.TYPE:
-        return new FixedColorSource(spec.props);
       case Clock.TYPE:
         return new Clock(spec.props);
       default:
@@ -159,22 +154,6 @@ export class Clock extends AbstractSource<typeof clockPropsZ> implements NumberS
   }
 }
 
-export const fixedColorSourcePropsZ = color.crudeZ;
-
-export type FixedColorSourceProps = z.infer<typeof fixedColorSourcePropsZ>;
-
-export class FixedColorSource
-  extends AbstractSource<typeof fixedColorSourcePropsZ>
-  implements ColorSource
-{
-  static readonly TYPE = "static-color";
-  schema = fixedColorSourcePropsZ;
-
-  value(): Result<color.Color> {
-    return success(color.construct(this.props));
-  }
-}
-
 export const fixedArray = (props: FixedArrayProps): SeriesSourceSpec => ({
   type: FixedSeries.TYPE,
   props,
@@ -194,13 +173,6 @@ export const fixedString = (value: string): StringSourceSpec => ({
   props: value,
   variant: "source",
   valueType: "string",
-});
-
-export const fixedColor = (color: color.Crude): ColorSourceSpec => ({
-  type: FixedColorSource.TYPE,
-  props: color,
-  variant: "source",
-  valueType: "color",
 });
 
 export const clock = (props: ClockProps): NumberSourceSpec => ({

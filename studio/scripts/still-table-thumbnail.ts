@@ -45,7 +45,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     for (const row of ["1", "2", "3", "4"])
       await resize(session, `Resize row ${row}`, { x: 0, y: 12 });
 
-    const { setText, setValue } = cells(session, COLUMNS);
+    const { setText, setReadout } = cells(session, COLUMNS);
 
     await setText(0, 0, "Location");
     await setText(0, 1, "Pressure");
@@ -53,8 +53,8 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const names = ["Tank", "Line", "Pump"];
     for (const [i, source] of sources.entries()) {
       await setText(i + 1, 0, names[i]);
-      await setValue(i + 1, 1, source.channels[0]);
-      await setValue(i + 1, 2, source.channels[1]);
+      await setReadout(i + 1, 1, source.channels[0]);
+      await setReadout(i + 1, 2, source.channels[1]);
     }
 
     await recordStill(session);

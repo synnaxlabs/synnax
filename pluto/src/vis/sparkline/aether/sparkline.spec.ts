@@ -113,6 +113,7 @@ const setup = ({ average, extremes, others = [], state = {} }: SetupProps) => {
       },
     },
     theming: { theme: THEME, fontURLs: [] },
+    render: canvasTest.record(),
   });
   const { line, onChange } = h.component;
   const layout = (
@@ -133,7 +134,7 @@ const setup = ({ average, extremes, others = [], state = {} }: SetupProps) => {
   ): canvasTest.RecordingCanvas => {
     const { upper2d } = canvasTest.record();
     const next = layout(props);
-    if (next != null) line.draw(upper2d, next, props.box ?? BOX, opacity, stale);
+    if (next != null) line.draw(upper2d, next, opacity, stale);
     return upper2d;
   };
   return { h, line, layout, draw, onChange };
@@ -520,13 +521,138 @@ describe("sparkline", () => {
 
     it("should fade a stale line and put the opacity back", () => {
       const canvas = setup({ average: ramp() }).draw({}, { opacity: 0.5, stale: true });
-      expect(callsOf(canvas, "set:globalAlpha").map(([a]) => a)).toEqual([0.2, 0.5]);
+      expect(callsOf(canvas, "set:globalAlpha").map(([a]) => a)).toEqual([
+        0.5, 0.2, 0.5,
+      ]);
     });
 
     it("should draw the other lines while the value has no samples", () => {
       const others = [createPoints([1, 2, 3])];
       const canvas = setup({ average: createPoints([]), others }).draw();
       expect(callsOf(canvas, "stroke")).toHaveLength(1);
+    });
+  });
+
+  describe("region", () => {
+    const tall = box.construct({ x: 100, y: 50 }, { width: 240, height: 120 });
+    const region = box.construct({ x: 100, y: 90 }, { width: 220, height: 60 });
+
+    it("should fill its region from edge to edge, whatever the number", () => {
+      [location.TOP_LEFT, location.CENTER].forEach((at) => {
+        const { plot, base, behind, bleeds } = layoutOf(
+          { average: ramp(), state: { region, filled: true } },
+          { box: tall, location: at },
+        );
+        expect(box.left(plot)).toBe(box.left(region));
+        expect(box.right(plot)).toBe(box.right(region));
+        expect(box.top(plot)).toBe(box.top(region));
+        expect(box.bottom(plot)).toBeLessThan(box.bottom(region));
+        expect(base).toBe(box.bottom(region));
+        expect(behind).toBe(false);
+        expect(bleeds).toBe(false);
+      });
+    });
+
+    it("should draw nothing in a region with no height", () => {
+      const flat = box.construct(box.topLeft(region), { width: 220, height: 0 });
+      const { layout } = setup({ average: ramp(), state: { region: flat } });
+      expect(layout({ box: tall })).toBeNull();
+    });
+  });
+
+  describe("marks", () => {
+    const wide = box.construct(box.topLeft(BOX), { width: 400, height: 80 });
+    const region = wide;
+    const marked = { region, marked: true };
+
+    it("should mark the greatest and the least sample where the line has them", () => {
+      const { marks, line } = layoutOf({ average: ramp(), state: marked });
+      const [stretch] = line ?? [];
+      expect(marks.map(({ text }) => text)).toEqual(["127.00", "0.00"]);
+      expect(marks[0].y).toBeCloseTo(stretch.at(-1)?.high ?? NaN);
+      expect(marks[1].y).toBeCloseTo(stretch[0].low);
+      expect(marks.map(({ y, textY }) => textY - y)).toEqual([0, 0]);
+    });
+
+    it("should mark the samples of the band, not of the average", () => {
+      const extremes = createPoints([-5, 9], [0, 0]);
+      const { marks } = layoutOf({ average: ramp(2), extremes, state: marked });
+      expect(marks.map(({ text }) => text)).toEqual(["9.00", "-5.00"]);
+    });
+
+    it("should end the lines where the room of the marks starts", () => {
+      const { plot, gutter } = layoutOf({ average: ramp(), state: marked });
+      expect(gutter).toBeGreaterThan(0);
+      expect(box.right(plot)).toBeCloseTo(box.right(region) - gutter);
+    });
+
+    it("should mark a flat line once", () => {
+      const average = createPoints([5, 5, 5, 5]);
+      const { marks } = layoutOf({ average, state: marked });
+      expect(marks.map(({ text }) => text)).toEqual(["5.00"]);
+    });
+
+    it("should keep the texts of two close samples apart", () => {
+      const noisy = Array.from({ length: 100 }, (_, i) => 100 + (i % 2));
+      const short = box.construct(box.topLeft(BOX), { width: 400, height: 40 });
+      const { marks } = layoutOf({
+        average: createPoints(noisy),
+        state: { region: short, marked: true },
+      });
+      const [greatest, least] = marks;
+      const between = least.y - greatest.y;
+      const textBetween = least.textY - greatest.textY;
+      expect(textBetween).toBeGreaterThan(between);
+      expect((greatest.textY + least.textY) / 2).toBeCloseTo(
+        (greatest.y + least.y) / 2,
+      );
+    });
+
+    it("should leave the marks out when they would take most of the room", () => {
+      const narrow = box.construct(box.topLeft(BOX), { width: 80, height: 80 });
+      const average = createPoints([-123456789, 123456789]);
+      const { marks, gutter, plot } = layoutOf({
+        average,
+        state: { region: narrow, marked: true },
+      });
+      expect(marks).toEqual([]);
+      expect(gutter).toBe(0);
+      expect(box.width(plot)).toBe(80);
+    });
+
+    it("should read no new points when a mark gets wider", () => {
+      const average = ramp();
+      const value = vi.spyOn(average.source, "value");
+      const { layout } = setup({ average, state: marked });
+      const before = layout()?.gutter;
+      const points = value.mock.lastCall?.[0]?.points;
+      average.set([0, 123456789]);
+      expect(layout()?.gutter).toBeGreaterThan(before ?? NaN);
+      expect(value.mock.lastCall?.[0]?.points).toBe(points);
+    });
+
+    it("should draw the marks of a stale line at full opacity", () => {
+      const canvas = setup({ average: ramp(), state: marked }).draw(
+        {},
+        { stale: true },
+      );
+      const ops = canvas.calls.map(({ op }) => op);
+      expect(callsOf(canvas, "fillText").map(([text]) => text)).toEqual([
+        "127.00",
+        "0.00",
+      ]);
+      const alphas = callsOf(canvas, "set:globalAlpha").map(([a]) => a);
+      expect(alphas).toEqual([1, 0.4, 1]);
+      expect(ops.lastIndexOf("fillText")).toBeLessThan(
+        canvas.calls.findIndex(
+          ({ op, args }) => op === "set:globalAlpha" && args[0] !== 1,
+        ),
+      );
+    });
+
+    it("should draw no marks unless asked", () => {
+      const canvas = setup({ average: ramp(), state: { region } }).draw();
+      expect(callsOf(canvas, "fillText")).toEqual([]);
     });
   });
 

@@ -65,6 +65,7 @@ from synnax import (
     license,
     lineplot,
     log,
+    logix,
     modbus,
     mqtt,
     ni,
@@ -80,6 +81,7 @@ from synnax import (
     tls,
     udp,
     video,
+    vis,
     websocket,
 )
 from synnax.access.policy import Policy
@@ -103,6 +105,7 @@ from synnax.exceptions import (
     Busy,
     ConfigurationError,
     ControlError,
+    DiskFullError,
     ExpiredLicense,
     ExpiredToken,
     InProgressError,
@@ -225,6 +228,7 @@ __all__ = [
     "CrudeTimestamp",
     "DataType",
     "Density",
+    "DiskFullError",
     "Edge",
     "Error",
     "ExpiredLicense",
@@ -318,6 +322,7 @@ __all__ = [
     "license",
     "lineplot",
     "log",
+    "logix",
     "modbus",
     "mqtt",
     "ni",
@@ -335,5 +340,6 @@ __all__ = [
     "tls",
     "udp",
     "video",
+    "vis",
     "websocket",
 ]

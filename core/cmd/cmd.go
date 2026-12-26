@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/cmd/repair"
+	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/cmd/version"
@@ -65,13 +66,13 @@ func NewCmd(opts start.Options) *cobra.Command {
 	addFlags(root)
 	root.AddCommand(
 		version.NewCmd(),
-		cert.NewCmd(),
+		cert.NewCmd(service.CertsDir),
 		start.NewCmd(opts),
 		update.NewCmd(release.DefaultConfig),
 		purge.NewCmd(),
 		repair.NewCmd(),
 	)
-	root.AddCommand(serviceCmds()...)
+	root.AddCommand(service.NewCmd())
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return errors.Mark(err, validate.ErrValidation)
 	})
@@ -92,7 +93,7 @@ func initConfig(pathPassed bool) error {
 		return nil
 	}
 	viper.SetConfigFile(cfgFile)
-	err := viper.ReadInConfig()
+	err := start.ReadConfigFile(viper.GetViper())
 	if !pathPassed && errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

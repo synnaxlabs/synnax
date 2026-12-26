@@ -538,9 +538,10 @@ struct WriterConfig {
     std::vector<channel::Key> channels;
 
     /// @brief sets where the time range that the writer claims begins. The claim keeps
-    /// late data and deletes of other callers out. With no start, the writer claims no
-    /// time until its first write, in every mode. A writer fails to open when stored
-    /// data on any of its channels holds start.
+    /// late data of other callers out, and that of a writer that only persists also
+    /// keeps their deletes out. With no start, the writer claims no time until its
+    /// first write, in every mode. A writer fails to open when stored data on any of
+    /// its channels holds start.
     x::telem::Timestamp start;
 
     /// @brief The control authority to set for each channel. If this vector is of
@@ -586,7 +587,8 @@ struct WriterConfig {
     /// @brief the channel whose stored stamps the channels of the writer take. Zero
     /// names no channel. The channels of the writer are then time group 0, and each
     /// frame holds its time: the stamps of stored samples of time_of. The Core refuses
-    /// a write with a time at which time_of has no stored sample.
+    /// a write with a time at which time_of has no stored sample, and fails a write
+    /// with synnax::errors::DISK_FULL while its disk is full.
     channel::Key time_of = 0;
 
     /// @brief when true, the Core stamps each frame when it arrives, and a frame that
@@ -626,6 +628,9 @@ struct CommitResult {
     /// @brief false if this commit lacked control of a channel, or if a write since the
     /// last reported commit was refused. Each refusal is reported once.
     bool authorized = false;
+    /// @brief true if the Core streamed a write since the last commit and did not save
+    /// it, because its disk was full. Each such write is reported once.
+    bool unsaved = false;
 
     /// @brief parses a commit result from a writer response. A response from a Core
     /// that does not send the unauthorized field reads as authorized.

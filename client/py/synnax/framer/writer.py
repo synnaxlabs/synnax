@@ -92,6 +92,7 @@ class WriterResponse(BaseModel):
     end: Timestamp
     err: ExceptionPayload
     authorized: bool
+    unsaved: bool = False
     # The keys that the time of the channels is under, in the reply to an open.
     clocks: list[channel.Key] | None = None
     # The key of the control subject, in the reply to an open.
@@ -108,6 +109,10 @@ class CommitResult(BaseModel):
     """False if the writer lacked control of a channel with samples to commit, or if
     the Core refused a write since the last commit. Each refused write is reported at
     one commit only. The writer stays open so that it can regain control."""
+    unsaved: bool = False
+    """True if the Core streamed a write since the last commit and did not save it,
+    because its disk was full. Each such write is reported at one commit only. The
+    writer saves again once the disk has room."""
 
 
 class _WSWriterCodec(WSCodec):
@@ -490,7 +495,11 @@ class Writer:
         if self._close_exc is not None:
             raise self._close_exc
         res = self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        return CommitResult(end=res.end, authorized=res.authorized)
+        return CommitResult(
+            end=res.end,
+            authorized=res.authorized,
+            unsaved=res.unsaved,
+        )
 
     def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during
@@ -724,7 +733,11 @@ class AsyncWriter:
         """
         with self._call(has_reply=True):
             res = await self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        return CommitResult(end=res.end, authorized=res.authorized)
+        return CommitResult(
+            end=res.end,
+            authorized=res.authorized,
+            unsaved=res.unsaved,
+        )
 
     async def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during

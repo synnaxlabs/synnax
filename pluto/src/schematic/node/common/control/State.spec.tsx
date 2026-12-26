@@ -13,14 +13,10 @@ import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import {
-  click,
-  createControl,
-  type TestControl,
-  TestProvider,
-} from "@/schematic/control/testutil";
+import { TestProvider } from "@/schematic/control/testutil";
 import { Control } from "@/schematic/node/common/control";
 import { Grid } from "@/schematic/node/common/grid";
+import { click, createControl, type TestControl } from "@/telem/control/parts/testutil";
 import { render } from "@/testutil";
 
 interface RenderOptions {

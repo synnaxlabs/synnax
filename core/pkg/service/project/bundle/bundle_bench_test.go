@@ -298,7 +298,7 @@ func benchLog(proj project.Key, n int, take func() channel.Key) log.Log {
 }
 
 func benchTable(proj project.Key, n int, take func() channel.Key) table.Table {
-	t := table.Table{Name: fmt.Sprintf("table_%d", n), Project: &proj}
+	t := defaults.Fill(table.Table{Name: fmt.Sprintf("table_%d", n), Project: &proj})
 	for c := range 5 {
 		t.Columns = append(
 			t.Columns,
@@ -308,7 +308,7 @@ func benchTable(proj project.Key, n int, take func() channel.Key) table.Table {
 	for r := range 10 {
 		row := table.Row{Key: fmt.Sprintf("row_%d", r), Size: 36}
 		for c := range 5 {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = take()
 			row.Cells = append(row.Cells, table.Cell{

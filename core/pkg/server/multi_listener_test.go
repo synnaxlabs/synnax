@@ -15,6 +15,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json/v2"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
@@ -56,8 +57,8 @@ var _ = Describe("MultiListener", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		srcA := MustSucceed(auto.NewSource(ca, "hostA"))
-		srcB := MustSucceed(auto.NewSource(ca, "hostB"))
+		srcA := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "hostA"}))
+		srcB := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "hostB"}))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
 				{
@@ -97,7 +98,7 @@ var _ = Describe("MultiListener", func() {
 			KeySize: testutil.SmallKeySize,
 		}))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-		autoSrc := MustSucceed(auto.NewSource(ca, "localhost"))
+		autoSrc := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 		fileSrc := MustSucceed(file.NewSource(
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
@@ -125,10 +126,12 @@ var _ = Describe("MultiListener", func() {
 		Expect(handshake(s.Addresses()[0], anchors, "localhost")).To(Succeed())
 		Expect(handshake(s.Addresses()[1], anchors, "localhost")).To(Succeed())
 		// The node certificate anchors only itself, so on its own it cannot verify the
-		// separate certificate the auto source signs for its listener.
-		nodeOnly := certPool(
+		// separate certificate the auto source signs for its listener. The CA follows
+		// it in the file.
+		node, _ := pem.Decode(
 			MustSucceed(readFile(fs, cert.DefaultLoaderConfig.AbsoluteNodeCertPath())),
 		)
+		nodeOnly := certPool(pem.EncodeToMemory(node))
 		Expect(handshake(s.Addresses()[0], nodeOnly, "localhost")).
 			To(MatchError(ContainSubstring("certificate signed by unknown authority")))
 		Expect(s.Close()).To(Succeed())
@@ -190,7 +193,9 @@ var _ = Describe("MultiListener", func() {
 				{Address: localhost},
 				{Address: occupiedAddr},
 			},
-		})).Error().To(MatchError(ContainSubstring("bind")))
+		})).Error().To(MatchError(
+			HavePrefix("port %s is in use by ", port(occupiedAddr)),
+		))
 	})
 
 	Describe("Loopback", func() {
@@ -254,7 +259,7 @@ var _ = Describe("MultiListener", func() {
 				FS:      fs,
 				KeySize: testutil.SmallKeySize,
 			}))
-			src := MustSucceed(auto.NewSource(ca, "localhost"))
+			src := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 			rec := &listenRecorder{}
 			r := MustSucceed(fhttp.NewRouter(
 				fhttp.RouterConfig{Errors: errors.NewCodec()},
@@ -386,14 +391,15 @@ func skipWithoutIPv6() {
 	Expect(l.Close()).To(Succeed())
 }
 
-// externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
-// an empty string when it has none.
+// externalIPv4 returns an IPv4 address of this machine on a network, or an empty string
+// when it has none. Windows gives an adapter with no network a link-local address, and
+// no program can bind it.
 func externalIPv4() string {
 	GinkgoHelper()
 	addrs := MustSucceed(net.InterfaceAddrs())
 	for _, a := range addrs {
 		ipNet, ok := a.(*net.IPNet)
-		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.To4() == nil {
+		if !ok || !ipNet.IP.IsGlobalUnicast() || ipNet.IP.To4() == nil {
 			continue
 		}
 		return ipNet.IP.String()

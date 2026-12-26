@@ -28,3 +28,7 @@ export const NameProvider = Context;
 
 /** @returns the name that the form edits, and an empty one outside a NameProvider. */
 export const useNamed = (): Named => useContext();
+
+/** @returns the name that the form edits, or the fallback when it is blank. */
+export const useDraftName = (fallback: string): string =>
+  useNamed().name.trim() || fallback;

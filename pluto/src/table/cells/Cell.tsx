@@ -7,39 +7,73 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ReactElement } from "react";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { border, box, color } from "@synnaxlabs/x";
+import type { CSSProperties, PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { transform, useShift } from "@/table/shift";
 
-export interface CellProps extends React.ComponentPropsWithRef<"td"> {
-  selected?: boolean;
-  // height is the row's stored size in px, applied to the <td> with
-  // box-sizing: border-box so the bottom border is absorbed rather than
-  // added. Otherwise rows render 1px taller than rowYCursor advances and the
-  // canvas value drifts upward down the table.
-  height: number;
+export interface CellProps extends PropsWithChildren {
+  cellKey: string;
+  /** The stored size of the cell, and its place in the table. */
+  box: box.Box;
+  /** Rounding of the corners in px. */
+  borderRadius?: border.CrudeRadius;
+  /** The color behind the content. */
+  fill?: color.Color;
+  selected: boolean;
+  onSelect: (key: string, ev: React.MouseEvent) => void;
+  style?: CSSProperties;
+  className?: string;
 }
 
-// Cell is the primitive <td> wrapper that gives cell variants consistent
-// styling and selection visuals.
+const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
+  if (radius == null) return undefined;
+  const { topLeft, topRight, bottomRight, bottomLeft } = border.constructRadius(radius);
+  return [topLeft, topRight, bottomRight, bottomLeft]
+    .map(({ x }) => `${x}px`)
+    .join(" ");
+};
+
+/** Cell is the <td> of every cell variant. A click or a context menu selects it. */
 export const Cell = ({
-  ref,
-  children,
-  className,
-  selected = false,
-  height,
+  cellKey,
+  box: b,
+  borderRadius,
+  fill,
+  selected,
+  onSelect,
   style,
-  ...rest
+  className,
+  children,
 }: CellProps): ReactElement => {
   const shift = useShift();
-  const mergedStyle = { ...style, height, transform: transform(shift) };
+  const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
+  // The canvas draws into the box, so the <td> takes the stored size, not the size of
+  // its content: with hidden indicators, the first data row sets the width of each
+  // column.
+  const cellStyle = {
+    ...style,
+    borderRadius: cssRadius(borderRadius),
+    backgroundColor: color.cssString(fill),
+    width: box.width(b),
+    height: box.height(b),
+    transform: transform(shift),
+  };
   return (
     <td
-      ref={ref}
-      {...rest}
-      style={mergedStyle}
-      className={CSS.cls(CSS.BE("table", "cell"), CSS.selected(selected), className)}
+      id={cellKey}
+      onClick={handleSelect}
+      onContextMenu={handleSelect}
+      style={cellStyle}
+      className={CSS.cls(
+        CSS.BE("table", "cell"),
+        CSS.selected(selected),
+        Menu.CONTEXT_TARGET,
+        selected && Menu.CONTEXT_SELECTED,
+        className,
+      )}
     >
       <div className={CSS.BEM("table", "cell", "content")}>{children}</div>
     </td>

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -164,7 +165,7 @@ func (w Writer) prepareStored(
 	if len(privateKey) == 0 {
 		return c, nil
 	}
-	privateKey = trimBOM(privateKey)
+	privateKey = encoding.TrimBOM(privateKey)
 	if err := checkPrivateKey(leaf, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}

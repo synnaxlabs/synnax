@@ -28,9 +28,7 @@ import {
   useForm,
 } from "@/feature/can/bus/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/can/bus/types";
-import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
 
 const beforeValidate = ({
   get,
@@ -83,43 +81,29 @@ const FDFields = (): ReactElement => {
   );
 };
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "CAN",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of a typed CAN bus. Closes with the key of the bus. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: result.form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "CAN",
-    rack: rackKey,
-  });
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
     <PlatformDevice.ConnectForm
       {...result}
       icon={<Icon.CAN />}
       header={HEADER}
       namePlaceholder="Bus name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Interface">
         <Flex.Box x>
-          <InterfaceField blocked={reason} />
+          <InterfaceField blocked={result.reason} />
           <BackendField path={formPath.adapter.backend} />
         </Flex.Box>
         <PlatformDevice.RackField integration={INTEGRATION_KEY} />

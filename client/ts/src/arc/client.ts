@@ -12,7 +12,14 @@ import { array, crdt, deep, type destructor, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { createOf, encode, isUndoable, kindOf, reduceAll } from "@/arc/actions";
+import {
+  compact,
+  createOf,
+  encode,
+  isUndoable,
+  kindOf,
+  reduceAll,
+} from "@/arc/actions";
 import {
   type Action,
   deleteChar,
@@ -176,6 +183,7 @@ export class Client extends query.Retriever<
       encode,
       isUndoable,
       kindOf,
+      compact,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
@@ -359,10 +367,11 @@ export class Client extends query.Retriever<
       throw new ValidationError(`Arc ${key} is a graph-mode Arc and has no text`);
     const { doc } = source.text;
     const used = new Set(doc.inserts.map(({ id }) => id.replica));
-    let replica = SEED_REPLICA;
-    while (replica === SEED_REPLICA || used.has(replica))
+    let replica: number;
+    do
       replica =
         SEED_REPLICA + 1 + Math.floor(Math.random() * (MAX_REPLICA - SEED_REPLICA));
+    while (used.has(replica));
     const edit = new crdt.Text(replica);
     edit.load(doc);
     const deletes = edit.delete(0, edit.len());

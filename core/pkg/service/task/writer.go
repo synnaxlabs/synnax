@@ -97,12 +97,8 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		return err
 	}
 	t.ConfigHash = record.Hash()
-	cfg := t.Config // Restored after the row write; rows do not store config.
 	providedStatus := t.Status
-	t.Config, t.Status = nil, nil
-	err = w.table.NewCreate().Exclusive().Entry(t).Exec(ctx, w.tx)
-	t.Config = cfg
-	if err != nil {
+	if err = w.createRow(ctx, t); err != nil {
 		return err
 	}
 	if err = record.Write(ctx, w.tx); err != nil {
@@ -140,6 +136,15 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		NewCreateAction(CreatePayload{Task: *t}),
 	)
 	return nil
+}
+
+// createRow writes the row of t, which holds no config or status, and clears t.Status.
+func (w Writer) createRow(ctx context.Context, t *Task) error {
+	cfg := t.Config
+	t.Config, t.Status = nil, nil
+	err := w.table.NewCreate().Exclusive().Entry(t).Exec(ctx, w.tx)
+	t.Config = cfg
+	return err
 }
 
 // CreateMany creates the given tasks. It returns an error wrapping

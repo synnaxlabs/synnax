@@ -164,7 +164,7 @@ telem::SampleValue convert_float(const double v) {
             v >= std::ldexp(1.0, std::numeric_limits<T>::digits))
             throw std::runtime_error("value is out of bounds");
     } else if constexpr (std::is_same_v<T, float>) {
-        if (std::isfinite(v) && std::abs(v) > std::numeric_limits<float>::max())
+        if (std::isfinite(v) && std::isinf(static_cast<float>(v)))
             throw std::runtime_error("value is out of bounds");
     }
     return telem::SampleValue(static_cast<T>(v));

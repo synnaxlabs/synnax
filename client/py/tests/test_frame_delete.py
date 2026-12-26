@@ -50,6 +50,21 @@ class TestDeleter:
             sy.Timestamp(50 * sy.TimeSpan.SECOND) + sy.TimeSpan.NANOSECOND,
         )
 
+    def test_delete_keeps_keyframe(self, client: sy.Synnax) -> None:
+        """Should keep the video frames that the first frame after the range needs"""
+        ch = create_stored(client, sy.DataType.VIDEO)
+        frames = [
+            sy.VideoSample(
+                data=bytes([i]), codec=sy.VideoCodec.h264, keyframe=i % 5 == 0
+            ).encode()
+            for i in range(10)
+        ]
+        ch.write(0, frames, time=seconds_linspace(1, count=10))
+
+        client.delete([ch.key], sy.TimeRange(0, 8 * sy.TimeSpan.SECOND))
+
+        assert list(ch.read(sy.TimeRange.MAX)) == frames[5:]
+
     def test_delete_channel_not_found_key(
         self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
@@ -66,8 +81,11 @@ class TestDeleter:
     def test_delete_with_writer(
         self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
+        """Should refuse a delete of the time that a persist only writer holds"""
         ch = stored_channel
-        with client.open_writer(sy.Timestamp(1 * sy.TimeSpan.SECOND), ch.key):
+        with client.open_writer(
+            sy.Timestamp(1 * sy.TimeSpan.SECOND), ch.key, mode="persist"
+        ):
             with pytest.raises(sy.UnauthorizedError):
                 client.delete(
                     [ch.key],
@@ -77,6 +95,29 @@ class TestDeleter:
                         )
                     ),
                 )
+
+    def test_delete_while_recording(
+        self, stored_channel: sy.Channel, client: sy.Synnax
+    ) -> None:
+        """Should delete all but the newest saved sample of a channel that a writer
+        records, and let the writer go on"""
+        ch = stored_channel
+
+        def delete() -> list[float] | None:
+            client.delete([ch.key], sy.TimeRange.MAX)
+            left = ch.read(sy.TimeRange.MAX).to_numpy().tolist()
+            return left if len(left) == 1 else None
+
+        with client.open_writer(1 * sy.TimeSpan.SECOND, ch) as w:
+            stamps = seconds_linspace(1, count=5)
+            w.write(pd.DataFrame({"time": stamps, ch.key: np.arange(5.0)}))
+            w.commit()
+            assert sy.poll(delete, timeout=10, interval=0.05) == [4.0]
+            stamps = seconds_linspace(6, count=1)
+            w.write(pd.DataFrame({"time": stamps, ch.key: [5.0]}))
+            w.commit()
+
+        assert ch.read(sy.TimeRange.MAX).to_numpy().tolist() == [4.0, 5.0]
 
 
 @pytest.mark.framer

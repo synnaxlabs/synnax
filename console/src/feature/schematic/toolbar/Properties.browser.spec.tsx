@@ -430,6 +430,7 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1"],
         createConfig: createLiveValve,
+        names: { n1: "Vent", n2: "Purge", n3: "Fill" },
         ...params,
       });
       await openTab("Label");
@@ -485,12 +486,55 @@ describe("Schematic toolbar Properties", () => {
         .toEqual(["label bottom", "readout bottom"]);
     });
 
-    describe("a control that nobody placed", () => {
-      const createCommandValve = (): Record<string, unknown> => ({
-        ...createValveConfig(),
-        states: [{ ...state, source: { ...state.source, command } }],
-        control: { hidden: false },
+    const createCommandValve = (): Record<string, unknown> => ({
+      ...createValveConfig(),
+      states: [{ ...state, source: { ...state.source, command } }],
+      control: { hidden: false },
+    });
+
+    describe("the items that the symbol draws", () => {
+      const shown = (): string[] =>
+        ["Name", "Readout", "Control"].filter(
+          (name) => screen.queryByRole("button", { name }) != null,
+        );
+
+      it("shows the control of a symbol that commands a channel", async () => {
+        await openPlaces({ createConfig: createCommandValve });
+        await expect.poll(shown).toEqual(["Name", "Readout", "Control"]);
       });
+
+      it("leaves out the name of a symbol that has none", async () => {
+        await openPlaces({ createConfig: createCommandValve, names: {} });
+        await expect.poll(shown).toEqual(["Readout", "Control"]);
+      });
+
+      it("leaves out the control of a disabled symbol", async () => {
+        await openPlaces({
+          createConfig: () => ({ ...createCommandValve(), disabled: true }),
+        });
+        await expect.poll(shown).toEqual(["Name", "Readout"]);
+      });
+
+      it("leaves out the control once a channel of the symbol is deleted", async () => {
+        const { key: gone } = await client.channels.create({
+          name: uniqueName("valve_gone"),
+          dataType: DataType.UINT8,
+          virtual: true,
+        });
+        const { source } = state;
+        await openPlaces({
+          createConfig: () => ({
+            ...createCommandValve(),
+            states: [{ ...state, source: { ...source, command: gone } }],
+          }),
+        });
+        await expect.poll(shown).toEqual(["Name", "Readout", "Control"]);
+        await client.channels.delete(gone);
+        await expect.poll(shown).toEqual(["Name", "Readout"]);
+      });
+    });
+
+    describe("a control that nobody placed", () => {
       const boxOf = (name: string): box.Box =>
         box.construct(screen.getByRole("button", { name }));
       const openControl = async (): Promise<string> => {

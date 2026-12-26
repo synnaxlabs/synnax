@@ -218,6 +218,19 @@ export interface PlainWriteZ extends PlainWriteZSchema {}
 export const plainWriteZ: PlainWriteZ = plainWriteZSchema;
 export interface PlainWrite extends z.infer<typeof plainWriteZ> {}
 
+const messageWriteZSchema = z.object({
+  type: z.literal("message"),
+  /** topic is the topic to publish to. It holds no wildcards and no leading $. */
+  topic: z.string().min(1, "Topic is required"),
+  /** channel is the channel whose commands set the whole message. */
+  channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
+});
+type MessageWriteZSchema = typeof messageWriteZSchema;
+export interface MessageWriteZ extends MessageWriteZSchema {}
+/** MessageWrite binds the whole message published to a topic to a channel. */
+export const messageWriteZ: MessageWriteZ = messageWriteZSchema;
+export interface MessageWrite extends z.infer<typeof messageWriteZ> {}
+
 const sparkplugWriteZSchema = z.object({
   type: z.literal("sparkplug"),
   /** group is the Sparkplug group ID of the edge node. */
@@ -237,24 +250,29 @@ export interface SparkplugWriteZ extends SparkplugWriteZSchema {}
 export const sparkplugWriteZ: SparkplugWriteZ = sparkplugWriteZSchema;
 export interface SparkplugWrite extends z.infer<typeof sparkplugWriteZ> {}
 
-export const WRITE_TYPES = ["plain", "sparkplug"] as const;
+export const WRITE_TYPES = ["plain", "message", "sparkplug"] as const;
 const writeTypeZSchema = z.enum(WRITE_TYPES);
 type WriteTypeZSchema = typeof writeTypeZSchema;
 export interface WriteTypeZ extends WriteTypeZSchema {}
 export const writeTypeZ: WriteTypeZ = writeTypeZSchema;
 export type WriteType = z.infer<typeof writeTypeZ>;
 
-const writeZSchema = z.discriminatedUnion("type", [plainWriteZ, sparkplugWriteZ]);
+const writeZSchema = z.discriminatedUnion("type", [
+  plainWriteZ,
+  messageWriteZ,
+  sparkplugWriteZ,
+]);
 type WriteZSchema = typeof writeZSchema;
 export interface WriteZ extends WriteZSchema {}
 /** Write binds a channel to the value that its commands publish to a broker. */
 export const writeZ: WriteZ = writeZSchema;
-export type Write = PlainWrite | SparkplugWrite;
+export type Write = PlainWrite | MessageWrite | SparkplugWrite;
 
 export const WRITE_SCHEMAS: {
   [K in WriteType]: z.ZodType<Extract<Write, { type: K }>>;
 } = {
   plain: plainWriteZ,
+  message: messageWriteZ,
   sparkplug: sparkplugWriteZ,
 };
 const statusDetailsZSchema = z.object({

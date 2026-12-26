@@ -686,8 +686,8 @@ func IsExactInteger(value float64) bool {
 	return math.Abs(value-rounded)/math.Abs(rounded) < 1e-9
 }
 
-// ParseConst parses a bare or single-negated literal against targetType, applying the
-// sign before the range check so type minimums like -128 for i8 fit. Errors on anything
+// ParseConst parses a bare or negated literal against targetType, applying the sign
+// before the range check so type minimums like -128 for i8 fit. Errors on anything
 // else.
 func ParseConst(
 	expr parser.IExpressionContext,
@@ -704,7 +704,8 @@ func ParseConst(
 	if parser.IsNegatedLiteral(expr) {
 		if lit := parser.GetLiteral(expr); lit != nil {
 			if numLit := lit.NumericLiteral(); numLit != nil {
-				return ParseNumericSigned(numLit, true, targetType)
+				_, negated := parser.SoleOperand(expr)
+				return ParseNumericSigned(numLit, negated, targetType)
 			}
 		}
 	}

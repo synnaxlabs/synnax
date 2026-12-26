@@ -10,6 +10,7 @@
 import {
   access,
   type channel,
+  DataType,
   type ranger,
   sift,
   type task,
@@ -259,8 +260,12 @@ describe("Sift.Range.useUploadModal", () => {
     expect(await findDialogTriggerByText("stand")).toBeTruthy();
   });
 
-  it("should not list calculated channels, which the Core does not store", async () => {
+  it("should not list calculated channels or video, which Sift cannot store", async () => {
     const data = await newStoredChannel(client);
+    const video = await client.channels.create({
+      name: `${data.name}_video`,
+      dataType: DataType.VIDEO,
+    });
     const calc = await newCalculatedChannel(
       client,
       `return ${data.name} * 2`,
@@ -272,6 +277,7 @@ describe("Sift.Range.useUploadModal", () => {
     const search = await screen.findByPlaceholderText("Search channels...");
     fireEvent.change(search, { target: { value: data.name } });
     expect(await screen.findByText(data.name)).toBeTruthy();
+    expect(screen.queryByText(video.name)).toBeNull();
     fireEvent.change(search, { target: { value: calc.name } });
     await waitFor(() => expect(screen.queryByText(data.name)).toBeNull());
     expect(screen.queryByText(calc.name)).toBeNull();

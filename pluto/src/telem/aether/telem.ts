@@ -349,19 +349,13 @@ export abstract class MultiSourceTransformer<I, O, P extends z.ZodType>
 
   override onChange(handler: () => void): destructor.Destructor {
     const destructors = Object.values(this.sources).map((source) =>
-      source.onChange(() => {
-        if (this.shouldNotify()) handler();
-      }),
+      source.onChange(handler),
     );
     return () => destructor.unwind(...destructors);
   }
 
   setSources(sources: Record<string, Source<I>>): void {
     this.sources = { ...this.sources, ...sources };
-  }
-
-  protected shouldNotify(): boolean {
-    return true;
   }
 
   protected abstract transform(_: Record<string, I>): O;

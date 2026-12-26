@@ -17,7 +17,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { Task } from "@/task";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -250,26 +254,13 @@ describe("queries", () => {
         config: {},
       });
 
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = Task.use({ key: testTask.key });
-          const rename = Task.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
+      await expectRename(
+        Task,
+        wrapper,
+        testTask.key,
+        "original_retrieve",
+        "renamed_retrieve",
       );
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_retrieve");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: testTask.key,
-          name: "renamed_retrieve",
-        });
-      });
-      await waitFor(() => {
-        expect(result.current.retrieve?.name).toEqual("renamed_retrieve");
-      });
     });
 
     it("should update when task status changes", async () => {

@@ -334,7 +334,7 @@ describe("Valve symbols", () => {
     };
 
     it.each(["solenoid_valve", "normally_open_solenoid_valve"])(
-      "should draw %s hollow in its color",
+      "should draw %s in its color with no state fill",
       async (name) => {
         const { body, actuator } = await parts(name);
         for (const part of [body, actuator]) {

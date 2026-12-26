@@ -111,6 +111,9 @@ message WriterResponse {
   // subject_key is, in the reply to the open command only, the key of the control
   // subject of the writer.
   string subject_key = 9;
+  // unsaved is true in the reply to a commit when a write since the last commit streamed
+  // and was not saved, since the disk was full. Each such write is reported once.
+  bool unsaved = 10;
 }
 
 // LateSamples describes samples of one clock that a write did not stream for their time.

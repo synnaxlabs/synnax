@@ -106,7 +106,7 @@ const createDeleted = async (
         rows: [
           {
             key: "r",
-            cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+            cells: [{ key: "a", config: { variant: "readout", channel: deleted.key } }],
           },
         ],
       }),
@@ -124,7 +124,7 @@ const shownBy = async (
 ): Promise<channel.Key | undefined> => {
   const { rows } = await reader.tables.retrieve(holder.key);
   const config = rows[0]?.cells[0]?.config;
-  return config?.variant === "value" ? config.channel : undefined;
+  return config?.variant === "readout" ? config.channel : undefined;
 };
 
 const folderResource = (g: group.Group) =>

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <utility>
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/task/proto.gen.h"
 #include "client/cpp/task/task.h"
@@ -80,8 +82,11 @@ x::errors::Error
 Client::dispatch(const Key key, const std::vector<Action> &actions) const {
     grpc::task::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions)
-        req.add_actions(to_json(action).dump());
+    for (const auto &action: actions) {
+        auto [encoded, err] = x::json::encode(to_json(action));
+        if (err) return err;
+        req.add_actions(std::move(encoded));
+    }
     return this->task_dispatch_client->send("/task/dispatch", req).second;
 }
 

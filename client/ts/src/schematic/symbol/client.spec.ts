@@ -9,7 +9,7 @@
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { id, runtime, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { group } from "@/group";
 import { NotFoundError, TooLargeError } from "@/index";
@@ -351,6 +351,31 @@ describe("Symbol Client", () => {
     });
   });
 
+  describe("projects", () => {
+    it("should move a symbol into the project of its new group", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const inProject = await client.groups.create({
+        name: "Valves",
+        scope: "schematic_symbol",
+        parent: { type: "project", key: project.key },
+      });
+      const symbol = await client.schematics.symbols.create({
+        name: "Relief valve",
+        data: SYMBOL_DATA,
+        group: symbolGroup.key,
+      });
+      expect(symbol.project).toBeUndefined();
+      await client.schematics.symbols.setGroup(symbol.key, inProject.key);
+      expect((await client.schematics.symbols.retrieve(symbol.key)).project).toEqual(
+        project.key,
+      );
+      const retrieved = await createTestClient().schematics.symbols.retrieve({
+        projects: [project.key],
+      });
+      expect(retrieved.map((s) => s.key)).toEqual([symbol.key]);
+    });
+  });
+
   describe("rename", () => {
     it("should rename a symbol", async () => {
       const symbol = await client.schematics.symbols.create({
@@ -685,17 +710,13 @@ describe("Symbol Client", () => {
       try {
         expect((await c.schematics.symbols.retrieve(q)).uses).toEqual([]);
         const s = await createSchematicUsing(c, created.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual([
-            schematic.resourceID(s.key),
-          ]),
-        );
+        await expect
+          .poll(() => expectLive(c.schematics.symbols.watch(q).getCached()).uses)
+          .toEqual([schematic.resourceID(s.key)]);
         await c.schematics.delete(s.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual(
-            [],
-          ),
-        );
+        await expect
+          .poll(() => expectLive(c.schematics.symbols.watch(q).getCached()).uses)
+          .toEqual([]);
       } finally {
         off();
       }

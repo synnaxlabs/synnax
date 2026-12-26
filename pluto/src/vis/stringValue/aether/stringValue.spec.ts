@@ -339,6 +339,18 @@ describe("stringValue.StringValue", () => {
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.text));
     });
 
+    it("should redraw in the staleness color once the source goes quiet", () => {
+      const stalenessColor = color.construct("#ffaa00");
+      const { source, recorder } = setup({
+        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds, stalenessColor },
+      });
+      source.setValue("ARMED");
+      recorder.clear();
+      vi.advanceTimersByTime(1250);
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(lastFillStyle(recorder)).toBe(color.hex(stalenessColor));
+    });
+
     it("should restart the countdown on every received value", () => {
       const { component, source } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(2).nanoseconds },

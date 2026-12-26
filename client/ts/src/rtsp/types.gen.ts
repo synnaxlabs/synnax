@@ -21,7 +21,7 @@ export interface ScanConfigZ extends ScanConfigZSchema {}
 export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
-const readConfigZSchema = task.startConfigZ.extend({
+const readConfigZSchema = task.persistConfigZ.extend({
   device: zod.nullToUndefined(rtspCamera.keyZ),
   path: z.string().default(""),
 });

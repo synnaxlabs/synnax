@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { OS, Schematic } from "@synnaxlabs/pluto";
+import { Channel, OS, Schematic } from "@synnaxlabs/pluto";
 import {
   bounds,
   box,
@@ -30,19 +30,14 @@ import {
 import {
   type PointerEvent,
   type ReactElement,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 
-import {
-  Reach,
-  type TabProps,
-  useChange,
-  useSpecOf,
-} from "@/feature/schematic/toolbar/tab";
+import { type TabProps, useChange, useSpecOf } from "@/feature/schematic/toolbar/tab";
 import { CSS } from "@/platform/css";
+import { MultiEdit } from "@/platform/multiedit";
 
 type Labeled = Schematic.Node.LabeledNodeConfig;
 type Items = Schematic.Node.Places.Placeable[];
@@ -214,8 +209,6 @@ const Picture = ({
   const [size, setSize] = useState(dimensions.ZERO);
   const [drag, setDrag] = useState<Drag | null>(null);
   const pressed = useRef("");
-  const escape = useRef<AbortController | null>(null);
-  useEffect(() => () => escape.current?.abort(), []);
 
   const body = placeBody(items, sides, size);
   const boxes = locateAll(items, sides, body);
@@ -237,32 +230,14 @@ const Picture = ({
   const landing = drag == null ? null : landingOf(drag);
 
   const startDrag = Cursor.useDrag({
-    onStart: () => {
-      const listeners = new AbortController();
-      escape.current = listeners;
-      // Escape ends the drag only, and the selection stays.
-      const handleKey = (e: KeyboardEvent): void => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        e.preventDefault();
-        listeners.abort();
-        setDrag(null);
-      };
-      const options = { capture: true, signal: listeners.signal };
-      window.addEventListener("keydown", handleKey, options);
-      setDrag({ itemKey: pressed.current, offset: xy.ZERO });
-    },
+    onStart: () => setDrag({ itemKey: pressed.current, offset: xy.ZERO }),
     onMove: (pointer) => {
-      if (escape.current?.signal.aborted === false) {
-        const offset = xy.construct(box.signedDims(pointer));
-        setDrag({ itemKey: pressed.current, offset });
-      }
+      const offset = xy.construct(box.signedDims(pointer));
+      setDrag({ itemKey: pressed.current, offset });
     },
-    onEnd: (pointer, e) => {
-      const cancelled = escape.current?.signal.aborted !== false;
-      escape.current?.abort();
+    onCancel: () => setDrag(null),
+    onEnd: (pointer) => {
       setDrag(null);
-      if (cancelled || e.type === "pointercancel") return;
       const offset = xy.construct(box.signedDims(pointer));
       const itemKey = pressed.current;
       const { target } = landingOf({ itemKey, offset });
@@ -349,12 +324,20 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     isLabeled(base) ? [{ key, base }] : [],
   );
   const specOf = useSpecOf(labeled.map(({ base }) => base));
+  const nodes = Schematic.useNodes({ keys: labeled.map(({ key }) => key) });
+  const names = new Map(nodes.map(({ key, name }) => [key, name]));
+  const deleted = Channel.useDeletedKeys(
+    labeled.flatMap(({ base }) => [
+      ...Schematic.Node.channelsOf(base),
+      ...Schematic.Node.commandChannelsOf(base),
+    ]),
+  );
   const symbols = labeled
-    .map(({ key, base }) => ({
-      key,
-      base,
-      items: Schematic.Node.itemsOf(base, specOf),
-    }))
+    .map(({ key, base }) => {
+      const name = names.get(key) ?? "";
+      const items = Schematic.Node.itemsOf(base, { specOf, name, deleted });
+      return { key, base, items };
+    })
     .filter(({ items }) => items.length > 0);
   if (symbols.length === 0) return null;
 
@@ -436,7 +419,7 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
       title="Places"
       actions={
         <>
-          <Reach count={symbols.length} total={total} />
+          <MultiEdit.Reach count={symbols.length} total={total} />
           <Button.Button variant="text" size="small" onClick={handleReset}>
             <Icon.Reset />
             Reset

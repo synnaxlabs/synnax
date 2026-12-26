@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -89,7 +90,7 @@ func runBenchState(b *testing.B) *state.State {
 	l := &benchLog{b: b}
 	s, err := state.Open(state.Config{
 		Versions: set.New[uint16](1),
-		Version:  1,
+		Version:  testutil.Version(1),
 		Append:   l.append,
 		Executor: func(f func()) { go f() },
 		OnHead:   func(uint64, *state.Snapshot) {},

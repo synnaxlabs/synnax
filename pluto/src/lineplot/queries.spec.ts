@@ -25,6 +25,7 @@ import {
   createAsyncSynnaxWrapper,
   expectMultiple,
   expectMultipleRename,
+  expectRename,
   renderHookSuspended,
 } from "@/testutil";
 
@@ -201,28 +202,7 @@ describe("lineplot queries", () => {
         name: "original_name",
       });
 
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = LinePlot.use({ key: plot.key });
-          const rename = LinePlot.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
-      );
-
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_name");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: plot.key,
-          name: "renamed_plot",
-        });
-      });
-
-      await waitFor(() =>
-        expect(result.current.retrieve?.name).toEqual("renamed_plot"),
-      );
+      await expectRename(LinePlot, wrapper, plot.key, "original_name", "renamed_plot");
       const retrieved = await client.lineplots.retrieve(plot.key);
       expect(retrieved.name).toEqual("renamed_plot");
     });

@@ -104,10 +104,10 @@ writer opens. No channel record, task config, or client library keeps it.
   (RFC 0121 §5.8). At a handoff on one clock the new holder takes over at once, with the
   old holder's records that are not yet queued ahead of its own, so nothing waits.
 - **Stretches**: A session takes one alignment number per clock. A clean next session
-  whose first stamp comes less than 1.5 steps after the clock's last stamp continues the
-  stretch of its clock (RFC 0121 §5.7). So a loop of sessions draws one line and takes
-  no new number, and a task stop still breaks the line, as it does today
-  (`pluto/src/vis/line/aether/draw.ts:117-123`).
+  that opens with a start and whose first stamp comes less than 1.5 steps after the
+  clock's last stamp continues the stretch of its clock (RFC 0121 §5.7). So a loop of
+  `client.write` calls draws one line and takes no new number, and a task stop still
+  breaks the line, as it does today (`pluto/src/vis/line/aether/draw.ts:117-123`).
 - **Pauses**: A pause costs one pointer on the clock. In an adaptive group, the keys
   that reach P pauses (64) together, with one last present frame, move to one clock in
   the `Write` that holds them, which makes the files of the move, and move back at the
@@ -1160,10 +1160,11 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/edge_task.go:688-698`), so a channel with no index keeps its
   own time and never takes the arrival time.
 
-**Port maps**: Each channel field keeps the link rule that `main` gives it, and this RFC
-changes none. Most typed devices declare `@ref kind use` with `@ref on_delete restrict`,
-map values included (`schemas/synnax/ni_device.oracle:187-207`). The read channels of
-the serial port, the TCP and WebSocket servers, the UDP socket, and the CAN bus detach
+**Port maps**: The phases below keep the link rule that `main` gives each channel field.
+Item 6 of the amendments to RFC 0081 below changes it later. In these phases, most typed
+devices declare `@ref kind use` with `@ref on_delete restrict`, map values included
+(`schemas/synnax/ni_device.oracle:187-207`). The read channels of the serial port, the
+TCP and WebSocket servers, the UDP socket, and the CAN bus detach
 (`tcp_server.oracle:28-41`). The MQTT broker's bindings are `restrict` too
 (`mqtt_broker.oracle:100-113`, `:137-143`). A channel appears once across the port maps
 of a device, which the save checks. For a channel on two ports, the migration keeps the
@@ -1229,6 +1230,37 @@ field of its typed device in a new schema version:
    that matches a channel path and a device path of two channels fails an exact lookup
    and names both, so a new device named like a channel folder can break a lookup that
    worked.
+5. **Devices with no typed home** (RFC 0081 decision 9): The upgrade moves each device
+   that the Console or a public Python class of 0.62.1 could store, unless its address
+   is not valid, even when a typed table has no field for a part of it. A missing NI
+   resource name becomes the device key. A port or a PDO entry that the device cannot
+   have, or a Kafka broker that is not valid, is left out alone, and the device moves.
+   An EtherCAT slave with no usable network goes under a master named `No network`, on
+   the interface `none`, which no scan finds. An MQTT broker moves without a client
+   certificate that the Core cannot read, and keeps its server trust. One parameter in
+   the query of an HTTP host becomes the API key of a server with no auth. Any other
+   query moves to each request of its tasks and to its health check, and a request keeps
+   its own value of a parameter. The login of an HTTP host becomes basic auth. It is
+   left out beside an API key, or when each request and the health check set their own
+   `Authorization` header. A login that basic auth does not take, such as one with no
+   user name, becomes an API key in that header. A parameter that is not UTF-8 is left
+   out, as no record can hold it. An IPv4 address loses its leading zeros, and a device
+   is dropped when they can mean two addresses, as another address can be other
+   hardware. A limit out of its range takes the nearest value. Every other device is
+   dropped, as decision 9 says, and there is still no quarantine. A value of a device
+   never stops the upgrade. Each of these changes but the NI name, the zeros, and the
+   certificates that a Kafka CA text leaves out, and each drop, also raises a warning
+   status with no owner, so the log is not the only record. No status of the upgrade
+   holds a property that can be a password. Rejected: a copy of each dropped record in
+   the store, which no code reads and which can hold a password.
+6. **Channel bindings** (§3): The binding of a channel in an NI device, a LabJack
+   device, a Modbus server, an OPC UA server, an EtherCAT slave, an HTTP server, an MQTT
+   broker, or a Kafka cluster is `detach`, not `restrict`, as decision 15 has it for a
+   bus. A deleted channel leaves its device, and the next deploy makes a new one. The
+   config of a task still refuses the delete of a channel that it names. With
+   `restrict`, no one could delete a channel whose task is gone, as no form edits the
+   bindings. An RTSP camera keeps `restrict`: its read task names a path, not a channel,
+   so nothing else would refuse the delete of a channel in use.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):
@@ -1349,11 +1381,11 @@ only, except for the copy of extra times in step 3.
 
 - **Order**: The OPC UA read step and the ICD rename register in their own phases (36
   and 37), since their readers move with them. Every other holder step registers at
-  Phase 50 as a composition migration, and `v63_retire_indexes` runs last, so no
-  `restrict` link blocks it. They commit together. After the commit come the copy of
-  extra times, then `Task.SyncConfigs`, so task configs see the edits. The step that
-  converts graph Arcs to text goes before the retire. No writer opens during the
-  upgrade.
+  Phase 50 as a composition migration, and `v63_retire_indexes` runs last but for the
+  graph step, so no `restrict` link blocks it. They commit together. After the commit
+  come the copy of extra times, then `Task.SyncConfigs`, so task configs see the edits.
+  The step that converts graph Arcs to text goes right after the retire, so the text
+  names the final channels. No writer opens during the upgrade.
 - **Imports**: A file of v0.62 imports as the upgrade would have changed the same
   record. The version in the file tells it: each type holds its last v0.62 version as a
   fixed number, so a file that v0.63 wrote never converts. A key moves on the decoded
@@ -1363,9 +1395,11 @@ only, except for the copy of extra times in step 3.
   with one match it converts, with several it stays, and a warning names it.
   `<name>_time` of a calculation `<name>` becomes `time.of(<name>)`. A name that no
   channel and no entry has stays, and a warning gives its line and
-  `time.of(<data channel>)`. A conversion that fails refuses neither the file nor the
-  bundle. When an index timed several channels, an import takes the one with the newest
-  sample at the import, the upgrade the one at the upgrade.
+  `time.of(<data channel>)`. A graph Arc becomes text as at the upgrade, but stays a
+  graph when the importer may not retrieve a channel of it or a folder above one, and
+  the warning then names no channel. A conversion that fails refuses neither the file
+  nor the bundle. When an index timed several channels, an import takes the one with the
+  newest sample at the import, the upgrade the one at the upgrade.
 - **Specs**: Each step copies the Kafka three-layer specs
   (`core/pkg/service/kafka/versions/v1/migrate_test.go`,
   `core/pkg/service/kafka/migrate_test.go`), one per holder.
@@ -1839,17 +1873,19 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     "imports always migrate". Rejected: one PR with the channel step, over 2,000 lines.
 41. **A stretch continues only across a gap of less than 1.5 steps**: A line plot draws
     one line through a stretch. A missed sample makes the gap two steps, so its time
-    stays free for a later write. Rejected: 3 steps, whose gap held the samples that a
-    Driver missed in an outage and sent later; continuation at every clean close, which
-    draws a straight line across a task stop of any length, and a new number per
-    session, which uses 2^31 numbers in 6.8 years for one 10 Hz `client.write` loop.
+    stays free for a later write. At an uneven pace it can be less, so a session with no
+    start, as a Driver opens it, never continues one. Rejected: 3 steps, whose gap held
+    the samples that a Driver missed in an outage and sent later; continuation at every
+    clean close, which draws a straight line across a task stop of any length, and a new
+    number per session, which uses 2^31 numbers in 6.8 years for one 10 Hz
+    `client.write` loop.
 42. **Line time's clock rules, as one set**: Storage names each clock at open, and no
     producer, config, or record names one. A clock ends with its last user, with no note
     at its making and no sweep. A clock with no record at start is accounted for, never
     warned. The handoff commits first (decision 22). A stretch continues across a gap of
-    less than 1.5 steps. A declared group is whole, and only the adaptive group takes
-    any subset. No `Line` flag marks a clock (decision 25). One database counter gives
-    the alignment numbers.
+    less than 1.5 steps, in a session with a start. A declared group is whole, and only
+    the adaptive group takes any subset. No `Line` flag marks a clock (decision 25). One
+    database counter gives the alignment numbers.
 43. **Authority per channel from Phase 50**: Rejected: authority per clock, which would
     hang on a key that no user sees.
 44. **A clock with a record takes data, never the stamps of other data**: The Core names

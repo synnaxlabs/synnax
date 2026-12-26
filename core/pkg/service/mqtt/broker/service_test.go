@@ -74,15 +74,7 @@ var _ = Describe("Service", func() {
 			Certificate: certs,
 			Rack:        rackSvc,
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		tx = DeferClose(db.OpenTx())
 		channels := make([]channel.Channel, 4)
 		for i := range channels {
@@ -141,6 +133,9 @@ var _ = Describe("Service", func() {
 			Field:   field,
 			Channel: ch[2],
 		}}
+	}
+	messageWrite := func(topic string) broker.Write {
+		return broker.Write{Variant: broker.MessageWrite{Topic: topic, Channel: ch[2]}}
 	}
 	sparkplugWrite := func(tag string) broker.Write {
 		return broker.Write{Variant: broker.SparkplugWrite{
@@ -295,18 +290,16 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("channel 99999 does not exist")))
 		})
 
-		DescribeTable("Should keep a channel that a broker binds from being deleted",
+		DescribeTable("Should drop the binding of a deleted channel",
 			func(ctx SpecContext, bind func(b *broker.Broker) channel.Key) {
 				b := newBroker()
 				key := bind(&b)
 				Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, key, false)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						"because mqtt_broker %s references it",
-						b.Key,
-					)),
-				))
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, key, false)).To(Succeed())
+				got := retrieve(ctx, b.Key)
+				Expect(got.Reads).To(BeEmpty())
+				Expect(got.Writes).To(BeEmpty())
+				Expect(got.EdgeCommands).To(BeEmpty())
 			},
 			Entry("a plain read channel", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
@@ -318,6 +311,10 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("a plain write channel", func(b *broker.Broker) channel.Key {
 				b.Writes = []broker.Write{plainWrite("plant/valve", uuid.New())}
+				return ch[2]
+			}),
+			Entry("a whole message write channel", func(b *broker.Broker) channel.Key {
+				b.Writes = []broker.Write{messageWrite("plant/valve")}
 				return ch[2]
 			}),
 			Entry("a Sparkplug write channel", func(b *broker.Broker) channel.Key {

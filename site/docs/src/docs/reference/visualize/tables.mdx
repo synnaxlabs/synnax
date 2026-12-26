@@ -1,6 +1,8 @@
 ---
 title: "Tables"
-description: "Show the latest values of many channels in a grid of cells with labels."
+description:
+  "Show the latest values of many channels in a grid of cells with labels, and command
+  hardware from it."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -20,8 +22,10 @@ export const components = mdxOverrides;
 />
 
 A table shows the latest values of channels in a grid of cells. A text cell holds a
-fixed label, and a value cell shows the latest value of one channel. Use a table to
-watch many values at once, such as every temperature on a test stand.
+fixed label, and a readout cell shows the latest value of one channel: a number, text,
+or the name of a state. Button, switch, setpoint, and select cells send commands. Use a
+table to watch many values at once, such as every temperature on a test stand, or to
+command many devices of one kind, such as a bank of heaters.
 
 <Divider.Divider x />
 
@@ -45,30 +49,112 @@ find, rename, or delete tables from a Python or TypeScript script, see
 Use the control below the table to add rows, and the control to its right to add
 columns. Enter how many to add, from 1 to 100, then click <Icon.Add />.
 
+A new row or column takes the size, the cell types, the fills, and the borders of the
+one beside it. Its cells have no text and no channel.
+
 Right-click a cell to select **Add row above**, **Add row below**, **Add column left**,
-**Add column right**, or to delete its row or column. To resize a row or a column, drag
-the edge of its indicator.
+**Add column right**, or to delete its row or column. When several cells are selected,
+the menu adds or deletes as many rows or columns as they span. While editing is on, an
+indicator shows above each column, with its letter, and beside each row, with its
+number.
+
+<Divider.Divider x />
+
+## Resize rows and columns
+
+- Drag the edge of an indicator to resize its row or column. When several rows or
+  columns are selected, they all resize in proportion. Press **Esc** before you release
+  the pointer to go back to the old size.
+- Double-click the edge of a column's indicator to fit the column to its content. When
+  several columns are selected, each one fits its own content.
+- To set exact sizes, select the cells, open the **Arrange** tab, and enter a **Column
+  width** or a **Row height**. The tab also has buttons that fit the columns to their
+  content, and that make the columns or the rows equal.
+
+A column that fits a readout has room for a number such as -8888.88 in the format of the
+cell, so it does not change width with each new value.
 
 <Divider.Divider x />
 
 ## Move rows and columns
 
 While editing is on, drag the indicator of a row or column to a new position. The other
-rows or columns move aside to show where it lands.
+rows or columns move aside to show where it lands. Press **Esc** before you release the
+pointer to cancel.
 
 To move several at once, select their rows or columns, then drag one of the selected
 indicators. The selection moves as one block. One undo reverses the move.
 
 <Divider.Divider x />
 
+## Change the type of a cell
+
+Press **V** to open the component toolbar. Its **Cells** tab shows each type of cell.
+
+- Drag a type onto a cell. If that cell is one of several selected cells, all of them
+  change.
+- Or select the cells, click **Change** in the toolbar header, and click a type.
+
+A cell keeps its fill, its borders, and each setting that both types have. If a cell
+would lose its text, a channel, or other content, the Console asks first. One undo
+reverses the change.
+
+<Divider.Divider x />
+
 ## Show a live value in a cell
 
-1. Select a cell, then press **V** to open the component toolbar.
-2. Click **Change** in the toolbar header and select **Value**.
-3. On the **Telemetry** tab, select the **Channel**.
+Drag a channel from the **Channels** toolbar onto a cell. The cell becomes a readout
+that shows the latest value of the channel. To set the number format and when the value
+shows as stale, see [readout cells](#readout-cells).
 
-The cell shows the latest value of the channel. To set the number format and when the
-value shows as stale, see [value cells](#value-cells).
+Select several channels to drop them together:
+
+- They fill one cell each, down from the cell under the pointer. On a selected block
+  that is one row high, they fill to the right.
+- Below or beside the table, they add rows at the end.
+- In an empty row, the name of the channel goes in the first column.
+- A `<name>_cmd` and a `<name>_state` channel of the same data type make one control: a
+  **Switch** for `uint8`, or a **Setpoint** for another numeric type. With no
+  `<name>_state` channel in the drag, a `<name>` channel takes its place.
+
+The table shows each result before you release the pointer. A cell that already fits the
+channel keeps its type and its look. If a cell would lose text or other content, the
+Console asks first. `timestamp`, `uuid`, and `video` channels do not fill a cell.
+
+To pick the channel in a list instead, drag **Readout** from the **Cells** tab of the
+component toolbar onto a cell. Then open the **Properties** tab, open **Telemetry**, and
+select the **Channel**.
+
+<Divider.Divider x />
+
+## Show the name of a state
+
+A channel often holds a state as a number, such as 0 for closed and 1 for open. To show
+the name in place of the number:
+
+1. Select the readout cell and open its **Telemetry** tab.
+2. Pick an **Enumeration**. To make one, click **New enumeration**.
+
+The cell shows the name of the state, and a bar under it shows the color of the state. A
+value with no name in the enumeration shows as its number. An
+[enumeration](/reference/visualize/schematics#enumerations) is shared, so a table and a
+schematic show the same names and colors.
+
+<Divider.Divider x />
+
+## Command hardware from a cell
+
+1. Press **V** to open the component toolbar.
+2. Drag **Button**, **Switch**, **Setpoint**, or **Select** from the **Cells** tab onto
+   a cell. A column that is too narrow for the cell gets wider.
+3. On the **Properties** tab, open **Control** and select the **Channel** under
+   **Command**. The Console writes the command to this channel.
+4. To show the state of the device, select the **Channel** under **State**. A button has
+   no state.
+5. For a select, pick an **Enumeration**. Its states are the options.
+
+To send commands, turn off editing and click the cell. The table takes control first, as
+a schematic does. See [manual control](/reference/control/manual).
 
 <Divider.Divider x />
 
@@ -79,40 +165,107 @@ colors, select the cell and use the component toolbar. See [text cells](#text-ce
 
 <Divider.Divider x />
 
-## Color a value with a redline
+## Add fills and borders
 
-A redline changes the background color of a value cell when the value passes a
-threshold. Select the cell and open its **Redline** tab. See
-[redlines](/reference/alarms/redlines).
+1. Select one or more cells, then press **V** to open the component toolbar.
+2. To color the cells, pick a **Fill**. Text set to **Auto** turns light or dark so that
+   it stays easy to read.
+3. To draw lines, click the edges under **Borders**: outside, between rows, between
+   columns, or one side. Click an edge again to clear it.
+4. Set the **Type**, **Width**, and **Color** of the lines.
+
+**None** hides every line of the selected cells, gridlines included.
+
+Two cells share the edge between them, so a new line replaces the one that was there.
+Deleting the content of a cell or changing its type keeps its fill and borders.
+
+To choose when the gray gridlines show, click the empty space around the table and open
+the **Properties** tab. Then set **Gridlines** to **Always**, **While editing**, or
+**Never**. A gridline does not show beside a filled cell.
+
+<Divider.Divider x />
+
+## Show limits with a redline
+
+A redline shows a bar under the value of a cell. The bar shows how close the value is to
+each threshold, and it takes the color of the band that the value is in. Select the cell
+and open its **Redline** tab. See [redlines](/reference/alarms/redlines).
 
 <Divider.Divider x />
 
 ## Edit several cells
 
-- Hold **Shift** and click to select a block of cells.
+- Drag across cells to select a block of cells. You can also hold **Shift** and click a
+  cell or press an arrow key.
 - Hold **Ctrl** (**Cmd** on macOS) and click to add a cell to the selection or remove
   it.
-- Click a row or column indicator to select the whole row or column. Click the corner
-  indicator to select every cell.
+- Click a row or column indicator to select the whole row or column. To select every
+  cell, click the corner indicator or press **Ctrl+A** (**Cmd+A** on macOS).
+- Click the empty space around the table to clear the selection.
 
-With several cells selected, a change applies to all of them. The **Colors** group sets
-**Text** and **Fill** colors. The **Selection** swatches list each color in use; change
-a swatch to recolor every cell that uses it. **Staleness** and **Number format** apply
-only to value cells.
+With several cells selected, a change applies to all of them. A field shows **Mixed**
+when the cells differ. When a group applies to only some of the cells, a note such as "2
+of 5" tells how many. The **Colors** group sets **Text** and **Fill** colors. The
+**Selection** swatches list each color in use; change a swatch to recolor every text,
+fill, and border that uses it. **Number format** applies only to readout cells, and
+**Staleness** also to switches, setpoints, and selects.
 
 To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
-the settings of the cells, not their values. The table grows to fit the paste.
+the settings of the cells, not their values. The table grows to fit the paste. When you
+paste onto a selected block, the copy starts at its top left and repeats to fill it if
+it fits a whole number of times.
+
+### Continue a series of cells
+
+A selected block of cells has a small square at its lower right corner. Drag the square
+down, up, left, or right to repeat the block with its types, settings, fills, and
+borders. The numbers in the names count up as it goes:
+
+| Selected cells             | Next cells             |
+| -------------------------- | ---------------------- |
+| A readout of `ht_1`        | `ht_2`, `ht_3`, `ht_4` |
+| Readouts of `ht_1`, `ht_3` | `ht_5`, `ht_7`, `ht_9` |
+| The text "Heater 1"        | "Heater 2", "Heater 3" |
+| The text "10" and "20"     | "30", "40", "50"       |
+
+For example, fill in one line of a heater table: a label, a readout, and a setpoint.
+Then select the line and drag the square down to get a line for each heater. Past the
+end of the table, the drag adds rows or columns.
+
+The table shows each name before you release the pointer. Press **Esc** to cancel. A
+cell gets a channel only when exactly one channel has the next name and holds the same
+kind of values. If not, the cell stays without a channel, and a warning lists the names.
+The fill replaces what the cells held. One undo reverses it.
+
+### Copy properties to other cells
+
+1. Right-click a cell or a selected block of cells, and click **Copy properties**. Or
+   press **Ctrl+Alt+C** (**Cmd+Option+C** on macOS).
+2. Select the cells to change, right-click one of them, and click **Paste properties** >
+   **All**, or press **Ctrl+Alt+V** (**Cmd+Option+V** on macOS).
+
+To paste only some of the properties, click **Style**, **Telemetry**, **Redline**, or
+**Control** under **Paste properties**. **Style** includes the fill and the borders. A
+paste does not copy text, channels, units, or enumerations, and skips each property that
+a cell does not have. A copied block repeats over a larger selection. One undo reverses
+it.
 
 <Divider.Divider x />
 
 ## Show the table without editing controls
 
 Move the pointer over the table and click <Icon.EditOff /> (**Disable editing**) in the
-top right. The table hides its selection, and you cannot change it by accident.
+top right. The table hides its selection and its indicators, and you cannot change it by
+accident. The cells stay in place. Click <Icon.Visible /> (**Show indicators**) to see
+the indicators while editing is off.
 
 The setting applies only to this Console window. Other users and other windows can still
-edit the table. With editing off, you can also hide the row and column indicators. To
-center the table in its tab, click **Center table**.
+edit the table. You cannot turn on editing while you have control of the table. Open the
+component toolbar and click **Release control and enable editing**.
+
+A table sits in the center of its tab. Click <Icon.Align.BoxTopLeft /> (**Align table to
+top left**) to move it to the corner. This setting and the indicators also apply only to
+this Console window.
 
 <Divider.Divider x />
 
@@ -121,25 +274,43 @@ center the table in its tab, click **Center table**.
 Press **V** or double-click the table to open the component toolbar. The header shows
 the type of the selected cell, with **Change** to switch it.
 
+Every cell has these fields. The sizes are on the **Arrange** tab, and the others are on
+the **Style** tab.
+
+| Field        | Description                                                                |
+| ------------ | -------------------------------------------------------------------------- |
+| Column width | The width of the column, at least 32 px.                                   |
+| Row height   | The height of the row, at least 32 px.                                     |
+| Fill         | The color behind the cell. **Auto** shows no fill.                         |
+| Border sides | The edges that have a line. **None** hides the gridlines too.              |
+| Border type  | **Solid**, **Dashed**, or **Dotted**.                                      |
+| Border width | From 1 to 8 px. Where two cells set the same edge, the thicker line shows. |
+| Border color | **Auto** follows the theme.                                                |
+
 ### Text cells
 
 | Group      | Fields                                        |
 | ---------- | --------------------------------------------- |
 | Text       | **Text**, **Size**, **Weight**, **Alignment** |
-| Appearance | **Text** color and **Fill** color             |
+| Appearance | **Text** color                                |
 
-### Value cells
+### Readout cells
 
-A value cell has three tabs.
+The data type of the channel picks what a readout cell shows. A string, JSON, or bytes
+channel shows as text. A channel of numbers shows the name of its state when the cell
+has an enumeration, and shows the number when it has none. **Averaging window**,
+**Format**, **Sparkline**, and **Redline** apply only to a number.
 
 | Tab       | Group     | Field            | Description                                                                            |
 | --------- | --------- | ---------------- | -------------------------------------------------------------------------------------- |
 | Telemetry | Source    | Channel          | The channel to show.                                                                   |
+| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.          |
 | Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                   |
 | Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
+| Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
 | Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s.      |
-| Style     |           | Text, Fill, Size | The colors and the size of the value.                                                  |
+| Style     |           | Text, Size       | The color and the size of the value.                                                   |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
 | Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
 | Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                 |
@@ -148,25 +319,51 @@ A value cell has three tabs.
 | Style     | Value     | Position         | Where the value sits in the cell while the sparkline is visible.                       |
 | Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
 
-When the table opens, each value cell shows the latest stored sample of its channel. If
-that sample is older than the timeout, the cell shows the stale color at once.
+When the table opens, each readout cell shows the latest stored sample of its channel.
+If that sample is older than the timeout, the cell shows the stale color at once.
+
+### Control cells
+
+What each cell writes is on the [manual control](/reference/control/manual) page.
+
+| Tab     | Group      | Field       | Cells                    | Description                                                                                           |
+| ------- | ---------- | ----------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Control | State      | Channel     | Switch, setpoint, select | The channel that reports the value of the device.                                                     |
+| Control | State      | Enumeration | Select                   | The options. The cell also shows the name of the state that the device reports.                       |
+| Control | Command    | Channel     | All                      | The channel that the Console writes to when an operator uses the cell.                                |
+| Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
+| Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
+| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale badge. Default 5 s.                        |
+| Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
+| Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |
+| Style   | Appearance | Color       | All                      | The color of the control.                                                                             |
+
+A setpoint and a select show the last command in the field, and the state that the
+device reports beside it. A cell that is too narrow for the state leaves it out, so
+widen the column to show it.
 
 ### Keyboard shortcuts
 
 These work while editing is on. On macOS, use **Cmd** for **Ctrl**.
 
-| Shortcut             | Action                    |
-| -------------------- | ------------------------- |
-| Tab, arrow keys      | Move the selection.       |
-| Ctrl+C, Ctrl+V       | Copy and paste cells.     |
-| Ctrl+Z, Ctrl+Shift+Z | Undo and redo.            |
-| Delete, Backspace    | Erase the selected cells. |
+| Shortcut               | Action                                    |
+| ---------------------- | ----------------------------------------- |
+| Tab, arrow keys        | Move the selection.                       |
+| Shift+arrow keys       | Extend the selection.                     |
+| Ctrl+A                 | Select every cell.                        |
+| Ctrl+Alt+A             | Select every cell of the selected types.  |
+| Ctrl+C, Ctrl+V         | Copy and paste cells.                     |
+| Ctrl+X                 | Cut cells.                                |
+| Ctrl+Alt+C, Ctrl+Alt+V | Copy and paste properties.                |
+| Ctrl+B                 | Make the text of the selected cells bold. |
+| Ctrl+Z, Ctrl+Shift+Z   | Undo and redo.                            |
+| Delete, Backspace      | Erase the selected cells.                 |
 
 <Divider.Divider x />
 
 ## Troubleshooting
 
-### A value cell is empty
+### A readout cell is empty
 
 <Problem.Body>
 <Problem.Cause>
@@ -182,7 +379,7 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
-### A value cell shows the stale color
+### A readout cell shows the stale color
 
 <Problem.Body>
 <Problem.Cause>
@@ -198,6 +395,29 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
+### A click on a control cell sends nothing
+
+<Problem.Body>
+<Problem.Cause>
+
+One of these:
+
+- Editing is on, so the click selects the cell.
+- The cell has no command channel, so it is dimmed.
+- Another writer controls the channel. The icon of the cell flashes, and a tooltip shows
+  who has control.
+
+</Problem.Cause>
+<Problem.Fix>
+
+- **Editing is on** -> click <Icon.EditOff /> (**Disable editing**).
+- **The cell has no command channel** -> select one on the **Control** tab.
+- **Another writer has control** -> click the icon to take control of the cell. See
+  [take control of one symbol](/reference/control/manual#take-control-of-one-symbol).
+
+</Problem.Fix>
+</Problem.Body>
+
 ### I cannot select cells
 
 <Problem.Body>
@@ -208,7 +428,9 @@ You cannot edit the table in this window.
 </Problem.Cause>
 <Problem.Fix>
 
-- **Editing is off in this window** -> click <Icon.Edit /> (**Enable editing**).
+- **Editing is off in this window** -> click <Icon.Edit /> (**Enable editing**). If you
+  have control of the table, click **Release control and enable editing** in the
+  component toolbar.
 - **You do not have permission to edit the table** -> ask an administrator for access.
 
 </Problem.Fix>

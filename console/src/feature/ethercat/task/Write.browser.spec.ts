@@ -122,8 +122,8 @@ const awaitStatus = async (
   });
 };
 
-// The Core refuses to delete a channel that a slave holds, so this drops the state
-// bindings first, then deletes the state channels.
+// Drops the state bindings before it deletes the state channels, so the next deploy
+// reads no cached slave that holds them.
 const deleteStateChannels = async (slave: string, task: string) => {
   const deployed = await client.ethercat.slaves.retrieve({ key: slave });
   const cleared = deep.copy(deployed);

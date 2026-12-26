@@ -1059,6 +1059,44 @@ describe("auth", () => {
       await expect(owner.rotateAPIKey()).rejects.toThrow(ValidationError);
     });
 
+    it("should stay logged out when a rotation answers after the logout", async () => {
+      let answer = (): void => {};
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const sent: string[] = [];
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (target, _, __, resSchema) => {
+          sent.push(target);
+          const subject = { type: "user", key: uuid.create() };
+          if (target !== "/auth/api-key/rotate")
+            return resSchema.parse({
+              token: "sys_token",
+              session: {
+                key: uuid.create(),
+                subject,
+                credential: uuid.create(),
+                lastActive: 0,
+              },
+            });
+          await answered;
+          return resSchema.parse({
+            token: "syk_new",
+            key: { key: uuid.create(), subject, name: "r", created: 0, expires: 1 },
+          });
+        },
+      };
+      const keyed = new auth.Client(unary, { apiKey: "syk_old" });
+      const rotated = keyed.rotateAPIKey();
+      await keyed.logOut();
+      answer();
+      await rotated;
+      const ctx = { ...DUMMY_CTX, params: {} };
+      await expect(keyed.middleware()(ctx, async () => ctx)).rejects.toThrow(
+        MissingCredentialsError,
+      );
+      expect(sent).toEqual(["/auth/api-key/rotate"]);
+    });
+
     it("should refuse a key that the client loads", async () => {
       const owner = createTestClient().auth;
       const { token, key } = await owner.apiKeys.create({ name: "loaded" });

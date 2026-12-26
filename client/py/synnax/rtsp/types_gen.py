@@ -25,7 +25,7 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class ReadConfig(task.StartConfig):
+class ReadConfig(task.PersistConfig):
     """Configures an RTSP read task, which reads one stream of a camera into a video
     channel.
 

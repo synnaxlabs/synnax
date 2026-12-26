@@ -115,43 +115,24 @@ describe("useCreateModal", () => {
       await screen.findByRole("button", { name: `Data type ${name}` });
     };
 
-    it("should not offer video for a data channel", async () => {
-      await openModal();
-      await openDataTypes();
-      expect(screen.queryByText("Video")).toBeNull();
-    });
-
-    it("should create a virtual video channel", async () => {
+    it.each([
+      { kind: "Data", virtual: false },
+      { kind: "Virtual", virtual: true },
+    ])("should create a video channel of the kind $kind", async ({ kind, virtual }) => {
       await openModal();
       const name = uniqueName("video");
       setName(name);
-      selectKind("Virtual");
+      selectKind(kind);
       await pickDataType("Video");
       await clickCreate();
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
-        expect(created.virtual).toBe(true);
+        expect(created.virtual).toBe(virtual);
         expect(created.dataType.equals(DataType.VIDEO)).toBe(true);
       });
     });
 
-    it("should create a data channel after video was picked for a virtual one", async () => {
-      await openModal();
-      const name = uniqueName("video");
-      setName(name);
-      selectKind("Virtual");
-      await pickDataType("Video");
-      selectKind("Data");
-      await screen.findByRole("button", { name: "Data type float32" });
-      await clickCreate();
-      await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.virtual).toBe(false);
-        expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
-      });
-    });
-
-    it("should keep any other data type when the kind changes", async () => {
+    it("should keep the data type when the kind changes", async () => {
       await openModal();
       const name = uniqueName("kept");
       setName(name);
