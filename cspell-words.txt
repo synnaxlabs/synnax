@@ -522,6 +522,7 @@ mqttbroker
 mqtts
 mqttv
 msgpcode
+mstcpip
 multiedit
 multiplexor
 multiplexors
@@ -731,6 +732,7 @@ selectables
 selsrc
 servercapabilities
 serverpb
+servertestutil
 servicecolor
 setpoints
 shapekind

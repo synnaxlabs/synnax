@@ -11,12 +11,16 @@
 package testutil
 
 import (
+	"context"
+	"net"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/x/errors"
 )
 
 // Branch is a server.Branch that serves HTTP/1 requests with Handler.
@@ -24,10 +28,9 @@ type Branch struct {
 	// Handler serves each request.
 	Handler http.Handler
 	// Policy sets when the server serves the branch.
-	Policy   server.RoutingPolicy
-	srv      *http.Server
-	closed   chan struct{}
-	closeErr error
+	Policy  server.RoutingPolicy
+	mu      sync.Mutex
+	servers []*http.Server
 }
 
 var _ server.Branch = (*Branch)(nil)
@@ -44,25 +47,28 @@ func (b *Branch) Routing() server.BranchRouting {
 }
 
 // Init implements server.Branch.
-func (b *Branch) Init(server.BranchContext) {
-	b.srv = &http.Server{Handler: b.Handler, ReadHeaderTimeout: 5 * time.Second}
-	b.closed = make(chan struct{})
-}
+func (b *Branch) Init(server.BranchContext) {}
 
-// Serve implements server.Branch. It serves on each Listener it gets. After Stop, it
-// returns the error of closing the server.
-func (b *Branch) Serve(ctx server.BranchContext) error {
-	if err := b.srv.Serve(ctx.Lis); !errors.Is(err, http.ErrServerClosed) {
-		return err
+// Serve implements server.Branch.
+func (b *Branch) Serve(ctx context.Context, bc server.BranchContext) error {
+	srv := &http.Server{
+		Handler:           b.Handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
-	<-b.closed
-	return b.closeErr
+	b.mu.Lock()
+	b.servers = append(b.servers, srv)
+	b.mu.Unlock()
+	return srv.Serve(bc.Lis)
 }
 
-// Stop implements server.Branch.
-func (b *Branch) Stop() {
-	if b.srv != nil {
-		b.closeErr = b.srv.Close()
-		close(b.closed)
+// Stop implements server.Branch. It closes the open connections at once, and fails the
+// spec when one does not close.
+func (b *Branch) Stop(context.Context) {
+	defer ginkgo.GinkgoRecover()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, srv := range b.servers {
+		gomega.Expect(srv.Close()).To(gomega.Succeed())
 	}
 }
