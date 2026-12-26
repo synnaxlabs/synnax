@@ -156,15 +156,14 @@ keeps_running() {
 
 # Stops the builds of other logins, and adds each process to the list $2.
 stop_others() {
-    local pids pid age stat tty name start
+    local pids pid age stat name start
     pids=$(other_logins "$1" | paste -sd, -)
     [ -n "$pids" ] || return 0
-    ps -o pid=,etimes=,stat=,tty=,comm= -p "$pids" \
-        | while read -r pid age stat tty name; do
-            # A stop takes a job on a terminal from the foreground for good.
-            [ "$tty" = "?" ] || continue
-            # A process that is stopped already (T) or has ended (Z) stays as it is.
-            case "$stat" in T* | Z*) continue ;; esac
+    ps -o pid=,etimes=,stat=,comm= -p "$pids" \
+        | while read -r pid age stat name; do
+            # A process that is stopped already (T) or has ended (Z) stays as it is. A
+            # stop takes a job (+) from the foreground of its terminal for good.
+            case "$stat" in T* | Z* | *+*) continue ;; esac
             [ "$age" -ge "$freeze_age" ] || continue
             ! keeps_running "$pid" "$name" || continue
             start=$(start_of "$pid") || continue

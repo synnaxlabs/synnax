@@ -110,7 +110,7 @@ class Harness:
         name: str = "go",
         *,
         age: int = 60,
-        tty: str = "?",
+        stat: str = "S",
         exe: str = "/usr/bin/go",
         cwd: str = "/home/me",
     ) -> int:
@@ -121,7 +121,7 @@ class Harness:
         entry.mkdir()
         login = f"SSH_CONNECTION={client} 40000 10.0.0.9 22\0" if client else ""
         (entry / "environ").write_text(f"TOKEN=hidden\0{login}HOME=/home/me\0")
-        (entry / "ps").write_text(f"{process.pid} {age} S {tty} {name}\n")
+        (entry / "ps").write_text(f"{process.pid} {age} {stat} {name}\n")
         (entry / "exe").symlink_to(exe)
         (entry / "cwd").symlink_to(cwd)
         # The start is field 22.
@@ -214,7 +214,7 @@ class TestFreeze:
     @pytest.mark.parametrize(
         "process",
         [
-            {"name": "vim", "tty": "pts/0"},
+            {"name": "vim", "stat": "Sl+"},
             {"name": "tmux: server"},
             {"name": "rsync"},
             {"name": "run_slot.sh", "exe": "/usr/bin/bash"},
