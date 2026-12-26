@@ -50,9 +50,8 @@ export const useResize = (props: UseResizeProps): UseResizeReturn => {
     const [items, indices] =
       dir === "y" ? [rows, whole.rows] : [columns, whole.columns];
     const keys = keysAt(items, indices);
-    return items.filter(({ key }) =>
-      keys.includes(itemKey) ? keys.includes(key) : key === itemKey,
-    );
+    const group = keys.includes(itemKey) ? keys : [itemKey];
+    return items.filter(({ key }) => group.includes(key));
   };
 
   // The transaction only shows the sizes. A release sends the last ones as one undo
