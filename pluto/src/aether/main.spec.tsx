@@ -965,10 +965,6 @@ describe("Aether Main", () => {
     });
   });
   describe("useControlled", () => {
-    interface Reported {
-      doubled: number;
-      count: number;
-    }
     const stateZ = z.object({
       x: z.number(),
       label: z.string().optional(),
@@ -983,7 +979,7 @@ describe("Aether Main", () => {
         this.updates();
       }
       override afterDelete(): void {}
-      report(next: Partial<Reported>): void {
+      report(next: Partial<z.infer<typeof stateZ>>): void {
         this.setState((p) => ({ ...p, ...next }));
       }
     }
@@ -1017,8 +1013,8 @@ describe("Aether Main", () => {
         rerender(draw(x, label));
         await act(scheduler.nextTask);
       };
-      const report = async (next: Partial<Reported>): Promise<void> => {
-        leaf.report(next);
+      const report = async (...args: Parameters<ReportLeaf["report"]>) => {
+        leaf.report(...args);
         await act(scheduler.nextTask);
       };
       return { leaf, rendered, set, report };
@@ -1037,9 +1033,16 @@ describe("Aether Main", () => {
       await set(5);
       expect(leaf.state).toEqual({ x: 5, doubled: 2, count: 0 });
       expect(rendered).toEqual([0, 2, 2]);
+    });
+
+    it("should push nothing on a render with equal props", async () => {
+      const { leaf, set, report } = await mount();
+      // Only a change of the worker shows a push of props that it already has.
+      await report({ x: 9 });
       leaf.updates.mockClear();
-      await set(5);
+      await set(1, "a");
       expect(leaf.updates).not.toHaveBeenCalled();
+      expect(leaf.state.x).toEqual(9);
     });
 
     it("should render again only when what it selects changes", async () => {

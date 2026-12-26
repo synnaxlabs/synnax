@@ -115,8 +115,6 @@ interface UseLifecycleProps<
    * later changes are ignored. Remount under a React `key` to get a new identity. */
   aetherKey?: string;
   initialState: z.input<StateSchema>;
-  /** Optional `Transferable`s included with the initial update message. */
-  initialTransfer?: Transferable[];
   /** Fired on worker-pushed state changes only (not on local setState). */
   onAetherChange?: StateHandler<z.infer<StateSchema>>;
   methods?: Methods;
@@ -138,7 +136,6 @@ export const useLifecycle = <
   aetherKey,
   initialState,
   schema,
-  initialTransfer = [],
   onAetherChange,
   methods: methodsSchema,
   invokeTimeout,
@@ -157,7 +154,6 @@ export const useLifecycle = <
       path: [...ctx.path, key],
       schema,
       initialState,
-      initialTransfer,
       methodsSchema,
       invokeTimeout,
       onReceiveRef,

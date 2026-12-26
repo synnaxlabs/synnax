@@ -154,8 +154,6 @@ export interface StageParams<
   /** Zod schema validating both `initialState` and worker-pushed state. */
   schema: StateSchema;
   initialState: z.input<StateSchema>;
-  /** Optional `Transferable`s included with the initial update message. */
-  initialTransfer?: Transferable[];
   /** Optional method-call schema; powers `methods` on the returned handle. */
   methodsSchema?: Methods;
   /** Timeout for async methods. Defaults to the store's timeout. */
@@ -392,7 +390,6 @@ export class Store {
       path,
       schema,
       initialState,
-      initialTransfer = [],
       methodsSchema,
       invokeTimeout,
       parent,
@@ -419,7 +416,7 @@ export class Store {
       controller: new AbortController(),
       phase: "staged",
       displaced: false,
-      transfer: [...initialTransfer],
+      transfer: [],
       pendingInvokes: [],
       invokeTimeout,
       parent: parent == null ? null : (this.staged.get(parent) ?? null),
