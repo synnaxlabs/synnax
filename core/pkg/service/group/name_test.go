@@ -140,15 +140,15 @@ var _ = Describe("NamedTable", func() {
 			),
 			Entry("in one project", view{Project: stand3}, view{Project: stand3},
 				"name: a schematic named Overview already exists"),
-			Entry("in the Core-wide part", view{}, view{},
+			Entry("in Global", view{}, view{},
 				"name: a schematic named Overview already exists"),
 			Entry(
-				"in a project, held in the Core-wide part",
+				"in a project, held in Global",
 				view{},
 				view{Project: stand3},
-				"name: a schematic named Overview already exists in the Core-wide part",
+				"name: a schematic named Overview already exists in Global",
 			),
-			Entry("in the Core-wide part, held in a project",
+			Entry("in Global, held in a project",
 				view{Project: stand3}, view{},
 				"name: a schematic named Overview already exists in a project"),
 		)
@@ -308,7 +308,7 @@ var _ = Describe("NamedTable", func() {
 			},
 		)
 
-		It("Should keep the name of a Core-wide record over one in a project", func(
+		It("Should keep the name of a global record over one in a project", func(
 			ctx SpecContext,
 		) {
 			_, names := number(ctx, []*view{

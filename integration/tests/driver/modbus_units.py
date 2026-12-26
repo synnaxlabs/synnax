@@ -83,7 +83,7 @@ class ModbusUnits(SimulatorCase):
     ) -> sy.modbus.ReadTask:
         """Configure a task that reads holding registers of a unit."""
         task = sy.modbus.ReadTask(
-            name=f"{self.prefix} {unit}",
+            name=f"{self.prefix} {unit} from {addresses[0]}",
             device=self.units[unit],
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=5 * sy.Rate.HZ,

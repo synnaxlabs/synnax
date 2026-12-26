@@ -97,7 +97,9 @@ def create_certificates(client: sy.Synnax) -> tuple[UUID, UUID]:
                 name="OPC UA simulator client certificate",
                 pem=client_pem,
                 private_key_pem=(CERT_DIR / "client-private-key.pem").read_text(),
-            )
+            ),
+            # The Core can hold the certificate of an earlier start under this name.
+            rename_if_taken=True,
         )
     return SERVER_CERTIFICATE_KEY, client_key
 

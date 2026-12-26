@@ -18,6 +18,7 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { BandStrip } from "@/vis/bandStrip";
+import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
 // A percentage with no width of its own holds 100.
@@ -73,7 +74,7 @@ export const Number = ({
       sample: inlineSize == null ? undefined : sample,
     },
     stalenessTimeout,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   Lens.useReport(nodeKey, {
     reading: true,

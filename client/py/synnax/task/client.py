@@ -544,16 +544,14 @@ class Client:
         :param config: The configuration of the task.
         :param rack: The rack of the task. Defaults to the embedded rack that runs its
             integration: the start of its type, before the first underscore.
-        :param project: The project that holds the task. Without it, the task is
-            Core-wide.
+        :param project: The project that holds the task. Without it, the task is global.
         :param rename_if_taken: Whether a task whose name is taken gets the first
             free number, such as "Read pressures (1)". Without it, a taken name fails
             the create.
         :returns: The created task, or a list of them for a list.
         :raises NotFoundError: If a task needs an embedded rack and none runs its
             integration.
-        :raises ValidationError: If a task name is taken in its project, or in the
-            Core-wide part.
+        :raises ValidationError: If a task name is taken in its project, or in Global.
         """
         is_single = True
         json_config: dict[str, JsonValue] = (

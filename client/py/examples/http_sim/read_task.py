@@ -150,3 +150,7 @@ except KeyboardInterrupt:
     print("=" * 70)
 finally:
     print("\033[?25h", end="", flush=True)
+
+# Names are unique, so delete the task and its ICD to let the example start again.
+client.tasks.delete(tsk.key)
+client.icds.delete(server.key)

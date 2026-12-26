@@ -150,3 +150,6 @@ except KeyboardInterrupt:
 except Exception as e:
     print(f"\n✗ Error: {e}")
     print("=" * 70)
+
+# Task names are unique, so delete the task to let the example start again.
+client.tasks.delete(tsk.key)

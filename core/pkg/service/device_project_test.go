@@ -807,7 +807,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				MustSucceed(d.create(ctx, tx, newDevice{name: name + " B"}))
 				Expect(d.create(ctx, tx, newDevice{
 					name: name + " B", project: &stand3,
-				})).Error().To(taken(name+" B", " in the Core-wide part"))
+				})).Error().To(taken(name+" B", " in Global"))
 			},
 			everyType,
 		)
