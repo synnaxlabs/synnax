@@ -209,7 +209,7 @@ var _ = Describe("Service", func() {
 				Start:          telem.SecondTS,
 				ControlSubject: testSubject,
 			}))
-			clock = w.Clocks[used]
+			clock = w.Clocks()[used]
 			MustSucceed(w.Write(frame.NewMulti(
 				channel.Keys{used, clock},
 				[]telem.Series{
