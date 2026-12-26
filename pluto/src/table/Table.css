@@ -65,6 +65,15 @@
         cursor: grab;
     }
 
+    /* A drag across cells selects the cells, not their text. */
+    &.lyra--editable .pluto-table__cell {
+        user-select: none;
+    }
+
+    &.lyra--editable .pluto-table__cell [contenteditable="true"] {
+        user-select: text;
+    }
+
     & .pluto-table-frame__move-source {
         position: absolute;
         z-index: 1;

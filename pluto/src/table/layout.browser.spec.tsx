@@ -193,15 +193,81 @@ describe("Table layout", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith(["bottom-right"]);
     });
 
-    it("should keep the selection when a press on a cell ends there", async () => {
+    it("should keep the cells that a drag selects when the drag ends there", async () => {
       const { onSelectionChange, blank } = await renderSelected();
       const clicked = vi.fn();
-      blank.addEventListener("click", ({ target }) => clicked(target === blank));
+      window.addEventListener("click", clicked, { once: true });
       await userEvent.dragAndDrop(page.getByText("bottom right"), blank, {
         targetPosition: { x: 10, y: 10 },
       });
-      // The browser clicks the nearest element that holds both ends of the drag.
-      await expect.poll(() => clicked.mock.calls).toEqual([[true]]);
+      await expect.poll(() => clicked).toHaveBeenCalled();
+      expect(onSelectionChange).toHaveBeenLastCalledWith([
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right",
+      ]);
+    });
+  });
+
+  describe("a drag across cells", () => {
+    const renderDraggable = async (props: Partial<Table.TableProps> = {}) => {
+      const Layout = await setup();
+      const onSelectionChange = vi.fn();
+      const c = await renderThemed(
+        <Layout editable onSelectionChange={onSelectionChange} {...props} />,
+      );
+      await expect.element(c.getByText("bottom right")).toBeVisible();
+      return onSelectionChange;
+    };
+
+    it("should select the block of cells and none of their text", async () => {
+      const onSelectionChange = await renderDraggable();
+      await userEvent.dragAndDrop(
+        page.getByText("bottom right"),
+        page.getByText("top left"),
+      );
+      expect(onSelectionChange).toHaveBeenLastCalledWith([
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right",
+      ]);
+      expect(window.getSelection()?.toString()).toBe("");
+    });
+
+    it("should take the nearest cell past the edge of the table", async () => {
+      const onSelectionChange = await renderDraggable();
+      await userEvent.dragAndDrop(page.getByText("top left"), get(".region"), {
+        targetPosition: { x: REGION.width - 5, y: REGION.height / 2 - 20 },
+      });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["top-left", "top-right"]);
+    });
+
+    it("should select nothing while editing is off", async () => {
+      const onSelectionChange = await renderDraggable({ editable: false });
+      await userEvent.dragAndDrop(
+        page.getByText("top left"),
+        page.getByText("bottom right"),
+      );
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should leave the text of a cell under edit selectable", async () => {
+      const onSelectionChange = await renderDraggable();
+      const text = page.getByText("top left");
+      await userEvent.dblClick(text);
+      await expect.element(text).toHaveAttribute("contenteditable", "true");
+      // The double click selects a word, and a press on selected text drags that text.
+      await userEvent.keyboard("{End}");
+      onSelectionChange.mockClear();
+      let dragged = "";
+      const read = () => (dragged = window.getSelection()?.toString() ?? "");
+      window.addEventListener("pointerup", read, { once: true, capture: true });
+      await userEvent.dragAndDrop(text, page.getByText("top right"), {
+        sourcePosition: { x: 1, y: 8 },
+      });
+      expect(dragged).not.toBe("");
       expect(onSelectionChange).not.toHaveBeenCalled();
     });
   });
