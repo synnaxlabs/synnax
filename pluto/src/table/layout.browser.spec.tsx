@@ -201,24 +201,34 @@ describe("Table layout", () => {
       const cells = (): xy.XY[] =>
         CELLS.map((cell) => box.topLeft(box.construct(get(`#${cell}`))));
       return {
-        drawn,
         cells,
+        // The page lays out and the worker draws at their own times, so each try reads
+        // both.
+        expectOverCells: async () =>
+          await vi.waitFor(
+            () => {
+              const at = cells();
+              expect(at[0].x).toBeGreaterThan(0);
+              expect(drawn()).toEqual(at);
+            },
+            { timeout: 5000 },
+          ),
         rerender: (p: typeof props) => rerender(<Layout {...p} />),
       };
     };
 
     it("should be over their cells when the labels show and when they hide", async () => {
-      const { drawn, cells, rerender } = await renderReadouts({
+      const { expectOverCells, rerender } = await renderReadouts({
         showIndicators: false,
       });
-      await expect.poll(drawn).toEqual(cells());
+      await expectOverCells();
       await rerender({ showIndicators: true, editable: true });
       await expect.element(page.getByLabelText("Resize column A")).toBeInTheDocument();
-      await expect.poll(() => drawn()).toEqual(cells());
+      await expectOverCells();
     });
 
     it("should follow their cells when a column before them grows", async () => {
-      const { drawn, cells } = await renderReadouts({
+      const { cells, expectOverCells } = await renderReadouts({
         showIndicators: true,
         editable: true,
         centered: false,
@@ -226,7 +236,7 @@ describe("Table layout", () => {
       const [, before] = cells();
       await userEvent.dblClick(page.getByLabelText("Resize column A"));
       await expect.poll(() => cells()[1].x).toBeGreaterThan(before.x);
-      await expect.poll(() => drawn()).toEqual(cells());
+      await expectOverCells();
     });
   });
 
