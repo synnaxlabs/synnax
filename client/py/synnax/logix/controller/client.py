@@ -59,8 +59,8 @@ class Client:
 
         :param controllers: The controllers to create.
         :returns: The stored controllers, without their statuses.
-        :raises ValidationError: If a controller is invalid, its rack does not exist, or
-            another controller holds its key.
+        :raises ValidationError: If a controller is invalid, its rack does not exist or
+            does not run Logix, or another controller holds its key.
         """
         is_single = not isinstance(controllers, list)
         req = _CreateRequest(controllers=normalize(controllers))

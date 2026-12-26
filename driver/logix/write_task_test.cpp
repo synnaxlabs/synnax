@@ -47,7 +47,9 @@ protected:
     void SetUp() override {
         this->breaker.start();
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->rack = ASSERT_NIL_P(this->client->racks.create("logix_write_rack"));
+        this->rack = ASSERT_NIL_P(
+            testutil::create_rack(*this->client, "logix_write_rack")
+        );
         this->controller.start();
         this->record = ASSERT_NIL_P(
             testutil::create_record(*this->client, this->rack.key, this->controller)

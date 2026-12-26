@@ -16,7 +16,10 @@
 namespace synnax::logix::controller {
 namespace {
 rack::Rack new_rack() {
-    return rack::Rack{.name = "logix_controller_rack", .integrations = {"logix"}};
+    return rack::Rack{
+        .name = "logix_controller_rack",
+        .integrations = {rack::INTEGRATION_LOGIX}
+    };
 }
 
 Controller new_controller(const rack::Key rack) {
