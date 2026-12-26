@@ -69,12 +69,17 @@ export const useBoth = ({
   };
 };
 
+const NONE: string[] = [];
+
 /** @returns the cells that moves of rows and columns slide out of place. */
 export const displaced = (
   rows: RowLayout[],
   byRow: number[] | undefined,
   byColumn: number[] | undefined,
-): string[] =>
-  rows.flatMap(({ cells }, y) =>
+): string[] => {
+  // One array for no move, so a resize sets the state of the worker only once a frame.
+  if (byRow == null && byColumn == null) return NONE;
+  return rows.flatMap(({ cells }, y) =>
     cells.filter((_, x) => (byRow?.[y] ?? 0) !== 0 || (byColumn?.[x] ?? 0) !== 0),
   );
+};
