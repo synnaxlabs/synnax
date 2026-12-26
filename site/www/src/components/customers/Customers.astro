@@ -1,0 +1,169 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Each logo is the company's own, from its website, in one color. X-Bow publishes only
+// a PNG, so its logo is a trace of that file.
+import { Text } from "@synnaxlabs/lyra/text";
+import firehawk from "./logos/firehawk.svg?raw";
+import honeywellAerospace from "./logos/honeywell-aerospace.svg?raw";
+import rigetti from "./logos/rigetti.svg?raw";
+import xBow from "./logos/x-bow.svg?raw";
+import { SignalField } from "./SignalField";
+
+interface Customer {
+    name: string;
+    builds: string;
+    logo: string;
+    /** The width of the logo relative to the widest one, so that all look equal. */
+    scale: number;
+    /** The brand color, as `r, g, b`. */
+    color: string;
+    story?: string;
+}
+
+const CUSTOMERS: Customer[] = [
+    {
+        name: "Honeywell Aerospace",
+        builds: "Aircraft engines and avionics",
+        logo: honeywellAerospace,
+        scale: 1,
+        color: "255, 68, 0",
+    },
+    {
+        name: "Rigetti",
+        builds: "Superconducting quantum computers",
+        logo: rigetti,
+        scale: 0.68,
+        color: "0, 181, 173",
+        story: "https://docs.synnaxlabs.com/blog/rigetti",
+    },
+    {
+        name: "X-Bow",
+        builds: "Solid rocket motors",
+        logo: xBow,
+        scale: 0.86,
+        color: "242, 178, 33",
+    },
+    {
+        name: "Firehawk",
+        builds: "Rocket propulsion and propellant",
+        logo: firehawk,
+        scale: 0.66,
+        color: "214, 226, 255",
+    },
+];
+---
+
+<div id="customers" class="customers">
+    <section class="customers-heading">
+        <Text.Text level="h2">
+            Trusted by the teams behind jet engines, rocket motors, and quantum
+            computers
+        </Text.Text>
+    </section>
+    <div class="customers-field">
+        <SignalField client:visible colors={CUSTOMERS.map(({ color }) => color)} />
+        <ul class="customers-list">
+            {CUSTOMERS.map(({ name, builds, logo, scale, story }) => (
+                <li class="customer" style={{ "--customer-scale": scale }}>
+                    <span
+                        class="customer-logo"
+                        role="img"
+                        aria-label={`${name} logo`}
+                        set:html={logo}
+                    />
+                    <div class="customer-caption">
+                        <Text.Text level="p" weight={500}>
+                            {name}
+                        </Text.Text>
+                        <Text.Text level="p" color={9}>
+                            {builds}
+                        </Text.Text>
+                        {story != null && (
+                            <a class="customer-story" href={story}>
+                                Read the announcement
+                            </a>
+                        )}
+                    </div>
+                </li>
+            ))}
+        </ul>
+    </div>
+</div>
+
+<style>
+    .customers {
+        overflow: hidden;
+        padding: var(--space-xl) 0;
+        scroll-margin-top: var(--nav-height);
+    }
+
+    .customers-heading > :global(*) {
+        display: block;
+        max-width: 1100px;
+        text-wrap: balance;
+    }
+
+    .customers-field :global(.signal-field) {
+        display: block;
+        width: 100%;
+        height: clamp(240px, 32vw, 480px);
+    }
+
+    .customers-list {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        max-width: var(--max-width);
+        margin: 0 auto;
+        padding: 0;
+        list-style: none;
+    }
+
+    .customer {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--space-sm);
+        padding: 0 2rem;
+        text-align: center;
+    }
+
+    .customer-logo {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 11rem;
+        color: var(--pluto-gray-l11);
+
+        & :global(svg) {
+            width: calc(var(--customer-scale) * min(100%, 230px));
+            height: auto;
+        }
+    }
+
+    .customer-caption {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .customer-story {
+        margin-top: 1rem;
+    }
+
+    @media (width <= 900px) {
+        .customers-list {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            row-gap: var(--space-lg);
+        }
+    }
+</style>

@@ -1,0 +1,20 @@
+<!--
+  Copyright 2026 Synnax Labs, Inc.
+
+  Use of this software is governed by the Business Source License included in the file
+  licenses/BSL.txt.
+
+  As of the Change Date specified in that file, in accordance with the Business Source
+  License, use of this software will be governed by the Apache License, Version 2.0,
+  included in the file licenses/APL.txt.
+  -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 118 36">
+<path
+        fill="currentColor"
+        d="M114.691 21.9788C114.691 21.9788 115.55 18.5145 109.16 16.3587C75.9516 5.15431 19.9863 24.5861 19.9863 24.5861L29.7074 18.4741C41.4019 11.1212 54.2446 5.79549 67.7088 2.86218C75.7174 1.11746 84.9162 -0.128919 94.5898 0.0106586C97.5841 0.0531861 100.562 0.54607 103.396 1.52747C112.081 4.53384 112.169 10.5182 112.169 10.5182C112.169 10.5182 106.893 7.04733 104.058 8.86947C101.224 10.6949 113.183 10.1278 116.026 13.0219C118.869 15.9149 114.691 21.9788 114.691 21.9788Z"
+    />
+<path
+        fill="currentColor"
+        d="M67.6933 16.1703C27.5424 20.3434 0 35.2902 0 35.2902C0 35.2902 53.2558 21.3488 66.2797 29.6951C66.2808 29.6951 107.844 11.9982 67.6933 16.1703Z"
+    />
+</svg>

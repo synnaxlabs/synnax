@@ -295,6 +295,7 @@ fhttp
 fhttptestutil
 fieldtest
 findstr
+firehawk
 flatnonzero
 flowmeters
 fmock
@@ -645,6 +646,7 @@ pytestmark
 pythonioencoding
 pytypes
 qualifiedname
+qubit
 quser
 rackless
 racktask
@@ -723,6 +725,7 @@ schematicversions
 scpi
 scrollport
 sddl
+sdsu
 secrettestutil
 secretversions
 sectestutil
