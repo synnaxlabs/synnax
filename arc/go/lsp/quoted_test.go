@@ -50,14 +50,13 @@ var _ = Describe("Quoted channel names in the LSP", func() {
 			}
 		}
 		renamed = nil
-		server := MustSucceed(lsp.New(lsp.Config{
+		server, _ := SetupTestServer(lsp.Config{
 			NewRoot: func() *symbol.Symbol { return NewRoot(StaticResolver(syms)) },
 			OnRename: func(_ context.Context, sym *symbol.Symbol, _, _ string) error {
 				renamed = append(renamed, sym.ID)
 				return nil
 			},
-		}))
-		server.SetClient(&MockClient{})
+		})
 		OpenArcDocument(server, ctx, docURI, content)
 		return server
 	}

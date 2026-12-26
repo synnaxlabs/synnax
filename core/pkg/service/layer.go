@@ -55,6 +55,7 @@ import (
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -75,6 +76,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -333,6 +335,8 @@ type Layer struct {
 	KV *kv.Service
 	// Project is for working with Projects.
 	Project *project.Service
+	// Commit is for working with the commit that each unit last applied.
+	Commit *commit.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -368,6 +372,9 @@ type Layer struct {
 	// LabJack owns the LabJack devices and the stored configuration records of the
 	// LabJack task types.
 	LabJack *labjack.Service
+	// Logix owns the Allen-Bradley Logix controllers and the stored configuration
+	// records of the Logix task types.
+	Logix *logix.Service
 	// Modbus owns the Modbus servers and the stored configuration records of the
 	// Modbus task types.
 	Modbus *modbus.Service
@@ -610,7 +617,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Group, err = group.OpenService(ctx, group.ServiceConfig{
 		Instrumentation: cfg.Child("group"),
 		DB:              cfg.Distribution.DB,
-		// The visualization services open after the group service, so the hook reads
+		// The services of the members open after the group service, so the hook reads
 		// them when it runs.
 		MoveMembers: func(
 			ctx context.Context,
@@ -624,6 +631,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
+				l.Color.MoveGroups,
+				l.Schematic.Symbol.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -803,8 +812,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.History, err = history.NewPublisher(ctx, history.Config{
-		Framer:  cfg.Distribution.Framer,
-		Signals: l.Signals,
+		Instrumentation: cfg.Child("history"),
+		DB:              cfg.Distribution.DB,
+		Framer:          cfg.Distribution.Framer,
+		Calculation:     l.Calculation,
+		Signals:         l.Signals,
 	}); !ok(err, l.History) {
 		return nil, err
 	}
@@ -1214,8 +1226,32 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Project, err = project.OpenService(ctx, project.ServiceConfig{
 		Instrumentation: cfg.Child("project"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 	}); !ok(err, l.Project) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[project.Key, *project.Project]{
+			Changes:  l.Project.Changes,
+			Resource: project.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[project.Key, project.Action]{
+			Name:     "sy_project_action_set",
+			Actions:  l.Project.Actions(),
+			Resource: project.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if l.Commit, err = commit.OpenService(ctx, commit.ServiceConfig{
+		Instrumentation: cfg.Child("commit"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Commit) {
 		return nil, err
 	}
 	imports := indexImport{
@@ -1397,6 +1433,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
+	if l.Logix, err = logix.OpenService(ctx, logix.ServiceConfig{
+		Instrumentation: cfg.Child("logix"),
+		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
+	}); !ok(err, l.Logix) {
+		return nil, err
+	}
 	if l.Modbus, err = modbus.OpenService(ctx, modbus.ServiceConfig{
 		Instrumentation: cfg.Child("modbus"),
 		DB:              cfg.Distribution.DB,
@@ -1573,7 +1618,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
-		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(),
+		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {
@@ -1661,6 +1706,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
+			resource.TypeCommit:          l.Commit.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
@@ -1672,6 +1718,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
+			resource.TypeLogixController: l.Logix.Controllers.Resources(),
 			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
 			resource.TypeRTSPCamera:      l.RTSP.Cameras.Resources(),
 			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
@@ -1954,6 +2001,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Deleters: map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
+			resource.TypeArc:     arcDeleter(l.Arc),
+			resource.TypeProject: projectDeleter(l.Project),
 		},
 	}); err != nil {
 		return nil, err
@@ -2015,6 +2064,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeSerialPort,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeLogixController,
 	resource.TypeRTSPCamera,
 }
 
@@ -2056,6 +2106,7 @@ var typedDevices = []resource.Type{
 	resource.TypeUDPSocket,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeLogixController,
 	resource.TypeRTSPCamera,
 }
 
@@ -2260,6 +2311,78 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 				return err
 			}
 			return stopper.Stop(ctx, keys)
+		},
+	}
+}
+
+// arcDeleter returns the impact.Deleter of Arcs. The plan refuses the delete of an Arc
+// that a task runs until the caller picks to delete the task.
+func arcDeleter(svc *arc.Service) impact.Deleter {
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := arc.KeysFromResourceIDs(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := arc.KeysFromResourceIDs(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Delete(ctx, keys...)
+		},
+	}
+}
+
+// projectDeleter returns the impact.Deleter of projects. The delete of a project takes
+// every record that the project holds.
+func projectDeleter(svc *project.Service) impact.Deleter {
+	keysOf := func(ids []resource.ID) ([]project.Key, error) {
+		keys := make([]project.Key, len(ids))
+		for i, id := range ids {
+			var err error
+			if keys[i], err = project.KeyFromResourceID(id); err != nil {
+				return nil, err
+			}
+		}
+		return keys, nil
+	}
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := keysOf(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := keysOf(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Delete(ctx, keys...)
 		},
 	}
 }

@@ -31,8 +31,7 @@ var _ = Describe("Registry", func() {
 		DescribeTable(
 			"Valid units",
 			func(unitName string, expected validEntry) {
-				u, ok := units.Resolve(unitName)
-				Expect(ok).To(BeTrue())
+				u := MustBeOK(units.Resolve(unitName))
 				Expect(u.Name).To(Equal(expected.name))
 				if expected.approx {
 					Expect(u.Scale).To(BeNumerically("~", expected.scale, 0.01))

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/service"
@@ -30,6 +31,8 @@ type Service struct {
 	table   *gorp.Table[Key, *Master]
 	indexes indexes
 	state   *actions.State[Key, Action]
+	// onProjectSet is nil until OnProjectSet sets it.
+	onProjectSet func(ctx context.Context, tx gorp.Tx, key Key, proj project.Key) error
 }
 
 // OpenService opens a Service. The service must be closed by calling Close.
@@ -70,14 +73,24 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
+// OnProjectSet sets the hook that runs in the transaction of each update that moves a
+// master into a project, after the update, with the key of the master and the project.
+// An error from the hook fails the update. Set it before the service serves writes.
+func (s *Service) OnProjectSet(
+	hook func(ctx context.Context, tx gorp.Tx, key Key, proj project.Key) error,
+) {
+	s.onProjectSet = hook
+}
+
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		tx:         tx,
-		status:     s.cfg.Status.NewWriter(tx),
-		statuses:   s.cfg.Status,
-		table:      s.table,
-		dispatcher: s.state.Dispatcher(),
+		tx:           tx,
+		status:       s.cfg.Status.NewWriter(tx),
+		statuses:     s.cfg.Status,
+		table:        s.table,
+		dispatcher:   s.state.Dispatcher(),
+		onProjectSet: s.onProjectSet,
 	}
 }
 

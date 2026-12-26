@@ -189,6 +189,7 @@ message ResourceIdList {
 // ICD is an interface control document: the messages a system sends and receives, and
 // how to parse each one.
 message ICD {
+  reserved 6;
   // key is the unique identifier for the ICD.
   string key = 1;
   // name is a human-readable name for the ICD.
@@ -220,6 +221,7 @@ message UuidSet {
 
 // Where is a filter that selects ICDs.
 message Where {
+  reserved 5;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

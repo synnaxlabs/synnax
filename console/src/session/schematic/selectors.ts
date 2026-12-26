@@ -149,11 +149,6 @@ export const selectEditable = (params: KeyedSelectorParams): boolean =>
 
 const useSelectEditableBase = createSelector(selectEditable);
 
-const selectFitViewOnResize = (params: KeyedSelectorParams): boolean =>
-  selectState(params).fitViewOnResize;
-
-export const useSelectFitViewOnResize = createSelector(selectFitViewOnResize);
-
 const selectTooltipsDisabled = (params: KeyedSelectorParams): boolean =>
   selectState(params).tooltipsDisabled;
 

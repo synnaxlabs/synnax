@@ -91,16 +91,16 @@ var _ = Describe("Check: writes after a prepare", Ordered, ContinueOnFailure, fu
 	) (before, prepared, cold impact.Plan) {
 		GinkgoHelper()
 		name := UniqueChannelName()
-		pass := MustSucceed(svc.PrepareRenameGroup(ctx, f.Key, name))
-		before = MustSucceed(svc.PlanRenameGroup(
-			ctx, db, f.Key, name, pass, impact.PlanOptions{},
+		pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+		before = MustSucceed(svc.Plan(
+			ctx, db, svc.RenameGroup(f.Key, name), pass, impact.PlanOptions{},
 		))
 		write()
-		prepared = MustSucceed(svc.PlanRenameGroup(
-			ctx, db, f.Key, name, pass, impact.PlanOptions{},
+		prepared = MustSucceed(svc.Plan(
+			ctx, db, svc.RenameGroup(f.Key, name), pass, impact.PlanOptions{},
 		))
-		cold = MustSucceed(svc.PlanRenameGroup(
-			ctx, db, f.Key, name, nil, impact.PlanOptions{},
+		cold = MustSucceed(svc.Plan(
+			ctx, db, svc.RenameGroup(f.Key, name), nil, impact.PlanOptions{},
 		))
 		return before, prepared, cold
 	}
