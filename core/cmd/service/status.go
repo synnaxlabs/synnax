@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
@@ -181,7 +182,10 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 			encrypted = "encrypted"
 		}
 		hostPort := net.HostPort(
-			net.Address{Host: address.Host, Port: &address.Port},
+			net.Address{
+				Host: lo.FromPtrOr(address.NetworkHost, address.Host),
+				Port: &address.Port,
+			},
 			0,
 		)
 		c.Printf("Address: %s (%s)\n", hostPort, encrypted)
