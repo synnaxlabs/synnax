@@ -191,6 +191,18 @@ describe("a fill of a table", () => {
       expect(plan.missing).toEqual([["ht_7"]]);
     });
 
+    it("should tell once that a control has neither of its channels", () => {
+      const config = {
+        variant: "setpoint",
+        stateChannel: HEATERS[5].key,
+        commandChannel: COMMANDS[2].key,
+      } as const;
+      const plan = fill(tableOf([[{ config }], [text()]]), ["a1"], 1);
+      expect(shown(plan)[1]).toEqual(["none none"]);
+      expect(labels(plan)).toEqual(["No channel"]);
+      expect(plan.missing).toEqual([["ht_7"], ["ht_4_cmd"]]);
+    });
+
     it("should stay empty when two names fit", () => {
       const channels = ["r1_c1", "r1_c2", "r2_c1"].map((name) => channelOf(name));
       const t = tableOf([[readout(channels[0])], [text()]]);

@@ -34,7 +34,7 @@ const describeMissing = (missing: string[][]): string => {
     .map((names) => names.map((name) => `\`${name}\``).join(" or "));
   const rest = missing.length - listed.length;
   if (rest > 0) listed.push(`${rest} more`);
-  return `No single channel matches ${strings.naturalLanguageJoin(listed)}. Set the channels of these cells by hand.`;
+  return `There is no single match for ${strings.naturalLanguageJoin(listed)}. Set the channels of these cells by hand.`;
 };
 
 export interface UseFillParams {

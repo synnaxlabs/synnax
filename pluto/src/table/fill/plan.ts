@@ -230,7 +230,9 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
           return found[0].key;
         }
         const text = found.length === 0 ? "No channel" : `${found.length} channels fit`;
-        labels.push({ text, empty: true });
+        // A control can miss both of its channels, and one label tells it.
+        if (!labels.some((label) => label.text === text))
+          labels.push({ text, empty: true });
         if (fits.length > 0) missing.set(fits.join(), fits);
         return 0;
       });

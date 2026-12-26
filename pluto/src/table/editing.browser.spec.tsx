@@ -459,7 +459,7 @@ describe("Table editing", () => {
         {
           variant: "warning",
           message: "1 channel not set",
-          description: `No single channel matches \`${missing}\`. Set the channels of these cells by hand.`,
+          description: `There is no single match for \`${missing}\`. Set the channels of these cells by hand.`,
         },
       ]);
     });

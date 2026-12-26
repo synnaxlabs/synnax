@@ -20,7 +20,7 @@
     margin: calc(var(--size) / -2 - var(--pluto-border-width));
     background: var(--pluto-primary-z);
     border: var(--pluto-border-width) solid var(--pluto-gray-l0);
-    border-radius: var(--pluto-border-radius-small);
+    border-radius: 0.25rem;
     cursor: crosshair;
 
     /* A press just beside the square takes it too. */
