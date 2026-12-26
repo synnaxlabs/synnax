@@ -1,0 +1,85 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Temporary, on a branch that never merges. A later commit deletes it.
+name: SY-7436 flush bench
+on:
+  push:
+    branches: [sy-7436-shared-flush-bench]
+permissions:
+  contents: read
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      # One job per run, so a merge queue build waits for one run at most.
+      max-parallel: 1
+      matrix:
+        run: [1, 2, 3, 4, 5]
+    runs-on: macos-build-bot
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: both
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: main
+          ref: 05e6013fb7ed4d16232c0146fa15fb88ce0824e4
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: both/core/go.mod
+          cache: false
+      - name: Build
+        run: |
+          pkg=pkg/distribution/framer/writer
+          cp "both/core/$pkg/driver_commit_bench_test.go" "main/core/$pkg/"
+          cp both/x/go/io/fs/sync_bench_test.go main/x/go/io/fs/
+          for side in main both; do
+            (cd "$side/x/go" && go test -c -o "$RUNNER_TEMP/$side.fs.test" ./io/fs)
+            (cd "$side/core" && go test -c -o "$RUNNER_TEMP/$side.test" "./$pkg")
+          done
+          # The fix alone is this branch with the file system of main.
+          rm -rf both/x/go/io/fs
+          cp -R main/x/go/io/fs both/x/go/io/fs
+          (cd both/core && go test -c -o "$RUNNER_TEMP/fix.test" "./$pkg")
+      - name: Bench each side in turn
+        env:
+          RUN: ${{ matrix.run }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          cd "$RUNNER_TEMP"
+          # Another job on this Mac leaves load, so wait up to five minutes for it.
+          for _ in $(seq 1 30); do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            if [ "$load" -lt 4 ]; then break; fi
+            sleep 10
+          done
+          uname -a; sysctl -n machdep.cpu.brand_string; uptime
+          case $((RUN % 3)) in
+            0) sides="main fix both" ;;
+            1) sides="fix both main" ;;
+            2) sides="both main fix" ;;
+          esac
+          for side in $sides; do
+            if [ "$side" != fix ]; then
+              "./$side.fs.test" -test.run '^$' -test.bench '^BenchmarkSync$' \
+                -test.benchtime 50x > out.txt 2>&1 || { cat out.txt; exit 1; }
+              grep '^Benchmark' out.txt | sed "s/^/$side $RUN /"
+            fi
+            "./$side.test" -test.run '^$' -test.bench '^BenchmarkDriverCommit$' \
+              -test.benchtime 15x > out.txt 2>&1 || { cat out.txt; exit 1; }
+            grep '^Benchmark' out.txt | sed "s/^/$side $RUN /"
+          done
+          uptime
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/{main,both,fix}{,.fs}.test "$RUNNER_TEMP/out.txt"
