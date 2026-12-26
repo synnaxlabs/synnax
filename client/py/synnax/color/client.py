@@ -86,7 +86,7 @@ class Client:
         :param dark: The color in the dark theme when ``colors`` is omitted. When
             None, the theme derives it.
         :param project: The key of the project that holds the color when ``colors`` is
-            omitted. When None, the color is Core-wide.
+            omitted. When None, the color is global.
         :returns: The created named color, or a list of them when ``colors`` is a
             list.
         :raises ValidationError: If ``colors`` is omitted and ``name`` or ``light`` is

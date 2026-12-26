@@ -195,7 +195,7 @@ class Base(BaseModel):
         writes: Are the channels that the Arc writes, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             write, since each node config holds its own.
-        project: Is the project that holds the Arc. Absent when the Arc is Core-wide.
+        project: Is the project that holds the Arc. Absent when the Arc is global.
     """
 
     key: Key = Field(default_factory=uuid4)

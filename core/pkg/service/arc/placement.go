@@ -242,7 +242,7 @@ func (w Writer) validateEntry(
 			return errNameUsed(name)
 		case owner == nil:
 			return errors.Wrapf(
-				validate.ErrValidation, "name %q is already used Core-wide", name,
+				validate.ErrValidation, "name %q is already used in Global", name,
 			)
 		case at.project == nil:
 			return errors.Wrapf(

@@ -244,9 +244,9 @@ struct RetrieveOptions {
     /// @brief include_path includes the path of each record.
     bool include_path = false;
     /// @brief project is the project to read each path of the where in, and each name
-    /// of a strict where: from the top of the project and of the Core-wide part. An
-    /// absent project reads them in every project. A project that does not exist fails
-    /// as not found.
+    /// of a strict where: from the top of the project and of the Global tier. An absent
+    /// project reads them in every project. A project that does not exist fails as not
+    /// found.
     std::optional<::synnax::project::Key> project;
     /// @brief strict looks up each key, name, and path of the where as the Core does: a
     /// name is the channel of that name at the top level, and a missing one fails as
@@ -273,9 +273,9 @@ struct RetrieveRequest {
     /// @brief include_path includes the path of each record.
     bool include_path = false;
     /// @brief project is the project to read each path of the where in, and each name
-    /// of a strict where: from the top of the project and of the Core-wide part. An
-    /// absent project reads them in every project. A project that does not exist fails
-    /// as not found.
+    /// of a strict where: from the top of the project and of the Global tier. An absent
+    /// project reads them in every project. A project that does not exist fails as not
+    /// found.
     std::optional<::synnax::project::Key> project;
     /// @brief strict looks up each key, name, and path of the where as the Core does: a
     /// name is the channel of that name at the top level, and a missing one fails as

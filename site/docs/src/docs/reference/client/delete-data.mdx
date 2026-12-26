@@ -1,8 +1,8 @@
 ---
 title: "Delete data"
 description:
-  "Delete the samples of channels in a time range with the Console or the Python and
-  TypeScript clients, and learn when the Core rejects a delete."
+  "Find what uses the disk, preview a delete, and delete the samples of channels in a
+  time range, with the Console or the Python and TypeScript clients."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -73,10 +73,11 @@ await client.delete(["temperature", "pressure"], tr);
 
 </Client.Tabs>
 
-A delete cannot be undone. After the delete, reads do not return the samples or their
-times. Channels that you wrote together with the deleted channel keep their samples and
-their times. The Core frees the disk space only after a file holds a large amount of
-deleted data, so a small delete can leave the disk use the same.
+A delete cannot be undone, so [preview it](#preview-a-delete) first. After the delete,
+reads do not return the samples or their times. Channels that you wrote together with
+the deleted channel keep their samples and their times. The Core frees the disk space
+only after a file holds a large amount of deleted data, so a small delete can leave the
+disk use the same.
 
 A delete of a time range with no data does nothing and raises no error.
 
@@ -93,6 +94,141 @@ the index of that channel keeps the times from the start of the writer on.
 In a `video` channel, each frame needs the frames before it, back to a keyframe. When
 the first frame after the time range is not a keyframe, the delete ends early, at the
 keyframe that this frame needs.
+
+<Divider.Divider x />
+
+## Keep the data in ranges
+
+To delete old data but keep your tests, set <Client.Var py="keep_ranges" ts="keepRanges"
+/>. The Core then keeps the samples inside every [range](/reference/ranges) that exists
+when the delete starts, and deletes the samples between them. It also keeps the samples
+in ranges that your user cannot see. A range with no end yet keeps everything after its
+start.
+
+<Client.Tabs unavailable={{ console: "The Console cannot keep the data in ranges." }}>
+
+  <Fragment slot="python">
+
+```python
+client.delete(["temperature", "pressure"], tr, keep_ranges=True)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.delete(["temperature", "pressure"], tr, { keepRanges: true });
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The Core deletes the newest data first. When it fails, the older data stays, and you can
+send the same delete again. A delete that keeps hundreds of ranges can take longer than
+the client waits for an answer. The client then raises a timeout, the Core stops, and
+the same delete goes on where it stopped.
+
+<Divider.Divider x />
+
+## Preview a delete
+
+A preview takes the same arguments as a delete and deletes nothing. You need the
+permission to delete the data.
+
+<Client.Tabs unavailable={{ console: "The Console cannot preview a delete." }}>
+
+  <Fragment slot="python">
+
+```python
+preview = client.preview_delete(["temperature", "pressure"], tr)
+print(f"{preview.size} of data, {preview.freed} of disk space comes back")
+for r in preview.ranges:
+    print(f"{r.name} loses {r.size}")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const preview = await client.previewDelete(["temperature", "pressure"], tr);
+console.log(`${preview.size} of data, ${preview.freed} of disk space comes back`);
+preview.ranges.forEach(({ name, size }) => console.log(`${name} loses ${size}`));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+- `size` is the disk space of the samples that the delete takes, with their times.
+- `freed` is the disk space that comes back. It can be less than `size`, because a file
+  with samples that stay gives back space only once enough of it is deleted. It can be
+  more than `size`, because it counts what earlier deletes left in the same files.
+- <Client.Var py="in_ranges" ts="inRanges" /> is the part of `size` that lies in ranges.
+- `ranges` lists each range that loses samples. <Client.Var py="hidden_ranges"
+  ts="hiddenRanges" /> counts the ranges that lose samples and that your user cannot
+  see.
+
+The sizes are estimates, because the Core reads no samples for them.
+
+<Divider.Divider x />
+
+## Find what uses the disk
+
+Read how much disk space the samples of each channel use. With no channels, the Core
+measures every channel whose data your user can read.
+
+<Client.Tabs unavailable={{ console: "The Console does not show the size of channels." }}>
+
+  <Fragment slot="python">
+
+```python
+usage = client.disk_usage()
+largest = sorted(usage.channels, key=lambda ch: ch.size, reverse=True)[:10]
+for ch in largest:
+    print(ch.key, ch.size, ch.stored)
+```
+
+To measure only some channels, or some time ranges, give them.
+
+```python
+usage = client.disk_usage(["temperature", "pressure"], [tr])
+print(usage.time_ranges[0])
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const usage = await client.diskUsage();
+const largest = usage.channels
+  .toSorted((a, b) => b.size.valueOf() - a.size.valueOf())
+  .slice(0, 10);
+largest.forEach(({ key, size }) => console.log(key, size.toString()));
+```
+
+To measure only some channels, or some time ranges, give them.
+
+```typescript
+const usage = await client.diskUsage(["temperature", "pressure"], [tr]);
+console.log(usage.timeRanges[0].toString());
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+- `channels` holds, for each channel, the `size` of its samples, the time from the first
+  to the last sample in `stored`, and the space in `deleted` that deleted samples still
+  use in files that hold other samples.
+- `clocks` is the space of the times that the Core stores for channels with no index.
+- <Client.Var py="time_ranges" ts="timeRanges" /> holds the size of the samples and
+  their times in each time range that you give.
+- `unread` lists the channels whose size can be too low, because the Core could not read
+  all the records of their files.
 
 <Divider.Divider x />
 
