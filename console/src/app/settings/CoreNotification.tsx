@@ -15,23 +15,36 @@ import { SERVICE_SECTION, useOpen } from "@/app/settings/tab";
 import { Notifications } from "@/platform/notifications";
 import { Version } from "@/platform/version";
 
-const OpenCoreAction = (): ReactElement => {
+interface OpenCoreActionProps {
+  label: string;
+}
+
+const OpenCoreAction = ({ label }: OpenCoreActionProps): ReactElement => {
   const open = useOpen(SERVICE_SECTION);
   return (
     <Button.Button variant="outlined" size="small" onClick={open}>
-      Update
+      {label}
     </Button.Button>
   );
 };
 
-/** Leads from the notice of a new Core to the page that installs it. */
-const CoreNotification: Notifications.Notification = ({ status, silence }) => (
-  <Status.Notification
-    status={status}
-    silence={silence}
-    actions={[<OpenCoreAction key="update" />]}
-  />
-);
-CoreNotification.match = Notifications.matchPrefix(Version.CORE_UPDATE_KEY_PREFIX);
+/** Leads from the notices of a new Core with the key prefix to the Core page. */
+const createNotification = (
+  keyPrefix: string,
+  label: string,
+): Notifications.Notification => {
+  const CoreNotification: Notifications.Notification = ({ status, silence }) => (
+    <Status.Notification
+      status={status}
+      silence={silence}
+      actions={[<OpenCoreAction key="open" label={label} />]}
+    />
+  );
+  CoreNotification.match = Notifications.matchPrefix(keyPrefix);
+  return CoreNotification;
+};
 
-export const NOTIFICATIONS: Notifications.Notification[] = [CoreNotification];
+export const NOTIFICATIONS: Notifications.Notification[] = [
+  createNotification(Version.CORE_UPDATE_KEY_PREFIX, "Update"),
+  createNotification(Version.CORE_REFUSED_KEY_PREFIX, "Open settings"),
+];

@@ -57,11 +57,12 @@ const renderNotice = async (key: string) => {
 };
 
 describe("Settings.NOTIFICATIONS", () => {
-  it("should open the Core page from the notice of an update that it can install", async () => {
-    const { store, project } = await renderNotice(
-      `${Version.CORE_UPDATE_KEY_PREFIX}-v9.9.9`,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  it.each([
+    ["an update that it can install", Version.CORE_UPDATE_KEY_PREFIX, "Update"],
+    ["a version that it refuses", Version.CORE_REFUSED_KEY_PREFIX, "Open settings"],
+  ])("should open the Core page from the notice of %s", async (_, keyPrefix, name) => {
+    const { store, project } = await renderNotice(`${keyPrefix}-v9.9.9`);
+    fireEvent.click(screen.getByRole("button", { name }));
     const { key: owner } = await client.users.current.retrieve();
     await waitFor(async () => {
       const drafts = await client.panels.retrieve({
@@ -79,6 +80,8 @@ describe("Settings.NOTIFICATIONS", () => {
 
   it("should offer no button on another notice", async () => {
     await renderNotice("coreUpdate-v9.9.9");
-    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^(Update|Open settings)$/ }),
+    ).toBeNull();
   });
 });

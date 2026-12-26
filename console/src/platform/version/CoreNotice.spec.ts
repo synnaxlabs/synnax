@@ -97,23 +97,26 @@ describe("version Core notice", () => {
     );
   });
 
-  it.each<[string, installation.Info, string]>([
+  it.each<[string, installation.Info, string, string]>([
     [
       "the Console can update the Core",
       createInstallation([]),
+      Version.CORE_UPDATE_KEY_PREFIX,
       "Install it on the Core page in Settings.",
     ],
     [
       "the Core refuses the version",
       createInstallation([], "1.6.0"),
+      Version.CORE_REFUSED_KEY_PREFIX,
       "See the Core page in Settings.",
     ],
     [
       "the Core refuses the version, and the Console cannot update it",
       createInstallation(["setting_off"], "1.6.0"),
+      Version.CORE_REFUSED_KEY_PREFIX,
       "See the Core page in Settings.",
     ],
-  ])("should lead to the Core page when %s", async (_, info, description) => {
+  ])("should lead to the Core page when %s", async (_, info, prefix, description) => {
     mockLatestCore("1.6.0");
     const user = await createTestClientWithGrants(client, {
       update: [installation.RESOURCE_ID],
@@ -127,7 +130,7 @@ describe("version Core notice", () => {
     await waitFor(() =>
       expect(result.current).toContainEqual(
         expect.objectContaining({
-          key: `${Version.CORE_UPDATE_KEY_PREFIX}-1.6.0`,
+          key: `${prefix}-1.6.0`,
           message: "Version v1.6.0 available",
           description,
         }),

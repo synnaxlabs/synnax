@@ -22,26 +22,40 @@ import { Session } from "@/session";
 export const UPDATE_GUIDE_URL =
   "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
 
-/** The start of the key of a status that leads to the Core page in Settings. */
+/** The start of the key of a status about a Core that the Console can update. */
 export const CORE_UPDATE_KEY_PREFIX = "coreUpdateFromConsole";
 
+/** The start of the key of a status about a version that the Core refuses. */
+export const CORE_REFUSED_KEY_PREFIX = "coreRefusesUpdate";
+
+interface Notice {
+  keyPrefix: string;
+  description: string;
+}
+
 /**
- * @returns what a person does on the Core page in Settings to get the version, or null
- * when only the command can install it.
+ * @returns the notice that leads to the Core page in Settings, or null when only the
+ * command can install the version.
  */
 const describePage = async (
   client: Client | null,
   to: string,
-): Promise<string | null> => {
+): Promise<Notice | null> => {
   if (client == null) return null;
   try {
     const info = await client.installation.retrieve();
     if (info == null) return null;
     // The command refuses this version too, and the page says how to allow it again.
-    if (info.refusedVersion === to) return "See the Core page in Settings.";
-    return info.updateBlocks.length === 0
-      ? "Install it on the Core page in Settings."
-      : null;
+    if (info.refusedVersion === to)
+      return {
+        keyPrefix: CORE_REFUSED_KEY_PREFIX,
+        description: "See the Core page in Settings.",
+      };
+    if (info.updateBlocks.length > 0) return null;
+    return {
+      keyPrefix: CORE_UPDATE_KEY_PREFIX,
+      description: "Install it on the Core page in Settings.",
+    };
   } catch (error) {
     // The command works also when the Console cannot tell.
     console.warn(error);
@@ -74,16 +88,17 @@ export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => 
         return;
       }
       if (signal.aborted || latest == null) return;
-      const page = await describePage(client, latest);
+      const { keyPrefix, description } = (await describePage(client, latest)) ?? {
+        keyPrefix: "coreUpdate",
+        description: `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the update guide at ${UPDATE_GUIDE_URL}.`,
+      };
       if (signal.aborted) return;
       addStatus({
-        key: `${page == null ? "coreUpdate" : CORE_UPDATE_KEY_PREFIX}-${latest}`,
+        key: `${keyPrefix}-${latest}`,
         variant: "info",
         name: "Core",
         message: `Version ${format(latest)} available`,
-        description:
-          page ??
-          `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the update guide at ${UPDATE_GUIDE_URL}.`,
+        description,
       });
     },
     [client, target?.endpoint, target?.version, target?.latestGranted],
