@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, query, table } from "@synnaxlabs/client";
+import { type channel, type enumeration, query, table } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -67,11 +67,21 @@ interface Context {
   measure: Measure;
   /** Reads the entries of an enumeration, or none before they load. */
   entriesOf: (key: enumeration.Key) => enumeration.Entry[];
+  /** Reports whether a channel holds text, or false before it loads. */
+  holdsText: (key: channel.Key) => boolean;
+  /** The current width of the column. */
+  size: number;
 }
 
 const readoutWidth = (
   config: Cell.ConfigOf<"readout">,
-  { theme: { sizes, typography }, measure, entriesOf }: Context,
+  {
+    theme: { sizes, typography },
+    measure,
+    entriesOf,
+    holdsText,
+    size: current,
+  }: Context,
 ): number => {
   const { level, notation, units, sparkline } = config;
   const { precision = DEFAULT_PRECISION } = config;
@@ -85,6 +95,8 @@ const readoutWidth = (
     );
     return Math.max(...widths) + NAME_ROOM * sizes.base;
   }
+  // The next text can have any length, so the column never gets narrower.
+  if (holdsText(config.channel)) return current;
   // A readout keeps this room on both sides for the sign. It drops decimals to do so.
   const edge = value.groupEdge({
     base: sizes.base,
@@ -127,15 +139,20 @@ const useFitBase = ({ key }: KeyParams): ((columns: string[]) => table.Action[])
     const cached = client?.enumerations.watch({ key }).getCached();
     return query.isLive(cached) ? cached.entries : [];
   };
+  const holdsText = (key: channel.Key): boolean => {
+    const cached = client?.channels.watch({ key }).getCached();
+    return query.isLive(cached) && !cached.dataType.isNumeric;
+  };
   return (keys) => {
     const current = getCurrent();
     if (current == null) return [];
     const probe = document.createElement("span");
     probe.className = CSS.BE("table", "probe");
     document.body.append(probe);
-    const context = { theme: t, measure: measureWith(t, probe), entriesOf };
+    const measure = measureWith(t, probe);
     const actions = current.columns.flatMap((column, x) => {
       if (!keys.includes(column.key)) return [];
+      const context = { theme: t, measure, entriesOf, holdsText, size: column.size };
       const widths = current.rows
         .map(({ cells }) => contentWidth(cells[x].config, context))
         .filter((width) => width != null);
