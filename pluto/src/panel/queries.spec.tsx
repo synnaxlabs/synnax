@@ -99,7 +99,7 @@ describe("Panel queries", () => {
 
   const createPlot = async (): Promise<string> =>
     (
-      await client.lineplots.create({
+      await client.linePlots.create({
         name: `plot-${uuid.create()}`,
         project: defaultProject,
       })

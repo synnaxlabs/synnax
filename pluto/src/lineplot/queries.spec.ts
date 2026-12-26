@@ -197,13 +197,13 @@ describe("lineplot queries", () => {
       const { key: project } = await client.projects.create({
         name: `taken_project ${id.create()}`,
       });
-      await client.lineplots.create({ name: "taken", project });
+      await client.linePlots.create({ name: "taken", project });
       const { result } = renderHook(() => LinePlot.useCreate(), { wrapper });
       const key = uuid.create();
       await act(async () => {
         await result.current.updateAsync({ key, name: "taken", project });
       });
-      const cached = client.lineplots.watch(key).getCached();
+      const cached = client.linePlots.watch(key).getCached();
       assert(query.isLive(cached));
       expect(cached.name).toEqual("taken (1)");
     });
