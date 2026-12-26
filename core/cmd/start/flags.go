@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
+	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -79,6 +80,9 @@ const ServiceConfigVersion = 2
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
 	cert.AddFlags(cmd)
+	cmd.Flags().Lookup(instrumentation.FlagDebug).Usage = "Serve profiling routes " +
+		"with no login, use development logging, and turn on debug logs in the " +
+		"embedded Driver. Do not use it in production"
 	listener.AddFlags(cmd)
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
