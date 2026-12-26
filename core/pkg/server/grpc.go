@@ -115,7 +115,7 @@ func (g *GRPCBranch) Serve(_ context.Context, bc BranchContext) error {
 	if *bc.Security.Insecure {
 		// The secure credentials need the connection of the multiplexer itself.
 		lis = handshakeDrainListener{Listener: lis}
-	} else if ctx.PlainLoopback {
+	} else if bc.PlainLoopback {
 		lis = plainLoopbackListener{Listener: lis}
 	}
 	return g.server.Serve(lis)
