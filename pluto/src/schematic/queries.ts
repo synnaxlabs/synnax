@@ -17,9 +17,7 @@ import {
 import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
-import { isAssembly, isHost, kindOf } from "@/schematic/assembly/actions";
-import type { CoilHosts } from "@/schematic/assembly/coilHosts";
-import { reflow } from "@/schematic/assembly/reflow";
+import { Assembly } from "@/schematic/assembly";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
@@ -92,44 +90,38 @@ export const useParentOf = Scope.bindHook(
   createSelector(({ nodes }) => Group.buildParentOf(nodes), map.equal),
 );
 
-const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
-  a.size === b.size && [...a].every((k) => b.has(k));
+export const useCoilHosts = createSelector<Node.Coil.Hosts>(({ nodes }) => {
+  const assemblies = new Set<string>();
+  const tanks = new Map<string, string>();
+  const coils = new Map<string, string>();
+  for (const node of nodes) {
+    if (Node.GroupBox.isAssembly(node.config)) assemblies.add(node.key);
+    if (node.parent == null) continue;
+    if (Assembly.isHost(node)) tanks.set(node.parent, node.key);
+    else if (Assembly.kindOf(node) === "coil") coils.set(node.key, node.parent);
+  }
 
-export const useCoilHosts = createSelector<CoilHosts>(
-  ({ nodes }) => {
-    const assemblies = new Set<string>();
-    const tanks = new Map<string, string>();
-    const coils = new Map<string, string>();
-    for (const node of nodes) {
-      if (isAssembly(node.config)) assemblies.add(node.key);
-      if (node.parent == null) continue;
-      if (isHost(node)) tanks.set(node.parent, node.key);
-      else if (kindOf(node) === "coil") coils.set(node.key, node.parent);
-    }
-
-    const hosts = new Set<string>();
-    const fitted = new Set<string>();
-    for (const [key, parent] of coils) {
-      const tank = tanks.get(parent);
-      if (tank == null || !assemblies.has(parent)) continue;
-      hosts.add(tank);
-      fitted.add(key);
-    }
-    return { hosts, fitted };
-  },
-  (a, b) => setsEqual(a.hosts, b.hosts) && setsEqual(a.fitted, b.fitted),
-);
+  const hosts = new Set<string>();
+  const fitted = new Set<string>();
+  for (const [key, parent] of coils) {
+    const tank = tanks.get(parent);
+    if (tank == null || !assemblies.has(parent)) continue;
+    hosts.add(tank);
+    fitted.add(key);
+  }
+  return { hosts, fitted };
+}, deep.equal);
 
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
-  createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
+  createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), deep.equal),
 );
 
 /** usePinned returns the keys of the pinned items. See {@link Group.pinnedOf}. */
 export const usePinned = Scope.bindHook(
   createSelector<ReadonlySet<string>>(
     ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
-    setsEqual,
+    deep.equal,
   ),
 );
 
@@ -337,7 +329,7 @@ const preprocess = (
 ): schematic.Action[] => {
   const stacked = Order.stackNew(current, actions);
   const moved = Group.fanOutMoves(current, stacked);
-  const fitted = reflow(current, moved);
+  const fitted = Assembly.reflow(current, moved);
   const paths = augmentWithEdgePaths(current, dropStillMoves(current, fitted));
   const healed = tee.heal(current, inheritEdgeColor(current, paths));
   const refits = Group.refitBoxes(current, healed).slice(healed.length);

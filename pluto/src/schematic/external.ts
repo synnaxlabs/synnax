@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { useFittedCoils } from "@/schematic/assembly/coilHosts";
-export { useAccessories } from "@/schematic/assembly/useAccessories";
 export * from "@/schematic/clipboard";
 export { Control } from "@/schematic/control";
 export * from "@/schematic/DragScope";
@@ -34,3 +32,4 @@ export * from "@/schematic/Schematic";
 export { Scope } from "@/schematic/scope";
 export * from "@/schematic/Suspended";
 export * from "@/schematic/symbol";
+export * from "@/schematic/useAccessories";

@@ -12,6 +12,7 @@ export {
   BUILTINS,
   clampScale,
   definitionOf,
+  mountOf,
   scaleBounds,
 } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
@@ -39,6 +40,7 @@ export {
 } from "@/schematic/node/symbol/dimensions";
 export * from "@/schematic/node/Thumbnail";
 export * from "@/schematic/node/valves";
+export { Coil } from "@/schematic/node/vessels/coil";
 export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";
 export { Tank } from "@/schematic/node/vessels/tank";
 export { vesselBox } from "@/schematic/node/vessels/tank/shape";

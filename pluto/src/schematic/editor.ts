@@ -11,7 +11,7 @@ import { query, schematic, type Synnax as Client } from "@synnaxlabs/client";
 import { type direction, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 
-import { placement as place } from "@/schematic/assembly/actions";
+import { Assembly } from "@/schematic/assembly";
 import { Edge } from "@/schematic/edge";
 import { renameElement } from "@/schematic/element";
 import { Mirror } from "@/schematic/mirror";
@@ -72,7 +72,7 @@ export const useAddNode = () => {
     };
     const land = position == null ? placement?.get(key) : undefined;
     if (land != null) return land(node);
-    dispatch(place({ ...node, position: position ?? xy.ZERO }));
+    dispatch(Assembly.placement({ ...node, position: position ?? xy.ZERO }));
   };
 };
 

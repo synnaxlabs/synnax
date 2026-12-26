@@ -724,6 +724,31 @@ describe("group", () => {
     });
   });
 
+  describe("itemOf", () => {
+    it.each<[string, string | null, string]>([
+      ["s6", "outer", "mid1"],
+      ["s6", "mid1", "s6"],
+      ["s6", null, "outer"],
+      ["s6", "side", "outer"],
+      ["outer", "outer", "outer"],
+      ["l1", "outer", "l1"],
+    ])("should give the item that holds %s, inside %s, as %s", (key, group, item) => {
+      expect(Group.itemOf(key, group, forestParentOf)).toBe(item);
+    });
+  });
+
+  describe("isInsideAny", () => {
+    it("should hold for a key that one of the groups holds at any depth", () => {
+      expect(Group.isInsideAny("s6", new Set(["side", "outer"]), forestParentOf)).toBe(
+        true,
+      );
+      expect(Group.isInsideAny("s6", new Set(["side"]), forestParentOf)).toBe(false);
+      expect(Group.isInsideAny("outer", new Set(["outer"]), forestParentOf)).toBe(
+        false,
+      );
+    });
+  });
+
   describe("isInside", () => {
     it("should find a key at any depth of a group", () => {
       expect(Group.isInside("s6", "outer", forestParentOf)).toBe(true);
@@ -1174,18 +1199,6 @@ describe("group", () => {
         const n = nodes.find((m) => m.key === key);
         return n == null ? null : { x: n.position.x + 10, y: n.position.y + 10 };
       };
-
-    describe("isContainer", () => {
-      it("should hold a group box with a wall", () => {
-        expect(Group.isContainer(container("c").config)).toBe(true);
-      });
-
-      it("should not hold a group box with no wall or another node", () => {
-        expect(Group.isContainer(groupConfig())).toBe(false);
-        expect(Group.isContainer(box)).toBe(false);
-        expect(Group.isContainer(undefined)).toBe(false);
-      });
-    });
 
     describe("containerAt", () => {
       it("should return the container whose wall holds the point", () => {

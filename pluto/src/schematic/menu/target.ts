@@ -40,5 +40,5 @@ export const targetOf = ({
     return lineCount === 1 ? "line" : "lines";
   }
   if (nodes.length > 1 || lineCount > 0) return "symbols";
-  return configs[nodes[0]].variant === Node.GroupBox.VARIANT ? "group" : "symbol";
+  return Node.GroupBox.isConfig(configs[nodes[0]]) ? "group" : "symbol";
 };

@@ -55,7 +55,7 @@ export const useClipboard = (): Clipboard => {
   const dispatch = Schematic.useSingleDispatch();
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Schematic.useGetCopied();
-  const fitted = Schematic.useFittedCoils();
+  const fitted = Schematic.Node.Coil.useFitted();
   const targetsFor = (keys: string[]): Map<string, Config> | null => {
     if (client == null) return null;
     const doc = client.schematics.watch(key).getCached();

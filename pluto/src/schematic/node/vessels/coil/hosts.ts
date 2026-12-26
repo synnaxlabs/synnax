@@ -9,22 +9,24 @@
 
 import { context } from "@synnaxlabs/lyra/context";
 
-export interface CoilHosts {
+/** Hosts holds the tanks with a coil, and the coils whose tank sets their scale. */
+export interface Hosts {
   hosts: ReadonlySet<string>;
   fitted: ReadonlySet<string>;
 }
 
-const [Provider, useContext] = context.create<CoilHosts>({
+const [HostsProvider, useHosts] = context.create<Hosts>({
   defaultValue: { hosts: new Set(), fitted: new Set() },
-  displayName: "CoilHosts",
+  displayName: "Coil.Hosts",
 });
 
-export const CoilHostsProvider = Provider;
+export { HostsProvider };
 
-export const useHasCoil = (key?: string): boolean => {
-  const { hosts } = useContext();
+/** useIsHost returns whether the node is a tank that has a coil. */
+export const useIsHost = (key?: string): boolean => {
+  const { hosts } = useHosts();
   return key != null && hosts.has(key);
 };
 
-/** Keys of coils whose tank sets their scale. */
-export const useFittedCoils = (): ReadonlySet<string> => useContext().fitted;
+/** useFitted returns the keys of the coils whose tank sets their scale. */
+export const useFitted = (): ReadonlySet<string> => useHosts().fitted;

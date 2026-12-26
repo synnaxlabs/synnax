@@ -16,17 +16,24 @@ export const Parents = Store.createEntries<string>("GroupBox.Parents");
 export const useMembers = (key: string): string[] =>
   [...Parents.useEntries()].flatMap(([k, parent]) => (parent === key ? [k] : []));
 
-/** depthOf returns how many group boxes hold the key, one inside the next. */
-export const depthOf = (key: string, parentOf: ReadonlyMap<string, string>): number => {
-  let depth = 0;
+/** ancestorsOf returns the group boxes that hold the key, innermost first. */
+export const ancestorsOf = (
+  key: string,
+  parentOf: ReadonlyMap<string, string>,
+): string[] => {
+  const ancestors: string[] = [];
   let parent = parentOf.get(key);
   // Edits apply before the Core refuses a loop of parents, so a loop can exist briefly.
-  while (parent != null && depth <= parentOf.size) {
-    depth++;
+  while (parent != null && ancestors.length <= parentOf.size) {
+    ancestors.push(parent);
     parent = parentOf.get(parent);
   }
-  return depth;
+  return ancestors;
 };
+
+/** depthOf returns how many group boxes hold the key, one inside the next. */
+export const depthOf = (key: string, parentOf: ReadonlyMap<string, string>): number =>
+  ancestorsOf(key, parentOf).length;
 
 /** useDepth returns how many group boxes hold the node, one inside the next. */
 export const useDepth = (key: string): number => depthOf(key, Parents.useEntries());

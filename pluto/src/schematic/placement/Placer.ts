@@ -13,7 +13,7 @@ import { box, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
 
-import { placement } from "@/schematic/assembly/actions";
+import { Assembly } from "@/schematic/assembly";
 import { Group } from "@/schematic/group";
 import { Order } from "@/schematic/order";
 import { type Land, useRegistry } from "@/schematic/placement/placement";
@@ -196,7 +196,10 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       const current = client.schematics.watch({ key }).getCached();
       if (!query.isLive(current)) return;
       const position = box.center(view());
-      const actions = Order.stackNew(current, placement({ ...node, position }));
+      const actions = Order.stackNew(
+        current,
+        Assembly.placement({ ...node, position }),
+      );
       const members = actions.flatMap((a) =>
         a.type === "set_node" && a.setNode.node.parent === node.key
           ? [a.setNode.node]

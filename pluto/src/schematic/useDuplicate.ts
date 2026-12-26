@@ -11,7 +11,7 @@ import { type actions, query, schematic } from "@synnaxlabs/client";
 import { uuid, xy } from "@synnaxlabs/x";
 import { type RefObject, useRef } from "react";
 
-import { Group } from "@/schematic/group";
+import { Node } from "@/schematic/node";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Synnax } from "@/synnax";
@@ -119,7 +119,7 @@ export const useDuplicate = ({
     };
     // A copy stays where its original was, so no drag takes it out of its container.
     const containers = new Set(
-      s.nodes.filter((n) => Group.isContainer(n.config)).map((n) => n.key),
+      s.nodes.filter((n) => Node.GroupBox.isContainer(n.config)).map((n) => n.key),
     );
     const changes: schematic.Action[] = originals.map(({ parent, ...rest }) => {
       const node = { ...rest, key: remap.get(rest.key) ?? rest.key };

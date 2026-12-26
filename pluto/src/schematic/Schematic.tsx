@@ -31,7 +31,6 @@ import {
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
-import { isAssembly } from "@/schematic/assembly/actions";
 import { useClipboard } from "@/schematic/clipboard";
 import { Commands } from "@/schematic/Commands";
 import { Control } from "@/schematic/control";
@@ -447,7 +446,7 @@ export const Schematic = ({
       if (
         parent != null &&
         before.includes(parent) &&
-        isAssembly(configsRef.current[parent])
+        Node.GroupBox.isAssembly(configsRef.current[parent])
       ) {
         const drilled = Group.drillIn(
           item,
@@ -640,7 +639,7 @@ export const Schematic = ({
         key != null &&
         config != null &&
         Node.isConfig(config) &&
-        config.variant !== Node.GroupBox.VARIANT;
+        !Node.GroupBox.isConfig(config);
       setOpened({
         target: symbol ? "symbol" : "canvas",
         keys: symbol ? [key] : [],

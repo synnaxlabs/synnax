@@ -9,14 +9,9 @@
 
 import { query } from "@synnaxlabs/client";
 
-import {
-  accessoriesOf,
-  type Accessory,
-  attach,
-  isHost,
-} from "@/schematic/assembly/actions";
-import { COIL_MIN_HEIGHT, coilMinWidth, fitsCoil } from "@/schematic/assembly/geometry";
+import { Assembly } from "@/schematic/assembly";
 import { Group } from "@/schematic/group";
+import { Node } from "@/schematic/node";
 import {
   useAllEdges,
   useAllNodes,
@@ -35,14 +30,17 @@ export const useAccessories = (tankKey: string) => {
   const pinned = usePinned();
   const dispatch = useSingleDispatch();
   const tank = nodes.find((n) => n.key === tankKey);
-  const parts = tank != null && isHost(tank) ? accessoriesOf(tank, nodes, edges) : null;
-  const add = (kind: Accessory): void => {
+  const parts =
+    tank != null && Assembly.isHost(tank)
+      ? Assembly.accessoriesOf(tank, nodes, edges)
+      : null;
+  const add = (kind: Assembly.Accessory): void => {
     if (client == null) return;
     const s = client.schematics.watch({ key }).getCached();
     if (!query.isLive(s) || Group.pinnedOf(s.nodes, s.edges).has(tankKey)) return;
     const host = s.nodes.find((n) => n.key === tankKey);
-    if (host == null || !isHost(host)) return;
-    const actions = attach(host, kind, s.nodes, s.edges);
+    if (host == null || !Assembly.isHost(host)) return;
+    const actions = Assembly.attach(host, kind, s.nodes, s.edges);
     if (actions.length > 0) dispatch(actions);
   };
   return {
@@ -50,8 +48,8 @@ export const useAccessories = (tankKey: string) => {
     hasJacket: parts?.hasJacket ?? false,
     hasCoil: parts?.hasCoil ?? false,
     coilHint:
-      tank != null && isHost(tank) && !fitsCoil(tank.config)
-        ? `A coil needs a tank at least ${coilMinWidth(tank.config.shape)} × ${COIL_MIN_HEIGHT} px.`
+      tank != null && Assembly.isHost(tank) && !Node.Coil.fits(tank.config)
+        ? `A coil needs a tank at least ${Node.Coil.minTankWidth(tank.config.shape)} × ${Node.Coil.MIN_TANK_HEIGHT} px.`
         : undefined,
     hasAgitator: parts?.hasAgitator ?? false,
     canMount: parts?.canMount ?? false,
