@@ -981,7 +981,7 @@ class TestWriterCommitResult:
 @pytest.mark.framer
 @pytest.mark.writer
 @pytest.mark.asyncio
-class TestWriterTimeOptions:
+class TestWriterOptions:
     """Specs that need no Core."""
 
     @pytest.mark.parametrize("is_async", [False, True])
@@ -1008,19 +1008,22 @@ class TestWriterTimeOptions:
         every channel in one request."""
         unary = ChannelUnaryClient(_TIMED_CHANNELS)
         core = _WriterCore()
+        options = {"channels": [1, "b"], "name": "Abort", "mode": "persist", **options}
         async with connect(core, unary) as client:
             if is_async:
-                w = await client.open_async_writer(channels=[1, "b"], **options)
+                w = await client.open_async_writer(**options)
                 await w.close()
             else:
 
                 def open_and_close() -> None:
-                    client.open_writer(channels=[1, "b"], **options).close()
+                    client.open_writer(**options).close()
 
                 # The Core shares the loop, so a call that blocks runs off it.
                 await asyncio.to_thread(open_and_close)
         config = core.requests[0]["config"]
         assert config["keys"] == [1, 2]
+        assert config["control_subject"]["name"] == "Abort"
+        assert config["mode"] == sy.WriterMode.PERSIST
         times = ("time_groups", "arrival_timed", "time_of")
         assert {k: config[k] for k in times if k in config} == sent
         assert len(unary.requests) == 1
