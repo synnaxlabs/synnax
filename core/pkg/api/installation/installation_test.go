@@ -222,12 +222,17 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should not log a refusal when the client left", func(ctx SpecContext) {
-			client, leave := context.WithCancel(
+			client := freighter.MDFromContext(
 				encrypted(allowed(ctx, access.ActionUpdate)),
 			)
-			hang = leave
+			connected, leave := context.WithCancel(client.Context)
+			defer leave()
+			client.Context, hang = connected, leave
+			unconfirmed := func(err error) bool {
+				return errors.Is(err, installation.ErrUnconfirmed)
+			}
 			Expect(s.Update(client, apiinstallation.UpdateRequest{Version: "0.64.0"})).
-				Error().To(MatchError(installation.ErrUnconfirmed))
+				Error().To(MatchError(unconfirmed, "is not confirmed"))
 			Expect(updates).To(Equal([]string{"0.64.0"}))
 			Expect(logs.FilterMessageSnippet("refused").All()).To(BeEmpty())
 			Expect(logs.FilterMessage(

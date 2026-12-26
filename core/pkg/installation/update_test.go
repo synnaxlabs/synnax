@@ -166,7 +166,7 @@ var _ = Describe("Update", func() {
 			show(installation.UpdatePhaseWaiting, "0.64.0")
 			for _, request := range []request{update, resume, cancel} {
 				Expect(request(ctx, encrypted)).To(And(
-					MatchError(validate.ErrValidation),
+					matchMark(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))
 			}
@@ -262,7 +262,7 @@ var _ = Describe("Update", func() {
 		It("Should refuse the version, and keep why it failed", func(ctx SpecContext) {
 			failed := show(installation.UpdatePhaseFailed, "0.64.0")
 			Expect(update(ctx, true)).To(And(
-				MatchError(validate.ErrValidation),
+				matchMark(validate.ErrValidation),
 				MatchError(ContainSubstring("allow this version again")),
 			))
 			Expect(calls).To(BeEmpty())
@@ -444,7 +444,7 @@ var _ = Describe("Update", func() {
 			show(installation.UpdatePhaseFailed, "0.64.0")
 			updater.Update = func(string, bool) (uint32, error) { return self, nil }
 			Expect(update(ctx, true)).To(And(
-				MatchError(installation.ErrUnconfirmed),
+				matchMark(installation.ErrUnconfirmed),
 				MatchError("the updater did not begin the update within 50ms. It can "+
 					"still begin"),
 			))
@@ -457,7 +457,7 @@ var _ = Describe("Update", func() {
 				return self, nil
 			}
 			Expect(update(client, true)).To(And(
-				MatchError(installation.ErrUnconfirmed),
+				matchMark(installation.ErrUnconfirmed),
 				MatchError(context.Canceled),
 			))
 		})

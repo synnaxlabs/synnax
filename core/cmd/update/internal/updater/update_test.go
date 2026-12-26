@@ -129,8 +129,7 @@ var _ = Describe("Update", func() {
 					h.put("UPDATE_FAILED", "0.61.0")
 					return errDriver
 				}}
-				err := from(ctx, false)
-				Expect(err).To(MatchError(
+				Expect(from(ctx, false)).To(MatchError(
 					"Update to Core 0.61.0 failed. Core 0.60.0 runs again. Fix the " +
 						"cause and run `synnax update retry` before you update " +
 						"again. Cause: " + errDriver.Error(),
