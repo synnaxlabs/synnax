@@ -688,3 +688,21 @@ func expectUnauthorized(_ cesium.Frame, err error) {
 func virtualChannel(key cesium.ChannelKey) cesiumtestutil.Channel {
 	return cesiumtestutil.Channel{Key: key, DataType: telem.Int64T, Virtual: true}
 }
+
+// controlRecorder holds each batch of control transfers that a service delivers.
+type controlRecorder struct {
+	mu      sync.Mutex
+	updates []writer.ControlUpdate
+}
+
+func (r *controlRecorder) record(_ context.Context, u writer.ControlUpdate) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.updates = append(r.updates, u)
+}
+
+func (r *controlRecorder) batches() []writer.ControlUpdate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.updates)
+}

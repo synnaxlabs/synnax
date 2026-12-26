@@ -13,6 +13,7 @@ import { type channel, DataType, type Synnax, type table } from "@synnaxlabs/cli
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, id, scale, scheduler, TimeSpan, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -70,12 +71,20 @@ interface Options {
   held?: Held[];
   width?: number;
   editable?: boolean;
+  fill?: color.Color;
   client?: Synnax | null;
 }
 
 const setup = async (
   config: Partial<Control> & Pick<Control, "variant">,
-  { values, held = [], width = 240, editable = false, client = null }: Options = {},
+  {
+    values,
+    held = [],
+    width = 240,
+    editable = false,
+    fill,
+    client = null,
+  }: Options = {},
 ) => {
   const onSelect = vi.fn();
   const control = createControl();
@@ -118,6 +127,7 @@ const setup = async (
                     {...schema.parse({ commandChannel: COMMAND, ...config })}
                     cellKey="c1"
                     box={box.construct(0, 0, width, 36)}
+                    fill={fill}
                     selected={false}
                     editable={editable}
                     onSelect={onSelect}
@@ -402,6 +412,13 @@ describe("Cell.Setpoint", () => {
     expect(await rendersOf(123456)).toBeGreaterThan(0);
   });
 
+  it("should show dashes until the device reports a state", async () => {
+    const s = await setup(SETPOINT);
+    await expect.poll(s.number).toBe("--");
+    await s.receive(STATE, 68);
+    await expect.poll(s.number).toBe("68.00");
+  });
+
   it("should leave out the state and the units in a narrow cell", async () => {
     const wide = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint });
     expect(wide.container.querySelector(".pluto-table__control-state")).not.toBeNull();
@@ -456,7 +473,7 @@ describe("Cell.Select", () => {
     expect(s.queryByText("Set")).toBeNull();
   });
 
-  it("should show a state with no name as its number, and no state as blank", async () => {
+  it("should show a state with no name as its number, and no state as dashes", async () => {
     const [stateChannel, commandChannel] = await createChannels(2);
     const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
     const s = await setup(
@@ -467,12 +484,27 @@ describe("Cell.Select", () => {
       name: s.find(".pluto-table__control-state").textContent,
       number: s.number(),
     });
+    await expect.poll(state).toEqual({ name: "--", number: undefined });
     await s.receive(stateChannel, 1);
     await expect.poll(state).toEqual({ name: "Slow", number: undefined });
     await s.receive(stateChannel, 7);
     await expect.poll(state).toEqual({ name: "", number: "7.00" });
     await s.receive(stateChannel, NaN);
-    await expect.poll(state).toEqual({ name: "", number: undefined });
+    await expect.poll(state).toEqual({ name: "--", number: undefined });
+  });
+
+  it("should show the dashes in the quiet color of its fill", async () => {
+    const [stateChannel] = await createChannels(1);
+    const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
+    const fill = color.construct("#1a1a1a");
+    const s = await setup(
+      { variant: "select", stateChannel, enumeration: key },
+      { client, fill },
+    );
+    const dashes = getComputedStyle(await s.findByText("--"));
+    expect(color.construct(dashes.color)).toEqual(
+      theme.mutedTextOn(theme.themeZ.parse(theme.SYNNAX_LIGHT), fill),
+    );
   });
 
   it("should show a stale state in the staleness color alone", async () => {
