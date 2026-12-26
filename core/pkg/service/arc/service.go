@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -554,35 +555,36 @@ func (s *Service) retrieveEdited(
 	if !ok {
 		return edited{}, false, nil
 	}
-	switch id.Type {
-	case resource.TypeArc:
+	if id.Type == resource.TypeArc {
 		if key, err := resource.ParseUUIDKey(id); err == nil {
 			return s.retrieveEditedArc(ctx, access, key)
 		}
-	case resource.TypeChannel:
+	}
+	if id.Type == resource.TypeChannel {
 		if key, err := channel.ParseKey(id.Key); err == nil {
 			return s.retrieveEditedCalculation(ctx, access, key)
 		}
-	case resource.TypeProject, resource.TypeGroup:
-		return s.retrieveEditedPlace(ctx, access, id)
+	}
+	if id.Type == resource.TypeProject || id.Type == resource.TypeGroup {
+		if key, err := resource.ParseUUIDKey(id); err == nil {
+			return s.retrieveEditedPlace(ctx, access, id, key)
+		}
 	}
 	return edited{}, false, nil
 }
 
-// retrieveEditedPlace returns the project of a new channel in place, a project or a
-// folder. It returns false when access refuses place, or when no channel can be there.
+// retrieveEditedPlace returns the project of a new channel in place, the project or
+// folder with key. It returns false when access refuses place, or when no channel can
+// be there.
 func (s *Service) retrieveEditedPlace(
 	ctx context.Context,
 	access *readAccess,
 	place resource.ID,
+	key uuid.UUID,
 ) (edited, bool, error) {
 	allowed, err := access.allows(ctx, place)
 	if err != nil || !allowed {
 		return edited{}, false, err
-	}
-	key, err := resource.ParseUUIDKey(place)
-	if err != nil {
-		return edited{}, false, nil
 	}
 	if place.Type == resource.TypeProject {
 		return edited{project: &key}, true, nil

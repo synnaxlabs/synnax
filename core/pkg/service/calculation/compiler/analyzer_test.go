@@ -1035,53 +1035,42 @@ var _ = Describe("Projects", func() {
 			To(ConsistOf(channel.Key(at3.ID)))
 		Expect(MustSucceed(analyzeIn(&stand4, distchannel.NewKey(1, 10))).Deps).
 			To(ConsistOf(channel.Key(at4.ID)))
-		Expect(analyzeIn(nil, distchannel.NewKey(1, 11))).Error().
-			To(MatchError(ContainSubstring("pt_01")))
+		res, err := analyzeIn(nil, distchannel.NewKey(1, 11))
+		Expect(err).To(MatchError(ContainSubstring("undefined symbol: pt_01")))
+		Expect(res.Unresolved).To(ConsistOf("pt_01"))
 	})
 
 	It("Should keep apart two outputs with one path that are not stored yet", func(
 		ctx SpecContext,
 	) {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
-		store := func(reader *project.Key, key channel.Key) {
-			GinkgoHelper()
-			output := channel.Channel{Name: "total", Project: reader, RawKey: key}
-			MustSucceed(a.AnalyzeExpression(ctx, output, "return 1.0", false))
+		analyzeIn := func(
+			reader *project.Key,
+			name, expression string,
+		) (compiler.AnalysisResult, error) {
+			output := channel.Channel{Name: name, Project: reader}
+			return a.AnalyzeExpression(ctx, output, expression, false)
 		}
-		at3, at4 := distchannel.NewKey(1, 9), distchannel.NewKey(1, 10)
-		store(&stand3, at3)
-		store(&stand4, at4)
-		read := func(reader *project.Key) (compiler.AnalysisResult, error) {
-			output := channel.Channel{
-				Name:    "doubled",
-				Project: reader,
-				RawKey:  distchannel.NewKey(1, 11),
-			}
-			return a.AnalyzeExpression(ctx, output, "return total * 2", false)
-		}
-		Expect(MustSucceed(read(&stand3)).Deps).To(ConsistOf(at3))
-		Expect(MustSucceed(read(&stand4)).Deps).To(ConsistOf(at4))
-		Expect(read(nil)).Error().To(MatchError(ContainSubstring("total")))
+		MustSucceed(analyzeIn(&stand3, "total", "return 1.0"))
+		MustSucceed(analyzeIn(&stand4, "total", "return 1"))
+		in3 := MustSucceed(analyzeIn(&stand3, "copy", "return total"))
+		Expect(in3.ChanDataType).To(Equal(telem.Float64T))
+		in4 := MustSucceed(analyzeIn(&stand4, "copy", "return total"))
+		Expect(in4.ChanDataType).To(Equal(telem.Int64T))
+		wide, err := analyzeIn(nil, "copy", "return total")
+		Expect(err).To(MatchError(ContainSubstring("undefined symbol: total")))
+		Expect(wide.Unresolved).To(ConsistOf("total"))
 	})
 
 	It("Should read from a project a Core-wide output that is not stored yet", func(
 		ctx SpecContext,
 	) {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
-		wide := distchannel.NewKey(1, 9)
 		MustSucceed(a.AnalyzeExpression(
-			ctx, channel.Channel{Name: "total", RawKey: wide}, "return 1.0", false,
+			ctx, channel.Channel{Name: "total"}, "return 1", false,
 		))
-		res := MustSucceed(a.AnalyzeExpression(
-			ctx,
-			channel.Channel{
-				Name:    "doubled",
-				Project: &stand3,
-				RawKey:  distchannel.NewKey(1, 10),
-			},
-			"return total * 2",
-			false,
-		))
-		Expect(res.Deps).To(ConsistOf(wide))
+		copied := channel.Channel{Name: "copy", Project: &stand3}
+		res := MustSucceed(a.AnalyzeExpression(ctx, copied, "return total", false))
+		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})
 })
