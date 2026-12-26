@@ -9,31 +9,40 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Keeps the factory-bench jobs off synnax-server-2 while a HITL run measures timing on
-# it. hitl_load_guard.ps1 runs it on server-2 over SSH.
+# Keeps other jobs off synnax-server-2 while a HITL run measures timing on it.
+# hitl_load_guard.ps1 runs it on server-2 over SSH.
 #
 #   pause <id>    New factory-bench jobs wait while the pause file exists. Writes <id>
 #                 to it. Jobs that run already go on. A run that dies before its
 #                 release leaves the file, so a timer removes it after 3 hours.
-#   wait <secs>   Waits until no job holds a factory-bench slot and the 1-minute load
-#                 is under the limit. Fails after <secs> seconds.
-#   release <id>  Removes the pause file if it still holds <id>.
+#   freeze <id>   Stops (SIGSTOP) each process that an SSH login from another machine
+#                 started, except shells, and each new one once it is a few seconds old.
+#                 Goes on until the pause of <id> ends, then continues them all. The
+#                 time limits of a stopped job still run.
+#   wait <secs>   Waits until the 1-minute load is under the limit and, with no freeze,
+#                 no job holds a factory-bench slot. Fails after <secs> seconds.
+#   release <id>  Continues the processes that <id> stopped, and removes the pause file
+#                 if it still holds <id>.
 #
-# With no factory-bench directory, pause and release do nothing, and wait checks only
-# the load.
+# With no factory-bench directory, pause, freeze and release do nothing, and wait checks
+# only the load.
 
 set -euo pipefail
 
 dir=${HITL_GUARD_DIR:-/home/synnax/factory-bench}
+proc=${HITL_GUARD_PROC:-/proc}
 loadavg=${HITL_GUARD_LOADAVG:-/proc/loadavg}
 max_load=${HITL_GUARD_MAX_LOAD:-2}
 interval=${HITL_GUARD_INTERVAL:-10}
 # Longer than the 160 minutes a HITL test job may take.
 expiry=${HITL_GUARD_EXPIRY:-10800}
+# A short command, such as a look at the disk, ends before the freeze reaches it.
+freeze_age=${HITL_GUARD_FREEZE_AGE:-5}
+freeze_interval=${HITL_GUARD_FREEZE_INTERVAL:-2}
 pause_file=$dir/hitl.pause
 
 usage() {
-    echo "usage: $0 pause <id> | wait <secs> | release <id>" >&2
+    echo "usage: $0 pause <id> | freeze <id> | wait <secs> | release <id>" >&2
     exit 2
 }
 
@@ -107,14 +116,94 @@ pause() {
     echo "Paused new factory-bench jobs for run $1 for up to ${expiry}s."
 }
 
+# Prints when the process started, which tells it from a later one with the same ID.
+start_of() {
+    local stat fields
+    stat=$(cat "$proc/$1/stat" 2> /dev/null) || return 1
+    # The name, in parentheses, can hold spaces. The start is the 20th field after it.
+    read -ra fields <<< "${stat##*) }"
+    echo "${fields[19]}"
+}
+
+# Prints the ID of each process that an SSH login from another machine than $1 started.
+# It reads only the SSH_CONNECTION of an environment, as others can hold a secret.
+other_logins() {
+    grep -zaoHE '^SSH_CONNECTION=[^ ]+' "$proc"/[0-9]*/environ 2> /dev/null \
+        | tr '\0' '\n' \
+        | awk -F '/environ:SSH_CONNECTION=' -v own="$1" '
+            NF == 2 && $2 != own { sub(/.*\//, "", $1); print $1 }
+        '
+}
+
+# Stops the processes of other logins, and adds each one to the list $2.
+stop_others() {
+    local pids pid age stat name start
+    pids=$(other_logins "$1" | paste -sd, -)
+    [ -n "$pids" ] || return 0
+    ps -o pid=,etimes=,stat=,comm= -p "$pids" | while read -r pid age stat name; do
+        case "$name" in bash | sh | dash | zsh | sshd) continue ;; esac
+        # A process that is stopped already (T) or has ended (Z) stays as it is.
+        case "$stat" in T* | Z*) continue ;; esac
+        [ "$age" -ge "$freeze_age" ] || continue
+        start=$(start_of "$pid") || continue
+        # The list comes first, so a freeze that dies here leaves nothing stopped.
+        echo "$pid $start $name" >> "$2"
+        kill -STOP "$pid" 2> /dev/null || true
+    done
+}
+
+# Continues each process in the list of run $1 that still runs.
+continue_all() {
+    local list=$dir/hitl.frozen.$1 pid start
+    [ -f "$list" ] || return 0
+    while read -r pid start _; do
+        [ "$(start_of "$pid")" = "$start" ] || continue
+        kill -CONT "$pid" 2> /dev/null || true
+    done < "$list"
+}
+
+freeze() {
+    local login=${SSH_CONNECTION:-} list=$dir/hitl.frozen.$1 end=$((SECONDS + expiry))
+    local own=${login%% *}
+    if [ "$(cat "$pause_file" 2> /dev/null)" != "$1" ]; then
+        echo "Run $1 holds no pause, so nothing is frozen."
+        return
+    fi
+    if [ -z "$own" ]; then
+        echo "No SSH login to tell the test from the builds, so nothing is frozen."
+        return
+    fi
+    : > "$list"
+    stop_others "$own" "$list" || true
+    echo "Stopped $(wc -l < "$list" | tr -d ' ') processes until run $1 ends:" \
+        "$(awk '{ print $3 }' "$list" | sort | uniq -c | xargs)"
+    (
+        trap '' HUP
+        set +e
+        while [ "$(cat "$pause_file")" = "$1" ] && [ "$SECONDS" -lt "$end" ]; do
+            stop_others "$own" "$list"
+            sleep "$freeze_interval"
+        done
+        continue_all "$1"
+        rm -f "$list"
+    ) > /dev/null 2>&1 < /dev/null &
+}
+
+# Tells whether the run that holds the pause has frozen the builds.
+frozen() {
+    [ -f "$pause_file" ] && [ -f "$dir/hitl.frozen.$(cat "$pause_file")" ]
+}
+
 wait_idle() {
     local timeout=$1 deadline=$((SECONDS + $1)) held load jobs holding busy
     while :; do
-        held=$(held_slots)
+        held=""
+        # A stopped job keeps its slot, but adds no load.
+        frozen || held=$(held_slots)
         read -r load _ < "$loadavg"
         if [ -z "$held" ] && below_limit "$load"; then
-            echo "server-2 is idle: the 1-minute load is $load, and no job holds" \
-                "a slot."
+            echo "server-2 is idle: the 1-minute load is $load, and no job" \
+                "that runs holds a slot."
             return
         fi
         if [ "$SECONDS" -ge "$deadline" ]; then
@@ -137,6 +226,7 @@ wait_idle() {
 }
 
 release() {
+    continue_all "$1"
     if [ ! -f "$pause_file" ]; then
         echo "No pause to remove."
         return
@@ -155,6 +245,10 @@ case "${1:-}" in
     pause)
         [ $# -eq 2 ] || usage
         pause "$2"
+        ;;
+    freeze)
+        [ $# -eq 2 ] || usage
+        freeze "$2"
         ;;
     wait)
         [ $# -eq 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
