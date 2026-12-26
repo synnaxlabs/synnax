@@ -284,19 +284,6 @@ func countingClockKeys() func(context.Context, int) ([]cesium.ChannelKey, error)
 	}
 }
 
-// createStored creates a channel of dataType that stores its samples.
-func createStored(
-	ctx SpecContext,
-	dataType telem.DataType,
-) channel.Channel {
-	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dataType}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-	})).To(Succeed())
-	return ch
-}
-
 // writeStored writes series to ch, one sample each second from start on, and
 // returns the clock of the samples.
 func writeStored(
