@@ -47,8 +47,7 @@ type Member struct {
 	*Calculator
 	// Failed makes each clean step with output report a success, until one is saved.
 	// The group sets it when a step fails or an input has no value. Set it at the start
-	// when
-	// the stored status is an error or a warning.
+	// when the stored status is an error or a warning.
 	Failed bool
 	// missing holds the inputs of the last "Input has no value" status that was saved,
 	// until a step fails or clears Failed.
