@@ -398,7 +398,9 @@ httpv
 icds
 icdtestutil
 icdv
+iconstop
 idents
+idok
 iepe
 imager
 imds
@@ -720,6 +722,8 @@ schematicversions
 scpi
 scrollport
 sddl
+sdset
+sdshow
 secrettestutil
 secretversions
 sectestutil

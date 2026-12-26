@@ -183,8 +183,12 @@ function Install-Core([string]$installer, [string]$options = "/S") {
 }
 
 # The uninstaller goes on in a copy of itself, so the wait is on what it removes.
-function Uninstall-Core([int]$seconds = 90) {
+function Uninstall-Core {
     Start-Process "$program\uninstall.exe" -ArgumentList "/S" -Wait
+    Wait-Uninstall
+}
+
+function Wait-Uninstall([int]$seconds = 90) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Core) -or (Test-Path $program)) {
         if ((Get-Date) -gt $deadline) {
@@ -729,6 +733,34 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert (-not $rules) "the uninstaller left the firewall rules"
 }
 
+Test-Check "An uninstall that cannot remove the service exits with an error" {
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    Wait-Tool $newVersion
+    $null = Invoke-Core "service", "stop"
+    # A Core that starts reports the failure itself, before the uninstaller tries.
+    Edit-Core { Set-Content $synnax "no program" }
+    $rights = (-join (sc.exe sdshow $name)).Trim()
+    # This lets nobody delete the service.
+    $denied = $rights -replace "^D:([A-Z]*)", 'D:$1(D;;SD;;;WD)'
+    $null = sc.exe sdset $name $denied
+    Assert ($LASTEXITCODE -eq 0) "Windows did not change the rights of the service"
+    try {
+        # With _?=, the uninstaller makes no copy of itself, so it gives its exit code.
+        $code = (Start-Process "$program\uninstall.exe" -Wait -PassThru `
+            -ArgumentList "/S _?=$program").ExitCode
+    } finally { $null = sc.exe sdset $name $rights }
+    Assert ($code -ne 0) "the uninstaller left the service, but the exit code is 0"
+    Assert ($null -ne (Get-Core)) "the check did not keep the service"
+    foreach ($path in $synnax, "$program\uninstall.exe", $listed) {
+        Assert (Test-Path $path) "the uninstaller that failed removed $path"
+    }
+    Uninstall-Core
+    Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+    Assert-NoTool
+}
+
 Test-Check "A fresh silent install does not read the old default config file" {
     if (Test-Path $program) { Uninstall-Core }
     $unread = "$env:SystemDrive\usr\local\synnax\config.yaml"
@@ -736,6 +768,17 @@ Test-Check "A fresh silent install does not read the old default config file" {
     try { $code = Install-Core $New } finally { Remove-Item $unread }
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
+}
+
+Test-Check "An install that cannot remove the tool exits with an error" {
+    Wait-Tool $newVersion
+    # As in the check of the command, this lets nobody move the file.
+    $lock = [IO.File]::Open($tool, "Open", "Read", "Read")
+    try { $code = Install-Core $New "/S /NOSERVICE" } finally { $lock.Close() }
+    Assert ($code -ne 0) "the installer kept the tool, but the exit code is 0"
+    foreach ($path in $tool, $synnax, "$program\uninstall.exe", $listed) {
+        Assert (Test-Path $path) "the installer that failed removed $path"
+    }
 }
 
 Test-Check "A silent install with /NOAUTOSTART leaves the start to a person" {
@@ -755,6 +798,23 @@ Test-Check "A silent install with /NOSERVICE leaves no service" {
     Assert-NoTool
 }
 
+Test-Check "An install waits until it can replace the Core" {
+    $lock = [IO.File]::Open($synnax, "Open", "Read", "Read")
+    try {
+        $install = Start-Process $Old -ArgumentList "/S /NOSERVICE" -PassThru
+        # Without this, Windows PowerShell loses the exit code.
+        $null = $install.Handle
+        # An installer that does not wait ends by now.
+        Start-Sleep -Seconds 10
+        Assert (-not $install.HasExited) "the installer did not wait for the file"
+    } finally { $lock.Close() }
+    Assert ($install.WaitForExit(90000)) "the installer did not end in 90 s"
+    Assert ($install.ExitCode -eq 0) "the installer exited with $($install.ExitCode)"
+    $printed = & "$program\synnax.bat" version
+    Assert ("$printed" -match [regex]::Escape($oldVersion)) `
+        "the synnax command printed '$printed', not the version $oldVersion"
+}
+
 Test-Check "An install that cannot replace the Core exits with an error" {
     # Like a Core that runs, this lets others run the file but not replace it.
     $lock = [IO.File]::Open($synnax, "Open", "Read", "Read")
@@ -763,23 +823,38 @@ Test-Check "An install that cannot replace the Core exits with an error" {
     Assert ($null -eq (Get-Core)) "the installer made a service of the old file"
 }
 
-Test-Check "An install waits until Windows frees the Core" {
-    # The installer tries for 10 seconds, so the lock ends before it gives up.
-    $holder = Start-Job -ArgumentList $synnax {
-        param($path)
-        $file = [IO.File]::Open($path, "Open", "Read", "Read")
-        "locked"
-        Start-Sleep -Seconds 6
-        $file.Close()
-    }
+Test-Check "An uninstall that cannot remove the Core exits with an error" {
+    $lock = [IO.File]::Open($synnax, "Open", "Read", "Read")
     try {
-        while (-not (Receive-Job $holder)) {
-            Assert ($holder.State -in "NotStarted", "Running") "the lock failed"
-            Start-Sleep -Milliseconds 50
-        }
-        $code = Install-Core $New "/S /NOSERVICE"
-    } finally { $holder | Remove-Job -Force }
+        # With _?=, the uninstaller makes no copy of itself, so its exit code is here.
+        $code = (Start-Process "$program\uninstall.exe" -Wait -PassThru `
+                -ArgumentList "/S _?=$program").ExitCode
+    } finally { $lock.Close() }
+    Assert ($code -ne 0) "the uninstaller left the Core, but the exit code is 0"
+    Assert (Test-Path $listed) "Windows does not list the Core that is left"
+    Uninstall-Core
+    Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+}
+
+Test-Check "The uninstaller waits until it can remove the Core" {
+    $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    $lock = [IO.File]::Open($synnax, "Open", "Read", "Read")
+    try {
+        Start-Process "$program\uninstall.exe" -ArgumentList "/S"
+        $deadline = (Get-Date).AddSeconds(60)
+        $folder = Split-Path $tool
+        while ((Get-Core) -or (Test-Path $folder) -or (Test-Path "$folder.new")) {
+            Assert ((Get-Date) -lt $deadline) `
+                "the uninstaller left the $name service or the tool"
+            Start-Sleep -Milliseconds 100
+        }
+        # The uninstaller deletes the file right after the service and the tool, so this
+        # holds the file past the first try.
+        Start-Sleep -Seconds 5
+    } finally { $lock.Close() }
+    Wait-Uninstall
 }
 
 Test-Check "A fresh install that fails exits with an error" {
