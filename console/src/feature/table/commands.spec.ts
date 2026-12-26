@@ -63,7 +63,7 @@ describe("Edit cell text", () => {
     command.useVisible?.() ? createElement("p", null, command.commandName) : null;
 
   it("should stay out of the palette, which takes the focus from the text", async () => {
-    const { wrapper } = await createConsoleWrapper({ client });
+    const { wrapper } = await createConsoleWrapper({ client: null });
     const provides = createElement(Provides, { key: "provides" });
     const { rerender } = render([provides], { wrapper });
     rerender([
