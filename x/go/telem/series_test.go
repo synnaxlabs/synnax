@@ -1335,11 +1335,14 @@ var _ = Describe("Series", func() {
 			Expect(unsafe.Sizeof(telem.Series{})).To(Equal(uintptr(80)))
 		})
 
-		DescribeTable("Should carry the clock into a derived series",
+		DescribeTable("Should carry the clock and event time into a derived series",
 			func(derive func(telem.Series) telem.Series) {
 				s := telem.NewSeriesV[int64](1, 2, 3, 4)
 				s.Clock = 5
-				Expect(derive(s).Clock).To(Equal(uint32(5)))
+				s.EventTime = 7
+				derived := derive(s)
+				Expect(derived.Clock).To(Equal(uint32(5)))
+				Expect(derived.EventTime).To(Equal(telem.TimeSpan(7)))
 			},
 			Entry("Last", telem.Series.Last),
 			Entry("DeepCopy", telem.Series.DeepCopy),
@@ -1349,7 +1352,7 @@ var _ = Describe("Series", func() {
 			}),
 			Entry("Downsample of a variable series", func(s telem.Series) telem.Series {
 				v := telem.NewSeriesV("a", "b", "c")
-				v.Clock = s.Clock
+				v.Clock, v.EventTime = s.Clock, s.EventTime
 				return v.Downsample(2)
 			}),
 			Entry("CopiedFrom", func(s telem.Series) telem.Series {
@@ -1357,6 +1360,11 @@ var _ = Describe("Series", func() {
 			}),
 			Entry("ReduceCut", func(s telem.Series) telem.Series {
 				reduced, _, _ := s.ReduceCut(telem.AggregationMinMax, 2)
+				return reduced
+			}),
+			Entry("ReduceCutAt", func(s telem.Series) telem.Series {
+				at := telem.Alignments{{First: s.Alignment, Count: int(s.Len())}}
+				reduced, _, _, _ := s.ReduceCutAt(telem.AggregationMinMax, 2, 0, at)
 				return reduced
 			}),
 		)

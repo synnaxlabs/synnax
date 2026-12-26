@@ -89,6 +89,7 @@ func (s Series) ReduceCut(
 		Alignment:         GroupStart(s.Alignment, groupSize),
 		AlignmentMultiple: multiple,
 		Clock:             s.Clock,
+		EventTime:         s.EventTime,
 	}, head, tail
 }
 
@@ -125,6 +126,7 @@ func (s Series) ReduceCutAt(
 		Alignment:         groupStart(at[0].First, groupSize, shift),
 		AlignmentMultiple: multiple,
 		Clock:             s.Clock,
+		EventTime:         s.EventTime,
 	}, count, head, tail
 }
 

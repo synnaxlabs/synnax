@@ -416,7 +416,8 @@ type WriterRequest struct {
 	// it only with the sent of other requests of the stream. Zero means unknown.
 	Sent int64 `protobuf:"varint,5,opt,name=sent,proto3" json:"sent,omitempty"`
 	// ages holds, by channel key, the nanoseconds from the event that caused the samples
-	// to sent. A channel with no entry has an age of zero.
+	// to sent. A channel with no entry has an age of zero. A negative age is unknown, and
+	// so is every age when sent is zero.
 	Ages          map[uint32]int64 `protobuf:"bytes,6,rep,name=ages,proto3" json:"ages,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

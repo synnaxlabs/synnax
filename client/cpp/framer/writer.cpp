@@ -33,26 +33,34 @@ std::int32_t command(const WriterCommand cmd) {
 /// @brief the age that a write must reach before the request names it.
 constexpr auto MIN_AGE = 100 * x::telem::MILLISECOND;
 
-/// @brief sets the send time of req, and the ages of fr when one of them reaches
-/// MIN_AGE. A channel with more than one series takes the age of the newest event.
+/// @brief the age on the wire of a series whose event time is unknown.
+constexpr std::int64_t UNKNOWN_AGE = -1;
+
+/// @brief sets the send time of req, unless no series of fr has an event time. Sets the
+/// ages when one of them reaches MIN_AGE or is unknown. A channel with more than one
+/// series takes the age of the newest event, or an unknown age when one of them is.
 void set_ages(const x::telem::Frame &fr, grpc::framer::WriterRequest &req) {
+    req.clear_sent();
+    req.clear_ages();
+    const auto unknown = [](const x::telem::Series &s) {
+        return s.event_time.nanoseconds() == 0;
+    };
+    if (fr.series == nullptr || std::ranges::all_of(*fr.series, unknown)) return;
     const auto now = x::telem::uptime();
     req.set_sent(now.nanoseconds());
-    req.clear_ages();
-    const auto age = [now](const x::telem::Series &s) {
-        return s.event_time.nanoseconds() == 0 ? x::telem::TimeSpan(0)
-                                               : now - s.event_time;
-    };
-    if (now.nanoseconds() == 0 || fr.series == nullptr ||
-        std::ranges::none_of(*fr.series, [&age](const auto &s) {
-            return age(s) >= MIN_AGE;
+    if (std::ranges::none_of(*fr.series, [&](const auto &s) {
+            return unknown(s) || now - s.event_time >= MIN_AGE;
         }))
         return;
     auto &ages = *req.mutable_ages();
     for (const auto &[key, s]: fr) {
-        const auto ns = age(s).nanoseconds();
-        const auto [it, added] = ages.try_emplace(key, ns);
-        if (!added) it->second = std::min(it->second, ns);
+        const auto age = unknown(s) ? UNKNOWN_AGE
+                                    : std::max<std::int64_t>(
+                                          (now - s.event_time).nanoseconds(),
+                                          0
+                                      );
+        const auto [it, added] = ages.try_emplace(key, age);
+        if (!added) it->second = std::min(it->second, age);
     }
 }
 }

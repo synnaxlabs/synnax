@@ -316,7 +316,6 @@ TEST(WriterStream, SendsTheAgesOfAWaitingFrame) {
     };
     x::telem::Frame fresh;
     add(fresh, 1, before);
-    add(fresh, 2, x::telem::TimeSpan(0));
     // The host may pause, so a fresh frame may reach the age that a request names.
     ASSERT_NIL(writer.write(fresh));
     x::telem::Frame waited;
@@ -332,7 +331,7 @@ TEST(WriterStream, SendsTheAgesOfAWaitingFrame) {
 
     ASSERT_EQ(script->requests.size(), 4);
     auto last = before.nanoseconds();
-    for (size_t i = 1; i < 4; i++) {
+    for (size_t i = 1; i < 3; i++) {
         const auto sent = script->requests[i].sent();
         EXPECT_GE(sent, last);
         EXPECT_LE(sent, after.nanoseconds());
@@ -343,7 +342,8 @@ TEST(WriterStream, SendsTheAgesOfAWaitingFrame) {
     ASSERT_EQ(req.ages_size(), 3);
     EXPECT_EQ(req.ages().at(1), since + (7 * x::telem::SECOND).nanoseconds());
     EXPECT_EQ(req.ages().at(2), since + (3 * x::telem::SECOND).nanoseconds());
-    EXPECT_EQ(req.ages().at(3), 0);
+    EXPECT_LT(req.ages().at(3), 0);
+    EXPECT_EQ(script->requests[3].sent(), 0);
     EXPECT_EQ(script->requests[3].ages_size(), 0);
     ASSERT_NIL(writer.close());
 }

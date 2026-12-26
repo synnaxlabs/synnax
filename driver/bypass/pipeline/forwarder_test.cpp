@@ -3285,6 +3285,17 @@ TEST_F(ForwarderSpoolTest, SendsAnOutageThroughAPersistOnlyWriter) {
         ASSERT_EQ(server->persisted->at(i).at<float>(1, 0), static_cast<float>(i));
     for (int i = 0; i < 2; i++)
         ASSERT_EQ(server->writes->at(i).at<float>(1, 0), static_cast<float>(i + 3));
+    // The spool does not store event times, so a replayed frame must not look fresh.
+    for (int i = 0; i < 3; i++)
+        ASSERT_EQ(
+            server->persisted->at(i).series->at(0).event_time,
+            x::telem::TimeSpan(0)
+        );
+    for (int i = 0; i < 2; i++)
+        ASSERT_NE(
+            server->writes->at(i).series->at(0).event_time,
+            x::telem::TimeSpan(0)
+        );
     ASSERT_EQ(server->persist_only_configs.size(), 1);
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }

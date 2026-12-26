@@ -96,21 +96,21 @@ func (t frameWriterRequestTranslator) Backward(
 	if err != nil || msg.Sent == 0 {
 		return r, err
 	}
-	if now := xtime.Uptime(); now != 0 {
-		arrived := now - t.delay.Observe(time.Duration(msg.Sent), now)
-		setEventTimes(r.Frame, telem.TimeSpan(arrived), msg.Ages)
-	}
+	now := xtime.Uptime()
+	arrived := now - t.delay.Observe(time.Duration(msg.Sent), now)
+	setEventTimes(r.Frame, telem.TimeSpan(arrived), msg.Ages)
 	return r, nil
 }
 
 // setEventTimes sets the event time of each series of fr to its age in ages before
-// arrived.
+// arrived. A series with a negative age keeps an unknown event time.
 func setEventTimes(fr framer.Frame, arrived telem.TimeSpan, ages map[uint32]int64) {
 	for i, s := range fr.RawSeries() {
-		s.EventTime = arrived
-		if len(ages) > 0 {
-			s.EventTime -= telem.TimeSpan(max(ages[uint32(fr.RawKeyAt(i))], 0))
+		age := ages[uint32(fr.RawKeyAt(i))]
+		if age < 0 {
+			continue
 		}
+		s.EventTime = arrived - telem.TimeSpan(age)
 		fr.SetRawSeriesAt(i, s)
 	}
 }

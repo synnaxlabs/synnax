@@ -578,14 +578,15 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(late).To(BeNumerically("~", first-5*telem.Second, telem.Second))
 			Expect(older).To(Equal(late - 3*telem.Second))
 
-			fresh, other := eventTimes()
+			unknown, fresh := eventTimes()
+			Expect(unknown).To(BeZero())
 			Expect(
 				fresh,
 			).To(And(BeNumerically(">=", before), BeNumerically("<=", after())))
-			Expect(fresh).To(Equal(other))
 
-			unknown, _ := eventTimes()
-			Expect(unknown).To(BeZero())
+			first, second = eventTimes()
+			Expect(first).To(BeZero())
+			Expect(second).To(BeZero())
 		})
 	})
 

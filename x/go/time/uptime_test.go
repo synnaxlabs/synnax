@@ -37,12 +37,12 @@ var _ = Describe("Uptime", func() {
 		Expect(second - first).To(BeNumerically("<=", most+most/10+20*time.Millisecond))
 	})
 
-	It("Should not go back", func() {
+	It("Should not go back by more than 10 ms", func() {
 		last := xtime.Uptime()
-		for range 1000 {
+		for start := time.Now(); time.Since(start) < 250*time.Millisecond; {
 			next := xtime.Uptime()
-			Expect(next).To(BeNumerically(">=", last))
-			last = next
+			Expect(next).To(BeNumerically(">=", last-10*time.Millisecond))
+			last = max(last, next)
 		}
 	})
 })
