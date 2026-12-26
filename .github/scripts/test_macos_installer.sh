@@ -95,7 +95,10 @@ install_fails() {
     [ "$code" != 0 ] || fail "$2, but the install exited with 0"
 }
 
-install_errors() { sudo grep "Error: " "$INSTALL_LOG" | tail -3; }
+# Prints the last errors of the package scripts. Other programs write to this log too.
+install_errors() {
+    sudo grep "package_script_service.* Error: " "$INSTALL_LOG" | tail -3
+}
 
 # Waits until the log of the installer has an error with the text $1. macOS can write
 # the output of a script to the log after the installer exits.
