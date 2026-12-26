@@ -36,8 +36,11 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/scripts" "$WORK/resources"
 install -m 0755 "$SOURCE/postinstall" "$WORK/scripts/postinstall"
 install -m 0755 "$CORE" "$WORK/scripts/synnax"
+# Installer shows a page as plain text when a comment comes before its doctype, so the
+# license header goes.
 for FILE in welcome.html conclusion.html; do
-    sed "s/@VERSION@/$VERSION/g" "$SOURCE/$FILE" > "$WORK/resources/$FILE"
+    sed -e "/^<!--$/,/-->$/d" -e "s/@VERSION@/$VERSION/g" "$SOURCE/$FILE" \
+        > "$WORK/resources/$FILE"
 done
 sed "s/@VERSION@/$VERSION/g" "$SOURCE/distribution.xml" > "$WORK/distribution.xml"
 
