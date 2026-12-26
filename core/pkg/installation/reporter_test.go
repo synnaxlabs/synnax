@@ -93,6 +93,7 @@ var _ = Describe("Reporter", func() {
 	// eventually waits until ctx ends, because the Reporter syncs the file and a busy
 	// disk can take seconds for that.
 	eventually := func(ctx context.Context, actual any) AsyncAssertion {
+		GinkgoHelper()
 		return Eventually(actual).WithContext(ctx)
 	}
 
