@@ -9,7 +9,7 @@
 
 import "@/feature/logix/task/Task.css";
 
-import { channel, logix } from "@synnaxlabs/client";
+import { channel, logix, query } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -174,9 +174,10 @@ export const createForm = <C extends Channel>({
     const createCopy = (channels: C[], copy?: string): C => {
       const source = Task.channelToCopy(channels, copy);
       const key = source == null ? 0 : side.get(source);
-      const bound = key === 0 ? null : client?.channels.watch(key).getCached();
+      const bound = key === 0 ? undefined : client?.channels.watch(key).getCached();
       const created = createChannel(channels, copy);
-      const { data } = logix.dataTypeZ.safeParse(bound?.dataType.toString());
+      if (!query.isLive(bound)) return created;
+      const { data } = logix.dataTypeZ.safeParse(bound.dataType.toString());
       return data == null ? created : { ...created, dataType: data };
     };
     const addFound = Device.useAddFound({
