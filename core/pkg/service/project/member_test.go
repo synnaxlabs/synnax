@@ -122,6 +122,14 @@ var _ = Describe("Follow", func() {
 		holder := resource.ID{Type: resource.TypeSchematic, Key: uuid.New().String()}
 		Expect(project.Follow(ctx, db, holder, nil, &other)).To(Equal(&other))
 	})
+
+	It("Should return no project with the error of a failed read", func(
+		ctx SpecContext,
+	) {
+		holder := resource.ID{Type: "unknown", Key: "1"}
+		Expect(project.Follow(ctx, db, holder, nil, &other)).Error().
+			To(MatchError(ContainSubstring(`no open table is named "unknown"`)))
+	})
 })
 
 var _ = Describe("GroupProject", func() {

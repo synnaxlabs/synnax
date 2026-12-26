@@ -48,8 +48,11 @@ func Follow(
 	prev, next *Key,
 ) (*Key, error) {
 	held, err := holderProject(ctx, tx, holder)
-	if err != nil || held == nil {
-		return next, err
+	if err != nil {
+		return nil, err
+	}
+	if held == nil {
+		return next, nil
 	}
 	if lo.FromPtr(next) != lo.FromPtr(prev) && lo.FromPtr(next) != *held {
 		return nil, validate.PathedError(errors.Wrapf(
