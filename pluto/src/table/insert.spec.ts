@@ -84,6 +84,19 @@ describe("insert", () => {
     expect(rows.map(({ cells }) => cells.length)).toEqual([3, 3, 3]);
   });
 
+  it.each<[string, Add]>([
+    ["rows", addRows],
+    ["columns", addCols],
+  ])("should give an empty table a full grid when it adds %s", (_, fn) => {
+    const empty = { ...TABLE, rows: [], columns: [] };
+    const { rows, columns } = table.reduceAll(empty, fn(empty, { count: 2 })).next;
+    expect(rows).toHaveLength(fn === addRows ? 2 : 1);
+    expect(columns).toHaveLength(fn === addRows ? 1 : 2);
+    expect(new Set(rows.map(({ cells }) => cells.length))).toEqual(
+      new Set([columns.length]),
+    );
+  });
+
   it.each<[string, Add, "rows" | "columns"]>([
     ["rows", addRows, "rows"],
     ["columns", addCols, "columns"],

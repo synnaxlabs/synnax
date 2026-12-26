@@ -979,13 +979,13 @@ describe("Table", () => {
       const c = await renderGrid(tableKey, true);
       press(c.getByText("1"), { x: 5, y: 30 });
       await frame();
-      const NEW = ["new", "new1", "new2"];
+      const NEW = ["new-0000", "new-0001", "new-0002"];
       const config = table.cellConfigZ.parse({ variant: "text", value: "cell new" });
       await client.tables.dispatch(tableKey, [
         table.addRow({
           index: 0,
           size: ROW_SIZE,
-          cells: NEW.map((key) => ({ key, config })),
+          cellTemplate: { key: "new", config },
         }),
       ]);
       await waitFor(() => expect(c.getAllByText("cell new")).toHaveLength(3));

@@ -52,19 +52,32 @@ const defaultCell = (): table.Cell => ({
   borders: {},
 });
 
+// byKey gives each cell of a new row or column the key of the column or row it is in.
+const byKey = (
+  axis: { key: string }[],
+  cells: table.Cell[],
+): Record<string, table.Cell> =>
+  Object.fromEntries(axis.map(({ key }, i) => [key, cells[i]]));
+
 // takeLines moves the lines on one side of a table's outer cells to the new cells that
 // are now outside them.
 const takeLines = (
-  from: { row: string; cell?: table.Cell }[],
+  from: { row: string; cell: table.Cell }[],
   to: table.Cell[],
   side: location.Outer,
 ): table.Action[] =>
   from.flatMap(({ row, cell }, i) => {
-    const line = cell?.borders[side];
-    if (cell == null || line == null || to[i] == null) return [];
+    const line = cell.borders[side];
+    if (line == null) return [];
     to[i].borders[side] = line;
     return setCellLine(row, cell, side);
   });
+
+// firstCol and firstRow return the action that gives a table its first column or row.
+const firstCol = (): table.Action =>
+  table.addCol({ index: 0, size: BASE_COL_SIZE, cellTemplate: defaultCell() });
+const firstRow = (): table.Action =>
+  table.addRow({ index: 0, size: BASE_ROW_SIZE, cellTemplate: defaultCell() });
 
 /** The actions that add rows and columns to a table, and the table after them. */
 export interface Growth {
@@ -75,7 +88,8 @@ export interface Growth {
 /**
  * @returns the actions that add rows. Each takes the types, the fills, and the left and
  * right lines of the row it is like, so a line under a header does not repeat. A row
- * added at the top or the end of the table takes over its outer line.
+ * added at the top or the end of the table takes over its outer line. A table with no
+ * columns also gets one.
  */
 export const addRows = (
   { rows, columns }: table.Table,
@@ -87,10 +101,12 @@ export const addRows = (
   }: InsertOptions,
 ): table.Action[] => {
   const source = rows.at(like ?? -1);
-  if (source == null || columns.length === 0)
-    return Array.from({ length: count }, () =>
+  if (source == null || columns.length === 0) {
+    const added = Array.from({ length: count }, () =>
       table.addRow({ index, size: BASE_ROW_SIZE, cellTemplate: defaultCell() }),
     );
+    return columns.length === 0 ? [firstCol(), ...added] : added;
+  }
   const cleared = source.cells.map((c) => ({ ...c, config: clear(c.config) }));
   const added = Array.from({ length: count }, () =>
     cleared.map((cell) => copyCell(cell, ["left", "right"])),
@@ -110,7 +126,7 @@ export const addRows = (
       table.addRow({
         index: Math.min(index + i, math.MAX_UINT32),
         size: source.size,
-        cells,
+        cells: byKey(columns, cells),
         // Fills a column that someone else adds before this row arrives.
         cellTemplate: defaultCell(),
       }),
@@ -121,7 +137,7 @@ export const addRows = (
 /**
  * @returns the actions that add columns. Each takes the types, the fills, and the top
  * and bottom lines of the column it is like. A column added at the start or the end of
- * the table takes over its outer line.
+ * the table takes over its outer line. A table with no rows also gets one.
  */
 export const addCols = (
   { rows, columns }: table.Table,
@@ -133,32 +149,33 @@ export const addCols = (
   }: InsertOptions,
 ): table.Action[] => {
   const source = columns.at(like);
-  if (source == null || rows.length === 0)
-    return Array.from({ length: count }, () =>
+  if (source == null || rows.length === 0) {
+    const added = Array.from({ length: count }, () =>
       table.addCol({ index, size: BASE_COL_SIZE, cellTemplate: defaultCell() }),
     );
-  const cleared = rows.map(({ cells: { [like]: c } }) =>
-    c == null ? null : { ...c, config: clear(c.config) },
-  );
+    return rows.length === 0 ? [firstRow(), ...added] : added;
+  }
+  const cleared = rows.map(({ cells: { [like]: c } }) => ({
+    ...c,
+    config: clear(c.config),
+  }));
   const added = Array.from({ length: count }, () =>
-    cleared.map((cell) =>
-      cell == null ? defaultCell() : copyCell(cell, ["top", "bottom"]),
-    ),
+    cleared.map((cell) => copyCell(cell, ["top", "bottom"])),
   );
   const cellsOf = (x: number) =>
-    rows.map(({ key, cells }) => ({ row: key, cell: cells.at(x) }));
+    rows.map(({ key, cells }) => ({ row: key, cell: cells[x] }));
   const moved: table.Action[] = [];
   if (index === 0) moved.push(...takeLines(cellsOf(0), added[0], "left"));
   // The right line of a table with one column is beside its header, so it stays there.
   else if (index >= columns.length && columns.length > 1)
-    moved.push(...takeLines(cellsOf(-1), added[count - 1], "right"));
+    moved.push(...takeLines(cellsOf(columns.length - 1), added[count - 1], "right"));
   return [
     ...moved,
     ...added.map((cells, i) =>
       table.addCol({
         index: Math.min(index + i, math.MAX_UINT32),
         size: source.size,
-        cells,
+        cells: byKey(rows, cells),
         // Fills a row that someone else adds before this column arrives.
         cellTemplate: defaultCell(),
       }),
