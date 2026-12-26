@@ -1113,7 +1113,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 	DescribeTable("Valid",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a step of the sequence that holds the call", ``),
 		Entry("a named argument", `
@@ -1769,7 +1769,7 @@ var _ = Describe("A go to in a stage or sequence", func() {
 	DescribeTable("Valid",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a top-level stage from the top level", `start => abort()`),
 		Entry("a call of a top-level sequence from the top level", `

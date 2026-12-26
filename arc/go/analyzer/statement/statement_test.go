@@ -3710,7 +3710,7 @@ var _ = Describe("A variable that is a step", func() {
 			Expect(ctx.Scope.Resolve(bCtx, "v")).Error().
 				To(MatchError("undefined symbol: v"))
 			statement.DeclareStep(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			v := MustSucceed(ctx.Scope.Resolve(bCtx, "v"))
 			Expect(v.NamesBodyCopy()).To(BeTrue())
 			Expect(v.Target.Name).To(Equal("vent"))
@@ -3731,7 +3731,7 @@ var _ = Describe("A variable that is a step", func() {
 			func(bCtx SpecContext, source string) {
 				ctx := analyze(bCtx, source)
 				statement.DeclareStep(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(ctx.Scope.Resolve(bCtx, "v")).Error().
 					To(MatchError("undefined symbol: v"))
 			},
@@ -3814,7 +3814,7 @@ var _ = Describe("A variable that declares its stage or sequence", func() {
 		bCtx SpecContext,
 	) {
 		ctx := analyze(bCtx, "stage holder(run sequence) {\n r := run\n start => r\n}")
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	})
 
 	DescribeTable("Should report one error for a wrong declaration",

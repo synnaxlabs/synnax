@@ -226,6 +226,10 @@ devicepb
 devicev
 deviceversions
 dewesoft
+diagalias
+diagboth
+diagdot
+diagplain
 diffable
 differencer
 distchannel
@@ -523,6 +527,7 @@ nlohmann
 nmake
 nmea
 nodesselection
+nodiag
 nodiscard
 nodrag
 nohup
@@ -826,6 +831,7 @@ ufeff
 uform
 unacked
 unactivated
+unaliased
 unaries
 unban
 unbuilt
