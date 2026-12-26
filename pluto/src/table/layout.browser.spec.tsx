@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import { DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
@@ -26,6 +26,7 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
+import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -76,6 +77,7 @@ const layoutOf = async (key: table.Key) => {
       ...value.REGISTRY,
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,
+      ...stringValue.REGISTRY,
     },
     telemFactories: [],
     renderContext: canvasTest.record(),
@@ -296,10 +298,14 @@ describe("Table layout", () => {
     const LONG = "Oxidizer tank pressure, upstream";
     const LABEL = "Open the main vent valve";
 
-    /** Renders a 50 px column for each config, with the text `below` under it. */
+    /** Renders a narrow column for each config, with the text `below` under it. */
     const renderNarrow = async (
       configs: table.CellConfig[],
-      { below = "a", selected }: { below?: string; selected?: string[] } = {},
+      {
+        below = "a",
+        size = 50,
+        selected,
+      }: { below?: string; size?: number; selected?: string[] } = {},
     ) => {
       const project = await client.projects.create({ name: id.create() });
       const { key } = await client.tables.create({
@@ -315,7 +321,7 @@ describe("Table layout", () => {
             })),
           },
         ],
-        columns: configs.map(() => ({ size: 50 })),
+        columns: configs.map(() => ({ size })),
       });
       const Layout = await layoutOf(key);
       await renderThemed(
@@ -436,6 +442,20 @@ describe("Table layout", () => {
         expect(room()).toBeLessThan(longest + 20);
       },
     );
+
+    it("should not make a column narrower for a readout of a text channel", async () => {
+      const channel = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.STRING,
+        virtual: true,
+      });
+      const readout = { variant: "readout", channel: channel.key };
+      await renderNarrow([table.cellConfigZ.parse(readout), TEXT], { size: 300 });
+      await fit("A");
+      await fit("B");
+      await expect.poll(() => width("c1")).not.toBe(300);
+      expect(width("c0")).toBe(300);
+    });
 
     it("should keep the size of a column with no content", async () => {
       const empty = table.cellConfigZ.parse({ variant: "text", value: "" });
