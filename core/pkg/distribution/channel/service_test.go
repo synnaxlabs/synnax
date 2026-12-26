@@ -18,26 +18,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// blockingKV holds every Set until release closes, and signals entered on the first.
-type blockingKV struct {
-	kv.ReadWriter
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (b *blockingKV) Set(ctx context.Context, key, value []byte) error {
-	select {
-	case b.entered <- struct{}{}:
-	default:
-	}
-	<-b.release
-	return b.ReadWriter.Set(ctx, key, value)
-}
 
 // validServiceConfig opens an in-memory node and returns a ServiceConfig backed by its
 // host key, key-value store, and time-series database.
@@ -49,7 +31,7 @@ func validServiceConfig(ctx context.Context) channel.ServiceConfig {
 	}
 }
 
-var _ = Describe("ServiceConfig", Ordered, func() {
+var _ = Describe("Service", Ordered, func() {
 	var valid channel.ServiceConfig
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -76,24 +58,21 @@ var _ = Describe("ServiceConfig", Ordered, func() {
 			Expect(channel.ServiceConfig{}.Override(valid).Validate()).To(Succeed())
 		})
 	})
-})
 
-var _ = Describe("Service", Ordered, func() {
-	var valid channel.ServiceConfig
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		valid = validServiceConfig(ctx)
-	})
-
-	It("Should open with a valid configuration", func(ctx SpecContext) {
-		Expect(channel.NewService(ctx, valid)).ToNot(BeNil())
-	})
-	It("Should return an error with an invalid configuration", func(ctx SpecContext) {
-		Expect(channel.NewService(ctx, channel.ServiceConfig{})).Error().To(
-			MatchError(SatisfyAll(
-				ContainSubstring("host_key: must be non-zero"),
-				ContainSubstring("kv: must be non-nil"),
-			)),
+	Describe("NewService", func() {
+		It("Should open with a valid configuration", func(ctx SpecContext) {
+			Expect(channel.NewService(ctx, valid)).ToNot(BeNil())
+		})
+		It(
+			"Should return an error with an invalid configuration",
+			func(ctx SpecContext) {
+				Expect(channel.NewService(ctx, channel.ServiceConfig{})).Error().To(
+					MatchError(SatisfyAll(
+						ContainSubstring("host_key: must be non-zero"),
+						ContainSubstring("kv: must be non-nil"),
+					)),
+				)
+			},
 		)
 	})
 })
@@ -106,25 +85,20 @@ var _ = Describe("Service key cap", func() {
 			var buf [8]byte
 			binary.LittleEndian.PutUint64(buf[:], uint64(channel.FreeKey-2))
 			Expect(cfg.KV.Set(ctx, key, buf[:])).To(Succeed())
-			blocking := &blockingKV{
-				ReadWriter: cfg.KV,
-				entered:    make(chan struct{}, 1),
-				release:    make(chan struct{}),
-			}
-			cfg.KV = blocking
-			svc := MustSucceed(channel.NewService(ctx, cfg))
+			db := newFaultKV(cfg.KV)
+			_, release := db.hold()
+			DeferCleanup(release)
+			svc := openService(ctx, db, cfg.HostKey)
 			allocate := func() error {
-				_, err := svc.Allocate(ctx, []channel.Channel{
-					{Name: "capped", DataType: telem.TimestampT},
-				})
+				_, err := svc.Allocate(ctx, []channel.Channel{stored})
 				return err
 			}
 			first, second := make(chan error, 1), make(chan error, 1)
 			go func() { first <- allocate() }()
-			Eventually(blocking.entered).Should(Receive())
+			Eventually(db.held).Should(Receive())
 			go func() { second <- allocate() }()
 			Consistently(second, 100*time.Millisecond).ShouldNot(Receive())
-			close(blocking.release)
+			release()
 			Eventually(first).Should(Receive(BeNil()))
 			Eventually(second).Should(Receive(MatchError(
 				ContainSubstring("all channel and clock keys are used"),

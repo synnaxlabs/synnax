@@ -13,67 +13,15 @@ import (
 	"context"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// leaseKV counts the Sets that reach the store, holds each Set while a hold is on, and
-// fails each Set while failing is true.
-type leaseKV struct {
-	kv.ReadWriter
-	sets    *atomic.Int64
-	failing *atomic.Bool
-	gate    *atomic.Pointer[chan struct{}]
-	// held receives when a Set starts to wait for a hold.
-	held chan struct{}
-}
-
-func newLeaseKV(db kv.ReadWriter) leaseKV {
-	return leaseKV{
-		ReadWriter: db,
-		sets:       &atomic.Int64{},
-		failing:    &atomic.Bool{},
-		gate:       &atomic.Pointer[chan struct{}]{},
-		held:       make(chan struct{}, 1),
-	}
-}
-
-func (k leaseKV) Set(ctx context.Context, key, value []byte) error {
-	if gate := k.gate.Load(); gate != nil {
-		select {
-		case k.held <- struct{}{}:
-		default:
-		}
-		select {
-		case <-*gate:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	if k.failing.Load() {
-		return errDiskFull
-	}
-	k.sets.Add(1)
-	return k.ReadWriter.Set(ctx, key, value)
-}
-
-// hold holds each later Set until release.
-func (k leaseKV) hold() (release func()) {
-	gate := make(chan struct{})
-	k.gate.Store(&gate)
-	return sync.OnceFunc(func() {
-		k.gate.Store(nil)
-		close(gate)
-	})
-}
 
 // span returns the n keys from first up.
 func span(first channel.Key, n int) channel.Keys {
@@ -86,21 +34,18 @@ func span(first channel.Key, n int) channel.Keys {
 
 var _ = Describe("ClockLease", func() {
 	var (
-		db      leaseKV
+		db      faultKV
 		handled chan error
 	)
 	BeforeEach(func(ctx SpecContext) {
 		store := DeferClose(storagetestutil.OpenLayer(ctx))
-		db = newLeaseKV(store.KV)
+		db = newFaultKV(store.KV)
 		handled = make(chan error, 64)
 	})
-	// openService opens the service of host on db, and counts the Sets after its open.
-	openService := func(ctx context.Context, host node.Key) *channel.Service {
+	// open opens the service of host on db, and counts the Sets after its open.
+	open := func(ctx context.Context, host node.Key) *channel.Service {
 		GinkgoHelper()
-		svc := MustSucceed(channel.NewService(ctx, channel.ServiceConfig{
-			HostKey: host,
-			KV:      db,
-		}))
+		svc := openService(ctx, db, host)
 		db.sets.Store(0)
 		return svc
 	}
@@ -135,7 +80,7 @@ var _ = Describe("ClockLease", func() {
 
 		DescribeTable("Should give the first key above the lease of the host on a new "+
 			"store", func(ctx SpecContext, host node.Key) {
-			l := openLease(openService(ctx, host))
+			l := openLease(open(ctx, host))
 			Expect(l.Take(ctx, 1)).To(Equal(channel.Keys{channel.NewKey(host+1, 0)}))
 		},
 			Entry("host 1", node.Key(1)),
@@ -144,7 +89,7 @@ var _ = Describe("ClockLease", func() {
 
 		DescribeTable("Should give keys above each key that Reserve raises the clock "+
 			"keys to", func(ctx SpecContext, reserved, first channel.Key) {
-			svc := openService(ctx, 1)
+			svc := open(ctx, 1)
 			Expect(svc.Reserve(ctx, channel.Keys{reserved})).To(Succeed())
 			Expect(openLease(svc).Take(ctx, 2)).To(Equal(span(first, 2)))
 		},
@@ -165,7 +110,7 @@ var _ = Describe("ClockLease", func() {
 		It("Should write the counter once for each lease of 256 keys", func(
 			ctx SpecContext,
 		) {
-			l := openLease(openService(ctx, 1))
+			l := openLease(open(ctx, 1))
 			StartRun(l.Run)
 			keys := make(channel.Keys, 0, 300)
 			for range 300 {
@@ -177,10 +122,10 @@ var _ = Describe("ClockLease", func() {
 
 		It("Should take the next lease at half of the current one, with no Take "+
 			"waiting for it", func(ctx SpecContext) {
-			l := openLease(openService(ctx, 1))
+			l := openLease(open(ctx, 1))
 			StartRun(l.Run)
 			first := MustSucceed(l.Take(ctx, 1))[0]
-			release := db.hold()
+			_, release := db.hold()
 			DeferCleanup(release)
 			Expect(l.Take(ctx, 127)).To(Equal(span(first+1, 127)))
 			Eventually(db.held).Should(Receive())
@@ -195,7 +140,7 @@ var _ = Describe("ClockLease", func() {
 
 		DescribeTable("Should take one lease of max(256, the keys it lacks) when "+
 			"fewer keys are left than it needs", func(ctx SpecContext, n, after int) {
-			l := openLease(openService(ctx, 1))
+			l := openLease(open(ctx, 1))
 			first := MustSucceed(l.Take(ctx, 1))[0]
 			Expect(l.Take(ctx, n)).To(Equal(span(first+1, n)))
 			Expect(db.sets.Load()).To(Equal(int64(2)))
@@ -211,19 +156,19 @@ var _ = Describe("ClockLease", func() {
 		)
 
 		It("Should lose at most 384 keys at a restart", func(ctx SpecContext) {
-			l := openLease(openService(ctx, 1))
+			l := openLease(open(ctx, 1))
 			stop := StartRun(l.Run)
 			MustSucceed(l.Take(ctx, 1))
 			last := MustSucceed(l.Take(ctx, 127))[126]
 			Eventually(db.sets.Load).Should(Equal(int64(2)))
 			stop()
-			next := MustSucceed(openLease(openService(ctx, 1)).Take(ctx, 1))[0]
+			next := MustSucceed(openLease(open(ctx, 1)).Take(ctx, 1))[0]
 			Expect(next - last - 1).To(Equal(channel.Key(384)))
 		})
 
 		It("Should report half of the keys used once, at the first lease that "+
 			"reaches it", func(ctx SpecContext) {
-			svc := openService(ctx, 1)
+			svc := open(ctx, 1)
 			// Half of the keys is key 0x7FF80000.
 			Expect(svc.Reserve(ctx, channel.Keys{0x7FF7FE00})).To(Succeed())
 			l := openLease(svc)
@@ -238,7 +183,7 @@ var _ = Describe("ClockLease", func() {
 		})
 
 		It("Should fail past the last key", func(ctx SpecContext) {
-			svc := openService(ctx, 1)
+			svc := open(ctx, 1)
 			Expect(svc.Reserve(ctx, channel.Keys{0xFFEFFEFF})).To(Succeed())
 			l := openLease(svc)
 			Expect(l.Take(ctx, 256)).To(Equal(span(0xFFEFFF00, 256)))
@@ -249,23 +194,18 @@ var _ = Describe("ClockLease", func() {
 
 		It("Should share its counter with the channels of Allocate, so no channel has "+
 			"the key of a clock", func(ctx SpecContext) {
-			svc := openService(ctx, 1)
+			svc := open(ctx, 1)
 			l := openLease(svc)
-			allocate := func() channel.Key {
-				GinkgoHelper()
-				out := MustSucceed(svc.Allocate(ctx, make([]channel.Channel, 1)))
-				return out[0].Key()
-			}
 			first := channel.NewKey(2, 0)
-			Expect(allocate()).To(Equal(first))
+			Expect(allocate(ctx, svc, stored)).To(Equal(first))
 			Expect(l.Take(ctx, 256)).To(Equal(span(first+1, 256)))
-			Expect(allocate()).To(Equal(first + 257))
+			Expect(allocate(ctx, svc, stored)).To(Equal(first + 257))
 			Expect(l.Take(ctx, 1)).To(Equal(channel.Keys{first + 258}))
 		})
 
 		It("Should return the error of the metadata store when its lease fails, and "+
 			"lose no key", func(ctx SpecContext) {
-			l := openLease(openService(ctx, 1))
+			l := openLease(open(ctx, 1))
 			db.failing.Store(true)
 			Expect(l.Take(ctx, 1)).Error().To(MatchError(errDiskFull))
 			db.failing.Store(false)
@@ -274,10 +214,11 @@ var _ = Describe("ClockLease", func() {
 
 		It("Should return the error of its context when the context ends while it "+
 			"waits for a lease", func(ctx SpecContext) {
-			l := openLease(openService(ctx, 1))
+			l := openLease(open(ctx, 1))
 			StartRun(l.Run)
 			MustSucceed(l.Take(ctx, 1))
-			DeferCleanup(db.hold())
+			_, release := db.hold()
+			DeferCleanup(release)
 			MustSucceed(l.Take(ctx, 127))
 			Eventually(db.held).Should(Receive())
 			ended, cancel := context.WithCancel(ctx)
@@ -286,7 +227,7 @@ var _ = Describe("ClockLease", func() {
 		})
 
 		It("Should give distinct keys to concurrent Takes", func(ctx SpecContext) {
-			l := openLease(openService(ctx, 1))
+			l := openLease(open(ctx, 1))
 			StartRun(l.Run)
 			var (
 				mu    sync.Mutex
@@ -317,7 +258,7 @@ var _ = Describe("ClockLease", func() {
 	Describe("Run", func() {
 		It("Should give the error of a failed lease to the error handler, and lease "+
 			"again at a later Take", func(ctx SpecContext) {
-			l := openLease(openService(ctx, 1))
+			l := openLease(open(ctx, 1))
 			StartRun(l.Run)
 			first := MustSucceed(l.Take(ctx, 1))[0]
 			db.failing.Store(true)
@@ -331,10 +272,11 @@ var _ = Describe("ClockLease", func() {
 
 		It("Should return when its context ends during a lease, and report nothing",
 			func(ctx SpecContext) {
-				l := openLease(openService(ctx, 1))
+				l := openLease(open(ctx, 1))
 				stop := StartRun(l.Run)
 				MustSucceed(l.Take(ctx, 1))
-				DeferCleanup(db.hold())
+				_, release := db.hold()
+				DeferCleanup(release)
 				MustSucceed(l.Take(ctx, 127))
 				Eventually(db.held).Should(Receive())
 				stop()
