@@ -17,10 +17,7 @@ import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
-import { Deleted } from "@/schematic/node/common/deleted";
-import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
+import { Shell } from "@/schematic/node/common/shell";
 import { Gauge } from "@/schematic/node/general/gauge/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
@@ -39,28 +36,23 @@ const GAUGE_DIMENSIONS: Record<text.Level, dimensions.Dimensions> = {
 
 const DEFAULT_DIMENSIONS = dimensions.construct(100);
 
-export const Symbol = ({
-  nodeKey,
-  name,
-  onNameChange,
-  position,
-  onConfigChange,
-  selected,
-  config: {
-    label,
-    places,
-    level = "p",
-    strokeColor,
-    channel,
-    rollingAverage,
-    precision,
-    units,
-    notation,
-    bounds,
-    barWidth,
-    stalenessTimeout,
-  },
-}: NodeProps<schematic.GaugeNodeConfig>): ReactElement => {
+export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElement => {
+  const {
+    nodeKey,
+    position,
+    config: {
+      level = "p",
+      strokeColor,
+      channel,
+      rollingAverage,
+      precision,
+      units,
+      notation,
+      bounds,
+      barWidth,
+      stalenessTimeout,
+    },
+  } = props;
   const resolve = Color.useResolve();
   const dims = GAUGE_DIMENSIONS[level] ?? DEFAULT_DIMENSIONS;
   const faded = Lens.useFaded(nodeKey);
@@ -84,23 +76,14 @@ export const Symbol = ({
     lost: Lens.isLost({ channel, stale, received, deleted }),
   });
   return (
-    <Grid.Grid
-      editable={selected}
-      nodeKey={nodeKey}
-      places={places}
-      onPlacesChange={onConfigChange}
-      allowRotate={false}
+    <Shell.Shell
+      {...props}
+      grid={{ allowRotate: false }}
+      stale={stale}
+      deleted={deleted}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-      />
-      <Indicator.Corner stale={stale} />
-      {deleted && <Deleted.Item />}
       <div style={dims} className={CSS.B("symbol-primitive")} />
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
 

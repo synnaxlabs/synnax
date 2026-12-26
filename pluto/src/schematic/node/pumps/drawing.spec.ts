@@ -24,7 +24,7 @@ const drawAll = async (name: string): Promise<string> => {
   vi.resetModules();
   const { Pumps: fresh } = await import("@/schematic/node/pumps");
   return JSON.stringify(
-    [1, 2].map((scale) => fresh.SIZED[name].draw(undefined, scale)),
+    [1, 2].map((scale) => fresh.DEFINITIONS[name].draw!(undefined, scale)),
   );
 };
 
@@ -34,7 +34,7 @@ describe("Pumps", () => {
   });
 
   // Math.sin and Math.cos can differ in their last bit from one host to the next.
-  it.each(Object.keys(Pumps.SIZED))(
+  it.each(Object.keys(Pumps.DEFINITIONS))(
     "should draw %s the same when sine and cosine are one bit off",
     async (name) => {
       const exact = await drawAll(name);

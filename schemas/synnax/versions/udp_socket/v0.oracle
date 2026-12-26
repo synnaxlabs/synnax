@@ -100,7 +100,7 @@ Socket struct {
     }
     project project.Key?              {
         @doc value """
-            is the project that holds the socket. Absent when the socket is Core-wide.
+            is the project that holds the socket. Absent when the socket is global.
         """
     }
 

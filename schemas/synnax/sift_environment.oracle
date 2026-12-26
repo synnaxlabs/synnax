@@ -102,7 +102,7 @@ Environment struct {
     project   project.Key? {
         @doc value     """
             is the project that holds the environment. Absent when the environment is
-            Core-wide.
+            global.
         """
         @patch
         @ref kind      place

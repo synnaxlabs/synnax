@@ -308,8 +308,7 @@ class Broker(BaseModel):
             channels.
         status: Is the current connection status of the broker.
         group: Is the group the broker sits in, if any.
-        project: Is the project that holds the broker. Absent when the broker is
-            Core-wide.
+        project: Is the project that holds the broker. Absent when the broker is global.
     """
 
     key: Key = Field(default_factory=uuid4)

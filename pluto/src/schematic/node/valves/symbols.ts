@@ -7,10 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
-import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
 import {
   type ActuatorKind,
@@ -93,20 +91,6 @@ const GRID_PAIRS: ReadonlyMap<string, Pair> = new Map(
     ),
 );
 
-const GRID_VALVES: Record<string, Valve> = Object.fromEntries(
-  [...GRID_PAIRS].map(([name, pair]) => [name, { ...pair, family: "valve" }]),
-);
-
-const GRID_NAMES: Record<string, Names> = Object.fromEntries(
-  [...GRID_PAIRS].map(([key, { body, actuator }]) => {
-    const name =
-      actuator === "none"
-        ? GRID_BODIES[body]
-        : `${GRID_BODIES[body]}, ${GRID_ACTUATORS[actuator].toLowerCase()}`;
-    return [key, { name, label: `${GRID_BODIES[body]} valve` }];
-  }),
-);
-
 /**
  * ALIASES maps each old name that draws the same valve as another built-in to that
  * built-in. A node that stores an alias still draws, and the symbols toolbar offers
@@ -146,66 +130,135 @@ export const pick = (name: string, change: Partial<Pair>): string => {
     : nameOf(body, actuator);
 };
 
-/**
- * VALVES are the valves that are not a plain pair of the grid: the self-acting valves,
- * the controllers, and the names that draw a pair of the grid but keep their own
- * states or handle keys.
- */
-const VALVES: Record<string, Valve> = {
-  ...GRID_VALVES,
-  valve: { body: "gate", actuator: "none", family: "valve" },
-  normally_open_solenoid_valve: {
-    body: "gate",
-    actuator: "solenoid",
-    family: "normallyOpenValve",
+/** define returns how a valve draws. The flat ends of its body are flange faces. */
+const define = (valve: Valve) => ({ ...sized(valve), flangeFaced: true });
+
+/** KEPT_NAMES are the names that valves of the grid kept from before it. */
+const KEPT_NAMES: Record<string, Pick<Custom.Definition, "name" | "label">> = {
+  butterfly_valve_one: {
+    name: "Butterfly (remote)",
+    label: "Butterfly valve (remote)",
   },
-  butterfly_valve_two: { body: "butterfly", actuator: "none", family: "valve" },
-  four_way_valve: { body: "four", actuator: "none", family: "valve" },
-  check_valve: { body: "check", actuator: "none" },
-  check_valve_with_arrow: { body: "check", actuator: "none" },
-  relief_valve: { body: "gate", actuator: "spring", family: "valve" },
-  spring_loaded_relief_valve: { body: "gate", actuator: "spring", family: "valve" },
-  angled_relief_valve: { body: "angle", actuator: "spring", family: "valve" },
-  angled_spring_loaded_relief_valve: {
-    body: "angle",
-    actuator: "spring",
-    family: "valve",
-  },
-  breather_valve: { body: "breather", actuator: "none", family: "valve" },
-  regulator: { body: "gate", actuator: "regulator" },
-  back_pressure_regulator: {
-    body: "gate",
-    actuator: "backPressure",
-  },
-  regulator_manual: {
-    body: "gate",
-    actuator: "manualRegulator",
-    keys: { top: "1", in: "2", out: "3" },
-  },
-  electric_regulator: { body: "gate", actuator: "electronic" },
-  electric_regulator_motorized: {
-    body: "gate",
-    actuator: "electronic",
-    keys: { in: "6", out: "7", left: "1", top: "4", right: "5" },
-    extra: { "2": "topLeft", "3": "topRight" },
-  },
-  mass_flow_controller: { body: "mfc", actuator: "head" },
+  manual_valve: { name: "Manual", label: "Manual valve" },
+  solenoid_valve: { name: "Solenoid" },
+  three_way_ball_valve: { name: "Three-way ball", label: "Three-way ball valve" },
+  three_way_valve: { name: "Three way" },
 };
 
-/** SIZED maps the name of each valve that draws for the width of its pipe to how it
- * draws. */
-export const SIZED: Record<string, Custom.Sized> = record.map(VALVES, (v) => sized(v));
+const defineGrid = ([key, { body, actuator }]: [string, Pair]): [
+  string,
+  Custom.Definition,
+] => {
+  const base = GRID_BODIES[body];
+  const names = KEPT_NAMES[key] ?? {
+    name:
+      actuator === "none" ? base : `${base}, ${GRID_ACTUATORS[actuator].toLowerCase()}`,
+    label: `${base} valve`,
+  };
+  return [key, { ...names, ...define({ body, actuator, family: "valve" }) }];
+};
 
-/** BUILTINS maps the name of each built-in symbol to its spec, drawn for a pipe of the
- * default width. */
-export const BUILTINS: Record<string, schematic.symbol.Spec> = {
-  ...record.map(SIZED, (s) => s.draw()),
+/**
+ * DEFINITIONS holds each valve by its name: the pairs of the grid, then the
+ * self-acting valves, the controllers, and the names that draw a pair of the grid but
+ * keep their own states or handle keys.
+ */
+export const DEFINITIONS: Record<string, Custom.Definition> = {
+  ...Object.fromEntries([...GRID_PAIRS].map(defineGrid)),
+  valve: {
+    name: "Generic",
+    label: "Valve",
+    ...define({ body: "gate", actuator: "none", family: "valve" }),
+  },
+  normally_open_solenoid_valve: {
+    name: "Normally open solenoid",
+    ...define({ body: "gate", actuator: "solenoid", family: "normallyOpenValve" }),
+  },
+  butterfly_valve_two: {
+    name: "Butterfly (manual)",
+    label: "Butterfly valve (manual)",
+    ...define({ body: "butterfly", actuator: "none", family: "valve" }),
+  },
+  four_way_valve: {
+    name: "Four way",
+    label: "Four way valve",
+    ...define({ body: "four", actuator: "none", family: "valve" }),
+  },
+  check_valve: {
+    name: "Check",
+    label: "Check valve",
+    ...define({ body: "check", actuator: "none" }),
+  },
+  check_valve_with_arrow: {
+    name: "Check (arrow)",
+    label: "Check valve",
+    ...define({ body: "check", actuator: "none" }),
+  },
+  relief_valve: {
+    name: "Relief",
+    label: "Relief valve",
+    ...define({ body: "gate", actuator: "spring", family: "valve" }),
+  },
+  spring_loaded_relief_valve: {
+    name: "Spring loaded relief",
+    label: "Spring loaded relief valve",
+    ...define({ body: "gate", actuator: "spring", family: "valve" }),
+  },
+  angled_relief_valve: {
+    name: "Angled relief",
+    label: "Angled relief valve",
+    ...define({ body: "angle", actuator: "spring", family: "valve" }),
+  },
+  angled_spring_loaded_relief_valve: {
+    name: "Angled spring loaded relief",
+    label: "Angled spring loaded relief valve",
+    ...define({ body: "angle", actuator: "spring", family: "valve" }),
+  },
+  breather_valve: {
+    name: "Breather",
+    label: "Breather valve",
+    ...define({ body: "breather", actuator: "none", family: "valve" }),
+  },
+  regulator: { name: "Regulator", ...define({ body: "gate", actuator: "regulator" }) },
+  back_pressure_regulator: {
+    name: "Back pressure",
+    label: "Back pressure regulator",
+    ...define({ body: "gate", actuator: "backPressure" }),
+  },
+  regulator_manual: {
+    name: "Manual",
+    label: "Manual regulator",
+    ...define({
+      body: "gate",
+      actuator: "manualRegulator",
+      keys: { top: "1", in: "2", out: "3" },
+    }),
+  },
+  electric_regulator: {
+    name: "Electric",
+    label: "Electric regulator",
+    ...define({ body: "gate", actuator: "electronic" }),
+  },
+  electric_regulator_motorized: {
+    name: "Motorized",
+    label: "Electric regulator motorized",
+    ...define({
+      body: "gate",
+      actuator: "electronic",
+      keys: { in: "6", out: "7", left: "1", top: "4", right: "5" },
+      extra: { "2": "topLeft", "3": "topRight" },
+    }),
+  },
+  mass_flow_controller: {
+    name: "Mass flow controller",
+    ...define({ body: "mfc", actuator: "head" }),
+  },
 };
 
 // PORTS holds the key and side of each pipe port of each grid body. A pipe holds its
 // port by key, so bodies with the same ports swap without moving a pipe.
 const PORTS: Record<GridBody, string> = record.map(GRID_BODIES, (_, body) =>
-  BUILTINS[nameOf(body, "none")].handles
+  DEFINITIONS[nameOf(body, "none")].spec.handles
     .map(({ key, orientation }) => `${key}:${orientation}`)
     .join(" "),
 );
@@ -220,53 +273,4 @@ export const bodiesFor = (pairs: Pair[]): GridBody[] => {
   if (ports.size !== 1) return [];
   const [shared] = ports;
   return record.keys(GRID_BODIES).filter((body) => PORTS[body] === shared);
-};
-
-/** NAMES maps the name of each built-in valve symbol to its names. */
-export const NAMES: Record<string, Names> = {
-  ...GRID_NAMES,
-  angled_relief_valve: { name: "Angled relief", label: "Angled relief valve" },
-  angled_spring_loaded_relief_valve: {
-    name: "Angled spring loaded relief",
-    label: "Angled spring loaded relief valve",
-  },
-  angled_valve: { name: "Angled", label: "Angled valve" },
-  ball_valve: { name: "Ball", label: "Ball valve" },
-  breather_valve: { name: "Breather", label: "Breather valve" },
-  butterfly_valve_one: {
-    name: "Butterfly (remote)",
-    label: "Butterfly valve (remote)",
-  },
-  butterfly_valve_two: {
-    name: "Butterfly (manual)",
-    label: "Butterfly valve (manual)",
-  },
-  check_valve: { name: "Check", label: "Check valve" },
-  check_valve_with_arrow: { name: "Check (arrow)", label: "Check valve" },
-  electric_regulator: { name: "Electric", label: "Electric regulator" },
-  electric_regulator_motorized: {
-    name: "Motorized",
-    label: "Electric regulator motorized",
-  },
-  four_way_valve: { name: "Four way", label: "Four way valve" },
-  gate_valve: { name: "Gate", label: "Gate valve" },
-  manual_valve: { name: "Manual", label: "Manual valve" },
-  needle_valve: { name: "Needle", label: "Needle valve" },
-  normally_open_solenoid_valve: {
-    name: "Normally open solenoid",
-    label: "Normally open solenoid",
-  },
-  regulator: { name: "Regulator", label: "Regulator" },
-  regulator_manual: { name: "Manual", label: "Manual regulator" },
-  relief_valve: { name: "Relief", label: "Relief valve" },
-  solenoid_valve: { name: "Solenoid", label: "Solenoid" },
-  spring_loaded_relief_valve: {
-    name: "Spring loaded relief",
-    label: "Spring loaded relief valve",
-  },
-  three_way_ball_valve: { name: "Three-way ball", label: "Three-way ball valve" },
-  three_way_valve: { name: "Three way", label: "Three way" },
-  valve: { name: "Generic", label: "Valve" },
-  back_pressure_regulator: { name: "Back pressure", label: "Back pressure regulator" },
-  mass_flow_controller: { name: "Mass flow controller", label: "Mass flow controller" },
 };

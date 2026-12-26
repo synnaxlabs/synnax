@@ -8,12 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Channel } from "@/channel";
 import { Color } from "@/color";
-import { Lens } from "@/schematic/lens";
+import { CSS } from "@/css";
 import { Control } from "@/schematic/node/common/control";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/select/primitive";
@@ -27,7 +25,6 @@ import { StateIndicator } from "@/vis/stateIndicator";
 export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
   const {
     nodeKey,
-    name,
     config: {
       orientation = "left",
       fillColor,
@@ -36,7 +33,6 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
       stalenessTimeout,
       enumeration,
       size,
-      disabled,
       inlineSize,
       onClickDelay,
     },
@@ -52,32 +48,21 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
     options,
     stalenessTimeout,
   });
-  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const readback = options.find((o) => o.key === readbackKey);
   const target = options.find((o) => o.value === value)?.key ?? null;
-  const controlled = disabled ? [] : [commandChannel];
-  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
-  Lens.useReport(nodeKey, {
-    control: primitive.isNonZero(commandChannel) && !disabled,
-    reading: primitive.isNonZero(stateChannel),
+  const { guard, disabled, ...field } = Control.useField(props, {
+    stale,
+    received: readback != null,
     offNominal: readback?.abnormal,
-    lost:
-      taken ||
-      Lens.isLost({
-        channel: stateChannel,
-        stale,
-        received: readback != null,
-        deleted,
-      }),
   });
   return (
-    <Control.Frame {...props} channels={controlled} deleted={deleted} stale={stale}>
+    <Control.Field {...props} {...field}>
       <Primitive.Select
         value={target}
         onSend={guard(set)}
         fillColor={resolve(fillColor)}
         orientation={orientation}
-        disabled={disabled || deleted}
+        disabled={disabled}
         options={options}
         size={size}
         inlineSize={inlineSize}
@@ -91,6 +76,24 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
           )
         }
       />
-    </Control.Frame>
+    </Control.Field>
+  );
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  fillColor,
+  size,
+}: schematic.SelectNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Select
+      onSend={() => {}}
+      options={[]}
+      fillColor={resolve(fillColor)}
+      size={size}
+      disabled
+      className={CSS.BM("select-symbol", "preview")}
+    />
   );
 };

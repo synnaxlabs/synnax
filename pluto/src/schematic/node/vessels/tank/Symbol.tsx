@@ -20,16 +20,12 @@ import { COIL_MIN_HEIGHT, fitCoil } from "@/schematic/assembly/geometry";
 import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { Border } from "@/schematic/node/common/border";
-import { Deleted } from "@/schematic/node/common/deleted";
-import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
+import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
 import {
   Drawing,
   type Geometry,
-  Tank,
   useGeometry,
 } from "@/schematic/node/vessels/tank/Primitive";
 import { vesselBox } from "@/schematic/node/vessels/tank/shape";
@@ -56,22 +52,11 @@ interface BodyProps extends VesselProps {
   received: boolean;
 }
 
-const Body = ({
-  nodeKey,
-  name,
-  onNameChange,
-  onConfigChange,
-  selected,
-  config,
-  staleIndicated,
-  received,
-  geometry,
-  live,
-}: BodyProps): ReactElement => {
+const Body = (props: BodyProps): ReactElement => {
+  const { nodeKey, onConfigChange, config, staleIndicated, received, geometry, live } =
+    props;
   const resolve = Color.useResolve();
   const {
-    label,
-    places,
     fillColor,
     strokeColor,
     dimensions = Border.DEFAULT_DIMENSIONS,
@@ -93,45 +78,38 @@ const Body = ({
   const below = floor(shape, supports);
   const start = useRef({ box: dimensions, tank: dimensions });
   return (
-    <Grid.Grid
-      allowCenter
-      allowRotate={false}
-      editable={selected}
-      nodeKey={nodeKey}
-      places={places}
-      onPlacesChange={onConfigChange}
-      resizeHandles={config.jacketCoverage == null ? undefined : []}
-      keepAspectRatio={shape === "sphere"}
-      minHeight={(hasCoil ? COIL_MIN_HEIGHT : MIN_HEIGHT) + below}
-      foot={below}
-      onResizeStart={(from) => {
-        start.current = { box: from, tank: dimensions };
+    <Shell.Shell
+      {...props}
+      grid={{
+        allowCenter: true,
+        allowRotate: false,
+        resizeHandles: config.jacketCoverage == null ? undefined : [],
+        keepAspectRatio: shape === "sphere",
+        minHeight: (hasCoil ? COIL_MIN_HEIGHT : MIN_HEIGHT) + below,
+        foot: below,
+        onResizeStart: (from) => {
+          start.current = { box: from, tank: dimensions };
+        },
+        resizeValue: dimensions,
+        onResize: ({ width, height }) => {
+          // A drag that keeps the aspect keeps the aspect of the node's box, supports
+          // included, so the tank keeps its own aspect and its supports their height.
+          const { box: from, tank } = start.current;
+          const kept = width !== from.width && height !== from.height;
+          const next = {
+            width,
+            height: kept
+              ? Math.round((width * tank.height) / tank.width)
+              : height - below,
+          };
+          const size = hasCoil ? fitCoil(next, shape) : next;
+          onConfigChange({ dimensions: size });
+          return { width: size.width, height: size.height + below };
+        },
       }}
-      resizeValue={dimensions}
-      onResize={({ width, height }) => {
-        // A drag that keeps the aspect keeps the aspect of the node's box, supports
-        // included, so the tank keeps its own aspect and its supports their height.
-        const { box: from, tank } = start.current;
-        const kept = width !== from.width && height !== from.height;
-        const next = {
-          width,
-          height: kept
-            ? Math.round((width * tank.height) / tank.width)
-            : height - below,
-        };
-        const size = hasCoil ? fitCoil(next, shape) : next;
-        onConfigChange({ dimensions: size });
-        return { width: size.width, height: size.height + below };
-      }}
+      stale={staleIndicated}
+      deleted={deleted}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-      />
-      <Indicator.Corner stale={staleIndicated} />
-      {deleted && <Deleted.Item />}
       <Drawing
         strokeColor={resolve(strokeColor)}
         // The canvas paints the fill under a live level, which the DOM would cover.
@@ -140,7 +118,7 @@ const Body = ({
         live={showsLevel}
         tint={fillColor == null && !showsLevel ? Flow.TINT.rest : undefined}
       />
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
 
@@ -238,11 +216,11 @@ export const Preview = ({
   ...rest
 }: schematic.TankNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
+  const geometry = useGeometry({ ...rest, dimensions: previewBox(rest.shape) });
   return (
-    <Tank
-      {...rest}
+    <Drawing
       preview
-      dimensions={previewBox(rest.shape)}
+      geometry={geometry}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
       tint={fillColor == null ? Flow.TINT.rest : undefined}

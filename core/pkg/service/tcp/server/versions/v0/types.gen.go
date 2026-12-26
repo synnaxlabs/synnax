@@ -77,8 +77,7 @@ type Server struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the server sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the server. Absent when the server is
-	// Core-wide.
+	// Project is the project that holds the server. Absent when the server is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

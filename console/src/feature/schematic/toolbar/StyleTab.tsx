@@ -170,7 +170,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       scalable.map(({ key, base }) => ({
         key,
         base,
-        next: { ...base, scale: Schematic.Node.Form.clampScale(base, value) },
+        next: { ...base, scale: Schematic.Node.clampScale(base, value) },
       })),
     );
   };
@@ -249,7 +249,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         >
           <Input.Item label="Scale" align="start" padHelpText={false}>
             <Input.Numeric
-              bounds={Schematic.Node.Form.scaleBounds(scalable.map(({ base }) => base))}
+              bounds={Schematic.Node.scaleBounds(scalable.map(({ base }) => base))}
               endContent="%"
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"
