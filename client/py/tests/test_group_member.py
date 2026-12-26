@@ -18,6 +18,7 @@ from synnax import http, kafka, mqtt, rtsp, schematic, sift
 from tests.bus import new_port, new_server, new_socket, new_websocket_server
 from tests.test_ethercat_client import _create_master
 from tests.test_labjack_device import new_device
+from tests.test_logix_controller import new_controller
 from tests.test_modbus_server import new_server as new_modbus_server
 from tests.test_ni_client import _create_chassis, _create_device
 from tests.test_opcua_server import new_server as new_opcua_server
@@ -128,6 +129,10 @@ MEMBERS: dict[str, Callable[[_Env], tuple[Any, Any, sy.group.Key]]] = {
     "labjack_device": _device(
         "labjack.devices", lambda e: e.client.labjack.devices.create(new_device(e.rack))
     ),
+    "logix_controller": _device(
+        "logix.controllers",
+        lambda e: e.client.logix.controllers.create(new_controller(e.rack)),
+    ),
     "modbus_server": _device(
         "modbus.servers",
         lambda e: e.client.modbus.servers.create(new_modbus_server(e.rack)),
@@ -175,6 +180,7 @@ DEVICES = {
     "http_server",
     "kafka_cluster",
     "labjack_device",
+    "logix_controller",
     "modbus_server",
     "mqtt_broker",
     "ni_chassis",
