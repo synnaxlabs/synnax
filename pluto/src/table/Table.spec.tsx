@@ -1496,6 +1496,40 @@ describe("Table", () => {
       await c.expectSizes([100, 200, 50], [50, 60, 80]);
     });
 
+    describe("while another person changes the table", () => {
+      const renderShared = async () => {
+        const c = await renderSizes(A_AND_B);
+        const remote = createTestClient();
+        await remote.tables.retrieve({ key: c.tableKey });
+        await press(c.getByLabelText("Resize column A"), 50);
+        await waitFor(() => expect(c.width()).toBe("500px"));
+        const edit = async (action: table.Action): Promise<boolean> =>
+          await remote.tables.dispatch(c.tableKey, action);
+        return { ...c, edit };
+      };
+
+      it("should keep the dragged size over theirs, and go back to theirs on Escape", async () => {
+        const c = await renderShared();
+        await c.edit(table.resizeCol({ key: "c0", size: 300 }));
+        await c.edit(table.resizeCol({ key: "c2", size: 90 }));
+        await waitFor(() => expect(c.width()).toBe("540px"));
+        fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(c.width()).toBe("590px"));
+        fireEvent.pointerUp(window, at(350));
+        await c.expectSizes([300, 200, 90], [40, 60, 80]);
+      });
+
+      it("should end the drag and send nothing when they delete the column", async () => {
+        const c = await renderShared();
+        const send = spyOnSend(client);
+        await c.edit(table.removeCol({ key: "c0" }));
+        await waitFor(() => expect(c.width()).toBe("250px"));
+        fireEvent.pointerUp(window, at(350));
+        await c.expectSizes([200, 50], [40, 60, 80]);
+        expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(0);
+      });
+    });
+
     it("should resize one column alone when only some of its cells are selected", async () => {
       const c = await renderSizes(["a0", "b0"]);
       await drag(c.getByLabelText("Resize column A"), 30);

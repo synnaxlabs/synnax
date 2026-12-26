@@ -102,23 +102,28 @@ export const useDrag = ({
       listeners.abort();
       cancelRef.current = null;
       if (!started) return;
-      if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
       report();
       listener?.onEnd();
     };
 
-    const cancel = (): void => {
-      move.cancel();
-      finish(() => onCancel?.());
-    };
+    // The capture stays until the pointer is up, so the click that follows Escape lands
+    // on the element, and not on what is under the pointer.
+    const cancel = (): void =>
+      finish(() => {
+        move.cancel();
+        onCancel?.();
+      });
 
     const handleEnd = (ee: PointerEvent): void => {
       if (ee.pointerId !== pointerId) return;
       if (ee.type === "pointercancel" && onCancel != null) return cancel();
-      // A move queued for the next frame must still reach onMove: consumers
-      // persist move-built state on end, and a release can outrun the frame.
-      move.flush();
-      finish(() => onEnd?.(box.construct(start, xy.construct(ee)), ee));
+      finish(() => {
+        // A move queued for the next frame must still reach onMove: consumers
+        // persist move-built state on end, and a release can outrun the frame.
+        move.flush();
+        if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
+        onEnd?.(box.construct(start, xy.construct(ee)), ee);
+      });
     };
 
     const handleKey = (ke: KeyboardEvent): void => {

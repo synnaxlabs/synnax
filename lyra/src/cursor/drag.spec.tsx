@@ -302,7 +302,6 @@ describe("Cursor.useDrag", () => {
       const { onMove, onEnd, onCancel, unmount } = start();
       act(unmount);
       expect(onCancel).toHaveBeenCalledTimes(1);
-      expect(pointerCapture.releasePointerCapture).toHaveBeenCalledWith(1);
       move({ x: 80, y: 0 });
       up({ x: 80, y: 0 });
       await scheduler.nextFrame();
@@ -310,6 +309,14 @@ describe("Cursor.useDrag", () => {
       expect(onMove).not.toHaveBeenCalled();
       expect(onEnd).not.toHaveBeenCalled();
       expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it("should keep the capture after Escape, so the click stays on the element", () => {
+      const el = renderTarget({ onCancel: vi.fn() });
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      pressKey("Escape");
+      expect(el.hasPointerCapture(1)).toBe(true);
     });
 
     it("should keep Escape from every other listener", () => {
@@ -368,6 +375,23 @@ describe("Cursor.useDrag", () => {
   });
 
   describe("listener teardown", () => {
+    it("should end the drag on pointer up even when the last move throws", async () => {
+      const onError = vi.fn((e: ErrorEvent) => e.preventDefault());
+      window.addEventListener("error", onError);
+      const onMove = vi.fn(() => {
+        throw new Error("no longer cached");
+      });
+      const el = renderTarget({ onMove });
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      up({ x: 50, y: 0 });
+      move({ x: 80, y: 0 });
+      await scheduler.nextFrame();
+      window.removeEventListener("error", onError);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onMove).toHaveBeenCalledTimes(1);
+    });
+
     it("should stop reporting moves after the drag ends", () => {
       const onMove = vi.fn();
       const el = renderTarget({ onMove });
