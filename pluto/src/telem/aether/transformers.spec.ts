@@ -14,7 +14,7 @@ import type { z } from "zod";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 
-const BIG = 1778020940471336960n;
+const BIG = 1778020940471336961n;
 
 /** Connects the transformer to a source that holds the value. */
 const connect = <I, O>(t: telem.UnarySourceTransformer<I, O, z.ZodType>, value: I) => {
@@ -34,7 +34,7 @@ describe("StringifyNumber", () => {
       "each digit of a bigint above 2^53",
       { precision: 0, notation: "standard" },
       BIG,
-      "1778020940471336960",
+      "1778020940471336961",
     ],
     ["scientific notation", { notation: "scientific" }, BIG, "1.78ᴇ18"],
     ["no text for NaN", {}, NaN, ""],

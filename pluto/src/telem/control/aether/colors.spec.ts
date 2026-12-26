@@ -134,9 +134,9 @@ describe("control/aether/Colors", () => {
 
   it("should share colors once the palette runs out", () => {
     const colors = setup()
-      .holdMany(PALETTE.length + 1)
+      .holdMany(2 * PALETTE.length)
       .map((h) => h.color());
-    expect(new Set(colors)).toEqual(new Set(PALETTE));
+    expect(colors).toEqual([...PALETTE, ...PALETTE]);
   });
 
   it("should keep each subject's place when the series colors change", () => {
@@ -181,8 +181,10 @@ describe("control/aether/Colors", () => {
     const holders = setup().holdMany(PALETTE.length + 1);
     const [first, second] = holders;
     const wrapped = holders[PALETTE.length];
-    expect(wrapped.color()).toEqual(first.color());
+    const shared = first.color();
+    expect(wrapped.color()).toEqual(shared);
     second.release();
+    expect(first.color()).toEqual(shared);
     expect(wrapped.color()).not.toEqual(first.color());
   });
 

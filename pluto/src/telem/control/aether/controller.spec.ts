@@ -721,6 +721,10 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     it("should report a channel that does not exist", async () => {
       const { controller, a, b, statuses } = await setupPair();
       await client.channels.delete(b.key);
+      // The client of the controller can lag the Core.
+      await expect
+        .poll(async () => await controller.client?.channels.retrieve([b.key]))
+        .toEqual([]);
       controller.takeChannels({ channels: [a.key, b.key] });
       await expect
         .poll(statuses)
@@ -825,20 +829,53 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(openWriter).toHaveBeenCalledOnce();
     });
 
-    it("should keep what it holds when the Core refuses the rest to an acquire", async () => {
-      const { controller, a, b, messages, setAuthority, status } = await setupPair(
-        async (client, config) =>
-          await openWrapped(client, config, () => ({
-            setAuthority: async () => await Promise.reject(new Error("refused")),
-          })),
-      );
-      setAuthority(5);
-      controller.takeChannels({ channels: [a.key] });
-      await expect.poll(status).toEqual("acquired");
-      controller.acquire();
-      await expect.poll(messages).toEqual(["Failed to acquire control"]);
-      expect([a, b].map(({ key }) => controller.authorityOf(key))).toEqual([5, 0]);
-    });
+    it.each([
+      ["a take that failed to open", true],
+      ["the release of a take", false],
+    ])(
+      "should open with its own authority for a command after %s",
+      async (_, fails) => {
+        const openWriter = vi.fn<control.OpenWriter>(
+          async (client, config) => await client.openWriter(config),
+        );
+        if (fails) openWriter.mockRejectedValueOnce(new Error("no writer"));
+        const { controller, a, command, authorities, setAuthority, status } =
+          await setupPair(openWriter);
+        setAuthority(5);
+        controller.takeChannels({ channels: [a.key], absolute: true });
+        await expect.poll(status).toEqual(fails ? "failed" : "acquired");
+        if (!fails) controller.release();
+        await expect.poll(status).toEqual(fails ? "failed" : "released");
+        command.set(3);
+        await expect.poll(authorities).toEqual([5, 5]);
+      },
+    );
+
+    it.each([
+      ["an acquire", "acquire", (c: control.Controller) => c.acquire()],
+      [
+        "a take",
+        "take",
+        (c: control.Controller, channels: channel.Key[]) =>
+          c.takeChannels({ channels }),
+      ],
+    ])(
+      "should keep what it holds when the Core refuses the rest to %s",
+      async (_, verb, request) => {
+        const { controller, a, b, messages, setAuthority, status } = await setupPair(
+          async (client, config) =>
+            await openWrapped(client, config, () => ({
+              setAuthority: async () => await Promise.reject(new Error("refused")),
+            })),
+        );
+        setAuthority(5);
+        controller.takeChannels({ channels: [a.key] });
+        await expect.poll(status).toEqual("acquired");
+        request(controller, [b.key]);
+        await expect.poll(messages).toEqual([`Failed to ${verb} control`]);
+        expect([a, b].map(({ key }) => controller.authorityOf(key))).toEqual([5, 0]);
+      },
+    );
 
     describe("a request that fails", () => {
       it.each([
@@ -906,6 +943,26 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       command.set(3);
       await expect.poll(authorities).toEqual([5, 5]);
       await expect.poll(async () => await valuesOf(b.key)).toEqual([3]);
+      expect(controller.authorityOf(b.key)).toEqual(5);
+    });
+
+    it("should leave a channel to the writer that holds it when it commands it", async () => {
+      const { controller, a, b, command, authorities, setAuthority } =
+        await setupPair();
+      setAuthority(5);
+      controller.takeChannels({ channels: [a.key] });
+      await expect.poll(authorities).toEqual([5, 0]);
+      await hold(b.key, { authorities: 1 });
+      await expect
+        .poll(async () => {
+          const states = await controller.client?.control.retrieve([b.key]);
+          return states?.map(({ authority }) => authority);
+        })
+        .toEqual([1]);
+      command.set(3);
+      commandOn(controller, a.key).set(4);
+      await expect.poll(async () => await valuesOf(a.key)).toEqual([4]);
+      expect(await authorities()).toEqual([5, null]);
     });
   });
 
@@ -932,6 +989,9 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     };
     controller.takeChannels({ channels: [keyed.key], absolute: true });
     await expect.poll(authorities).toEqual([255, 5]);
+    command.set(4);
+    await expect.poll(async () => await valuesOf(keyed.key)).toEqual([3, 4]);
+    expect(await authorities()).toEqual([255, 5]);
     controller.returnChannels([keyed.key]);
     await expect.poll(authorities).toEqual([0, 5]);
   });
