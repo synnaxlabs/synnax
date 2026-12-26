@@ -71,7 +71,9 @@ fn main() -> ExitCode {
 }
 
 fn open(background: bool) {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(copy::Successor::default());
     // macOS opens a program only once by itself.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -100,7 +102,6 @@ fn open(background: bool) {
             let app = app.handle();
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
-            app.manage(copy::Successor::default());
             app.manage(Question::default());
             #[cfg(windows)]
             app.manage(webview::Notice::default());
