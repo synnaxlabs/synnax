@@ -38,7 +38,7 @@ from synnax.framer.frame import (
     K,
     is_dataframe,
 )
-from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
+from synnax.framer.iterator import AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.times_with_data import times_with_data
@@ -300,9 +300,8 @@ class Client:
 
         :param channels: A list of channel keys to iterator over.
         :param tr: A time range to iterate over.
-        :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
-            smaller number for a read of many channels.
+        :param chunk_size: The most samples of each channel to read in a chunk with
+            AUTO_SPAN. A chunk of many channels holds fewer. Defaults to 100000.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
@@ -358,9 +357,8 @@ class Client:
         :param channels: The channels to iterate over. This can be a single channel
             name, a list of channel names, a single channel key, or a list of channel
             keys.
-        :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
-            smaller number for a read of many channels.
+        :param chunk_size: The most samples of each channel to read in a chunk with
+            AUTO_SPAN. A chunk of many channels holds fewer. Defaults to 100000.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
@@ -685,8 +683,7 @@ class Client:
 
         :param channels: A single channel key or name, or a sequence of channel keys or
         names.
-        :param n: The maximum number of samples to read from each channel. A read of
-            all channels over 256 MiB fails.
+        :param n: The maximum number of samples to read from each channel.
         :param project: The project to read each channel name in: its key, its name, or
             the project. A name starts at the top of the project or of the Core-wide
             part. Without it, a name that several projects hold fails with a
@@ -697,12 +694,9 @@ class Client:
         single = isinstance(channels, (channel.Key, str))
         aggregate = Frame()
         if n > 0:
-            with self._open_iterator(
-                TimeRange.MAX, channels, n, None, untimed=single, project=project
-            ) as i:
-                i.seek_last()
-                i.prev(AUTO_SPAN)
-                aggregate.append(i.value)
+            aggregate = self._reader.read(
+                TimeRange.MAX, channels, untimed=single, latest=n, project=project
+            )
         if not isinstance(channels, (channel.Key, str)):
             return aggregate
         return MultiSeries(aggregate.series)

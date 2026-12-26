@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/arc/join"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
@@ -214,6 +215,9 @@ type pacer struct {
 	// current request.
 	storedStamps framer.Frame
 	bounds       telem.TimeRange
+	// storedOnly makes each request run on the stored channels alone, and leaves the
+	// calculations where they are. The Iterator of the read sets it between requests.
+	storedOnly atomic.Bool
 	// fill is the number of samples that a Prev of AutoSpan gives of each calculation,
 	// or 0 when the read sets no chunk size.
 	fill int64
@@ -599,7 +603,13 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 		})
 		ack.Ack, ack.Error = stored.Ack, stored.Error
 	}
-	ok, err := p.run(ctx, req, send)
+	var (
+		ok  bool
+		err error
+	)
+	if !p.storedOnly.Load() {
+		ok, err = p.run(ctx, req, send)
+	}
 	if err != nil && p.err == nil {
 		p.err = err
 	}

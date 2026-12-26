@@ -35,7 +35,8 @@ type IteratorConfig struct {
 	// end is exclusive.
 	Bounds telem.TimeRange
 	// AutoChunkSize is the most samples of each channel that a Next or Prev of AutoSpan
-	// reads. It must not be negative.
+	// reads. A read of many channels reads fewer, as WithChunkSize describes. It must
+	// not be negative.
 	AutoChunkSize int64
 	// Reduction reduces the samples of each channel the iterator reads. A stride keeps
 	// the samples whose alignment is a multiple of its factor and never reads the rest.
@@ -81,8 +82,9 @@ type Iterator struct {
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool
 	chunkSize int64
-	// chunkBytes is the most bytes of samples of variable types that a chunk holds,
-	// summed over the channels.
+	// chunkBytes is the most bytes of samples of variable types that a chunk holds, and
+	// of samples of fixed types that a chunk of AutoSpan holds, summed over the
+	// channels. A chunk of AutoSpan with both holds half of it of the fixed types.
 	chunkBytes telem.Size
 	frame      Frame
 	ins        alamos.Instrumentation
