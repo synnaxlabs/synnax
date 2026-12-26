@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -35,9 +35,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var (
@@ -1848,12 +1846,9 @@ var _ = Describe("Graph", func() {
 		DescribeTable(
 			"Should log a compile error that the caller does not retry",
 			func(ctx SpecContext, compileErr error, logged int) {
-				core, logs := observer.New(zapcore.ErrorLevel)
-				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-					ZapLogger: zap.New(core),
-				}))
+				ins, logs := ObservedInstrumentation(zapcore.ErrorLevel)
 				g = MustSucceed(graph.New(graph.Config{
-					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					Instrumentation: ins,
 					Channel:         channelSvc,
 					Calculation:     creator.Calculation,
 					DB:              db,

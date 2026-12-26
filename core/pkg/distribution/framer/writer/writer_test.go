@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -45,9 +46,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Writer", func() {
@@ -1077,13 +1076,10 @@ var _ = Describe("Writer", func() {
 				"Should commit the samples of the last holder of a channel first, "+
 					"at the first write of the next holder",
 				func(ctx SpecContext) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1259,13 +1255,10 @@ var _ = Describe("Writer", func() {
 					"leaves channels that it holds, and store the samples of the "+
 					"next holder",
 				func(ctx SpecContext, returned bool) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1343,13 +1336,10 @@ var _ = Describe("Writer", func() {
 				"Should drop with no warning the uncommitted samples of the last holder "+
 					"of a channel that closes before the next holder writes",
 				func(ctx SpecContext, refused bool) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
