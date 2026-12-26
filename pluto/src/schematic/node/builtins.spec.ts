@@ -10,7 +10,7 @@
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, id, location } from "@synnaxlabs/x";
+import { color, deep, id, location, uuid } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -19,8 +19,68 @@ import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Custom } from "@/schematic/node/common/custom";
 import { createReadings } from "@/schematic/node/common/custom/testutil";
-import { definitionOf } from "@/schematic/testutil";
+import { Pumps } from "@/schematic/node/pumps";
+import { Valves } from "@/schematic/node/valves";
+import { definitionOf, parseDrawing } from "@/schematic/testutil";
+import { Tube } from "@/schematic/tube";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+
+/** SYMBOLS are the built-ins, each with its drawing as an SVG document. */
+const SYMBOLS = [...Node.BUILTINS].map(([name, spec]) => ({
+  name,
+  spec,
+  svg: parseDrawing(spec),
+}));
+
+/** STATE_COLORED are the parts that draw in the color of a state, by symbol. The valves
+ * have checks of their own. */
+const STATE_COLORED: Array<[names: string[], ...parts: string[]]> = [
+  [
+    [...Object.keys(Pumps.DEFINITIONS), "rotary_mixer"],
+    "drawing",
+    "solid",
+    "casing while on",
+  ],
+  [["turbopump", "axial_fan"], "casing", "rest", "fill while on"],
+  [
+    [
+      "bms",
+      "battery_cycler_channel",
+      "dc_power_supply",
+      "inverter",
+      "dc_dc_converter",
+      "load_bank",
+      "contactor",
+      "circuit_breaker",
+      "circuit_breaker_drawout",
+      "disconnect_switch",
+      "drive",
+    ],
+    "mark",
+    "glow while on",
+  ],
+  [["electronic_load", "insulation_monitor"], "mark", "sign", "glow while on"],
+  [["power_meter"], "sign", "glow while on"],
+  [["ups"], "glow while on"],
+  [["light"], "glass", "glow"],
+  [["switch"], "drawing", "track while on"],
+  [["process_switch"], "contact"],
+  [["position_switch"], "light", "light while on"],
+];
+
+/** @returns the names of the symbols that fail check. */
+const failing = <S extends { name: string }>(
+  symbols: S[],
+  check: (symbol: S) => boolean,
+): string[] => symbols.filter((s) => !check(s)).map(({ name }) => name);
+
+/** @returns true if a look applies while the active state of its symbol is value. */
+const appliesAt = (look: schematic.symbol.Look, value: number): boolean =>
+  deep.equal(look.when, { type: "equals", state: "active", values: [value] });
+
+/** @returns pipes of one width on each handle of spec. */
+const pipesOn = (spec: schematic.symbol.Spec, width: number): Custom.Tubes =>
+  new Map(spec.handles.map(({ key }) => [key, width]));
 
 describe("Schematic.Node.definitionOf", () => {
   it("should give each built-in its definition, and other symbols none", () => {
@@ -239,8 +299,7 @@ describe("Schematic.Node.BUILTINS", () => {
   });
 
   it("should give each part selectors that select a shape of its drawing", () => {
-    for (const [name, spec] of Node.BUILTINS) {
-      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+    for (const { name, spec, svg } of SYMBOLS) {
       const selectors = spec.parts.flatMap((p) => p.selectors);
       expect({
         name,
@@ -250,19 +309,12 @@ describe("Schematic.Node.BUILTINS", () => {
   });
 
   it("should give the root of each drawing a stroke width of 2", () => {
-    for (const [name, spec] of Node.BUILTINS) {
-      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
-      expect({ name, width: svg.documentElement.getAttribute("stroke-width") }).toEqual(
-        {
-          name,
-          width: "2",
-        },
-      );
-    }
+    const width = (svg: Document) => svg.documentElement.getAttribute("stroke-width");
+    expect(failing(SYMBOLS, ({ svg }) => width(svg) === "2")).toEqual([]);
   });
 
   it("should give each drawing with detail lines the detail part", () => {
-    for (const [name, spec] of Node.BUILTINS)
+    for (const { name, spec } of SYMBOLS)
       if (spec.drawing.markup.includes("pluto--detail"))
         expect({ name, parts: spec.parts.map((p) => p.key) }).toEqual({
           name,
@@ -276,8 +328,7 @@ describe("Schematic.Node.BUILTINS", () => {
       el.tagName === "text"
         ? el.querySelector(":scope > tspan.pluto--solid") != null
         : el.matches(".pluto--solid");
-    for (const [name, spec] of Node.BUILTINS) {
-      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+    for (const { name, spec, svg } of SYMBOLS) {
       const reads = [
         ...svg.querySelectorAll("[fill*='--pluto-symbol'], [style*='--pluto-symbol']"),
       ];
@@ -293,13 +344,200 @@ describe("Schematic.Node.BUILTINS", () => {
     }
   });
 
+  it("should keep each handle on the edge of its drawing or inside it", () => {
+    const inside = (v: number): boolean => v >= 0 && v <= 1;
+    expect(
+      failing(SYMBOLS, ({ spec }) =>
+        spec.handles.every(({ position: { x, y } }) => inside(x) && inside(y)),
+      ),
+    ).toEqual([]);
+  });
+
+  it("should keep the width of each stroke at every scale", () => {
+    expect(failing(SYMBOLS, ({ spec }) => !spec.strokeScaled)).toEqual([]);
+  });
+
+  // A schematic draws hundreds of symbols at once.
+  it("should draw at most 27 shapes, with no mask or clip path", () => {
+    const shapes = "path, circle, ellipse, rect, line, polyline, polygon, text, use";
+    const masks = "mask, clipPath, [mask], [clip-path]";
+    expect(
+      failing(
+        SYMBOLS,
+        ({ svg }) =>
+          svg.querySelectorAll(shapes).length <= 27 && svg.querySelector(masks) == null,
+      ),
+    ).toEqual([]);
+  });
+
+  it("should move a part only with a number that the symbol reads", () => {
+    const reads = ({ states }: schematic.symbol.Spec, key?: string): boolean =>
+      states.some((s) => s.type === "number" && s.key === key);
+    expect(
+      failing(SYMBOLS, ({ spec }) =>
+        spec.looks.every(({ motion }) => motion == null || reads(spec, motion.state)),
+      ),
+    ).toEqual([]);
+  });
+
+  // The Core lists the commands of each symbol, but not its clicks.
+  it("should send the next of two commands on a click, but for those of a fire", () => {
+    const FIRES = [
+      "thruster",
+      "igniter",
+      "gas_generator",
+      "solid_rocket_motor",
+      "hybrid_rocket_motor",
+      "iso_thruster",
+    ];
+    const click = {
+      type: "next",
+      key: "click",
+      commands: ["deactivate", "activate"],
+    };
+    for (const { name, spec } of SYMBOLS)
+      expect({ name, clicks: spec.interactions }).toEqual({
+        name,
+        clicks: spec.commands.length === 0 || FIRES.includes(name) ? [] : [click],
+      });
+  });
+
+  it.each<[Node.SymbolSet, string[]]>([
+    ["full", ["General", "Manual", "Orifice"]],
+    ["iso", ["Nozzle", "Orifice"]],
+  ])("should repeat no name in the %s set but %j", (set, repeated) => {
+    const names = Node.SET_GROUPS[set]
+      .flatMap((g) => g.symbols)
+      .flatMap((name) => Node.builtinName(name) ?? []);
+    expect(names.filter((name, i) => names.indexOf(name) !== i).sort()).toEqual(
+      repeated,
+    );
+  });
+
+  // Schematics store the key, which names the kind that an older drawing showed.
+  it.each([
+    ["agitator", "Pitched blade turbine", "Agitator"],
+    ["cross_beam_agitator", "Gate agitator", "Gate agitator"],
+    ["rotary_mixer", "Inline rotor stator", "Rotor stator mixer"],
+    ["heat_exchanger_m", "U tube", "U tube heat exchanger"],
+    [
+      "heat_exchanger_straight_tube",
+      "Fixed tube sheet",
+      "Fixed tube sheet heat exchanger",
+    ],
+    ["flowmeter_pulse", "Vortex", "Vortex flowmeter"],
+    ["flowmeter_positive_displacement", "Oval gear", "Oval gear flowmeter"],
+    ["flowmeter_float_sensor", "Rotameter", "Rotameter"],
+  ])("should name %s for the kind it draws", (key, name, label) => {
+    expect(Node.builtinName(key)).toBe(name);
+    expect(Node.builtinLabel(key)).toBe(label);
+  });
+
+  it.each([
+    ["contactor", "Closed", "Open"],
+    ["circuit_breaker", "Closed", "Open"],
+    ["circuit_breaker_drawout", "Closed", "Open"],
+    ["disconnect_switch", "Closed", "Open"],
+    ["fuse", "Blown", "Intact"],
+    ["emergency_stop", "Pressed", "Released"],
+    ["guard_switch", "Open", "Closed"],
+    ["arm_switch", "Armed", "Safe"],
+  ])(
+    "should show the part of %s named %s while on, and %s while off",
+    (name, ...names) => {
+      const { parts, looks } = Node.BUILTINS.get(name)!;
+      const hiddenAt = (value: number) =>
+        looks
+          .filter((l) => l.hidden && appliesAt(l, value))
+          .map((l) => parts.find((p) => p.key === l.part)?.name);
+      expect([hiddenAt(0), hiddenAt(1)]).toEqual(names.map((n) => [n]));
+    },
+  );
+
+  // The recorded drawings give no state a color, so they cannot tell the color of a
+  // state from the color of the node.
+  it("should draw only these parts of a symbol in the color of its state", () => {
+    const colored = new Map(
+      STATE_COLORED.flatMap(([names, ...parts]) => names.map((name) => [name, parts])),
+    );
+    const partOf = (look: schematic.symbol.Look): string => {
+      const { part = "drawing" } = look;
+      if (look.when == null) return part;
+      return appliesAt(look, 1) ? `${part} while on` : `${part} at another value`;
+    };
+    for (const { name, spec } of SYMBOLS) {
+      if (Object.hasOwn(Valves.DEFINITIONS, name)) continue;
+      const looks = spec.looks.filter(({ fill, stroke }) =>
+        [fill, stroke].some((paint) => paint?.type === "entry"),
+      );
+      expect({ name, parts: looks.map(partOf) }).toEqual({
+        name,
+        parts: colored.get(name) ?? [],
+      });
+    }
+  });
+
+  describe("on a pipe", () => {
+    const FITTED = SYMBOLS.flatMap(({ name, spec }) => {
+      const { draw, frame } = definitionOf(name) ?? {};
+      if (draw == null) return [];
+      const markupOn = (width: number, scale?: number): string =>
+        draw(pipesOn(spec, width), scale).drawing.markup;
+      return [{ name, spec, draw, frame, markupOn }];
+    });
+
+    it("should draw the spec of a symbol that no pipe holds", () => {
+      for (const { name, spec, draw } of FITTED)
+        expect({ name, spec: draw() }).toEqual({ name, spec });
+    });
+
+    it("should draw again for a wider pipe, but for a coil and a strainer", () => {
+      // The tubing of the coil is a setting, and the leg of the strainer has one size.
+      expect(
+        failing(FITTED, ({ markupOn }) => markupOn(6) !== markupOn(20)).sort(),
+      ).toEqual(["immersion_coil", "strainer"]);
+    });
+
+    it("should keep the drawing for the same pipes and scale, but for one", () => {
+      expect(
+        failing(
+          FITTED,
+          ({ spec, draw }) => draw(pipesOn(spec, 20), 2) === draw(pipesOn(spec, 20), 2),
+        ),
+      ).toEqual(["differential_pressure_transmitter"]);
+    });
+
+    it("should draw with finite numbers on each pipe at a small and a large scale", () => {
+      const finite = (markup: string): boolean => !/NaN|Infinity/.test(markup);
+      expect(
+        failing(FITTED, ({ markupOn }) =>
+          Tube.WIDTHS.every(
+            (width) => finite(markupOn(width, 0.35)) && finite(markupOn(width, 2)),
+          ),
+        ),
+      ).toEqual([]);
+    });
+
+    it("should lead a pipe under each part that it sizes, and around the others", () => {
+      // A pipe sizes a strainer too, but for the leg that sets its height.
+      const sized = FITTED.filter(({ name, frame, markupOn }) => {
+        const [small, large] = [6, 20].map((w) => Node.Region.measure(markupOn(w)));
+        return name === "strainer" || (frame == null && !deep.equal(small, large));
+      }).map(({ name }) => name);
+      const under = SYMBOLS.map(({ name }) => name).filter((name) => {
+        const spec = { type: "builtin", name } as const;
+        const config = Node.createConfig({ variant: "symbol", spec });
+        return Node.routingOf(config) === "under";
+      });
+      expect(under).toEqual(sized);
+    });
+  });
+
   describe("medium at rest", () => {
     const REST = `${Flow.TINT.rest}`;
 
-    const drawingOf = (name: string): Element => {
-      const { markup } = Node.BUILTINS.get(name)!.drawing;
-      return new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
-    };
+    const drawingOf = (name: string): Element =>
+      parseDrawing(Node.BUILTINS.get(name)!).documentElement;
 
     // The path data of each shape that the medium tints, as it tints a pipe at rest.
     const tintedOf = (svg: Element): string[] =>
@@ -836,10 +1074,6 @@ describe("Schematic.Node.BUILTINS", () => {
       it("should draw a shut ISO valve in the node color", async () => {
         await expectPaints("iso_solenoid_valve", 0, [{ stroke: RED }], RED);
       });
-
-      it("should take no click on the thruster, as Pluto's did not", () => {
-        expect(Node.BUILTINS.get("iso_thruster")?.interactions).toEqual([]);
-      });
     });
 
     it.each(STATIC_SOLID)(
@@ -929,6 +1163,13 @@ describe("Schematic.Node.changeConfig to a built-in", () => {
     expect(single).toMatchObject({ shaftLength: 65, impellerDiameter: 30 });
     expect(single.impellerSpacing).toBeUndefined();
     expect(original.impellerSpacing).toBe(20);
+    expect(change(single, "two_impeller_agitator").impellerSpacing).toBeUndefined();
+    const custom = Node.changeConfig(single, {
+      variant: "symbol",
+      spec: { type: "custom", key: uuid.create() },
+    });
+    expect(custom.shaftLength).toBeUndefined();
+    expect(custom.impellerDiameter).toBeUndefined();
     const probe = change(single, "temperature_transmitter");
     expect(probe.shaftLength).toBeUndefined();
     expect(probe.impellerDiameter).toBeUndefined();
