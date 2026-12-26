@@ -67,7 +67,12 @@ func (s *Service) measurable(
 		if err != nil {
 			return nil, err
 		}
-		return keys, apichannel.EnforceData(ctx, snap, s.cfg.RBAC, subject, keys)
+		if err = apichannel.EnforceData(
+			ctx, snap, s.cfg.RBAC, subject, keys,
+		); err != nil {
+			return nil, err
+		}
+		return keys, nil
 	}
 	allowed, err := s.cfg.RBAC.NewEnforcer(snap).
 		Allowed(ctx, subject, access.ActionRetrieve)
@@ -117,11 +122,13 @@ func (s *Service) lookUp(
 		return nil, nil
 	}
 	var channels []channel.Channel
-	err = s.cfg.Channel.NewRetrieve().
+	if err = s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
 		Entries(&channels).
-		Exec(ctx, snap)
-	return channel.KeysFromChannels(channels), err
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return channel.KeysFromChannels(channels), nil
 }
 
 func newUsage(u framer.Usage) Usage {
