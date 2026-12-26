@@ -72,6 +72,7 @@ export const Boolean = ({
   tooltip,
   tooltipLocation,
   hideTooltip,
+  onKeyDown,
   ...rest
 }: BooleanProps): ReactElement => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -135,6 +136,22 @@ export const Boolean = ({
             // WebKit toggles a checkbox on a secondary click with no onChange, so the
             // controlled value could never restore.
             onAuxClick={preventDefault}
+            onKeyDown={(e) => {
+              onKeyDown?.(e);
+              if (
+                inputType !== "switch" ||
+                e.key !== "Enter" ||
+                e.defaultPrevented ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.altKey ||
+                e.shiftKey
+              )
+                return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (!e.repeat) onChange?.(!e.currentTarget.checked);
+            }}
             {...rest}
             aria-invalid={itemStatus["aria-invalid"]}
             aria-describedby={itemStatus["aria-describedby"]}
