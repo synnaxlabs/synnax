@@ -53,7 +53,9 @@ Master struct {
     name         string       {
         @doc value    "is a human-readable name for the master."
         @filter
+        @index sibling project
         @index sorted
+        @index space "device"
         @patch
         @search
     }

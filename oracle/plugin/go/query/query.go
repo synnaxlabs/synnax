@@ -1631,7 +1631,7 @@ func newIndexes() indexes {
 		),
 {{- end}}
 {{- with $ret.Place}}
-		sibling: {{.Group}}NewNameIndex(tableName, siblingOf),
+		sibling: {{.Group}}NewNameIndex({{if .Space}}{{printf "%q" .Space}}{{else}}tableName{{end}}, siblingOf),
 {{- end}}
 	}
 }

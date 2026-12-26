@@ -38,6 +38,7 @@ type Writer struct {
 	certs      *certificate.Service
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Broker]
+	named      group.NamedTable[Key, *Broker]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -45,6 +46,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a broker whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -87,11 +95,11 @@ func (w Writer) setStatus(ctx context.Context, b Broker) error {
 }
 
 // Create stores b and writes its pending status. A broker with a nil key gets a new
-// one. It returns a validation error when a broker is stored under the key of b, when b
-// fails ValidateWrite, or when b names a rack that does not run MQTT, a missing client
-// certificate or one with no private key, or a file certificate or secret of another
-// rack. After the transaction commits, Create broadcasts a create action that carries
-// the stored broker.
+// one. It returns a validation error when a broker is stored under the key of b, when
+// its name is taken, when b fails ValidateWrite, or when b names a rack that does not
+// run MQTT, a missing client certificate or one with no private key, or a file
+// certificate or secret of another rack. After the transaction commits, Create
+// broadcasts a create action that carries the stored broker.
 func (w Writer) Create(ctx context.Context, b *Broker) error {
 	if b.Key == uuid.Nil() {
 		b.Key = uuid.New()
@@ -102,7 +110,7 @@ func (w Writer) Create(ctx context.Context, b *Broker) error {
 	if err := w.checkGroup(ctx, *b); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(b).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, b); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *b); err != nil {
@@ -117,8 +125,8 @@ func (w Writer) Create(ctx context.Context, b *Broker) error {
 // action edits only its path of the broker that the transaction reads, so edits to
 // other paths that committed before it survive. An empty action list does nothing.
 // Apply returns an error wrapping validate.ErrValidation when an action is a create or
-// the result is invalid, and an error wrapping query.ErrNotFound when no broker is
-// stored under key.
+// the result is invalid or has a taken name, and an error wrapping query.ErrNotFound
+// when no broker is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
@@ -165,7 +173,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

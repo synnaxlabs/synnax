@@ -147,6 +147,19 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 			ToNotContain("s.Parent", "s.Project")
 	})
 
+	It("Should share the space of names that the mark names", func() {
+		resp := MustGenerate(schematic(`
+			@index sibling project
+			@index space "view"
+		`), "schematic", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").
+			ToBeValidGoSource().
+			ToContain(
+				`sibling: group.NewNameIndex("view", siblingOf),`,
+				"Type:      tableName,",
+			)
+	})
+
 	DescribeTable("Should exempt an entry", func(field, condition string) {
 		resp := MustGenerate(schematic(`
 			@index sibling project
@@ -177,6 +190,27 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 			"an exemption with no sibling mark",
 			"@index exempt internal",
 			"@index exempt needs @index sibling",
+		),
+		Entry(
+			"a space with no sibling mark",
+			`@index space "view"`,
+			"@index space needs @index sibling",
+		),
+		Entry(
+			"a space with no name",
+			"@index sibling\n@index space",
+			"@index space takes one name in quotes",
+		),
+		Entry(
+			"a space with an empty name",
+			`@index sibling
+			@index space ""`,
+			"@index space takes one name in quotes",
+		),
+		Entry(
+			"a space that is a field",
+			"@index sibling\n@index space title",
+			"@index space takes one name in quotes",
 		),
 		Entry(
 			"a field that does not exist",

@@ -29,7 +29,8 @@ const (
 	projectKeyType = "project.Key"
 )
 
-// siblingPlace is what the @index sibling and @index exempt marks of a name declare.
+// siblingPlace is what the @index sibling, @index space, and @index exempt marks of a
+// name declare.
 type siblingPlace struct {
 	// Group qualifies the names of the group package, such as "group.", or is empty in
 	// that package.
@@ -41,6 +42,9 @@ type siblingPlace struct {
 	// Parent is the selector of the record's group, and Project the one of its project.
 	// Each reads a pointer, and is empty when the mark does not name it.
 	Parent, Project string
+	// Space is the name of the space of names that the record shares with other types,
+	// or empty when its names are its own.
+	Space string
 	// Exempt is the Go condition on an entry e that the rule leaves out, or empty.
 	Exempt string
 }
@@ -89,13 +93,16 @@ func newSiblingPlace(
 		return plugindomain.HasExprFromField(f, "index", "sibling")
 	})
 	if i < 0 {
-		if slices.ContainsFunc(fields, func(f resolution.Field) bool {
-			return plugindomain.HasExprFromField(f, "index", "exempt")
-		}) {
-			return nil, errors.Newf(
-				"%s: @index exempt needs @index sibling",
-				typ.QualifiedName,
-			)
+		for _, mark := range []string{"exempt", "space"} {
+			if slices.ContainsFunc(fields, func(f resolution.Field) bool {
+				return plugindomain.HasExprFromField(f, "index", mark)
+			}) {
+				return nil, errors.Newf(
+					"%s: @index %s needs @index sibling",
+					typ.QualifiedName,
+					mark,
+				)
+			}
 		}
 		return nil, nil
 	}
@@ -119,6 +126,17 @@ func newSiblingPlace(
 		if err := place.add(typ, fields, value.IdentValue, table); err != nil {
 			return nil, err
 		}
+	}
+	if space, ok := index.Expressions.Find("space"); ok {
+		if len(space.Values) != 1 ||
+			space.Values[0].Kind != resolution.ValueKindString ||
+			space.Values[0].StringValue == "" {
+			return nil, errors.Newf(
+				"%s: @index space takes one name in quotes",
+				typ.QualifiedName,
+			)
+		}
+		place.Space = space.Values[0].StringValue
 	}
 	if exempt, ok := index.Expressions.Find("exempt"); ok {
 		if place.Exempt, err = exemption(typ, fields, exempt, table); err != nil {

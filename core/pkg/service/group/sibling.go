@@ -99,18 +99,36 @@ func SiblingError(err error) error {
 	), "name")
 }
 
+// kinds holds the words, with their article, for each record type whose words are not
+// "a" and the type.
+var kinds = map[resource.Type]string{
+	resource.TypeCANBus:          "a CAN bus",
+	resource.TypeEnumeration:     "an enumeration",
+	resource.TypeEtherCATMaster:  "an EtherCAT master",
+	resource.TypeEtherCATSlave:   "an EtherCAT slave",
+	resource.TypeHTTPServer:      "an HTTP server",
+	resource.TypeICD:             "an ICD",
+	resource.TypeKafkaCluster:    "a Kafka cluster",
+	resource.TypeLabjackDevice:   "a LabJack device",
+	resource.TypeLineplot:        "a line plot",
+	resource.TypeModbusServer:    "a Modbus server",
+	resource.TypeMqttBroker:      "an MQTT broker",
+	resource.TypeNIChassis:       "an NI chassis",
+	resource.TypeNIDevice:        "an NI device",
+	resource.TypeOPCUAServer:     "an OPC UA server",
+	resource.TypeRTSPCamera:      "an RTSP camera",
+	resource.TypeSiftEnvironment: "a Sift environment",
+	resource.TypeTCPServer:       "a TCP server",
+	resource.TypeUDPSocket:       "a UDP socket",
+	resource.TypeWebsocketServer: "a WebSocket server",
+}
+
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {
-	switch t {
-	case resource.TypeEnumeration:
-		return "an enumeration"
-	case resource.TypeICD:
-		return "an ICD"
-	case resource.TypeLineplot:
-		return "a line plot"
-	default:
-		return "a " + strings.ReplaceAll(string(t), "_", " ")
+	if kind, ok := kinds[t]; ok {
+		return kind
 	}
+	return "a " + strings.ReplaceAll(string(t), "_", " ")
 }
 
 // siblingIndex is the index of the names of the groups of one scope.

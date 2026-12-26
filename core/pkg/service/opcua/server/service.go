@@ -142,6 +142,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		certs:      s.cfg.Certificate,
 		dispatcher: s.state.Dispatcher(),
 	}

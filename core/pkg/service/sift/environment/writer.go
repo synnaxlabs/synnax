@@ -44,6 +44,7 @@ type Writer struct {
 	certs      *certificate.Service
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Environment]
+	named      group.NamedTable[Key, *Environment]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -54,12 +55,20 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a environment whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create stores e and writes its pending status, or an error status when e has no API
 // key. An environment with a nil key gets a new one. Create returns a validation error
-// when an environment is stored under the key of e, when e fails Validate, or when e
-// names a rack that does not run Sift, a client certificate with no private key, or a
-// file certificate or secret of another rack. After the transaction commits, Create
-// broadcasts a create action that carries the stored environment.
+// when an environment is stored under the key of e, when its name is taken, when e
+// fails Validate, or when e names a rack that does not run Sift, a client certificate
+// with no private key, or a file certificate or secret of another rack. After the
+// transaction commits, Create broadcasts a create action that carries the stored
+// environment.
 func (w Writer) Create(ctx context.Context, e *Environment) error {
 	if e.Key == uuid.Nil() {
 		e.Key = uuid.New()
@@ -70,7 +79,7 @@ func (w Writer) Create(ctx context.Context, e *Environment) error {
 	if err := w.checkGroup(ctx, *e); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(e).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, e); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *e, false); err != nil {
@@ -114,7 +123,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

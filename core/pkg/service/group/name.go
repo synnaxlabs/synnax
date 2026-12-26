@@ -11,7 +11,10 @@ package group
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -19,15 +22,15 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// NewNameIndex returns the index that keeps the name of each record of type t unique
-// among the records of that type at its place. siblingOf returns the place of a record,
-// and false for a record that can share its name. A folder never clashes with a record
-// of the index.
+// NewNameIndex returns the index that keeps the name of each record of a table unique
+// at its place, among the records of every table whose index has the same space.
+// siblingOf returns the place of a record, and false for a record that can share its
+// name. A folder never clashes with a record of the index.
 func NewNameIndex[K gorp.Key, E gorp.Entry[K]](
-	t resource.Type,
+	space string,
 	siblingOf func(E) (Sibling, bool),
 ) *gorp.UniqueIndex[K, E, Sibling] {
-	return gorp.NewOwnedUniqueIndex("sibling", "name."+string(t), siblingOf)
+	return gorp.NewOwnedUniqueIndex("sibling", "name."+space, siblingOf)
 }
 
 // NamedTable is a table whose index keeps each name unique at its place.
@@ -106,9 +109,17 @@ type Rename struct {
 	From, To string
 }
 
+// String returns the rename in Markdown, such as "NI device `PLC` is now `PLC (1)`".
+func (r Rename) String() string {
+	_, noun, _ := strings.Cut(kindOf(r.ID.Type), " ")
+	return fmt.Sprintf("%s `%s` is now `%s`", noun, r.From, r.To)
+}
+
 // NumberDuplicates gives a free name, as Create does, to each stored entry whose name
 // another entry holds at its place, and returns the renames. The Core-wide entry keeps
-// the name, or else the entry with the lowest key.
+// the name, or else the entry with the lowest key. An entry whose name another table of
+// the space of Index holds gives it up, so the last table that numbers its duplicates
+// keeps the name.
 func (t NamedTable[K, E]) NumberDuplicates(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -123,14 +134,24 @@ func (t NamedTable[K, E]) NumberDuplicates(
 	}
 	var renames []Rename
 	for _, e := range entries {
-		if !kept.taken(e.place) {
+		taken := kept.taken(e.place)
+		if !taken {
+			if taken, err = t.heldElsewhere(ctx, tx, e.place); err != nil {
+				return nil, err
+			}
+		}
+		if !taken {
 			kept.add(e.place)
 			continue
 		}
 		// A write outside the table does not reach the index before the commit, so the
-		// stored places answer here, not the index.
+		// stored places answer for the table, and the index for the rest of its space.
 		free, err := firstFree(e.place, func(s Sibling) (bool, error) {
-			return stored.taken(s), nil
+			if stored.taken(s) {
+				return true, nil
+			}
+			_, held, err := t.Index.Taken(ctx, tx, s)
+			return held, err
 		})
 		if err != nil {
 			return nil, err
@@ -152,6 +173,19 @@ func (t NamedTable[K, E]) NumberDuplicates(
 		})
 	}
 	return renames, nil
+}
+
+// heldElsewhere reports whether an entry of another table of the space of the index
+// refuses s.
+func (t NamedTable[K, E]) heldElsewhere(
+	ctx context.Context,
+	tx gorp.Tx,
+	s Sibling,
+) (bool, error) {
+	clashes, err := t.Index.Clashes(ctx, tx, s)
+	return slices.ContainsFunc(clashes, func(c gorp.UniqueError) bool {
+		return c.Holder.Table != string(t.Type)
+	}), err
 }
 
 // placedEntry is the key and the place of an entry.
