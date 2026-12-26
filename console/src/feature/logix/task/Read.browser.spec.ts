@@ -41,6 +41,7 @@ import {
   awaitTare,
   clickFailedDeploy,
   commitFieldInput,
+  createTaskReadOnlyClient,
   deployAndAwaitTask,
   expectRedeployTooltip,
   preloadForms,
@@ -411,6 +412,39 @@ describe("Logix read task form", () => {
         ]),
       );
       expect(screen.queryByText("Add 1 tag from Tank?")).toBeNull();
+    });
+
+    it("should show no browser and take no drop in preview", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const draft = await createDraft(client, controller.key, []);
+      const Read = Logix.Task.FORMS[Logix.Task.READ_TYPE];
+      const ReadBesideBrowser = (props: Task.FormTabProps) =>
+        createElement(
+          Fragment,
+          null,
+          createElement(Read, props),
+          createElement(Logix.Controller.Browser, { controller }),
+        );
+      const scan = await client.tasks.retrieve({
+        type: "logix_scan",
+        rack: controller.rack,
+        one: true,
+      });
+      await renderTaskFormTab(ReadBesideBrowser, {
+        client,
+        as: await createTaskReadOnlyClient(
+          client,
+          [logix.controller.TYPE_RESOURCE_ID, status.TYPE_RESOURCE_ID],
+          [task.resourceID(scan.key)],
+        ),
+        taskKey: draft.key,
+      });
+      const list = await screen.findByText(/^No channels in task/);
+      dragOnto(await screen.findByText("Rate"), list);
+      expect(screen.getByText(/^No channels in task/)).toBeTruthy();
+      expect(screen.getAllByPlaceholderText("Filter tags")).toHaveLength(1);
     });
 
     it("should ask, then add a channel for each member of a dropped structure", async () => {
