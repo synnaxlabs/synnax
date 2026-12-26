@@ -7,171 +7,104 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { type numeric, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
+import type { z } from "zod";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 
+const BIG = 1778020940471336961n;
+
+/** Connects the transformer to a source that holds the value. */
+const connect = <I, O>(t: telem.UnarySourceTransformer<I, O, z.ZodType>, value: I) => {
+  const source = new telemTest.TestSource<I>(value);
+  t.setSources({ in: source });
+  const handler = vi.fn();
+  t.onChange(handler);
+  return { source, handler, data: () => t.value().data };
+};
+
 describe("StringifyNumber", () => {
-  it("formats a number value with prefix and suffix", () => {
-    const t = new telem.StringifyNumber({ precision: 2, prefix: "$", suffix: " USD" });
-    t.setSources({ in: new telemTest.TestSource(42) });
-    expect(t.value().data).toBe("$42.00 USD");
-  });
-
-  it("preserves full precision for a bigint value above 2^53 in standard notation", () => {
-    const t = new telem.StringifyNumber({ precision: 0, notation: "standard" });
-    t.setSources({ in: new telemTest.TestSource(1778020940471336960n) });
-    expect(t.value().data).toBe("1778020940471336960");
-  });
-
-  it("does not crash and returns a finite string for a bigint value", () => {
-    const t = new telem.StringifyNumber({ precision: 2, notation: "scientific" });
-    t.setSources({ in: new telemTest.TestSource(1778020940471336960n) });
-    expect(t.value().data).toBe("1.78ᴇ18");
-  });
-
-  it("returns an empty string for NaN", () => {
-    const t = new telem.StringifyNumber({ precision: 2 });
-    t.setSources({ in: new telemTest.TestSource(NaN) });
-    expect(t.value().data).toBe("");
+  it.each<
+    [string, Partial<z.input<typeof telem.stringifyNumberProps>>, numeric.Value, string]
+  >([
+    ["a prefix and a suffix", { prefix: "$", suffix: " USD" }, 42, "$42.00 USD"],
+    [
+      "each digit of a bigint above 2^53",
+      { precision: 0, notation: "standard" },
+      BIG,
+      "1778020940471336961",
+    ],
+    ["scientific notation", { notation: "scientific" }, BIG, "1.78ᴇ18"],
+    ["no text for NaN", {}, NaN, ""],
+  ])("should give %s", (_, props, value, expected) => {
+    const t = new telem.StringifyNumber({ precision: 2, ...props });
+    expect(connect(t, value).data()).toBe(expected);
   });
 });
 
 describe("RollingAverage", () => {
-  it("returns the value unchanged when windowSize is less than 2", () => {
-    const t = new telem.RollingAverage({ windowSize: 1 });
-    t.setSources({ in: new telemTest.TestSource(42) });
-    expect(t.value().data).toBe(42);
+  it.each<[string, number, numeric.Value, number[], number]>([
+    ["the value when the window is less than 2", 1, 42, [], 42],
+    ["a bigint as a number", 1, 123n, [], 123],
+    ["the latest value until the window holds a sample", 3, 42, [], 42],
+    ["the average of the samples before the window fills", 4, 0, [2, 4], 3],
+    ["the average of the last samples", 3, 0, [1, 2, 3, 10, 20, 30], 20],
+    ["NaN while a NaN is the newest sample", 3, 0, [4, NaN], NaN],
+    ["NaN while a NaN is in the window", 3, 0, [4, NaN, 6], NaN],
+    ["the average once a NaN leaves the window", 3, 0, [NaN, 2, 4, 6], 4],
+  ])("should give %s", (_, windowSize, first, rest, expected) => {
+    const t = new telem.RollingAverage({ windowSize });
+    const { source, data } = connect(t, first);
+    rest.forEach((v) => source.setValue(v));
+    expect(data()).toBe(expected);
   });
 
-  it("coerces a bigint value to a number", () => {
-    const t = new telem.RollingAverage({ windowSize: 1 });
-    t.setSources({ in: new telemTest.TestSource(123n) });
-    expect(t.value().data).toBe(123);
-  });
-
-  it("returns the latest value until the window holds a sample", () => {
+  it("should take one sample for each growth of the count, also while the end holds", () => {
     const t = new telem.RollingAverage({ windowSize: 3 });
-    t.setSources({ in: new telemTest.TestSource(42) });
-    expect(t.value().data).toBe(42);
-  });
-
-  it("averages the samples the window holds before it fills", () => {
-    const t = new telem.RollingAverage({ windowSize: 4 });
-    const source = new telemTest.TestSource(0);
-    t.setSources({ in: source });
-    t.onChange(() => {});
-    source.setValue(2);
-    source.setValue(4);
-    expect(t.value().data).toBe(3);
-  });
-
-  it("averages the last windowSize samples once the window fills", () => {
-    const t = new telem.RollingAverage({ windowSize: 3 });
-    const source = new telemTest.TestSource(0);
-    t.setSources({ in: source });
-    t.onChange(() => {});
-    [1, 2, 3, 10, 20, 30].forEach((v) => source.setValue(v));
-    expect(t.value().data).toBe(20);
-  });
-
-  it("reports NaN while a NaN sample sits in the window", () => {
-    const t = new telem.RollingAverage({ windowSize: 3 });
-    const source = new telemTest.TestSource(0);
-    t.setSources({ in: source });
-    t.onChange(() => {});
-    source.setValue(4);
-    source.setValue(NaN);
-    expect(Number.isNaN(t.value().data)).toBe(true);
-    source.setValue(6);
-    expect(Number.isNaN(t.value().data)).toBe(true);
-  });
-
-  it("recovers once a NaN sample slides out of the window", () => {
-    const t = new telem.RollingAverage({ windowSize: 3 });
-    const source = new telemTest.TestSource(0);
-    t.setSources({ in: source });
-    t.onChange(() => {});
-    source.setValue(NaN);
-    [2, 4, 6].forEach((v) => source.setValue(v));
-    expect(t.value().data).toBe(4);
-  });
-
-  it("should hold its window when a change keeps the appended count", () => {
-    const t = new telem.RollingAverage({ windowSize: 3 });
-    const source = new telemTest.TestSource(0);
-    t.setSources({ in: source });
-    t.onChange(() => {});
-    source.appended = 1;
-    source.setValue(2);
-    source.appended = 2;
-    source.setValue(4);
-    source.setValue(10);
-    expect(t.value().data).toBe(3);
-  });
-
-  it("should add a sample whose appended count grows while its end holds", () => {
-    const t = new telem.RollingAverage({ windowSize: 3 });
-    const source = new telemTest.TestSource(0);
-    t.setSources({ in: source });
-    t.onChange(() => {});
+    const { source, data } = connect(t, 0);
     source.end = TimeStamp.seconds(10);
     source.appended = 1;
     source.setValue(2);
     source.appended = 2;
     source.setValue(4);
-    expect(t.value().data).toBe(3);
-  });
-
-  // Staleness counts arrivals, so a window above 1 must not stretch the countdown.
-  it("notifies on every sample, even with a window above 1", () => {
-    const t = new telem.RollingAverage({ windowSize: 5 });
-    const source = new telemTest.TestSource(0);
-    t.setSources({ in: source });
-    const handler = vi.fn();
-    t.onChange(handler);
-    for (let i = 0; i < 3; i++) source.setValue(i);
-    expect(handler).toHaveBeenCalledTimes(3);
+    expect(data()).toBe(3);
+    source.setValue(10);
+    expect(data()).toBe(3);
   });
 });
 
 describe("WithinBounds", () => {
-  it("returns true for a value inside the bounds", () => {
-    const t = new telem.WithinBounds({ trueBound: { lower: 5, upper: 15 } });
-    t.setSources({ in: new telemTest.TestSource(10) });
-    expect(t.value().data).toBe(true);
-  });
+  it.each([
+    [10, 5, 15, true],
+    [20, 5, 15, false],
+    // Stored with the lower above the upper.
+    [5, 15, 5, true],
+    [10, 15, 5, true],
+    [15, 15, 5, false],
+    [20, 15, 5, false],
+  ])(
+    "should find if %d is in the bounds %d and %d",
+    (value, lower, upper, expected) => {
+      const t = new telem.WithinBounds({ trueBound: { lower, upper } });
+      expect(connect(t, value).data()).toBe(expected);
+    },
+  );
+});
 
-  it("returns false for a value outside the bounds", () => {
-    const t = new telem.WithinBounds({ trueBound: { lower: 5, upper: 15 } });
-    t.setSources({ in: new telemTest.TestSource(20) });
-    expect(t.value().data).toBe(false);
-  });
-
-  it("returns true inside bounds stored with the lower above the upper", () => {
-    const value = (v: number): boolean => {
-      const t = new telem.WithinBounds({ trueBound: { lower: 15, upper: 5 } });
-      t.setSources({ in: new telemTest.TestSource(v) });
-      return t.value().data;
-    };
-    expect(value(5)).toBe(true);
-    expect(value(10)).toBe(true);
-    expect(value(15)).toBe(false);
-    expect(value(20)).toBe(false);
-  });
-
-  // Staleness counts arrivals, so a sample that leaves the boolean unchanged must still
-  // reach the listener.
-  it("notifies on every sample, even when the boolean stays the same", () => {
-    const t = new telem.WithinBounds({ trueBound: { lower: 5, upper: 15 } });
-    const source = new telemTest.TestSource(10);
-    t.setSources({ in: source });
-    const handler = vi.fn();
-    t.onChange(handler);
-    source.setValue(11);
-    source.setValue(12);
-    expect(handler).toHaveBeenCalledTimes(2);
+// Staleness counts arrivals, so a window above 1 must not stretch the countdown, and a
+// sample that leaves the boolean unchanged must still reach the listener.
+describe("notifications", () => {
+  it.each([
+    ["RollingAverage", () => connect(new telem.RollingAverage({ windowSize: 5 }), 10)],
+    [
+      "WithinBounds",
+      () => connect(new telem.WithinBounds({ trueBound: { lower: 5, upper: 15 } }), 10),
+    ],
+  ])("should notify for each sample of %s", (_, create) => {
+    const { source, handler } = create();
+    [11, 12, 13].forEach((v) => source.setValue(v));
+    expect(handler).toHaveBeenCalledTimes(3);
   });
 });
