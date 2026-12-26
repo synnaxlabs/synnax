@@ -476,6 +476,42 @@ var _ = Describe("Read task", func() {
 			Expect(times).To(Equal([]telem.TimeStamp{start, start + 1}))
 		})
 
+		It("Should end the recording while the camera is away", func(ctx SpecContext) {
+			create(ctx, saving)
+			configured := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			first := v.nextDomain()
+			cam.send(h264Delta(2))
+			Expect(v.nextDomain()).To(Equal(first))
+			cam = cam.restart(ctx, t)
+			setNow(start + telem.HourTS)
+			cam.send(h264Key(3))
+			Expect(v.nextDomain()).To(BeNumerically(">", first))
+			Expect(configured.Stop(ctx)).To(Succeed())
+			samples, times := stored(ctx, ch)
+			Expect(samples).To(Equal([]telem.VideoSample{
+				h264KeySample(1), h264DeltaSample(2), h264KeySample(3),
+			}))
+			Expect(times).To(Equal([]telem.TimeStamp{
+				start, start + 1, start + telem.HourTS,
+			}))
+		})
+
+		It("Should end nothing while the camera is away with data saving off", func(
+			ctx SpecContext,
+		) {
+			create(ctx, func(cfg *rtsp.ReadConfig) { cfg.DataSavingDisabled = true })
+			boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			first := v.nextDomain()
+			cam = cam.restart(ctx, t)
+			cam.send(h264Key(2))
+			Expect(v.nextDomain()).To(Equal(first))
+			eventually(ctx, t, status.VariantSuccess, "")
+		})
+
 		It("Should stream through a full disk, and store again once it has room", func(
 			ctx SpecContext,
 		) {
@@ -757,16 +793,7 @@ var _ = Describe("Read task", func() {
 			cam.waitForTask()
 			cam.send(h264Key(1))
 			Expect(v.next()).To(Equal(h264KeySample(1)))
-			cam.close()
-			stat := eventually(
-				ctx,
-				t,
-				status.VariantWarning,
-				"connection to the camera",
-			)
-			Expect(stat.Details.Running).To(BeTrue())
-			cam = newCamera(cameraConfig{format: h264Format(), port: cam.port})
-			cam.waitForTask()
+			cam = cam.restart(ctx, t)
 			cam.send(h264Delta(2))
 			cam.send(h264Key(3))
 			Expect(v.next()).To(Equal(h264KeySample(3)))

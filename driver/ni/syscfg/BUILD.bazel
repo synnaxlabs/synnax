@@ -30,6 +30,9 @@ cc_library(
     ],
 )
 
+# The NI System Configuration headers do not state their version. They are newer than
+# 22.8, which has no NISysCfgActivateFeature, and older than 26.0, which has
+# NISysCfgNextComponentInfo2.
 cc_library(
     name = "syscfg_official",
     srcs = [

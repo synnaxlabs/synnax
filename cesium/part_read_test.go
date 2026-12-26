@@ -1495,6 +1495,15 @@ var _ = Describe("Claims over parts", func() {
 			}
 		}
 
+		// expectRefused asserts that key is refused until its delete ends.
+		expectRefused := func(key cesium.ChannelKey) {
+			GinkgoHelper()
+			Expect(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{key},
+			})).Error().To(MatchError(cesium.ErrChannelNotFound))
+		}
+
 		It(
 			"Should remove a clock with the data channels that a part holds on it",
 			func() {
@@ -1538,6 +1547,7 @@ var _ = Describe("Claims over parts", func() {
 					beMarked(cesium.ErrRemoveFailed),
 				)))
 				Expect(removed(2)()).To(BeFalse())
+				expectRefused(2)
 				restore()
 				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
 				Eventually(removed(2)).Should(BeTrue())
@@ -1554,6 +1564,7 @@ var _ = Describe("Claims over parts", func() {
 					beMarked(cesium.ErrRemoveFailed),
 				)))
 				Expect(removed(4)()).To(BeFalse())
+				expectRefused(4)
 				restore()
 				Expect(db.Delete([]cesium.ChannelKey{4})).To(Succeed())
 				Eventually(removed(4)).Should(BeTrue())

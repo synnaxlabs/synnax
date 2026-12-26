@@ -19,6 +19,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -407,6 +408,9 @@ type Device struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the device sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the device. Absent when the device is
+	// Core-wide. A device in a chassis of a project is always in that project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

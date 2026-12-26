@@ -35,7 +35,7 @@ const cellChild = (b: box.Box): MountChild => ({
   state: {
     box: b,
     clip: true,
-    telem: telemTest.stringSourceSpec(telemTest.source<string>("1")),
+    telem: telemTest.numberSourceSpec(telemTest.source<number>(1)),
   },
 });
 
@@ -89,6 +89,15 @@ describe("aether Table", () => {
       );
       draw();
       expect(origin()).toEqual({ x: 100 - 40, y: 50 - 120 });
+    });
+
+    it("adds the offset to the origin, and takes the scroll from it", () => {
+      const { h, draw, origin } = mount({ a: cell(0, 0) }, { offset: { x: 30, y: 7 } });
+      draw();
+      expect(origin()).toEqual({ x: 130, y: 57 });
+      h.setState((p) => ({ ...p, scroll: { x: 10, y: 20 } }));
+      draw();
+      expect(origin()).toEqual({ x: 120, y: 37 });
     });
 
     it("moves the origin when the scroll changes", () => {
@@ -157,6 +166,16 @@ describe("aether Table", () => {
       draw();
       expect(drawn()).toEqual([]);
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 200 } }));
+      draw();
+      expect(drawn()).toEqual([boxes.a]);
+    });
+
+    it("skips a cell the offset takes out of view until it scrolls back", () => {
+      const boxes = { a: cell(0, 250) };
+      const { h, draw, drawn } = mount(boxes, { offset: { x: 0, y: 60 } });
+      draw();
+      expect(drawn()).toEqual([]);
+      h.setState((p) => ({ ...p, scroll: { x: 0, y: 60 } }));
       draw();
       expect(drawn()).toEqual([boxes.a]);
     });

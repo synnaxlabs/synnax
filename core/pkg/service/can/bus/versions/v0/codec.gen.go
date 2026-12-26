@@ -13,6 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -117,6 +118,12 @@ func (bv Bus) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	if bv.Project != nil {
+		w.Bool(true)
+		w.Write((*bv.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -204,6 +211,19 @@ func (bv *Bus) DecodeOrc(r *orc.Reader) error {
 				}
 				bv.Writes[key] = val
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bv.Project = &hv
 		}
 	}
 	return nil

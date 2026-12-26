@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -56,34 +57,37 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Socket{
-				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:   rack.Key(3),
-				Name:   "test_3",
-				Local:  net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
-				Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
-				Reads:  map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
-				Writes: map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
-				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Rack:    rack.Key(3),
+				Name:    "test_3",
+				Local:   net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
+				Remote:  new(net.Endpoint{Host: "test_8", Port: 10}),
+				Reads:   map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
+				Writes:  map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 			}),
 			Entry("zero values", v0.Socket{
-				Key:    uuid.Nil(),
-				Rack:   rack.Key(0),
-				Name:   "",
-				Local:  net.BindAddress{Host: nil, Port: nil},
-				Remote: nil,
-				Reads:  map[string]v0.ReadChannels{},
-				Writes: map[string]v0.WriteChannel{},
-				Group:  nil,
+				Key:     uuid.Nil(),
+				Rack:    rack.Key(0),
+				Name:    "",
+				Local:   net.BindAddress{Host: nil, Port: nil},
+				Remote:  nil,
+				Reads:   map[string]v0.ReadChannels{},
+				Writes:  map[string]v0.WriteChannel{},
+				Group:   nil,
+				Project: nil,
 			}),
 			Entry("empty collections", v0.Socket{
-				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:   rack.Key(3),
-				Name:   "test_3",
-				Local:  net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
-				Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
-				Reads:  map[string]v0.ReadChannels{},
-				Writes: map[string]v0.WriteChannel{},
-				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Rack:    rack.Key(3),
+				Name:    "test_3",
+				Local:   net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
+				Remote:  new(net.Endpoint{Host: "test_8", Port: 10}),
+				Reads:   map[string]v0.ReadChannels{},
+				Writes:  map[string]v0.WriteChannel{},
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -127,14 +131,15 @@ func BenchmarkEncodeDecodeReadChannels(b *testing.B) {
 
 func BenchmarkEncodeDecodeSocket(b *testing.B) {
 	seed := v0.Socket{
-		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:   rack.Key(3),
-		Name:   "test_3",
-		Local:  net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
-		Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
-		Reads:  map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
-		Writes: map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
-		Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Rack:    rack.Key(3),
+		Name:    "test_3",
+		Local:   net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
+		Remote:  new(net.Endpoint{Host: "test_8", Port: 10}),
+		Reads:   map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
+		Writes:  map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -218,14 +223,15 @@ func FuzzDecodeReadChannels(f *testing.F) {
 func FuzzDecodeSocket(f *testing.F) {
 	{
 		seed := v0.Socket{
-			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:   rack.Key(3),
-			Name:   "test_3",
-			Local:  net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
-			Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
-			Reads:  map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
-			Writes: map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
-			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Rack:    rack.Key(3),
+			Name:    "test_3",
+			Local:   net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
+			Remote:  new(net.Endpoint{Host: "test_8", Port: 10}),
+			Reads:   map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
+			Writes:  map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -235,14 +241,15 @@ func FuzzDecodeSocket(f *testing.F) {
 	}
 	{
 		seed := v0.Socket{
-			Key:    uuid.Nil(),
-			Rack:   rack.Key(0),
-			Name:   "",
-			Local:  net.BindAddress{Host: nil, Port: nil},
-			Remote: nil,
-			Reads:  map[string]v0.ReadChannels{},
-			Writes: map[string]v0.WriteChannel{},
-			Group:  nil,
+			Key:     uuid.Nil(),
+			Rack:    rack.Key(0),
+			Name:    "",
+			Local:   net.BindAddress{Host: nil, Port: nil},
+			Remote:  nil,
+			Reads:   map[string]v0.ReadChannels{},
+			Writes:  map[string]v0.WriteChannel{},
+			Group:   nil,
+			Project: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -252,14 +259,15 @@ func FuzzDecodeSocket(f *testing.F) {
 	}
 	{
 		seed := v0.Socket{
-			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:   rack.Key(3),
-			Name:   "test_3",
-			Local:  net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
-			Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
-			Reads:  map[string]v0.ReadChannels{},
-			Writes: map[string]v0.WriteChannel{},
-			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Rack:    rack.Key(3),
+			Name:    "test_3",
+			Local:   net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
+			Remote:  new(net.Endpoint{Host: "test_8", Port: 10}),
+			Reads:   map[string]v0.ReadChannels{},
+			Writes:  map[string]v0.WriteChannel{},
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -21,6 +21,7 @@ cc_library(
         "json.gen.h",
         "proto.gen.h",
         "status.h",
+        "text.h",
         "types.gen.h",
         "wire.h",
     ],

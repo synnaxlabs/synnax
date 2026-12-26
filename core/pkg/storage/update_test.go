@@ -313,8 +313,10 @@ var _ = Describe("Update", func() {
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(l.Update.Undo(ctx, errors.New("crashed"))).
 			To(MatchError(HavePrefix("Update to Core 0.60.0 failed: crashed.")))
+		Expect(newBackups(dir).FailedVersion()).To(Equal("0.60.0"))
 		Expect(newBackups(dir).Retry()).To(Equal("0.60.0"))
 		Expect(filepath.Join(dir, failedUpdateFile)).ToNot(BeAnExistingFile())
+		Expect(newBackups(dir).FailedVersion()).To(BeEmpty())
 		l = startUpdate(ctx, dir, "0.60.0")
 		Expect(l.Close(ctx)).To(Succeed())
 	})

@@ -37,6 +37,8 @@ export interface Bridge {
   chooseFile: () => void;
   /** Hides the error of the last update, also after the tool starts again. */
   dismissUpdate: () => void;
+  /** Lets the person save a copy of the certificate that other computers must trust. */
+  saveCertificate: () => void;
   /** Opens the Console of this Core in the browser. */
   openConsole: () => void;
   /** Opens the window, or brings it to the front, and asks the question in it. */

@@ -7,16 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { type TimeStamp, url } from "@synnaxlabs/x";
+import { strings, type TimeStamp, url } from "@synnaxlabs/x";
 
-import { startSentence, toSentence } from "@/core/sentence";
-import { type Condition, isSetupLeft, type Snapshot } from "@/core/snapshot";
+import {
+  type Condition,
+  isDiskFull,
+  isSetupLeft,
+  type Snapshot,
+} from "@/core/snapshot";
 
 /** @returns the host and port that a person types to reach the Core. */
-export const formatAddress = ({ host, port }: installation.Address): string =>
-  url.formatAddress(host, port);
+export const formatAddress = ({
+  host,
+  networkHost,
+  port,
+  loopback,
+}: installation.Address): string =>
+  // Another computer cannot use the address, so it must not look like it can.
+  url.formatAddress(loopback ? "localhost" : (networkHost ?? host), port);
 
 // The tooltip of the icon has the same words, in `src-tauri/src/tray.rs`.
 const TITLES: Record<Condition, string> = {
@@ -49,6 +59,7 @@ const STEPS: Record<installation.Step, string> = {
   services: "Loading channels and users",
   port: "Opening its port",
   driver: "Starting the Driver",
+  serve: "Serving clients",
 };
 
 interface Reason {
@@ -88,7 +99,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       // The message of this cause already says what to do.
       return {
         reason: "This version can't open its data",
-        detail: toSentence(cause.message),
+        detail: strings.completeSentence(cause.message),
       };
     case "config_invalid":
       return {
@@ -110,7 +121,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       };
     case "other":
       return {
-        reason: startSentence(cause.message),
+        reason: strings.startSentence(cause.message),
         detail: `The Core ended with an error. To continue, ${retry}. If the error comes back, send it to your administrator.`,
         error: cause.message,
       };
@@ -170,20 +181,19 @@ const describeReason = (snapshot: Snapshot): Reason => {
         detail: "Nothing records until someone starts the Core.",
       };
     case "crashed": {
-      const { reason, detail, error } =
+      const described =
         state?.cause == null
           ? {
               reason: "No cause was found",
               detail:
                 "Start the Core again. If it stops again, tell your administrator.",
-              error: undefined,
             }
           : describeCause(state.cause, "start the Core");
       const since =
         state == null
           ? ""
           : `Nothing has recorded since ${formatTime(state.updated)}. `;
-      return { reason, detail: `${since}${detail}`, error };
+      return { ...described, detail: `${since}${described.detail}` };
     }
     case "failed":
       if (state?.cause != null) return describeCause(state.cause, "try again");
@@ -216,8 +226,16 @@ const describeTitle = ({ condition, update }: Snapshot): string => {
 };
 
 /** @returns the words that every surface of the tool shows for the snapshot. */
-export const describe = (snapshot: Snapshot): Description => ({
-  variant: VARIANTS[snapshot.condition],
-  title: describeTitle(snapshot),
-  ...describeReason(snapshot),
-});
+export const describe = (snapshot: Snapshot): Description => {
+  const { condition, state } = snapshot;
+  if (state != null && isDiskFull(snapshot)) {
+    const { message, detail } = installation.describeDiskFull(state);
+    // The panel shows the detail instead of a reason, because it says what to do.
+    return { variant: "error", title: message, reason: "", detail };
+  }
+  return {
+    variant: VARIANTS[condition],
+    title: describeTitle(snapshot),
+    ...describeReason(snapshot),
+  };
+};

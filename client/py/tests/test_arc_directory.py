@@ -30,6 +30,15 @@ class TestArcDirectory:
         assert d.name == name
         client.arcs.directories.delete(d.key)
 
+    def test_create_in_project(self, client: sy.Synnax) -> None:
+        """Should give a directory in a project's directory the same project."""
+        dirs = client.arcs.directories
+        project = client.projects.create(name=str(uuid4()))
+        top = dirs.create(f"dir_{uuid4().hex}", parent=dirs.root(), project=project.key)
+        assert top.project == project.key
+        nested = dirs.create("nested", parent=top.key)
+        assert nested.project == project.key
+
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename a directory so its old name is free and its new one taken."""
         dirs = client.arcs.directories

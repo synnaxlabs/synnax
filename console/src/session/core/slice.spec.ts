@@ -127,6 +127,36 @@ describe("set CNSA 2.0", () => {
   });
 });
 
+describe("acceptCertificate", () => {
+  const CA = "a1".repeat(32);
+
+  it("should keep the CA of the Core and reach it over TLS", () => {
+    const state = reduce(
+      withCores({ ...ALPHA, insecure: true }, BRAVO),
+      Core.acceptCertificate({ key: ALPHA.key, ca: CA }),
+    );
+    expect(state.cores[ALPHA.key]).toMatchObject({ ca: CA, insecure: false });
+    expect(state.cores[BRAVO.key].ca).toBeUndefined();
+  });
+
+  it("should drop the CA of a missing Core", () => {
+    const state = reduce(
+      withCores(ALPHA),
+      Core.acceptCertificate({ key: BRAVO.key, ca: CA }),
+    );
+    expect(Object.keys(state.cores)).toEqual([ALPHA.key]);
+  });
+
+  it("should read a Core that an older Console saved without a CA", () => {
+    const { ca: _, ...saved } = { ...ALPHA, ca: undefined };
+    const state = Core.sliceStateZ.parse({
+      ...Core.ZERO_SLICE_STATE,
+      cores: { [ALPHA.key]: saved },
+    });
+    expect(state.cores[ALPHA.key].ca).toBeUndefined();
+  });
+});
+
 describe("setUser", () => {
   it("should label a Core with the user of its session", () => {
     const state = reduce(
@@ -391,6 +421,7 @@ describe("coreZ", () => {
   // The client's params carry behavioral fields; only the address may reach the disk.
   it("should store no field beyond the address and its cluster", () => {
     expect(Object.keys(Core.coreZ.shape).sort()).toEqual([
+      "ca",
       "clusterKey",
       "cnsa2",
       "host",

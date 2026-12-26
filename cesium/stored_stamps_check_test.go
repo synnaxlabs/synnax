@@ -23,7 +23,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
@@ -244,20 +243,12 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Expect(values).To(Equal([]int64{1, 2}))
 		})
 
-	It("Should refuse a delete of the stamps that an open writer of data writes "+
-		"against, and take it once the writer closes", func(ctx SpecContext) {
+	It("Should keep the stamps that an open writer of data writes against in a "+
+		"delete, and take them once the writer closes", func(ctx SpecContext) {
 		w := writer(ctx, 11)
 		MustSucceed2(w.Write(ctx, frame(1), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(db.DeleteTimeRange(ctx, clockKeys, nil, span(12, 14))).To(SatisfyAll(
-			MatchError(claim.ErrHeld),
-			MatchError(ContainSubstring(fmt.Sprintf(
-				"delete of key %d from %d to %d reaches the claim of",
-				idx,
-				12*telem.SecondTS,
-				14*telem.SecondTS,
-			))),
-		))
+		Expect(db.DeleteTimeRange(ctx, clockKeys, nil, span(12, 14))).To(Succeed())
 		MustSucceed2(w.Write(ctx, frame(2, 3), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())
