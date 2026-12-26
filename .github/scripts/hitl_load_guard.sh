@@ -15,12 +15,12 @@
 #   pause <id>    New factory-bench jobs wait while the pause file exists. Writes <id>
 #                 to it. Jobs that run already go on. A run that dies before its
 #                 release leaves the file, so a timer removes it after 3 hours.
-#   freeze <id>   Stops (SIGSTOP) each process that an SSH login from another machine
-#                 started, except shells, and each new one once it is a few seconds old.
-#                 Goes on until the pause of <id> ends, then continues them all. The
-#                 time limits of a stopped job still run.
-#   wait <secs>   Waits until the 1-minute load is under the limit and, with no freeze,
-#                 no job holds a factory-bench slot. Fails after <secs> seconds.
+#   freeze <id>   Stops (SIGSTOP) the builds that SSH logins from other machines run
+#                 outside the slots, and each new one once it is a few seconds old. Goes
+#                 on until the pause of <id> ends, then continues them all. The time
+#                 limits of a stopped build still run.
+#   wait <secs>   Waits until no job holds a factory-bench slot and the 1-minute load
+#                 is under the limit. Fails after <secs> seconds.
 #   release <id>  Continues the processes that <id> stopped, and removes the pause file
 #                 if it still holds <id>.
 #
@@ -135,21 +135,43 @@ other_logins() {
         '
 }
 
-# Stops the processes of other logins, and adds each one to the list $2.
+# Tells whether the process $1, with the name $2, is part of a session that a person or
+# an agent works in, or of a factory-bench job, which ends by itself and frees its slot.
+keeps_running() {
+    local exe cwd
+    case "$2" in
+        tmux* | screen | SCREEN | mosh-server | ssh-agent | claude) return 0 ;;
+        sftp-server | scp | rsync) return 0 ;;
+    esac
+    exe=$(readlink "$proc/$1/exe" || true)
+    # A script has its own name but the program of its shell.
+    case "$exe" in
+        */bash | */sh | */dash | */zsh | */fish | */sshd) return 0 ;;
+        */.vscode-server/* | */.cursor-server/*) return 0 ;;
+    esac
+    cwd=$(readlink "$proc/$1/cwd" || true)
+    case "$cwd" in "$dir"/*) return 0 ;; esac
+    return 1
+}
+
+# Stops the builds of other logins, and adds each process to the list $2.
 stop_others() {
-    local pids pid age stat name start
+    local pids pid age stat tty name start
     pids=$(other_logins "$1" | paste -sd, -)
     [ -n "$pids" ] || return 0
-    ps -o pid=,etimes=,stat=,comm= -p "$pids" | while read -r pid age stat name; do
-        case "$name" in bash | sh | dash | zsh | sshd) continue ;; esac
-        # A process that is stopped already (T) or has ended (Z) stays as it is.
-        case "$stat" in T* | Z*) continue ;; esac
-        [ "$age" -ge "$freeze_age" ] || continue
-        start=$(start_of "$pid") || continue
-        # The list comes first, so a freeze that dies here leaves nothing stopped.
-        echo "$pid $start $name" >> "$2"
-        kill -STOP "$pid" 2> /dev/null || true
-    done
+    ps -o pid=,etimes=,stat=,tty=,comm= -p "$pids" \
+        | while read -r pid age stat tty name; do
+            # A stop takes a job on a terminal from the foreground for good.
+            [ "$tty" = "?" ] || continue
+            # A process that is stopped already (T) or has ended (Z) stays as it is.
+            case "$stat" in T* | Z*) continue ;; esac
+            [ "$age" -ge "$freeze_age" ] || continue
+            ! keeps_running "$pid" "$name" || continue
+            start=$(start_of "$pid") || continue
+            # The list comes first, so a freeze that dies here leaves nothing stopped.
+            echo "$pid $start $name" >> "$2"
+            kill -STOP "$pid" 2> /dev/null || true
+        done
 }
 
 # Continues each process in the list of run $1 that still runs.
@@ -189,21 +211,14 @@ freeze() {
     ) > /dev/null 2>&1 < /dev/null &
 }
 
-# Tells whether the run that holds the pause has frozen the builds.
-frozen() {
-    [ -f "$pause_file" ] && [ -f "$dir/hitl.frozen.$(cat "$pause_file")" ]
-}
-
 wait_idle() {
     local timeout=$1 deadline=$((SECONDS + $1)) held load jobs holding busy
     while :; do
-        held=""
-        # A stopped job keeps its slot, but adds no load.
-        frozen || held=$(held_slots)
+        held=$(held_slots)
         read -r load _ < "$loadavg"
         if [ -z "$held" ] && below_limit "$load"; then
-            echo "server-2 is idle: the 1-minute load is $load, and no job" \
-                "that runs holds a slot."
+            echo "server-2 is idle: the 1-minute load is $load, and no job holds" \
+                "a slot."
             return
         fi
         if [ "$SECONDS" -ge "$deadline" ]; then

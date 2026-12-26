@@ -14,6 +14,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from scripts_common import stub_env, write_stubs
@@ -103,7 +104,16 @@ class Harness:
     def hold(self, slot: str) -> None:
         (self.held / slot).touch()
 
-    def start(self, client: str | None, name: str = "go", age: int = 60) -> int:
+    def start(
+        self,
+        client: str | None,
+        name: str = "go",
+        *,
+        age: int = 60,
+        tty: str = "?",
+        exe: str = "/usr/bin/go",
+        cwd: str = "/home/me",
+    ) -> int:
         """Starts a process that the SSH login from client, if any, owns."""
         process = subprocess.Popen(["sleep", "60"])
         self.processes.append(process)
@@ -111,7 +121,9 @@ class Harness:
         entry.mkdir()
         login = f"SSH_CONNECTION={client} 40000 10.0.0.9 22\0" if client else ""
         (entry / "environ").write_text(f"TOKEN=hidden\0{login}HOME=/home/me\0")
-        (entry / "ps").write_text(f"{process.pid} {age} S {name}\n")
+        (entry / "ps").write_text(f"{process.pid} {age} S {tty} {name}\n")
+        (entry / "exe").symlink_to(exe)
+        (entry / "cwd").symlink_to(cwd)
         # The start is field 22.
         fields = " ".join(["S", *["0"] * 18, "100", "0"])
         (entry / "stat").write_text(f"{process.pid} (a (b) c) {fields}\n")
@@ -190,15 +202,42 @@ class TestFreeze:
         build = harness.start("10.0.0.2")
         test = harness.start("10.0.0.1")
         service = harness.start(None)
-        shell = harness.start("10.0.0.2", name="bash")
         harness.run("pause", "42-1")
         result = harness.run("freeze", "42-1")
         assert result.returncode == 0, result.stderr
         assert "Stopped 1 processes until run 42-1 ends: 1 go" in result.stdout
         harness.wait_for(build, stopped=True)
-        assert not any(map(is_stopped, (test, service, shell)))
+        assert not any(map(is_stopped, (test, service)))
         harness.run("release", "42-1")
         harness.wait_for(build, stopped=False)
+
+    @pytest.mark.parametrize(
+        "process",
+        [
+            {"name": "vim", "tty": "pts/0"},
+            {"name": "tmux: server"},
+            {"name": "rsync"},
+            {"name": "run_slot.sh", "exe": "/usr/bin/bash"},
+            {"name": "node", "exe": "/home/me/.vscode-server/bin/node"},
+        ],
+    )
+    def test_leaves_a_session_alone(
+        self, harness: Harness, process: dict[str, Any]
+    ) -> None:
+        session = harness.start("10.0.0.2", **process)
+        build = harness.start("10.0.0.2")
+        harness.run("pause", "42-1")
+        harness.run("freeze", "42-1")
+        harness.wait_for(build, stopped=True)
+        assert not is_stopped(session)
+
+    def test_leaves_a_factory_bench_job_alone(self, harness: Harness) -> None:
+        job = harness.start("10.0.0.2", cwd=f"{harness.dir}/wt/1-2/cesium")
+        build = harness.start("10.0.0.2")
+        harness.run("pause", "42-1")
+        harness.run("freeze", "42-1")
+        harness.wait_for(build, stopped=True)
+        assert not is_stopped(job)
 
     def test_stops_a_process_that_starts_later(self, harness: Harness) -> None:
         harness.run("pause", "42-1")
@@ -253,13 +292,6 @@ class TestFreeze:
 
 
 class TestWait:
-    @pytest.mark.skipif(sys.platform != "linux", reason="needs the grep of server-2")
-    def test_passes_while_a_frozen_job_holds_a_slot(self, harness: Harness) -> None:
-        harness.hold("2")
-        harness.run("pause", "42-1")
-        harness.run("freeze", "42-1")
-        assert harness.run("wait", "1").returncode == 0
-
     def test_passes_when_no_slot_is_held_and_the_load_is_low(
         self, harness: Harness
     ) -> None:
