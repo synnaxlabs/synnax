@@ -249,9 +249,9 @@ func openEndGateData(
 }
 
 // openEndGate opens the two sessions of a stretch from second first on, that of data in
-// mode, writes their first batch, and commits the data. The session of the source
-// commits each write, and autoCommit does so for that of data. A commit of a session of
-// data with no auto commit syncs.
+// mode, and writes their first batch. The session of the source commits each write, and
+// autoCommit does so for that of data. With no auto commit, openEndGate commits the
+// data, which syncs both.
 func openEndGate(
 	ctx context.Context,
 	db *testDB,
@@ -266,7 +266,9 @@ func openEndGate(
 	Expect(g.writeSource(first)).To(BeTrue())
 	g.data = openEndGateData(ctx, db, g, mode, first, autoCommit)
 	Expect(g.writeData(first)).To(BeTrue())
-	Expect(g.commit()).To(BeTrue())
+	if !autoCommit {
+		Expect(g.commit()).To(BeTrue())
+	}
 	return g
 }
 
@@ -594,8 +596,9 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			"Should give an error, and leave the source to the next session, "+
 				"when the failed close of the session of the source lost the stamps of "+
 				"committed samples",
-			func(ctx SpecContext, mode writer.Mode, syncs, again bool) {
+			func(ctx SpecContext, mode writer.Mode, commits, again bool) {
 				fs, hold := WrapFaultyFS(xfs.NewMem()), newSyncHold()
+				// The persist interval never passes on this clock.
 				now := timetestutil.NewClock(time.Now())
 				hold.fault = errEndGateFault
 				// Each write of both sessions commits, and nothing syncs yet.
@@ -627,12 +630,11 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 					))).To(BeTrue())
 					kept = all
 				}
-				if syncs {
-					// Each session syncs at its next commit.
-					now.Advance(2 * telem.Hour.Duration())
+				end := func() error { return endGateWithin("the close", g.data.Close) }
+				if commits {
+					end = func() error { return finish(g) }
 				}
-				Expect(finish(g)).
-					To(MatchError(ContainSubstring("took back the stamps")))
+				Expect(end()).To(MatchError(ContainSubstring("took back the stamps")))
 				if again {
 					Expect(endGateWithin("the close of the new source", second.Close)).
 						To(Succeed())
@@ -640,13 +642,13 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				goOn(ctx, db, fs, g, kept, nil)
 			},
 			Entry("at the close", writer.ModePersistStream, false, false),
-			Entry("at a commit that syncs", writer.ModePersistStream, true, false),
+			Entry("at a commit", writer.ModePersistStream, true, false),
 			Entry(
 				"at the close of a session that only persists",
 				writer.ModePersistOnly, false, false,
 			),
 			Entry(
-				"at a commit that syncs of a session that only persists",
+				"at a commit of a session that only persists",
 				writer.ModePersistOnly, true, false,
 			),
 			Entry(
