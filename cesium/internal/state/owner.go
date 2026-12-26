@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/loop"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/set"
@@ -207,7 +208,8 @@ type State struct {
 	// keys maps each key to its channel for readers. The owner replaces the map when it
 	// adds or drops a key.
 	keys atomic.Pointer[map[uint32]*keyEntry]
-	wake chan struct{}
+	// loop runs a step each time requests are queued.
+	loop *loop.Loop
 	exit chan struct{}
 	mu   struct {
 		sync.Mutex
@@ -215,8 +217,6 @@ type State struct {
 		err    error
 		closed bool
 	}
-	step    func()
-	stepped chan bool
 	// asked holds the loads that the owner runs at the end of its next request. any is
 	// true while it holds one, so a request without them takes no lock.
 	asked struct {
@@ -267,21 +267,15 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if cfg.Now == nil {
 		cfg.Now = telem.Now
 	}
-	if cfg.After == nil {
-		after := make(chan struct{})
-		close(after)
-		cfg.After = after
-	}
 	if cfg.Generation == 0 {
 		cfg.Generation = 1
 	}
 	s := &State{
-		cfg:     cfg,
-		core:    newCore(cfg),
-		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
-		stepped: make(chan bool, 1),
+		cfg:  cfg,
+		core: newCore(cfg),
+		exit: make(chan struct{}),
 	}
+	s.loop = loop.New(s.step, cfg.Executor, cfg.After)
 	s.core.generation = cfg.Generation
 	s.core.parts.Store(new(cfg.Parts))
 	if err := s.core.load(head); err != nil {
@@ -290,7 +284,6 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	s.cfg.Parts = nil
 	s.storeKeys()
 	s.core.count.end()
-	s.step = s.run
 	return s, nil
 }
 
@@ -402,33 +395,15 @@ func (s *State) Run(ctx context.Context) error {
 	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
-	var after <-chan struct{}
-	done := ctx.Done()
-	for {
-		select {
-		case <-done:
-			done, after = nil, s.cfg.After
-			continue
-		case <-after:
-			s.mu.Lock()
-			s.mu.closed = true
-			s.mu.Unlock()
-		case <-s.wake:
-		}
-		if s.cfg.Executor == nil {
-			s.step()
-		} else {
-			s.cfg.Executor(s.step)
-		}
-		closed := <-s.stepped
-		if err := s.Err(); err != nil {
-			s.drain()
-			return err
-		}
-		if closed {
-			return nil
-		}
+	err := s.loop.Run(ctx, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.mu.closed = true
+	})
+	if err != nil {
+		s.drain()
 	}
+	return err
 }
 
 // Done returns a channel that closes once Run returns.
@@ -448,9 +423,9 @@ func (s *State) drain() {
 	s.failParked(err)
 }
 
-// run is one step of the owner: it runs every queued request, and ends the publish
-// count after each.
-func (s *State) run() {
+// step is one step of the owner: it runs every queued request, and ends the publish
+// count after each. It returns the error of a failed state.
+func (s *State) step() error {
 	s.mu.Lock()
 	queue, closed := s.mu.queue, s.mu.closed
 	s.mu.queue = s.spare
@@ -467,12 +442,13 @@ func (s *State) run() {
 	}
 	clear(queue)
 	s.spare = queue[:0]
-	if err := s.Err(); err != nil {
+	err := s.Err()
+	if err != nil {
 		s.failParked(err)
 	} else if closed {
 		s.failParked(errClosed)
 	}
-	s.stepped <- closed
+	return err
 }
 
 // pushDead hands the Deads of the request that just ended to OnDead. Only the owner
@@ -502,10 +478,7 @@ func (s *State) enqueue(r request) error {
 	}
 	s.mu.queue = append(s.mu.queue, r)
 	s.mu.Unlock()
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
+	s.loop.Wake()
 	return nil
 }
 
