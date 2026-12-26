@@ -472,8 +472,8 @@ class Writer:
         self._exec(_authority_request(self._adapter, value, authority))
 
     def commit(self) -> Timestamp:
-        """Commits the written frames to the database, and returns once the Core
-        answers.
+        """Commits the written frames to the database, and returns once every commit of
+        the writer is on the disk of the Core, auto commits included.
 
         :returns: The end of the committed time range. Zero if the commit lacked control
             or the writer writes only virtual channels. Use commit_result to learn
@@ -711,8 +711,8 @@ class AsyncWriter:
             await self._exec(req)
 
     async def commit(self) -> Timestamp:
-        """Commits the written frames to the database, and returns once the Core
-        answers.
+        """Commits the written frames to the database, and returns once every commit of
+        the writer is on the disk of the Core, auto commits included.
 
         :returns: The end of the committed time range. Zero if the commit lacked control
             or the writer writes only virtual channels. Use commit_result to learn

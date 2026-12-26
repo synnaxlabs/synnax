@@ -346,11 +346,11 @@ A commit makes written samples available to reads. By default, a writer commits 
 each write.
 
 To make a group of writes available together, turn auto-commit off and call `commit`
-after the group. `commit` waits for the Core and returns the end of the committed time
-range. Samples that you did not commit are lost when the writer closes. When another
-writer takes control of a channel, its commits can also store the samples that you wrote
-before you lost control. To keep every sample, commit before another writer can take
-control of a channel.
+after the group. `commit` waits until the samples are on the disk of the Core, and
+returns the end of the committed time range. Samples that you did not commit are lost
+when the writer closes. When another writer takes control of a channel, its commits can
+also store the samples that you wrote before you lost control. To keep every sample,
+commit before another writer can take control of a channel.
 
 The <Client.Var py="commit_result" ts="commitResult" /> method commits in the same way,
 and also tells you if the writer had control. It returns `end` and `authorized`. When
@@ -406,13 +406,14 @@ for (const path of files) {
 Here, `files` and <Client.Var py="read_chunks" ts="readChunks" /> stand for your own
 code. Each file becomes available to reads when its commit returns.
 
-Do not commit after each small write: each `commit` waits for a round trip to the Core.
-Commit every few seconds, or keep auto-commit on.
+Do not commit after each small write: each `commit` waits for a round trip to the Core
+and for its disk. Commit every few seconds, or keep auto-commit on.
 
 With auto-commit on, the Core saves its index of the samples to disk at most once per
 interval. The <Client.Var py="auto_index_persist_interval" ts="autoIndexPersistInterval"
 /> option sets the interval, which is one second by default. When the Core stops without
-warning, it can lose the samples of the last interval.
+warning, it can lose the samples of the last interval. To make sure that earlier samples
+are on disk, call `commit`, also with auto-commit on.
 
 <Divider.Divider x />
 

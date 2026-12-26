@@ -119,7 +119,7 @@ func TestCommitKillProcess(t *testing.T) {
 		<-tick.C
 		stamp := telem.Now()
 		if !MustSucceed(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[keys[0]], keys[0]},
+			channel.Keys{w.Clocks()[keys[0]], keys[0]},
 			[]telem.Series{telem.NewSeriesV(stamp), telem.NewSeriesV(i)},
 		))) {
 			t.Fatal("the write was refused")

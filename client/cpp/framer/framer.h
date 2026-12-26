@@ -703,7 +703,9 @@ public:
     );
 
     /// @brief commits all pending writes to the Synnax cluster. Commit can be
-    /// called multiple times, committing any new writes made since the last commit.
+    /// called multiple times, committing any new writes made since the last commit. It
+    /// returns once every commit of the writer is on the disk of the Core, auto commits
+    /// included.
     ///
     /// @returns the end of the committed time range and an error. After a commit fails,
     /// every later call returns the error, and the caller must close the writer.
