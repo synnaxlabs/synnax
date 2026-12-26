@@ -87,7 +87,7 @@ var _ = Describe("Restart", func() {
 	})
 
 	It("Should change nothing while a hold is on", func(ctx SpecContext) {
-		Expect(launch.Hold(dir, g)).To(Succeed())
+		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
 		Expect(launch.Restart(ctx, out, stop, cfg)).
 			To(MatchError(ContainSubstring(" stopped the Core on ")))
 		Expect(calls).To(BeEmpty())
@@ -108,7 +108,7 @@ var _ = Describe("Restart", func() {
 		ctx SpecContext,
 	) {
 		Expect(launch.Restart(ctx, out, func() error {
-			return errors.Combine(stop(), launch.Hold(dir, g))
+			return errors.Combine(stop(), launch.Hold(dir, "ana", g))
 		}, cfg)).To(MatchError(ContainSubstring(" stopped the Core on ")))
 		Expect(calls).To(Equal([]string{"stop"}))
 		Expect(installation.ReadHold(dir)).ToNot(BeNil())
@@ -144,7 +144,7 @@ var _ = Describe("Start", func() {
 	})
 
 	It("Should not end a hold", func(ctx SpecContext) {
-		Expect(launch.Hold(dir, g)).To(Succeed())
+		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
 		Expect(launch.Start(ctx, &bytes.Buffer{}, cfg)).
 			To(MatchError(ContainSubstring(" stopped the Core on ")))
 		Expect(starts).To(BeZero())

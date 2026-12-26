@@ -13,6 +13,7 @@ import { caseconv, filter, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -228,6 +229,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -237,6 +239,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     name: filter.stringZ.optional(),
     /** rack selects by rack. */
     rack: filter.setZ(rack.keyZ).optional(),
+    /** projects matches the buses in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -303,6 +307,8 @@ const busZSchema = z.object({
   ),
   /** status is the current status of the bus. */
   status: statusZ.optional(),
+  /** project is the project that holds the bus. Absent when the bus is Core-wide. */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type BusZSchema = typeof busZSchema;
 export interface BusZ extends BusZSchema {}

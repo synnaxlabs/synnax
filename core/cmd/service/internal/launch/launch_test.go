@@ -341,11 +341,12 @@ var _ = Describe("StepText", func() {
 			installation.StepServices,
 			installation.StepPort,
 			installation.StepDriver,
+			installation.StepServe,
 		} {
 			text := launch.StepText(step)
 			Expect(text).To(HaveSuffix("."))
 			texts.Add(text)
 		}
-		Expect(texts).To(HaveLen(5))
+		Expect(texts).To(HaveLen(6))
 	})
 })

@@ -96,9 +96,10 @@ var _ = Describe("Broadcasts", func() {
 		})
 		apply := func(ctx context.Context, acts ...color.Action) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).
+				_, err := svc.NewWriter(tx).
 					WithDispatchKey("dk").
 					Apply(ctx, n.Key, acts...)
+				return err
 			})
 		}
 

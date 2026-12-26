@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v0"
-import "schemas/synnax/versions/color/v0"
-import "schemas/synnax/versions/enumeration/v0"
+import "schemas/synnax/versions/color/v1"
+import "schemas/synnax/versions/enumeration/v1"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"

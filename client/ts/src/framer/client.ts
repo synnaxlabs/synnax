@@ -18,6 +18,7 @@ import {
   type CrudeTimeStamp,
   errors,
   MultiSeries,
+  Size,
   TimeRange,
   TimeSpan,
 } from "@synnaxlabs/x";
@@ -30,7 +31,7 @@ import {
   channelsOfWrite,
   type CrudeSamples,
 } from "@/framer/adapter";
-import { Deleter } from "@/framer/deleter";
+import { type Channels, type DeleteOptions, Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
 import { Iterator, type IteratorConfig } from "@/framer/iterator";
@@ -42,6 +43,12 @@ import {
 } from "@/framer/reader";
 import { openStreamer, type Streamer, type StreamerConfig } from "@/framer/streamer";
 import { timesWithData } from "@/framer/timesWithData";
+import {
+  type DeletePreview,
+  type DiskUsage,
+  diskUsageRequestZ,
+  diskUsageZ,
+} from "@/framer/types.gen";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
 import type { project } from "@/project";
 import { resource } from "@/resource";
@@ -444,20 +451,71 @@ export class Client {
   async delete(
     channels: channel.Params,
     timeRange: CrudeTimeRange,
-    { project }: channel.ProjectOptions = {},
+    { project, keepRanges = false }: DeleteOptions = {},
   ): Promise<void> {
-    const lookups = channel.lookups(channels);
-    const keys = lookups.filter((l): l is channel.Key => typeof l === "number");
+    const requested = await this.channelsOf(channels, project);
+    await this.deleter.delete(requested, timeRange, keepRanges);
+  }
+
+  /**
+   * @returns what {@link Client.delete} would take with the same arguments: the size of
+   * the samples, the disk space that comes back, and the ranges that lose samples. It
+   * deletes nothing. The sizes are estimates, because the Core reads no samples for
+   * them.
+   */
+  async previewDelete(
+    channels: channel.Params,
+    timeRange: CrudeTimeRange,
+    { project, keepRanges = false }: DeleteOptions = {},
+  ): Promise<DeletePreview> {
+    const requested = await this.channelsOf(channels, project);
+    return await this.deleter.preview(requested, timeRange, keepRanges);
+  }
+
+  /**
+   * @returns the disk space that the samples of the given channels use, and their size
+   * in each of the time ranges.
+   * @param channels - The channels to measure. Defaults to every channel that the user
+   * can read.
+   * @param timeRanges - The time ranges to measure. Defaults to all time.
+   * @param opts - see {@link channel.ProjectOptions}.
+   */
+  async diskUsage(
+    channels?: channel.Params,
+    timeRanges: CrudeTimeRange[] = [],
+    { project }: channel.ProjectOptions = {},
+  ): Promise<DiskUsage> {
+    const requested = await this.channelsOf(channels ?? [], project);
+    if (channels != null && requested.keys.length === 0 && requested.names.length === 0)
+      // The Core reads a request with no channels as one for every channel.
+      return {
+        channels: [],
+        clocks: { size: Size.ZERO, deleted: Size.ZERO },
+        timeRanges: timeRanges.map(() => Size.ZERO),
+        unread: [],
+      };
+    return await this.cfg.unary.send(
+      "/frame/disk-usage",
+      { ...requested, timeRanges: timeRanges.map((tr) => new TimeRange(tr)) },
+      diskUsageRequestZ,
+      diskUsageZ,
+    );
+  }
+
+  /** @returns the channels of params, as the Core takes them in a request. */
+  private async channelsOf(
+    params: channel.Params,
+    project?: project.Lookup,
+  ): Promise<Channels> {
+    const lookups = channel.lookups(params);
     const names = lookups.filter((l): l is string => typeof l === "string");
-    const bounds = new TimeRange(timeRange);
-    return await this.deleter.delete({
-      keys,
+    return {
+      keys: lookups.filter((l): l is channel.Key => typeof l === "number"),
       names,
-      bounds,
       project:
         project == null || names.length === 0
           ? undefined
           : await this.cfg.lookUpProject(project),
-    });
+    };
   }
 }

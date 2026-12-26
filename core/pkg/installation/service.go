@@ -20,11 +20,12 @@ import (
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration of a Service.
 type ServiceConfig struct {
-	// Instrumentation logs an update that the Service cannot read.
+	// Instrumentation logs each detail that the Service cannot read.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
@@ -104,9 +105,9 @@ type Service struct {
 	cfg ServiceConfig
 	// updating lets in one request at a time that changes the version of the Core.
 	updating sync.Mutex
-	// unread is whether the last read of update.json failed. Only the first failure
+	// unread is whether the last read of each detail failed. Only the first failure
 	// logs.
-	unread atomic.Bool
+	unread struct{ update, backups, refused, space atomic.Bool }
 }
 
 // NewService returns the Service for the given configurations.
@@ -122,33 +123,39 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 // Info returns the state of the Core, its newest backup, its free disk space, its
-// update, the version that it undid, and why a client cannot update it. encrypted is
-// whether the connection of that client is encrypted up to this Core.
-func (s *Service) Info(encrypted bool) (Info, error) {
+// update, the version that it refuses, and why a client cannot update it. encrypted is
+// whether the connection of that client is encrypted up to this Core. Info leaves out a
+// detail that it cannot read, and logs why.
+func (s *Service) Info(encrypted bool) Info {
 	info := Info{
 		State:        s.cfg.Reporter.state(),
 		Update:       s.shownUpdate(),
 		UpdateBlocks: s.updateBlocks(encrypted),
 	}
 	if info.State.Data == "" {
-		return info, nil
+		return info
 	}
 	backups, err := listBackups(info.State.Data)
-	if err != nil {
-		return Info{}, err
-	}
+	s.warn(&s.unread.backups, "failed to read the backups of the data", err)
 	if len(backups) > 0 {
 		info.LastBackup = &backups[len(backups)-1]
 	}
-	if info.UndoneVersion, err = undoneVersion(info.State.Data); err != nil {
-		return Info{}, err
-	}
+	info.RefusedVersion, err = refusedVersion(info.State.Data)
+	s.warn(&s.unread.refused, "failed to read the version that the Core refuses", err)
 	free, err := freeSpace(info.State.Data)
-	if err != nil {
-		return Info{}, err
+	s.warn(&s.unread.space, "failed to read the free space of the disk", err)
+	if err == nil {
+		info.FreeSpace = &free
 	}
-	info.FreeSpace = &free
-	return info, nil
+	return info
+}
+
+// warn logs the first of several errors in a row. unread is whether the last one was
+// not nil.
+func (s *Service) warn(unread *atomic.Bool, message string, err error) {
+	if !unread.Swap(err != nil) && err != nil {
+		s.cfg.L.Warn(message, zap.Error(err))
+	}
 }
 
 // Log returns the entries in the last limit bytes of the log, oldest first.
