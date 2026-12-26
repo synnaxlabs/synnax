@@ -84,10 +84,9 @@ func (s *Service) DataTypes(
 }
 
 // TimesWithData returns the parts of tr that storage holds samples of the channel key
-// for,
-// in time order, with none that overlap or touch. The end of a domain, such as when a
-// device goes offline, ends a time range. It returns no time ranges for a channel with
-// no stored samples in tr.
+// for, in time order, with none that overlap or touch. The end of a domain, such as
+// when a device goes offline, ends a time range. It returns no time ranges for a
+// channel with no stored samples in tr.
 func (s *Service) TimesWithData(
 	ctx context.Context,
 	key Key,

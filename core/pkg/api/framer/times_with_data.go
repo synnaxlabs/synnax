@@ -39,8 +39,7 @@ type TimesWithDataResponse struct {
 }
 
 // TimesWithData returns the time ranges in the bounds of req that its channel holds
-// stored
-// samples for. The caller needs the access that a read of the channel needs.
+// stored samples for. The caller needs the access that a read of the channel needs.
 func (s *Service) TimesWithData(
 	ctx context.Context,
 	req TimesWithDataRequest,
