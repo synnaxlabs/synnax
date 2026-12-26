@@ -43,7 +43,7 @@ export const Sign = ({ className }: SignProps): ReactElement | null => {
   if (!live && recorded)
     content = (
       <>
-        <span>{time}</span>
+        <span className={CSS.BE("video-sign", "time")}>{time}</span>
         {gap && age !== "" && (
           <span className={CSS.BE("video-sign", "gap")}>
             Not recorded, picture from {age} before

@@ -175,11 +175,20 @@ describe("Video tab content", () => {
       const time = await controls.findByText("Dec 24 18:33:34.003");
       const note = controls.getByText(/^Not recorded/);
       const bar = screen.getByRole("toolbar").getBoundingClientRect();
-      const tile = screen.getByRole("toolbar").parentElement?.getBoundingClientRect();
-      expect(bar.left - (tile?.left ?? 0)).toBeCloseTo((tile?.right ?? 0) - bar.right);
+      const tile = screen.getByRole("figure").getBoundingClientRect();
+      expect(bar.left - tile.left).toBeCloseTo(tile.right - bar.right);
       expect(time.getBoundingClientRect().left).toBeGreaterThan(bar.left);
       expect(time.scrollWidth).toBe(time.offsetWidth);
       expect(note.scrollWidth).toBeGreaterThan(note.offsetWidth);
+    });
+
+    it("should cut the time before it covers a button", async () => {
+      const controls = await open(200, "gap");
+      await pause(controls);
+      const time = await controls.findByText("Dec 24 18:33:34.003");
+      const live = controls.getByRole("button", LIVE).getBoundingClientRect();
+      expect(time.getBoundingClientRect().right).toBeLessThan(live.left);
+      expect(getComputedStyle(time).textOverflow).toBe("ellipsis");
     });
   });
 });
