@@ -130,8 +130,10 @@ var _ = Describe("The end of a clock", func() {
 		Expect(node.Framer.DeleteTimeRange(
 			ctx,
 			channel.Keys{a, b},
+			telem.NewRangeSeconds(0, 1),
 			telem.NewRangeSeconds(1, 2),
 			telem.NewRangeSeconds(3, 4),
+			telem.NewRangeSeconds(8, 9),
 		)).To(Succeed())
 		Expect(values(a)).To(Equal([]float64{2}))
 		Expect(values(b)).To(Equal([]float64{2}))

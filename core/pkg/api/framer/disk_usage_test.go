@@ -68,6 +68,27 @@ var _ = Describe("DiskUsage", func() {
 		Expect(usage.Unread).To(BeEmpty())
 	})
 
+	It("Should return the space that deleted samples leave in files", func(
+		ctx SpecContext,
+	) {
+		ch := written(ctx)
+		usageOf := func() apiframer.Usage {
+			GinkgoHelper()
+			return MustSucceed(apiSvc.DiskUsage(
+				rootCtx(ctx),
+				apiframer.DiskUsageRequest{Keys: channel.Keys{ch.Key()}},
+			)).Channels[0].Usage
+		}
+		full := usageOf()
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
+			Keys:   channel.Keys{ch.Key()},
+			Bounds: telem.NewRangeSeconds(1, 3),
+		})).Error().ToNot(HaveOccurred())
+		left := usageOf()
+		Expect(left.Size).To(BeNumerically("<", full.Size))
+		Expect(left.Deleted).To(Equal(full.Size - left.Size))
+	})
+
 	It("Should return the size in each time range", func(ctx SpecContext) {
 		ch := written(ctx)
 		usage := MustSucceed(apiSvc.DiskUsage(rootCtx(ctx), apiframer.DiskUsageRequest{
