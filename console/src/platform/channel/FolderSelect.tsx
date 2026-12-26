@@ -27,10 +27,15 @@ const NONE = "";
 export interface FolderSelectProps {
   value: group.Key | undefined;
   onChange: (next: group.Key | undefined) => void;
+  triggerProps?: Group.SelectSingleProps["triggerProps"];
 }
 
 /** Selects the folder of the channel. A folder that it creates sits at the top. */
-export const FolderSelect = ({ value, onChange }: FolderSelectProps): ReactElement => {
+export const FolderSelect = ({
+  value,
+  onChange,
+  triggerProps,
+}: FolderSelectProps): ReactElement => {
   const canCreate = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
   const promptName = Modals.useRename();
   const { updateAsync: create } = Group.useCreate();
@@ -61,6 +66,7 @@ export const FolderSelect = ({ value, onChange }: FolderSelectProps): ReactEleme
       query={FOLDER_QUERY}
       allowNone
       full="x"
+      triggerProps={triggerProps}
       footer={
         <>
           <Menu.Divider />

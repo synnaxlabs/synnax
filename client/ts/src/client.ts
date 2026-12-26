@@ -775,6 +775,7 @@ export default class Synnax extends framer.Client {
       framer: this,
       cache,
       statuses: this.statuses,
+      onConfigChange: (tasks) => this.channels.refreshTaskUses(tasks),
     });
     this.impact = new impact.Client({
       unary,

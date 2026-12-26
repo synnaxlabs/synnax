@@ -85,6 +85,9 @@ export interface DriftedParams extends Pick<
   "configHash" | "rack" | "status"
 > {}
 
+/** The fields that every config write sets. */
+const CONFIG_FIELDS = ["config_hash"];
+
 /**
  * Reports whether a task's live instance has drifted from its stored task: the task is
  * running and the stored config or rack differs from what the instance was deployed
@@ -411,6 +414,8 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   statuses: status.Client;
+  /** Receives the keys of tasks whose config changed on the Core. */
+  onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
 
 interface Parsed {
@@ -476,6 +481,19 @@ export class Client extends query.Retriever<
       },
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
+    const { onConfigChange } = cfg;
+    if (onConfigChange != null)
+      cache.listen({
+        channel: ACTION_CHANNEL_NAME,
+        records: store.name,
+        schema: scopedActionZ,
+        onChange: (changes) => {
+          const changed = changes.filter(({ actions: acts }) =>
+            acts.some((action) => actions.changesField(action, CONFIG_FIELDS)),
+          );
+          if (changed.length > 0) onConfigChange(new Set(changed.map(({ key }) => key)));
+        },
+      });
     cache.listen({
       channel: COMMAND_CHANNEL_NAME,
       records: store.name,

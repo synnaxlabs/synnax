@@ -1,0 +1,54 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel-overview__newest {
+    height: 30rem;
+    border: var(--pluto-border);
+    border-radius: var(--pluto-border-radius-large);
+    background: var(--pluto-gray-l1);
+    overflow: hidden;
+}
+
+.console-channel-overview__folder {
+    min-width: 0;
+    padding-left: 1.5rem;
+}
+
+/* The text of the input starts at its inset, so pull it to the edge of the name. */
+.console-channel-overview__description {
+    margin-left: -0.5rem;
+}
+
+.console-channel-overview__line {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    min-width: 0;
+}
+
+.console-channel-overview__record,
+.console-channel-overview__plain {
+    padding-left: 1.5rem;
+}
+
+.console-channel-overview__record,
+.console-channel-overview__open {
+    min-width: 0;
+}
+
+.console-channel-overview__uses,
+.console-channel-overview__code {
+    padding: 1.5rem;
+}
+
+.console-channel-overview__confirm {
+    padding: 1rem 0 1rem 1.5rem;
+}

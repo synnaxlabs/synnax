@@ -263,6 +263,21 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     return this.store.get(key)?.uses;
   }
 
+  /**
+   * Refetches the uses of each record that the client holds and that affected picks, as
+   * a reference change that names the record does. Call it for a change to a holder that
+   * keeps its links.
+   */
+  refresh(affected: (uses: NonNullable<R["uses"]>) => boolean): void {
+    const keys = this.store.keys().filter((key) => {
+      const uses = this.usesOf(key);
+      return uses != null && affected(uses);
+    });
+    if (keys.length === 0) return;
+    this.name(keys.map(String));
+    this.refetch();
+  }
+
   /** @returns the record with its uses when the query asks for them. */
   compose(record: R, query: Params): R {
     if ((query as Request).includeUses !== true) return record;

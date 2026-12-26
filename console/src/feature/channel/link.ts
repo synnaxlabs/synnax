@@ -7,18 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { LinePlot } from "@/platform/lineplot";
+import { channel } from "@synnaxlabs/client";
+
 import type { Link } from "@/platform/link";
-import { Session } from "@/session";
+import { Panel } from "@/platform/panel";
 
 export const useLink = (): Link.Handler => {
-  const create = LinePlot.useCreate();
-  return async ({ client, key }) => {
-    const channel = await client.channels.retrieve(Number(key));
-    create({
-      name: `${channel.name} Plot`,
-      channels: { y1: [channel.key] },
-      ranges: [Session.Range.RECENT_REF],
-    });
-  };
+  const openTab = Panel.useOpenTab();
+  return async ({ key }) =>
+    openTab({ variant: "resource", resource: channel.resourceID(Number(key)) });
 };

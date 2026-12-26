@@ -17,15 +17,9 @@ import { Ranger } from "@synnaxlabs/pluto";
 import { compare, link } from "@synnaxlabs/x";
 import type { KeyboardEvent, ReactElement } from "react";
 
-import {
-  AddButton,
-  Field,
-  FieldName,
-  RemoveButton,
-  SaveButton,
-  Section,
-} from "@/feature/range/overview/Section";
+import { RemoveButton, SaveButton } from "@/feature/range/overview/buttons";
 import { CSS } from "@/platform/css";
+import { RecordPage } from "@/platform/record-page";
 
 interface RangeKeyProps {
   rangeKey: ranger.Key;
@@ -41,8 +35,8 @@ const Pair = ({ rangeKey, pair, preview }: PairProps): ReactElement => {
   const { update: remove } = Ranger.useDeleteKV();
   const isLink = link.is(pair.value);
   return (
-    <Field
-      name={<FieldName>{pair.key}</FieldName>}
+    <RecordPage.Field
+      name={<RecordPage.FieldName>{pair.key}</RecordPage.FieldName>}
       actions={
         <>
           {isLink && (
@@ -77,13 +71,13 @@ const Pair = ({ rangeKey, pair, preview }: PairProps): ReactElement => {
         placeholder="Value"
         onlyChangeOnBlur
         preview={preview}
-        className={CSS.BE("range-overview", "field-value")}
+        className={CSS.BE("record-page", "field-value")}
         textColor={isLink ? "var(--pluto-primary-z)" : undefined}
         onChange={(value) =>
           update({ rangeKey, range: rangeKey, key: pair.key, value })
         }
       />
-    </Field>
+    </RecordPage.Field>
   );
 };
 
@@ -106,7 +100,7 @@ const PairDraft = ({ rangeKey, onClose }: DraftProps): ReactElement => {
   };
   return (
     <Form.Form<typeof Ranger.kvPairFormSchema> {...form}>
-      <Field
+      <RecordPage.Field
         name={
           <Form.TextField
             path={pairPath.key}
@@ -117,7 +111,7 @@ const PairDraft = ({ rangeKey, onClose }: DraftProps): ReactElement => {
               variant: "shadow",
               placeholder: "Key",
               onKeyDown: handleKeyDown,
-              className: CSS.BE("range-overview", "field-input"),
+              className: CSS.BE("record-page", "field-input"),
             }}
           />
         }
@@ -136,10 +130,10 @@ const PairDraft = ({ rangeKey, onClose }: DraftProps): ReactElement => {
             variant: "shadow",
             placeholder: "Value",
             onKeyDown: handleKeyDown,
-            className: CSS.BE("range-overview", "field-value"),
+            className: CSS.BE("record-page", "field-value"),
           }}
         />
-      </Field>
+      </RecordPage.Field>
     </Form.Form>
   );
 };
@@ -161,16 +155,19 @@ export const MetaData = ({
   onAddingChange,
   preview,
 }: MetaDataProps): ReactElement => (
-  <Section
+  <RecordPage.Section
     title="Metadata"
     icon={<Icon.Details />}
     actions={
       preview ? undefined : (
-        <AddButton tooltip="Add metadata" onClick={() => onAddingChange(true)} />
+        <RecordPage.AddButton
+          tooltip="Add metadata"
+          onClick={() => onAddingChange(true)}
+        />
       )
     }
   >
-    <Flex.Box y empty className={CSS.BE("range-overview", "fields")}>
+    <Flex.Box y empty className={CSS.BE("record-page", "fields")}>
       {pairs.toSorted(byKey).map((pair) => (
         <Pair key={pair.key} rangeKey={rangeKey} pair={pair} preview={preview} />
       ))}
@@ -178,5 +175,5 @@ export const MetaData = ({
         <PairDraft rangeKey={rangeKey} onClose={() => onAddingChange(false)} />
       )}
     </Flex.Box>
-  </Section>
+  </RecordPage.Section>
 );

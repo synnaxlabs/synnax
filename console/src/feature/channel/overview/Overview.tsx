@@ -1,0 +1,95 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/feature/channel/overview/Overview.css";
+
+import { channel, framer } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import {
+  Access,
+  Channel as PChannel,
+  Panel as PlutoPanel,
+  Value,
+} from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
+
+import { Open } from "@/feature/channel/open";
+import { Details } from "@/feature/channel/overview/Details";
+import { Header } from "@/feature/channel/overview/Header";
+import { CalculationSection, Records } from "@/feature/channel/overview/Source";
+import { split } from "@/feature/channel/overview/sources";
+import { CSS } from "@/platform/css";
+import type { Panel } from "@/platform/panel";
+import { RecordPage } from "@/platform/record-page";
+import { UsedBy } from "@/platform/used-by";
+import { Vis } from "@/platform/vis";
+
+interface ChannelProps {
+  ch: channel.Channel;
+}
+
+/** The newest value and the last minutes of data, for a user who can read them. */
+const Newest = ({ ch }: ChannelProps): ReactElement | null => {
+  const canRead = Access.useRetrieveGranted(framer.resourceID(String(ch.key)));
+  if (!canRead || Open.viewOf(ch.payload) !== "plot") return null;
+  return (
+    <div className={CSS.BE("channel-overview", "newest")}>
+      <Vis.InlineCanvas>
+        <Value.Preview channel={ch.key} />
+      </Vis.InlineCanvas>
+    </div>
+  );
+};
+
+const Uses = ({ ch }: ChannelProps): ReactElement | null => {
+  const uses = PChannel.useResultMultiple({
+    where: { key: { in: [ch.key] } },
+    includeUses: true,
+  }).data?.[0]?.uses;
+  if (uses == null) return null;
+  const { sources, outputs, rest } = split(uses);
+  // The calculation has a section of its own, with its expression.
+  const records = sources.filter(({ id }) => id.type !== "calculation");
+  return (
+    <>
+      <CalculationSection ch={ch} />
+      {records.length > 0 && (
+        <Records title="Source" icon={<Icon.Device />} records={records} />
+      )}
+      {outputs.length > 0 && (
+        <Records title="Output" icon={<Icon.Device />} records={outputs} />
+      )}
+      <RecordPage.Section title="Used by" icon={<Icon.UsedBy />}>
+        <div className={CSS.BE("channel-overview", "uses")}>
+          <UsedBy.List kind="channel" uses={rest} />
+        </div>
+      </RecordPage.Section>
+    </>
+  );
+};
+
+const Body = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
+  const ch = PChannel.use({ key: channelKey });
+  const canUpdate = Access.useUpdateGranted(channel.resourceID(channelKey));
+  const canEdit = canUpdate && !ch.builtin;
+  return (
+    <RecordPage.Page>
+      <Header ch={ch} canEdit={canEdit} />
+      <Newest ch={ch} />
+      <Uses ch={ch} />
+      <Details ch={ch} canEdit={canEdit} />
+    </RecordPage.Page>
+  );
+};
+
+export const Overview: Panel.Content = () => {
+  const { key } = PlutoPanel.useTabResource();
+  // A tab can swap its channel in place, so the key drops the state of the last one.
+  return <Body key={key} channelKey={Number(key)} />;
+};

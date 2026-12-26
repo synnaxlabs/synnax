@@ -1,0 +1,179 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+
+.console-record-page__scroll {
+    container: record-page / inline-size;
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+}
+
+.console-record-page {
+    width: 100%;
+    max-width: 175rem;
+    margin: 0 auto;
+    padding: 7rem 7rem 12rem;
+
+    & > * + * {
+        margin-top: 6rem;
+    }
+}
+
+/* The add lines of empty sections sit together, as one short list. */
+.console-record-page__add {
+    width: fit-content;
+    margin-left: -1.5rem;
+
+    & + & {
+        margin-top: 0.5rem;
+    }
+}
+
+/* The actions share the top line with the parents, so the name takes the whole width. */
+.console-record-page__header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2rem;
+    align-items: center;
+
+    & > * {
+        grid-column: 1 / -1;
+    }
+
+    & > .console-record-page__crumbs {
+        grid-column: 1;
+    }
+
+    & > .console-record-page__actions {
+        grid-row: 1;
+        grid-column: 2;
+        justify-self: end;
+    }
+}
+
+/* The parents never wrap. A long name fades instead. */
+.console-record-page__crumbs {
+    gap: 0.5rem;
+    min-width: 0;
+    margin-left: -1.5rem;
+}
+
+/* The parents further up give up their room first. */
+.console-record-page__crumb {
+    min-width: 0;
+    flex-shrink: 4;
+
+    &:last-child {
+        flex-shrink: 1;
+    }
+}
+
+/* Sized and colored as the caret of a Lyra breadcrumb, against the text of a crumb. */
+.console-record-page__separator {
+    flex-shrink: 0;
+    font-size: var(--pluto-p-size);
+    color: var(--pluto-gray-l9);
+    transform: scale(0.9);
+}
+
+.console-record-page__name {
+    min-width: 0;
+    margin-left: -0.5rem;
+}
+
+.console-record-page__caret {
+    display: flex;
+    transition: transform 0.1s ease;
+
+    .console-record-page__section--collapsed & {
+        transform: rotate(-90deg);
+    }
+}
+
+.console-record-page__fields {
+    padding: 1rem;
+}
+
+.console-record-page__field {
+    display: grid;
+    grid-template-columns: 34rem minmax(0, 1fr) auto;
+    gap: 2rem;
+    align-items: center;
+    min-height: 5.5rem;
+    padding: 0 1rem 0 1.5rem;
+    border-radius: var(--pluto-border-radius);
+
+    &:hover {
+        background: var(--pluto-gray-l2);
+    }
+}
+
+.console-record-page__field-name,
+.console-record-page__field-value {
+    min-width: 0;
+}
+
+.console-record-page__field-input {
+    width: calc(100% + 1.5rem);
+    margin-left: -1.5rem;
+}
+
+.console-record-page__field-actions {
+    gap: 0.5rem;
+    opacity: 0;
+
+    .console-record-page__field:hover &,
+    .console-record-page__field:focus-within & {
+        opacity: 1;
+    }
+}
+
+@container record-page (width < 100rem) {
+    .console-record-page {
+        padding: 5rem 4rem 10rem;
+    }
+}
+
+/* Too little room beside the actions, so the parents take a line of their own. */
+@container record-page (width < 90rem) {
+    .console-record-page__header > .console-record-page__crumbs {
+        grid-row: 2;
+        grid-column: 1 / -1;
+    }
+}
+
+@container record-page (width < 72rem) {
+    .console-record-page {
+        padding: 3rem 2rem 8rem;
+    }
+
+    /* Each value goes under its name. */
+    .console-record-page__field {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 0;
+        padding-block: 0.75rem;
+
+        & > .console-record-page__field-name {
+            grid-area: 1 / 1;
+        }
+
+        /* The value's text starts at its input's inset, so pull it to the name. */
+        & > .console-record-page__field-value {
+            grid-area: 2 / 1;
+            margin-left: -1.5rem;
+        }
+
+        & > .console-record-page__field-actions {
+            grid-area: 1 / 2 / 3 / 3;
+        }
+    }
+}
