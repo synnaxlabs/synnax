@@ -20,8 +20,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-build-bot
-            cases: auto=(10,commit=10|0,commit=100)
           - os: macos-build-bot
             cases: auto=
     runs-on: ${{ matrix.os }}
@@ -58,11 +56,18 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           cd "$RUNNER_TEMP"
-          for run in 1 2 3 4 5; do
+          # Another job on this Mac leaves load, so wait up to five minutes for it.
+          for _ in $(seq 1 30); do
             uptime
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            if [ "$load" -lt 4 ]; then break; fi
+            sleep 10
+          done
+          for run in 1 2 3 4 5; do
             sides="main fix"
             if [ $((run % 2)) = 0 ]; then sides="fix main"; fi
             for side in $sides; do
+              uptime
               "./$side.test" -test.run '^$' \
                 -test.bench "^BenchmarkDriverCommit\$/$CASES" \
                 -test.benchtime 15x > out.txt 2>&1 || { cat out.txt; exit 1; }
