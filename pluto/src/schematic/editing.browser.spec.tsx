@@ -341,11 +341,10 @@ const port = (node: string, param: string): xy.XY =>
 const body = (node: string): xy.XY =>
   center(query(`.react-flow__node[data-id="${node}"]`));
 
-/** pointsOf returns the points of a pipe as drawn on the screen. */
-const pointsOf = (edge: string): xy.XY[] => {
-  const path = query(`.react-flow__edge[data-id="${edge}"] path`) as SVGPathElement;
+/** pointsIn returns the points of a path on the screen. */
+const pointsIn = (path: SVGPathElement): xy.XY[] => {
   const ctm = path.getScreenCTM();
-  if (ctm == null) throw new Error(`pipe ${edge} is not on the screen`);
+  if (ctm == null) throw new Error("the path is not on the screen");
   const numbers = (path.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
   const points: xy.XY[] = [];
   for (let i = 0; i + 1 < numbers.length; i += 2) {
@@ -354,6 +353,10 @@ const pointsOf = (edge: string): xy.XY[] => {
   }
   return points;
 };
+
+/** pointsOf returns the points on the screen of a pipe's press zone. */
+const pointsOf = (edge: string): xy.XY[] =>
+  pointsIn(query(`.react-flow__edge[data-id="${edge}"] path`) as SVGPathElement);
 
 const midpoint = (edge: string): xy.XY => {
   const [a, b] = pointsOf(edge);
@@ -4821,13 +4824,25 @@ describe("Schematic editing", () => {
     const end = ({ node, param }: schematic.Handle): xy.XY =>
       node === "j" ? lineEnd("out of group") : port(node, param);
 
-    /** strays returns each line that does not end on the symbols it joins. */
+    // The visible line can end short of the handle, as at the face of a tank.
+    const meets = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 10;
+
+    /** strays returns each line whose press zone or visible line does not end on the
+     * symbols it joins. */
     const strays = (): string[] => {
-      expect(xy.distance(lineEnd("out of group"), body("j"))).toBeLessThan(10);
-      return EDGES.filter(
-        ({ key, source, target }) =>
-          !near(pointsOf(key)[0], end(source)) || !near(lineEnd(key), end(target)),
-      ).map(({ key }) => key);
+      expect(meets(lineEnd("out of group"), body("j"))).toBe(true);
+      const visible = Array.from(
+        document.querySelectorAll<SVGPathElement>(`.${CSS.B("lines")} path`),
+        pointsIn,
+      );
+      return EDGES.filter(({ key, source, target }) => {
+        const [from, to] = [end(source), end(target)];
+        return (
+          !near(pointsOf(key)[0], from) ||
+          !near(lineEnd(key), to) ||
+          !visible.some((l) => meets(l[0], from) && meets(l[l.length - 1], to))
+        );
+      }).map(({ key }) => key);
     };
 
     const linesOf = (): xy.XY[][] => EDGES.map(({ key }) => pointsOf(key));
@@ -4842,20 +4857,25 @@ describe("Schematic editing", () => {
       await renderSchematic(NODES, EDGES, keys);
       expect(strays()).toEqual([]);
       const start = grip();
-      const lines = linesOf();
       await step("pointerdown", start, 1);
       const moves = [
         { x: 10, y: 5 },
         { x: 40, y: 20 },
         { x: 40, y: 60 },
         { x: 90, y: 60 },
-      ];
+      ].map((move) => xy.translate(start, move));
+      const lines: xy.XY[][][] = [];
       for (const move of moves) {
-        await step("pointermove", xy.translate(start, move), 1);
+        await step("pointermove", move, 1);
         expect(strays()).toEqual([]);
+        lines.push(linesOf());
       }
-      expect(linesOf()).not.toEqual(lines);
-      await step("pointerup", xy.translate(start, moves[moves.length - 1]), 0);
+      expect(lines[3]).not.toEqual(lines[0]);
+      // The lines take the same paths when the symbols come back.
+      await step("pointermove", moves[0], 1);
+      expect(linesOf()).toEqual(lines[0]);
+      await step("pointermove", moves[3], 1);
+      await step("pointerup", moves[3], 0);
       expect(strays()).toEqual([]);
     });
   });
@@ -5008,31 +5028,30 @@ describe("Schematic editing", () => {
         pressure: (v) => set(pressure, v),
         level: (v) => set(level, v),
         drawn: async (change) => {
-          recorder.renderLast("Diagram");
+          recorder.renderLast(diagram.Diagram.TYPE);
           recorder.clear();
           await act(async () => {
             change();
             await frame();
             await frame();
           });
-          recorder.renderLast("Diagram");
+          recorder.renderLast(diagram.Diagram.TYPE);
           const texts: Drawn["texts"] = {};
           const rects: Drawn["rects"] = [];
-          [recorder.upper2d, recorder.lower2d].forEach(({ calls }) => {
-            let transform = new DOMMatrix();
-            const at = (x: number, y: number): xy.XY =>
-              xy.construct(new DOMPoint(x, y).matrixTransform(transform));
-            calls.forEach(({ op, args }) => {
-              if (op === "setTransform") transform = new DOMMatrix(args as number[]);
-              else if (op === "fillText") {
-                const [text, x, y] = args as [string, number, number];
+          [recorder.upper2d, recorder.lower2d].forEach(({ calls }) =>
+            canvasTest.replayTransforms(calls).draws.forEach((draw) => {
+              const transform = new DOMMatrix(draw.transform);
+              const at = (x: number, y: number): xy.XY =>
+                xy.construct(new DOMPoint(x, y).matrixTransform(transform));
+              if (draw.op === "fillText") {
+                const [text, x, y] = draw.args as [string, number, number];
                 texts[text] = at(x, y);
-              } else if (op === "rect") {
-                const [x, y, width, height] = args as number[];
+              } else if (draw.op === "rect") {
+                const [x, y, width, height] = draw.args as number[];
                 rects.push(box.construct(at(x, y), at(x + width, y + height)));
               }
-            });
-          });
+            }),
+          );
           return { texts, rects };
         },
       };

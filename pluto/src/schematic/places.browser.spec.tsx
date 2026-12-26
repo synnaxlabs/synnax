@@ -13,7 +13,7 @@ import "@xyflow/react/dist/base.css";
 import { type project, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { deep, uuid, xy } from "@synnaxlabs/x";
+import { deep, scheduler, uuid, xy } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
@@ -46,6 +46,12 @@ const RELEASED_NAMES = [
   "shared_points",
   "valve_panel_a",
 ];
+
+// Text is up to 3 px wider on some systems, so it takes no room.
+const NO_TEXT = ".react-flow__node * { font-size: 0; }";
+
+// More frames than any part takes to draw after the parts it waits for.
+const FRAMES = 6;
 
 const symbol = (
   key: string,
@@ -166,7 +172,10 @@ interface Placed {
 
 interface Places {
   nodes: Record<string, Placed>;
+  /** The zones that take the presses of each line. */
   lines: Record<string, string[]>;
+  /** What the lines draw, and where the drawing sits. */
+  drawing: { at: string; paths: string[] };
   marks: string[];
 }
 
@@ -184,13 +193,18 @@ const attribute = (el: Element, name: string): string =>
 const all = (root: Element, selector: string): Element[] =>
   Array.from(root.querySelectorAll(selector));
 
+const pathsIn = (root: Element, selector: string): string[] => [
+  ...new Set(all(root, selector).map((path) => attribute(path, "d"))),
+];
+
 /**
  * placesOf returns where each part sits, in the units of the schematic, or null before
  * the schematic draws.
  */
 const placesOf = (root: Element): Places | null => {
   const viewport = root.querySelector(".react-flow__viewport");
-  if (viewport == null) return null;
+  const drawing = root.querySelector(".pluto-lines");
+  if (viewport == null || drawing == null) return null;
   const view = viewport.getBoundingClientRect();
   const zoom = new DOMMatrix(getComputedStyle(viewport).transform).a;
   const box = (el: Element): string => {
@@ -216,11 +230,12 @@ const placesOf = (root: Element): Places | null => {
       ]),
     ),
     lines: Object.fromEntries(
-      all(root, ".react-flow__edge").map((edge) => [
-        id(edge),
-        [...new Set(all(edge, "path").map((path) => attribute(path, "d")))],
-      ]),
+      all(root, ".react-flow__edge").map((edge) => [id(edge), pathsIn(edge, "path")]),
     ),
+    drawing: {
+      at: box(drawing),
+      paths: pathsIn(drawing, "g:not(.pluto-lines__mark) > path"),
+    },
     marks: all(root, ".pluto-lines__mark").map(
       (mark) => `${mark.getAttribute("data-mark")} ${attribute(mark, "transform")}`,
     ),
@@ -255,6 +270,7 @@ describe("Schematic places", () => {
     });
     const { container, unmount } = await renderThemed(
       <Wrapper>
+        <style>{NO_TEXT}</style>
         <div style={{ width: 1000, height: 800 }}>
           <Errors.SuspenseBoundary loading={null}>
             <Schematic.Suspended schematicKey={key}>
@@ -279,6 +295,8 @@ describe("Schematic places", () => {
     const places = await vi.waitUntil(
       async () => {
         const { nodes, edges } = await client.schematics.retrieve({ key });
+        // Each part waits for a frame to draw, and a busy machine draws few of them.
+        for (let i = 0; i < FRAMES; i++) await scheduler.nextFrame();
         const drawn = placesOf(container);
         const settled = deep.equal(drawn, last);
         last = drawn;
@@ -288,7 +306,7 @@ describe("Schematic places", () => {
           edges.every((edge) => (drawn.lines[edge.key] ?? []).length > 0);
         return complete ? drawn : null;
       },
-      { timeout: 8000, interval: 100 },
+      { timeout: 10000 },
     );
     await unmount();
     return places;

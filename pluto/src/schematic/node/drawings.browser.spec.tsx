@@ -252,13 +252,15 @@ const drawnOf = (node: Element): Drawn => {
 
 const text = ({ geometry, paint }: Shape): string => `${geometry} | ${paint}`;
 
-const changes = (from: Shape[], to: Shape[]): Record<number, string> =>
-  Object.fromEntries(
-    to.flatMap((shape, i) => {
-      if (shape.geometry !== from[i]?.geometry) return [[i, text(shape)]];
-      return shape.paint === from[i].paint ? [] : [[i, shape.paint]];
-    }),
-  );
+const changes = (from: Shape[], to: Shape[]): Record<number, string> => {
+  const changed: Record<number, string> = {};
+  to.forEach((shape, i) => {
+    if (shape.geometry !== from[i]?.geometry) changed[i] = text(shape);
+    else if (shape.paint !== from[i].paint) changed[i] = shape.paint;
+  });
+  for (let i = to.length; i < from.length; i++) changed[i] = "gone";
+  return changed;
+};
 
 const recordOf = (looks: Map<string, Drawn>): Recorded => {
   const plain = looks.get(PLAIN);
@@ -296,11 +298,14 @@ const draw = async (cases: Case[]): Promise<Record<string, Recorded>> => {
     </Wrapper>,
   );
   // React Flow hides a node until it has measured it.
-  const nodes = await vi.waitUntil(() => {
-    const found = Array.from(container.querySelectorAll(".react-flow__node"));
-    const shown = found.filter((n) => getComputedStyle(n).visibility === "visible");
-    return shown.length === cases.length ? found : null;
-  });
+  const nodes = await vi.waitUntil(
+    () => {
+      const found = Array.from(container.querySelectorAll(".react-flow__node"));
+      const shown = found.filter((n) => getComputedStyle(n).visibility === "visible");
+      return shown.length === cases.length ? found : null;
+    },
+    { timeout: 5000 },
+  );
   const symbols = new Map<string, Map<string, Drawn>>();
   nodes.forEach((node) => {
     const { name, look } = cases[Number(node.getAttribute("data-id"))];
