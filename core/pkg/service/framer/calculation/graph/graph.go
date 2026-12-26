@@ -252,7 +252,9 @@ func (g *Graph) reads(source, target channel.Key) bool {
 				return true
 			}
 		}
-		return false
+		// A dependent that Update compiled again keeps its former links until its own
+		// Update.
+		return slices.ContainsFunc(n.calcDeps, visit)
 	}
 	return visit(source)
 }

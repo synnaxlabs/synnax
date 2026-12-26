@@ -1339,9 +1339,61 @@ var _ = Describe("Graph", func() {
 
 			rename(ctx, bases[0].Key(), "upbase12_old")
 			rename(ctx, calcs[1].Key(), "upbase12")
-			Expect(
-				update(ctx, g, calcs[0]),
-			).To(MatchError(ContainSubstring("circular dependency")))
+			Expect(update(ctx, g, calcs[0])).To(MatchError(graph.ErrCycle))
+		})
+
+		It("Should refuse a read of a dependent that waits for its own update", func(
+			ctx SpecContext,
+		) {
+			raw := channel.Channel{
+				Name:     "swap_raw",
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &raw)
+			})).To(Succeed())
+			low := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "swap_low",
+				Expression: "return swap_raw * 2.0",
+			}))
+			high := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "swap_high",
+				Expression: "return f64(swap_low) * 2.0",
+			}))
+			Expect(add(ctx, g, high)).To(Succeed())
+			// The two calculations trade places, and low changes its type, so its
+			// update compiles high again.
+			setExpression(ctx, &high, "return swap_raw")
+			setExpression(ctx, &low, "return f32(swap_high)")
+			Expect(update(ctx, g, low)).To(MatchError(graph.ErrCycle))
+			Expect(update(ctx, g, high)).To(Succeed())
+			Expect(g.CalculatedKeys().Slice()).To(ConsistOf(high.Key()))
+		})
+
+		It("Should update a channel when an input of another member is deleted", func(
+			ctx SpecContext,
+		) {
+			inputs := []channel.Channel{
+				{Name: "gone_a", DataType: telem.Int64T, Virtual: true},
+				{Name: "gone_x", DataType: telem.Int64T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
+			})).To(Succeed())
+			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+				{Name: "gone_both", Expression: "return gone_a + gone_x"},
+				{Name: "gone_one", Expression: "return gone_a"},
+			}))
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, inputs[1].Key(), false)
+			})).To(Succeed())
+			setExpression(ctx, &calcs[1], "return gone_a * 3")
+			Expect(update(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
 		})
 
 		It("Should not remove shared calculated dependencies", func(ctx SpecContext) {
