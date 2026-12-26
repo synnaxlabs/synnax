@@ -301,7 +301,12 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 		return seg, false, nil
 	}
 	from := int64(seg.Pointers.At(0).Offset) / segment.BlockSize
-	c.sg = pass{key: t.key, com: c.e.committed(t.key, seg), from: from, next: from}
+	c.sg = pass{
+		key:  t.key,
+		com:  c.e.files.committed(t.key, seg),
+		from: from,
+		next: from,
+	}
 	if seg.Clock == t.key {
 		c.sg.rise = &rise{
 			ptrs: seg.Pointers,
@@ -311,15 +316,12 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 			},
 		}
 	}
-	hs := c.e.readHandles(t.key, seg.ID, seg.File)
-	h := hs.take(c.e.budget, c.e.dataFS(seg.File))
-	defer hs.give(h)
-	file, err := h.Hold()
+	file, err := c.e.files.hold(t.key, seg.ID, seg.File)
 	if err != nil {
 		return state.Segment{}, true, err
 	}
-	defer h.Release()
-	c.sg.file = file
+	defer file.release()
+	c.sg.file = file.ReaderAt
 	for c.sg.next*segment.BlockSize < c.sg.com.Length && err == nil {
 		read := c.sg.read
 		c.e.exec(c.step)
@@ -571,8 +573,8 @@ func (c *checker) cutEntry(
 	}
 	// A channel Delete of a key that d claims waits for d to end.
 	defer c.e.askDelete()
-	rd := c.e.segmentReader()
-	defer c.e.giveSegmentReader(rd)
+	rd := c.e.files.reader()
+	defer c.e.files.giveReader(rd)
 	var buf []byte
 	ofs := make([][]*log.Tombstone, len(keys))
 	for i, key := range keys {

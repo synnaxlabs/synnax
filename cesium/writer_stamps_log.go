@@ -374,8 +374,8 @@ func (e *engine) searchStamps(
 	ref state.Ref,
 	at telem.TimeStamp,
 ) (int, telem.TimeStamp, error) {
-	rd := e.segmentReader()
-	defer e.giveSegmentReader(rd)
+	rd := e.files.reader()
+	defer e.files.giveReader(rd)
 	sr := e.openStamps(rd, clock, &state.Edge{Ref: ref, Stamps: []state.Ref{ref}})
 	k, stamp, err := sr.search(at, false)
 	return k, stamp, errors.Join(err, sr.close())
@@ -400,8 +400,8 @@ func (e *engine) stampSeries(
 		return s, nil
 	}
 	s.Data = make([]byte, int(edge.Pointer.Samples)*stampSize)
-	rd := e.segmentReader()
-	defer e.giveSegmentReader(rd)
+	rd := e.files.reader()
+	defer e.files.giveReader(rd)
 	sr := e.openStamps(rd, clock, edge)
 	if err = errors.Join(sr.read(s.Data), sr.close()); err != nil {
 		return telem.Series{}, err
@@ -622,8 +622,8 @@ func (e *engine) checkRanges(clock ChannelKey, ranges []keyRange) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	rd := e.segmentReader()
-	defer e.giveSegmentReader(rd)
+	rd := e.files.reader()
+	defer e.files.giveReader(rd)
 	sr := e.openStamps(rd, clock, edge)
 	for i, r := range ranges[:n] {
 		at := int(r.alignment - from)

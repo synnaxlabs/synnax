@@ -169,7 +169,7 @@ type UnreadFile struct {
 // Identity returns the identity of the database, and what its Open did.
 func (db *DB) Identity() Identity {
 	return Identity{
-		DB:        db.engine.db,
+		DB:        db.engine.files.db,
 		Converted: db.engine.converted,
 		Unread:    db.engine.unread,
 	}

@@ -854,8 +854,8 @@ func (e *engine) deleteRange(
 	defer e.unregister(count)
 	// A channel Delete of a key that the delete claims waits for it to end.
 	defer e.askDelete()
-	rd := e.segmentReader()
-	defer e.giveSegmentReader(rd)
+	rd := e.files.reader()
+	defer e.files.giveReader(rd)
 	d, err := e.beginDelete(rd, keys, clocks, drops, tr)
 	if err != nil {
 		return nil, nil, err
@@ -1202,20 +1202,17 @@ func (r *stampReader) open(sp stampSpan) (*segment.Reader, error) {
 		if err := r.closeHandle(); err != nil {
 			return nil, err
 		}
-		com, err := r.e.readCommitted(r.clock, sp.seg)
+		com, err := r.e.files.readCommitted(r.clock, sp.seg)
 		if err != nil {
 			return nil, err
 		}
-		r.h = r.e.budget.Open(
-			r.e.dataFS(sp.seg.File),
-			names.Data(r.clock, sp.seg.ID, sp.seg.File),
-		)
+		r.h = r.e.files.open(r.clock, sp.seg)
 		r.hSeg, r.com = sp.seg.ID, com
 	}
 	rd := r.rd
 	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
 		if r.own == nil {
-			r.own = r.e.decoder()
+			r.own = r.e.files.decoder()
 		}
 		rd = r.own
 	}
@@ -1225,7 +1222,7 @@ func (r *stampReader) open(sp stampSpan) (*segment.Reader, error) {
 // close closes the handle of the segment that r reads, and gives back the reader that r
 // took to decode a version 2 segment.
 func (r *stampReader) close() error {
-	r.e.giveSegmentReader(r.own)
+	r.e.files.giveReader(r.own)
 	r.own = nil
 	return r.closeHandle()
 }
@@ -1251,14 +1248,11 @@ func (e *engine) variableOffset(
 	k int,
 ) (uint32, error) {
 	p := edge.Pointer
-	com, err := e.readCommitted(key, edge.Segment)
+	com, err := e.files.readCommitted(key, edge.Segment)
 	if err != nil {
 		return 0, err
 	}
-	h := e.budget.Open(
-		e.dataFS(edge.Segment.File),
-		names.Data(key, edge.Segment.ID, edge.Segment.File),
-	)
+	h := e.files.open(key, edge.Segment)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err

@@ -15,7 +15,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -105,14 +104,11 @@ func (e *engine) keyframeEnd(
 			return 0, false, err
 		}
 	}
-	com, err := e.readCommitted(ends.Key, next.Segment)
+	com, err := e.files.readCommitted(ends.Key, next.Segment)
 	if err != nil {
 		return 0, false, err
 	}
-	h := e.budget.Open(
-		e.dataFS(next.Segment.File),
-		names.Data(ends.Key, next.Segment.ID, next.Segment.File),
-	)
+	h := e.files.open(ends.Key, next.Segment)
 	defer func() { err = errors.Join(err, h.Close()) }()
 	first := int64(next.Pointer.Offset)
 	at, err := com.SeekFrom(rd, h, buf, first, uint32(k))
