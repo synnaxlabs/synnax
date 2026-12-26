@@ -98,6 +98,7 @@ var _ = Describe("Clamp", func() {
 		})
 
 		get := func(name string) resolution.Type {
+			GinkgoHelper()
 			return MustBeOK(table.Get(name))
 		}
 
