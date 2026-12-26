@@ -20,7 +20,7 @@ type nextFile struct {
 	// ready is the newest generation whose file is ready.
 	ready uint64
 	// err is the last failure of the file, in its Prepare or at its header, at
-	// failedAt, or nil once it is ready.
+	// failedAt. It is nil before a failure and once the file is ready.
 	err      error
 	failedAt time.Time
 	// asked is true while the log waits for the answer to a Prepare that it asked again

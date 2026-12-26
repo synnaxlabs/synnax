@@ -14,7 +14,7 @@ import "context"
 
 // Loop runs a step each time Wake asks for one, one step at a time.
 type Loop struct {
-	run     func()
+	step    func()
 	stepped chan error
 	wake    chan struct{}
 	exec    func(f func())
@@ -32,7 +32,7 @@ func New(step func() error, exec func(f func()), after <-chan struct{}) *Loop {
 		exec:    exec,
 		after:   after,
 	}
-	l.run = func() { l.stepped <- step() }
+	l.step = func() { l.stepped <- step() }
 	return l
 }
 
@@ -45,9 +45,10 @@ func (l *Loop) Wake() {
 	}
 }
 
-// Run runs a step for each Wake. To stop, it calls stop, then runs a last step and
-// returns nil. A step that returns an error ends Run at once with that error, and stop
-// may then never be called. Call Run once.
+// Run runs a step after a Wake, and one step can serve several Wakes. Once ctx is done
+// and after closes, it calls stop, runs a last step, and returns nil. A step that
+// returns an error, also the last one, ends Run at once with that error, so stop may
+// never be called. Call Run once.
 func (l *Loop) Run(ctx context.Context, stop func()) error {
 	var (
 		done  = ctx.Done()
@@ -69,9 +70,9 @@ func (l *Loop) Run(ctx context.Context, stop func()) error {
 			stop()
 		}
 		if l.exec == nil {
-			l.run()
+			l.step()
 		} else {
-			l.exec(l.run)
+			l.exec(l.step)
 		}
 		if err := <-l.stepped; err != nil {
 			return err

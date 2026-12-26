@@ -222,7 +222,8 @@ type Log struct {
 	file xfs.File
 	size int64
 	gen  uint64
-	// loop runs a step each time entries are queued or the next log is ready.
+	// loop runs a step for queued entries, for a Switch, and for the Prepared that
+	// either of them waits for.
 	loop *loop.Loop
 	mu   struct {
 		sync.Mutex
@@ -466,7 +467,6 @@ func (l *Log) refusal() error {
 // with it, and Run goes on.
 func (l *Log) Run(ctx context.Context) error {
 	l.cfg.Prepare(l.gen + 1)
-	// A failed log goes on, so no step ends the loop.
 	err := l.loop.Run(ctx, func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()

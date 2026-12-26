@@ -73,6 +73,7 @@ var _ = Describe("Loop", func() {
 		l.Wake()
 		close(free)
 		Eventually(started).Should(Receive())
+		Consistently(started).ShouldNot(Receive())
 		cancel()
 		close(after)
 		Eventually(ended).Should(Receive(BeNil()))
@@ -81,17 +82,15 @@ var _ = Describe("Loop", func() {
 	})
 
 	It("Should call stop once, before the last step", func(ctx SpecContext) {
-		var stopped bool
-		seen := make(chan bool, 10)
+		var calls []string
 		l := loop.New(func() error {
-			seen <- stopped
+			calls = append(calls, "step")
 			return nil
 		}, nil, nil)
-		ended, cancel := context.WithCancel(ctx)
+		runCtx, cancel := context.WithCancel(ctx)
 		cancel()
-		Expect(l.Run(ended, func() { stopped = true })).To(Succeed())
-		Expect(seen).To(HaveLen(1))
-		Expect(seen).To(Receive(BeTrue()))
+		Expect(l.Run(runCtx, func() { calls = append(calls, "stop") })).To(Succeed())
+		Expect(calls).To(Equal([]string{"stop", "step"}))
 	})
 
 	It("Should go on after its context ends until after closes", func(ctx SpecContext) {
@@ -99,9 +98,9 @@ var _ = Describe("Loop", func() {
 		l := loop.New(step, nil, after)
 		cancel, stops, ended := start(ctx, l)
 		cancel()
+		Consistently(ended).ShouldNot(Receive())
 		l.Wake()
 		Eventually(steps).Should(Receive())
-		Consistently(ended).ShouldNot(Receive())
 		Expect(stops).To(BeEmpty())
 		close(after)
 		Eventually(ended).Should(Receive(BeNil()))
@@ -139,9 +138,9 @@ var _ = Describe("Loop", func() {
 
 	It("Should return the error of the last step", func(ctx SpecContext) {
 		failed = errors.New("last step failed")
-		ended, cancel := context.WithCancel(ctx)
+		runCtx, cancel := context.WithCancel(ctx)
 		cancel()
-		Expect(loop.New(step, nil, nil).Run(ended, func() {})).To(MatchError(failed))
+		Expect(loop.New(step, nil, nil).Run(runCtx, func() {})).To(MatchError(failed))
 	})
 
 	It("Should run each step on the executor and wait for its end", func(
