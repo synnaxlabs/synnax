@@ -202,7 +202,7 @@ type Environment struct {
 	// Group is the group the environment sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the environment. Absent when the environment is
-	// Core-wide.
+	// global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

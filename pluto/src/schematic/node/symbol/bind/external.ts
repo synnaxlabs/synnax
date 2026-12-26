@@ -7,4 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { SYMBOL } from "@/schematic/node/vessels/tJunction/Primitive";
+export * from "@/schematic/node/symbol/bind/bind";
+export * from "@/schematic/node/symbol/bind/use";

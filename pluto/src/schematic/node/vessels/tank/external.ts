@@ -9,18 +9,27 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { Preview, Symbol } from "@/schematic/node/general/box/Symbol";
+import { Scale } from "@/schematic/node/common/scale";
 import type { Spec } from "@/schematic/node/spec";
-import { Tank } from "@/schematic/node/vessels/tank";
+import { TankForm } from "@/schematic/node/vessels/tank/Form";
+import { Preview, Symbol } from "@/schematic/node/vessels/tank/Symbol";
 
-const NAME = "Box";
+export {
+  add,
+  clearance,
+  release,
+  type Spot,
+  spot,
+} from "@/schematic/node/vessels/tank/nozzles";
 
-export const spec: Spec<"box", schematic.BoxNodeConfig> = {
-  key: "box",
-  name: NAME,
-  Form: (props) => <Tank.Form {...props} showBorderRadius showStrokeWidth />,
+export const spec: Spec<"tank", schematic.TankNodeConfig> = {
+  key: "tank",
+  name: "Tank",
+  Form: TankForm,
   Node: Symbol,
   Preview,
   zIndex: 2,
+  needsPosition: true,
+  colorFallbacks: Scale.colorFallbacks,
   labelInside: true,
 };

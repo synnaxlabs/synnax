@@ -8,31 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { ReactElement } from "react";
 
-import { Color } from "@/color";
-import { CSS } from "@/css";
 import { colorFallbacks, SetpointForm } from "@/schematic/node/general/setpoint/Form";
-import { Primitive } from "@/schematic/node/general/setpoint/primitive";
-import { Symbol } from "@/schematic/node/general/setpoint/Symbol";
+import { Preview, Symbol } from "@/schematic/node/general/setpoint/Symbol";
 import type { Spec } from "@/schematic/node/spec";
-
-const Preview = ({
-  label: _label,
-  fillColor,
-  ...rest
-}: schematic.SetpointNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return (
-    <Primitive.Setpoint
-      {...rest}
-      fillColor={resolve(fillColor)}
-      onSend={() => {}}
-      className={CSS.BM("setpoint", "preview")}
-      disabled
-    />
-  );
-};
 
 export const spec: Spec<"setpoint", schematic.SetpointNodeConfig> = {
   key: "setpoint",

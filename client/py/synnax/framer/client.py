@@ -192,7 +192,7 @@ class Client:
         time_of has no stored sample at one of them. While the disk of the Core is full,
         a write fails with a DiskFullError.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :raises ValidationError: If channels or time_groups names "time", which holds
@@ -309,8 +309,8 @@ class Client:
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Core-wide
-            part. Without it, a name that several projects hold fails with a
+            the project. A name starts at the top of the project or of the Global tier.
+            Without it, a name that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :returns: An Iterator over the given channels within the provided time
         range. See the Iterator documentation for more.
@@ -367,8 +367,8 @@ class Client:
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Core-wide
-            part. Without it, a name that several projects hold fails with a
+            the project. A name starts at the top of the project or of the Global tier.
+            Without it, a name that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :returns: An AsyncIterator over the given channels within the provided time
             range. See the AsyncIterator documentation for more.
@@ -450,7 +450,7 @@ class Client:
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :raises ValidationError: If time is given for a write of more than one channel,
@@ -538,7 +538,7 @@ class Client:
         StrideReduction keeps every factor-th sample. A LimitReduction reduces each
         channel to about point_limit points. Defaults to keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
@@ -574,7 +574,7 @@ class Client:
         :param tr: The time range to look in.
         :param channel: The key or name of the channel.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :returns: The time ranges in time order, cut to tr, with none that overlap or
@@ -609,7 +609,7 @@ class Client:
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
         keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         """
@@ -639,7 +639,7 @@ class Client:
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
         keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         """
@@ -690,8 +690,8 @@ class Client:
         :param n: The maximum number of samples to read from each channel. A read of
             all channels over 256 MiB fails.
         :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Core-wide
-            part. Without it, a name that several projects hold fails with a
+            the project. A name starts at the top of the project or of the Global tier.
+            Without it, a name that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item.
@@ -741,7 +741,7 @@ class Client:
         that the access changed, which can cover several access changes. Called after
         a logged warning. The stream continues, and the missed changes never arrive.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         """
@@ -803,7 +803,7 @@ class Client:
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param keep_ranges: keeps the data inside every range that exists when the

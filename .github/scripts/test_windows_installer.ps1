@@ -312,6 +312,15 @@ function Invoke-User([string]$script) {
     }
 }
 
+# Puts a shortcut on the desktop, with the name that the Console uses.
+function Add-Shortcut([string]$target) {
+    $path = "$([Environment]::GetFolderPath('Desktop'))\Synnax.lnk"
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+    $link.TargetPath = $target
+    $link.Save()
+    return $path
+}
+
 function Get-Hash([string]$path) { return (Get-FileHash $path).Hash }
 
 $admin = ([Security.Principal.WindowsPrincipal](
@@ -629,7 +638,10 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     Assert (Test-Path $update) "the updates before this check left no $update"
     # Uninstall-Core also waits until this file is gone.
     Set-Content "$synnax.waiting" "A Core that waits"
+    $shortcut = Add-Shortcut "$env:SystemRoot\notepad.exe"
     Uninstall-Core
+    Assert (Test-Path $shortcut) "the uninstaller removed the shortcut of the Console"
+    Remove-Item $shortcut
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (-not (Test-Path $update)) "the uninstaller left $update"
@@ -719,8 +731,10 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Invoke-Core "service", "stop"
     Edit-Core { Set-Content $synnax "no program" }
+    $shortcut = Add-Shortcut $synnax
     # This also waits until the service is gone.
     Uninstall-Core
+    Assert (-not (Test-Path $shortcut)) "the uninstaller left the shortcut of the Core"
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (Test-Path $data) "the uninstaller removed the data"

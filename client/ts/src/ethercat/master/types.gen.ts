@@ -152,9 +152,7 @@ const masterZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the master sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
-  /**
-   * project is the project that holds the master. Absent when the master is Core-wide.
-   */
+  /** project is the project that holds the master. Absent when the master is global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type MasterZSchema = typeof masterZSchema;

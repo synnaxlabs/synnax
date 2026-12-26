@@ -8,32 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { ReactElement } from "react";
 
-import { Color } from "@/color";
 import {
   colorFallbacks,
   OffPageReferenceForm,
 } from "@/schematic/node/general/offPageReference/Form";
-import { Primitive } from "@/schematic/node/general/offPageReference/primitive";
-import { Symbol } from "@/schematic/node/general/offPageReference/Symbol";
+import { Preview, Symbol } from "@/schematic/node/general/offPageReference/Symbol";
 import type { Spec } from "@/schematic/node/spec";
-
-const Preview = ({
-  label: _,
-  fillColor,
-  ...rest
-}: schematic.OffPageReferenceNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return (
-    <Primitive.OffPageReference
-      label="Off page"
-      {...rest}
-      fillColor={resolve(fillColor)}
-      orientation="right"
-    />
-  );
-};
 
 export const spec: Spec<"off_page_reference", schematic.OffPageReferenceNodeConfig> = {
   key: "off_page_reference",
