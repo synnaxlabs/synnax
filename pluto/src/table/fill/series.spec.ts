@@ -86,8 +86,12 @@ describe("a series that a fill continues", () => {
       expect(follow(line, expected.length, Fill.textAfter)).toEqual(expected);
     });
 
-    it("should repeat a name that cannot count down", () => {
-      expect(follow(["Heater 0"], -1, Fill.textAfter)).toEqual(["Heater 0"]);
+    it.each<[string, string, string[]]>([
+      ["a name", "Heater 1", ["Heater 0", "Heater 1"]],
+      ["the last number of a name", "Tank 2 PT 1", ["Tank 2 PT 0", "Tank 2 PT 1"]],
+      ["a name whose last number is zero", "Tank 2 PT 0", ["Tank 2 PT 0"]],
+    ])("should count %s down to zero, then repeat it", (_, text, expected) => {
+      expect(follow([text], -expected.length, Fill.textAfter)).toEqual(expected);
     });
   });
 });

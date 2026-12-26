@@ -37,31 +37,33 @@ const describeMissing = (missing: string[][]): string => {
   return `There is no single match for ${strings.naturalLanguageJoin(listed)}. Set the channels of these cells by hand.`;
 };
 
-export interface UseFillParams {
-  /** Receives the source cells and the cells that the fill changed. */
-  onFill: (cells: string[]) => void;
+export interface FillOptions extends Extent {
+  /** The cells to repeat. */
+  selected: string[];
+  /** @returns whether the fill still applies once its channels are looked up. */
+  isCurrent: () => boolean;
 }
 
 /**
  * @returns a function that fills the table in scope as {@link planOf} lays it out, in
- * one undo step. A warning lists the channels that it could not find.
+ * one undo step. A warning lists the channels that it could not find. It resolves to
+ * the source cells and the cells that it changed, or to null when it changed none.
  */
-export const useFill = ({
-  onFill,
-}: UseFillParams): ((options: Extent & { selected: string[] }) => void) => {
+export const useFill = (): ((options: FillOptions) => Promise<string[] | null>) => {
   const client = Synnax.use();
   const getCurrent = useGetCurrent({ key: Scope.use() });
   const dispatch = useSingleDispatch();
-  const handleError = Status.useErrorHandler();
+  const handleError = Status.useAsyncErrorHandler();
   const addStatus = Status.useAdder();
-  return (options) =>
-    handleError(async () => {
+  return async (options) => {
+    let block: string[] | null = null;
+    await handleError(async () => {
       if (client == null)
         throw new DisconnectedError("Cannot fill cells: no Core connected.");
       // An edit that lands during the lookups must not change what the preview showed.
       const current = getCurrent();
       if (current == null) return;
-      const { selected } = options;
+      const { selected, isCurrent } = options;
       const held = await client.channels.retrieve(sourcesOf(current, selected));
       const base = { ...options, sources: new Map(held.map((ch) => [ch.key, ch])) };
       const { names = [] } = planOf(current, { ...base, named: new Map() }) ?? {};
@@ -70,11 +72,11 @@ export const useFill = ({
           ? []
           : await client.channels.retrieve({ where: { name: { in: names } } });
       const plan = planOf(current, { ...base, named: byName(names, found) });
-      if (plan == null || plan.cells.length === 0) return;
+      if (plan == null || plan.cells.length === 0 || !isCurrent()) return;
       const { actions, cells, missing } = plan;
       dispatch(actions);
       const filled = cells.map(({ key }) => key);
-      onFill(options.count > 0 ? [...selected, ...filled] : [...filled, ...selected]);
+      block = options.count > 0 ? [...selected, ...filled] : [...filled, ...selected];
       if (missing.length === 0) return;
       addStatus({
         variant: "warning",
@@ -82,4 +84,6 @@ export const useFill = ({
         description: describeMissing(missing),
       });
     }, "Failed to fill cells");
+    return block;
+  };
 };

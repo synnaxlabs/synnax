@@ -10,17 +10,16 @@
  */
 
 .pluto-table-frame__fill-handle {
-    --size: 1.25rem;
+    --pluto-table-fill-handle-size: 1.25rem;
 
     position: absolute;
     z-index: 11;
     box-sizing: content-box;
-    width: var(--size);
-    height: var(--size);
-    margin: calc(var(--size) / -2 - var(--pluto-border-width));
+    width: var(--pluto-table-fill-handle-size);
+    height: var(--pluto-table-fill-handle-size);
+    margin: calc(var(--pluto-table-fill-handle-size) / -2 - var(--pluto-border-width));
     background: var(--pluto-primary-z);
     border: var(--pluto-border-width) solid var(--pluto-gray-l0);
-    border-radius: 0.25rem;
     cursor: crosshair;
 
     /* A press just beside the square takes it too. */

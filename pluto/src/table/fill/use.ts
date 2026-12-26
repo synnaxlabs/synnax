@@ -10,7 +10,7 @@
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { box, deep, xy } from "@synnaxlabs/x";
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useState } from "react";
 
 import { extentAt } from "@/table/fill/extent";
 import type { Extent } from "@/table/fill/plan";
@@ -32,9 +32,9 @@ export interface UseProps {
 }
 
 export interface UseReturn {
-  /** The selected block, which has the handle, or null when there is none. */
+  /** The selected block, which has the handle, or null when no drag can start. */
   block: Block | null;
-  /** How far the drag goes, or null between drags. */
+  /** How far the drag goes, or null between drags. It stays until the fill lands. */
   extent: Extent | null;
   /** Handles a press on the handle. */
   press: Cursor.UseDragStart;
@@ -52,9 +52,27 @@ export const use = ({
 }: UseProps): UseReturn => {
   const block = enabled ? blockOf(rows, selected) : null;
   const [extent, setExtent, extentRef] = useCombinedStateAndRef<Extent | null>(null);
+  // The cells that a released drag repeats, while the fill looks up its channels.
+  const [filling, setFilling] = useState<string[] | null>(null);
   const stateRef = useSyncedRef({ rows, columns, block, selected });
-  const fill = useFill({ onFill: onSelect });
+  const fill = useFill();
 
+  const end = (): void => {
+    setExtent(null);
+    setFilling(null);
+    Cursor.clearGlobalStyle();
+  };
+  const release = async (extent: Extent, selected: string[]): Promise<void> => {
+    setFilling(selected);
+    Cursor.clearGlobalStyle();
+    const isCurrent = () => extentRef.current === extent;
+    const cells = await fill({ ...extent, selected, isCurrent });
+    if (!isCurrent()) return;
+    end();
+    // A selection that someone makes in the meantime stays.
+    if (cells != null && deep.equal(stateRef.current.selected, selected))
+      onSelect(cells);
+  };
   const press = Cursor.useDrag({
     // The table keeps the focus, so its keys still act on the selection.
     preventDefault: true,
@@ -79,29 +97,32 @@ export const use = ({
     },
     onEnd: (_: box.Box, e: PointerEvent) => {
       const done = extentRef.current;
-      setExtent(null);
-      Cursor.clearGlobalStyle();
       const { block, selected } = stateRef.current;
-      if (done == null || block == null || e.type === "pointercancel") return;
-      if (done.count !== 0) fill({ ...done, selected });
+      const isCanceled = block == null || e.type === "pointercancel";
+      if (done == null || done.count === 0 || isCanceled) end();
+      else void release(done, selected);
     },
   });
-  const isFilling = extent != null;
+  const isActive = extent != null;
   useEffect(() => {
-    if (!isFilling) return;
+    if (!isActive) return;
     const listeners = new AbortController();
     const handleKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
       // The selection stays.
       e.stopPropagation();
-      setExtent(null);
-      Cursor.clearGlobalStyle();
+      end();
     };
     window.addEventListener("keydown", handleKey, {
       capture: true,
       signal: listeners.signal,
     });
     return () => listeners.abort();
-  }, [isFilling]);
-  return { block, extent: block == null ? null : extent, press };
+  }, [isActive]);
+  const isShown = block != null && (filling == null || deep.equal(filling, selected));
+  return {
+    block: filling == null ? block : null,
+    extent: isShown ? extent : null,
+    press,
+  };
 };

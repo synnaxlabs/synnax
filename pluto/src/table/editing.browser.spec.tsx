@@ -18,7 +18,7 @@ import { box, DataType, id } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useEffect, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { Channel } from "@/channel";
@@ -434,7 +434,7 @@ describe("Table editing", () => {
           { units: "u1", channel: second.key },
           { units: "u1", channel: third.key },
         ]);
-      expect(previews()).toHaveLength(0);
+      await expect.poll(previews).toHaveLength(0);
       expect(onSelectionChange).toHaveBeenLastCalledWith([
         "a1",
         "b1",
@@ -513,6 +513,61 @@ describe("Table editing", () => {
         .poll(async () => (await stored("b2")).config)
         .toMatchObject({ units: "u1", channel: second.key });
       spy.mockRestore();
+    });
+
+    describe("while the fill looks up its channels", () => {
+      // Releases a drag over one cell, and holds its first lookup until land is called.
+      const release = async () => {
+        const [first, second] = await createChannels(1, 2);
+        const rendered = await setup({ start: ["b1"], channel: first.key });
+        const to = dragBy(1);
+        await expect.poll(texts).toEqual([second.name]);
+        const retrieve = client.channels.retrieve.bind(client.channels);
+        const { promise: held, resolve: land } = Promise.withResolvers<void>();
+        const spy = vi
+          .spyOn(client.channels, "retrieve")
+          .mockImplementationOnce(async () => {
+            await held;
+            return await retrieve([first.key]);
+          });
+        pointer("Up", document.body, to);
+        await expect.poll(() => spy.mock.calls.length).toBeGreaterThan(0);
+        const channelOf = async () => (await rendered.stored("b2")).config;
+        return { ...rendered, second, land, channelOf };
+      };
+
+      afterEach(() => void vi.restoreAllMocks());
+
+      it("should keep the preview and let no other drag start", async () => {
+        const { second, land, channelOf } = await release();
+        expect(texts()).toEqual([second.name]);
+        expect(document.querySelector(HANDLE)).toBeNull();
+        land();
+        await expect.poll(channelOf).toMatchObject({ channel: second.key });
+        await expect.poll(previews).toHaveLength(0);
+        expect(document.querySelector(HANDLE)).not.toBeNull();
+      });
+
+      it("should fill nothing after Escape", async () => {
+        const { land, channelOf, onSelectionChange } = await release();
+        await userEvent.keyboard("{Escape}");
+        expect(previews()).toHaveLength(0);
+        expect(document.querySelector(HANDLE)).not.toBeNull();
+        land();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(await channelOf()).toMatchObject({ channel: 0 });
+        expect(onSelectionChange).not.toHaveBeenCalled();
+      });
+
+      it("should keep a selection that a person makes", async () => {
+        const { second, land, channelOf, onSelectionChange } = await release();
+        await userEvent.click(cellOf("a3"));
+        expect(previews()).toHaveLength(0);
+        land();
+        await expect.poll(channelOf).toMatchObject({ channel: second.key });
+        await expect.poll(() => document.querySelector(HANDLE)).not.toBeNull();
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a3"]);
+      });
     });
 
     it("should keep the focus of the table and select no text", async () => {

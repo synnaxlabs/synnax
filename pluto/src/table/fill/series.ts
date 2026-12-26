@@ -39,14 +39,8 @@ const evenStep = (values: number[]): number | null => {
 
 const isPadded = (digits: string): boolean => digits.startsWith("0");
 
-/**
- * @returns the names that can come after the one at index, when the line repeats cycle
- * more times. A negative cycle goes the other way. Names with the same words around
- * their numbers continue with the step between them. A lone name counts one number up,
- * so it has a name for each of its numbers. A name with no number, or with an uneven
- * step, repeats. No number goes below zero.
- */
-export const namesAfter = (line: Line, index: number, cycle: number): string[] => {
+// guessesAfter is namesAfter with a null for each name that would go below zero.
+const guessesAfter = (line: Line, index: number, cycle: number): (string | null)[] => {
   const text = line[index];
   if (text == null) return [];
   const own = parse(text);
@@ -56,38 +50,46 @@ export const namesAfter = (line: Line, index: number, cycle: number): string[] =
     const name = other == null ? null : parse(other);
     return name != null && hasSameWords(name, own) ? [name] : [];
   });
-  const write = (offsets: number[]): string[] => {
+  const write = (offsets: number[]): string | null => {
     const next = numbers.map((digits, i) => Number(digits) + offsets[i]);
-    if (next.some((n) => n < 0)) return [];
+    if (next.some((n) => n < 0)) return null;
     const padded = next.map((n, i) => {
       const widths = alike.map(({ numbers }) => numbers[i]).filter(isPadded);
       return String(n).padStart(Math.max(0, ...widths.map((w) => w.length)), "0");
     });
-    return [words.map((word, i) => word + (padded[i] ?? "")).join("")];
+    return words.map((word, i) => word + (padded[i] ?? "")).join("");
   };
   if (alike.length === 1)
-    return numbers.flatMap((_, i) =>
-      write(numbers.map((_, j) => (i === j ? cycle : 0))),
-    );
+    return numbers.map((_, i) => write(numbers.map((_, j) => (i === j ? cycle : 0))));
   const steps = numbers.map((_, i) =>
     evenStep(alike.map(({ numbers }) => Number(numbers[i]))),
   );
   if (steps.some((step) => step == null)) return [text];
-  return write(steps.map((step) => (step ?? 0) * alike.length * cycle));
+  return [write(steps.map((step) => (step ?? 0) * alike.length * cycle))];
 };
+
+/**
+ * @returns the names that can come after the one at index, when the line repeats cycle
+ * more times. A negative cycle goes the other way. Names with the same words around
+ * their numbers continue with the step between them. A lone name counts one number up,
+ * so it has a name for each of its numbers. A name with no number, or with an uneven
+ * step, repeats. No number goes below zero.
+ */
+export const namesAfter = (line: Line, index: number, cycle: number): string[] =>
+  guessesAfter(line, index, cycle).filter((name) => name != null);
 
 const decimalsOf = (text: string): number => text.split(".")[1]?.length ?? 0;
 
 /**
  * @returns the text that comes after the one at index, when the line repeats cycle more
  * times. Numbers keep their step, and a lone number repeats, as in a spreadsheet. Any
- * other text continues as {@link namesAfter} does, and a lone one counts up its last
- * number.
+ * other text continues as {@link namesAfter} does. A lone one counts its last number,
+ * and repeats when that number would go below zero.
  */
 export const textAfter = (line: Line, index: number, cycle: number): string => {
   const text = line[index];
   if (text == null) return "";
-  if (!NUMBER.test(text)) return namesAfter(line, index, cycle).at(-1) ?? text;
+  if (!NUMBER.test(text)) return guessesAfter(line, index, cycle).at(-1) ?? text;
   const numbers = line.filter((t): t is string => t != null && NUMBER.test(t));
   const decimals = Math.max(...numbers.map(decimalsOf));
   const scale = 10 ** decimals;
