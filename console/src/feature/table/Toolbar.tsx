@@ -290,14 +290,18 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const levels = selection.values("level");
   const tabs: Properties.TabKey[] = ["arrange", "style"];
   if (timeouts.length > 0 || precisions.length > 0) tabs.push("telemetry");
-  const readouts = Array.from(cellsByKey.values()).filter(
-    (cell) => cell.variant === "readout",
+  const readouts = Array.from(cellsByKey).flatMap(([key, cell]) =>
+    cell.variant === "readout" ? [{ key, cell }] : [],
   );
-  const kinds = Readout.useKinds(readouts);
+  const kinds = Readout.useKinds(readouts.map(({ cell }) => cell));
   // Only a number draws a redline.
-  const hasRedline =
-    readouts.length === cellsByKey.size && kinds.every((kind) => kind === "number");
-  if (hasRedline) tabs.push("redline");
+  const numbers = readouts.filter((_, i) => kinds[i] === "number");
+  const redlineSelection = MultiEdit.selection<Table.Cell.Config>({
+    configs: new Map(numbers.map(({ key, cell }) => [key, cell])),
+    fields: Category.FIELDS,
+    onChange: (updates) => dispatch(toActions(updates)),
+  });
+  if (numbers.length > 0) tabs.push("redline");
   const reach = ({ length }: unknown[]): ReactElement => (
     <MultiEdit.Reach count={length} total={cellsByKey.size} />
   );
@@ -387,10 +391,10 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
           )}
         </Form.Sections>
       </Tabs.Content>
-      {hasRedline && (
+      {numbers.length > 0 && (
         <Tabs.Content itemKey="redline">
           <Form.Sections x>
-            <RedlineSections selection={selection} />
+            <RedlineSections selection={redlineSelection} reach={reach(numbers)} />
           </Form.Sections>
         </Tabs.Content>
       )}
@@ -419,11 +423,13 @@ const bandsOf = ({ bands }: color.Scale) =>
 
 interface RedlineSectionsProps {
   selection: MultiEdit.Selection<Table.Cell.Config>;
+  /** Tells how many of the selected cells the sections edit. */
+  reach: ReactElement;
 }
 
 // Shows the bands that every cell holds, or no bands marked Mixed. A band edit sets
 // the bands of every cell, and an option edit keeps each cell's own bands.
-const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
+const RedlineSections = ({ selection, reach }: RedlineSectionsProps): ReactElement => {
   const redlines = selection.values("redline").map((r) => r ?? EMPTY_REDLINE);
   const mixed = MultiEdit.common(redlines.map(bandsOf)) == null;
   const smooth = MultiEdit.common(redlines.map((r) => r.smooth));
@@ -454,11 +460,14 @@ const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
         path={redlinePath.redline}
         smoothMixed={smooth == null}
         actions={
-          mixed && (
-            <Text.Text level="small" color={9}>
-              Mixed
-            </Text.Text>
-          )
+          <>
+            {reach}
+            {mixed && (
+              <Text.Text level="small" color={9}>
+                Mixed
+              </Text.Text>
+            )}
+          </>
         }
       />
     </Form.Form>

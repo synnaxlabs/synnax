@@ -893,50 +893,55 @@ describe("table/Toolbar", () => {
     expect(await screen.findByText("Mixed")).toBeDefined();
   });
 
-  it("hides the redline when a selected cell is not a readout cell", async () => {
-    await renderTable(TabToolbar, {
-      table: {
-        name: uniqueName("table"),
-        ...createCellRow({
-          a: { variant: "text", value: "Cell A" },
-          b: { variant: "readout" },
-        }),
-      },
-      preloadedState: (key) =>
-        createPreloadedState(key, {
-          selectedCells: ["a", "b"],
-          propertiesTab: "redline",
-        }),
-    });
-    await screen.findByText("Arrange");
-    expect(screen.queryByText("Redline")).toBeNull();
-  });
-
-  it("hides the redline when a selected readout shows text", async () => {
+  it("edits the redline of only the readouts that show a number", async () => {
     const channel = await client.channels.create({
       name: uniqueName("text"),
       dataType: DataType.STRING,
       virtual: true,
     });
-    await renderTable(TabToolbar, {
+    const enumeration = await client.enumerations.create({
+      name: uniqueName("states"),
+      entries: [{ key: uuid.create(), value: 0, name: "Off" }],
+    });
+    const { key, result } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
-          a: { variant: "readout" },
-          b: { variant: "readout", channel: channel.key },
+          a: { variant: "text", value: "Cell A" },
+          b: { variant: "readout" },
+          c: {
+            variant: "readout",
+            channel: channel.key,
+            redline: { bands: [createBand("x", 5)] },
+          },
+          d: {
+            variant: "readout",
+            enumeration: enumeration.key,
+            redline: { bands: [createBand("y", 6)] },
+          },
         }),
       },
       preloadedState: (key) =>
         createPreloadedState(key, {
-          selectedCells: ["a", "b"],
-          propertiesTab: "telemetry",
+          selectedCells: ["a", "b", "c", "d"],
+          propertiesTab: "redline",
         }),
     });
-    await screen.findByText("Number format");
-    await waitFor(() => expect(screen.queryByText("Redline")).toBeNull());
+    await screen.findByText("1 of 4");
+    expect(screen.queryByText("Mixed")).toBeNull();
+    fireEvent.click(screen.getByText("Add band"));
+    await waitFor(() => expect(bandInputs(result.container)).toHaveLength(1));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const thresholds = ["b", "c", "d"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "readout" ? c.redline.bands.map((b) => b.threshold) : [];
+      });
+      expect(thresholds).toEqual([[0], [5], [6]]);
+    });
   });
 
-  it("hides the redline when a selected readout shows names", async () => {
+  it("hides the redline when no selected cell shows a number", async () => {
     const enumeration = await client.enumerations.create({
       name: uniqueName("states"),
       entries: [{ key: uuid.create(), value: 0, name: "Off" }],
@@ -945,7 +950,7 @@ describe("table/Toolbar", () => {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
-          a: { variant: "readout" },
+          a: { variant: "text", value: "Cell A" },
           b: { variant: "readout", enumeration: enumeration.key },
         }),
       },
