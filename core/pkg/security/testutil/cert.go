@@ -60,8 +60,9 @@ func ReadDir(dir string) map[string]string {
 	ginkgo.GinkgoHelper()
 	files := make(map[string]string)
 	for _, entry := range testutil.MustSucceed(os.ReadDir(dir)) {
-		path := filepath.Join(filepath.Clean(dir), entry.Name())
-		files[entry.Name()] = string(testutil.MustSucceed(os.ReadFile(path)))
+		path := filepath.Join(dir, entry.Name())
+		data := testutil.MustSucceed(os.ReadFile(filepath.Clean(path)))
+		files[entry.Name()] = string(data)
 	}
 	return files
 }
