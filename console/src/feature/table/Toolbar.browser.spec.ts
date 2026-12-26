@@ -927,7 +927,10 @@ describe("table/Toolbar", () => {
           propertiesTab: "redline",
         }),
     });
-    await screen.findByText("1 of 4");
+    const header = (await screen.findByText("1 of 4")).closest(
+      ".lyra-form-section__header",
+    );
+    expect(header?.textContent).toBe("Bands1 of 4");
     fireEvent.click(screen.getByText("Add band"));
     await waitFor(() => expect(bandInputs(result.container)).toHaveLength(1));
     await waitFor(async () => {
