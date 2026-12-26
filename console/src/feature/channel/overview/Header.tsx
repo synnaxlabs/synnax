@@ -97,12 +97,7 @@ const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
     setRefused(issue == null ? null : { text, message: issue });
     if (issue == null && text !== stored) update({ key: ch.key, description: text });
   };
-  if (!canEdit)
-    return stored === "" ? null : (
-      <Text.Text color={9} className={CSS.BE("channel-overview", "description")}>
-        {stored}
-      </Text.Text>
-    );
+  if (!canEdit) return stored === "" ? null : <Text.Text color={9}>{stored}</Text.Text>;
   return (
     <Input.Item
       helpText={refused?.message}
@@ -122,9 +117,13 @@ const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
 
 const FOLDER_TRIGGER_PROPS = {
   variant: "text",
+  size: "small",
+  icon: <Icon.Group />,
   hideCaret: true,
   textColor: 9,
   "aria-label": "Folder",
+  clearable: false,
+  className: CSS.BE("channel-overview", "folder-trigger"),
 } as const;
 
 const REPLACED_ITEMS: MenuItemKey[] = ["open"];
@@ -181,15 +180,17 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
       </Text.Text>
     );
   return (
-    <FolderSelect
-      value={ch.group ?? undefined}
-      onChange={(next) =>
-        handleError(async () => {
-          await client?.channels.setGroup([ch.key], next ?? null);
-        }, `Failed to change the folder of ${ch.name}`)
-      }
-      triggerProps={FOLDER_TRIGGER_PROPS}
-    />
+    <div className={CSS.BE("channel-overview", "folder-select")}>
+      <FolderSelect
+        value={ch.group ?? undefined}
+        onChange={(next) =>
+          handleError(async () => {
+            await client?.channels.setGroup([ch.key], next ?? null);
+          }, `Failed to change the folder of ${ch.name}`)
+        }
+        triggerProps={FOLDER_TRIGGER_PROPS}
+      />
+    </div>
   );
 };
 

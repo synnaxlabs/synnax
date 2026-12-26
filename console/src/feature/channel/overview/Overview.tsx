@@ -47,13 +47,22 @@ const Newest = ({ ch }: ChannelProps): ReactElement | null => {
   );
 };
 
-const Uses = ({ ch }: ChannelProps): ReactElement | null => {
+/** Drops the direction, so uses that all read show with no heading of their own. */
+const withoutDirection = ({ id }: channel.Use): UsedBy.Use => ({ id });
+
+interface UsesProps extends ChannelProps {
+  /** Shows between what feeds the channel and what uses it. */
+  children: ReactElement;
+}
+
+const Uses = ({ ch, children }: UsesProps): ReactElement | null => {
   const uses = PChannel.useResultMultiple({
     where: { key: { in: [ch.key] } },
     includeUses: true,
   }).data?.[0]?.uses;
-  if (uses == null) return null;
+  if (uses == null) return children;
   const { sources, outputs, rest } = split(uses);
+  const written = rest.some(({ direction }) => direction === "write");
   // The calculation has a section of its own, with its expression.
   const records = sources.filter(({ id }) => id.type !== "calculation");
   return (
@@ -65,9 +74,13 @@ const Uses = ({ ch }: ChannelProps): ReactElement | null => {
       {outputs.length > 0 && (
         <Records title="Output" icon={<Icon.Device />} records={outputs} />
       )}
+      {children}
       <RecordPage.Section title="Used by" icon={<Icon.UsedBy />}>
         <div className={CSS.BE("channel-overview", "uses")}>
-          <UsedBy.List kind="channel" uses={rest} />
+          <UsedBy.List
+            kind="channel"
+            uses={written ? rest : rest.map(withoutDirection)}
+          />
         </div>
       </RecordPage.Section>
     </>
@@ -82,8 +95,9 @@ const Body = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
     <RecordPage.Page>
       <Header ch={ch} canEdit={canEdit} />
       <Newest ch={ch} />
-      <Uses ch={ch} />
-      <Details ch={ch} canEdit={canEdit} />
+      <Uses ch={ch}>
+        <Details ch={ch} canEdit={canEdit} />
+      </Uses>
     </RecordPage.Page>
   );
 };

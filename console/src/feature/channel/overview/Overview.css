@@ -23,20 +23,38 @@
 }
 
 /* The text of the input starts at its inset, so pull it to the edge of the name. */
+/* The menu of the folders takes this width. */
+.console-channel-overview__folder-select {
+    width: 48rem;
+    max-width: 100%;
+}
+
+/* The trigger is as wide as its name, so a click beside it does nothing. */
+.console-channel-overview__folder-trigger {
+    width: fit-content;
+    max-width: 100%;
+}
+
 .console-channel-overview__description {
-    margin-left: -0.5rem;
+    margin-left: -1.5rem;
+
+    & textarea {
+        min-height: 0;
+    }
 }
 
 .console-channel-overview__line {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 2rem;
+    gap: 0 2rem;
     min-width: 0;
+    white-space: nowrap;
 }
 
 .console-channel-overview__record,
 .console-channel-overview__plain {
-    padding-left: 1.5rem;
+    padding-left: 2rem;
 }
 
 .console-channel-overview__record,
@@ -49,6 +67,10 @@
     padding: 1.5rem;
 }
 
+.console-channel-overview__note {
+    padding: 0.5rem 2rem 1rem;
+}
+
 .console-channel-overview__confirm {
-    padding: 1rem 0 1rem 1.5rem;
+    padding: 0.5rem 0 1rem 2rem;
 }

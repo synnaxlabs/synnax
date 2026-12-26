@@ -11,7 +11,6 @@ import type { channel } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel as PChannel, Telem } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
@@ -35,26 +34,34 @@ const retypeNote = ({ virtual }: channel.Payload): string => {
   return virtual ? running : `Stored samples keep their data type. ${running}`;
 };
 
+const TYPE_TRIGGER_PROPS = { variant: "shadow", "aria-label": "Data type" } as const;
+
 const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
   const { update, variant } = PChannel.useEdit();
   const stored = ch.dataType.toString();
   const [picked, setPicked] = useState<string | null>(null);
   const lock = dataTypeLock(ch.payload);
   const next = picked === stored ? null : picked;
+  const note = next != null ? retypeNote(ch.payload) : lock;
   return (
     <RecordPage.Field name={<RecordPage.FieldName>Data type</RecordPage.FieldName>}>
       <div className={VALUE_CLASS}>
-        <Input.Item
-          helpText={next != null ? retypeNote(ch.payload) : (lock ?? undefined)}
-        >
-          <Telem.SelectDataType
-            value={next ?? stored}
-            onChange={setPicked}
-            disabled={!canEdit || lock != null}
-            hideDataTypes={[]}
-            triggerProps={{ variant: "shadow" }}
-          />
-        </Input.Item>
+        <Telem.SelectDataType
+          value={next ?? stored}
+          onChange={setPicked}
+          disabled={!canEdit || lock != null}
+          hideDataTypes={[]}
+          triggerProps={TYPE_TRIGGER_PROPS}
+        />
+        {note != null && (
+          <Text.Text
+            level="small"
+            color={9}
+            className={CSS.BE("channel-overview", "note")}
+          >
+            {note}
+          </Text.Text>
+        )}
         {next != null && (
           <Flex.Box x gap="small" className={CSS.BE("channel-overview", "confirm")}>
             <Button.Button variant="outlined" onClick={() => setPicked(null)}>

@@ -29,7 +29,7 @@ export interface Result {
 export interface Handle {
   readonly current: Result | Error | undefined;
   /** Check that the returned object is still current immediately before dispatch. */
-  refresh: (target?: channel.Use) => Promise<Result | undefined>;
+  refresh: (target?: Pick<channel.Use, "id" | "direction">) => Promise<Result | undefined>;
   close: () => void;
 }
 
@@ -111,7 +111,7 @@ const open = (
 
   const read = async (
     valid: () => boolean,
-    target?: channel.Use,
+    target?: Pick<channel.Use, "id" | "direction">,
   ): Promise<Result | undefined> => {
     const found = await source.read(true);
     if (!valid()) return;
@@ -161,7 +161,7 @@ const open = (
   };
 
   const refresh = async (
-    target?: channel.Use,
+    target?: Pick<channel.Use, "id" | "direction">,
     background = false,
   ): Promise<Result | undefined> => {
     if (closed) return;
