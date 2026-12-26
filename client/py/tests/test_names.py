@@ -33,7 +33,6 @@ Create = Callable[..., Any]
 def creates(client: sy.Synnax) -> dict[str, Create]:
     """The create of each record type whose names are unique, in one new project."""
     project = client.projects.create(name=f"Stand 3 {uuid4()}").key
-    rack = client.racks.create(name=f"Rack {uuid4()}").key
     role = client.access.roles.create(sy.Role(name=f"Holder {uuid4()}")).key
     # These records need a rack that runs their integration.
     rack = client.racks.create(
@@ -149,7 +148,7 @@ def creates(client: sy.Synnax) -> dict[str, Create]:
             name=name, project=project, **kw
         ),
         "task": lambda name, **kw: client.tasks.create(
-            name=name, type="labjack_read", rack=rack, **kw
+            name=name, type="labjack_read", rack=rack.key, **kw
         ),
         "tcp_server": lambda name, **kw: client.tcp.servers.create(
             new_server(rack, name), **kw

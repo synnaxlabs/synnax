@@ -11,6 +11,7 @@ package group_test
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -391,18 +392,13 @@ var _ = Describe("NamedTable", func() {
 			}
 			var renames []group.Rename
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				for _, number := range []func(
-					context.Context, gorp.Tx,
-				) ([]group.Rename, error){
-					views.NumberDuplicates, gauges.NumberDuplicates,
-				} {
-					renamed, err := number(ctx, tx)
-					if err != nil {
-						return err
-					}
-					renames = append(renames, renamed...)
+				renamedViews, err := views.NumberDuplicates(ctx, tx)
+				if err != nil {
+					return err
 				}
-				return nil
+				renamedGauges, err := gauges.NumberDuplicates(ctx, tx)
+				renames = slices.Concat(renamedViews, renamedGauges)
+				return err
 			})).To(Succeed())
 			return renames
 		}
