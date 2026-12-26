@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { type record, strings, uuid, xy } from "@synnaxlabs/x";
-import { type ClipboardEvent, type RefObject, useRef } from "react";
+import type { ClipboardEvent, RefObject } from "react";
 
 import type { ClipboardHandler } from "@/vis/diagram/Diagram";
 
@@ -157,16 +158,6 @@ const parsePayload = <N, E, C>(raw: string): Payload<N, E, C> | null => {
   }
 };
 
-// Raises the cut flag for one copy, so the copy handler removes what it writes.
-const copyAsCut = (exec: () => void, cutPending: RefObject<boolean>): void => {
-  cutPending.current = true;
-  try {
-    exec();
-  } finally {
-    cutPending.current = false;
-  }
-};
-
 /**
  * useClipboard provides copy, cut, and paste handlers for a node/edge diagram. It
  * owns the clipboard mechanics (MIME plumbing, version gating, anchor geometry, key
@@ -176,13 +167,15 @@ export const useClipboard = <N extends ClipboardNode, E extends ClipboardEdge, C
   adapter,
   selected,
   onCut: onCutProp,
-  container: containerRef,
+  container,
 }: UseClipboardParams<N, E, C>): UseClipboardReturn => {
   const adapterRef = useSyncedRef(adapter);
   const selectedRef = useSyncedRef(selected ?? []);
   const onCutRef = useSyncedRef(onCutProp);
-  const cutPendingRef = useRef(false);
-  const lastCopiedRef = useRef<string | null>(null);
+  const { copy, cut, paste, remember, isCutting } = clipboard.useTriggers({
+    mime: adapter.mime,
+    container,
+  });
 
   // Writes the selection to the event's clipboard data. Returns the written keys,
   // or null when nothing was written.
@@ -218,7 +211,7 @@ export const useClipboard = <N extends ClipboardNode, E extends ClipboardEdge, C
     const json = JSON.stringify(payload);
     e.clipboardData.setData(mime, json);
     e.clipboardData.setData("text/plain", describe(nodes.length, edges.length));
-    lastCopiedRef.current = json;
+    remember(json);
     return keys;
   };
 
@@ -231,43 +224,12 @@ export const useClipboard = <N extends ClipboardNode, E extends ClipboardEdge, C
 
   const onCopy: ClipboardHandler = (e) => {
     const keys = writeSelection(e);
-    if (cutPendingRef.current && keys != null) removeWritten(keys);
+    if (isCutting() && keys != null) removeWritten(keys);
   };
 
   const onCut: ClipboardHandler = (e) => {
     const keys = writeSelection(e);
     if (keys != null) removeWritten(keys);
-  };
-
-  const exec = (command: "copy" | "paste"): boolean => {
-    const el = containerRef?.current;
-    if (el == null) return false;
-    window.getSelection()?.removeAllRanges();
-    el.focus({ preventScroll: true });
-    // Monaco's clipboard menu actions call execCommand the same way. It is deprecated
-    // with no replacement: WebKit's clipboard API rejects custom MIME types. Only
-    // these menu triggers use it; the keyboard path fires native events.
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    return document.execCommand(command);
-  };
-
-  const copy = () => void exec("copy");
-
-  // Native cut events only fire in editable DOM, so cut copies, then removes.
-  const cut = () => copyAsCut(() => exec("copy"), cutPendingRef);
-
-  const paste = () => {
-    // Chromium refuses execCommand("paste"). Replay the last copied payload as a
-    // synthetic event so it flows through the normal handler and its cursor math.
-    if (exec("paste")) return;
-    const el = containerRef?.current;
-    const raw = lastCopiedRef.current;
-    if (el == null || raw == null) return;
-    const data = new DataTransfer();
-    data.setData(adapterRef.current.mime, raw);
-    el.dispatchEvent(
-      new globalThis.ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
-    );
   };
 
   const place = (
