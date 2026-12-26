@@ -82,16 +82,17 @@ describe("Video.Base strip", () => {
 
   it("should draw the strip where it moves when the view changes height", async () => {
     const area = await mountRecorded();
-    const drawnBottom = (): number =>
-      box.bottom(
-        recorder.loopCalls
-          .flatMap(({ args }) => args)
-          .findLast(({ canvases }) => canvases.includes("upper2d"))!.region,
-      );
-    await waitFor(() => expect(drawnBottom()).toBeGreaterThan(HEIGHT / 2));
-    const before = drawnBottom();
+    const drawn = (): box.Box =>
+      recorder.loopCalls
+        .flatMap(({ args }) => args)
+        .findLast(({ canvases }) => canvases.includes("upper2d"))!.region;
+    // The growth of the strip reports its place too, so the view resizes after it.
+    await waitFor(() =>
+      expect(box.height(drawn())).toBeGreaterThan(height(strip().element())),
+    );
+    const before = box.bottom(drawn());
     area.parentElement!.style.height = `${HEIGHT / 2}px`;
-    await waitFor(() => expect(drawnBottom()).toBe(before - HEIGHT / 2));
+    await waitFor(() => expect(box.bottom(drawn())).toBe(before - HEIGHT / 2));
   });
 
   it("should show keyframes during a drag, and the exact picture on release", async () => {

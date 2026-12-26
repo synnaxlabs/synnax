@@ -136,9 +136,10 @@ export const Base = ({
   // height that the strip leaves, so it resizes each time the strip moves or resizes.
   const resizeRef = Canvas.useRegion((region) => {
     const track = trackRef.current;
-    if (track == null) return setState((s) => ({ ...s, region }));
-    const b = box.construct(track);
-    const strip = box.construct(toCanvas(box.topLeft(b)), box.dims(b));
+    const strip =
+      track == null
+        ? box.ZERO
+        : box.construct(toCanvas(box.topLeft(track)), box.dims(track));
     setState((s) => ({ ...s, region, strip }));
   });
 
