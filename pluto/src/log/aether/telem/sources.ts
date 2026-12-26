@@ -637,6 +637,11 @@ export class StreamMultiChannelLog
     while (start > 0 && lines + items[start - 1].group.length <= limit)
       lines += items[--start].group.length;
     items.splice(0, start);
+    const shown = this.keepAll(items.map(({ group }) => group));
+    // A page the filter keeps no lines of reads a larger page next, up to an even share
+    // of the lines that stay whole. A page the cut shortened reads only what it kept.
+    const dropped = items.length > 0 && shown.length === 0;
+    const largest = Math.max(OLDER_PAGE_SIZE, Math.floor(limit / metas.length));
     metas.forEach(([, meta], i) => {
       const { samples, full, missed } = read[i];
       const own = items.filter((item) => item.meta === meta);
@@ -645,14 +650,18 @@ export class StreamMultiChannelLog
         meta.oldest = { time: time.valueOf(), alignment };
       }
       meta.exhausted = !full && !missed && own.length === samples.length;
-      // A full page of samples the entries hold, or a page whose read missed the time
-      // of samples, reads more next time, up to maxEntries.
-      if ((!full && !missed) || samples.length > 0) meta.pageSize = OLDER_PAGE_SIZE;
+      // The next page grows up to largest after a full page the filter dropped. It
+      // grows up to maxEntries after a full page of samples the entries hold, or a page
+      // whose read missed the time of samples.
+      if (dropped && full && own.length < samples.length)
+        meta.pageSize = Math.max(OLDER_PAGE_SIZE, own.length);
+      else if (dropped && full) meta.pageSize = Math.min(meta.pageSize * 2, largest);
+      else if ((!full && !missed) || samples.length > 0)
+        meta.pageSize = OLDER_PAGE_SIZE;
       else if (meta.pageSize >= this.maxEntries) meta.exhausted = true;
       else meta.pageSize *= 2;
     });
     if (items.length > 0) {
-      const shown = this.keepAll(items.map(({ group }) => group));
       this.insert(shown, true);
       this.stallUnless(items.length, shown.length);
     }
@@ -660,8 +669,8 @@ export class StreamMultiChannelLog
     this.observer.notify();
   }
 
-  // A page whose lines the filter all dropped stalls the reads until a scroll asks for
-  // more.
+  // A page whose lines the filter all dropped stalls the reads. A scroll, or a view its
+  // matches do not fill, asks for more.
   private stallUnless(read: number, kept: number): void {
     this.stalled = read > 0 && kept === 0;
   }
