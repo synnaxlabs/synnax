@@ -329,7 +329,7 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		closers:   closers,
 		clock:     telem.MonoClock{Source: cfg.Now},
 		timeKey:   timeKey,
-		timeClock: clock,
+		timeClock: uint32(cfg.Module.Clock),
 		budget:    budget,
 		join:      js,
 	}
