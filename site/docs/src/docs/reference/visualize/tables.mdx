@@ -213,6 +213,28 @@ the settings of the cells, not their values. The table grows to fit the paste. W
 paste onto a selected block, the copy starts at its top left and repeats to fill it if
 it fits a whole number of times.
 
+### Continue a series of cells
+
+A selected block of cells has a small square at its lower right corner. Drag the square
+down, up, left, or right to repeat the block with its types, settings, fills, and
+borders. The numbers in the names count up as it goes:
+
+| Selected cells             | Next cells             |
+| -------------------------- | ---------------------- |
+| A readout of `ht_1`        | `ht_2`, `ht_3`, `ht_4` |
+| Readouts of `ht_1`, `ht_3` | `ht_5`, `ht_7`, `ht_9` |
+| The text "Heater 1"        | "Heater 2", "Heater 3" |
+| The text "10" and "20"     | "30", "40", "50"       |
+
+For example, fill in one line of a heater table: a label, a readout, and a setpoint.
+Then select the line and drag the square down to get a line for each heater. Past the
+end of the table, the drag adds rows or columns.
+
+The table shows each name before you release the pointer. Press **Esc** to cancel. A
+cell gets a channel only when exactly one channel has the next name and holds the same
+kind of values. If not, the cell stays without a channel, and a warning lists the names.
+The fill replaces what the cells held. One undo reverses it.
+
 ### Copy properties to other cells
 
 1. Right-click a cell or a selected block of cells, and click **Copy properties**. Or

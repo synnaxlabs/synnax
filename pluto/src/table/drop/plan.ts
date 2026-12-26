@@ -13,7 +13,7 @@ import type { xy } from "@synnaxlabs/x";
 import type { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
 import { fill, variantOf } from "@/table/drop/fill";
-import { addCols, addRows } from "@/table/insert";
+import { addCols, addRows, clearCopy } from "@/table/insert";
 import { blockOf, findCellPosition, layoutOf } from "@/table/queries";
 
 /** A cell that a drop changes. */
@@ -69,10 +69,6 @@ const startOf = (
   if (block == null) return { ...at, right: false };
   return { ...block.start, right: block.start.y === block.end.y };
 };
-
-// A new cell is a copy of the one beside it, which describes another channel.
-const clearCopy = (config: Cell.Config): Cell.Config =>
-  Cell.clearChannelFacts(Cell.clearContent(config));
 
 /**
  * @returns what a drop of the entries does to a table. It fills one cell for each, down
