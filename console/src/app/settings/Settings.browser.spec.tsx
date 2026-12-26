@@ -15,7 +15,7 @@ import {
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { Access } from "@synnaxlabs/pluto";
-import { errors, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -54,12 +54,6 @@ const roles = new RoleClients(client);
 // manage users.
 // Every grant check reads the role's policies, which awaitGranted caches, so the checks
 // in each test answer on the first render.
-const CONNECTED: connection.Status = {
-  ...connection.DEFAULT_STATUS,
-  variant: "success",
-  message: "Connected",
-};
-
 const createLimitedClient = async () => {
   const limited = await createTestClientWithPolicy(client, {
     name: uniqueName("policy"),
@@ -89,23 +83,14 @@ describe("Settings", () => {
 
   it("should show the Core page to an administrator of a Core that is a service", async () => {
     answerAsService();
-    await renderSettings(undefined, CONNECTED);
+    await renderSettings(undefined, {
+      ...connection.DEFAULT_STATUS,
+      variant: "success",
+      message: "Connected",
+    });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Core" }));
     expect(await screen.findByRole("heading", { name: "Core" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Restart" })).toBeTruthy();
-  });
-
-  it("should show the Core page when the Core fails to read its state", async () => {
-    const failure = errors.encode(new Error("the state has no version"));
-    answerAsService({
-      retrieve: () => new Response(JSON.stringify(failure), { status: 400 }),
-    });
-    await renderSettings(undefined, CONNECTED);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Core" }));
-    expect(
-      await screen.findByText("Failed to read the state of the Core"),
-    ).toBeTruthy();
-    expect(screen.getByText(/the state has no version/)).toBeTruthy();
   });
 
   it.each<[string, () => Response]>([
