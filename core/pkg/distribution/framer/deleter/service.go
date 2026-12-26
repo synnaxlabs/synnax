@@ -106,6 +106,31 @@ func (s *Service) DeleteTimeRange(
 	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, tr)
 }
 
+// PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
+// and frees, and how much of it lies in each of inside, by the estimate of
+// cesium.DB.PreviewDelete. It deletes nothing and never makes a write wait.
+func (s *Service) PreviewDelete(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges, inside []telem.TimeRange,
+) (cesium.DeletePreview, error) {
+	stored, err := s.stored(ctx, keys)
+	if err != nil {
+		return cesium.DeletePreview{}, err
+	}
+	var clocks []cesium.ChannelKey
+	if len(timeRanges) > 0 {
+		whole := timeRanges[0]
+		for _, tr := range timeRanges[1:] {
+			whole = whole.Union(tr)
+		}
+		if clocks, err = s.unheldClocks(ctx, stored, whole); err != nil {
+			return cesium.DeletePreview{}, err
+		}
+	}
+	return s.cfg.TS.PreviewDelete(ctx, stored.Uint32(), clocks, timeRanges, inside)
+}
+
 // unheldClocks returns the clocks of the data of stored in tr that the delete can cut.
 // Every other clock keeps its stamps.
 func (s *Service) unheldClocks(

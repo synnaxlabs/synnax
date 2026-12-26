@@ -125,7 +125,7 @@ describe("UtilityButtons", () => {
 
     const findPlot = async (project: string) =>
       await waitFor(async () => {
-        const [created] = await client.lineplots.retrieve({ projects: [project] });
+        const [created] = await client.linePlots.retrieve({ projects: [project] });
         assertDefined(created, "the line plot was not created");
         return created;
       });
@@ -221,7 +221,7 @@ describe("UtilityButtons", () => {
       act(() => form.current?.set(path.config.channels, [rpm, degC]));
       clickIcon(container, "line-plot");
       await waitFor(async () => {
-        const plots = await client.lineplots.retrieve({ projects: [proj.key] });
+        const plots = await client.linePlots.retrieve({ projects: [proj.key] });
         expect(plots.map(({ key }) => key)).toEqual([first.key]);
         expect(plots[0].channels).toMatchObject({
           y1: [rpm.channel],
@@ -237,7 +237,7 @@ describe("UtilityButtons", () => {
       act(() => form.current?.set(path.config.channels, [rpm, degC]));
       clickIcon(container, "line-plot");
       await waitFor(async () => {
-        const plots = await client.lineplots.retrieve({ projects: [proj.key] });
+        const plots = await client.linePlots.retrieve({ projects: [proj.key] });
         expect(plots).toHaveLength(1);
         expect(plots[0].channels).toMatchObject({
           y1: [rpm.channel],
@@ -250,11 +250,11 @@ describe("UtilityButtons", () => {
       const key = await createChannel("float32");
       const { proj, container } = await renderPlot([{ channel: key, disabled: false }]);
       const first = await findPlot(proj.key);
-      await client.lineplots.delete(first.key);
+      await client.linePlots.delete(first.key);
       clickIcon(container, "line-plot");
       clickIcon(container, "line-plot");
       await waitFor(async () => {
-        const plots = await client.lineplots.retrieve({ projects: [proj.key] });
+        const plots = await client.linePlots.retrieve({ projects: [proj.key] });
         expect(plots).toHaveLength(1);
         expect(plots[0].key).not.toBe(first.key);
       });
@@ -265,7 +265,7 @@ describe("UtilityButtons", () => {
       const { proj, container } = await renderPlot([{ channel: key, disabled: false }]);
       const first = await findPlot(proj.key);
       const other = await client.projects.create({ name: uniqueName("proj") });
-      await client.batch.send(client.lineplots.setProjectRequest(first.key, other.key));
+      await client.batch.send(client.linePlots.setProjectRequest(first.key, other.key));
       clickIcon(container, "line-plot");
       const second = await findPlot(proj.key);
       expect(second.key).not.toBe(first.key);
@@ -277,14 +277,14 @@ describe("UtilityButtons", () => {
       const extra = await createChannel("float32");
       const { proj, container } = await renderPlot([rpm, degC], undefined, ICD_TYPE);
       const { key } = await findPlot(proj.key);
-      await client.lineplots.dispatch(key, [
+      await client.linePlots.dispatch(key, [
         lineplot.removeChannel({ axisKey: "y2", channel: degC.channel }),
         lineplot.addChannel({ axisKey: "y3", channel: extra }),
         lineplot.setAxisLabel({ key: "y1", label: "Speed" }),
       ]);
       clickIcon(container, "line-plot");
       await waitFor(async () => {
-        const reopened = await client.lineplots.retrieve(key);
+        const reopened = await client.linePlots.retrieve(key);
         expect(reopened.channels).toMatchObject({
           y1: [rpm.channel],
           y2: [degC.channel],
@@ -315,10 +315,10 @@ describe("UtilityButtons", () => {
       const key = await createChannel("float32");
       const { proj, container } = await renderPlot([{ channel: key, disabled: false }]);
       const first = await findPlot(proj.key);
-      await client.lineplots.delete(first.key);
+      await client.linePlots.delete(first.key);
       clickIcon(container, "line-plot");
       await waitFor(async () => {
-        const [second] = await client.lineplots.retrieve({ projects: [proj.key] });
+        const [second] = await client.linePlots.retrieve({ projects: [proj.key] });
         expect(second.key).not.toBe(first.key);
         expect(second.channels.y1).toEqual([key]);
       });

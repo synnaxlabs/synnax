@@ -63,7 +63,7 @@ const enumerationZSchema = z.object({
    * filled only when a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
-  /** project is the project that holds the enumeration. Absent when Core-wide. */
+  /** project is the project that holds the enumeration. Absent when global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type EnumerationZSchema = typeof enumerationZSchema;

@@ -100,9 +100,6 @@ const SET_ITEMS: Record<Schematic.Node.SymbolSet, StaticItem[]> = {
 
 const SymbolPreview = Schematic.Node.REGISTRY.symbol.Preview;
 
-// A preview reads no source, so a valve draws neither open nor shut.
-const NO_VALUES: Schematic.Node.Custom.StateValues = new Map();
-
 const createSymbolPreviewConfig = (ref: schematic.symbol.Ref) =>
   Schematic.Node.createConfig({ variant: "symbol", spec: ref });
 
@@ -121,7 +118,11 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const item = List.useItem<string, StaticItem>(itemKey);
   const change = use(ChangeContext);
   const builtin = Schematic.Node.BUILTINS.get(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(builtin, NO_VALUES, { builtin: true });
+  const paints = Schematic.Node.Custom.usePaints(
+    builtin,
+    Schematic.Node.Custom.NO_READINGS,
+    { builtin: true },
+  );
   if (item == null) return null;
   const ref: schematic.symbol.Ref = { type: "builtin", name: itemKey };
   let preview: ReactElement;
@@ -139,7 +140,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
           spec={builtin}
           paints={paints}
           builtin
-          frame={Schematic.Node.frameOf(itemKey)}
+          frame={Schematic.Node.definitionOf(ref)?.frame}
         />
       </Schematic.Node.Primitive.Div>
     );
@@ -347,7 +348,10 @@ const StaticSymbolList = ({
 const RemoteListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const { itemKey } = props;
   const symbol = List.useItem<string, schematic.symbol.Symbol>(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(symbol?.data, NO_VALUES);
+  const paints = Schematic.Node.Custom.usePaints(
+    symbol?.data,
+    Schematic.Node.Custom.NO_READINGS,
+  );
   const addNode = Schematic.useAddNode();
   const recordUse = useRecordUse();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);

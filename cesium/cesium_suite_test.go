@@ -182,6 +182,15 @@ func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 	return set.New(keys...).Contains
 }
 
+// sampleSize returns the size of the samples that db stores.
+func sampleSize(db *cesium.DB) (size telem.Size) {
+	GinkgoHelper()
+	for _, key := range MustSucceed(db.Keys()) {
+		size += key.Size
+	}
+	return size
+}
+
 // segmentFiles returns the size of each segment file of key in fs, by name.
 func segmentFiles(fs fs.FS, key cesium.ChannelKey) map[string]int64 {
 	GinkgoHelper()

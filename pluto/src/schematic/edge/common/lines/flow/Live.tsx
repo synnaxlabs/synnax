@@ -22,8 +22,7 @@ import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { Custom } from "@/schematic/node/common/custom";
 import { Indicator } from "@/schematic/node/common/indicator";
-import { bind } from "@/schematic/node/symbol/bind";
-import { SymbolNode } from "@/vis/symbolNode";
+import { Bind } from "@/schematic/node/symbol/bind";
 
 interface LostDataProps {
   points: xy.XY[];
@@ -80,26 +79,24 @@ export const Live = ({
   parts,
 }: LiveProps): ReactElement => {
   const { states, stalenessTimeout } = config;
-  const { readings } = SymbolNode.use({
+  const { readings, deleted } = Bind.use({
     aetherKey: `line-${line.key}`,
-    sources: bind.sources(bind.channels(states)),
+    states,
     stalenessTimeout,
   });
-  const deleted = Channel.useAnyDeleted(bind.channels(states));
   const binding = states.find((s) => s.key === Flow.FLOW.key || s.key === "messages");
   const channel = binding?.source?.type === "channel" ? binding.source.key : undefined;
   const { data: dataType } = Channel.useResultDataType(
     channel == null ? null : { key: channel },
   );
-  const values = bind.values(states, readings);
-  const flow = binding == null ? undefined : values.get(binding.key);
-  const contents = values.get(Flow.CONTENTS.key) ?? Flow.CONTENTS.default;
+  const flow = binding == null ? undefined : readings.get(binding.key)?.value;
+  const contents = readings.get(Flow.CONTENTS.key)?.value ?? Flow.CONTENTS.default;
   const missing =
     deleted ||
     (channel != null && dataType == null) ||
     (flow != null && !Number.isFinite(flow)) ||
     Flow.lineTint(contents, false) == null;
-  const stale = bind.stale(states, readings);
+  const stale = Bind.stale(readings);
   const { draw } = line;
   const vacuum = draw === "vacuum";
   const empty = contents === 0;

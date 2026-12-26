@@ -276,6 +276,7 @@ ethcat
 ethercat
 ethercatmaster
 ethercatslave
+etimes
 excit
 expandednodeid
 failf
@@ -294,6 +295,7 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+findstr
 flatnonzero
 flowmeters
 fmock
@@ -310,6 +312,7 @@ fromdate
 fset
 fspath
 fstestutil
+FTDI
 funlen
 furb
 fuzztime
@@ -346,6 +349,7 @@ gomod
 goprimitives
 goproxy
 gopsutil
+gorace
 goroutineleak
 gorptestutil
 gortsplib
@@ -505,6 +509,7 @@ millidays
 millihertz
 minimumsamplinginterval
 minisign
+minusassign
 mjson
 mldsa
 mlkem
@@ -607,6 +612,7 @@ pebblefs
 pebblekv
 pebblev
 pems
+percentassign
 persistable
 pflag
 pform
@@ -622,6 +628,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+plusassign
 pointee
 pointwise
 policyversions
@@ -745,6 +752,7 @@ simdaq
 sizekind
 sizeversions
 skia
+slashassign
 socketcan
 soem
 soheilhy
@@ -756,6 +764,8 @@ splitn
 spsc
 srcs
 stageless
+starassign
+statedeclare
 statefuls
 statused
 statusv
@@ -937,6 +947,7 @@ unvalidated
 upserts
 uptrace
 usbmodem
+usbserial
 userns
 userv
 userversions

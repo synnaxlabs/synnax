@@ -15,14 +15,14 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { type ReactElement, useState } from "react";
 
 import { Enumeration } from "@/enumeration";
-import type { bind } from "@/schematic/node/symbol/bind";
+import type { Bind } from "@/schematic/node/symbol/bind";
 import { Command } from "@/vis/command";
 
 /** Sendable is a command with the value that it writes and where it writes it. */
 export interface Sendable {
   command: schematic.symbol.Command;
   value: number;
-  target: bind.Target;
+  target: Bind.Target;
 }
 
 /** Ask is a command that asks for its value, with where it writes and its state. */

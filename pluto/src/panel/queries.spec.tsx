@@ -638,7 +638,7 @@ describe("Panel queries", () => {
       const tab = newTab();
       const resource = {
         type: "lineplot",
-        key: (await client.lineplots.create({ name: "plot", project: defaultProject }))
+        key: (await client.linePlots.create({ name: "plot", project: defaultProject }))
           .key,
       } as const;
       const { result } = await loadAndUse(created.key, () => ({
@@ -1000,7 +1000,7 @@ describe("Panel queries", () => {
       const { created } = await createTab(tab);
       const resource = {
         type: "lineplot",
-        key: (await client.lineplots.create({ name: "plot", project: defaultProject }))
+        key: (await client.linePlots.create({ name: "plot", project: defaultProject }))
           .key,
       } as const;
 
