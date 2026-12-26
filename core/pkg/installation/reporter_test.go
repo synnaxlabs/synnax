@@ -278,8 +278,7 @@ var _ = Describe("Reporter", func() {
 		}
 		r.Authority(ca)
 		clock.Advance(time.Second)
-		Eventually(current).WithContext(ctx).
-			Should(HaveField("Ca", HaveValue(Equal(ca))))
+		eventually(ctx, current).Should(HaveField("Ca", HaveValue(Equal(ca))))
 		r.Close(nil)
 		Expect(read().Ca).To(HaveValue(Equal(ca)))
 	}, SpecTimeout(time.Minute))
