@@ -22,7 +22,7 @@ import { useCombinedRefs } from "@/hooks";
 import type { Input } from "@/input";
 import { paintHighlight } from "@/text/highlight";
 import { Text, type TextProps } from "@/text/Text";
-import { triggerReflow } from "@/util";
+import { isComposing, triggerReflow } from "@/util";
 
 /** Props for {@link Editable}. */
 export type EditableProps = Omit<TextProps<"p">, "children" | "onChange"> &
@@ -286,6 +286,8 @@ export const Editable = ({
     if (ref.current == null) return;
     triggerReflow(ref.current);
     if (!editable || !NOMINAL_EXIT_KEYS.includes(e.key)) return;
+    // The key picks or drops a word, and the edit goes on.
+    if (isComposing(e.nativeEvent)) return;
     e.stopPropagation();
     e.preventDefault();
     const el = ref.current;
