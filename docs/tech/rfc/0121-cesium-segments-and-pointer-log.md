@@ -1131,8 +1131,8 @@ The writer reads the end of its channel and goes on after it.
   uncut. The one exception is a version 0 segment that §5.1 makes rewritable: its copy
   always goes in, so a Kept names that copy, which is new, and never the old segment. So
   the head, or the log after it, always holds the segment that a Kept names. A pass does
-  the rewrites that free space first, then one try or one copy of a version 0 segment at
-  a time, and looks for new space to free between two of them. So a delete on a full
+  the rewrites that free space first, then one try or the copies of one version 0 file
+  at a time, and looks for new space to free between two of them. So a delete on a full
   disk does not wait while the compactor encodes old segments, such as each clock
   segment that the conversion made. The tries go on after the last segment that the pass
   before tried, and wrap around, so a clock that deletes keep changing holds up no
@@ -1140,9 +1140,10 @@ The writer reads the end of its channel and goes on after it.
   for the limit of the check files (§5.1), and each new file counts. A rewrite that
   frees space does neither. The first of these in a pass goes in any case, so steady
   deletes cannot stop the encoding. A delete that comes during one of them, or during
-  the wait before the first one, waits for its end. A delete that comes during a later
-  wait waits for the end of the wait, which is at most half a second at the default
-  rate, and longer after a version 0 file that held several segments.
+  the wait before the first one, waits for its end, about a minute for a version 0 file
+  of 1 GB. A delete that comes during a later wait waits for the end of the wait, which
+  is at most half a second at the default rate, and longer after a version 0 file that
+  held several segments.
 
 ### 5.7 Alignment
 
