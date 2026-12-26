@@ -609,10 +609,10 @@ var _ = Describe("Control", func() {
 				}
 			}
 			requests.Inlet() <- writeRequest(10, telem.NewSeriesV[float64](1))
-			res := receive(ctx, responses.Outlet())
-			Expect(res.Command).To(Equal(writer.CommandWrite))
-			Expect(res.Authorized).To(BeFalse())
-			Expect(res.Err).To(MatchError(validate.ErrValidation))
+			failed := receive(ctx, responses.Outlet())
+			Expect(failed.Command).To(Equal(writer.CommandWrite))
+			Expect(failed.Authorized).To(BeFalse())
+			Expect(failed.Err).To(MatchError(validate.ErrValidation))
 			for _, req := range []writer.Request{
 				{Command: writer.CommandCommit},
 				{
@@ -634,7 +634,7 @@ var _ = Describe("Control", func() {
 				Expect(res.Command).To(Equal(req.Command))
 				Expect(res.Authorized).To(BeTrue(), "%v", req.Command)
 				Expect(res.End).To(BeZero())
-				Expect(res.Err).To(MatchError(validate.ErrValidation))
+				Expect(res.Err).To(MatchError(failed.Err))
 			}
 			Expect(states()).To(Equal(map[string]string{"s1": "a@1", "v1": "a@1"}))
 			Expect(db.writes.Outlet()).ToNot(Receive())
@@ -653,15 +653,13 @@ var _ = Describe("Control", func() {
 			Eventually(ctx, gate.Held).Should(BeClosed())
 			return gate, closed
 		}
-		autoCommit := func(cfg writer.Config) writer.Config {
-			cfg.EnableAutoCommit = new(true)
-			cfg.AutoIndexPersistInterval = telem.TimeSpanMax
-			return cfg
-		}
 
 		It("Should release and deliver control by the end of the Cesium close, and "+
 			"accept the writes of the next holder", func(ctx SpecContext) {
-			a := openWriter(ctx, autoCommit(controlConfig("a", 2, s1, v1)))
+			a := openWriter(ctx, autoCommits(
+				controlConfig("a", 2, s1, v1),
+				telem.TimeSpanMax,
+			))
 			Expect(a.Write(clockedFrame(a, channel.Keys{s1}, 10, 11))).To(BeTrue())
 			b := openWriter(ctx, controlConfig("b", 1, v1))
 			taken()
@@ -681,7 +679,7 @@ var _ = Describe("Control", func() {
 
 		It("Should accept and keep the writes of another writer to a channel that the "+
 			"closing writer shares, while its close persists", func(ctx SpecContext) {
-			cfg := autoCommit(controlConfig("a", 2, s1, s2))
+			cfg := autoCommits(controlConfig("a", 2, s1, s2), telem.TimeSpanMax)
 			cfg.TimeGroups = []channel.Keys{{s1}, {s2}}
 			a := openWriter(ctx, cfg)
 			Expect(a.Write(clockedFrame(a, channel.Keys{s1}, 10, 11))).To(BeTrue())

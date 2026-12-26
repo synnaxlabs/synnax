@@ -31,6 +31,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -55,7 +56,7 @@ type storeSpec struct {
 	clock  *timetestutil.Clock
 	opened map[string]*writer.Writer
 	// silent holds the writers that stream nothing.
-	silent map[string]bool
+	silent set.Set[string]
 }
 
 func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
@@ -64,17 +65,10 @@ func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
 		disk:   MustSucceed(fault.New(fault.Config{})),
 		clock:  timetestutil.NewClock(time.Unix(0, 0)),
 		opened: make(map[string]*writer.Writer),
-		silent: make(map[string]bool),
+		silent: make(set.Set[string]),
 	}
 	s.gates = Intercept(s.disk)
-	s.db = openTestDB(ctx, s.gates, opts...)
-	s.db.svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-		TS:           s.db.DB,
-		Writes:       s.db.writes,
-		RelayStopped: make(chan struct{}),
-		Clock:        s.clock,
-	}))
-	s.db.svc.SetChannelResolver(s.db)
+	s.db = openEndGateDB(ctx, s.gates, s.clock, opts...)
 	Expect(s.db.CreateChannel(
 		ctx,
 		storedChannel(keyA),
@@ -91,39 +85,42 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 	name := cfg.ControlSubject.Name
 	w := MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), cfg))
 	DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-	s.opened[name], s.silent[name] = w, cfg.Mode == writer.ModePersistOnly
+	s.opened[name] = w
+	if cfg.Mode == writer.ModePersistOnly {
+		s.silent.Add(name)
+	}
 	return w
 }
 
 // samples returns the channels of ts that store samples and the second of each sample,
 // such as "A 10 11 | 20". A bar parts two domains: a write starts one after an end of
-// the domain, and when another writer held the channel before it. samples asserts that
-// each sample is at its own time, since its value is its second.
+// the domain, or after another writer stored to the channel. samples asserts that each
+// sample is at its own time, since its value is its second, and that the stored range
+// ends right after the last one.
 func samples(ctx context.Context, ts *cesium.DB) []string {
 	GinkgoHelper()
 	out := []string{}
 	for i, key := range []channel.Key{keyA, keyA2, keyB} {
 		text := []string{"A", "A2", "B"}[i]
-		values := storedValues(ctx, ts, telem.TimeRangeMax, uint32(key))
-		if len(values) == 0 {
-			continue
-		}
-		Expect(storedTimes(ctx, ts, uint32(key))).To(Equal(
-			lo.Map(values, func(v int64, _ int) telem.TimeStamp {
-				return telem.TimeStamp(v) * telem.SecondTS
-			}),
-		), text)
-		fr := MustSucceed(ts.Read(ctx, telem.TimeRangeMax, uint32(key)))
-		all := fr.Get(uint32(key)).Series
-		for j, series := range all {
-			domain := series.Alignment.DomainIndex()
-			if j > 0 && domain != all[j-1].Alignment.DomainIndex() {
+		series := MustSucceed(ts.Read(ctx, telem.TimeRangeMax, uint32(key))).
+			Get(uint32(key)).Series
+		var times []telem.TimeStamp
+		for j, sr := range series {
+			domain := sr.Alignment.DomainIndex()
+			if j > 0 && domain != series[j-1].Alignment.DomainIndex() {
 				text += " |"
 			}
-			for _, v := range series.Unmarshal[int64]() {
+			for _, v := range sr.Unmarshal[int64]() {
 				text += " " + strconv.FormatInt(v, 10)
+				times = append(times, at(telem.TimeStamp(v)))
 			}
 		}
+		if len(times) == 0 {
+			continue
+		}
+		Expect(storedTimes(ctx, ts, uint32(key))).To(Equal(times), text)
+		Expect(series[len(series)-1].TimeRange.End).
+			To(Equal(times[len(times)-1]+1), text)
 		out = append(out, text)
 	}
 	return out
@@ -172,7 +169,7 @@ func (s *storeSpec) play(
 	steps ...storeStep,
 ) {
 	GinkgoHelper()
-	held := []string{}
+	held := read(ctx)
 	for i, step := range steps {
 		By(fmt.Sprintf("Step %d: %s", i, step.text))
 		step.call(ctx, s)
@@ -203,7 +200,7 @@ func persistOnly(cfg writer.Config) writer.Config {
 }
 
 // from returns cfg for a writer that starts at second.
-func from(second telem.TimeStamp, cfg writer.Config) writer.Config {
+func from(cfg writer.Config, second telem.TimeStamp) writer.Config {
 	cfg.Start = at(second)
 	return cfg
 }
@@ -268,7 +265,7 @@ func refusedStep(
 				fr = fr.Append(keyV, telem.NewSeriesV(int64(second)))
 			}
 			Expect(w.Write(fr)).To(Equal(len(refused) == 0))
-			if s.silent[name] {
+			if s.silent.Contains(name) {
 				return
 			}
 			var res relay.Response
@@ -457,7 +454,7 @@ var _ = Describe("Session", func() {
 			Expect(lo.CountBy(files, func(f xfs.FileInfo) bool {
 				return path.Ext(f.Name()) == ".seg"
 			})).To(BeNumerically(">", 1), "the file did not roll over")
-			s.play(ctx, s.visible, setStep("a", 5).holds("A 10 | 12"),
+			s.play(ctx, s.visible, setStep("a", 5),
 				commitStep("a", after(10), false),
 				commitStep("a", after(10), true),
 				writeStep("a", 15, keyA).holds("A 10 | 12 14"),
@@ -620,7 +617,7 @@ var _ = Describe("Session", func() {
 	It("Should send the error of the failed writes of an async writer once",
 		func(ctx SpecContext) {
 			cfg := groupsConfig("w", 5, groupA)
-			cfg.Sync = new(false)
+			cfg.Sync, cfg.EnableAutoCommit = new(false), nil
 			stream, clocks := MustSucceed2(s.db.svc.NewTimedStream(ctx, cfg))
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
@@ -663,13 +660,16 @@ var _ = Describe("Session", func() {
 				commitStep("b", after(12), true).holds("B 10 12"),
 				closeStep("b"),
 			)
-			cfg := from(11, groupsConfig("w", 5, groupA, groupB))
+			cfg := from(groupsConfig("w", 5, groupA, groupB), 11)
 			Expect(s.db.svc.Open(ctx, cfg)).Error().
-				To(MatchError(ContainSubstring("overlaps with existing data")))
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("overlaps with existing data")),
+				))
 			// A second writer that stores the same time range would fail to open.
 			s.play(
 				ctx, s.visible,
-				openStep(persistOnly(groupsConfig("fill", 5, groupA))).holds("B 10 12"),
+				openStep(persistOnly(groupsConfig("fill", 5, groupA))),
 				writeStep("fill", 11, keyA),
 				commitStep("fill", after(11), true).holds("A 11", "B 10 12"),
 			)

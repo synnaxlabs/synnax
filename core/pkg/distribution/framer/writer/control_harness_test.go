@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/control"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
@@ -707,14 +706,14 @@ func storedChannel(key channel.Key) cesiumtestutil.Channel {
 // not its name, so a spec sees a mix of the two.
 func controlConfig(
 	name string,
-	auth control.Authority,
+	auth xcontrol.Authority,
 	keys ...channel.Key,
 ) writer.Config {
 	return writer.Config{
-		ControlSubject:   control.Subject{Key: name + "-key", Name: name},
+		ControlSubject:   xcontrol.Subject{Key: name + "-key", Name: name},
 		Keys:             keys,
 		Start:            10 * telem.SecondTS,
-		Authorities:      []control.Authority{auth},
+		Authorities:      []xcontrol.Authority{auth},
 		EnableAutoCommit: new(false),
 		Sync:             new(true),
 	}

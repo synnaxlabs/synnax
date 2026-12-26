@@ -106,8 +106,8 @@ var _ = Describe("End domain", func() {
 		),
 		Entry(
 			"it stores beside a live writer and streams nothing",
-			openStep(from(100, groupsConfig("live", 6, groupA))),
-			openStep(from(1, persistOnly(groupsConfig("w", 5, groupA)))),
+			openStep(from(groupsConfig("live", 6, groupA), 100)),
+			openStep(from(persistOnly(groupsConfig("w", 5, groupA)), 1)),
 			writeStep("w", 1, keyA),
 			commitStep("w", after(1), true).holds("A 1"),
 			endStep("w", true, keyA),
@@ -139,7 +139,7 @@ var _ = Describe("End domain", func() {
 			commitStep("a", after(13), true).holds("A 10 | 12 | 13"),
 		),
 		// The end stores no sample of another session: a stores its held sample at its
-		// next commit with control.
+		// next authorized commit.
 		Entry(
 			"another writer holds back samples, and the writer has none",
 			openStep(groupsConfig("a", 5, groupA)),
@@ -205,7 +205,7 @@ var _ = Describe("End domain", func() {
 				holds("A 10 20", "A2 10 | 20", "B 10 | 20"),
 		),
 		Entry(
-			"one of two groups, with samples that it did not commit",
+			"one of two groups, and has samples that it did not commit",
 			openStep(groupsConfig("w", 5, groupA, groupB)),
 			openStep(groupsConfig("x", 4, groupB)),
 			writeStep("w", 10, keyA),
@@ -215,7 +215,7 @@ var _ = Describe("End domain", func() {
 			commitStep("x", after(10), true).holds("A 10", "B 10"),
 		),
 		Entry(
-			"a channel that lost a write of the group",
+			"one channel of the group, after a refused write that stored the other",
 			openStep(groupsConfig("w", 5, groupAA)),
 			writeStep("w", 10, groupAA...),
 			openStep(groupsConfig("x", 6, groupA2)),
@@ -223,7 +223,7 @@ var _ = Describe("End domain", func() {
 			endStep("w", false, groupAA...).holds("A 10 12"),
 		),
 		Entry(
-			"a channel at the commit after the end, which stores the other group",
+			"one channel of the group, and still holds it at the next commit",
 			openStep(groupsConfig("w", 5, groupAA, groupB)),
 			writeStep("w", 10, keyA, keyA2, keyB),
 			openStep(groupsConfig("x", 6, groupA2)),
@@ -231,7 +231,7 @@ var _ = Describe("End domain", func() {
 			commitStep("w", 0, false).holds("A 10", "B 10"),
 		),
 		Entry(
-			"a channel until the commit after the end",
+			"one channel of the group, and closes before the next commit",
 			openStep(groupsConfig("w", 5, groupAA, groupB)),
 			writeStep("w", 10, keyA, keyA2, keyB),
 			openStep(groupsConfig("x", 6, groupA2)),
@@ -240,10 +240,9 @@ var _ = Describe("End domain", func() {
 			commitStep("w", after(10), true).holds("A 10", "A2 10", "B 10"),
 		),
 		// The refused end uses up the flag of the refused write, so the next commit
-		// stores the data while it answers unauthorized. v0.62.0 stored nothing at that
-		// commit or the next one; the change keeps the data.
+		// stores the data while it answers unauthorized.
 		Entry(
-			"the channel since a refused write",
+			"the channel, and refused a write before the end",
 			openStep(groupsConfig("w", 5, groupA)),
 			writeStep("w", 10, keyA),
 			openStep(groupsConfig("x", 6, groupA)),
@@ -267,7 +266,7 @@ var _ = Describe("End domain", func() {
 			commitStep("w", after(14), false).holds("A 10 13 14", "A2 10 14"),
 		),
 		Entry(
-			"one channel of the group, stores nothing, and came before the commit",
+			"one channel of the group, stores nothing, and took it before a commit",
 			openStep(groupsConfig("w", 5, groupAA)),
 			writeStep("w", 10, groupAA...),
 			commitStep("w", after(10), true).holds("A 10", "A2 10"),
