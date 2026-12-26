@@ -215,14 +215,13 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
 
 /** The connect form of an RTSP camera. Closes with the key of the camera. */
 const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
-  const { reason, ...form } = useConnectForm(props);
+  const result = useConnectForm(props);
   return (
     <PlatformDevice.ConnectForm
-      {...form}
+      {...result}
       icon={<Icon.Video />}
       header={HEADER}
       namePlaceholder="Camera name"
-      reason={reason}
       onCancel={() => props.close()}
       onBack={props.onBack}
     >

@@ -453,10 +453,10 @@ describe("PlayVideo", () => {
       await expect.poll(shown).toBe(6);
     });
 
-    it("should step from the live picture that a pause holds", async () => {
+    // A pause is at the time of the live picture, or at the Core's before one arrives.
+    it.each([0, 30])("should step from a pause %s ms after a picture", async (ms) => {
       await record();
-      // A pause holds the first microsecond after the live picture.
-      const paused = at(5).add(TimeSpan.MICROSECOND);
+      const paused = at(5).add(TimeSpan.milliseconds(ms));
       player.pauseAt(paused);
       expect(player.value().status.variant).toBe("loading");
       player.step(-1);

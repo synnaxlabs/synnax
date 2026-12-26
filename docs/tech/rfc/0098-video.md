@@ -307,9 +307,8 @@ goes on past its end. The key is a weak link: after a delete the view keeps it a
 
 - **Retention and compression**: They apply to every channel and get an RFC of their
   own. Until it lands, a camera that saves all day fills the disk to its reserve, and a
-  person deletes old video by hand. A delete inside a recording is refused while it runs
-  (RFC 0121 §5.6), so the person stops the task first. That design has to delete the
-  oldest data of a channel that still records, and skip sample compression for `video`.
+  person deletes old video by hand, also while the camera records. That design has to
+  delete the oldest data without a person, and skip sample compression for `video`.
 - **Other sources and outputs**: WHIP (OBS), RTMP, SRT, MP4 import and export, raw USB
   and machine-vision cameras, transcoding, and audio.
 - **A first picture at once**: The Core could keep the current GOP of each channel for
