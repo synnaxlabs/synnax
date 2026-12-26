@@ -398,7 +398,7 @@ var _ = Describe("Service", func() {
 				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			current := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version, in)).
 					Normalize(ctx, db),
 			)
 			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
@@ -406,7 +406,7 @@ var _ = Describe("Service", func() {
 				Error().To(MatchError(saveErr.Error()))
 			By("Raising the stream rate of an older import, counting enabled channels")
 			older := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version-1, in)).
 					Normalize(ctx, db),
 			)
 			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
@@ -690,12 +690,12 @@ var _ = Describe("Service", func() {
 			Expect(saveErr).To(MatchError(ContainSubstring(
 				field + ": must be less than or equal to 1e+09",
 			)))
-			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
+			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Format().Version, in)).
 				Normalize(ctx, db))
 			Expect(s.Prepare(ctx, db, uuid.New(), "", current)).
 				Error().To(MatchError(saveErr.Error()))
 			By("Lowering the rate of an older import to 1 GHz")
-			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
+			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Format().Version-1, in)).
 				Normalize(ctx, db))
 			Expect(older[field]).To(BeNumerically("==", 1e9))
 		},

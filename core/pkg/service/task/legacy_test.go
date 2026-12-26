@@ -1193,7 +1193,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			if unreadable || moved || icds || legacyRekeyed.Contains(env.Type) {
 				Expect(
 					MustSucceed(
-						store.Decode(ctx, store.Version(), imported.Config),
+						store.Decode(ctx, store.Format().Version, imported.Config),
 					).Normalize(ctx, db),
 				).
 					To(Equal(imported.Config))

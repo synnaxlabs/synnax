@@ -64,15 +64,12 @@ func (s *Service) Export(
 			"no config store registered for task type %q", t.Type,
 		)
 	}
-	body, err := store.Export(ctx, snap, t.Key)
+	env := imex.Envelope{Version: store.Format().Version, Type: t.Type, Name: t.Name}
+	err = store.Export(ctx, snap, t.Key, &env)
 	if errors.Is(err, query.ErrNotFound) {
-		body, err = map[string]any{}, nil
+		err = env.Encode(map[string]any{})
 	}
 	if err != nil {
-		return imex.Envelope{}, err
-	}
-	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
-	if err := env.Encode(body, store.Omit()...); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -96,11 +93,10 @@ func (*Service) RequiresLinks() bool { return true }
 // Format implements imex.Importer. It returns only the resource type for a task type
 // that has no config store, which Decode refuses.
 func (s *Service) Format(typ string) imex.Format {
-	f := imex.Format{Type: resource.TypeTask, Updates: true}
 	if store, ok := s.cfg.Configs.Store(typ); ok {
-		f.Version, f.Links = store.Version(), store.Links()
+		return store.Format()
 	}
-	return f
+	return imex.Format{Type: resource.TypeTask, Updates: true}
 }
 
 // Decode decodes env as a task file — the flat body is the task's config with the type,

@@ -614,6 +614,36 @@ Log struct {
 					ToNotContain("imex.Link{Path")
 			})
 
+			It(
+				"Should leave out the links below a field that no record stores",
+				func() {
+					resp := MustSucceed(generate(`
+Status struct {
+	owner LabelKey {
+		@ref kind      use
+		@ref on_delete restrict
+	}
+}
+
+Log struct {
+	key    uuid @key
+	name   string
+	status Status? {
+		@go marshal omit
+	}
+	color  ColorKey {
+		@ref kind      use
+		@ref on_delete restrict
+	}
+	@go imex
+}
+`))
+					ExpectContent(resp, "core/pkg/service/log/versions/imex.gen.go").
+						ToContain(`{Path: "color", Type: "color"},`).
+						ToNotContain("status")
+				},
+			)
+
 			It("Should put the links of a body type on its ladder", func() {
 				resp := MustSucceed(generate(`
 Config struct {

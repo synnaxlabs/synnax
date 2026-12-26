@@ -375,12 +375,7 @@ var _ = Describe("ImEx", Ordered, func() {
 
 		It("Should report the form of the files that an export writes", func() {
 			store := MustBeOK(configs.Store(pagerduty.AlertTaskType))
-			Expect(svc.Format(pagerduty.AlertTaskType)).To(Equal(imex.Format{
-				Type:    resource.TypeTask,
-				Version: store.Version(),
-				Links:   store.Links(),
-				Updates: true,
-			}))
+			Expect(svc.Format(pagerduty.AlertTaskType)).To(Equal(store.Format()))
 		})
 
 		It("Should report no version for a task type with no config store", func() {

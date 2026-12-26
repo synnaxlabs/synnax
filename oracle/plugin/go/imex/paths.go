@@ -141,6 +141,10 @@ func (w *pathWalker) walk(ref resolution.TypeRef, path string) error {
 // visit records the use of f, the field at the path at, and walks the fields below it.
 func (w *pathWalker) visit(f resolution.Field, at string) error {
 	now := use{omit: domain.GetStringFromField(f, "go", "imex") == omitMarker}
+	// No stored record holds a field that the codec omits, so no file does either.
+	if !now.omit && domain.GetStringFromField(f, "go", "marshal") == "omit" {
+		return nil
+	}
 	leaf, elem := at, f.Type
 	if !now.omit && refdomain.Declares(f) {
 		for next, ok := elemOf(elem); ok; next, ok = elemOf(elem) {

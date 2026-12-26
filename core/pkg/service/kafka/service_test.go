@@ -214,7 +214,7 @@ var _ = Describe("Service", func() {
 			"Should import a config at versions 0 and 1 and reject a later version",
 			func(ctx SpecContext, store func(*kafka.Service) config.Store) {
 				s := store(svc)
-				Expect(s.Version()).To(BeEquivalentTo(1))
+				Expect(s.Format().Version).To(BeEquivalentTo(1))
 				MustSucceed(
 					MustSucceed(
 						s.Decode(ctx, 0, msgpack.EncodedJSON{}),
@@ -1414,13 +1414,13 @@ var _ = Describe("Service", func() {
 			"rate: must be less than or equal to 1e+09",
 		)))
 		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
+			ctx, svc.Scan.Format().Version, in,
 		)).Normalize(ctx, db))
 		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
+			ctx, svc.Scan.Format().Version-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})

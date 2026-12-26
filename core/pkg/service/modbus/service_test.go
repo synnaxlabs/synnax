@@ -346,8 +346,8 @@ var _ = Describe("Service", func() {
 
 	Describe("Byte and word order", func() {
 		It("Should export read and write configs above the v1 shape's version", func() {
-			Expect(svc.Read.Version()).To(BeNumerically(">", v1.Version))
-			Expect(svc.Write.Version()).To(BeNumerically(">", v1.Version))
+			Expect(svc.Read.Format().Version).To(BeNumerically(">", v1.Version))
+			Expect(svc.Write.Format().Version).To(BeNumerically(">", v1.Version))
 		})
 
 		It("Should store a channel with no override without swap fields", func(
@@ -501,7 +501,7 @@ var _ = Describe("Service", func() {
 				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			current := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version, in)).
 					Normalize(ctx, db),
 			)
 			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
@@ -509,7 +509,7 @@ var _ = Describe("Service", func() {
 				Error().To(MatchError(saveErr.Error()))
 			By("Raising the stream rate of an older import, counting enabled channels")
 			older := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version-1, in)).
 					Normalize(ctx, db),
 			)
 			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
@@ -519,15 +519,17 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
-			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(),
-				msgpack.EncodedJSON{
-					"device": uuid.New().String(),
-					"channels": []any{
-						map[string]any{"type": "coil", "key": "a", "channel": ch},
-						map[string]any{"type": "coil", "key": "b", "channel": 4244},
+			out := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version,
+					msgpack.EncodedJSON{
+						"device": uuid.New().String(),
+						"channels": []any{
+							map[string]any{"type": "coil", "key": "a", "channel": ch},
+							map[string]any{"type": "coil", "key": "b", "channel": 4244},
+						},
 					},
-				},
-			)).Normalize(ctx, db))
+				)).Normalize(ctx, db),
+			)
 			Expect(out).NotTo(HaveKey("device"))
 			Expect(out["channels"]).To(HaveExactElements(
 				SatisfyAll(
@@ -709,13 +711,13 @@ var _ = Describe("Service", func() {
 			"rate: must be less than or equal to 1e+09",
 		)))
 		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
+			ctx, svc.Scan.Format().Version, in,
 		)).Normalize(ctx, db))
 		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
+			ctx, svc.Scan.Format().Version-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
