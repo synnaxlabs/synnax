@@ -167,6 +167,11 @@ export interface TableProps
    * which the table selects first. Without it, the table takes no cell type.
    */
   onChangeVariant?: (cells: string[], variant: Cell.Variant) => void;
+  /**
+   * Asks before a drop of channels in edit mode removes content from cells. Without it,
+   * the table takes no channels.
+   */
+  confirmLosses?: Drop.ConfirmLosses;
 }
 
 export const Table = ({
@@ -178,6 +183,7 @@ export const Table = ({
   menu,
   commands,
   onChangeVariant,
+  confirmLosses,
   visible,
   className,
   ...rest
@@ -332,11 +338,10 @@ export const Table = ({
   const drop = Drop.use({
     rows,
     selected,
-    enabled: editable && onChangeVariant != null,
-    onDrop: (cells, variant) => {
-      selection.select(cells);
-      onChangeVariant?.(cells, variant);
-    },
+    enabled: editable,
+    onSelect: selection.select,
+    onDropVariant: onChangeVariant,
+    confirmLosses,
   });
 
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
@@ -549,6 +554,7 @@ export const Table = ({
         onScroll={handleScroll}
         onPointerDownCapture={handlePress}
         onClick={handleBlankClick}
+        {...drop.handlers}
       >
         <div
           className={CSS.cls(
@@ -568,7 +574,6 @@ export const Table = ({
               onCopy={onCopy}
               onCut={onCut}
               onPaste={editable ? onPaste : undefined}
-              {...drop.handlers}
               onPointerDown={selection.onPointerDown}
               onKeyDown={selection.onKeyDown}
               tabIndex={-1}
@@ -644,6 +649,9 @@ export const Table = ({
               colSizes={colSizes}
               inset={indicatorSize}
             />
+          )}
+          {drop.hover != null && (
+            <Drop.Preview {...drop.hover} selected={selected} inset={indicatorSize} />
           )}
           {rowMove.move != null && rowShifts != null && (
             <Move.Overlay

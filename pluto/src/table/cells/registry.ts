@@ -155,6 +155,10 @@ export const clearContent = (config: Config): Config => {
   }
 };
 
+/** @returns whether a cell has no channel and no text. Its settings do not count. */
+export const isEmpty = (config: Config): boolean =>
+  deep.equal(config, clearContent(config));
+
 const TEXT_ALIGNMENT = { left: "start", center: "center", right: "end" } as const;
 const READOUT_X = { start: "left", end: "right" } as const;
 

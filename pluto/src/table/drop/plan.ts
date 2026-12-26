@@ -1,0 +1,135 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+import { table } from "@synnaxlabs/client";
+import type { xy } from "@synnaxlabs/x";
+
+import { Cell } from "@/table/cells";
+import { type Entry, fill } from "@/table/drop/entries";
+import { addCols, addRows } from "@/table/insert";
+import { blockOf, findCellPosition, layoutOf } from "@/table/queries";
+
+/** A cell that a drop changes. */
+export interface PlannedCell extends xy.XY {
+  key: string;
+  /** What the preview of the drop writes in the cell. */
+  label: string;
+  /** The words for the content that the cell loses. */
+  lost: string[];
+}
+
+/** What a drop does to a table. */
+export interface Plan {
+  actions: table.Action[];
+  /** The table after the drop. */
+  next: table.Table;
+  cells: PlannedCell[];
+}
+
+export interface PlanOptions {
+  /** The cell under the pointer. With none, the drop adds rows at the end. */
+  target: string | null;
+  selected: string[];
+  /** @returns the width in px that a column needs to show the text of a cell. */
+  widthOf: (config: Cell.ConfigOf<"text">) => number;
+}
+
+const isEmptyRow = ({ cells }: table.Row): boolean =>
+  cells.every(({ config }) => Cell.isEmpty(config));
+
+// The first cell to fill, and whether the rest go to the right of it or down.
+interface Start extends xy.XY {
+  right: boolean;
+}
+
+const startOf = (
+  { rows }: table.Table,
+  count: number,
+  { target, selected }: PlanOptions,
+): Start => {
+  const layout = layoutOf(rows);
+  const at = target == null ? null : findCellPosition(layout, target);
+  if (target == null || at == null)
+    // A new table has empty rows, which take the channels before any new row.
+    return { x: 0, y: rows.every(isEmptyRow) ? 0 : rows.length, right: false };
+  const block =
+    count > 1 && selected.length > 1 && selected.includes(target)
+      ? blockOf(layout, selected)
+      : null;
+  if (block == null) return { ...at, right: false };
+  return { ...block.start, right: block.start.y === block.end.y };
+};
+
+/**
+ * @returns what a drop of the entries does to a table. It fills one cell for each, down
+ * from the cell under the pointer, and adds the rows it needs at the end. Several
+ * entries on a selected block start at its first cell, and go to the right when the
+ * block is one row. In an empty row, the first column takes the name. A column widens
+ * when its new content needs the room.
+ */
+export const planOf = (
+  t: table.Table,
+  entries: Entry[],
+  options: PlanOptions,
+): Plan => {
+  const { x: startX, y, right } = startOf(t, entries.length, options);
+  const newRows = (right ? y + 1 : y + entries.length) - t.rows.length;
+  const newCols = right ? startX + entries.length - t.columns.length : 0;
+  const added = [
+    ...(newRows > 0 ? addRows(t, { count: newRows }) : []),
+    ...(newCols > 0 ? addCols(t, { count: newCols }) : []),
+  ];
+  const { rows, columns } = table.reduceAll(t, added).next;
+
+  // Whether the first cell of a row takes the name of the channel beside it.
+  const takesName = (row: table.Row): boolean =>
+    !right &&
+    columns.length > 1 &&
+    row.cells[0].config.variant === "text" &&
+    isEmptyRow(row);
+  const x = startX === 0 && entries.length > 0 && takesName(rows[y]) ? 1 : startX;
+
+  const cells: PlannedCell[] = [];
+  const widths = new Map<number, number>();
+  const changes: table.Action[] = [];
+  const set = (
+    at: xy.XY,
+    config: Cell.Config,
+    width: number,
+    { label, lost }: Pick<PlannedCell, "label" | "lost">,
+  ): void => {
+    const { key } = rows[at.y].cells[at.x];
+    changes.push(table.setCell({ cell: { key, config } }));
+    cells.push({ ...at, key, label, lost });
+    if (width > (widths.get(at.x) ?? columns[at.x].size)) widths.set(at.x, width);
+  };
+  entries.forEach((entry, i) => {
+    const at = right ? { x: x + i, y } : { x, y: y + i };
+    const row = rows[at.y];
+    const { config, lost } = fill(row.cells[at.x].config, entry);
+    const { minWidth = 0, name } = Cell.REGISTRY[config.variant];
+    const [{ config: first }] = row.cells;
+    const isNamed = at.x > 0 && first.variant === "text" && takesName(row);
+    const isNew = at.y >= t.rows.length || at.x >= t.columns.length;
+    set(at, config, minWidth, {
+      label: isNamed ? name : entry.name,
+      lost: isNew ? [] : lost,
+    });
+    if (!isNamed) return;
+    const named = { ...first, value: entry.name };
+    set({ x: 0, y: at.y }, named, options.widthOf(named), {
+      label: entry.name,
+      lost: [],
+    });
+  });
+  widths.forEach((size, x) =>
+    changes.push(table.resizeCol({ key: columns[x].key, size })),
+  );
+  const actions = [...added, ...changes];
+  return { actions, next: table.reduceAll(t, actions).next, cells };
+};
