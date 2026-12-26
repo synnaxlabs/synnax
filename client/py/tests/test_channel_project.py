@@ -62,15 +62,17 @@ class TestChannelProject:
         filtered = client.channels.retrieve(path=path, project=lookup)
         assert [c.key for c in filtered] == [ch.key]
 
+    @pytest.mark.parametrize("in_project", [True, False])
     def test_retrieve_list_keeps_the_path_option(
-        self, client: sy.Synnax, project: sy.project.Project
+        self, client: sy.Synnax, project: sy.project.Project, in_project: bool
     ) -> None:
         """Should return the path of a listed channel only when the caller asks."""
+        lookup = project if in_project else None
         _, path = in_folder(client)
-        (without,) = client.channels.retrieve([path], project=project)
+        (without,) = client.channels.retrieve([path], project=lookup)
         assert without.path is None
         (with_path,) = client.channels.retrieve(
-            [path], project=project, include_path=True
+            [path], project=lookup, include_path=True
         )
         assert with_path.path == path
 
@@ -166,27 +168,44 @@ class TestChannelProject:
             await client.open_async_streamer(path, project=MISSING)
 
 
-def test_list_with_two_channels_at_one_path() -> None:
-    """Should look the path up alone, so the Core raises its own error."""
-    found = [
-        sy.channel.Payload(
-            key=k,
-            name="pt_01",
-            path="pressure.pt_01",
-            data_type=sy.DataType.INT8,
+PATH = "pressure.pt_01"
+AT_PATH = [
+    sy.channel.Payload(key=k, name="pt_01", path=PATH, data_type=sy.DataType.INT8)
+    for k in (1, 2)
+]
+
+
+class TestTwoChannelsAtOnePath:
+    """Tests of a list that finds two channels at one path, in two projects."""
+
+    def test_path_with_no_project(self) -> None:
+        """Should look the path up alone, so the Core raises its own error."""
+        error = sy.MultipleFoundError(f"multiple channels found at {PATH}")
+        client = MockUnaryClient(
+            responses=[
+                RetrieveResponse(channels=AT_PATH),
+                RetrieveResponse(channels=[]),
+            ],
+            response_errors=[None, error],
         )
-        for k in (1, 2)
-    ]
-    error = sy.MultipleFoundError("multiple channels found at pressure.pt_01")
-    client = MockUnaryClient(
-        responses=[RetrieveResponse(channels=found), RetrieveResponse(channels=[])],
-        response_errors=[None, error],
+        with pytest.raises(sy.MultipleFoundError, match=re.escape(str(error))):
+            Retriever(client=client).retrieve([PATH])
+        alone = client.requests[1]
+        assert isinstance(alone, RetrieveRequest)
+        assert alone.strict
+
+    @pytest.mark.parametrize(
+        ("channels", "project"),
+        [([1, 2, "facility.pt_01"], None), ([2, PATH], MISSING)],
     )
-    with pytest.raises(sy.MultipleFoundError, match=re.escape(str(error))):
-        Retriever(client=client).retrieve(["pressure.pt_01"])
-    alone = client.requests[1]
-    assert isinstance(alone, RetrieveRequest)
-    assert alone.strict
+    def test_keys(self, channels: list[int | str], project: UUID | None) -> None:
+        """Should return both when keys name them, or when the path has a project."""
+        client = MockUnaryClient(
+            responses=[RetrieveResponse(channels=AT_PATH)], response_errors=[None]
+        )
+        found = Retriever(client=client, project=project).retrieve(channels)
+        assert [ch.key for ch in found] == [1, 2]
+        assert len(client.requests) == 1
 
 
 @pytest.mark.project

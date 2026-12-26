@@ -11,7 +11,7 @@ import { DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
-import { MultipleFoundError, NotFoundError } from "@/index";
+import { MultipleFoundError, NotFoundError, ValidationError } from "@/index";
 import type { project } from "@/project";
 import {
   countRequests,
@@ -60,6 +60,15 @@ describe("a channel lookup in a project", () => {
         project: proj.key,
       });
       expect(found.map(({ key }) => key)).toEqual([ch.key]);
+    });
+
+    it("should refuse a project given as an option of a query", async () => {
+      await expect(
+        client.channels.retrieve(
+          { where: { path: "pressure.pt_01" } },
+          { project: proj.key },
+        ),
+      ).rejects.toThrow(ValidationError);
     });
 
     it("should delete a Core-wide path in a project", async () => {

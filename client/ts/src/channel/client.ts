@@ -319,11 +319,16 @@ const listWhere = (lookups: Lookup[]): Where => {
 
 /**
  * @returns the payload that each of lookups finds, each payload once, at the first
- * lookup that finds it. A string finds a path in NFC.
+ * lookup that finds it. A string finds a path in NFC, and prefers a payload that no key
+ * of lookups names, since a key can name a channel of another project at that path.
  */
 const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   const byKey = new Map(payloads.map((p) => [p.key, p]));
-  const byPath = new Map(payloads.map((p) => [p.path, p]));
+  const byPath = new Map<string | undefined, Payload>();
+  const named = new Set(lookups);
+  payloads.forEach((p) => {
+    if (!byPath.has(p.path) || !named.has(p.key)) byPath.set(p.path, p);
+  });
   const found = lookups.flatMap((l) => {
     const p = typeof l === "number" ? byKey.get(l) : byPath.get(l.normalize("NFC"));
     return p == null ? [] : [p];
@@ -331,15 +336,18 @@ const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   return unique.by(found, ({ key }) => key);
 };
 
-/** @returns a path that more than one of payloads has, if any. */
-const sharedPath = (payloads: Payload[]): string | undefined => {
+/** @returns the first string of lookups whose path more than one of payloads has. */
+const sharedPath = (lookups: Lookup[], payloads: Payload[]): Name | undefined => {
   const seen = new Set<string>();
-  return payloads.find(({ path }) => {
-    if (path == null) return false;
-    if (seen.has(path)) return true;
+  const shared = new Set<string>();
+  payloads.forEach(({ path }) => {
+    if (path == null) return;
+    if (seen.has(path)) shared.add(path);
     seen.add(path);
-    return false;
-  })?.path;
+  });
+  return lookups.find(
+    (l): l is Name => typeof l === "string" && shared.has(l.normalize("NFC")),
+  );
 };
 
 /** The dependencies of the channel {@link Client}. */
@@ -588,6 +596,7 @@ export class Client extends query.Retriever<
    * channel, and no project is given.
    * @throws {AccessDeniedError} if params is a path to a channel that the caller cannot
    * retrieve.
+   * @throws {ValidationError} if options set a project beside a query with no key.
    *
    * @example
    *
@@ -616,8 +625,9 @@ export class Client extends query.Retriever<
    * the key of a project as its own `project`.
    * @returns For a list of strings, each channel once, at the first string that finds
    * it. A request that selects by path returns the channels of every project at it.
-   * @throws {MultipleFoundError} if a list holds a path at which several projects hold a
-   * channel, and no project is given.
+   * @throws {MultipleFoundError} if a list holds a path at which several projects hold
+   * a channel, and no project is given.
+   * @throws {ValidationError} if options set a project beside a request with no key.
    */
   override async retrieve(
     params: PrimitiveParams | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
@@ -634,6 +644,11 @@ export class Client extends query.Retriever<
     { project }: ProjectOptions = {},
   ): Promise<Channel | Channel[]> {
     if (typeof params === "object" && !Array.isArray(params)) {
+      // A key needs no project.
+      if (project != null && !("key" in params))
+        throw new ValidationError(
+          "a query takes the key of a project as its own field, not as an option",
+        );
       // The branches narrow params onto different base overloads.
       if (isOneParams(params)) return await super.retrieve(params);
       return await super.retrieve(params);
@@ -650,9 +665,10 @@ export class Client extends query.Retriever<
         where: listWhere(refs),
         project: unit,
       });
-      const shared = sharedPath(payloads);
+      // In one project, a path finds at most one channel.
+      const shared = unit == null ? sharedPath(refs, payloads) : undefined;
       // The Core writes the error, since it names the project of each channel.
-      if (shared != null) await this.lookUp([shared], { project: unit });
+      if (shared != null) await this.lookUp([shared]);
       return inLookupOrder(refs, payloads).map((p) => this.sugar(stripComposed(p)));
     }
     const keys = (refs as Key[]).filter((k) => k !== 0);

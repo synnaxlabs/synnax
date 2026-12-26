@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
+from unicodedata import normalize
 
 from alamos import NOOP, Instrumentation, trace
 from freighter import UnaryClient
@@ -108,25 +110,28 @@ class Retriever:
             return []
         if all(not isinstance(r, str) for r in lookups(channels)):
             return self.filter(RetrieveRequest(where=where))
-        return self.at_paths(RetrieveRequest(where=where, project=self.project_key()))
+        req = RetrieveRequest(where=where, project=self.project_key())
+        return self.at_paths(channels, req)
 
-    def at_paths(self, req: RetrieveRequest) -> list[Payload]:
-        """Returns the channels that req selects by a list of paths.
+    def at_paths(self, channels: Params, req: RetrieveRequest) -> list[Payload]:
+        """Returns the channels that req selects by the keys and the paths of channels.
 
-        :raises MultipleFoundError: If two of them are at one path, in two projects.
+        :raises MultipleFoundError: If several projects hold a channel at one of the
+            paths, and req has no project.
         """
-        paths = self.filter(req.model_copy(update={"include_path": True}))
-        seen: set[str] = set()
-        for ch in paths:
-            if ch.path is None:
-                continue
-            if ch.path in seen:
+        # In one project, a path finds at most one channel.
+        if req.project is not None:
+            return self.filter(req)
+        found = self.filter(req.model_copy(update={"include_path": True}))
+        held = Counter(ch.path for ch in found)
+        for ref in lookups(channels):
+            # The Core reads a path in NFC. Two keys can name channels at one path.
+            if isinstance(ref, str) and held[normalize("NFC", ref)] > 1:
                 # The Core writes the error, since it names the project of each channel.
-                self.filter(lookup_request(ch.path, req.project))
-            seen.add(ch.path)
+                self.filter(lookup_request(ref, None))
         if req.include_path:
-            return paths
-        return [ch.model_copy(update={"path": None}) for ch in paths]
+            return found
+        return [ch.model_copy(update={"path": None}) for ch in found]
 
     @trace("debug")
     def look_up(self, channels: Params) -> list[Payload]:

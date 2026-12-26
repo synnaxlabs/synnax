@@ -376,6 +376,9 @@ TEST(TestChannel, testRetrieveManyByNameIncludePath) {
     );
     ASSERT_EQ(many.size(), 1);
     ASSERT_EQ(many[0].path.value(), ch.name);
+    const auto without = ASSERT_NIL_P(client.channels.retrieve(std::vector{ch.name}));
+    ASSERT_EQ(without.size(), 1);
+    ASSERT_FALSE(without[0].path.has_value());
 }
 
 /// @brief it should return an error for a path in a project that does not exist.

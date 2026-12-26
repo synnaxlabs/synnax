@@ -639,8 +639,10 @@ class Client:
             include_path=include_path,
             project=retriever.project_key(),
         )
-        listed = channel is not None and not positional and not by_key
-        res = retriever.at_paths(req) if listed else retriever.filter(req)
+        if channel is None or positional or by_key:
+            res = retriever.filter(req)
+        else:
+            res = retriever.at_paths(channel, req)
         sug = self._sugar(res)
         if not single:
             return sug

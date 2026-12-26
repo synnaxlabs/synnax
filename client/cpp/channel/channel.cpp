@@ -114,6 +114,9 @@ std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
     const std::vector<std::string> &paths,
     const RetrieveOptions &options
 ) const {
+    // In one project, a path finds at most one channel.
+    if (options.project.has_value())
+        return this->retrieve(Where{.path = paths}, options);
     RetrieveOptions with_path = options;
     with_path.include_path = true;
     auto [channels, err] = this->retrieve(Where{.path = paths}, with_path);
@@ -122,11 +125,7 @@ std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
     for (auto &ch: channels) {
         if (ch.path.has_value() && !seen.insert(ch.path.value()).second) {
             // The Core writes the error, since it names the project of each channel.
-            const auto path_err = this->retrieve(
-                                          ch.path.value(),
-                                          {.project = options.project}
-            )
-                                      .second;
+            const auto path_err = this->retrieve(ch.path.value()).second;
             if (path_err) return {{}, path_err};
         }
         if (!options.include_path) ch.path.reset();
