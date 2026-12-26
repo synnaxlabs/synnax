@@ -110,7 +110,7 @@ interface ChannelState {
   newest: number;
   // Counts the changes to the series of the channel's raw blocks.
   epoch: number;
-  // The newest streamed series.
+  // The newest streamed series, kept only for a channel with no stored samples.
   streamed: Series | null;
   live: Live | null;
 }
@@ -706,15 +706,15 @@ export class Store {
     // The channels of a clock hold the same samples, so the first append of a span
     // trims for all of them. Writers of one clock stream in their own numbers.
     const end = p.alignmentBounds.upper;
-    const clock = this.clockState(p.clock);
-    const { trimmed } = clock;
+    const state = this.clockState(p.clock);
+    const { trimmed } = state;
     if (
       trimmed != null &&
       cacheBlock.domainOf(trimmed) === cacheBlock.domainOf(end) &&
       end <= trimmed
     )
       return;
-    clock.trimmed = end;
+    state.trimmed = end;
     this.trim(p.clock, block);
   }
 

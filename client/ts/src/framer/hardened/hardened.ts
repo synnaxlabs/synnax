@@ -13,7 +13,7 @@
 
 import { EOF } from "@synnaxlabs/freighter";
 import {
-  type breaker,
+  breaker,
   type destructor,
   disposable,
   errors,
@@ -33,7 +33,7 @@ import {
   SessionEndedError,
 } from "@/errors";
 import type { Frame } from "@/framer/frame";
-import { createBreaker, isDefinitive } from "@/framer/retry";
+import { isDefinitive } from "@/framer/retry";
 import type {
   Streamer,
   StreamerConfig,
@@ -107,12 +107,27 @@ export class HardenedStreamer implements Streamer {
   ) {
     this.opener = opener;
     this.config = normalizeConfig(config);
-    // reconnect attempts are cheap: a low cap bounds how long a returned cluster goes
-    // unnoticed while backoff is escalated
-    const { maxInterval = TimeSpan.seconds(5) } = breakerConfig;
-    // close() interrupts a pending backoff so a retired streamer's reconnect loop ends
-    // promptly instead of sleeping through it
-    this.breaker = createBreaker(this.closeNotifier, { ...breakerConfig, maxInterval });
+    const {
+      maxRetries = Infinity,
+      baseInterval = TimeSpan.seconds(1),
+      // reconnect attempts are cheap: a low cap bounds how long a returned
+      // cluster goes unnoticed while backoff is escalated
+      maxInterval = TimeSpan.seconds(5),
+      scale = 2,
+      jitter = 0.25,
+    } = breakerConfig;
+    this.breaker = new breaker.Breaker({
+      maxRetries,
+      baseInterval,
+      maxInterval,
+      scale,
+      jitter,
+      // close() interrupts a pending backoff so a retired streamer's
+      // reconnect loop ends promptly instead of sleeping through it
+      sleepFn: async (duration) => {
+        await this.closeNotifier.wait(duration);
+      },
+    });
     this.stableAfter = new TimeSpan(maxInterval);
     this.onReopen = onReopen;
     this.onDrop = onDrop;

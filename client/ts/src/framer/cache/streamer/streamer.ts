@@ -221,13 +221,19 @@ export class Multiplexed {
       openStreamer,
       removalDelay: new TimeSpan(removalDelay),
     };
+    const {
+      maxRetries = Infinity,
+      baseInterval = TimeSpan.milliseconds(250),
+      maxInterval = TimeSpan.seconds(5),
+      scale = 2,
+      jitter = 0.25,
+    } = props.breaker ?? {};
     this.breaker = new breaker.Breaker({
-      maxRetries: Infinity,
-      baseInterval: TimeSpan.milliseconds(250),
-      maxInterval: TimeSpan.seconds(5),
-      scale: 2,
-      jitter: 0.25,
-      ...props.breaker,
+      maxRetries,
+      baseInterval,
+      maxInterval,
+      scale,
+      jitter,
     });
   }
 
