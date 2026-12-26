@@ -17,9 +17,11 @@ import {
 } from "@synnaxlabs/client";
 import {
   createTestClient,
+  failRequests,
   holdRequests,
   holdResponses,
 } from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import { List } from "@synnaxlabs/lyra/list";
 import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -300,6 +302,29 @@ describe("range/Toolbar", () => {
         await findLine("Favorites", a.name),
       );
       expect(screen.queryByText("Star a range to add it here")).toBeNull();
+    });
+
+    it("should say why the lists are empty while the Core is down, and list the ranges once it is back", async () => {
+      const rng = await createRange(
+        uniqueName("known"),
+        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+      );
+      const viewer = createTestClient();
+      const core = { down: true };
+      failRequests(
+        viewer,
+        (target) => core.down && target === "/range/retrieve",
+        new Unreachable({ message: "Cannot reach Core" }),
+      );
+      const { remount } = await renderToolbar({ as: viewer, favorites: [rng] });
+      const recent = within(groupOf("Recent"));
+      expect(await recent.findByText("Failed to retrieve ranges")).toBeTruthy();
+      expect(recent.getByText("Cannot reach Core")).toBeTruthy();
+      expect(screen.queryByText("Star a range to add it here")).toBeNull();
+      core.down = false;
+      remount();
+      await waitForLine("Favorites", rng.name);
+      expect(screen.queryByText("Failed to retrieve ranges")).toBeNull();
     });
 
     it("should show no start for a favorite with no start", async () => {
