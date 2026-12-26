@@ -77,7 +77,7 @@ var _ = Describe("Launch", func() {
 			reporter.Step(installation.StepData)
 			go func() {
 				defer GinkgoRecover()
-				Eventually(installation.ReadState).WithArguments(dir).
+				Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 					Should(HaveField("Step", installation.StepData))
 				time.Sleep(50 * time.Millisecond)
 				reporter.Running([]installation.Address{{
@@ -152,11 +152,11 @@ var _ = Describe("Launch", func() {
 
 	It("Should return at once for a Core that serves already", func(ctx SpecContext) {
 		open().Running([]installation.Address{})
-		Eventually(installation.ReadState).WithArguments(dir).
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 			Should(HaveField("Phase", installation.PhaseRunning))
 		time.Sleep(time.Millisecond)
 		Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should give up on a start that shows no progress", func(ctx SpecContext) {
 		cfg.Quiet = 10 * time.Millisecond

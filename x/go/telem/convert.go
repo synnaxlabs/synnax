@@ -15,6 +15,7 @@ import (
 	"strings"
 	"uuid"
 
+	xmath "github.com/synnaxlabs/x/math"
 	xslices "github.com/synnaxlabs/x/slices"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -278,8 +279,7 @@ func (t target) holdsFloat(f float64) bool {
 		limit := math.Ldexp(1, t.bits-1)
 		return !math.IsNaN(f) && trunc >= -limit && trunc < limit
 	case 'f':
-		return t.bits == 64 || math.IsNaN(f) || math.IsInf(f, 0) ||
-			math.Abs(f) <= math.MaxFloat32
+		return t.bits == 64 || !xmath.OverflowsFloat32(f)
 	default:
 		return true
 	}
