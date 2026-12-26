@@ -164,11 +164,11 @@ func (db *DB) Clocks(
 // index channel and other channels depend on it in a time range. DeleteTimeRange is
 // idempotent, but when the channel does not exist, it returns ErrChannelNotFound, and
 // ErrMetaInvalid when Open skipped its directory. It deletes nothing and returns
-// ctx.Err() if ctx is already canceled. It also deletes nothing and returns an error
-// when a time range reaches only a part of a domain that no read shows, because a
-// delete of v0.62.0 lost its start or end, and that the next Open can show again. The
-// same holds for a delete of an index whose timestamps such a domain of one of its
-// channels needs, unless keys holds that channel.
+// ctx.Err() if ctx is already canceled. A step, as below, deletes nothing and returns
+// an error when one of its time ranges reaches only a part of a domain that no read
+// shows, because a delete of v0.62.0 lost its start or end, and that the next Open can
+// show again. The same holds for a delete of an index whose timestamps such a domain of
+// one of its channels needs, unless keys holds that channel.
 //
 // It deletes the time ranges from the newest to the oldest, in as few steps as the log
 // can take. Each step deletes its time ranges from every channel or from none. A step
