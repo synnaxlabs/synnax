@@ -23,9 +23,39 @@ The control cells of a table are in `symbols.md`.
 - Several cells use the tabs of the schematic, with **Arrange** first. A field shows
   **Mixed** when the stored values differ. Text that is **Auto** in every cell shows
   **Auto**, even where the fills give it different colors.
-- The right-click menu acts on the row and the column of the clicked cell, not on those
-  of the first selected cell.
 - A touch drag scrolls the table, and a mouse drag across cells selects them.
+
+## Cell types and the menu
+
+Tables and schematics share these mechanics, so what a person learns on one works on the
+other.
+
+- The **Cells** tab sits beside **Properties**, as **Symbols** does. It shows a picture
+  of each type, with no line of help text.
+- A type lands on the cell under the pointer, or on the whole selection when that cell
+  is a part of it.
+- A click changes the selected cells, with the chip and the highlight of a symbol
+  change.
+- A change asks first only when a cell loses content, and it names the content.
+- The right-click menu has the order of the schematic's menu and acts on every selected
+  cell.
+- **Paste properties** never changes text, a channel, units, or an enumeration.
+
+## Channels dropped on a table
+
+- A drop fills one cell for each channel, down from the cell under the pointer. On a
+  selected block it starts at the first cell, and goes to the right when the block is
+  one row. Beside or below the table it adds rows at the end, except that a table with
+  no content is filled from its first row.
+- A command and its state make one control, by the rule in `symbols.md`: a switch for
+  uint8, else a setpoint. Every other channel makes a readout.
+- In a row with no content, the first column takes the name.
+- A cell of a type that the channel fits keeps its type and look, and takes the channel
+  with no question. A drop asks first only when a cell loses other content.
+- A new row takes the look of the last one, and its channel makes the type of the cell.
+  It leaves out units, redline, and enumeration. They describe another channel, so a
+  copy could show a wrong unit.
+- The table draws each result, new rows included, before the release.
 
 ## Fills and lines
 

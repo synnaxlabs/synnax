@@ -12,5 +12,3 @@ section: minor
 - With several table cells selected, the component toolbar now has the same tabs as a
   schematic. It tells you how many cells each group changes, and sets the weight and the
   alignment of every text cell.
-- A right-click on one of several selected table cells now adds or deletes the row and
-  column that you clicked, not the first selected one.
