@@ -11,24 +11,16 @@ package controller
 
 import "github.com/synnaxlabs/x/control"
 
-// Gate controls access to a channel for a given region of time.
+// Gate is the access of one writer to a channel.
 type Gate struct {
-	// region is the control region in time for the channel
-	region *region
-	// subject is the subject attempting to control the channel that the gate is
-	// guarding access to.
-	subject control.Subject
-	// position is the number of gates that had been opened in the region before
-	// this gate. Gates with a lower position yet equal authority take precedence
-	// over this gate. This position is constant for the lifetime of the gate.
-	position uint
-	// authority is the authority that the subject has over the channel.
-	authority control.Authority
+	controller *Controller
+	subject    control.Subject
+	authority  control.Authority
 	// flight is the flight that the gate's writes mark, or nil.
 	flight *Flight
 	// mark is the epoch of the last write of flight that marked the gate. The writer
-	// sets it under the region's read lock, and a transfer reads it under the write
-	// lock.
+	// sets it under the controller's read lock, and a transfer reads it under the
+	// write lock.
 	mark uint64
 	// staleAt is the epoch of the write that lost control of the gate while marked, and
 	// ended closes when that write ends or drops the gate. flight.mu guards both.
@@ -39,7 +31,7 @@ type Gate struct {
 func (g *Gate) state() *State {
 	return &State{
 		Subject:   g.subject,
-		Resource:  g.region.controller.Key,
+		Resource:  g.controller.key,
 		Authority: g.authority,
 	}
 }
@@ -47,17 +39,17 @@ func (g *Gate) state() *State {
 // Authorized reports whether the gate has control of its channel. Control can move once
 // it returns.
 func (g *Gate) Authorized() bool {
-	g.region.RLock()
-	defer g.region.RUnlock()
+	g.controller.mu.RLock()
+	defer g.controller.mu.RUnlock()
 	return g.unsafeAuthorized()
 }
 
 // Leads reports whether the gate leads the control of its channel. Under shared
 // concurrency, several gates can have control, and one of them leads.
 func (g *Gate) Leads() bool {
-	g.region.RLock()
-	defer g.region.RUnlock()
-	return g.region.curr == g
+	g.controller.mu.RLock()
+	defer g.controller.mu.RUnlock()
+	return g.controller.leader == g
 }
 
 // Enter reports whether the gate has control of its channel, as Authorized does. When
@@ -65,14 +57,14 @@ func (g *Gate) Leads() bool {
 // then takes control from the gate makes the later writes of its channel wait until
 // that write ends or drops the gate.
 func (g *Gate) Enter() bool {
-	g.region.RLock()
-	defer g.region.RUnlock()
+	g.controller.mu.RLock()
+	defer g.controller.mu.RUnlock()
 	if !g.unsafeAuthorized() {
 		return false
 	}
 	if f := g.flight; f != nil && g.mark != f.epoch {
 		g.mark = f.epoch
-		if b := g.region.unsafeBarrier(); b != nil {
+		if b := g.controller.unsafeBarrier(); b != nil {
 			f.add(b)
 		}
 	}
@@ -80,22 +72,19 @@ func (g *Gate) Enter() bool {
 }
 
 func (g *Gate) unsafeAuthorized() bool {
-	curr := g.region.curr
-	if curr == nil {
-		return false
+	leader := g.controller.leader
+	if leader == nil || g.controller.concurrency == control.ConcurrencyExclusive {
+		return leader == g
 	}
-	if g.region.controller.Concurrency == control.ConcurrencyExclusive {
-		return curr == g
-	}
-	return g.authority >= curr.authority
+	return g.authority >= leader.authority
 }
 
 // Release releases the gate's access to the channel, returning any transfer of control
 // that occurred as a result.
-func (g *Gate) Release() Transfer { return g.region.release(g) }
+func (g *Gate) Release() Transfer { return g.controller.release(g) }
 
 // SetAuthority changes the gate's authority, returning any transfer of control that
 // may have occurred as a result.
 func (g *Gate) SetAuthority(auth control.Authority) Transfer {
-	return g.region.update(g, auth)
+	return g.controller.setAuthority(g, auth)
 }
