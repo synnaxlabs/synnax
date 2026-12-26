@@ -7,15 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import { color as clientColor, DataType, table } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, id, scheduler, xy } from "@synnaxlabs/x";
+import { type border, box, color, id, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { z } from "zod";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
@@ -518,12 +519,150 @@ describe("Table", () => {
     });
   });
 
+  describe("cell format", () => {
+    const SOLID = table.lineZ.parse({});
+    const THICK = table.lineZ.parse({ width: 3 });
+    const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
+    const EDGES = { left: SOLID, right: SOLID, top: SOLID };
+
+    interface CellInput extends Partial<Pick<table.Cell, "fillColor" | "borders">> {
+      config: z.input<typeof table.cellConfigZ>;
+    }
+
+    const createReadout = async () => {
+      const { key: channel } = await client.channels.create({
+        name: `format_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      return { variant: "readout", channel, units: "psi" } as const;
+    };
+
+    const HEADER: CellInput = { config: { variant: "text", value: "Tank" } };
+
+    // Creates a table from a grid of cells, and renders it while it is edited.
+    const renderGrid = async (grid: CellInput[][]) => {
+      const project = await client.projects.create({ name: id.create() });
+      const created = await client.tables.create({
+        project: project.key,
+        name: "format",
+        rows: grid.map((cells, y) => ({
+          key: `r${y}`,
+          size: 40 + y,
+          cells: cells.map((cell, x) => ({ key: `${y}-${x}`, borders: {}, ...cell })),
+        })),
+        columns: grid[0].map((_, x) => ({ key: `c${x}`, size: 90 + x })),
+      });
+      await loadTable(wrapper, created.key);
+      const { container } = render(
+        <Table.Suspended tableKey={created.key}>
+          <Table.Table editable visible />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const retrieve = async () => await client.tables.retrieve(created.key);
+      return {
+        container,
+        retrieve,
+        add: async (axis: "row" | "col"): Promise<table.Table> => {
+          const button = await waitFor(() => {
+            const el = container.querySelector(
+              `.pluto-table-frame__add-${axis} button`,
+            );
+            if (el == null) throw new Error("the control did not render");
+            return el;
+          });
+          const lines = axis === "row" ? "rows" : "columns";
+          fireEvent.click(button);
+          return await waitFor(async () => {
+            const next = await retrieve();
+            expect(next[lines]).toHaveLength(created[lines].length + 1);
+            return next;
+          });
+        },
+      };
+    };
+
+    const drawn = ({ borders }: table.Cell): table.Borders =>
+      Object.fromEntries(Object.entries(borders).filter(([, line]) => line != null));
+
+    it("should add a row like the last one, with no text and no channel", async () => {
+      const config = await createReadout();
+      const { add } = await renderGrid([
+        [HEADER, HEADER],
+        [{ ...HEADER, fillColor: RED, borders: EDGES }, { config }],
+      ]);
+      const { rows } = await add("row");
+      expect(rows[2].size).toBe(rows[1].size);
+      const [text, readout] = rows[2].cells;
+      expect(text).toMatchObject({ config: { variant: "text", value: "" } });
+      expect(text.fillColor).toEqual(RED);
+      expect(drawn(text)).toEqual({ left: SOLID, right: SOLID });
+      expect(readout.config).toMatchObject({ ...config, channel: 0 });
+    });
+
+    it("should add a column like the last one", async () => {
+      const config = await createReadout();
+      const { add } = await renderGrid([
+        [HEADER, { ...HEADER, borders: { bottom: THICK, left: SOLID } }],
+        [HEADER, { config, fillColor: RED }],
+      ]);
+      const { rows, columns } = await add("col");
+      expect(columns[2].size).toBe(columns[1].size);
+      const [header, readout] = rows.map(({ cells }) => cells[2]);
+      expect(drawn(header)).toEqual({ bottom: THICK });
+      expect(readout).toMatchObject({ config: { ...config, channel: 0 } });
+      expect(readout.fillColor).toEqual(RED);
+    });
+
+    it("should move the outer line to a new last row and column", async () => {
+      const grid = [
+        [HEADER, { ...HEADER, borders: { right: THICK } }],
+        [
+          { ...HEADER, borders: { bottom: THICK } },
+          { ...HEADER, borders: { right: THICK, bottom: THICK } },
+        ],
+      ];
+      const { add } = await renderGrid(grid);
+      const bordersOf = (t: table.Table) => t.rows.map((r) => r.cells.map(drawn));
+      expect(bordersOf(await add("row"))).toEqual([
+        [{}, { right: THICK }],
+        [{}, { right: THICK }],
+        [{ bottom: THICK }, { right: THICK, bottom: THICK }],
+      ]);
+      expect(bordersOf(await add("col"))).toEqual([
+        [{}, {}, { right: THICK }],
+        [{}, {}, { right: THICK }],
+        [{ bottom: THICK }, { bottom: THICK }, { right: THICK, bottom: THICK }],
+      ]);
+    });
+
+    it("should leave the line under a lone header in place", async () => {
+      const { add } = await renderGrid([[{ ...HEADER, borders: { bottom: THICK } }]]);
+      const { rows } = await add("row");
+      expect(rows.map(({ cells }) => drawn(cells[0]))).toEqual([{ bottom: THICK }, {}]);
+    });
+
+    it("should repaint a cell when its named fill changes", async () => {
+      const named = await client.colors.create({ name: id.create(), light: "#123456" });
+      const { container } = await renderGrid([
+        [{ ...HEADER, fillColor: { type: "named", key: named.key } }],
+      ]);
+      const fill = (): string | undefined =>
+        container.querySelector<HTMLElement>("[id='0-0']")?.style.backgroundColor;
+      await waitFor(() => expect(fill()).toBe("rgb(18, 52, 86)"));
+      await client.colors.dispatch(
+        named.key,
+        clientColor.set({ path: ["light"], value: color.construct("#654321") }),
+      );
+      await waitFor(() => expect(fill()).toBe("rgb(101, 67, 33)"));
+    });
+  });
+
   describe("corner radius", () => {
+    const SQUARE = { topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 };
     const corner = (name: keyof border.Radius): Record<string, number> => ({
-      topLeft: 0,
-      topRight: 0,
-      bottomRight: 0,
-      bottomLeft: 0,
+      ...SQUARE,
       [name]: RADIUS,
     });
 
@@ -574,7 +713,7 @@ describe("Table", () => {
     // bottom-right cell as the only data cell at a corner.
     it("rounds only the bottom-right cell when the indicators are shown", async () => {
       const radii = await renderGrid("indicated", 2, 2, true);
-      expect(radii).toEqual([undefined, undefined, undefined, corner("bottomRight")]);
+      expect(radii).toEqual([SQUARE, SQUARE, SQUARE, corner("bottomRight")]);
     });
 
     it("rounds all four corners when the indicators are hidden", async () => {

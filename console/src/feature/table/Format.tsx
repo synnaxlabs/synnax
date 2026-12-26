@@ -79,7 +79,7 @@ const SIDES: Side[][] = [
 
 const DEFAULT_LINE = table.lineZ.parse({});
 const NO_LINE: table.Line = { ...DEFAULT_LINE, style: "none" };
-const WIDTH_BOUNDS = { lower: 1, upper: 9 };
+const WIDTH_BOUNDS = { lower: 1, upper: 8 };
 
 /** Edits the lines on the edges of the cells. */
 export const BordersSection = ({ cellKeys }: SelectionProps): ReactElement => {

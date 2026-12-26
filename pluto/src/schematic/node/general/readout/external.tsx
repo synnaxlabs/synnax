@@ -32,7 +32,7 @@ const Preview = ({
   const t = Theming.use();
   const fill = resolve(fillColor);
   // Text on no fill takes the color of the page, as a drag preview has no theme.
-  const autoColor = fill && theme.textOn(t, t.colors.text, fill);
+  const autoColor = fill && theme.textOn(t, t.colors.gray.l11, fill);
   return (
     <Primitive.Readout
       strokeColor={resolve(strokeColor)}

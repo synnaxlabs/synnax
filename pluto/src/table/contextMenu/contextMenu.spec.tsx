@@ -147,6 +147,26 @@ describe("table ContextMenu.Default", () => {
     expect(screen.getByText("Redo")).toBeDefined();
   });
 
+  it.each([
+    ["Add row above", { index: 0, like: 0 }],
+    ["Add row below", { index: 1, like: 0 }],
+  ])("should add a row like the one of the cell: %s", async (name, options) => {
+    const onAddRow = vi.fn();
+    renderMenu({ editable: true, targetID: "a", onAddRow });
+    fireEvent.click(await screen.findByText(name));
+    expect(onAddRow).toHaveBeenCalledWith(options);
+  });
+
+  it.each([
+    ["Add column left", { index: 0, like: 0 }],
+    ["Add column right", { index: 1, like: 0 }],
+  ])("should add a column like the one of the cell: %s", async (name, options) => {
+    const onAddCol = vi.fn();
+    renderMenu({ editable: true, targetID: "a", onAddCol });
+    fireEvent.click(await screen.findByText(name));
+    expect(onAddCol).toHaveBeenCalledWith(options);
+  });
+
   it("appends the consumer's extra items", async () => {
     renderMenu({ extra: <Menu.Item itemKey="extra">Extra</Menu.Item> });
     expect(await screen.findByText("Extra")).toBeDefined();

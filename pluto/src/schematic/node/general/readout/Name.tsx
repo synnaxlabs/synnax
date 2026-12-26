@@ -124,7 +124,7 @@ export const Name = ({
         <Text.Text
           level={level}
           variant="numeric"
-          color={color ?? theme.textOn(t, t.colors.text, fill)}
+          color={color ?? theme.textOn(t, t.colors.gray.l11, fill)}
         >
           {Options.optionName(entry)}
         </Text.Text>

@@ -26,6 +26,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
+  cellOf,
   client,
   configOf,
   createCellGrid,
@@ -36,7 +37,7 @@ import {
   ROW_KEY,
   TabToolbar,
 } from "@/feature/table/testutil";
-import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
+import { getHexInput, getHexInputs, getSwatches } from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { getInputByItemLabel } from "@/testutil";
@@ -272,7 +273,7 @@ describe("table/Toolbar", () => {
     fireEvent.change(getHexInput("Fill"), { target: { value: "0000ff" } });
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
-      expect(["a", "b"].map((k) => hexOf(configOf(t, k)?.fillColor))).toEqual([
+      expect(["a", "b"].map((k) => hexOf(cellOf(t, k)?.fillColor))).toEqual([
         "#0000ff",
         "#0000ff",
       ]);
@@ -292,7 +293,7 @@ describe("table/Toolbar", () => {
       expect(dispatchesTo(send, "/table/dispatch", key)[0]).toMatchObject({
         actions: ["a", "b"].map((key) => ({
           type: "set",
-          set: { path: ["rows", ROW_KEY, "cells", key, "config", "fill_color"] },
+          set: { path: ["rows", ROW_KEY, "cells", key, "fill_color"] },
         })),
       }),
     );
@@ -316,7 +317,7 @@ describe("table/Toolbar", () => {
     fireEvent.click(await screen.findByRole("button", { name: named.name }));
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
-      expect(["a", "b"].map((k) => configOf(t, k)?.fillColor)).toEqual([
+      expect(["a", "b"].map((k) => cellOf(t, k)?.fillColor)).toEqual([
         { type: "named", key: named.key },
         { type: "named", key: named.key },
       ]);
@@ -345,7 +346,170 @@ describe("table/Toolbar", () => {
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
-      expect(["a", "b"].map((k) => hexOf(configOf(t, k)?.fillColor))).toEqual([
+      expect(["a", "b"].map((k) => hexOf(cellOf(t, k)?.fillColor))).toEqual([
+        "#0000ff",
+        "#00ff00",
+      ]);
+    });
+  });
+
+  it("recolors a text, a fill, and a line of one color in one step", async () => {
+    const red = { type: "fixed", value: color.construct("#ff0000") } as const;
+    const line = table.lineZ.parse({ color: red });
+    const { key } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        columns: [{ size: 72 }, { size: 72 }],
+        rows: [
+          {
+            key: ROW_KEY,
+            size: 36,
+            cells: [
+              {
+                key: "a",
+                config: { variant: "text", value: "A", textColor: red },
+                borders: { top: line },
+              },
+              { key: "b", config: { variant: "text", value: "B" }, fillColor: red },
+            ],
+          },
+        ],
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    await screen.findByText("Selection");
+    const send = spyOnSend(client);
+    const swatches = getSwatches("Selection");
+    expect(swatches).toHaveLength(1);
+    fireEvent.click(swatches[0]);
+    fireEvent.change(screen.getByLabelText("Hex"), { target: { value: "0000ff" } });
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const a = cellOf(t, "a");
+      const text = a?.config.variant === "text" ? a.config.textColor : undefined;
+      expect(
+        [text, a?.borders.top?.color, cellOf(t, "b")?.fillColor].map(hexOf),
+      ).toEqual(["#0000ff", "#0000ff", "#0000ff"]);
+    });
+    expect(dispatchesTo(send, "/table/dispatch", key)).toHaveLength(1);
+  });
+
+  describe("borders", () => {
+    const SOLID = table.lineZ.parse({});
+    const button = (name: string): HTMLButtonElement =>
+      screen.getByRole("button", { name });
+    const renderBorders = async (selectedCells: string[]) => {
+      const { key } = await renderToolbar({
+        tableState: { selectedCells, lastSelected: selectedCells.at(-1) },
+      });
+      await screen.findByText("Borders");
+      const bordersOf = async (cell: string) =>
+        cellOf(await client.tables.retrieve(key), cell)?.borders;
+      return { key, bordersOf };
+    };
+
+    it("draws round the selected cells, and clears on the next press", async () => {
+      const { bordersOf } = await renderBorders(["a", "b"]);
+      fireEvent.click(button("Outside"));
+      await waitFor(async () => {
+        expect(await bordersOf("a")).toEqual({
+          top: SOLID,
+          bottom: SOLID,
+          left: SOLID,
+        });
+        expect(await bordersOf("b")).toEqual({
+          top: SOLID,
+          bottom: SOLID,
+          right: SOLID,
+        });
+      });
+      await waitFor(() => expect(button("Outside").ariaPressed).toBe("true"));
+      expect(button("Top").ariaPressed).toBe("true");
+      expect(button("Between columns").ariaPressed).toBe("false");
+      fireEvent.click(button("Outside"));
+      await waitFor(async () => {
+        expect(await bordersOf("a")).toEqual({});
+        expect(await bordersOf("b")).toEqual({});
+      });
+    });
+
+    it("hides every line with None, and gives the gridlines back", async () => {
+      const { bordersOf } = await renderBorders(["a"]);
+      fireEvent.click(button("Top"));
+      await waitFor(() => expect(button("Top").ariaPressed).toBe("true"));
+      fireEvent.click(button("None"));
+      const none = { ...SOLID, style: "none" };
+      await waitFor(async () =>
+        expect(await bordersOf("a")).toEqual({
+          top: none,
+          right: none,
+          bottom: none,
+          left: none,
+        }),
+      );
+      await waitFor(() => expect(button("None").ariaPressed).toBe("true"));
+      expect(button("Top").ariaPressed).toBe("false");
+      fireEvent.click(button("None"));
+      await waitFor(async () => expect(await bordersOf("a")).toEqual({}));
+    });
+
+    it("offers the inner lines only for cells that have them", async () => {
+      await renderBorders(["a", "b"]);
+      expect(button("Between columns").ariaDisabled).toBeNull();
+      expect(button("Between rows").ariaDisabled).toBe("true");
+    });
+
+    it("changes the lines that are there, and draws the next like them", async () => {
+      const { bordersOf } = await renderBorders(["a"]);
+      fireEvent.click(button("Top"));
+      await waitFor(() => expect(button("Top").ariaPressed).toBe("true"));
+      const width = screen.getByLabelText<HTMLInputElement>("Border width");
+      fireEvent.change(width, { target: { value: "20" } });
+      fireEvent.blur(width);
+      await waitFor(async () =>
+        expect(await bordersOf("a")).toEqual({ top: { ...SOLID, width: 8 } }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Dotted" }));
+      const dotted = { ...SOLID, width: 8, style: "dotted" };
+      await waitFor(async () => expect(await bordersOf("a")).toEqual({ top: dotted }));
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Dotted" }).ariaPressed).toBe("true"),
+      );
+      fireEvent.click(button("Left"));
+      await waitFor(async () =>
+        expect(await bordersOf("a")).toEqual({ top: dotted, left: dotted }),
+      );
+    });
+
+    it("draws the first line in the style picked before it", async () => {
+      const { bordersOf } = await renderBorders(["a"]);
+      fireEvent.click(screen.getByRole("button", { name: "Dashed" }));
+      fireEvent.click(button("Bottom"));
+      await waitFor(async () =>
+        expect(await bordersOf("a")).toEqual({ bottom: { ...SOLID, style: "dashed" } }),
+      );
+    });
+  });
+
+  it("sets when the gridlines show while no cell is selected", async () => {
+    const { key } = await renderToolbar();
+    fireEvent.click(await screen.findByRole("button", { name: "While editing" }));
+    await waitFor(async () =>
+      expect((await client.tables.retrieve(key)).gridlines).toBe("editing"),
+    );
+  });
+
+  it("fills one cell from its form", async () => {
+    const { key } = await renderToolbar({
+      tableState: { selectedCells: ["a"], lastSelected: "a" },
+    });
+    await screen.findByText("Appearance");
+    fireEvent.change(getHexInput("Fill"), { target: { value: "0000ff" } });
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      expect(["a", "b"].map((k) => hexOf(cellOf(t, k)?.fillColor))).toEqual([
         "#0000ff",
         "#00ff00",
       ]);
@@ -412,7 +576,8 @@ describe("table/Toolbar", () => {
         createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
     });
     await screen.findByText("Staleness");
-    fireEvent.change(getHexInput("Color"), { target: { value: "0000ff" } });
+    // The borders have a color too, before this one.
+    fireEvent.change(getHexInputs("Color")[1], { target: { value: "0000ff" } });
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
       expect(

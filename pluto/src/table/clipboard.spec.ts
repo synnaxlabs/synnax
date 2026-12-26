@@ -9,7 +9,7 @@
 
 import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
+import { color, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ClipboardEvent as ReactClipboardEvent, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -291,6 +291,75 @@ describe("table clipboard", () => {
       await act(async () => result.current.onPaste(ev));
       await waitFor(() => expect(seen.length).toBeGreaterThan(0));
       expect(seen[0]).toEqual(["a", "b"]);
+    });
+  });
+
+  describe("format", () => {
+    const SOLID = table.lineZ.parse({});
+    const THICK = table.lineZ.parse({ width: 3 });
+    const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
+
+    const cellOf = (t: table.Table | undefined, key: string) =>
+      t?.rows.flatMap((r) => r.cells).find((c) => c.key === key);
+
+    it("copies the lines that a cell shows, also those of the cells beside it", async () => {
+      const result = await renderClipboard(["e"]);
+      const { retrieve } = result.current;
+      await client.tables.dispatch(retrieve?.key ?? "", [
+        ...Table.setFill(retrieve?.rows ?? [], ["e"], RED),
+        ...Table.Borders.set(retrieve?.rows ?? [], ["b"], "bottom", THICK),
+      ]);
+      await waitFor(() =>
+        expect(cellOf(result.current.retrieve, "b")?.borders.bottom).toEqual(THICK),
+      );
+      const ev = makeClipboardEvent();
+      act(() => result.current.clipboard.onCopy(ev));
+      const { cells } = JSON.parse(ev._data[MIME]);
+      expect(cells).toHaveLength(1);
+      expect(cells[0]).toMatchObject({ fillColor: RED, borders: { top: THICK } });
+    });
+
+    it("pastes the fill and the lines, and clears a fill that it does not bring", async () => {
+      const result = await renderClipboard(["d"]);
+      const { retrieve } = result.current;
+      await client.tables.dispatch(
+        retrieve?.key ?? "",
+        Table.setFill(retrieve?.rows ?? [], ["e"], RED),
+      );
+      await waitFor(() =>
+        expect(cellOf(result.current.retrieve, "e")?.fillColor).toEqual(RED),
+      );
+      const borders = { bottom: THICK };
+      const ev = pasteEvent([
+        { row: 0, col: 0, config: textCfg("X"), fillColor: RED, borders },
+        { row: 0, col: 1, config: textCfg("Y"), borders: {} },
+      ]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      await waitFor(() =>
+        expect(cellOf(result.current.retrieve, "d")?.fillColor).toEqual(RED),
+      );
+      expect(cellOf(result.current.retrieve, "d")?.borders.bottom).toEqual(THICK);
+      expect(cellOf(result.current.retrieve, "e")?.fillColor).toBeUndefined();
+    });
+
+    it("pastes the format into the rows and columns that it adds", async () => {
+      const result = await renderClipboard(["i"]);
+      const ev = pasteEvent([
+        { row: 0, col: 0, config: textCfg("X"), borders: { bottom: SOLID } },
+        {
+          row: 1,
+          col: 1,
+          config: textCfg("Y"),
+          fillColor: RED,
+          borders: { top: THICK },
+        },
+      ]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      await waitFor(() => expect(result.current.retrieve?.rows).toHaveLength(4));
+      const added = result.current.retrieve?.rows[3].cells[3];
+      expect(added).toMatchObject({ config: textCfg("Y"), fillColor: RED });
+      expect(added?.borders.top).toEqual(THICK);
+      expect(cellOf(result.current.retrieve, "i")?.borders.bottom).toEqual(SOLID);
     });
   });
 

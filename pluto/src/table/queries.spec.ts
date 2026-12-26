@@ -14,7 +14,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { deep, uuid } from "@synnaxlabs/x";
+import { color, deep, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -706,6 +706,54 @@ describe("table queries", () => {
         expect(next?.variant).toEqual("readout");
         if (next?.variant === "readout") expect(next.units).toEqual("psi");
       });
+    });
+
+    it("useFormats keeps its reference when only a cell config changes", async () => {
+      const created = await createTable();
+      const { result } = await loadAndSelect(created.key, () => ({
+        formats: Table.useFormats({ key: created.key }),
+        cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
+        dispatch: Table.useDispatch(),
+      }));
+      const write = async (actions: table.Action[]) =>
+        await act(
+          async () =>
+            await result.current.dispatch.dispatchAsync({ key: created.key, actions }),
+        );
+      const initial = result.current.formats;
+      await write([table.setCell({ cell: { key: "a", config: mkValue("psi") } })]);
+      await waitFor(() => expect(result.current.cell?.config.variant).toBe("readout"));
+      expect(result.current.formats).toBe(initial);
+      const fill = { type: "fixed", value: color.construct("#ff0000") } as const;
+      await write(Table.setFill(initial, ["a", "d"], fill));
+      await waitFor(() =>
+        expect(
+          result.current.formats.map((r) => r.cells.map((c) => c.fillColor)),
+        ).toEqual([
+          [fill, undefined],
+          [undefined, fill],
+        ]),
+      );
+      expect(result.current.cell?.fillColor).toEqual(fill);
+      await write(Table.setFill(result.current.formats, ["a", "b"]));
+      await waitFor(() => expect(result.current.cell?.fillColor).toBeUndefined());
+      expect(Table.setFill(result.current.formats, ["a", "b"])).toEqual([]);
+    });
+
+    it("useGridlines returns the setting and updates after an edit", async () => {
+      const created = await createTable();
+      const { result } = await loadAndSelect(created.key, () => ({
+        gridlines: Table.useGridlines({ key: created.key }),
+        dispatch: Table.useDispatch(),
+      }));
+      expect(result.current.gridlines).toBe("always");
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: created.key,
+          actions: [Table.setGridlines("never")],
+        });
+      });
+      await waitFor(() => expect(result.current.gridlines).toBe("never"));
     });
 
     it("useCell returns undefined for an unknown cell key", async () => {

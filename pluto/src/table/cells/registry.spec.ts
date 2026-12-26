@@ -138,11 +138,9 @@ describe("Cell.colorFallbacks", () => {
 
   it("should give text the color that suits its fill", () => {
     const { textColor } = Cell.colorFallbacks;
-    expect(textColor(THEME)).toEqual(THEME.colors.text);
-    const [dark, light] = ["#101010", "#f0f0f0"].map((fill) =>
-      xcolor.luminance(textColor(THEME, xcolor.construct(fill))),
-    );
-    expect(dark).toBeGreaterThan(light);
+    expect(textColor(THEME)).toEqual(THEME.colors.gray.l11);
+    expect(xcolor.isLight(textColor(THEME, xcolor.construct("#101010")))).toBe(true);
+    expect(xcolor.isDark(textColor(THEME, xcolor.construct("#f0f0f0")))).toBe(true);
   });
 
   it("should give a control the primary color", () => {
