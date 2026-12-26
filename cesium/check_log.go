@@ -728,14 +728,14 @@ func (c *checker) cutPointer(
 		}
 		var err error
 		if b.i > 0 && p.Alignment < from {
-			if t.Left, err = c.cutAt(rd, buf, key, seg, p, from, b.prev); err != nil {
+			if t.Left, err = c.e.cutAt(rd, buf, key, seg, p, from, b.prev); err != nil {
 				return err
 			}
 		}
 		if !split {
 			return nil
 		}
-		if t.Right, err = c.cutAt(rd, buf, key, seg, p, to, b.next); err != nil {
+		if t.Right, err = c.e.cutAt(rd, buf, key, seg, p, to, b.next); err != nil {
 			return err
 		}
 		// The next cut counts its samples from this one.
@@ -743,41 +743,6 @@ func (c *checker) cutPointer(
 		p.Offset, p.Length = t.Right.Offset, p.Offset+p.Length-t.Right.Offset
 	}
 	return nil
-}
-
-// cutAt returns the cut of pointer p of seg, a segment of key, at the sample at
-// alignment at, which p holds after its first sample. stamp is the last kept stamp
-// before a left cut, or the stamp of the sample at a right cut.
-func (c *checker) cutAt(
-	rd *segment.Reader,
-	buf *[]byte,
-	key ChannelKey,
-	seg state.Segment,
-	p state.Pointer,
-	at telem.Alignment,
-	stamp telem.TimeStamp,
-) (*log.Cut, error) {
-	k := at.SampleIndex() - p.Alignment.SampleIndex()
-	dt := telem.DataTypeCode(seg.DataType).DataType()
-	var offset uint32
-	if dt.IsVariable() {
-		if *buf == nil {
-			*buf = make([]byte, segment.BlockSize)
-		}
-		edge := &state.Edge{Segment: seg, Pointer: p}
-		var err error
-		if offset, err = c.e.variableOffset(rd, *buf, key, edge, int(k)); err != nil {
-			return nil, err
-		}
-	} else {
-		offset = p.Offset + uint32(dt.Density().Size(int64(k)))
-	}
-	return &log.Cut{
-		Segment:   seg.ID,
-		Offset:    offset,
-		Alignment: uint64(at),
-		Stamp:     int64(stamp),
-	}, nil
 }
 
 // logCheck writes the check file of seg, a segment of key, with the sums of the segment

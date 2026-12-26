@@ -221,7 +221,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			if len(users[key]) > 0 || claimed.Contains(key) {
 				continue
 			}
-			used, err := db.engine.usedInParts(key, kills)
+			used, err := db.engine.usedInParts(key, kills, nil)
 			if err != nil {
 				pending.Remove(key)
 				err = removeFailedError(key, err)
@@ -291,12 +291,13 @@ func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 	return db.engine.keys.waitRemoved(ctx, keys)
 }
 
-// usedInParts reports whether a part holds a live record of another key on clock. kills
-// are those of each key in a state that holds the intent of clock, after which clock
-// gains no user.
+// usedInParts reports whether a part holds a live record on clock of a key that is not
+// clock and not in gone. kills are those of each key in a snapshot of the state. A
+// clock can gain a user after it returns, unless the snapshot holds its delete intent.
 func (e *engine) usedInParts(
 	clock ChannelKey,
 	kills map[ChannelKey][]state.Kill,
+	gone set.Set[ChannelKey],
 ) (bool, error) {
 	count := e.register()
 	defer e.unregister(count)
@@ -306,7 +307,7 @@ func (e *engine) usedInParts(
 		clock,
 		e.state.Parts(),
 		func(key ChannelKey) ([]state.Kill, bool) {
-			return kills[key], e.state.Channel(key) != nil
+			return kills[key], !gone.Contains(key) && e.state.Channel(key) != nil
 		},
 	)
 }
@@ -485,9 +486,6 @@ func (db *DB) deleteTimeRangeLog(
 	tr telem.TimeRange,
 	clocks []ChannelKey,
 ) ([]HistoryChange, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	if !tr.Valid() {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
@@ -496,13 +494,8 @@ func (db *DB) deleteTimeRangeLog(
 			tr.End,
 		)
 	}
-	if err := db.restartError(); err != nil {
+	if err := db.waitForRange(ctx, tr); err != nil {
 		return nil, err
-	}
-	select {
-	case <-db.engine.ready:
-	case <-ctx.Done():
-		return nil, ctx.Err()
 	}
 	keys, clocks, drops, err := db.readRangeDelete(keys, clocks, tr)
 	if err != nil {
@@ -619,7 +612,7 @@ func (db *DB) mayHideClocks(keys []ChannelKey) []ChannelKey {
 
 // unused returns each of clocks that no key outside gone uses in snap or in the parts
 // of the state. A part that it cannot read goes to the error handler, and the clocks
-// whose users it could not read stay out. The caller holds a registered count.
+// whose users it could not read stay out.
 func (e *engine) unused(
 	snap *state.Snapshot,
 	clocks []ChannelKey,
@@ -627,17 +620,12 @@ func (e *engine) unused(
 ) []ChannelKey {
 	users := clockUsers(snap)
 	kills := lo.GroupBy(snap.Kills, func(k state.Kill) ChannelKey { return k.Key })
-	held := func(key ChannelKey) ([]state.Kill, bool) {
-		return kills[key], !gone.Contains(key) && e.state.Channel(key) != nil
-	}
 	var ended []ChannelKey
 	for _, clock := range clocks {
 		if !users[clock].IsSubsetOf(gone) {
 			continue
 		}
-		// Load waits out a request of the state that drops parts.
-		e.state.Load(nil, nil)
-		used, err := e.ckpt.Cache().Used(clock, e.state.Parts(), held)
+		used, err := e.usedInParts(clock, kills, gone)
 		if err != nil {
 			e.errorHandler(errors.Wrapf(
 				err,
@@ -860,7 +848,6 @@ func (e *engine) deleteRange(
 		return nil, nil, ErrDBClosed
 	}
 	defer e.appends.exit()
-	var buf []byte
 	// The registered count keeps each segment that BeginDelete returns until the delete
 	// ends, so the cuts read no file that an unlink took.
 	count := e.register()
@@ -880,15 +867,13 @@ func (e *engine) deleteRange(
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
+	var buf []byte
 	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
 	deleted = make([]HistoryChange, 0, len(d.Ends))
 	for _, key := range order {
-		if buf == nil && variableEnds(byKey[key]) {
-			buf = make([]byte, segment.BlockSize)
-		}
 		change := HistoryChange{Key: key, TimeRange: tr}
 		change.TimeRange.End = d.EndOf(key)
-		t, err := e.tombstone(rd, buf, key, byKey[key], change.TimeRange)
+		t, err := e.tombstone(rd, &buf, key, byKey[key], change.TimeRange)
 		if err != nil {
 			return nil, nil, errors.Join(err, d.Release())
 		}
@@ -937,7 +922,7 @@ func (e *engine) addFree(
 				return f.Key
 			})), nil
 		}
-		t, err := e.tombstone(rd, nil, f.Key, f.Ends, telem.TimeRange{
+		t, err := e.tombstone(rd, new([]byte), f.Key, f.Ends, telem.TimeRange{
 			Start: f.Start,
 			End:   f.End,
 		})
@@ -987,11 +972,10 @@ func (e *engine) freeRest(
 
 // tombstone returns the Tombstone of tr for key, with the cuts of the pointers at ends,
 // which it reads through rd, or nil when tr falls between two samples of one pointer
-// and holds no sample. buf is scratch space of a block for a segment of a
-// variable-density type.
+// and holds no sample. buf is the scratch space of cutAt.
 func (e *engine) tombstone(
 	rd *segment.Reader,
-	buf []byte,
+	buf *[]byte,
 	key ChannelKey,
 	ends state.Ends,
 	tr telem.TimeRange,
@@ -1019,18 +1003,6 @@ func (e *engine) tombstone(
 	return t, nil
 }
 
-// variableEnds reports whether an edge of ends is in a segment of a variable data
-// type.
-func variableEnds(ends state.Ends) bool {
-	for _, edge := range []*state.Edge{ends.Left, ends.Right} {
-		if edge != nil &&
-			telem.DataTypeCode(edge.Segment.DataType).DataType().IsVariable() {
-			return true
-		}
-	}
-	return false
-}
-
 // cutPointer returns the cut of the pointer of edge, a pointer of key, at the first
 // sample whose stamp is at or after at: a left cut, which keeps the samples before it,
 // or a right cut, which keeps it and the samples after it. The stamp of a left cut is
@@ -1038,7 +1010,7 @@ func variableEnds(ends state.Ends) bool {
 // clock can fall below. It reads through rd.
 func (e *engine) cutPointer(
 	rd *segment.Reader,
-	buf []byte,
+	buf *[]byte,
 	key ChannelKey,
 	edge *state.Edge,
 	at telem.TimeStamp,
@@ -1053,19 +1025,42 @@ func (e *engine) cutPointer(
 	if left {
 		stamp = max(stamp, p.First)
 	}
+	cut := p.Alignment.AddSamples(uint32(k))
+	return e.cutAt(rd, buf, key, edge.Segment, p, cut, stamp)
+}
+
+// cutAt returns the cut of pointer p of seg, a segment of key, at the sample at
+// alignment at. stamp is the last kept stamp before a left cut, or the stamp of the
+// sample at a right cut. buf is scratch space for a segment of a variable data type:
+// cutAt gives it a block at the first one.
+func (e *engine) cutAt(
+	rd *segment.Reader,
+	buf *[]byte,
+	key ChannelKey,
+	seg state.Segment,
+	p state.Pointer,
+	at telem.Alignment,
+	stamp telem.TimeStamp,
+) (*log.Cut, error) {
+	k := at.SampleIndex() - p.Alignment.SampleIndex()
+	dt := telem.DataTypeCode(seg.DataType).DataType()
 	var offset uint32
-	dt := telem.DataTypeCode(edge.Segment.DataType).DataType()
 	if dt.IsVariable() {
-		if offset, err = e.variableOffset(rd, buf, key, edge, k); err != nil {
+		if *buf == nil {
+			*buf = make([]byte, segment.BlockSize)
+		}
+		edge := &state.Edge{Segment: seg, Pointer: p}
+		var err error
+		if offset, err = e.variableOffset(rd, *buf, key, edge, int(k)); err != nil {
 			return nil, err
 		}
 	} else {
 		offset = p.Offset + uint32(dt.Density().Size(int64(k)))
 	}
 	return &log.Cut{
-		Segment:   edge.Segment.ID,
+		Segment:   seg.ID,
 		Offset:    offset,
-		Alignment: uint64(p.Alignment.AddSamples(uint32(k))),
+		Alignment: uint64(at),
 		Stamp:     int64(stamp),
 	}, nil
 }
