@@ -757,7 +757,7 @@ describe("Feed", () => {
 
   it("should forward fetchTimeout to the reader", async () => {
     const core = createCore();
-    const direct = core.openFeed({
+    await using direct = core.openFeed({
       ...OPTIONS,
       fetchTimeout: TimeSpan.milliseconds(20),
       readRemote: async () => await new Promise<framer.Frame>(() => {}),
@@ -765,16 +765,11 @@ describe("Feed", () => {
     const key = core.index.key;
     const tr = new TimeRange(START, START.add(TimeSpan.seconds(1)));
     const sub = direct.subscribe(raw([key], staticWindow(tr)));
-    try {
-      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("error");
-      expect(sub.value(key).status).toMatchObject({
-        message: "Failed to read channel data",
-        description: expect.stringContaining("timed out after 20ms"),
-      });
-    } finally {
-      sub.close();
-      await direct.close();
-    }
+    await expect.poll(() => sub.value(key).status.variant, POLL).toBe("error");
+    expect(sub.value(key).status).toMatchObject({
+      message: "Failed to read channel data",
+      description: expect.stringContaining("timed out after 20ms"),
+    });
   });
 
   it("should close while a stream open is still retrying", async () => {
@@ -853,7 +848,7 @@ describe("Feed", () => {
       const core = createCore();
       let onMissed: (() => void) | undefined;
       let reads = 0;
-      const direct = core.openFeed({
+      await using direct = core.openFeed({
         ...OPTIONS,
         openStreamer: async (config) => {
           if (typeof config === "object" && "onMissed" in config)
@@ -867,21 +862,16 @@ describe("Feed", () => {
       });
       const [a] = core.data.map((ch) => ch.key);
       const sub = direct.subscribe(latest([a]));
-      try {
-        await loaded(sub, a);
-        const before = reads;
-        onMissed?.();
-        await expect.poll(() => reads, POLL).toBeGreaterThan(before);
-        await loaded(sub, a);
-      } finally {
-        sub.close();
-        await direct.close();
-      }
+      await loaded(sub, a);
+      const before = reads;
+      onMissed?.();
+      await expect.poll(() => reads, POLL).toBeGreaterThan(before);
+      await loaded(sub, a);
     });
 
     it("should load a subscription without times when the index read fails", async () => {
       const core = createCore();
-      const direct = core.openFeed({
+      await using direct = core.openFeed({
         ...OPTIONS,
         readLatest: async (keys, count, tr) => {
           if (keys.includes(core.index.key)) throw new UnsupportedError("no access");
@@ -892,16 +882,10 @@ describe("Feed", () => {
       const timed = direct.subscribe(latest([a]));
       timed.timeAt(a, 0n);
       const plain = direct.subscribe(latest([a]));
-      try {
-        await loaded(plain, a);
-        await loaded(timed, a);
-        expect(plain.value(a).series.length).toBeGreaterThan(0);
-        expect(timed.value(a).series.length).toBeGreaterThan(0);
-      } finally {
-        timed.close();
-        plain.close();
-        await direct.close();
-      }
+      await loaded(plain, a);
+      await loaded(timed, a);
+      expect(plain.value(a).series.length).toBeGreaterThan(0);
+      expect(timed.value(a).series.length).toBeGreaterThan(0);
     });
 
     it("should fail every subscription of a failed batch", async () => {
@@ -958,40 +942,32 @@ describe("Feed", () => {
 
     it("should call only the handlers of the channel that changed", async () => {
       const core = createCore();
-      const direct = core.openFeed(OPTIONS);
+      await using direct = core.openFeed(OPTIONS);
       const [a, b] = core.data.map((ch) => ch.key);
       const [onA, onB] = [vi.fn(), vi.fn()];
       const stop = direct.onHistoryChange(a, onA);
       direct.onHistoryChange(b, onB);
       const change = new TimeRange(START, START.add(TimeSpan.SECOND));
-      try {
-        await streaming(core);
-        core.rewrite(a, change, 1);
-        await expect.poll(() => onA.mock.calls.length, POLL).toBe(1);
-        expect(onB).not.toHaveBeenCalled();
-        stop();
-        core.rewrite(a, change, 1);
-        core.rewrite(b, change, 1);
-        await expect.poll(() => onB.mock.calls.length, POLL).toBe(1);
-        expect(onA).toHaveBeenCalledOnce();
-      } finally {
-        await direct.close();
-      }
+      await streaming(core);
+      core.rewrite(a, change, 1);
+      await expect.poll(() => onA.mock.calls.length, POLL).toBe(1);
+      expect(onB).not.toHaveBeenCalled();
+      stop();
+      core.rewrite(a, change, 1);
+      core.rewrite(b, change, 1);
+      await expect.poll(() => onB.mock.calls.length, POLL).toBe(1);
+      expect(onA).toHaveBeenCalledOnce();
     });
 
     it("should call the handler after a reconnect", async () => {
       const core = createCore();
-      const direct = core.openFeed(OPTIONS);
+      await using direct = core.openFeed(OPTIONS);
       const handler = vi.fn();
       direct.onHistoryChange(core.data[0].key, handler);
-      try {
-        await streaming(core);
-        expect(handler).not.toHaveBeenCalled();
-        core.restart();
-        await expect.poll(() => handler.mock.calls.length, POLL).toBeGreaterThan(0);
-      } finally {
-        await direct.close();
-      }
+      await streaming(core);
+      expect(handler).not.toHaveBeenCalled();
+      core.restart();
+      await expect.poll(() => handler.mock.calls.length, POLL).toBeGreaterThan(0);
     });
 
     it("should refuse a handler once the feed closes", async () => {
