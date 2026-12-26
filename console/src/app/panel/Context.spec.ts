@@ -56,7 +56,8 @@ const OWNED: OwnedCase[] = [
   },
   {
     type: "task",
-    create: async (r) => await client.tasks.create({ ...r, type: "test", config: {} }),
+    create: async (r) =>
+      await client.tasks.create({ ...r, type: "modbus_read", config: {} }),
   },
 ];
 
