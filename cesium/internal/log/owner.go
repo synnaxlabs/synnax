@@ -315,7 +315,7 @@ func newLog(cfg Config) (*Log, error) {
 		gen:  cfg.Generation,
 		tail: tail{seq: cfg.Sequence, prevCRC: cfg.PrevCRC},
 	}
-	l.loop = loop.New(l.step, cfg.Executor, cfg.After)
+	l.loop = loop.New(l.run, cfg.Executor, cfg.After)
 	return l, nil
 }
 
@@ -475,10 +475,10 @@ func (l *Log) Run(ctx context.Context) error {
 	return errors.Join(l.failure(), l.file.Close())
 }
 
-// step is one step of the owner: it writes the queued entries, then a switch that a
+// run is one step of the owner: it writes the queued entries, then a switch that a
 // Switch asked for and a mark when the log is idle, or the last mark. It never ends the
 // loop, since a failed log goes on.
-func (l *Log) step() bool {
+func (l *Log) run() {
 	queue, closing := l.take()
 	l.write(queue)
 	if closing {
@@ -489,7 +489,7 @@ func (l *Log) step() bool {
 			l.mark(false)
 		}
 	}
-	return false
+	l.loop.Done(false)
 }
 
 func (l *Log) take() ([]pending, bool) {

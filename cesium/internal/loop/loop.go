@@ -14,27 +14,31 @@ import "context"
 
 // Loop runs a step each time Wake asks for one, one step at a time.
 type Loop struct {
-	step    func()
+	run     func()
 	stepped chan bool
 	wake    chan struct{}
 	exec    func(f func())
 	after   <-chan struct{}
 }
 
-// New returns the loop of step, which returns true to end the loop at once. The
-// executor exec, which must run every function that it gets, runs each step. A nil exec
-// runs it on the goroutine of Run. Once the context of Run is done, the loop goes on
-// until after closes. A nil after stops the loop as soon as the context is done.
-func New(step func() bool, exec func(f func()), after <-chan struct{}) *Loop {
-	l := &Loop{
+// New returns a loop whose step is run, which must call Done once, at its end. The
+// executor exec, which must run every function that it gets, gets run itself for each
+// step. A nil exec runs it on the goroutine of Run. Once the context of Run is done,
+// the loop goes on until after closes. A nil after stops the loop as soon as the
+// context is done.
+func New(run func(), exec func(f func()), after <-chan struct{}) *Loop {
+	return &Loop{
+		run:     run,
 		stepped: make(chan bool, 1),
 		wake:    make(chan struct{}, 1),
 		exec:    exec,
 		after:   after,
 	}
-	l.step = func() { l.stepped <- step() }
-	return l
 }
+
+// Done tells the loop that the running step is over, and ends the loop at once when end
+// is true.
+func (l *Loop) Done(end bool) { l.stepped <- end }
 
 // Wake asks for a step and returns at once. A step that starts after the call sees what
 // the caller did before it. Wake is safe for concurrent use, also before Run.
@@ -69,9 +73,9 @@ func (l *Loop) Run(ctx context.Context, stop func()) {
 			stop()
 		}
 		if l.exec == nil {
-			l.step()
+			l.run()
 		} else {
-			l.exec(l.step)
+			l.exec(l.run)
 		}
 		if <-l.stepped {
 			return

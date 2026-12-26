@@ -229,7 +229,7 @@ func New(cfg Config) (*Owner, error) {
 		index:  cfg.Parts,
 		listed: cfg.Live == 0,
 	}
-	o.loop = loop.New(o.step, cfg.Executor, cfg.After)
+	o.loop = loop.New(o.run, cfg.Executor, cfg.After)
 	if o.index == nil {
 		o.index = &Index{}
 	}
@@ -317,8 +317,9 @@ func (o *Owner) Run(ctx context.Context) {
 	})
 }
 
-// step prepares each queued log, then writes each queued head. It never ends the loop.
-func (o *Owner) step() bool {
+// run is one step: it prepares each queued log, then writes each queued head. It never
+// ends the loop.
+func (o *Owner) run() {
 	o.mu.Lock()
 	prepare, heads := o.mu.prepare, o.mu.heads
 	o.mu.prepare, o.mu.heads = nil, nil
@@ -336,7 +337,7 @@ func (o *Owner) step() bool {
 			o.cfg.OnFailed(h.generation, err)
 		}
 	}
-	return false
+	o.loop.Done(false)
 }
 
 const writeFailed = "failed to write the head of log %d"

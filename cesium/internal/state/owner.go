@@ -275,7 +275,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		core: newCore(cfg),
 		exit: make(chan struct{}),
 	}
-	s.loop = loop.New(s.step, cfg.Executor, cfg.After)
+	s.loop = loop.New(s.run, cfg.Executor, cfg.After)
 	s.core.generation = cfg.Generation
 	s.core.parts.Store(new(cfg.Parts))
 	if err := s.core.load(head); err != nil {
@@ -424,9 +424,9 @@ func (s *State) drain() {
 	s.failParked(err)
 }
 
-// step is one step of the owner: it runs every queued request, and ends the publish
-// count after each. It returns true once the state failed.
-func (s *State) step() bool {
+// run is one step of the owner: it runs every queued request, and ends the publish
+// count after each. It ends the loop once the state failed.
+func (s *State) run() {
 	s.mu.Lock()
 	queue, closed := s.mu.queue, s.mu.closed
 	s.mu.queue = s.spare
@@ -449,7 +449,7 @@ func (s *State) step() bool {
 	} else if closed {
 		s.failParked(errClosed)
 	}
-	return err != nil
+	s.loop.Done(err != nil)
 }
 
 // pushDead hands the Deads of the request that just ended to OnDead. Only the owner
