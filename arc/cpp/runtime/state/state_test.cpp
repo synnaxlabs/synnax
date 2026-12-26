@@ -827,6 +827,79 @@ TEST(StateTest, Reset_RearmsASelfWriteFeederOnlyOnReset) {
     ASSERT_TRUE(reader.refresh_inputs());
 }
 
+/// @brief reset() should re-arm the trigger of a node that feeds the variable it reads
+/// only on Reset.
+TEST(StateTest, Reset_RearmsTheTriggerOfAVariableFeederOnlyOnReset) {
+    ir::IR prog;
+    prog.nodes.push_back(make_node(
+        "trigger",
+        "trigger",
+        {},
+        {value_param(ir::default_output_param, types::Kind::I32)}
+    ));
+    prog.nodes.push_back(make_node(
+        "v",
+        "stateful_variable",
+        {value_param(ir::default_input_param, types::Kind::I32)},
+        {value_param(ir::default_output_param, types::Kind::I32)}
+    ));
+    prog.nodes.push_back(make_node(
+        "feeder",
+        "f",
+        {var_param("count", types::Kind::I32, "v", 0)},
+        {value_param(ir::default_output_param, types::Kind::I32)}
+    ));
+    prog.edges.emplace_back(
+        ir::Handle("trigger", ir::default_output_param),
+        ir::Handle("feeder", ir::default_input_param)
+    );
+    prog.edges.emplace_back(
+        ir::Handle("feeder", ir::default_output_param),
+        ir::Handle("v", ir::default_input_param)
+    );
+    const auto s = ASSERT_NIL_P(State::open(prog));
+    const auto trigger = ASSERT_NIL_P(s->node("trigger"));
+    auto feeder = ASSERT_NIL_P(s->node("feeder"));
+    emit<int32_t>(trigger, 1, 10);
+    ASSERT_TRUE(feeder.refresh_inputs());
+    emit<int32_t>(trigger, 2, 20);
+    ASSERT_FALSE(feeder.refresh_inputs());
+    feeder.reset();
+    ASSERT_TRUE(feeder.refresh_inputs());
+}
+
+/// @brief init_input() should give its value to each reader of the source.
+TEST(StateTest, InitInput_GivesItsValueToEachReaderOfTheSource) {
+    ir::IR prog;
+    prog.nodes.push_back(make_node(
+        "src",
+        "src",
+        {},
+        {value_param(ir::default_output_param, types::Kind::I32)}
+    ));
+    for (const std::string key: {"first", "second"}) {
+        prog.nodes.push_back(make_node(
+            key,
+            "dst",
+            {value_param(ir::default_input_param, types::Kind::I32)}
+        ));
+        prog.edges.emplace_back(
+            ir::Handle("src", ir::default_output_param),
+            ir::Handle(key, ir::default_input_param)
+        );
+    }
+    const auto s = ASSERT_NIL_P(State::open(prog));
+    auto first = ASSERT_NIL_P(s->node("first"));
+    auto second = ASSERT_NIL_P(s->node("second"));
+    first.init_input(
+        0,
+        x::mem::make_local_shared<x::telem::Series>(std::vector<int32_t>{7}),
+        x::mem::make_local_shared<x::telem::Series>(x::telem::Timestamp(1))
+    );
+    ASSERT_TRUE(second.refresh_inputs());
+    ASSERT_EQ(second.input(0)->at<int32_t>(0), 7);
+}
+
 /// @brief reset() should absorb a derived variable's pending data so only later
 /// values fire.
 TEST(StateTest, Reset_AbsorbsADerivedVariablesPendingData) {
