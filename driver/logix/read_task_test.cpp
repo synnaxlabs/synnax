@@ -258,6 +258,23 @@ TEST_F(LogixReadTest, FillsNaN) {
     EXPECT_FALSE(res.warning.empty());
 }
 
+/// @brief it should warn while the controller answers slower than the sample rate.
+TEST_F(LogixReadTest, WarnsWhenSlow) {
+    this->controller.set<float>("Rate", 2.5F);
+    const auto rate = create_stored_channel(*this->client);
+    this->bind("Rate", rate);
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(this->breaker, fr).error);
+    this->controller.set_delay(std::chrono::milliseconds(50));
+    const auto slow = source->read(this->breaker, fr);
+    ASSERT_NIL(slow.error);
+    EXPECT_EQ(slow.warning, SLOW_WARNING);
+    EXPECT_EQ(fr.at<float>(rate.key, 0), 2.5F);
+    this->controller.set_delay(std::chrono::milliseconds(0));
+    ASSERT_EVENTUALLY_TRUE(source->read(this->breaker, fr).warning.empty());
+}
+
 /// @brief it should start while the controller is off, and read once it is on.
 TEST_F(LogixReadTest, StartsWhileOff) {
     this->controller.set<float>("Rate", 2.5F);

@@ -131,6 +131,15 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     }
 };
 
+/// @brief the warning of a task whose reads take longer than its sample period. It
+/// holds no measured rate, so its text stays the same from read to read.
+const common::Warning SLOW_WARNING{
+    .message = "Reading slower than the sample rate",
+    .description = "The controller answers too slowly for the sample rate. Lower the "
+                   "sample rate, or put the values that you read together in one "
+                   "array.",
+};
+
 /// @brief reads the tags of a task from one controller at the sample rate.
 class ReadTaskSource final : public common::Source {
     const ReadTaskConfig cfg;
@@ -268,9 +277,14 @@ public:
             s.clear();
         this->stamps.clear();
         this->faults.assign(this->cfg.channels.size(), x::errors::NIL);
+        bool slow = false;
         for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
-            if (res.error = this->sample(); res.error) break;
-            this->timer.wait(breaker);
+            if (res.error = this->sample(); res.error) {
+                // An outage is not a slow read, so the next sample starts a new period.
+                this->timer = x::loop::Timer(this->cfg.sample_rate);
+                break;
+            }
+            if (!this->timer.wait(breaker).second) slow = true;
         }
         fr.clear();
         const auto timed = std::ranges::any_of(this->cfg.channels, [](const auto &ch) {
@@ -286,6 +300,7 @@ public:
             if (const auto &[tag, _, ch] = this->cfg.channels[i]; this->faults[i])
                 problems.add(ch.name, tag, this->faults[i]);
         res.warning = problems.warning("Received bad values");
+        if (slow && res.warning.empty()) res.warning = SLOW_WARNING;
         return res;
     }
 };

@@ -191,10 +191,12 @@ disable the channel, or turn on NaN fill in the task.
 The task keeps running and shows the warning "Failed to read data". The Driver connects
 again by itself when the controller answers, usually within 5 seconds.
 
-### The task cannot keep the sample rate
+### "Reading slower than the sample rate"
 
-A controller answers slower when its program uses most of its time. Lower the **Sample
-rate**, or put the values that you read together in one array.
+One read of the tags takes longer than the time between two samples, so the task records
+fewer samples than the **Sample rate** asks for. A controller answers slower when its
+program uses most of its time. Lower the **Sample rate**, or put the values that you
+read together in one array.
 
 For other problems, see
 [Connect to an Allen-Bradley controller](/reference/hardware/allen-bradley/connect-controller#troubleshooting)
