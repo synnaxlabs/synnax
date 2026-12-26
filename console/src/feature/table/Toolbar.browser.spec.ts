@@ -768,6 +768,57 @@ describe("table/Toolbar", () => {
     expect([precision.value, precision.placeholder]).toEqual(["", "Mixed"]);
   });
 
+  it("shows two decimals for readouts that set no precision", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
+    });
+    const section = (await screen.findByText("Number format")).closest<HTMLElement>(
+      ".lyra-form-section",
+    );
+    assertDefined(section);
+    expect(getInputByItemLabel(section, "Precision").value).toBe("2");
+  });
+
+  it("shows Auto for texts that each suit a different fill", async () => {
+    const [black, white] = ["#000000", "#ffffff"].map(
+      (hex) => ({ type: "fixed", value: color.construct(hex) }) as const,
+    );
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        columns: [{ size: 72 }, { size: 72 }],
+        rows: [
+          {
+            key: ROW_KEY,
+            size: 36,
+            cells: [
+              { key: "a", config: { variant: "text", value: "A" }, fillColor: black },
+              { key: "b", config: { variant: "text", value: "B" }, fillColor: white },
+            ],
+          },
+        ],
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "style",
+        }),
+    });
+    await screen.findByText("Fill");
+    expect(getHexInput("Fill").placeholder).toBe("Mixed");
+    expect(getHexInput("Text").placeholder).toBe("Auto");
+  });
+
   it("sets the weight and the alignment of every text cell", async () => {
     const { key, result } = await renderToolbar({
       tableState: {
