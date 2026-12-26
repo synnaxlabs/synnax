@@ -10,8 +10,8 @@
 import { type color, table } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
-import { Borders } from "@/table/borders";
 import type { Table } from "@/table";
+import { Borders } from "@/table/borders";
 
 const line = (l: Partial<table.Line> = {}): table.Line => table.lineZ.parse(l);
 

@@ -295,7 +295,7 @@ describe("Table layout", () => {
       await renderLines({});
       const text = () => box.construct(page.getByText("top left").element());
       const before = text();
-      cleanup();
+      await cleanup();
       const all = { top: THICK, right: THICK, bottom: THICK, left: THICK };
       await renderLines({ format: { "top-left": { borders: all } } });
       expect(text()).toEqual(before);

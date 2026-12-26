@@ -182,6 +182,15 @@ describe("Table", () => {
   // call on the upper2d canvas carries the box the cell last drew at.
   const lastCellBox = (): box.Box => lastScissor().args[0] as box.Box;
 
+  const drawnAt = (): xy.XY => {
+    const set = recorder.upper2d.raw.calls.findLast((c) => c.op === "setTransform");
+    if (set == null) throw new Error("no cell draw was recorded");
+    // The recorder's device pixel ratio is 1, so the matrix maps drawing units.
+    const [kx, , , ky, tx, ty] = set.args as number[];
+    const { x, y } = box.topLeft(lastCellBox());
+    return { x: kx * x + tx, y: ky * y + ty };
+  };
+
   const expectPlacement = async (
     frame: () => HTMLElement,
     offset: xy.XY,
@@ -191,9 +200,10 @@ describe("Table", () => {
       expect(offsetOf(frame().style.transform)).toEqual(offset);
       pumpRender();
       const b = lastCellBox();
-      expect(box.topLeft(b)).toEqual(
-        xy.translate(offset, { x: Indicator.SIZE, y: Indicator.SIZE }),
-      );
+      const origin = { x: Indicator.SIZE, y: Indicator.SIZE };
+      expect(drawnAt()).toEqual(xy.translate(offset, origin));
+      // The cell keeps its box while the table moves, so it does not render again.
+      expect(box.topLeft(b)).toEqual(origin);
       expect(box.dims(b)).toEqual({ width: COL_SIZE, height: rowSize });
     });
 
@@ -252,15 +262,6 @@ describe("Table", () => {
 
   describe("scrolling", () => {
     const ORIGIN: xy.XY = { x: Indicator.SIZE, y: Indicator.SIZE };
-
-    const drawnAt = (): xy.XY => {
-      const set = recorder.upper2d.raw.calls.findLast((c) => c.op === "setTransform");
-      if (set == null) throw new Error("no cell draw was recorded");
-      // The recorder's device pixel ratio is 1, so the matrix maps drawing units.
-      const [kx, , , ky, tx, ty] = set.args as number[];
-      const { x, y } = box.topLeft(lastCellBox());
-      return { x: kx * x + tx, y: ky * y + ty };
-    };
 
     const scrollTo = (scroller: () => HTMLElement, to: xy.XY): void => {
       const el = scroller();
@@ -656,6 +657,28 @@ describe("Table", () => {
         clientColor.set({ path: ["light"], value: color.construct("#654321") }),
       );
       await waitFor(() => expect(fill()).toBe("rgb(101, 67, 33)"));
+    });
+
+    it("should keep a line when its named color is deleted", async () => {
+      const named = await client.colors.create({ name: id.create(), light: "#123456" });
+      const bottom = { ...THICK, color: { type: "named", key: named.key } } as const;
+      const { container, retrieve } = await renderGrid([
+        [{ ...HEADER, borders: { bottom } }],
+      ]);
+      const line = (): string | null | undefined =>
+        container
+          .querySelector(".pluto-table-borders__line:not([class*='--grid'])")
+          ?.getAttribute("style");
+      await waitFor(() => expect(line()).toBe("--pluto-table-line: #123456;"));
+      await client.colors.delete(named.key);
+      await waitFor(async () => {
+        const [{ cells }] = (await retrieve()).rows;
+        expect(cells[0].borders.bottom?.color).toEqual({
+          type: "fixed",
+          value: color.construct("#123456"),
+        });
+      });
+      expect(line()).toBe("--pluto-table-line: #123456;");
     });
   });
 

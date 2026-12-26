@@ -23,9 +23,9 @@ import { Shift } from "@/table/shift";
 export interface RowProps extends Pick<Indicator.ItemProps, "itemKey" | "onMovePress"> {
   index: number;
   size: number;
-  /** Canvas x coordinate of the row's first cell. */
+  /** The x position of the row's first cell in the table. */
   x: number;
-  /** Canvas y coordinate of the row. */
+  /** The y position of the row in the table. */
   y: number;
   resourceKey: table.Key;
   cells: string[];

@@ -21,6 +21,7 @@ import {
   type ReactElement,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -497,7 +498,7 @@ export const Table = ({
   const tableStyle = { width: totalCol, height: totalRow };
 
   const indicatorSize = showIndicators ? Indicator.SIZE : 0;
-  // One offset feeds the frame's translate and the canvas cell boxes.
+  // One offset feeds the frame's translate and the canvas.
   const liveOffset = centered
     ? {
         x: centerOffset(width, totalCol, indicatorSize),
@@ -529,18 +530,23 @@ export const Table = ({
     if (selected.length > 0) onSelectionChange?.([]);
   };
   const offset = centered ? (held ?? liveOffset) : xy.ZERO;
+  const { x: offsetX, y: offsetY } = offset;
+  // The canvas moves the whole table, so a new offset renders no cell again.
+  useLayoutEffect(
+    () => setState((s) => ({ ...s, offset: { x: offsetX, y: offsetY } })),
+    [offsetX, offsetY],
+  );
   const frameStyle =
     offset.x === 0 && offset.y === 0
       ? undefined
       : { transform: `translate(${offset.x}px, ${offset.y}px)` };
 
   const rowYs: number[] = [];
-  let rowYCursor = offset.y + indicatorSize;
+  let rowYCursor = indicatorSize;
   for (const row of rows) {
     rowYs.push(rowYCursor);
     rowYCursor += row.size;
   }
-  const cellXOrigin = offset.x + indicatorSize;
   return (
     <div
       className={CSS.cls(CSS.B("table-surface"), className)}
@@ -614,7 +620,7 @@ export const Table = ({
                         resourceKey={key}
                         cells={row.cells}
                         columns={colSizes}
-                        x={cellXOrigin}
+                        x={indicatorSize}
                         y={rowYs[rowIndex]}
                         size={row.size}
                         editable={editable}
