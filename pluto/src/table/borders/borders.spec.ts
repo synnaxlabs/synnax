@@ -17,7 +17,8 @@ const line = (l: Partial<table.Line> = {}): table.Line => table.lineZ.parse(l);
 const SOLID = line();
 const THICK = line({ width: 3 });
 const DASHED = line({ style: "dashed", width: 2 });
-const NONE = line({ style: "none" });
+// Wider than the others, so its width never decides which line shows.
+const NONE = line({ style: "none", width: 8 });
 const RED = { type: "fixed" as const, value: [255, 0, 0, 255] as const };
 
 // A table of three by three cells: a1 is in the first column and the first row.
@@ -125,10 +126,14 @@ describe("Borders", () => {
       });
     });
 
-    it("should take the line that the cell beside it holds", () => {
-      const t = createTable({ b1: { bottom: THICK }, a2: { right: THICK } });
-      const next = set(t, ["b2"], "all", SOLID);
-      expect(bordersOf(next)).toEqual({
+    it("should replace a thicker line that any cell beside it holds", () => {
+      const t = createTable({
+        b1: { bottom: THICK },
+        a2: { right: THICK },
+        c2: { left: THICK },
+        b3: { top: THICK },
+      });
+      expect(bordersOf(set(t, ["b2"], "all", SOLID))).toEqual({
         b2: { top: SOLID, right: SOLID, bottom: SOLID, left: SOLID },
       });
     });

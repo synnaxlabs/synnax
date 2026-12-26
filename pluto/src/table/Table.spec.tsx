@@ -645,6 +645,12 @@ describe("Table", () => {
       expect(rows.map(({ cells }) => drawn(cells[0]))).toEqual([{ bottom: THICK }, {}]);
     });
 
+    it("should leave the line beside a lone column in place", async () => {
+      const { add } = await renderGrid([[{ ...HEADER, borders: { right: THICK } }]]);
+      const { rows } = await add("col");
+      expect(rows[0].cells.map(drawn)).toEqual([{ right: THICK }, {}]);
+    });
+
     it("should repaint a cell when its named fill changes", async () => {
       const named = await client.colors.create({ name: id.create(), light: "#123456" });
       const { container } = await renderGrid([
@@ -961,6 +967,24 @@ describe("Table", () => {
       expect(frameEl()?.classList).not.toContain("pluto-table-frame--moving");
       expect(transformOf("[id='00']")).toEqual("");
       expect(c.container.querySelector(".pluto-table-frame__move-source")).toBeNull();
+    });
+
+    it("should slide the lines of a row to preview where it lands", async () => {
+      const tableKey = await createGrid();
+      const path = ["rows", "r0", "cells", "00", "borders", "top"];
+      const value = table.lineZ.parse({ width: 4 });
+      await client.tables.dispatch(tableKey, [
+        table.resizeRow({ key: "r1", size: 50 }),
+        { type: "set", set: { path, value, guards: [] } },
+      ]);
+      const c = await renderGrid(tableKey, true);
+      const lineY = (): string | null | undefined =>
+        c.container.querySelector("line[stroke-width='4']")?.getAttribute("y1");
+      // An outer line sits inside the table. An inner one is centered on its edge.
+      expect(lineY()).toBe("2");
+      press(c.getByText("1"), { x: 5, y: 60 });
+      await frame();
+      expect(lineY()).toBe("50");
     });
 
     it("should hold the landing while the pressed indicator slides", async () => {
