@@ -21,7 +21,7 @@ const BROWSE_COMMAND = { type: "browse", timeout: TimeSpan.seconds(20) };
 const itemZ = z.object({
   name: z.string(),
   type: z.string(),
-  dataType: logix.readChannelZ.shape.dataType.or(z.literal("")),
+  dataType: logix.dataTypeZ.or(z.literal("")),
   dims: z.number().array(),
   structure: z.number().optional(),
 });
