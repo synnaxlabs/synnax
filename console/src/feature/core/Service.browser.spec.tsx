@@ -39,16 +39,18 @@ const TAB = uuid.create();
 const OTHER_TAB = uuid.create();
 
 /** @param tabKey - The tab that holds the page. None by default. */
-const renderService = async (tabKey?: string): Promise<StatusHarness> =>
-  await renderWithStatus(
+const renderService = async (tabKey?: string): Promise<StatusHarness> => {
+  let page = <Core.Service />;
+  if (tabKey != null)
+    page = <Panel.TabScope.Provider value={tabKey}>{page}</Panel.TabScope.Provider>;
+  return await renderWithStatus(
     <>
-      <Panel.TabScope.Provider value={tabKey}>
-        <Core.Service />
-      </Panel.TabScope.Provider>
+      {page}
       <Modals.Stack />
     </>,
     { client: createTestClient(), status: CONNECTED },
   );
+};
 
 /** Makes the tab the only one that the window shows. */
 const showTab = ({ store }: StatusHarness, tabKey: string): void =>
