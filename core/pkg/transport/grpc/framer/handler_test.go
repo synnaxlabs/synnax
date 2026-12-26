@@ -533,6 +533,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 				sent time.Duration,
 				ages map[uint32]int64,
 			) *grpcframer.WriterRequest {
+				GinkgoHelper()
 				return &grpcframer.WriterRequest{
 					Command: int32(framer.WriterCommandWrite),
 					Frame:   MustSucceed(telempb.FrameToPB(fr.Frame)),
