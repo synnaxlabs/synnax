@@ -375,7 +375,7 @@ var _ = Describe("Export", func() {
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		Expect(slices.Collect(maps.Keys(files))).
-			To(ConsistOf("manifest.json", "Kept.json"))
+			To(ConsistOf("manifest.json", "kept.json"))
 		Expect(members).To(ConsistOf(l.ResourceID()))
 	})
 
@@ -462,7 +462,7 @@ var _ = Describe("Export", func() {
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		Expect(files).To(HaveLen(3))
-		Expect(files).To(HaveKey("Sequence.json"))
+		Expect(files).To(HaveKey("sequence.json"))
 		Expect(members).To(ConsistOf(shown.ResourceID(), p.ResourceID()))
 	})
 
