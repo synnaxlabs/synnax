@@ -112,6 +112,19 @@ const valueOf = (label: HTMLElement): HTMLElement =>
 const dividersOf = (tooltip: HTMLElement): NodeListOf<Element> =>
   tooltip.querySelectorAll(".pluto-schematic-tooltip__divider");
 
+// Gives the panel the channels of its config, as the schematic does.
+const Panel = ({
+  config,
+  ...rest
+}: Pick<Tooltip.PanelProps, "anchor" | "config">): ReactElement => (
+  <Tooltip.Panel
+    {...rest}
+    config={config}
+    stateChannels={Node.channelsOf(config)}
+    commandChannels={Node.useCommandChannels(config)}
+  />
+);
+
 describe("Tooltip.Panel", () => {
   let Providers: FC<PropsWithChildren>;
   let stamps: StampFactory;
@@ -132,7 +145,7 @@ describe("Tooltip.Panel", () => {
   );
 
   const renderTooltip = (config: Node.Config) =>
-    render(<Tooltip.Panel anchor={createAnchor()} config={config} />, {
+    render(<Panel anchor={createAnchor()} config={config} />, {
       wrapper: Wrapper,
     });
 
@@ -149,7 +162,7 @@ describe("Tooltip.Panel", () => {
       await findTooltip();
       rerender(<div />);
       expect(getTooltip()).toBeNull();
-      rerender(<Tooltip.Panel anchor={createAnchor()} config={config} />);
+      rerender(<Panel anchor={createAnchor()} config={config} />);
       expect(getTooltip()).not.toBeNull();
     });
   });
@@ -170,6 +183,61 @@ describe("Tooltip.Panel", () => {
       const stateLabel = labelOf(tooltip, state.name);
       expect(stateLabel.querySelector(".lyra-icon--channel")).not.toBeNull();
       expect(within(tooltip).getAllByText("f32")).toHaveLength(2);
+    });
+
+    it("should name only the channels that a built-in symbol uses", async () => {
+      const [state, command, unused] = await Promise.all([
+        createChannel(),
+        createChannel(),
+        createChannel(),
+      ]);
+      stamps.stamp(state.key, TimeStamp.now());
+      renderTooltip(
+        Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name: "valve" },
+          states: [
+            {
+              key: "active",
+              source: { type: "channel", key: state.key, command: command.key },
+            },
+          ],
+          commands: [{ key: "reset", channel: unused.key }],
+        }),
+      );
+      const tooltip = await findTooltip();
+      const icon = (ch: channel.Channel, name: string) =>
+        labelOf(tooltip, ch.name).querySelector(`.lyra-icon--${name}`);
+      expect(icon(state, "channel")).not.toBeNull();
+      expect(icon(command, "control")).not.toBeNull();
+      expect(within(tooltip).queryByText(unused.name)).toBeNull();
+      await waitFor(() =>
+        expect(within(tooltip).getByText("Sample age")).not.toBeNull(),
+      );
+    });
+
+    it("should name the channel of a command that has no state", async () => {
+      const vent = await createChannel();
+      const { key } = await client.schematics.symbols.create({
+        name: id.create(),
+        data: {
+          drawing: {
+            type: "svg",
+            markup: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9" />',
+          },
+          commands: [{ key: "vent", name: "Vent", value: { type: "fixed", value: 1 } }],
+        },
+      });
+      renderTooltip(
+        Node.createConfig({
+          variant: "symbol",
+          spec: { type: "custom", key },
+          commands: [{ key: "vent", channel: vent.key }],
+        }),
+      );
+      const tooltip = await findTooltip();
+      const label = await within(tooltip).findByText(vent.name);
+      expect(label.querySelector(".lyra-icon--control")).not.toBeNull();
     });
 
     it("should mark a deleted channel under its role icon", async () => {
@@ -371,7 +439,7 @@ describe("Tooltip.Panel", () => {
       const ch = await createChannel();
       stamps.stamp(ch.key, TimeStamp.now().sub(clockSkew).sub(TimeSpan.hours(2)));
       render(
-        <Tooltip.Panel
+        <Panel
           anchor={createAnchor()}
           config={Node.createConfig({ variant: "readout", channel: ch.key })}
         />,
@@ -469,14 +537,14 @@ describe("Tooltip.Panel", () => {
 
       const renderSwappable = async (config: Node.Config) => {
         const anchor = createAnchor();
-        const { rerender } = render(<Tooltip.Panel anchor={anchor} config={config} />, {
+        const { rerender } = render(<Panel anchor={anchor} config={config} />, {
           wrapper: Wrapper,
         });
         const tooltip = await findTooltip();
         await findRowValue(tooltip);
         const label = labelOf(tooltip, LABEL);
         const swap = (next: Node.Config): void => {
-          rerender(<Tooltip.Panel anchor={anchor} config={next} />);
+          rerender(<Panel anchor={anchor} config={next} />);
           expect(getTooltip()).toBe(tooltip);
         };
         return { tooltip, label, swap };
