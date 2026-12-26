@@ -356,7 +356,7 @@ export const Table = ({
   const rowsRef = useSyncedRef(rows);
   const columnsRef = useSyncedRef(columns);
 
-  const { whole } = coverageOf(rows, selected);
+  const { touched, whole } = coverageOf(rows, selected);
   const selectedRows = keysAt(rows, whole.rows);
   const selectedCols = keysAt(columns, whole.columns);
 
@@ -427,6 +427,9 @@ export const Table = ({
   // ends.
   const hidden = displacedCells(rows, rowShifts, colShifts);
   useEffect(() => setState((s) => ({ ...s, hidden })), [hidden]);
+
+  const filling = fill.extent?.count === 0 ? null : fill.extent;
+  const previewing = filling != null || drop.hover != null;
 
   const tableHasFocus = (): boolean =>
     tableElRef.current?.contains(document.activeElement) === true;
@@ -574,6 +577,7 @@ export const Table = ({
             CSS.B("table-frame"),
             CSS.editable(editable),
             (rowShifts != null || colShifts != null) && CSS.BM("table-frame", "moving"),
+            previewing && CSS.BM("table-frame", "previewing"),
           )}
           style={frameStyle}
           onPointerDown={handlePointerDown}
@@ -597,8 +601,10 @@ export const Table = ({
                     {showIndicators && (
                       <Indicator.Columns
                         columns={columns}
-                        rows={rows}
-                        selected={selected}
+                        selected={touched.columns}
+                        allSelected={
+                          rows.length > 0 && whole.rows.length === rows.length
+                        }
                         editable={editable}
                         onSelect={handleColSelect}
                         onSelectAll={selection.selectAll}
@@ -619,6 +625,7 @@ export const Table = ({
                         x={indicatorSize}
                         y={rowYs[rowIndex]}
                         size={row.size}
+                        selected={touched.rows.includes(rowIndex)}
                         editable={editable}
                         last={rowIndex === rows.length - 1}
                         corners={corners}
@@ -706,9 +713,9 @@ export const Table = ({
             </>
           )}
         </div>
-        {fill.extent != null && fill.extent.count !== 0 && (
+        {filling != null && (
           <Fill.Preview
-            extent={fill.extent}
+            extent={filling}
             selected={selected}
             origin={xy.translate(offset, { x: indicatorSize, y: indicatorSize })}
           />

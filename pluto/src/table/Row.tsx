@@ -34,6 +34,8 @@ export interface RowProps extends Pick<
   cells: string[];
   columns: number[];
   editable: boolean;
+  /** True when the row holds a selected cell. */
+  selected: boolean;
   /** True when this is the table's bottom row. */
   last: boolean;
   /** The rounding of the corners of the table. */
@@ -60,6 +62,7 @@ export const Row = memo(
     cells,
     columns,
     editable,
+    selected,
     last,
     corners,
     bottomInsets,
@@ -98,6 +101,7 @@ export const Row = memo(
             index={index}
             itemKey={itemKey}
             value={size}
+            selected={selected}
             editable={editable}
             onResizeStart={onResizeStart}
             onSelect={onSelect}
