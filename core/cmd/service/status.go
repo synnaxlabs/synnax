@@ -46,7 +46,7 @@ type StatusInfo struct {
 	Hold *installation.Hold
 	// Update is the last update that `synnax update` wrote, or nil when there is none.
 	Update *installation.Update
-	ConfigInfo
+	configInfo
 }
 
 // readState sets the fields that come from the state folder dir. The caller sets
@@ -94,7 +94,7 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 			formatCore(c, *info.Core, info.ProcessID > 0)
 		}
 	}
-	formatConfig(c, info.ConfigInfo)
+	formatConfig(c, info.configInfo)
 	// The last errors help to find why the Core does not run.
 	if info.Installed && info.ProcessID == 0 && info.LogFile != "" {
 		lines, err := readRecentLogs(info.LogFile, 10)

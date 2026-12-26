@@ -216,7 +216,7 @@ func status() (StatusInfo, error) {
 	info := StatusInfo{
 		Installed:  installed,
 		State:      "Stopped",
-		ConfigInfo: readConfigInfo(),
+		configInfo: readConfigInfo(),
 	}
 	// launchd has no supported way to ask for the process of a job, so the process that
 	// the Core wrote down counts while it runs.

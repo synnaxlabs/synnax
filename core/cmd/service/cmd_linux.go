@@ -140,7 +140,7 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 	default:
 		c.Printf("Status:  %s\n", info.State)
 	}
-	formatConfig(c, info.ConfigInfo)
+	formatConfig(c, info.configInfo)
 	if !info.Installed || info.ProcessID > 0 {
 		return
 	}

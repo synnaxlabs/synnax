@@ -456,11 +456,11 @@ type StatusInfo struct {
 	ProcessID int
 	// ExitStatus is the exit status of the last Core process.
 	ExitStatus int
-	ConfigInfo
+	configInfo
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{ConfigInfo: readConfigInfo()}
+	info := StatusInfo{configInfo: readConfigInfo()}
 	props, err := show(
 		"LoadState",
 		"ActiveState",

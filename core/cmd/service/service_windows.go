@@ -412,7 +412,7 @@ func installedBinary() (string, bool, error) {
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{ConfigInfo: readConfigInfo()}
+	info := StatusInfo{configInfo: readConfigInfo()}
 	if st, err := core().Status(); err == nil {
 		info.Installed = true
 		info.State = st.State

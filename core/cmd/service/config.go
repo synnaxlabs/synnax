@@ -160,8 +160,8 @@ func listenAddress(v *viper.Viper) string {
 	}), ", ")
 }
 
-// ConfigInfo is what the config file of the service sets.
-type ConfigInfo struct {
+// configInfo is what the config file of the service sets.
+type configInfo struct {
 	// ConfigPath is the path of the config file of the service.
 	ConfigPath string
 	// DataDir is the data directory in the config file.
@@ -178,8 +178,8 @@ type ConfigInfo struct {
 	ConfigError error
 }
 
-func readConfigInfo() ConfigInfo {
-	info := ConfigInfo{ConfigPath: ConfigPath()}
+func readConfigInfo() configInfo {
+	info := configInfo{ConfigPath: ConfigPath()}
 	v := viper.New()
 	v.SetConfigFile(info.ConfigPath)
 	if info.ConfigError = cmdstart.ReadConfigFile(v); info.ConfigError == nil {
@@ -192,7 +192,7 @@ func readConfigInfo() ConfigInfo {
 	return info
 }
 
-func formatConfig(c *cobra.Command, info ConfigInfo) {
+func formatConfig(c *cobra.Command, info configInfo) {
 	c.Println()
 	c.Println("Configuration:")
 	c.Printf("  Config file:  %s\n", info.ConfigPath)
