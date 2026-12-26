@@ -7,5 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/table/fill/extent";
+export * from "@/table/fill/Handle";
 export * from "@/table/fill/plan";
+export * from "@/table/fill/Preview";
 export * from "@/table/fill/series";
+export * from "@/table/fill/use";

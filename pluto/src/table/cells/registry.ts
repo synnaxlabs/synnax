@@ -135,8 +135,8 @@ export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
 
 /**
- * @returns the config with each channel changed. The slot names the place of the channel
- * in the config. A sparkline drops a channel that changes to 0.
+ * @returns the config with each channel changed. The slot names where the config holds
+ * the channel. A sparkline drops a channel that changes to 0.
  */
 export const mapChannels = (
   config: Config,

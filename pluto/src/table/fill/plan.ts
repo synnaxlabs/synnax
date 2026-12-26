@@ -196,7 +196,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const borders = new Map<string, table.Borders>();
   const widths = new Map<number, number>();
 
-  // find returns the one channel that fits, and undefined while a name is not looked up.
+  // find returns the channels that fit, or undefined when a name was not looked up.
   const find = (
     options: string[],
     source: channel.Payload,

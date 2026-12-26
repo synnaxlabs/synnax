@@ -7,16 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { table } from "@synnaxlabs/client";
+import type { channel, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { box, DataType, id } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
-import { type ReactElement, Suspense, useState } from "react";
+import { type ReactElement, Suspense, useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -67,12 +68,19 @@ interface SetupOptions extends Partial<Table.TableProps> {
   start?: string[];
   /** What a drag of the source holds. */
   items?: Haul.Item[];
+  /** The channel of b1. */
+  channel?: channel.Key;
 }
 
 const READOUT = [Table.Cell.createHaulItem("readout")];
 
 // Three rows of text, two of readouts in the last column: a1 b1, a2 b2, a3 b3.
-const setup = async ({ start = [], items = READOUT, ...props }: SetupOptions = {}) => {
+const setup = async ({
+  start = [],
+  items = READOUT,
+  channel = 0,
+  ...props
+}: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
   const { key } = await client.tables.create({
     project: project.key,
@@ -82,7 +90,14 @@ const setup = async ({ start = [], items = READOUT, ...props }: SetupOptions = {
       size: 40,
       cells: [
         { key: `a${row}`, config: { variant: "text", value: `text ${row}` } },
-        { key: `b${row}`, config: { variant: "readout", units: `u${row}` } },
+        {
+          key: `b${row}`,
+          config: {
+            variant: "readout",
+            units: `u${row}`,
+            channel: row === 1 ? channel : 0,
+          },
+        },
       ],
     })),
     columns: [{ size: 100 }, { size: 100 }],
@@ -112,8 +127,15 @@ const setup = async ({ start = [], items = READOUT, ...props }: SetupOptions = {
       />
     );
   };
+  const statuses = vi.fn<() => unknown[]>().mockReturnValue([]);
+  const Statuses = (): null => {
+    const { statuses: shown } = Status.useNotifications();
+    useEffect(() => void statuses.mockReturnValue(shown), [shown]);
+    return null;
+  };
   await renderThemed(
     <Synnax>
+      <Statuses />
       <Shortcut.Provider bindings={BINDINGS} os="Windows">
         <Haul.Provider>
           <Suspense>
@@ -137,7 +159,7 @@ const setup = async ({ start = [], items = READOUT, ...props }: SetupOptions = {
     assertDefined(found, `${cell} is not in the table`);
     return found;
   };
-  return { key, onSelectionChange, onChangeVariant, stored, retrieve };
+  return { key, onSelectionChange, onChangeVariant, stored, retrieve, statuses };
 };
 
 const startDrag = () =>
@@ -332,6 +354,138 @@ describe("Table editing", () => {
       fireDragEvent(cellOf("a2"), "drop", over("a2"));
       expect(overlay()).toBeNull();
       expect(onChangeVariant).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the fill handle", () => {
+    const HANDLE = ".pluto-table-frame__fill-handle";
+    const createChannels = async (...numbers: number[]) => {
+      // A name counts up each of its numbers, so the ID keeps only its letters.
+      const base = `fill_${id.create().replaceAll(/\d/g, "")}`;
+      return await client.channels.create(
+        numbers.map((n) => ({
+          name: `${base}_${n}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        })),
+      );
+    };
+    const previews = (): HTMLElement[] => [
+      ...document.querySelectorAll<HTMLElement>(".pluto-table-preview__cell"),
+    ];
+    const texts = () => previews().map(({ textContent }) => textContent);
+    const pointer = (type: "Down" | "Move" | "Up", target: Element, y: number) => {
+      const { x } = box.center(box.construct(get(HANDLE)));
+      fireEvent[`pointer${type}`](target, {
+        pointerId: 1,
+        isPrimary: true,
+        button: 0,
+        clientX: x,
+        clientY: y,
+      });
+    };
+    // Presses the handle and moves it to the middle of the row count below its block.
+    const dragBy = (count: number): number => {
+      const { y } = box.center(box.construct(get(HANDLE)));
+      const to = y + (count - 0.5) * 40;
+      pointer("Down", get(HANDLE), y);
+      pointer("Move", document.body, y + 10);
+      pointer("Move", document.body, to);
+      return to;
+    };
+
+    it("should sit on the corner of a selected block", async () => {
+      await setup({ start: ["a1", "b1", "a2", "b2"] });
+      const { x, y } = box.center(box.construct(get(HANDLE)));
+      const { right, bottom } = cellOf("b2").getBoundingClientRect();
+      // A cell reaches one pixel over the line that it shares with the next.
+      expect(Math.abs(x - right)).toBeLessThanOrEqual(1);
+      expect(Math.abs(y - bottom)).toBeLessThanOrEqual(1);
+      expect(document.elementFromPoint(right + 4, bottom + 4)).toBe(get(HANDLE));
+    });
+
+    it.each([
+      ["with a selection that is no block", { start: ["a1", "b2"] }],
+      ["in view mode", { start: ["a1"], editable: false }],
+      ["with no selection", {}],
+    ])("should not show %s", async (_, options) => {
+      await setup(options);
+      expect(document.querySelector(HANDLE)).toBeNull();
+    });
+
+    it("should draw what each cell gets, and fill the cells on release", async () => {
+      const [first, second, third] = await createChannels(1, 2, 3);
+      const { onSelectionChange, retrieve } = await setup({
+        start: ["a1", "b1"],
+        channel: first.key,
+      });
+      const to = dragBy(2);
+      await expect.poll(texts).toEqual(["text 2", "text 3", second.name, third.name]);
+      expect(box.construct(previews()[2])).toEqual(box.construct(cellOf("b2")));
+      pointer("Up", document.body, to);
+      await expect
+        .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[1].config))
+        .toMatchObject([
+          { units: "u1", channel: first.key },
+          { units: "u1", channel: second.key },
+          { units: "u1", channel: third.key },
+        ]);
+      expect(previews()).toHaveLength(0);
+      expect(onSelectionChange).toHaveBeenLastCalledWith([
+        "a1",
+        "b1",
+        "a2",
+        "a3",
+        "b2",
+        "b3",
+      ]);
+    });
+
+    it("should warn about a channel that it does not find", async () => {
+      const [first, second] = await createChannels(1, 2);
+      const { retrieve, statuses } = await setup({ start: ["b1"], channel: first.key });
+      const to = dragBy(2);
+      await expect.poll(texts).toEqual([second.name, "No channel"]);
+      pointer("Up", document.body, to);
+      await expect
+        .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[1].config))
+        .toMatchObject([
+          { channel: first.key },
+          { channel: second.key },
+          { channel: 0 },
+        ]);
+      const missing = `${first.name.slice(0, -1)}3`;
+      await expect.poll(statuses).toMatchObject([
+        {
+          variant: "warning",
+          message: "1 channel not set",
+          description: `No single channel matches \`${missing}\`. Set the channels of these cells by hand.`,
+        },
+      ]);
+    });
+
+    it("should add rows past the end of the table", async () => {
+      const { retrieve } = await setup({ start: ["a2", "a3"] });
+      const to = dragBy(2);
+      await expect.poll(texts).toEqual(["text 4", "text 5"]);
+      pointer("Up", document.body, to);
+      await expect
+        .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[0].config))
+        .toMatchObject([1, 2, 3, 4, 5].map((n) => ({ value: `text ${n}` })));
+    });
+
+    it("should leave the table and the selection when Escape cancels it", async () => {
+      const { onSelectionChange, retrieve } = await setup({ start: ["a1"] });
+      const before = await retrieve();
+      const to = dragBy(2);
+      await expect.poll(previews).toHaveLength(2);
+      await userEvent.keyboard("{Escape}");
+      expect(previews()).toHaveLength(0);
+      pointer("Move", document.body, to + 10);
+      pointer("Up", document.body, to);
+      expect(previews()).toHaveLength(0);
+      expect(await retrieve()).toEqual(before);
+      expect(onSelectionChange).not.toHaveBeenCalled();
     });
   });
 
