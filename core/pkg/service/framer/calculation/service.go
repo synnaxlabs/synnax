@@ -344,8 +344,7 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 
 // applyChanges makes the graph follow the stored calculations of changed. It holds the
 // requests of a channel whose calculation was deleted until a new one writes it. It
-// runs
-// on the goroutine of Run, so a request that runs before it cannot keep a deleted
+// runs on the goroutine of Run, so a request that runs before it cannot keep a deleted
 // calculation.
 func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) error {
 	keys := channel.VirtualKeys(changed)
@@ -393,9 +392,8 @@ func (s *Service) keep(key channel.Key, r refusal) {
 }
 
 // settle tries the refused work for the channels with keys again, until a pass over
-// them gets none of it into the graph. The graph can refuse one calculation until
-// another one
-// changes, so the order of keys does not matter.
+// them gets none of it into the graph. The graph can refuse one calculation until it
+// takes another, so one pass is not enough.
 func (s *Service) settle(ctx context.Context, keys []channel.Key) error {
 	if len(keys) == 0 {
 		return nil
