@@ -14,6 +14,7 @@ import { Border } from "@/schematic/node/common/border";
 import {
   type Corners,
   corners,
+  isFlat,
   length,
   onWall,
   sag,
@@ -83,8 +84,6 @@ export const outlineOf = ({
     heads,
     borderRadius: border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS),
   });
-
-const isFlat = (side: location.Outer): boolean => side === "top" || side === "bottom";
 
 const clamp = (v: number, lo: number, hi: number): number =>
   Math.min(Math.max(v, lo), hi);

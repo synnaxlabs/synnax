@@ -10,11 +10,10 @@
 import { schematic } from "@synnaxlabs/client";
 import { type dimensions, patch, unique, uuid, xy } from "@synnaxlabs/x";
 
-import { depthOf } from "@/schematic/group/depth";
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
 
-const { PADDING, TOP_PADDING } = Node.GroupBox;
+const { PADDING, TOP_PADDING, depthOf } = Node.GroupBox;
 
 const isConfig = (c: schematic.ElementConfig | undefined): c is Node.GroupBox.Config =>
   c?.variant === Node.GroupBox.VARIANT;
