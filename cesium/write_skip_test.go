@@ -566,7 +566,7 @@ var _ = Describe("Writer calls that skip a channel", func() {
 			samples{skipA: {{10, 11, 13}}, skipB: {{10, 11}}},
 		),
 		Entry(
-			"after writes that skipped the clock",
+			"after a write that skipped the clock",
 			steps{
 				write(at{10}),
 				commit(10),
