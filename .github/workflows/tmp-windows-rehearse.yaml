@@ -11,40 +11,6 @@ permissions:
   actions: read
 
 jobs:
-  kit:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: powershell
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: cores
-          path: cores
-          run-id: 51999932863
-          github-token: ${{ github.token }}
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          foreach ($version in "0.900.0", "0.900.1") {
-            .github/scripts/build_windows_installer.ps1 -Version $version -Core "cores\synnax-v$version.exe"
-          }
-          New-Item -ItemType Directory kit | Out-Null
-          Copy-Item .github/scripts/synnax-setup-v0.900.*.exe kit
-          Copy-Item cores\synnax-v0.900.1.exe kit
-          gh release download core/v0.62.1 --pattern synnax-setup-v0.62.1.exe --dir kit
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: kit
-          path: kit
-          compression-level: 1
-          retention-days: 3
-          if-no-files-found: error
-
   rehearse:
     strategy:
       fail-fast: false
@@ -66,7 +32,7 @@ jobs:
         with:
           name: kit
           path: check
-          run-id: 51999932863
+          run-id: 52001763571
           github-token: ${{ github.token }}
       - run: |
           New-Item -ItemType Directory photos | Out-Null

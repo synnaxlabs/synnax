@@ -27,7 +27,7 @@ function Find($window, [string]$label, [int]$seconds = 20) {
     $end = (Get-Date).AddSeconds($seconds)
     while ($window -and (Get-Date) -lt $end) {
         $e = $window.FindAll("Descendants", [Windows.Automation.Condition]::TrueCondition) |
-            Where-Object { $_.Current.Name -like $label -and $_.Current.IsEnabled } | Select-Object -Last 1
+            Where-Object { ($_.Current.Name -like $label -or $_.Current.Name -eq "$label Needs an administrator") -and $_.Current.IsEnabled -and $_.Current.ControlType.ProgrammaticName -ne "ControlType.Text" } | Select-Object -Last 1
         if ($e) { return $e }
         Start-Sleep 1
     }
@@ -64,6 +64,11 @@ function Installer([string]$path) {
     $null = Press $w "Next >"; Photo "installer options"
     $null = Press $w "Install"
 }
+function Enter-Text([string]$label, [string]$text) {
+    $e = Find (Window "Synnax Core") $label 10
+    if (-not $e) { Write-Host "  no field '$label'"; return }
+    $e.SetFocus(); Start-Sleep 1; Type-In "^a"; Type-In $text; Type-In "{TAB}"
+}
 function Type-In([string]$text) {
     [Windows.Forms.SendKeys]::SendWait($text); Start-Sleep 1
 }
@@ -82,29 +87,39 @@ function Act([string]$title) {
         "the window offers another port" {
             $w = Window "Synnax Core"
             if (Press $w "Use another port") {
-                Photo "port question"; Names $w
-                Type-In "^a"; Type-In "9099"; Photo "port typed"
-                Type-In "{ENTER}"; Start-Sleep 25
+                Photo "port question"; Names $w; Enter-Text "New port" "9099"; Photo "port typed"
+                $null = Press $w "Use port 9099"; Start-Sleep 25
             }
             if (Test-Refused) { Core "service", "set", "port", "9099" }
             Start-Sleep 5; Names (Window "Synnax Core")
         }
         "the setup opens the Console" {
             $chosen = [guid]::NewGuid().ToString("N")
-            $ErrorActionPreference = "Continue"
-            $chosen | & $synnax service setup 2>&1 | Out-Host
+            Enter-Text "New password" $chosen
+            $null = Press (Window "Synnax Core") "Finish setup"; Start-Sleep 12
+            if (Test-Path "$state\data\root-password") {
+                Write-Host "  command: service setup"; $ErrorActionPreference = "Continue"
+                $chosen | & $synnax service setup 2>&1 | Out-Host
+            }
             Start-Sleep 5; Names (Window "Synnax Core")
         }
         "the icon shows the Core" { }
         "the Start menu opens the window" { Start-Process $startMenu; Start-Sleep 5; Names (Window "Synnax Core") }
         "a stop asks first" { Do-It "Stop"; Photo "stop question"; Names (Window "Synnax Core"); $null = Press (Window "Synnax Core") "Cancel" }
-        "an administrator stops the Core" { Do-It "Stop", "Stop*"; Start-Sleep 12; if (-not (Test-Refused)) { Core "service", "stop", "--hold" }; Names (Window "Synnax Core") }
+        "an administrator stops the Core" { Do-It "Stop", "Stop"; Start-Sleep 12; if (-not (Test-Refused)) { Core "service", "stop", "--hold" }; Names (Window "Synnax Core") }
         "the Core starts again" { Do-It "Start Core"; Start-Sleep 12; if (Test-Refused) { Core "service", "start" }; Names (Window "Synnax Core") }
         "the switch lets other computers connect" {
             Do-It "Let other computers connect"; Photo "switch question"; Names (Window "Synnax Core")
-            Core "service", "set", "other-computers", "on"; Start-Sleep 5; Names (Window "Synnax Core")
+            $null = Press (Window "Synnax Core") "Let them connect"; Start-Sleep 20
+            if (@(Get-NetFirewallRule -DisplayName "Synnax Core (*" -ErrorAction SilentlyContinue).Count -eq 0) { Core "service", "set", "other-computers", "on" }
+            Names (Window "Synnax Core")
         }
-        "the switch goes off again" { Core "service", "set", "other-computers", "off" }
+        "a declined permission changes nothing" { Do-It "Restart"; Photo "restart question"; Names (Window "Synnax Core"); $null = Press (Window "Synnax Core") "Cancel" }
+        "the certificate saves" { Do-It "Save certificate"; Start-Sleep 3; Photo "save dialog"; Type-In "{ESC}" }
+        "the switch goes off again" {
+            Do-It "Let other computers connect", "Only this computer"; Start-Sleep 20
+            if (@(Get-NetFirewallRule -DisplayName "Synnax Core (*" -ErrorAction SilentlyContinue).Count) { Core "service", "set", "other-computers", "off" }
+        }
         "the installer updates the Core" {
             Installer $new; $w = Window "Synnax Setup*"; $null = Find $w "Finish" 150; Photo "update last page"; Names $w
             $null = Press $w "Finish"; Start-Sleep 8; Names (Window "Synnax Core")
@@ -117,9 +132,15 @@ function Act([string]$title) {
         }
         "the tool goes back" {
             Do-It "Go back to*"; Photo "go back question"; Names (Window "Synnax Core")
-            Core "update", "undo", "--yes"; Start-Sleep 5
+            $null = Press (Window "Synnax Core") "Go back"; Start-Sleep 45
+            if (-not (Test-Version "0.900.0")) { Core "update", "undo", "--yes" }
+            Names (Window "Synnax Core")
         }
-        "the tool refuses a Core that Synnax did not sign" { Core "update", "--file", $file, "--signed" }
+        "the tool refuses a Core that Synnax did not sign" {
+            Do-It "More"; Photo "more menu"; $null = Press (Window "Synnax Core") "Update from a file*"; Start-Sleep 4; Photo "file dialog"
+            Type-In $file; Type-In "{ENTER}"; Start-Sleep 3; Photo "file question"; Names (Window "Synnax Core")
+            $null = Press (Window "Synnax Core") "Update"; Start-Sleep 20; Names (Window "Synnax Core")
+        }
         "Windows uninstalls the Core" {
             Start-Sleep 5; Photo "settings"
             Start-Process "$program\uninstall.exe"; Start-Sleep 4; $w = Window "Synnax Uninstall*"; Photo "uninstaller"; Names $w

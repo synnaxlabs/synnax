@@ -91,9 +91,13 @@ function Test-Version([string]$version) { return (Get-Answer).node_version -eq $
 function Test-Refused { try { $null = Get-Answer; return $false } catch { return $true } }
 
 function Get-NetworkAddress {
-    return (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } |
-        Select-Object -First 1).IPv4Address.IPAddress | Select-Object -First 1
+    $route = Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue |
+        Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+    if (-not $route) { return $null }
+    return Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 `
+        -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty IPAddress
 }
+
 function Test-Network([string]$address) {
     $null = Run "curl.exe" @("--silent", "--insecure", "--fail", "--max-time", "5",
         "--output", "NUL", "--request", "POST", "--header",
