@@ -307,13 +307,13 @@ func (u undo) each(
 	act func(name string) error,
 	progress func(done, total int),
 ) error {
-	all := func(dir string, names []string) error {
-		for _, name := range names {
+	all := func(dir string, files []string) error {
+		for _, name := range files {
 			if err := act(name); err != nil {
 				return err
 			}
 		}
-		if len(names) == 0 {
+		if len(files) == 0 {
 			return nil
 		}
 		return fs.SyncDir(dir)
@@ -453,18 +453,18 @@ func undoneIDs(ids map[string][]uint64, dir string, infos []xfs.FileInfo) {
 // below the first free id above it. So an id that an undo renamed a name past stays
 // taken, and the higher id of an unrelated earlier undo does not take it.
 func freeID(id uint64, live set.Set[string], ids map[string][]uint64) uint64 {
-	var names []string
+	var files []string
 	for name, named := range ids {
 		if slices.Contains(named, id) {
-			names = append(names, name)
+			files = append(files, name)
 		}
 	}
-	if len(names) == 0 {
+	if len(files) == 0 {
 		return id
 	}
 	up := freeID(id+1, live, ids)
 	renamedPast := func(other uint64) bool { return other > id && other <= up }
-	for _, name := range names {
+	for _, name := range files {
 		if live.Contains(name) || slices.ContainsFunc(ids[name], renamedPast) {
 			return up
 		}

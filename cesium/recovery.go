@@ -243,7 +243,7 @@ func (r *recovery) dataFile() (string, error) {
 			return "", err
 		}
 		for _, file := range files {
-			if names.IsSegment(file.Name()) {
+			if names.IsSegmentOrCheck(file.Name()) {
 				return name + "/" + file.Name(), nil
 			}
 		}

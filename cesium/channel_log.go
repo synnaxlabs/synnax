@@ -162,12 +162,12 @@ func (db *DB) holdsOldFile(dir string) (bool, error) {
 func cutShortFile(info xfs.FileInfo) bool {
 	name := info.Name()
 	return !info.IsDir() &&
-		(names.IsSegment(name) || names.IsUndone(name) || name == names.Channel)
+		(names.IsSegmentOrCheck(name) || names.IsUndone(name) || name == names.Channel)
 }
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
 // segment or intent in the state, and the directory holds nothing but segment, check,
-// undone, and leftover channel files, or dropped is true for its mark of a drop. Such a
+// undone, and leftover channel files, or dropped is true for its names.Dropped. Such a
 // directory holds no data: it is that of a delete that a crash cut short, or of a
 // channel whose every sample a failed sync took back. It reports whether it did. A
 // failed removal goes to the error handler as ErrCleanFailed, and so does a failed sync

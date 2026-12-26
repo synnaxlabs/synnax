@@ -1241,7 +1241,7 @@ func (e *engine) orphansOf(
 				changed = e.oldCompaction(name, infos, olds) || changed
 			}
 		}
-		if !names.IsSegment(name) {
+		if !names.IsSegmentOrCheck(name) {
 			continue
 		}
 		id, ok := names.ParseNumber(info.Name(), ".chk")

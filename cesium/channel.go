@@ -69,8 +69,9 @@ type StoredKey struct {
 // with segments or part records, each deleted key whose files have not gone, each
 // directory that an older Core wrote for a virtual channel, and each channel directory
 // that Open skipped or found torn. It leaves out a directory that holds only the files
-// of an undone pointer log layout. A deleted key leaves the list once its directory has
-// gone and the root is synced, and from then on a write can make the key again.
+// of an undone pointer log layout. A deleted key leaves the list once its files have
+// gone, but for those that an undo or a repair set aside. From then on, a write can
+// make the key again.
 //
 // A part that it cannot read goes to the error handler with an error that wraps
 // ErrPartReadFailed, and the Users that only that part names can stay out. A caller

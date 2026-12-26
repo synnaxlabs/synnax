@@ -54,10 +54,10 @@ var _ = Describe("Names", func() {
 	})
 
 	It("ListDirs should return the error of the listing", func() {
-		Expect(
-			names.ListDirs(missingFS{xfs.NewMem()}),
-		).Error().
-			To(MatchError(os.ErrNotExist))
+		root := xfs.NewMem()
+		fs := MustSucceed(root.Sub("gone"))
+		Expect(root.Remove("gone")).To(Succeed())
+		Expect(names.ListDirs(fs)).Error().To(MatchError(os.ErrNotExist))
 	})
 
 	DescribeTable(
@@ -93,7 +93,7 @@ var _ = Describe("Names", func() {
 
 	DescribeTable("Should tell the kinds of files apart",
 		func(name string, segment, undone, unrecovered bool) {
-			Expect(names.IsSegment(name)).To(Equal(segment))
+			Expect(names.IsSegmentOrCheck(name)).To(Equal(segment))
 			Expect(names.IsUndone(name)).To(Equal(undone))
 			Expect(names.IsUnrecovered(name)).To(Equal(unrecovered))
 		},
@@ -105,13 +105,11 @@ var _ = Describe("Names", func() {
 			"00000000000000ab.seg.unrecovered", false, false, true),
 		Entry("a second one set aside",
 			"00000000000000ab.seg.unrecovered.2", false, false, true),
+		Entry("one set aside that an undo renamed",
+			"00000000000000ab.seg.unrecovered.0000000000000001.undone",
+			false, true, true),
 		Entry("the channel file", names.Channel, false, false, false),
 		Entry("the mark of a dropped key", names.Dropped, false, false, false),
 		Entry("an old data file", "3.domain", false, false, false),
 	)
 })
-
-// missingFS fails each List as the listing of a missing directory does.
-type missingFS struct{ xfs.FS }
-
-func (missingFS) List(string) ([]xfs.FileInfo, error) { return nil, os.ErrNotExist }

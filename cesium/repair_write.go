@@ -90,10 +90,10 @@ func (rp *repairer) write(ctx context.Context) error {
 // damagedFiles returns the name of each log with a bad frame, in log order, and then
 // each bad file of the report.
 func (rp *repairer) damagedFiles() []string {
-	var names []string
+	var files []string
 	add := func(name string) {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
+		if !slices.Contains(files, name) {
+			files = append(files, name)
 		}
 	}
 	for _, bf := range rp.rep.BadFrames {
@@ -104,7 +104,7 @@ func (rp *repairer) damagedFiles() []string {
 			add(bf.File)
 		}
 	}
-	return names
+	return files
 }
 
 // lostHeadsReason is the reason of each segment file and each part file of a root whose
@@ -214,17 +214,17 @@ func unpart(s *state.Snapshot) {
 // before the commit: a root with no head reads as new.
 func (rp *repairer) setAsideDamaged() error {
 	// A log can be in both lists.
-	names := make(map[string]string)
+	renamed := make(map[string]string)
 	setAside := func(file string) (string, error) {
-		if name, ok := names[file]; ok {
+		if name, ok := renamed[file]; ok {
 			return name, nil
 		}
 		exists, err := rp.fs.Exists(file)
 		if err != nil || !exists {
 			return "", err
 		}
-		names[file], err = renameAside(rp.fs, file, damagedSuffix)
-		return names[file], err
+		renamed[file], err = renameAside(rp.fs, file, damagedSuffix)
+		return renamed[file], err
 	}
 	var err error
 	for i := range rp.rep.BadFrames {

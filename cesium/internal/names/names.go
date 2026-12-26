@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package names makes and reads the names of the files and directories in the root of a
-// database.
+// Package names makes and reads the names of the channel directories of a database and
+// of the files in them. It also reads the numbers in the names of heads, logs, and
+// parts.
 package names
 
 import (
@@ -99,8 +100,9 @@ func Data(key channel.Key, id uint64, n uint16) string {
 	return Segment(key, id)
 }
 
-// IsSegment reports whether name is that of the file of a segment or of its check.
-func IsSegment(name string) bool {
+// IsSegmentOrCheck reports whether name is that of the file of a segment or of its
+// check.
+func IsSegmentOrCheck(name string) bool {
 	return strings.HasSuffix(name, ".seg") || strings.HasSuffix(name, ".chk")
 }
 
