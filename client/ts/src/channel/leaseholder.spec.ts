@@ -15,7 +15,7 @@ import { createTestClient, waitForCacheCurrent } from "@/testutil";
 
 const FREE = 4095;
 
-describe("Check: the leaseholder of a channel that another client creates", () => {
+describe("the leaseholder of a channel that another client creates", () => {
   it.each<[string, Partial<channel.New>]>([
     ["stored", {}],
     ["virtual", { virtual: true }],
