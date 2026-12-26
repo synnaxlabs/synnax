@@ -19,10 +19,11 @@ import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, id, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
+import { Curl } from "@/feature/http/curl";
 import { Server } from "@/feature/http/server";
 import { DEFAULT_WRITE_NAME } from "@/feature/http/task/create";
 import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
-import { heldOf, type Line, messageName } from "@/feature/http/task/request";
+import { heldOf, type Line, messageName, toCurl } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
   deployWriteConfigZ,
@@ -217,6 +218,7 @@ const MessagePick = ({ epKey }: { epKey: string }) => {
 
 interface RequestSectionProps {
   epKey: string;
+  server: http.server.Server;
 }
 
 /**
@@ -224,7 +226,7 @@ interface RequestSectionProps {
  * parameter value gives each field a new command channel, as the address of the
  * channels changes.
  */
-const RequestSection = ({ epKey }: RequestSectionProps) => {
+const RequestSection = ({ epKey, server }: RequestSectionProps) => {
   const path = icdPath(epKey);
   const ctx = PForm.useContext();
   const icdKey = PForm.useFieldValue(path.icd);
@@ -233,6 +235,7 @@ const RequestSection = ({ epKey }: RequestSectionProps) => {
   return (
     <PForm.Section title="Request">
       <RequestFields
+        server={server}
         icdKey={icdKey}
         path={path.message}
         methods={WRITE_METHODS}
@@ -243,7 +246,11 @@ const RequestSection = ({ epKey }: RequestSectionProps) => {
   );
 };
 
-const EndpointDetails = ({ epKey, onAddField }: DetailsProps) => {
+interface EndpointDetailsProps extends DetailsProps {
+  server: http.server.Server;
+}
+
+const EndpointDetails = ({ epKey, server, onAddField }: EndpointDetailsProps) => {
   const path = root.config.endpoints[epKey];
   const sends = sendsICD(PForm.useFieldValue(path));
   return (
@@ -251,7 +258,7 @@ const EndpointDetails = ({ epKey, onAddField }: DetailsProps) => {
       <PForm.Sections className={CSS.B("endpoint-form")}>
         {sends ? (
           <>
-            <RequestSection epKey={epKey} />
+            <RequestSection epKey={epKey} server={server} />
             <MessageDetails epKey={epKey} onAddField={onAddField} />
           </>
         ) : (
@@ -315,13 +322,27 @@ const Endpoints = ({
     targetPane: (ep, onAddField) => ({
       path: root.config.endpoints[ep.key],
       title: <EndpointLabel icdKey={ep.icd} request={ep.message} />,
-      details: <EndpointDetails key={ep.key} epKey={ep.key} onAddField={onAddField} />,
+      details: (
+        <EndpointDetails
+          key={ep.key}
+          epKey={ep.key}
+          server={device}
+          onAddField={onAddField}
+        />
+      ),
     }),
     duplicate,
     selected,
     onSelect,
     expanded,
     onExpand,
+    copyMenuItems: (key) => {
+      const ep = ctx.get(root.config.endpoints[key]).value;
+      const message = heldOf(messages, ep.icd, ep.message);
+      if (message == null) return null;
+      const request = toCurl(message, ep.message?.bindings);
+      return <Curl.CopyMenuItem server={device} request={request} />;
+    },
   });
 
   /**

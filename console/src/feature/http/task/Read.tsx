@@ -38,6 +38,7 @@ import {
   useState,
 } from "react";
 
+import { Curl } from "@/feature/http/curl";
 import { Server } from "@/feature/http/server";
 import { type Additions, type Source, useAddData } from "@/feature/http/task/AddData";
 import { DEFAULT_READ_NAME } from "@/feature/http/task/create";
@@ -48,6 +49,7 @@ import {
   heldOf,
   httpOf,
   replyName,
+  toCurl,
 } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
@@ -92,11 +94,17 @@ const READ_METHODS: readonly xhttp.Method[] = ["GET", "POST"];
 interface RequestSectionProps extends PropsWithChildren {
   /** The key of the endpoint. */
   endpoint: string;
+  server: http.server.Server;
   actions?: ReactNode;
 }
 
 /** The request that polls an endpoint. Children follow the path and body. */
-const RequestSection: FC<RequestSectionProps> = ({ endpoint, actions, children }) => {
+const RequestSection: FC<RequestSectionProps> = ({
+  endpoint,
+  server,
+  actions,
+  children,
+}) => {
   const path = root.config.endpoints[endpoint];
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
   const request = PForm.useFieldValue(path.request, { optional: true });
@@ -104,6 +112,7 @@ const RequestSection: FC<RequestSectionProps> = ({ endpoint, actions, children }
     <PForm.Section title="Request" actions={actions}>
       {icdKey != null && request != null ? (
         <RequestFields
+          server={server}
           icdKey={icdKey}
           path={deep.present(path.request)}
           methods={READ_METHODS}
@@ -365,6 +374,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
       <PForm.Sections className={CSS.B("endpoint-form")}>
         <RequestSection
           endpoint={endpoint}
+          server={device}
           actions={
             !isPreview && (
               <>
@@ -501,6 +511,13 @@ const Endpoints: FC<EndpointsProps> = ({
     expanded,
     onExpand,
     treeRef,
+    copyMenuItems: (key) => {
+      const ep = ctx.get(root.config.endpoints[key]).value;
+      const message = requestMessage(messages, ep);
+      if (message == null) return null;
+      const request = toCurl(message, ep.request?.bindings, true);
+      return <Curl.CopyMenuItem server={device} request={request} />;
+    },
   });
 
   /**

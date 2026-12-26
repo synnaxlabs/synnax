@@ -365,4 +365,316 @@ describe("HTTP.Task.Request", () => {
       expect(Request.bodyText(open)).toBeNull();
     });
   });
+
+  describe("toCurl", () => {
+    const id = createParameter("id", "path");
+    const page = createParameter("page", "query", "1");
+    const accept = createParameter("Accept", "header", "text/plain");
+    const key = createParameter("X-Key", "header");
+
+    it("should give the filled request and leave out a header with no value", () => {
+      const message = createMessage("GET", {
+        path: "/units/{id}",
+        parameters: [id, page, accept, key],
+      });
+      expect(Request.toCurl(message, [createValue(id.key, "3")])).toEqual({
+        method: "GET",
+        path: "/units/3",
+        queryParams: [{ parameter: "page", value: "1" }],
+        headers: [{ name: "Accept", value: "text/plain" }],
+        body: "",
+      });
+    });
+
+    it("should give a fixed JSON body only when asked for it", () => {
+      const message = createMessage("POST", { method: "POST", path: "/a" });
+      expect(Request.toCurl(message, [], true).body).toBe("{}");
+      expect(Request.toCurl(message).body).toBe("");
+    });
+
+    it("should give the bytes of a text body with the type that the Driver sends", () => {
+      const message = {
+        ...createMessage("POST", { method: "POST", path: "/a" }),
+        payload: icd.payloadZ.parse({ format: "text", prefix: "A\n" }),
+      };
+      expect(Request.toCurl(message, [], true)).toMatchObject({
+        body: "A\n",
+        contentType: "text/plain",
+      });
+    });
+
+    it("should leave out a body with open fields", () => {
+      const open = icd.jsonFieldZ.parse({ name: "a", pointer: "/a", type: "float" });
+      const message = {
+        ...createMessage("POST", { method: "POST", path: "/a" }),
+        payload: icd.payloadZ.parse({ format: "json", fields: [open] }),
+      };
+      expect(Request.toCurl(message, [], true).body).toBe("");
+    });
+  });
+
+  describe("fromCurl", () => {
+    const READ = { methods: ["GET", "POST"], body: true } as const;
+    const WRITE = { methods: ["POST", "PUT", "PATCH"], body: false } as const;
+    const command = {
+      method: "GET",
+      path: "/a",
+      queryParams: [],
+      headers: [],
+      body: "",
+    } as const satisfies Parameters<typeof Request.fromCurl>[2];
+
+    it("should refuse a method that the endpoint cannot send", () => {
+      const message = createMessage("GET", {});
+      expect(() =>
+        Request.fromCurl(message, [], { ...command, method: "PUT" }, READ),
+      ).toThrow("This endpoint sends GET or POST, and the command sends PUT.");
+    });
+
+    it("should keep the key and default of a parameter that the command names", () => {
+      const accept = createParameter("Accept", "header", "text/plain");
+      const old = createParameter("old", "query");
+      const message = createMessage("GET", { path: "/a", parameters: [accept, old] });
+      const next = Request.fromCurl(
+        message,
+        [],
+        {
+          ...command,
+          queryParams: [{ parameter: "page", value: "2" }],
+          headers: [{ name: "accept", value: "text/csv" }],
+        },
+        READ,
+      );
+      expect(next.http.parameters).toEqual([
+        expect.objectContaining({ name: "page", location: "query" }),
+        accept,
+      ]);
+      const channel: icd.WriteBinding = { type: "channel", field: "f", channel: 1 };
+      expect(next.bind([createValue(old.key, "1"), channel])).toEqual([
+        channel,
+        createValue(next.http.parameters[0].key, "2"),
+        createValue(accept.key, "text/csv"),
+      ]);
+      expect(next.moved).toBe(false);
+    });
+
+    it("should match a query parameter by case", () => {
+      const page = createParameter("Page", "query");
+      const message = createMessage("GET", { path: "/a", parameters: [page] });
+      const next = Request.fromCurl(
+        message,
+        [],
+        { ...command, queryParams: [{ parameter: "page", value: "2" }] },
+        READ,
+      );
+      expect(next.http.parameters[0].key).not.toBe(page.key);
+    });
+
+    describe("a path with a parameter", () => {
+      const id = createParameter("id", "path");
+      const message = createMessage("GET", { path: "/units/{id}", parameters: [id] });
+      const bindings = [createValue(id.key, "3")];
+
+      it("should stay when the command sends to the same path", () => {
+        const next = Request.fromCurl(
+          message,
+          bindings,
+          { ...command, path: "/units/3" },
+          READ,
+        );
+        expect(next.http).toMatchObject({ path: "/units/{id}", parameters: [id] });
+        expect(next.bind(bindings)).toEqual(bindings);
+        expect(next.moved).toBe(false);
+      });
+
+      it("should lose the parameter when the command sends to another path", () => {
+        const next = Request.fromCurl(
+          message,
+          bindings,
+          { ...command, path: "/units/4" },
+          READ,
+        );
+        expect(next.http).toMatchObject({ path: "/units/4", parameters: [] });
+        expect(next.bind(bindings)).toEqual([]);
+        expect(next.moved).toBe(true);
+      });
+    });
+
+    describe("body", () => {
+      const post = { ...command, method: "POST" } as const;
+      const message = {
+        ...createMessage("POST", { method: "POST", path: "/a" }),
+        payload: icd.payloadZ.parse({ format: "text" }),
+      };
+
+      it("should make a JSON payload of a JSON object, with its type as a header", () => {
+        const next = Request.fromCurl(
+          message,
+          [],
+          { ...post, body: '{"on":true}', contentType: "application/json" },
+          READ,
+        );
+        expect(next.payload).toMatchObject({
+          format: "json",
+          fields: [{ pointer: "/on", default: true }],
+        });
+        expect(next.http.parameters).toMatchObject([
+          { name: "Content-Type", location: "header" },
+        ]);
+        expect(next.notes).toEqual([]);
+      });
+
+      it("should make a JSON payload with no fields of an empty object", () => {
+        const next = Request.fromCurl(message, [], { ...post, body: "{}" }, READ);
+        expect(next.payload).toMatchObject({ format: "json", fields: [] });
+      });
+
+      it("should keep open fields with no warning when the command has no body", () => {
+        const open = icd.jsonFieldZ.parse({ name: "a", pointer: "/a", type: "float" });
+        const payload = icd.payloadZ.parse({ format: "json", fields: [open] });
+        const next = Request.fromCurl({ ...message, payload }, [], post, READ);
+        expect(next.payload).toBeUndefined();
+        expect(next.notes).toEqual([]);
+      });
+
+      it("should send any other body as its bytes", () => {
+        const next = Request.fromCurl(message, [], { ...post, body: "x=1\n" }, READ);
+        expect(next.payload).toMatchObject({ format: "text", prefix: "x=1\n" });
+      });
+
+      it("should keep open fields and warn that the body was left out", () => {
+        const open = icd.jsonFieldZ.parse({ name: "a", pointer: "/a", type: "float" });
+        const next = Request.fromCurl(
+          {
+            ...message,
+            payload: icd.payloadZ.parse({ format: "json", fields: [open] }),
+          },
+          [],
+          { ...post, body: '{"b":1}', contentType: "application/json" },
+          READ,
+        );
+        expect(next.payload).toBeUndefined();
+        expect(next.http.parameters).toEqual([]);
+        expect(next.notes).toMatchObject([
+          { variant: "warning", message: "Left out body of cURL command" },
+        ]);
+      });
+
+      describe("a fixed JSON body with fields", () => {
+        const { payload } = Request.fromCurl(
+          message,
+          [],
+          { ...post, body: '{"on":true}' },
+          READ,
+        );
+        const json = { ...message, payload: payload ?? message.payload };
+
+        it("should stay with a warning when the command sends another format", () => {
+          const next = Request.fromCurl(
+            json,
+            [],
+            {
+              ...post,
+              body: "x=1",
+              contentType: "application/x-www-form-urlencoded",
+            },
+            READ,
+          );
+          expect(next.payload).toBeUndefined();
+          expect(next.http.parameters).toEqual([]);
+          expect(next.notes).toMatchObject([
+            { variant: "warning", message: "Left out body of cURL command" },
+          ]);
+        });
+
+        it("should keep its own Content-Type when the command sends another format", () => {
+          const type = createParameter("content-type", "header");
+          const bindings = [createValue(type.key, "application/vnd.api+json")];
+          const http = icd.httpRequestZ.parse({ ...json.http, parameters: [type] });
+          const form = {
+            ...post,
+            headers: [
+              { name: "Content-Type", value: "application/x-www-form-urlencoded" },
+              { name: "X-Unit", value: "1" },
+            ],
+            body: "x=1",
+          };
+          const next = Request.fromCurl({ ...json, http }, bindings, form, READ);
+          expect(next.http.parameters).toEqual([
+            expect.objectContaining({ name: "X-Unit" }),
+            type,
+          ]);
+          expect(next.bind(bindings)).toEqual([
+            bindings[0],
+            createValue(next.http.parameters[0].key, "1"),
+          ]);
+        });
+
+        it("should take the values of a JSON body and keep the keys of its fields", () => {
+          const next = Request.fromCurl(
+            json,
+            [],
+            { ...post, body: '{"on":false}' },
+            READ,
+          );
+          expect(next.payload?.fields).toMatchObject([
+            { key: json.payload.fields[0].key, default: false },
+          ]);
+          expect(next.notes).toEqual([]);
+        });
+
+        it("should be cleared by a command with no body", () => {
+          const next = Request.fromCurl(json, [], post, READ);
+          expect(next.payload).toMatchObject({
+            format: "text",
+            prefix: "",
+            fields: [],
+          });
+          expect(next.notes).toEqual([]);
+        });
+      });
+
+      it("should clear the body and warn when the command sends a GET", () => {
+        const next = Request.fromCurl(message, [], { ...command, body: "x=1" }, READ);
+        expect(next.payload).toMatchObject({ format: "text", prefix: "", fields: [] });
+        expect(next.notes).toMatchObject([{ variant: "warning" }]);
+      });
+
+      describe("the Content-Type of a write", () => {
+        const type = createParameter("Content-Type", "header", "text/csv");
+        const write = {
+          ...message,
+          http: icd.httpRequestZ.parse({ ...message.http, parameters: [type] }),
+        };
+
+        it("should stay when the command gives none with -H", () => {
+          const sent = { ...post, body: "x=1", contentType: "text/plain" };
+          const next = Request.fromCurl(write, [], sent, WRITE);
+          expect(next.http.parameters).toEqual([type]);
+          expect(next.bind([])).toEqual([]);
+        });
+
+        it("should become the one that the command gives with -H", () => {
+          const headers = [{ name: "Content-Type", value: "text/plain" }];
+          const next = Request.fromCurl(write, [], { ...post, headers }, WRITE);
+          expect(next.http.parameters).toEqual([type]);
+          expect(next.bind([])).toEqual([createValue(type.key, "text/plain")]);
+        });
+      });
+
+      it("should leave the body of a write to its message", () => {
+        const next = Request.fromCurl(
+          message,
+          [],
+          { ...post, body: '{"b":1}', contentType: "application/json" },
+          WRITE,
+        );
+        expect(next.payload).toBeUndefined();
+        expect(next.http.parameters).toEqual([]);
+        expect(next.notes).toMatchObject([
+          { variant: "warning", message: "Left out body of cURL command" },
+        ]);
+      });
+    });
+  });
 });

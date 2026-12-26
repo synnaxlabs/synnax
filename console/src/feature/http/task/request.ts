@@ -10,6 +10,8 @@
 import { icd } from "@synnaxlabs/client";
 import { type http, uuid } from "@synnaxlabs/x";
 
+import type { Curl } from "@/feature/http/curl";
+import { Server } from "@/feature/http/server";
 import { ICD } from "@/platform/icd";
 
 /** The method and path of a request. */
@@ -297,4 +299,170 @@ export const parseBody = (held: icd.Payload, text: string): ICD.Parsed<icd.Paylo
     parsed = "value" in document ? document : ICD.parseTyped("text", text);
   }
   return "error" in parsed ? parsed : { value: ICD.mergeTyped(held, parsed.value) };
+};
+
+/**
+ * @returns the request that a write of message with bindings sends, for a cURL command.
+ * A header or a query parameter with no value is not sent. With body, it holds a body
+ * of text or of a fixed JSON document. Any other body is left out.
+ */
+export const toCurl = (
+  message: Pick<icd.Message, "http" | "payload">,
+  bindings: icd.WriteBinding[] = [],
+  body: boolean = false,
+): Curl.Request => {
+  const { method, path, query } = Server.requestOf(message, bindings);
+  const headers = entriesOf(message, bindings, "header").flatMap((entry) => {
+    const value = entry.value ?? entry.default;
+    return value == null ? [] : [{ name: entry.name, value }];
+  });
+  const request = { method, path, queryParams: query, headers, body: "" };
+  const { payload } = message;
+  if (!body || !sendsBody(method) || payload.format === "binary") return request;
+  const text = bodyText(payload);
+  if (text == null) return request;
+  if (payload.format === "json") return { ...request, body: text };
+  // The text of a text payload holds escapes, and its prefix the bytes it sends.
+  return { ...request, body: payload.prefix, contentType: "text/plain" };
+};
+
+/** @returns the payload that sends text as it is: a JSON object, or else plain text. */
+const payloadOf = (text: string): icd.Payload => {
+  if (isEmptyObject(text)) return ICD.createPayload("json");
+  const document = ICD.parseTyped("json", text);
+  if ("value" in document) return document.value;
+  return icd.payloadZ.parse({ format: "text", prefix: text });
+};
+
+const isContentType = (header: string): boolean =>
+  header.toLowerCase() === "content-type";
+
+const METHOD_LIST = new Intl.ListFormat("en", { type: "disjunction" });
+
+export interface FromCurlOptions {
+  /** The methods that the endpoint can send. */
+  methods: readonly http.Method[];
+  /** Whether the endpoint sends the body of the command. */
+  body: boolean;
+}
+
+/** The edits that give a message, and a write of it, the request of a cURL command. */
+export interface FromCurl {
+  http: icd.HTTPRequest;
+  /** The new payload of the message, or undefined to keep the payload it has. */
+  payload?: icd.Payload;
+  /** Whether the request goes to another method or path than before. */
+  moved: boolean;
+  /** @returns bindings of the write with the values of the command. */
+  bind: (bindings: icd.WriteBinding[]) => icd.WriteBinding[];
+  notes: Curl.Note[];
+}
+
+/**
+ * @returns the edits that make a write of message with bindings send command. The
+ * headers and query parameters become those of command, and one that the message holds
+ * keeps its key and default. A path that the request sends now keeps its path
+ * parameters. A body with open fields stays, as the ICD defines it, and so does a body
+ * with fields when the body of command has another format. A body that stays keeps its
+ * Content-Type header, unless command gives one to a write.
+ * @throws {Error} if methods does not hold the method of command.
+ */
+export const fromCurl = (
+  message: Pick<icd.Message, "http" | "payload">,
+  bindings: icd.WriteBinding[],
+  command: Curl.Request,
+  { methods, body }: FromCurlOptions,
+): FromCurl => {
+  const { method, path } = command;
+  if (!methods.includes(method))
+    throw new Error(
+      `This endpoint sends ${METHOD_LIST.format(methods)}, and the command sends ${method}.`,
+    );
+  const held = httpOf(message);
+  const sent = Server.requestOf(message, bindings);
+  const keepsPath = path === sent.path;
+  const notes: Curl.Note[] = [];
+  const leaveOutBody = (description: string) =>
+    notes.push({
+      variant: "warning",
+      message: "Left out body of cURL command",
+      description,
+    });
+  let payload: icd.Payload | undefined;
+  let sendsCommandBody = false;
+  if (!body) {
+    if (command.body !== "")
+      leaveOutBody(
+        "The message of a write endpoint sets the request body. Add a field to the message for each value that the body sends.",
+      );
+  } else if (bodyText(message.payload) == null) {
+    if (command.body !== "")
+      leaveOutBody(
+        "The ICD sets the fields of the request body. To change them, open the message in the ICD editor.",
+      );
+  } else if (sendsBody(method)) {
+    const { payload: heldBody } = message;
+    const next = payloadOf(command.body);
+    const dropsFields = heldBody.fields.length > 0 && next.format !== heldBody.format;
+    if (command.body !== "" && dropsFields)
+      leaveOutBody(
+        "The request has a body of another format. To replace it, clear the body, then paste the command again.",
+      );
+    else {
+      payload = ICD.mergeTyped(heldBody, next);
+      sendsCommandBody = true;
+    }
+  } else {
+    payload = ICD.mergeTyped(message.payload, ICD.createPayload("text"));
+    if (command.body !== "")
+      leaveOutBody(`A ${method} request sends no body. To send the body, use POST.`);
+  }
+  const keepsBody = payload == null;
+  // The Content-Type of the command labels its body, so a read that keeps its own body
+  // leaves it out. The user gives the body of a write apart from the command.
+  const headers = command.headers.filter(
+    ({ name }) => !(body && keepsBody && isContentType(name)),
+  );
+  if (sendsCommandBody && command.contentType != null)
+    headers.push({ name: "Content-Type", value: command.contentType });
+  const keepsContentType =
+    keepsBody && !headers.some(({ name }) => isContentType(name));
+
+  const values = new Map<icd.FieldKey, string>();
+  const parameterOf = (
+    location: icd.HTTPParameterLocation,
+    name: string,
+    value: string,
+  ): icd.HTTPParameter => {
+    const fold = (n: string) => (location === "header" ? n.toLowerCase() : n);
+    const parameter =
+      held.parameters.find(
+        (p) => p.location === location && fold(p.name) === fold(name),
+      ) ?? icd.httpParameterZ.parse({ key: uuid.create(), name, location });
+    values.set(parameter.key, value);
+    return parameter;
+  };
+  const parameters = [
+    ...(keepsPath ? held.parameters.filter((p) => p.location === "path") : []),
+    ...command.queryParams.map((q) => parameterOf("query", q.parameter, q.value)),
+    ...headers.map((h) => parameterOf("header", h.name, h.value)),
+    ...(keepsContentType
+      ? held.parameters.filter((p) => p.location === "header" && isContentType(p.name))
+      : []),
+  ];
+  const kept = new Set(parameters.map(({ key }) => key));
+  const dropped = new Set(
+    held.parameters.map(({ key }) => key).filter((key) => !kept.has(key)),
+  );
+  return {
+    http: { ...held, method, path: keepsPath ? held.path : path, parameters },
+    payload,
+    moved: !keepsPath || method !== sent.method,
+    bind: (current) =>
+      [...values].reduce(
+        (all, [key, value]) => setValue(all, key, value),
+        current.filter(({ field }) => !dropped.has(field)),
+      ),
+    notes,
+  };
 };

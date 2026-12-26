@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import type { http as clientHTTP, icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -17,11 +17,13 @@ import { ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, type http, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
+import { Curl } from "@/feature/http/curl";
 import {
   bodyText,
   type Edit,
   entriesOf,
   type Entry,
+  fromCurl,
   httpOf,
   type Line,
   parseBody,
@@ -39,6 +41,8 @@ import { Task } from "@/platform/task";
 const NON_IDEMPOTENT_METHODS: ReadonlySet<http.Method> = new Set(["POST", "PATCH"]);
 
 const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+
+const PATH_HELP = "Paste a cURL command to fill in the endpoint.";
 
 /**
  * @returns what the request sends for a header or a query parameter that shows no
@@ -58,6 +62,44 @@ const missingStatus = ({ name, value, default: fallback }: Entry) =>
   value == null && fallback == null
     ? ({ variant: "error", message: `${name} needs a value` } as const)
     : undefined;
+
+interface PathFieldProps {
+  server: clientHTTP.server.Server;
+  value: string;
+  onChange: (path: string) => void;
+  /** Fills in the request from a cURL command that a user pastes. */
+  onImport: Curl.Apply;
+  status: Status.Crude | undefined;
+  preview: boolean;
+}
+
+/** The path of a request, into which a user can paste a cURL command. */
+const PathField = ({
+  server,
+  value,
+  onChange,
+  onImport,
+  status,
+  preview,
+}: PathFieldProps): ReactElement => {
+  const handlePaste = Curl.usePaste(server, onImport);
+  return (
+    <Input.Item
+      label="Path"
+      padHelpText={false}
+      helpText={status?.message ?? (preview ? undefined : PATH_HELP)}
+      status={status?.variant}
+    >
+      <Input.Text
+        {...PATH_INPUT_PROPS}
+        value={value}
+        onChange={onChange}
+        onPaste={handlePaste}
+        preview={preview}
+      />
+    </Input.Item>
+  );
+};
 
 interface BodyFieldProps {
   payload: icd.Payload;
@@ -157,6 +199,8 @@ const ParametersTable = ({
 );
 
 export interface RequestFieldsProps {
+  /** The server that the endpoint sends to. */
+  server: clientHTTP.server.Server;
   /** The ICD of the endpoint, which an enclosing ICD.WithFormats opens. */
   icdKey: icd.Key;
   /** The write of the request message in the task form. */
@@ -182,11 +226,13 @@ export interface RequestFieldsProps {
  * method, the path, and each name edit the message in its ICD, and each value edits a
  * binding of the write. A typed header or query parameter is an open parameter of the
  * message, with no default, and a binding of its value. Another write of the message
- * that gives it no value does not send it. A message that follows its request by name,
- * and each reply of it that does, takes the new name of an edit. Renders nothing until
- * the form of the ICD opens.
+ * that gives it no value does not send it. A paste of a cURL command into the path
+ * fills in the request. A message that follows its request by name, and each reply of
+ * it that does, takes the new name of an edit. Renders nothing until the form of the
+ * ICD opens.
  */
 export const RequestFields = ({
+  server,
   icdKey,
   path,
   methods,
@@ -206,6 +252,7 @@ export const RequestFields = ({
   const taskStatuses = PForm.useStatuses(path.bindings);
   if (format == null || message == null) return null;
   const request = httpOf(message);
+  const typedBody = bodyText(message.payload) != null;
   const messagePath = PICD.formPath.messages[message.key];
   const httpPath = deep.present(messagePath.http);
   const preview = isPreview || format.mode === "preview";
@@ -214,18 +261,30 @@ export const RequestFields = ({
     ctx.set(path.bindings, bindings);
   };
   const edit = (): Edit => ({ http: request, bindings: write.bindings });
-  const setLine = (next: Line) => {
-    onAddressChange?.();
+  const setRequest = (next: icd.HTTPRequest, payload?: icd.Payload) =>
     format.batch(() => {
       for (const [key, name] of renames(format.value().messages, message, next))
         format.set(PICD.formPath.messages[key].name, name);
-      format.set(httpPath, { ...request, ...next });
-      const typed = bodyText(message.payload) != null;
-      if (body && typed && !sendsBody(next.method) && sendsBody(request.method)) {
-        const cleared = parseBody(message.payload, "");
-        if ("value" in cleared) format.set(messagePath.payload, cleared.value);
-      }
+      format.set(httpPath, next);
+      if (payload != null) format.set(messagePath.payload, payload);
     });
+  const setLine = (next: Line) => {
+    onAddressChange?.();
+    let payload: icd.Payload | undefined;
+    if (body && typedBody && !sendsBody(next.method) && sendsBody(request.method)) {
+      const cleared = parseBody(message.payload, "");
+      if ("value" in cleared) payload = cleared.value;
+    }
+    setRequest({ ...request, ...next }, payload);
+  };
+  const handleImport: Curl.Apply = (command) => {
+    const next = fromCurl(message, write.bindings, command, { methods, body });
+    if (next.moved) onAddressChange?.();
+    setRequest(next.http, next.payload);
+    // A move gives each channel binding of the write a new channel, so this keeps them.
+    const { value: held } = ctx.get(path.bindings);
+    ctx.set(path.bindings, next.bind(held));
+    return next.notes;
   };
   const statusAt = (statuses: Status.Crude[], at: string) =>
     statuses.find(({ key }) => key != null && deep.pathsMatch(key, at));
@@ -245,7 +304,6 @@ export const RequestFields = ({
     preview,
   });
   const pathEntries = entriesOf(message, write.bindings, "path");
-  const typedBody = bodyText(message.payload) != null;
   // A method that the ICD editor set shows too, so the field never hides it.
   const shownMethods = methods.includes(request.method)
     ? methods
@@ -276,19 +334,14 @@ export const RequestFields = ({
           />
         </Input.Item>
       )}
-      <Input.Item
-        label="Path"
-        padHelpText={false}
-        helpText={pathStatus?.message}
-        status={pathStatus?.variant}
-      >
-        <Input.Text
-          {...PATH_INPUT_PROPS}
-          value={request.path}
-          onChange={(next: string) => setLine({ ...request, path: next })}
-          preview={preview}
-        />
-      </Input.Item>
+      <PathField
+        server={server}
+        value={request.path}
+        onChange={(next) => setLine({ ...request, path: next })}
+        onImport={handleImport}
+        status={pathStatus}
+        preview={preview}
+      />
       {body && sendsBody(request.method) && typedBody && (
         <BodyField
           payload={message.payload}
