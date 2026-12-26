@@ -25,7 +25,7 @@ import {
   type color,
   type direction,
   type location,
-  scale,
+  scale as xScale,
   sleep,
   TimeSpan,
   uuid,
@@ -44,13 +44,16 @@ import { Schematic } from "@/schematic";
 import { TestProvider } from "@/schematic/control/testutil";
 import { PartsMenu, srgb } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
+import type { telem } from "@/telem/aether";
 import { createControl, type TestControl } from "@/telem/control/parts/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { canvasTest } from "@/vis/render/testutil";
+import { scale } from "@/vis/scale/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
@@ -501,6 +504,10 @@ interface RenderOptions {
   control?: TestControl;
   /** Worker components that take the place of the usual ones. */
   registry?: aether.ComponentRegistry;
+  /** Records what the workers draw on the canvas. */
+  recorder?: canvasTest.Recorder;
+  /** The sources of live data. Without one, no channel has a value. */
+  telemFactories?: telem.Factory[];
 }
 
 const renderSchematic = async (
@@ -516,6 +523,8 @@ const renderSchematic = async (
     accessory,
     control,
     registry,
+    recorder = canvasTest.record(),
+    telemFactories = [],
   }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
@@ -532,14 +541,15 @@ const renderSchematic = async (
       ...backdrop.REGISTRY,
       ...symbolNode.REGISTRY,
       ...value.REGISTRY,
+      ...scale.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
       ...control?.registry,
       ...registry,
     },
-    renderContext: canvasTest.record(),
-    telemFactories: [],
+    renderContext: recorder,
+    telemFactories,
   });
   const Undo = (): ReactElement => {
     const { undo } = Schematic.useUndo();
@@ -4788,6 +4798,307 @@ describe("Schematic editing", () => {
     });
   });
 
+  describe("while the pointer moves", () => {
+    const NODES: NewNode[] = [
+      { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+      { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+      { ...valve("b", { x: 260, y: 160 }), parent: "g" },
+      junction("j", { x: 440, y: 200 }),
+      valve("c", { x: 560, y: 300 }),
+      tank("t", { x: 560, y: 60 }, { n: { edge: "left", at: 0.5, blind: false } }),
+    ];
+    const EDGES = [
+      pipe("in group", ["a", "2"], ["b", "1"]),
+      pipe("out of group", ["b", "2"], ["j", "1"]),
+      pipe("tee to valve", ["j", "4"], ["c", "1"]),
+      pipe("tee to tank", ["j", "2"], ["t", "n"]),
+    ];
+
+    const lineEnd = (key: string): xy.XY => pointsOf(key).slice(-1)[0];
+
+    // The lines at a tee meet in one point, which can leave its center to keep a line
+    // straight.
+    const end = ({ node, param }: schematic.Handle): xy.XY =>
+      node === "j" ? lineEnd("out of group") : port(node, param);
+
+    /** strays returns each line that does not end on the symbols it joins. */
+    const strays = (): string[] => {
+      expect(xy.distance(lineEnd("out of group"), body("j"))).toBeLessThan(10);
+      return EDGES.filter(
+        ({ key, source, target }) =>
+          !near(pointsOf(key)[0], end(source)) || !near(lineEnd(key), end(target)),
+      ).map(({ key }) => key);
+    };
+
+    const linesOf = (): xy.XY[][] => EDGES.map(({ key }) => pointsOf(key));
+
+    it.each<[string, string[], () => xy.XY]>([
+      ["one symbol", [], () => body("c")],
+      ["a group", ["g"], () => body("a")],
+      ["two symbols with a line between them", ["j", "c"], () => body("c")],
+      ["a tee", ["j"], () => body("j")],
+      ["a tank by its corner", ["t"], () => grab("t", "bottom.right")],
+    ])("should keep each line on its symbols while %s moves", async (_, keys, grip) => {
+      await renderSchematic(NODES, EDGES, keys);
+      expect(strays()).toEqual([]);
+      const start = grip();
+      const lines = linesOf();
+      await step("pointerdown", start, 1);
+      const moves = [
+        { x: 10, y: 5 },
+        { x: 40, y: 20 },
+        { x: 40, y: 60 },
+        { x: 90, y: 60 },
+      ];
+      for (const move of moves) {
+        await step("pointermove", xy.translate(start, move), 1);
+        expect(strays()).toEqual([]);
+      }
+      expect(linesOf()).not.toEqual(lines);
+      await step("pointerup", xy.translate(start, moves[moves.length - 1]), 0);
+      expect(strays()).toEqual([]);
+    });
+  });
+
+  describe("work", () => {
+    const PAIRS = 10;
+    const SIZES = [PAIRS, 2 * PAIRS];
+
+    /** pairs returns count pairs of valves with a pipe in each, in columns of ten. */
+    const pairs = (count: number): [NewNode[], NewEdge[]] => {
+      const at = (i: number): xy.XY => ({
+        x: 20 + 480 * Math.floor(i / PAIRS),
+        y: 10 + 55 * (i % PAIRS),
+      });
+      const indexes = Array.from({ length: count }, (_, i) => i);
+      return [
+        indexes.flatMap((i) => [
+          valve(`a${i}`, at(i)),
+          valve(`b${i}`, xy.translate(at(i), { x: 250, y: 0 })),
+        ]),
+        indexes.map((i) => pipe(`p${i}`, [`a${i}`, "2"], [`b${i}`, "1"])),
+      ];
+    };
+
+    interface Work {
+      /** The symbols and pipes whose elements changed. */
+      changed: string[];
+      /** How many elements changed, in the drawings of the pipes too. */
+      elements: number;
+      /** How many times the code read the box of an element. */
+      reads: number;
+    }
+
+    const workOf = async (act: () => Promise<void>): Promise<Work> => {
+      const changed = new Set<string>();
+      const elements = new Set<Node>();
+      const note = (records: MutationRecord[]): void =>
+        records.forEach(({ target }) => {
+          elements.add(target);
+          const el = target instanceof Element ? target : target.parentElement;
+          const part = el?.closest(".react-flow__node, .react-flow__edge");
+          const key = part?.getAttribute("data-id");
+          if (key != null) changed.add(key);
+        });
+      const observer = new MutationObserver(note);
+      observer.observe(query(".react-flow"), {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+      const spy = vi.spyOn(Element.prototype, "getBoundingClientRect");
+      try {
+        await act();
+        note(observer.takeRecords());
+        return {
+          changed: [...changed].sort(),
+          elements: elements.size,
+          reads: spy.mock.calls.length,
+        };
+      } finally {
+        spy.mockRestore();
+        observer.disconnect();
+      }
+    };
+
+    it.each(SIZES)(
+      "should change only the symbol that moves and its pipe among %d pairs",
+      async (count) => {
+        await renderSchematic(...pairs(count));
+        const from = body("a4");
+        await step("pointerdown", from, 1);
+        const { changed, elements, reads } = await workOf(
+          async () => await glide(from, xy.translate(from, { x: 32, y: 16 }), 1),
+        );
+        expect(changed).toEqual(["a4", "p4"]);
+        expect(elements).toBeLessThanOrEqual(8);
+        // Two for each move, however large the schematic is.
+        expect(reads).toBeLessThanOrEqual(16);
+        await step("pointerup", xy.translate(from, { x: 32, y: 16 }), 0);
+      },
+    );
+
+    it.each(SIZES)("should change no symbol to zoom among %d pairs", async (count) => {
+      await renderSchematic(...pairs(count));
+      const { changed, elements, reads } = await workOf(async () => {
+        await zoomOut({ x: 480, y: 580 }, 20);
+        await step("pointermove", { x: 481, y: 580 }, 0);
+      });
+      expect(changed).toEqual([]);
+      expect(elements).toBeLessThanOrEqual(4);
+      expect(reads).toBeLessThanOrEqual(4);
+    });
+  });
+
+  describe("live values", () => {
+    const createChannel = async (): Promise<channel.Key> => {
+      const { key } = await client.channels.create({
+        name: `live_${uuid.create().replaceAll("-", "_")}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      return key;
+    };
+
+    interface Drawn {
+      texts: Record<string, xy.XY>;
+      rects: box.Box[];
+    }
+
+    interface Live {
+      pressure: (v: number) => void;
+      level: (v: number) => void;
+      /** Makes the changes, then returns what the canvas draws, in screen pixels. */
+      drawn: (change: () => void) => Promise<Drawn>;
+    }
+
+    const renderLive = async (selected: string[] = []): Promise<Live> => {
+      const recorder = canvasTest.record();
+      const { factory, sources } = TelemTest.createChannels();
+      const pressure = await createChannel();
+      const level = await createChannel();
+      await renderSchematic(
+        [
+          {
+            key: "r",
+            position: { x: 100, y: 100 },
+            config: { variant: "readout", channel: pressure },
+          },
+          {
+            key: "t",
+            position: { x: 500, y: 100 },
+            config: {
+              variant: "tank",
+              dimensions: { width: 120, height: 180 },
+              channel: level,
+            },
+          },
+        ],
+        [],
+        selected,
+        { recorder, telemFactories: [factory] },
+      );
+      const set = (key: channel.Key, v: number): void => {
+        const source = sources.get(key);
+        assert(source != null, "nothing reads the channel");
+        source.setValue(v);
+      };
+      return {
+        pressure: (v) => set(pressure, v),
+        level: (v) => set(level, v),
+        drawn: async (change) => {
+          recorder.renderLast("Diagram");
+          recorder.clear();
+          await act(async () => {
+            change();
+            await frame();
+            await frame();
+          });
+          recorder.renderLast("Diagram");
+          const texts: Drawn["texts"] = {};
+          const rects: Drawn["rects"] = [];
+          [recorder.upper2d, recorder.lower2d].forEach(({ calls }) => {
+            let transform = new DOMMatrix();
+            const at = (x: number, y: number): xy.XY =>
+              xy.construct(new DOMPoint(x, y).matrixTransform(transform));
+            calls.forEach(({ op, args }) => {
+              if (op === "setTransform") transform = new DOMMatrix(args as number[]);
+              else if (op === "fillText") {
+                const [text, x, y] = args as [string, number, number];
+                texts[text] = at(x, y);
+              } else if (op === "rect") {
+                const [x, y, width, height] = args as number[];
+                rects.push(box.construct(at(x, y), at(x + width, y + height)));
+              }
+            });
+          });
+          return { texts, rects };
+        },
+      };
+    };
+
+    const boxOf = (node: string): box.Box =>
+      box.construct(query(`.react-flow__node[data-id="${node}"]`));
+
+    it.each<[string, string[], () => Promise<void>]>([
+      ["after it opens", [], async () => {}],
+      [
+        "after a drag",
+        [],
+        async () => {
+          await drag(body("r"), xy.translate(body("r"), { x: 60, y: 90 }));
+          await drag(body("t"), xy.translate(body("t"), { x: -80, y: 40 }));
+        },
+      ],
+      [
+        "after a zoom",
+        [],
+        async () => {
+          await zoomOut({ x: 400, y: 400 });
+        },
+      ],
+      [
+        "after a resize",
+        ["t"],
+        async () => {
+          const corner = grab("t", "bottom.right");
+          await drag(corner, xy.translate(corner, { x: 60, y: 80 }));
+        },
+      ],
+    ])("should draw inside their symbols %s", async (_, selected, change) => {
+      const live = await renderLive(selected);
+      await change();
+      const { texts, rects } = await live.drawn(() => {
+        live.pressure(42);
+        live.level(25);
+      });
+      expect(Object.keys(texts)).toEqual(["42.00"]);
+      expect(box.contains(boxOf("r"), texts["42.00"])).toBe(true);
+      const tank = boxOf("t");
+      expect(rects.length).toBeGreaterThan(0);
+      rects.forEach((rect) => expect(box.contains(tank, rect)).toBe(true));
+      const level = rects[rects.length - 1];
+      expect(box.height(level) / box.height(tank)).toBeCloseTo(0.25, 1);
+      expect(box.bottom(tank) - box.bottom(level)).toBeLessThan(5);
+    });
+
+    it("should draw again only the symbol whose value changes", async () => {
+      const live = await renderLive();
+      await live.drawn(() => {
+        live.pressure(42);
+        live.level(25);
+      });
+      expect(await live.drawn(() => live.pressure(43))).toEqual({
+        texts: { "43.00": expect.anything() },
+        rects: [],
+      });
+      const { texts, rects } = await live.drawn(() => live.level(50));
+      expect(texts).toEqual({});
+      expect(rects.length).toBeGreaterThan(0);
+    });
+  });
+
   describe("groups", () => {
     const { PADDING } = Schematic.Node.GroupBox;
     const NODES: NewNode[] = [
@@ -6675,7 +6986,7 @@ describe("Schematic editing", () => {
                   region: box.ZERO,
                   canvases: ["upper2d"],
                   pointer: null,
-                  viewportScale: scale.XY.IDENTITY,
+                  viewportScale: xScale.XY.IDENTITY,
                 }),
               ),
             );

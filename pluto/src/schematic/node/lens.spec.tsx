@@ -8,12 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
-import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { act } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Lens } from "@/schematic/lens";
+import { settleAfter } from "@/schematic/lens/testutil";
 import { Node } from "@/schematic/node";
 import { renderNode } from "@/schematic/node/fieldtest";
 import { TelemTest } from "@/telem/testutil";
@@ -83,11 +82,10 @@ const isFaded = async (
     />,
   );
   // Lets the node connect to its sources before the sample.
-  await act(async () => await sleep.sleep(TimeSpan.milliseconds(100)));
-  await act(async () => {
+  await settleAfter(() => {});
+  await settleAfter(() => {
     sources.get(STATE)?.setValue(40);
     textSources.get(STATE)?.setValue("Chilldown");
-    await sleep.sleep(TimeSpan.milliseconds(1500));
   });
   return getByTestId("faded").textContent === "true";
 };

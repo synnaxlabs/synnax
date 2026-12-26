@@ -10,13 +10,13 @@
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient, newVirtualChannel } from "@synnaxlabs/client/testutil";
 import type { Component } from "@synnaxlabs/lyra/component";
-import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { act, waitFor } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
+import { settleAfter } from "@/schematic/lens/testutil";
 import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Select } from "@/schematic/node/general/select";
 import { telemTest } from "@/telem/aether/testutil";
@@ -108,10 +108,7 @@ describe("Select.Symbol under the active lens", () => {
     );
     await waitFor(() => expect(sources.has(stateChannel)).toBe(true));
     // A select fades one second after its first sample ends the wait for data.
-    await act(async () => {
-      sources.get(stateChannel)?.setValue(sample);
-      await sleep.sleep(TimeSpan.milliseconds(1500));
-    });
+    await settleAfter(() => sources.get(stateChannel)?.setValue(sample));
     getByText(String(faded));
   });
 });

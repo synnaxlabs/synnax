@@ -13,7 +13,7 @@ import {
   createTestClientWithPolicy,
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
-import { id, Rate, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
@@ -23,6 +23,7 @@ import type { z } from "zod";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { TestProvider } from "@/schematic/control/testutil";
 import { Lens } from "@/schematic/lens";
+import { settleAfter } from "@/schematic/lens/testutil";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import type { telem } from "@/telem/aether";
@@ -278,7 +279,7 @@ describe("Symbol node", () => {
         { [CHANNEL]: 40 },
       );
       // Data that has yet to arrive also keeps a part bright, for one second.
-      await act(async () => await sleep.sleep(TimeSpan.milliseconds(1500)));
+      await settleAfter(() => {});
       getByText("false");
     });
 
@@ -344,10 +345,7 @@ describe("Symbol node", () => {
       );
       await waitFor(() => expect(sources.has(channel)).toBe(true));
       // Data that has yet to arrive also keeps a part bright, for one second.
-      await act(async () => {
-        sources.get(channel)?.setValue(0);
-        await sleep.sleep(TimeSpan.milliseconds(2500));
-      });
+      await settleAfter(() => sources.get(channel)?.setValue(0));
       getByText(String(!abnormal));
     });
 
