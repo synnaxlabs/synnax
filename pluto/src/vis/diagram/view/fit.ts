@@ -157,7 +157,7 @@ export const useReveal = (enabled: boolean): (() => void) => {
     const to = { x: from.x + by.x, y: from.y + by.y, zoom };
     // The person did not move the view, so a fit still holds and is out of date.
     const fitted = fittedRef?.current;
-    if (fittedRef != null && fitted != null && isAt(fitted, from))
+    if (fittedRef != null && fitted != null && isAt(fitted, { ...from, zoom }))
       fittedRef.current = { ...to, width: 0, height: 0 };
     panRef.current = to;
     // The smooth default zooms out and in again on the way.

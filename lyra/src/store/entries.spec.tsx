@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -22,8 +22,12 @@ type Ports = ReadonlyMap<string, Port>;
 
 const Ports = Store.createEntries<Port>("test", (a, b) => a.line === b.line);
 
-/** render reads the hook under a provider, and counts its renders. */
-const render = <R,>(use: () => R, initial: Ports) => {
+const Line = ({ id }: { id: string }): ReactElement => (
+  <p>{Ports.useEntry(id)?.line}</p>
+);
+
+/** renderReader reads the hook under a provider, and counts its renders. */
+const renderReader = <R,>(use: () => R, initial: Ports) => {
   let renders = 0;
   let setValue: (value: Ports) => void = () => {};
   const wrapper = ({ children }: PropsWithChildren): ReactElement => {
@@ -48,7 +52,7 @@ const render = <R,>(use: () => R, initial: Ports) => {
 describe("Store.createEntries", () => {
   describe("useEntry", () => {
     it("should return the value of the key", () => {
-      const { result } = render(
+      const { result } = renderReader(
         () => Ports.useEntry("a"),
         new Map([["a", { line: "p" }]]),
       );
@@ -56,7 +60,7 @@ describe("Store.createEntries", () => {
     });
 
     it("should be undefined for a key with no value", () => {
-      const { result } = render(() => Ports.useEntry("b"), new Map());
+      const { result } = renderReader(() => Ports.useEntry("b"), new Map());
       expect(result.current).toBeUndefined();
     });
 
@@ -66,7 +70,7 @@ describe("Store.createEntries", () => {
     });
 
     it("should follow a value that arrives, changes, and leaves", () => {
-      const { result, set } = render(() => Ports.useEntry("a"), new Map());
+      const { result, set } = renderReader(() => Ports.useEntry("a"), new Map());
       set(new Map([["a", { line: "p" }]]));
       expect(result.current).toEqual({ line: "p" });
       set(new Map([["a", { line: "q" }]]));
@@ -77,7 +81,10 @@ describe("Store.createEntries", () => {
 
     it("should not re-render when another key changes", () => {
       const a = { line: "p" };
-      const { renders, set } = render(() => Ports.useEntry("a"), new Map([["a", a]]));
+      const { renders, set } = renderReader(
+        () => Ports.useEntry("a"),
+        new Map([["a", a]]),
+      );
       const baseline = renders();
       set(
         new Map([
@@ -91,7 +98,7 @@ describe("Store.createEntries", () => {
 
     it("should keep the identity of an equal value, beside one that changes", () => {
       const a = { line: "p" };
-      const { result, renders, set } = render(
+      const { result, renders, set } = renderReader(
         () => Ports.useEntry("a"),
         new Map([["a", a]]),
       );
@@ -106,11 +113,24 @@ describe("Store.createEntries", () => {
       expect(renders()).toBe(baseline);
     });
 
+    // The provider publishes a new map only after its children render.
+    it("should return the value of a key that arrives with its reader", () => {
+      const draw = (ports: Ports): ReactElement => (
+        <Ports.Context value={ports}>
+          {[...ports.keys()].map((id) => (
+            <Line key={id} id={id} />
+          ))}
+        </Ports.Context>
+      );
+      const { container, rerender } = render(draw(new Map()));
+      rerender(draw(new Map([["a", { line: "p" }]])));
+      expect(container.textContent).toBe("p");
+    });
+
     it("should render the value on the server", () => {
-      const Line = (): ReactElement => <p>{Ports.useEntry("a")?.line}</p>;
       const html = renderToString(
         <Ports.Context value={new Map([["a", { line: "p" }]])}>
-          <Line />
+          <Line id="a" />
         </Ports.Context>,
       );
       expect(html).toBe("<p>p</p>");
@@ -119,7 +139,7 @@ describe("Store.createEntries", () => {
 
   describe("useEntries", () => {
     it("should follow a change of any key", () => {
-      const { result, set } = render(() => Ports.useEntries(), new Map());
+      const { result, set } = renderReader(() => Ports.useEntries(), new Map());
       const next: Ports = new Map([["b", { line: "q" }]]);
       set(next);
       expect(result.current).toEqual(next);
@@ -127,7 +147,7 @@ describe("Store.createEntries", () => {
 
     it("should keep its identity when every value is equal", () => {
       const first: Ports = new Map([["a", { line: "p" }]]);
-      const { result, set } = render(() => Ports.useEntries(), first);
+      const { result, set } = renderReader(() => Ports.useEntries(), first);
       set(new Map([["a", { line: "p" }]]));
       expect(result.current).toBe(first);
     });
