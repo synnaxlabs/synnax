@@ -441,17 +441,17 @@ var _ = Describe("Pointer log breaker", func() {
 		return wide, series
 	}
 
-	// expectKept expects idx to hold the stamp of second 1 and each second from from to
-	// to, and the first data channel of wide to hold a sample for each. The failed Sync
-	// of the writer before from takes back all but its first commit.
+	// expectKept expects idx to hold the stamps of second 1 and of each second from first
+	// to last, and the first data channel of wide to hold a sample for each. The failed
+	// Sync of the writer before first takes back all but its first commit.
 	expectKept := func(
 		ctx context.Context,
 		wide []cesium.ChannelKey,
-		from, to telem.TimeStamp,
+		first, last telem.TimeStamp,
 	) {
 		GinkgoHelper()
 		want := []telem.TimeStamp{1 * telem.SecondTS}
-		for s := from; s <= to; s++ {
+		for s := first; s <= last; s++ {
 			want = append(want, s*telem.SecondTS)
 		}
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, wide[1]))

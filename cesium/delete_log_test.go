@@ -964,13 +964,13 @@ var _ = Describe("Delete on the pointer log", func() {
 		return n
 	}
 	segments := func() int { return segmentsOf(data) }
-	// reopenCapped reopens db with a segment cap of two samples, so that each
-	// two-sample session writes its own segment instead of taking over the last one.
-	reopenCapped := func(ctx context.Context) {
+	// reopenCapped reopens db with a segment cap of n samples, so that each session of n
+	// samples writes its own segment instead of taking over the last one.
+	reopenCapped := func(ctx context.Context, n int64) {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		open(ctx, cesium.WithFileSizeCap(16*telem.Byte))
+		open(ctx, cesium.WithFileSizeCap(telem.Size(8*n)))
 	}
 
 	Describe("An open read across a delete of one key", func() {
@@ -1054,7 +1054,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 		It("Should let a delete unlink a segment of the key while an idle read of "+
 			"the key stays open", func(ctx SpecContext) {
-			reopenCapped(ctx)
+			reopenCapped(ctx, 2)
 			write(ctx, 10, 11)
 			write(ctx, 20, 21)
 			Expect(segments()).To(Equal(2))
@@ -1068,7 +1068,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 		It("Should let a delete unlink a segment of a key while an idle read of "+
 			"another key stays open", func(ctx SpecContext) {
-			reopenCapped(ctx)
+			reopenCapped(ctx, 2)
 			write(ctx, 10, 11)
 			write(ctx, 20, 21)
 			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
@@ -1230,7 +1230,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete empties while a read that seeks on "+
 		"stays open", func(ctx SpecContext) {
-		reopenCapped(ctx)
+		reopenCapped(ctx, 2)
 		write(ctx, 10, 11)
 		write(ctx, 20, 21)
 		Expect(segments()).To(Equal(2))
@@ -1249,7 +1249,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete empties while a read with a key that a "+
 		"Delete took stays open", func(ctx SpecContext) {
-		reopenCapped(ctx)
+		reopenCapped(ctx, 2)
 		write(ctx, 10, 11)
 		write(ctx, 20, 21)
 		Expect(segments()).To(Equal(2))
@@ -1355,9 +1355,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		all := []cesium.ChannelKey{idx, data, gone}
 		// The cap gives each writer its own segment, so the Drop of gone buries them
 		// all in one publish.
-		stop()
-		Expect(db.Close(ctx)).To(Succeed())
-		open(ctx, cesium.WithFileSizeCap(8*telem.Byte))
+		reopenCapped(ctx, 1)
 		for i := range 100 {
 			start := telem.TimeStamp(10 + i)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

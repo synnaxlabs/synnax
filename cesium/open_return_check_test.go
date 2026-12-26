@@ -28,7 +28,7 @@ import (
 const openWait = 10 * time.Second
 
 var _ = Describe("Open after a crash", func() {
-	It("Should open each crash image of creates and writes, and return",
+	It("Should open each crash image of creates and writes in time",
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			m := &createImager{disk: disk}
