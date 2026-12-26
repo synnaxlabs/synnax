@@ -89,25 +89,13 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 		}
 		stamps := func() []telem.TimeStamp {
 			GinkgoHelper()
-			series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
-			out := make([]telem.TimeStamp, 0, len(series))
-			for _, s := range series {
-				out = append(out, s.Unmarshal[telem.TimeStamp]()...)
-			}
-			return out
+			return readValues[telem.TimeStamp](ctx, db, key)
 		}
 		reopen := func() {
 			GinkgoHelper()
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			db = MustSucceed(
-				cesium.Open(
-					ctx,
-					"",
-					cesium.WithFS(mem), heldIdentity(mem),
-					cesium.WithLogFileSize(minLogFileSize),
-				),
-			)
+			db = openDBOnFS(ctx, mem)
 			stop = StartRun(db.Run)
 		}
 		DeferCleanup(func(ctx SpecContext) {
@@ -198,12 +186,9 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			keys      = []cesium.ChannelKey{idx, data}
 			dir       = strconv.Itoa(int(data))
-			types     = testutil.Types(
-				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)
-			errs = make(chan error, 8)
-			db   *cesium.DB
+			types     = testutil.Types(withIndex(idx, data, telem.Int64T)...)
+			errs      = make(chan error, 8)
+			db        *cesium.DB
 		)
 		DeferCleanup(func(ctx SpecContext) {
 			if db != nil {
@@ -231,12 +216,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		}
 		values := func() []int64 {
 			GinkgoHelper()
-			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-			out := make([]int64, 0, 2)
-			for _, s := range fr.Get(data).Series {
-				out = append(out, s.Unmarshal[int64]()...)
-			}
-			return out
+			return readValues[int64](ctx, db, data)
 		}
 		ofKey := func() []cesium.StoredKey {
 			GinkgoHelper()
@@ -278,14 +258,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		db = MustSucceed(
-			cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithLogFileSize(minLogFileSize),
-			),
-		)
+		db = openDBOnFS(ctx, mem)
 		StartRun(db.Run)
 		Expect(values()).To(Equal([]int64{3, 4}))
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))
