@@ -50,6 +50,24 @@ def edit_toggle(page: Page, name: str) -> Locator:
     )
 
 
+def enable_editing(page: Page) -> None:
+    """Make the schematic editable with its edit toggle, if it is not."""
+    enable = edit_toggle(page, "Enable editing")
+    if enable.count() == 0:
+        return
+    click_past(enable)
+    edit_toggle(page, "Disable editing").wait_for(state="visible", timeout=3000)
+
+
+def disable_editing(page: Page) -> None:
+    """Make the schematic not editable with its edit toggle, if it is."""
+    disable = edit_toggle(page, "Disable editing")
+    if disable.count() == 0:
+        return
+    click_past(disable)
+    edit_toggle(page, "Enable editing").wait_for(state="visible", timeout=3000)
+
+
 def option_text(value: float) -> str:
     """Return the text of an option value, with no digits lost and no trailing ".0"."""
     return repr(value).removesuffix(".0")
@@ -90,13 +108,11 @@ class Symbol(ABC):
     locator: Locator
     symbol_id: str | None
     label: str
-    rotatable: bool
     _symbol_type: str
-    _symbol_group: str | None = None
     # The key of the form tab that holds the enumeration picker of the symbol.
     _enumeration_tab: str = "telemetry"
 
-    def __init__(self, *, label: str, symbol_type: str, rotatable: bool = False):
+    def __init__(self, *, label: str, symbol_type: str):
         """Initialize a symbol with configuration parameters.
 
         The symbol is not yet attached to a schematic. Call
@@ -104,14 +120,12 @@ class Symbol(ABC):
 
         :param label: Display label for the symbol
         :param symbol_type: The type of symbol (e.g., "Valve", "Button", "Three way")
-        :param rotatable: Whether the symbol can be rotated (default: False)
         """
         if label.strip() == "":
             raise ValueError("Label cannot be empty")
 
         self.label = label
         self._symbol_type = symbol_type
-        self.rotatable = rotatable
         self.symbol_id = None
 
     def create(self, layout: LayoutClient) -> None:
@@ -127,7 +141,7 @@ class Symbol(ABC):
         self.notifications = layout.notifications
 
         toolbar = SymbolToolbar(self.layout)
-        self.symbol_id = toolbar.add_symbol(self._symbol_type, group=self._symbol_group)
+        self.symbol_id = toolbar.add_symbol(self._symbol_type)
         self.locator = self.page.get_by_test_id(self.symbol_id)
         self.set_label(self.label)
         self._apply_properties()
@@ -140,14 +154,7 @@ class Symbol(ABC):
     def _disable_edit_mode(self) -> None:
         # Callers press or hold the symbol next, which goes through the hit test.
         self.notifications.close_all()
-        disable_btn = self.page.get_by_role(
-            "button", name="Disable editing", exact=True
-        )
-        if disable_btn.count() > 0:
-            click_past(disable_btn)
-            edit_toggle(self.page, "Enable editing").wait_for(
-                state="visible", timeout=3000
-            )
+        disable_editing(self.page)
 
     def _enable_edit_mode(self) -> None:
         # Callers then click or drag the symbol through the hit test.
@@ -155,13 +162,11 @@ class Symbol(ABC):
         enable_editing_link = self.page.get_by_text("enable editing", exact=False)
         if enable_editing_link.count() > 0:
             click_past(enable_editing_link)
-            self.page.get_by_role(
-                "button", name="Disable editing", exact=True
-            ).wait_for(state="visible", timeout=2000)
+            edit_toggle(self.page, "Disable editing").wait_for(
+                state="visible", timeout=2000
+            )
             return
-        enable_btn = edit_toggle(self.page, "Enable editing")
-        if enable_btn.count() > 0:
-            click_past(enable_btn)
+        enable_editing(self.page)
 
     def click(self) -> None:
         """Click the symbol to select it."""
@@ -180,11 +185,15 @@ class Symbol(ABC):
         self.layout.show_visualization_toolbar()
         # A symbol added from the Symbols tab keeps that tab open.
         self.open_properties_tab()
+        self._open_label_tab()
+        self.layout.form_item("Label", "Name").locator("input").fill(label)
+        self.label = label
+
+    def _open_label_tab(self) -> None:
+        """Open the tab of the symbol's form that holds its label."""
         label_tab = self.page.locator("[data-tab-key='label']").last
         label_tab.wait_for(state="visible", timeout=5000)
         click_past(label_tab)
-        self.layout.form_item("Label", "Name").locator("input").fill(label)
-        self.label = label
 
     def channel_trigger(self, section: str) -> Locator:
         """The channel select in the form section with the given title."""
@@ -245,13 +254,23 @@ class Symbol(ABC):
     def _channel_name(container: Locator) -> str:
         return container.locator(".pluto-channel__trigger").inner_text().strip()
 
-    def set_value(self, value: float) -> None:
-        """Set the symbol's value if applicable. Default implementation does nothing."""
+    def bind_output(self, *, command: str, state: str | None) -> None:
+        """Bind a symbol that writes values to its channels, and name it after the
+        command channel.
+
+        :param command: The name of the channel that the symbol writes.
+        :param state: The name of the channel that it reads back, if any.
+        """
+        self.set_label(command)
+        self.open_form_tab("control")
+        self.set_channel(section="Command", channel_name=command)
+        if state is not None:
+            self.set_channel(section="State", channel_name=state)
 
     def press(self) -> None:
-        """Press/activate the symbol if applicable. Default implementation does
-        nothing.
-        """
+        """Click the symbol outside edit mode, which actuates it."""
+        self._disable_edit_mode()
+        self.click()
 
     @contextmanager
     def hold(self) -> Iterator[None]:
@@ -302,35 +321,6 @@ class Symbol(ABC):
         """The x and y of the center of the symbol's bounding box."""
         box = self.position
         return box_center_x(box), box_center_y(box)
-
-    @property
-    def extent(self) -> FloatRect:
-        """Get the symbol's bounding box with its labels above and below
-        it, the box that the Console distributes vertically.
-
-        :raises RuntimeError: If the symbol's bounding box cannot be retrieved
-        """
-        box = self.position
-        top, bottom = box_top(box), box_bottom(box)
-        for item in self.locator.locator(
-            ".pluto-grid__item, .pluto-grid__item > *"
-        ).all():
-            item_box = item.bounding_box()
-            if item_box is None:
-                continue
-            top = min(top, box_top(item_box))
-            bottom = max(bottom, box_bottom(item_box))
-        return FloatRect(x=box["x"], y=top, width=box["width"], height=bottom - top)
-
-    @property
-    def colored(self) -> Locator:
-        """The element that carries the symbol's `--pluto-symbol-color` style."""
-        return self.locator.locator(".lyra-symbol-colored").first
-
-    @property
-    def stroked(self) -> Locator:
-        """The first shape of a symbol node's drawing that a paint gives a stroke."""
-        return self.locator.locator(".pluto-symbol__drawing [style*='stroke']").first
 
     @property
     def stale_indicator(self) -> Locator:
