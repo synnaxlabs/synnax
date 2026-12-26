@@ -220,6 +220,34 @@ var _ = Describe("Go Group Plugin", func() {
 			)
 	})
 
+	It("Should mark the rule of a tiered member", func() {
+		resp := MustGenerate(`
+			import "schemas/group"
+
+			@go output "core/pkg/service/channel"
+
+			Channel struct {
+				key   uint32 {
+					@key
+				}
+				name  string
+				group group.Key? {
+					@group scope channel
+					@group tiered
+				}
+
+				@resource type "channel"
+			}
+		`, "channel", loader, p)
+		Expect(resp.Files).To(HaveLen(1))
+		ExpectContent(resp, "members.gen.go").
+			ToBeValidGoSource().
+			ToContain(
+				"tiered bool",
+				"resource.TypeChannel: {scope: resource.TypeChannel, tiered: true},",
+			)
+	})
+
 	It("Should return the error of a malformed @group", func() {
 		req := MustGenerateRequest(`
 			import "schemas/group"

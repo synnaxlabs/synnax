@@ -30,7 +30,6 @@ import {
 import {
   type PointerEvent,
   type ReactElement,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -210,8 +209,6 @@ const Picture = ({
   const [size, setSize] = useState(dimensions.ZERO);
   const [drag, setDrag] = useState<Drag | null>(null);
   const pressed = useRef("");
-  const escape = useRef<AbortController | null>(null);
-  useEffect(() => () => escape.current?.abort(), []);
 
   const body = placeBody(items, sides, size);
   const boxes = locateAll(items, sides, body);
@@ -233,32 +230,14 @@ const Picture = ({
   const landing = drag == null ? null : landingOf(drag);
 
   const startDrag = Cursor.useDrag({
-    onStart: () => {
-      const listeners = new AbortController();
-      escape.current = listeners;
-      // Escape ends the drag only, and the selection stays.
-      const handleKey = (e: KeyboardEvent): void => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        e.preventDefault();
-        listeners.abort();
-        setDrag(null);
-      };
-      const options = { capture: true, signal: listeners.signal };
-      window.addEventListener("keydown", handleKey, options);
-      setDrag({ itemKey: pressed.current, offset: xy.ZERO });
-    },
+    onStart: () => setDrag({ itemKey: pressed.current, offset: xy.ZERO }),
     onMove: (pointer) => {
-      if (escape.current?.signal.aborted === false) {
-        const offset = xy.construct(box.signedDims(pointer));
-        setDrag({ itemKey: pressed.current, offset });
-      }
+      const offset = xy.construct(box.signedDims(pointer));
+      setDrag({ itemKey: pressed.current, offset });
     },
-    onEnd: (pointer, e) => {
-      const cancelled = escape.current?.signal.aborted !== false;
-      escape.current?.abort();
+    onCancel: () => setDrag(null),
+    onEnd: (pointer) => {
       setDrag(null);
-      if (cancelled || e.type === "pointercancel") return;
       const offset = xy.construct(box.signedDims(pointer));
       const itemKey = pressed.current;
       const { target } = landingOf({ itemKey, offset });

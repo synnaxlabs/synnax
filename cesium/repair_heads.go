@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -131,7 +132,7 @@ func (r *recovery) partLimit() (uint64, error) {
 	}
 	var limit uint64
 	for _, info := range infos {
-		if id, ok := numberOf(info.Name(), ".part"); ok {
+		if id, ok := names.ParseNumber(info.Name(), ".part"); ok {
 			limit = max(limit, id+1)
 		}
 	}
@@ -155,7 +156,7 @@ func (r *recovery) loadParts(
 		segs   = make(map[uint64]partSegment)
 	)
 	for _, info := range infos {
-		id, ok := numberOf(info.Name(), ".part")
+		id, ok := names.ParseNumber(info.Name(), ".part")
 		if !ok || info.IsDir() {
 			continue
 		}
@@ -273,8 +274,8 @@ func (rp *repairer) giveWay(
 				place.ErrCorrupt,
 				"%s and %s both hold samples of key %d from %v to %v, and the record "+
 					"that deleted the older ones is lost",
-				dataFileName(key, old.ID, old.File),
-				dataFileName(key, newer.ID, newer.File),
+				names.Data(key, old.ID, old.File),
+				names.Data(key, newer.ID, newer.File),
 				key,
 				tr.Start,
 				tr.End,
@@ -283,7 +284,7 @@ func (rp *repairer) giveWay(
 			if err = rp.setAside(
 				key,
 				old,
-				dataFileName(
+				names.Data(
 					key,
 					newer.ID,
 					newer.File,

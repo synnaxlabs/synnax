@@ -724,18 +724,19 @@ describe("Window", () => {
   });
 
   describe("a version that the Core refuses", () => {
-    const refusing = (latest: string): Core.Snapshot =>
+    const refusing = (latest?: string): Core.Snapshot =>
       pretendSnapshot("running", {
         state: { goBack: PRETEND_GO_BACK },
         snapshot: {
           latest,
+          refused: "0.64.0",
           update: pretendUpdate({ phase: "failed", refused: true, error: "raw" }),
         },
       });
 
     it("should offer no update to it, and no older version instead", () => {
       renderWindow(refusing("0.64.0"));
-      expect(button(/^Allow 0\.64\.0 again/)).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: /^Allow/ })).toHaveLength(1);
       expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /^Go back/ })).toBeNull();
     });
@@ -744,6 +745,26 @@ describe("Window", () => {
       renderWindow(refusing("0.64.1"));
       expect(button(/^Update to 0\.64\.1/)).toBeTruthy();
       expect(button(/^Allow 0\.64\.0 again/)).toBeTruthy();
+    });
+
+    it("should still allow it again after the person dismissed the failure", () => {
+      const { change } = renderWindow({ ...refusing("0.64.0"), update: undefined });
+      expect(screen.queryByText("Failed to update to 0.64.0")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
+      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
+    });
+
+    it("should allow it again when the tool knows no release", () => {
+      const { change } = renderWindow({ ...refusing(), update: undefined });
+      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
+    });
+
+    it("should offer only a newer version after the person dismissed the failure", () => {
+      renderWindow({ ...refusing("0.64.1"), update: undefined });
+      expect(button(/^Update to 0\.64\.1/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     });
   });
 

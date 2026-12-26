@@ -55,6 +55,23 @@ describe("insert", () => {
     expect(rows.map(({ cells }) => isFilled(cells[0]))).toEqual([true, false]);
   });
 
+  it.each<[string, Add]>([
+    ["row", addRows],
+    ["column", addCols],
+  ])("should keep the units of the cells in a new %s, but no channel", (_, fn) => {
+    const config = { variant: "readout", channel: 9, units: "psi" };
+    const t = table.tableZ.parse({
+      ...TABLE,
+      rows: [{ ...TABLE.rows[0], cells: [{ key: "a", config }] }],
+      columns: TABLE.columns.slice(0, 1),
+    });
+    const { rows } = table.reduceAll(t, fn(t, {})).next;
+    expect(rows.flatMap(({ cells }) => cells).map(({ config }) => config)).toEqual([
+      expect.objectContaining({ channel: 9, units: "psi" }),
+      expect.objectContaining({ channel: 0, units: "psi" }),
+    ]);
+  });
+
   it.each<[string, Add, Add]>([
     ["a row", addRows, addCols],
     ["a column", addCols, addRows],

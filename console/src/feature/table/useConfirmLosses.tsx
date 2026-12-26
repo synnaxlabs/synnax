@@ -11,7 +11,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Table } from "@synnaxlabs/pluto";
-import { deep, strings } from "@synnaxlabs/x";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
@@ -26,12 +26,12 @@ interface Words {
 }
 
 interface ConfirmParams {
-  losses: Table.Drop.Loss[];
+  losses: Table.Loss[];
   words: Words;
 }
 
 // Cells that lose the same content share a line, so a whole column stays short.
-const linesOf = (losses: Table.Drop.Loss[]): string[] =>
+const linesOf = (losses: Table.Loss[]): string[] =>
   [...Map.groupBy(losses, ({ lost }) => strings.naturalLanguageJoin(lost))].map(
     ([lost, cells]) => {
       if (cells.length > 1) return `${cells.length} cells lose their ${lost}.`;
@@ -66,18 +66,10 @@ const Confirm = ({
 
 const usePrompt = Modals.createPrompt<boolean, ConfirmParams>(Confirm);
 
-const useConfirm = (words: Words): Table.Drop.ConfirmLosses => {
+const useConfirm = (words: Words): Table.ConfirmLosses => {
   const prompt = usePrompt();
-  return async (read) => {
-    let losses = read();
-    while (losses.length > 0) {
-      if ((await prompt({ losses, words })) !== true) return false;
-      const now = read();
-      if (deep.equal(losses, now)) return true;
-      losses = now;
-    }
-    return true;
-  };
+  return async (read) =>
+    await Modals.confirmLosses(read, async (losses) => await prompt({ losses, words }));
 };
 
 const CHANGE: Words = {
@@ -88,7 +80,7 @@ const CHANGE: Words = {
 };
 
 /** @returns a function that asks before a change of type removes content of cells. */
-export const useConfirmChange = (): Table.Drop.ConfirmLosses => useConfirm(CHANGE);
+export const useConfirmChange = (): Table.ConfirmLosses => useConfirm(CHANGE);
 
 const REPLACE: Words = {
   title: "Table.Cell.Replace",
@@ -98,4 +90,4 @@ const REPLACE: Words = {
 };
 
 /** @returns a function that asks before dropped channels replace content of cells. */
-export const useConfirmReplace = (): Table.Drop.ConfirmLosses => useConfirm(REPLACE);
+export const useConfirmReplace = (): Table.ConfirmLosses => useConfirm(REPLACE);

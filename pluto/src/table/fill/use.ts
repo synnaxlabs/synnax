@@ -15,7 +15,7 @@ import { type RefObject, useEffect, useState } from "react";
 import { extentAt } from "@/table/fill/extent";
 import type { Extent } from "@/table/fill/plan";
 import { useFill } from "@/table/fill/useFill";
-import { type Block, blockOf, type RowLayout } from "@/table/queries";
+import { type Block, blockOf, type RowLayout } from "@/table/layout";
 
 export interface UseProps {
   rows: RowLayout[];
@@ -95,22 +95,24 @@ export const use = ({
       const next = extentAt(sizes, block, pointer);
       if (!deep.equal(extentRef.current, next)) setExtent(next);
     },
-    onEnd: (_: box.Box, e: PointerEvent) => {
+    onEnd: () => {
       const done = extentRef.current;
       const { block, selected } = stateRef.current;
-      const isCanceled = block == null || e.type === "pointercancel";
-      if (done == null || done.count === 0 || isCanceled) end();
+      if (done == null || done.count === 0 || block == null) end();
       else void release(done, selected);
     },
+    onCancel: end,
   });
-  const isActive = extent != null;
+  // Escape also drops a released fill that still looks up its channels.
+  const isFilling = filling != null;
   useEffect(() => {
-    if (!isActive) return;
+    if (!isFilling) return;
     const listeners = new AbortController();
     const handleKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
       // The selection stays.
       e.stopPropagation();
+      e.preventDefault();
       end();
     };
     window.addEventListener("keydown", handleKey, {
@@ -118,7 +120,7 @@ export const use = ({
       signal: listeners.signal,
     });
     return () => listeners.abort();
-  }, [isActive]);
+  }, [isFilling]);
   const isShown = block != null && (filling == null || deep.equal(filling, selected));
   return {
     block: filling == null ? block : null,

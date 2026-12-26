@@ -48,15 +48,7 @@ var _ = Describe("Service", func() {
 		stat = env.Status
 		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,

@@ -113,11 +113,11 @@ func (p *preloads) need(key uint32, first, last telem.TimeStamp) *Preload {
 // no part holds a record of c that can reach them. It returns false when p lacks the
 // records, or has them from older parts or kills of c.
 func (p *preloads) of(c *keyEntry, first, last telem.TimeStamp) (*Preload, bool) {
-	if c.oldest == 0 || c.last() < first {
+	if c.next.Oldest == 0 || c.last() < first {
 		return nil, true
 	}
-	l := p.need(c.key, first, last)
-	if l == nil || !same(l.Parts, c.parts) || !same(l.Kills, c.kills) {
+	l := p.need(c.next.Key, first, last)
+	if l == nil || !same(l.Parts, c.next.Parts) || !same(l.Kills, c.next.Kills) {
 		p.missing = true
 		return nil, false
 	}
@@ -141,12 +141,12 @@ func (c *core) addUsers(
 	if len(parts) == 0 || ch.last() < first || !ch.mayTime() {
 		return
 	}
-	if ch.oldest == 0 &&
+	if ch.next.Oldest == 0 &&
 		(ch.visSpan.first > ch.visSpan.last || last < ch.visSpan.first) {
 		return
 	}
-	p.needs.Users = append(p.needs.Users, ch.key)
-	l := p.need(ch.key, first, last)
+	p.needs.Users = append(p.needs.Users, ch.next.Key)
+	l := p.need(ch.next.Key, first, last)
 	if l == nil || !same(l.UserParts, parts) {
 		p.missing = true
 		return
@@ -159,21 +159,22 @@ func (c *core) addUsers(
 			records[u.Key] = append(records[u.Key], u.Segment)
 		}
 	}
-	users[ch.key] = records
+	users[ch.next.Key] = records
 }
 
 // mayTime reports whether a record can use the stamps of c. A clock times its own
 // segments, so a key with a visible segment on another clock is not one.
 func (c *keyEntry) mayTime() bool {
-	return len(c.clocks) == 0 || slices.Contains(c.clocks, c.key)
+	return len(c.next.clocks) == 0 || slices.Contains(c.next.clocks, c.next.Key)
 }
 
 // inParts reports whether record, which its part does not mark dead, is live in c: the
 // part range of c holds its part, and no kill of c names it. A Drop takes the range.
 func (c *keyEntry) inParts(record Segment) bool {
-	return c.oldest != 0 && c.oldest <= record.Part && record.Part <= c.newest &&
+	return c.next.Oldest != 0 && c.next.Oldest <= record.Part &&
+		record.Part <= c.next.Newest &&
 		!slices.ContainsFunc(
-			c.kills,
+			c.next.Kills,
 			func(k Kill) bool { return k.Segment == record.ID },
 		)
 }
@@ -189,32 +190,32 @@ func (p *preloads) overlaps(c *keyEntry, first, last telem.TimeStamp) (Pointer, 
 		return ptr, hit
 	}
 	var before, afterGap Pointer
-	i := after(c.order, last)
+	i := after(c.next.order, last)
 	if i > 0 {
-		before = c.visible(c.order[i-1])
+		before = c.visible(c.next.order[i-1])
 	}
-	if i < len(c.order) {
-		afterGap = c.visible(c.order[i])
+	if i < len(c.next.order) {
+		afterGap = c.visible(c.next.order[i])
 	}
 	if l != nil {
 		if !l.Neighbors && (l.Earlier || l.Later) &&
 			(l.Earlier || before.Samples != 0) && (l.Later || afterGap.Samples != 0) {
 			p.missing = true
-			p.needs.Neighbors = append(p.needs.Neighbors, c.key)
+			p.needs.Neighbors = append(p.needs.Neighbors, c.next.Key)
 			return Pointer{}, false
 		}
 		before, afterGap = l.nearest(first, last, before, afterGap)
 		if l.Neighbors && l.Later &&
 			(afterGap.Samples == 0 || afterGap.First > l.Upper) {
 			p.missing = true
-			p.needs.Neighbors = append(p.needs.Neighbors, c.key)
+			p.needs.Neighbors = append(p.needs.Neighbors, c.next.Key)
 			return Pointer{}, false
 		}
 		if l.Neighbors && l.Earlier && afterGap.Alignment.SampleIndex() != 0 &&
 			(l.AfterOnly || before.Samples == 0 || before.Last < l.Lower) {
 			p.missing = true
-			p.needs.Neighbors = append(p.needs.Neighbors, c.key)
-			p.needs.Previous = append(p.needs.Previous, c.key)
+			p.needs.Neighbors = append(p.needs.Neighbors, c.next.Key)
+			p.needs.Previous = append(p.needs.Previous, c.next.Key)
 			return Pointer{}, false
 		}
 	}
@@ -235,14 +236,14 @@ func (p *preloads) next(c *keyEntry, first, last telem.TimeStamp) telem.TimeStam
 		return telem.TimeStampMax
 	}
 	var next Pointer
-	if i := after(c.order, last); i < len(c.order) {
-		next = c.visible(c.order[i])
+	if i := after(c.next.order, last); i < len(c.next.order) {
+		next = c.visible(c.next.order[i])
 	}
 	if l != nil {
 		_, next = l.nearest(first, last, Pointer{}, next)
 		if l.Later && (!l.Neighbors || next.Samples == 0 || next.First > l.Upper) {
 			p.missing = true
-			p.needs.Neighbors = append(p.needs.Neighbors, c.key)
+			p.needs.Neighbors = append(p.needs.Neighbors, c.next.Key)
 			return telem.TimeStampMax
 		}
 	}
@@ -371,7 +372,7 @@ func (c *core) putBack(ch *keyEntry, records []Segment) {
 		if c.segments[seg.ID] != nil {
 			continue
 		}
-		s := storedEntry(ch.key, seg)
+		s := storedEntry(ch.next.Key, seg)
 		c.addSegment(s)
 		i, _ := slices.BinarySearchFunc(ch.segs, seg.ID, byID)
 		ch.segs = slices.Insert(ch.segs, i, s)

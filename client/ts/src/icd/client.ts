@@ -50,6 +50,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/icd/where.gen";
+import { project } from "@/project";
 import { query } from "@/query";
 import { util } from "@/util";
 
@@ -138,8 +139,9 @@ export class Client extends query.Retriever<
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
         // A matching ICD whose uses the client does not hold fetches the query again.
-        matches: (icd, req) => uses.match(icd, req, matches(icd, req.where)),
-        serverComputed: (req) => serverComputed(req.where),
+        matches: (icd, req) =>
+          uses.match(icd, req, matches(project.MEMBER_LINES, icd, req.where)),
+        serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
         triggers: [uses.trigger],
       },
       compose: (record, q) => uses.compose(record, q),

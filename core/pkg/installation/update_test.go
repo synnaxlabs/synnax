@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
@@ -29,6 +30,40 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+// shownUpdate is what a person sees of an update.
+type shownUpdate struct {
+	Phase installation.UpdatePhase `json:"phase"`
+	Error *string                  `json:"error"`
+}
+
+// shownCase is an update.json, and what a person sees of it. Live is whether the
+// updater works.
+type shownCase struct {
+	Name  string                   `json:"name"`
+	Phase installation.UpdatePhase `json:"phase"`
+	To    *string                  `json:"to"`
+	Error *string                  `json:"error"`
+	Live  bool                     `json:"live"`
+	Shown *shownUpdate             `json:"shown"`
+}
+
+// shownCases returns the cases for a Core with version own. The specs of the management
+// tool read the same file.
+func shownCases(own string) []TableEntry {
+	var file struct {
+		Core  string      `json:"core"`
+		Cases []shownCase `json:"cases"`
+	}
+	lo.Must0(json.Unmarshal(
+		lo.Must(os.ReadFile("../../testdata/manager/updates_shown.json")),
+		&file,
+	))
+	lo.Must0(file.Core == own)
+	return lo.Map(file.Cases, func(c shownCase, _ int) TableEntry {
+		return Entry(c.Name, c)
+	})
+}
 
 var _ = Describe("Update", func() {
 	const (
@@ -171,7 +206,7 @@ var _ = Describe("Update", func() {
 				))
 			}
 			Expect(calls).To(BeEmpty())
-			Expect(MustSucceed(s.Info(encrypted)).UpdateBlocks).To(Equal(blocks))
+			Expect(s.Info(encrypted).UpdateBlocks).To(Equal(blocks))
 		}
 
 		It("Should refuse when the Core is not a service that can update", func(
@@ -217,7 +252,7 @@ var _ = Describe("Update", func() {
 			Expect(update(ctx, true)).
 				To(MatchError(ContainSubstring("updates from the Console are off")))
 			setConfig(on)
-			Expect(MustSucceed(s.Info(true)).UpdateBlocks).To(BeEmpty())
+			Expect(s.Info(true).UpdateBlocks).To(BeEmpty())
 			Expect(update(ctx, true)).To(Succeed())
 		})
 	})
@@ -253,7 +288,7 @@ var _ = Describe("Update", func() {
 			"the version is not one of a release"),
 	)
 
-	Describe("With a version that the Core undid", func() {
+	Describe("With a version that the Core refuses", func() {
 		mark := func() string { return filepath.Join(data, "UPDATE_FAILED") }
 		BeforeEach(func() {
 			Expect(os.WriteFile(mark(), []byte("0.64.0"), 0o600)).To(Succeed())
@@ -266,9 +301,9 @@ var _ = Describe("Update", func() {
 				MatchError(ContainSubstring("allow this version again")),
 			))
 			Expect(calls).To(BeEmpty())
-			info := MustSucceed(s.Info(true))
+			info := s.Info(true)
 			Expect(info.Update).To(HaveValue(Equal(failed)))
-			Expect(info.UndoneVersion).To(HaveValue(Equal("0.64.0")))
+			Expect(info.RefusedVersion).To(HaveValue(Equal("0.64.0")))
 		})
 
 		It("Should update to another version", func(ctx SpecContext) {
@@ -280,7 +315,7 @@ var _ = Describe("Update", func() {
 
 		It("Should take the version again after a retry", func(ctx SpecContext) {
 			Expect(os.Remove(mark())).To(Succeed())
-			Expect(MustSucceed(s.Info(true)).UndoneVersion).To(BeNil())
+			Expect(s.Info(true).RefusedVersion).To(BeNil())
 			Expect(update(ctx, true)).To(Succeed())
 		})
 	})
@@ -483,7 +518,7 @@ var _ = Describe("Update", func() {
 	Describe("Info", func() {
 		shown := func() *installation.Update {
 			GinkgoHelper()
-			return MustSucceed(s.Info(true)).Update
+			return s.Info(true).Update
 		}
 
 		It("Should show no update when there is none", func() {
@@ -497,35 +532,26 @@ var _ = Describe("Update", func() {
 			Expect(shown()).To(HaveValue(Equal(waiting)))
 		})
 
-		It("Should show an update that waits after its updater ended", func() {
-			waiting := show(installation.UpdatePhaseWaiting, "0.64.0")
-			kill(waiting)
-			Expect(shown()).To(HaveValue(HaveField("Phase", waiting.Phase)))
-		})
-
-		It("Should show an update that failed until the Core has its version", func() {
-			failed := show(installation.UpdatePhaseFailed, "0.64.0")
-			Expect(shown()).To(HaveValue(Equal(failed)))
-			show(installation.UpdatePhaseFailed, "0.63.0")
-			Expect(shown()).To(BeNil())
-		})
-
-		It("Should show an updater that stopped as a failure", func() {
-			kill(show(installation.UpdatePhaseRunning, "0.64.0"))
-			Expect(shown()).To(HaveValue(And(
-				HaveField("Phase", installation.UpdatePhaseFailed),
-				HaveField("Error", HaveValue(
-					Equal("the updater stopped before the end of the update"),
-				)),
-			)))
-			kill(show(installation.UpdatePhaseRunning, "0.63.0"))
-			Expect(shown()).To(BeNil())
-		})
-
-		It("Should not show an update that is done", func() {
-			show(installation.UpdatePhaseDone, "0.64.0")
-			Expect(shown()).To(BeNil())
-		})
+		DescribeTable("Should show the same updates as the management tool",
+			func(c shownCase) {
+				Expect(installation.WriteUpdate(state, installation.Update{
+					From:  "0.62.0",
+					To:    c.To,
+					Phase: c.Phase,
+					Step:  installation.UpdateStepDownload,
+					Error: c.Error,
+				})).To(Succeed())
+				if !c.Live {
+					kill(*MustSucceed(installation.ReadUpdate(state)))
+				}
+				var got *shownUpdate
+				if update := shown(); update != nil {
+					got = &shownUpdate{Phase: update.Phase, Error: update.Error}
+				}
+				Expect(got).To(Equal(c.Shown))
+			},
+			shownCases("0.63.0"),
+		)
 
 		It("Should warn once about an update that it cannot read", func() {
 			show(installation.UpdatePhaseWaiting, "0.64.0")
@@ -536,6 +562,33 @@ var _ = Describe("Update", func() {
 				logs.FilterMessage("failed to read the last update of the Core").Len(),
 			).
 				To(Equal(1))
+		})
+
+		It("Should leave out a detail that it cannot read, and warn once", func() {
+			// A read of a folder as a file fails.
+			mark := filepath.Join(data, "UPDATE_FAILED")
+			Expect(os.Mkdir(mark, 0o700)).To(Succeed())
+			for range 2 {
+				info := s.Info(true)
+				Expect(info.State.Version).To(Equal("0.63.0"))
+				Expect(info.FreeSpace).ToNot(BeNil())
+				Expect(info.RefusedVersion).To(BeNil())
+			}
+			Expect(logs.All()).To(HaveExactElements(HaveField(
+				"Message", "failed to read the version that the Core refuses",
+			)))
+			Expect(os.Remove(mark)).To(Succeed())
+			Expect(os.Remove(data)).To(Succeed())
+			for range 2 {
+				info := s.Info(true)
+				Expect(info.State.Version).To(Equal("0.63.0"))
+				Expect(info.FreeSpace).To(BeNil())
+				Expect(info.LastBackup).To(BeNil())
+			}
+			Expect(logs.All()[1:]).To(HaveExactElements(
+				HaveField("Message", "failed to read the backups of the data"),
+				HaveField("Message", "failed to read the free space of the disk"),
+			))
 		})
 
 		It("Should show no update of a Core with no state folder", func() {

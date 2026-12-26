@@ -269,7 +269,7 @@ var _ = Describe("Authorization", func() {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(value("class")).To(Equal("user"))
 			Expect(os.WriteFile(security.rule(), []byte("allow"), 0o600)).To(Succeed())
-			Expect(host.Update()).To(Succeed())
+			Expect(host.Configure()).To(Succeed())
 			Expect(value("class")).To(Equal("user"))
 		})
 
