@@ -406,7 +406,8 @@ export class Writer {
   }
 
   /**
-   * Commits the written frames to the database, and returns once the Core answers.
+   * Commits the written frames to the database, and returns once every commit of the
+   * writer is on the disk of the Core, auto commits included.
    * @returns the end of the committed time range. Zero if the commit lacked control or
    * the writer writes only virtual channels. Use `commitResult` to learn whether the
    * Core refused data.
