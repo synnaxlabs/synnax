@@ -1,7 +1,7 @@
 # Checks the Core installer and its management tool by hand on a Windows computer that
 # already has a Core. It moves that Core aside, guides you through the check, and puts
-# everything back. Start it with check.cmd, or put the computer back with restore.cmd.
-param([switch]$Restore, [switch]$Quiet, [string]$Rehearse)
+# everything back. Start it with check.cmd (short.cmd for the changed parts only), or put the computer back with restore.cmd.
+param([switch]$Restore, [switch]$Short, [switch]$Quiet, [string]$Rehearse)
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -15,6 +15,8 @@ $tool = "$program\Manager\synnax-manager.exe"
 $startMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core.lnk"
 $serviceKey = "HKLM\SYSTEM\CurrentControlSet\Services\$name"
 $listed = "HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
+# The entry of the new installer, which no Core before 0.63 has.
+$listedNow = "$listed Core"
 $logins = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
 $environment = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 $saved = "$here\saved"
@@ -33,6 +35,7 @@ $admin = ([Security.Principal.WindowsPrincipal](
 if (-not $admin) {
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
     if ($Restore) { $arguments += " -Restore" }
+    if ($Short) { $arguments += " -Short" }
     Start-Process powershell.exe -Verb RunAs -ArgumentList $arguments
     exit
 }
@@ -168,6 +171,12 @@ function Remove-Core {
     }
 }
 
+# A file that is still open makes `rd` complain, which must not end the script.
+function Remove-Folder([string]$path) {
+    $ErrorActionPreference = "Continue"
+    cmd.exe /c rd /s /q "$path" 2>$null
+}
+
 # Moves a folder. Windows can hold a file in it for a moment after a program stops.
 function Move-Folder([string]$from, [string]$to) {
     $end = (Get-Date).AddSeconds(20)
@@ -180,7 +189,7 @@ function Move-Folder([string]$from, [string]$to) {
 }
 
 function Save-Computer {
-    if (Test-Path "$saved.new") { cmd.exe /c rd /s /q "$saved.new" }
+    if (Test-Path "$saved.new") { Remove-Folder "$saved.new" }
     New-Item -ItemType Directory "$saved.new" | Out-Null
     $core = Get-Core
     $shortcuts = Get-Shortcuts
@@ -245,7 +254,7 @@ function Restore-Computer {
         if ((Test-Path $folder) -and ((Test-Path "$folder$aside") -or -not $had)) {
             $end = (Get-Date).AddSeconds(30)
             while (Test-Path $folder) {
-                cmd.exe /c rd /s /q "$folder" 2>$null
+                Remove-Folder "$folder"
                 if ((Get-Date) -gt $end) { throw "Windows does not delete $folder" }
                 Start-Sleep -Milliseconds 500
             }
@@ -264,6 +273,7 @@ function Restore-Computer {
         $null = Run "sc.exe" @("sdset", $name, ($before.rights -replace "S:\(.*$", ""))
     }
     $null = Run "reg.exe" @("delete", $listed, "/f")
+    $null = Run "reg.exe" @("delete", $listedNow, "/f")
     if (Test-Path "$saved\installed.reg") {
         $null = Run "reg.exe" @("import", "$saved\installed.reg")
     }
@@ -280,7 +290,7 @@ function Restore-Computer {
         $number++
     }
     if (-not $before.hadWindow -and (Test-Path $before.window)) {
-        cmd.exe /c rd /s /q "$($before.window)" 2>$null
+        Remove-Folder "$($before.window)"
     }
     if ($before.running) { $null = Run "sc.exe" @("start", $name) }
 
@@ -331,7 +341,7 @@ if ($stop) {
 
 Write-Host @"
 
-This takes about 25 minutes. It moves the Core service that this computer has, with its
+This takes about $(if ($Short) { 10 } else { 25 }) minutes. It moves the Core service that this computer has, with its
 data, aside, and puts both back at the end. If this window closes before the end, start
 restore.cmd. If nobody does, Windows puts them back at 22:30 MST.
 
@@ -387,18 +397,24 @@ for permission. Your browser then opens the Console at its login form.
     $null = Ask "the new password logs in" @"
 Log in as synnax with that password. The Console shows "This Core needs a license".
 "@
-    $licensed = Ask "the license opens the Console" @"
+    if (-not $Short) { $licensed = Ask "the license opens the Console" @"
 Activate a license, as a new customer does. The Console opens. With no license, answer s:
 the check then skips the steps in the Console.
 "@
+    }
 
     Say ""
     Say "3. The icon and the window"
     $null = Ask "the icon shows the Core" @"
 Find the Synnax icon at the right end of the taskbar. Windows can hide it behind the arrow
 (^). Click it. The panel says "Running", and it has Open Console, Restart, and Stop. Is it
-easy to find and to read?
+easy to find and to read? Its corners and edges are clean, with no white around them.
 "@
+    $null = Ask "the window looks like a window of Windows" @"
+Look at the Synnax Core window. It has the title bar and the buttons that other windows of
+this computer have, in the color of the window, and the same corners.
+"@
+    if (-not $Short) {
     $null = Ask "the Start menu opens the window" @"
 Close the Synnax Core window with its X. The icon stays. Open the Start menu, type Synnax
 Core, and open it. The window says "Running", with the address, the version 0.900.0, and
@@ -459,6 +475,8 @@ Click Save support file. Your browser saves a file synnax-support-....zip.
 "@
     } else { Say "SKIP  no license" }
 
+    }
+
     Say ""
     Say "6. Update with a newer installer"
     Start-Process explorer.exe "/select,`"$new`""
@@ -471,8 +489,8 @@ asks for no password.
     Start-Process explorer.exe "/select,`"$old`""
     $null = Ask "the installer refuses an older Core" @"
 Double-click the older synnax-setup-v0.900.0.exe, and click through. It stops with an
-error, and its details say that the installed Core is newer. Is it clear what happened?
-Close the installer.
+message, which says that the installed Core is newer and how to go back. Is it clear what
+happened, and what to do? Close the installer.
 "@
     Test-That "the Core is still 0.900.1" { Test-Version "0.900.1" } 30
 
@@ -481,8 +499,10 @@ Close the installer.
     $null = Ask "the tool goes back" @"
 In the Synnax Core window, click Go back to 0.900.0. The question says what you lose.
 Confirm it, and allow it. The window shows the steps, then "Running" with version 0.900.0.
+Only one window is open, it answers to clicks, and the icon is still in the taskbar.
 "@
     Test-That "the Core is 0.900.0" { Test-Version "0.900.0" } 120
+    Test-That "Windows lists version 0.900.0" { "$(Get-Query @($listedNow, "/v", "DisplayVersion"))" -match "0\.900\.0" } 30
     $null = Ask "the tool refuses a Core that Synnax did not sign" @"
 In the window, open the menu with three dots beside the version, click Update from a file,
 and choose $file
@@ -496,10 +516,11 @@ not a signed Core.
     $shortcuts = Get-Shortcuts
     Start-Process explorer.exe "ms-settings:appsfeatures"
     $null = Ask "Windows uninstalls the Core" @"
-Windows Settings opens at the list of installed programs. Find "Synnax Server" with version
-0.900.0 or 0.900.1 (not "Synnax", which is the Console), and uninstall it. The window and
-the icon go away. Was it easy to find under that name?
+Windows Settings opens at the list of installed programs. Find "Synnax Core" with version
+0.900.0 (not "Synnax", which is the Console), and uninstall it. The window and the icon go
+away. Was it easy to find?
 "@
+    Test-That "Windows does not list the Core any more" { -not (Get-Query $listedNow) } 30
     Test-That "no service is left" { -not (Get-Core) } 60
     Test-That "no tool is left" { -not (Test-Path $tool) -and -not (Test-Path $startMenu) } 60
     Test-That "the data is still there" { Test-Path "$state\data" }
@@ -513,7 +534,7 @@ the icon go away. Was it easy to find under that name?
     $end = (Get-Date).AddSeconds(60)
     while ((Test-Path $program) -and (Get-Date) -lt $end) { Start-Sleep -Seconds 1 }
     # The folders of this computer are aside, so this data belongs to the check.
-    if (Test-Path "$state$aside") { cmd.exe /c rd /s /q "$state" }
+    if (Test-Path "$state$aside") { Remove-Folder "$state" }
     Start-Process $stable -ArgumentList "/S" -Wait
     $null = Run $synnax @("service", "install", "--data", "$state\data", "--auto-start",
         "--insecure", "--listen", "localhost:$port")
@@ -526,6 +547,7 @@ Double-click synnax-setup-v0.900.0.exe, click through to the end, and click Fini
 Synnax Core window opens for the first time, and says "Running" with version 0.900.0.
 "@
     Test-That "the Core is 0.900.0 now" { Test-Version "0.900.0" } 120
+    Test-That "Windows lists only the new Core" { (Get-Query $listedNow) -and -not (Get-Query $listed) } 30
     Test-That "the Core kept its data" { $cluster -and (Get-Answer).cluster_key -eq $cluster }
 } catch {
     Fail "the check stopped: $_"

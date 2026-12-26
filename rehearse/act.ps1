@@ -60,7 +60,7 @@ function Names($window) {
 }
 function Installer([string]$path) {
     Start-Process $path; Start-Sleep 4
-    $w = Window "Synnax Setup*"; Photo "installer first page"
+    $w = Window "Synnax*Setup*"; Photo "installer first page"
     $null = Press $w "Next >"; Photo "installer options"
     $null = Press $w "Install"
 }
@@ -81,9 +81,9 @@ function Do-It([string[]]$labels, [string[]]$command) {
 function Act([string]$title) {
     Write-Host "ACT $title"
     switch ($title) {
-        "the pages of the installer" { Installer $old; $w = Window "Synnax Setup*"; $null = Find $w "Finish" 120 }
-        "the last page of the installer" { Names (Window "Synnax Setup*") }
-        "the installer opens the tool" { $null = Press (Window "Synnax Setup*") "Finish"; Start-Sleep 12; Names (Window "Synnax Core") }
+        "the pages of the installer" { Installer $old; $w = Window "Synnax*Setup*"; $null = Find $w "Finish" 120 }
+        "the last page of the installer" { Names (Window "Synnax*Setup*") }
+        "the installer opens the tool" { $null = Press (Window "Synnax*Setup*") "Finish"; Start-Sleep 12; Names (Window "Synnax Core") }
         "the window offers another port" {
             $w = Window "Synnax Core"
             if (Press $w "Use another port") {
@@ -121,14 +121,14 @@ function Act([string]$title) {
             if (@(Get-NetFirewallRule -DisplayName "Synnax Core (*" -ErrorAction SilentlyContinue).Count) { Core "service", "set", "other-computers", "off" }
         }
         "the installer updates the Core" {
-            Installer $new; $w = Window "Synnax Setup*"; $null = Find $w "Finish" 150; Photo "update last page"; Names $w
+            Installer $new; $w = Window "Synnax*Setup*"; $null = Find $w "Finish" 150; Photo "update last page"; Names $w
             $null = Press $w "Finish"; Start-Sleep 8; Names (Window "Synnax Core")
         }
         "the installer refuses an older Core" {
             Installer $old; Start-Sleep 25; Photo "refused"
-            Get-Process | Where-Object { $_.MainWindowTitle -like "Synnax Setup*" } | ForEach-Object { Names (Window "Synnax Setup*") }
-            Type-In "{ENTER}"; Start-Sleep 2; Photo "refused details"; Names (Window "Synnax Setup*")
-            Get-Process | Where-Object { $_.MainWindowTitle -like "Synnax Setup*" } | Stop-Process -Force
+            Get-Process | Where-Object { $_.MainWindowTitle -like "Synnax*Setup*" } | ForEach-Object { Names (Window "Synnax*Setup*") }
+            Type-In "{ENTER}"; Start-Sleep 2; Photo "refused details"; Names (Window "Synnax*Setup*")
+            Get-Process | Where-Object { $_.MainWindowTitle -like "Synnax*Setup*" } | Stop-Process -Force
         }
         "the tool goes back" {
             Do-It "Go back to*"; Photo "go back question"; Names (Window "Synnax Core")
@@ -143,11 +143,11 @@ function Act([string]$title) {
         }
         "Windows uninstalls the Core" {
             Start-Sleep 5; Photo "settings"
-            Start-Process "$program\uninstall.exe"; Start-Sleep 4; $w = Window "Synnax Uninstall*"; Photo "uninstaller"; Names $w
+            Start-Process "$program\uninstall.exe"; Start-Sleep 4; $w = Window "Synnax*Uninstall*"; Photo "uninstaller"; Names $w
             $null = Press $w "Uninstall"; $null = Find $w "Close" 90; Photo "uninstaller done"; $null = Press $w "Close"
         }
         "the installer updates Core 0.62.1" {
-            Installer $old; $w = Window "Synnax Setup*"; $null = Find $w "Finish" 180; Photo "from 0.62 last page"; Names $w
+            Installer $old; $w = Window "Synnax*Setup*"; $null = Find $w "Finish" 180; Photo "from 0.62 last page"; Names $w
             $null = Press $w "Finish"; Start-Sleep 12; Names (Window "Synnax Core")
         }
     }
