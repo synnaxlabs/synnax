@@ -9,7 +9,7 @@
 
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -33,7 +33,7 @@ const setup = (initial: number | null = null) => {
   return {
     renders: () => renders,
     get: (key = "a") => result.current.get(key),
-    send: (value: number) => result.current.record("a", value),
+    send: (value: number) => act(() => result.current.record("a", value)),
     report: (value: number, lost = false) => rerender({ reported: { a: value }, lost }),
     wait: (span: TimeSpan) => {
       now = now.add(span);

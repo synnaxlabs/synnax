@@ -15,7 +15,13 @@ import {
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import { act, type FC, Profiler, type PropsWithChildren } from "react";
+import {
+  act,
+  type FC,
+  Profiler,
+  type PropsWithChildren,
+  type ReactElement,
+} from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
@@ -24,6 +30,7 @@ import type { z } from "zod";
 import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
+import { Bind } from "@/schematic/node/symbol/bind";
 import type { telem } from "@/telem/aether";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
@@ -118,6 +125,16 @@ const BuiltinWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: symbolNode.REGISTRY,
 });
+
+// Probe shows the reading of channel 9. Updates arrive in order, so once it shows a new
+// one, those sent before it have arrived too.
+const Probe = (): ReactElement => {
+  const { readings } = Bind.use({
+    aetherKey: "probe",
+    states: [{ key: "value", source: { type: "channel", key: 9 } }],
+  });
+  return <output>{String(readings.get("value")?.value)}</output>;
+};
 
 // The theme gives the colors that a drawing with no node color falls back to.
 const renderBuiltin = async (
@@ -409,7 +426,7 @@ describe("Symbol node", () => {
   });
 
   it("should render nothing for a sent command or an unchanged reading", async () => {
-    const { sinks, sources, factory } = TelemTest.createChannels({ 5: 0, 7: 0 });
+    const { sinks, sources, factory } = TelemTest.createChannels({ 5: 0, 7: 0, 9: 0 });
     const onRender = vi.fn();
     const Wrapper = createSynnaxWrapper({
       client: null,
@@ -420,6 +437,7 @@ describe("Symbol node", () => {
     const { container } = await renderNode(
       ({ children }) => (
         <Wrapper>
+          <Probe />
           <Profiler id="symbol" onRender={onRender}>
             {children}
           </Profiler>
@@ -434,14 +452,21 @@ describe("Symbol node", () => {
     await expect
       .element(page.getByRole("img", { name: "Unknown" }))
       .not.toBeInTheDocument();
+    const probe = page.getByRole("status");
+    // settle waits until every update before it has reached React.
+    const settle = async (value: number) => {
+      act(() => sources.get(9)?.setValue(value));
+      await expect.element(probe).toHaveTextContent(`${value}`);
+    };
+    // The first sample renders the symbol once, as its readout then has data.
+    act(() => sources.get(5)?.setValue(0));
+    await settle(1);
     const before = onRender.mock.calls.length;
     await clickInPage(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     act(() => sources.get(5)?.setValue(0));
+    await settle(2);
     expect(onRender).toHaveBeenCalledTimes(before);
-    // A new value still renders the symbol, so the count above can fail.
-    act(() => sources.get(5)?.setValue(1));
-    await expect.poll(() => onRender.mock.calls.length).toBeGreaterThan(before);
   });
 
   it("should ask which command to send for a value that matches neither", async () => {
