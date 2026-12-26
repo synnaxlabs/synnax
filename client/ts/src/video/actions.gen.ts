@@ -30,7 +30,7 @@ export const setPayloadZ = patch.setZ;
 
 export type SetPayload = patch.Set;
 
-/** Remove removes the channel, group, or project of the video view. */
+/** Remove removes the channel, range, group, or project of the video view. */
 export const removePayloadZ = patch.removeZ;
 
 export type RemovePayload = patch.Remove;

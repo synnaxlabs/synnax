@@ -203,7 +203,10 @@ export interface Line {
  * ownerOf returns the innermost group that holds both ends of a line, or null when no
  * group holds both.
  */
-export const ownerOf = (line: Line, parentOf: Map<string, string>): string | null => {
+export const ownerOf = (
+  line: Line,
+  parentOf: ReadonlyMap<string, string>,
+): string | null => {
   const above = new Set<string>();
   for (let p = parentOf.get(line.source.node); p != null; p = parentOf.get(p))
     above.add(p);
@@ -213,7 +216,10 @@ export const ownerOf = (line: Line, parentOf: Map<string, string>): string | nul
 };
 
 /** holdersOf returns the groups that hold a line: its owner and each group above it. */
-export const holdersOf = (line: Line, parentOf: Map<string, string>): string[] => {
+export const holdersOf = (
+  line: Line,
+  parentOf: ReadonlyMap<string, string>,
+): string[] => {
   const holders: string[] = [];
   for (let g = ownerOf(line, parentOf); g != null; g = parentOf.get(g) ?? null)
     holders.push(g);

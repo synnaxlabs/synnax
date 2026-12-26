@@ -19,11 +19,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
@@ -65,6 +67,13 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 0, which takes only one look.
 	Timeout time.Duration
+	// Detached is whether nobody reads Out and the errors, as for a process that the
+	// Core starts. An update then shows also a failure before its first step in the
+	// state folder. It never replaces an update that waits, and changes nothing while
+	// another updater works.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Detached bool
 	// Out gets a line for each step.
 	//
 	// [REQUIRED]
@@ -109,8 +118,14 @@ type change struct {
 	out *errWriter
 	// update is what the state folder shows.
 	update installation.Update
-	// recordErr is the first error of record.
+	// recordErr is the first error that kept the state folder from showing the change.
 	recordErr error
+	// last is the update that the state folder showed before the change, if any.
+	last *installation.Update
+	// why is why the update failed, for the state folder of a Core that refuses the
+	// version from now on. It names no command, because the management tool and the
+	// Console have their own ways to allow the version again.
+	why string
 	// backup is the name of the newest backup of the data before the change, if any.
 	backup string
 	// back is the older version that the change put back, if any.
@@ -138,8 +153,8 @@ func (c *change) record() error {
 	)
 }
 
-// keep stores the first error of record. The state folder only shows the change, so
-// such an error must not stop the change half way.
+// keep stores err when it is the first one for recordErr. The state folder only shows
+// the change, so such an error must not stop the change half way.
 func (c *change) keep(err error) {
 	if c.recordErr == nil {
 		c.recordErr = err
@@ -154,6 +169,7 @@ func (c *change) finish(ctx context.Context, err error) error {
 		c.update.Phase, c.update.Error = installation.UpdatePhaseFailed, new(
 			err.Error(),
 		)
+		c.keep(c.showRefusal(ctx))
 	case c.update.Phase != installation.UpdatePhaseWaiting:
 		c.update.Phase = installation.UpdatePhaseDone
 	default:
@@ -169,6 +185,24 @@ func (c *change) finish(ctx context.Context, err error) error {
 		c.FinishUndo(ctx, c.out, c.back),
 		"failed to remove the management tool",
 	))
+}
+
+// showRefusal makes the update tell whether the Core refuses its version from now on.
+func (c *change) showRefusal(ctx context.Context) error {
+	if c.StateDir == "" || c.Installation.Data == "" || c.update.To == nil {
+		return nil
+	}
+	state, err := updateState(ctx, c.Installation.Data, *c.update.To, 0)
+	if err != nil || state != storage.UpdateUndone {
+		return err
+	}
+	c.update.Refused = true
+	if c.why == "" {
+		c.why = *c.update.Error
+	}
+	c.why, _, _ = strings.Cut(c.why, storage.AdviceMark)
+	c.update.Error = &c.why
+	return nil
 }
 
 func (c *change) errors(err error) error {

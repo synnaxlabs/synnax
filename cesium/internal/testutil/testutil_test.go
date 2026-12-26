@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 )
 
@@ -23,7 +23,7 @@ var _ = Describe("Test Util Test", func() {
 	Describe("GenerateChannelKey", func() {
 		It("Should generate a unique channel key every time it is called", func() {
 			var (
-				keys = make([]cesium.ChannelKey, 1000)
+				keys = make([]channel.Key, 1000)
 				wg   = sync.WaitGroup{}
 			)
 			wg.Add(1000)

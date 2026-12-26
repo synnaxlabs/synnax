@@ -21,9 +21,11 @@ interface Recent {
 /** Holds the greatest of the widths it saw in the last ten seconds. */
 export class RecentWidth {
   private readonly seen = new Map<number, TimeStamp>();
+  private latest?: number;
 
   /** Records width at now, and returns the greatest recent width. */
   push(width: number, now: TimeStamp): Recent {
+    this.latest = width;
     this.seen.set(width, now);
     let greatest = width;
     let greatestAt = now;
@@ -36,5 +38,10 @@ export class RecentWidth {
     });
     if (greatest === width) return { width };
     return { width: greatest, expiresIn: HOLD.sub(now.span(greatestAt)) };
+  }
+
+  /** Records that the latest width still shows at now. */
+  renew(now: TimeStamp): void {
+    if (this.latest != null) this.seen.set(this.latest, now);
   }
 }

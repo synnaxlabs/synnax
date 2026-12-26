@@ -62,11 +62,7 @@ func (s *Service) newStorage(
 		}
 		source = &sources[0]
 	}
-	ws, err := s.clockWriters(cfg, channels, source)
-	if err != nil {
-		releaseStored()
-		return nil, nil, err
-	}
+	ws := s.clockWriters(cfg, channels, source)
 	// The gates open after the Cesium writers, which can block, so that no other
 	// session's transfer or write waits on them.
 	var shared *cesium.Writer
@@ -132,7 +128,7 @@ func (s *Service) clockWriters(
 	cfg Config,
 	channels []channel.Channel,
 	source *channel.Channel,
-) ([]*clockWriter, error) {
+) []*clockWriter {
 	var (
 		firsts  []cesium.ChannelKey
 		keys    = make(map[cesium.ChannelKey][]cesium.ChannelKey, 1)
@@ -157,13 +153,8 @@ func (s *Service) clockWriters(
 			member: &groupMember{subject: cfg.ControlSubject, keys: keys[first]},
 			types:  typesOf(keys[first], byKey),
 		}
-		entry, err := s.controls.groupEntry(byKey[first])
-		if err != nil {
-			s.controls.releaseGroups(ws)
-			return nil, err
-		}
-		c.entry = entry
-		c.group = &group{entry: entry, source: source}
+		c.entry = s.controls.groupEntry(byKey[first])
+		c.group = &group{entry: c.entry, source: source}
 		s.controls.joinGroup(c.group, c.member.keys)
 		if gated {
 			c.shares = sharing
@@ -172,7 +163,7 @@ func (s *Service) clockWriters(
 		}
 		ws = append(ws, c)
 	}
-	return ws, nil
+	return ws
 }
 
 // typesOf returns the data type of each of keys, from their records in byKey.

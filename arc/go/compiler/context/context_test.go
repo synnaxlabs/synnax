@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Context", func() {
@@ -135,8 +136,7 @@ var _ = Describe("Context", func() {
 				root := ccontext.NewRoot(ctx, scope, typeMap, nil)
 				entry := ccontext.LoopEntry{BreakDepth: 1, ContinueDepth: 2}
 				looped := root.EnterLoop(entry)
-				got, ok := looped.CurrentLoop()
-				Expect(ok).To(BeTrue())
+				got := MustBeOK(looped.CurrentLoop())
 				Expect(got).To(Equal(entry))
 			},
 		)
@@ -153,8 +153,7 @@ var _ = Describe("Context", func() {
 			outer := ccontext.LoopEntry{BreakDepth: 1, ContinueDepth: 2}
 			inner := ccontext.LoopEntry{BreakDepth: 3, ContinueDepth: 4}
 			nested := root.EnterLoop(outer).EnterLoop(inner)
-			got, ok := nested.CurrentLoop()
-			Expect(ok).To(BeTrue())
+			got := MustBeOK(nested.CurrentLoop())
 			Expect(got).To(Equal(inner))
 		})
 
@@ -166,8 +165,7 @@ var _ = Describe("Context", func() {
 				branch := root.EnterLoop(entry)
 				_, ok := root.CurrentLoop()
 				Expect(ok).To(BeFalse())
-				got, ok := branch.CurrentLoop()
-				Expect(ok).To(BeTrue())
+				got := MustBeOK(branch.CurrentLoop())
 				Expect(got).To(Equal(entry))
 			},
 		)
@@ -177,8 +175,7 @@ var _ = Describe("Context", func() {
 			entry := ccontext.LoopEntry{BreakDepth: 5, ContinueDepth: 6}
 			looped := root.EnterLoop(entry)
 			child := looped.Child[antlr.ParserRuleContext](nil)
-			got, ok := child.CurrentLoop()
-			Expect(ok).To(BeTrue())
+			got := MustBeOK(child.CurrentLoop())
 			Expect(got).To(Equal(entry))
 		})
 	})

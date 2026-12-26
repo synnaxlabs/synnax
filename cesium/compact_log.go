@@ -17,11 +17,14 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // rewriteChunk is the most live stream bytes that one job of a rewrite copies, unless
@@ -41,7 +44,6 @@ var errNoFit = errors.New("progressions do not fit")
 type compactor struct {
 	e     *engine
 	limit *limiter
-	wake  chan struct{}
 	// failed holds the segments whose file failed a read or a block check, which stay
 	// out of the rewrites until the next open.
 	failed set.Set[uint64]
@@ -81,7 +83,6 @@ func newCompactor(e *engine, limit *limiter) *compactor {
 	c := &compactor{
 		e:        e,
 		limit:    limit,
-		wake:     make(chan struct{}, 1),
 		failed:   set.New[uint64](),
 		unopened: set.New[uint64](),
 		rd:       segment.NewReader(nil),
@@ -94,21 +95,17 @@ func newCompactor(e *engine, limit *limiter) *compactor {
 	return c
 }
 
-// signal asks run to look for candidates, and returns at once.
-func (c *compactor) signal() {
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
-}
-
 // run rewrites the candidates at its start and each time it is signaled, until ctx is
 // done, then drops the rewrite in progress. It starts after the orphan pass, which
 // would remove the file of a rewrite in progress. It returns before the state and the
 // log stop, so a Replace in the log always ends.
 func (c *compactor) run(ctx context.Context) {
 	for ctx.Err() == nil {
+		removals := c.e.rewrites.removals.Load()
 		err := c.pass(ctx)
+		if xfs.IsDiskFull(err) {
+			c.e.rewrites.starve(removals)
+		}
 		// A failed state returns its error from its own Run.
 		if err != nil && ctx.Err() == nil && c.e.state.Err() == nil {
 			c.e.errorHandler(err)
@@ -120,7 +117,7 @@ func (c *compactor) run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-c.wake:
+		case <-c.e.rewrites.wake:
 		}
 	}
 }
@@ -129,15 +126,17 @@ func (c *compactor) run(ctx context.Context) {
 // The next candidate does not meet it.
 var errSourceFailed = errors.New("failed to read the file of the segment")
 
-// pass rewrites the candidates of the state in rising order of identity: first each one
-// that a rewrite frees enough of, then the ones that a rewrite only encodes. It ends
+// pass rewrites the candidates of the state: first each one that a rewrite frees enough
+// of, the one with the fewest live bytes first, then the ones that a rewrite only
+// encodes, in rising order of identity. On a full disk, the copy of the first one needs
+// the least space, and the space that it frees makes room for the next. The pass ends
 // between two of the latter once a signal waits, so that run frees the space of a new
 // delete first. The next pass goes on after the last of them that it tried, and wraps
 // around, so a clock that deletes keep changing holds up no other. It ends at the first
 // failure that the next candidate would meet too, such as a refused log write, and at
 // the end of ctx.
 func (c *compactor) pass(ctx context.Context) error {
-	cands, err := c.e.state.Candidates()
+	candidates, err := c.e.state.Candidates()
 	if err != nil {
 		return err
 	}
@@ -151,16 +150,25 @@ func (c *compactor) pass(ctx context.Context) error {
 			return 2
 		}
 	}
-	slices.SortStableFunc(cands, func(a, b state.Candidate) int {
-		return cmp.Compare(rank(a), rank(b))
+	live := make(map[uint64]telem.Size)
+	for _, cand := range candidates {
+		if cand.Reclaimable {
+			live[cand.Segment.ID] = cand.Segment.Pointers.Size()
+		}
+	}
+	slices.SortStableFunc(candidates, func(a, b state.Candidate) int {
+		return cmp.Or(
+			cmp.Compare(rank(a), rank(b)),
+			cmp.Compare(live[a.Segment.ID], live[b.Segment.ID]),
+		)
 	})
 	encoding := false
-	for _, cand := range cands {
+	for _, cand := range candidates {
 		if c.failed.Contains(cand.Segment.ID) {
 			continue
 		}
 		if !cand.Reclaimable {
-			if encoding && len(c.wake) > 0 {
+			if encoding && len(c.e.rewrites.wake) > 0 {
 				return nil
 			}
 			encoding, c.tried = true, cand.Segment.ID
@@ -281,7 +289,7 @@ func (c *compactor) skip(id uint64, err error) {
 
 // remove removes the file of segment id of key, which a failed rewrite made.
 func (c *compactor) remove(key ChannelKey, id uint64) error {
-	name := segmentName(key, id)
+	name := names.Segment(key, id)
 	return errors.Wrapf(
 		c.e.fs.Remove(name),
 		"removal of the rewrite file %s failed",
@@ -370,7 +378,7 @@ func (c *compactor) write(
 	version uint16,
 	fill func(w *segment.Writer) (bool, error),
 ) (*log.Replace, error) {
-	dst, err := c.e.budget.CreateHeld(c.e.fs, segmentName(key, id))
+	dst, err := c.e.budget.CreateHeld(c.e.fs, names.Segment(key, id))
 	if err != nil {
 		return nil, err
 	}

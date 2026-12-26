@@ -97,7 +97,7 @@ const describeOffset = (value: TimeStamp, from: TimeStamp): string => {
 
 const describeParent = (value: TimeStamp, parent: TimeStamp): string => {
   const sign = value.before(parent) ? "-" : "+";
-  return `T${sign}${value.span(parent).toString("full") || "0s"}`;
+  return `T${sign}${value.span(parent).toString()}`;
 };
 
 const FIXED_LAYOUT_RE =

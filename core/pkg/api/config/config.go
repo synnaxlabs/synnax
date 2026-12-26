@@ -13,6 +13,7 @@ package config
 import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -31,6 +32,10 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Empty when the Core provisions no root user.
 	RootUsername string
+	// Installation is the service that runs this Core.
+	//
+	// [OPTIONAL] - Nil for a Core that does not run as a service.
+	Installation *installation.Service
 	alamos.Instrumentation
 }
 
@@ -52,5 +57,6 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.Distribution = override.Nil(c.Distribution, other.Distribution)
 	c.Errors = override.Nil(c.Errors, other.Errors)
 	c.RootUsername = override.String(c.RootUsername, other.RootUsername)
+	c.Installation = override.Nil(c.Installation, other.Installation)
 	return c
 }

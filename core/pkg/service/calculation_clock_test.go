@@ -399,14 +399,14 @@ var _ = Describe("Calculation clock upgrade", func() {
 		var toggle table.SwitchCellConfig
 		toggle.SetDefaults()
 		toggle.StateChannel, toggle.CommandChannel = tempFTime.Key(), tempFTime.Key()
-		tbl := table.Table{
+		tbl := defaults.Fill(table.Table{
 			Name:    "heaters",
 			Project: &proj.Key,
 			Columns: []table.Column{{Key: "col", Size: 72}},
 			Rows: []table.Row{{Key: "row", Size: 36, Cells: []table.Cell{
 				{Key: "switch", Config: table.CellConfig{Variant: toggle}},
 			}}},
-		}
+		})
 		write(ctx, func(tx gorp.Tx) error {
 			if err := old.layer.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
 				return err
@@ -1281,7 +1281,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Project:  &proj.Key,
 			Channels: []log.ChannelEntry{{Channel: sumTime.Key()}},
 		})
-		tbl := table.Table{
+		tbl := defaults.Fill(table.Table{
 			Name:    "table",
 			Project: &proj.Key,
 			Columns: []table.Column{{Key: "c0", Size: 80}},
@@ -1291,7 +1291,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 					Variant: table.ReadoutCellConfig{Channel: sumTime.Key()},
 				}),
 			}}}},
-		}
+		})
 		sch := schematic.Schematic{
 			Name:    "pid",
 			Project: &proj.Key,

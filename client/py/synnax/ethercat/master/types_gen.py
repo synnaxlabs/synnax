@@ -16,7 +16,12 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_, rack as rack_, status as status_
+from synnax import (
+    group as group_,
+    project as project_,
+    rack as rack_,
+    status as status_,
+)
 from synnax.resource import ID
 from x import filter
 from x.filter import shorthand
@@ -84,6 +89,7 @@ class Where(BaseModel):
         rack: Selects by rack.
         groups: Matches the masters in any of the given groups.
         grouped: Matches the masters in a group, or in no group when false.
+        projects: Matches the masters in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -97,8 +103,9 @@ class Where(BaseModel):
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -118,6 +125,7 @@ WhereInput = TypedDict(
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -174,6 +182,8 @@ class Master(BaseModel):
             is its index.
         status: Is the current operational status of the master.
         group: Is the group the master sits in, if any.
+        project: Is the project that holds the master. Absent when the master is
+            Core-wide.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -184,6 +194,7 @@ class Master(BaseModel):
     slaves: list[UUID] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
