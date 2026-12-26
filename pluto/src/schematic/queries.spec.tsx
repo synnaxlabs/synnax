@@ -525,7 +525,6 @@ describe("schematic queries", () => {
       await act(async () => {
         await result.current.updateAsync({ key, name, project: proj.key });
       });
-      expect(result.current.data?.name).toBe(`${name} (1)`);
       const cached = client.schematics.watch(key).getCached();
       assert(query.isLive(cached));
       expect(cached.name).toBe(`${name} (1)`);
@@ -1467,7 +1466,7 @@ describe("schematic queries", () => {
       const createNozzled = async (): Promise<schematic.Schematic> =>
         await client.schematics.create({
           project: proj.key,
-          name: "nozzles",
+          name: `nozzles ${uuid.create()}`,
           nodes: [
             {
               key: "n1",

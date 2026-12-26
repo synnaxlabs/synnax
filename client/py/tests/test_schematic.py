@@ -787,7 +787,7 @@ class TestSymbolClient:
             assert "manifest.json" in archive.namelist()
         imported = client.schematics.symbols.import_group(bundle)
         assert imported.key != parent_group.key
-        assert imported.name == parent_group.name
+        assert imported.name == f"{parent_group.name} (1)"
         symbols = client.schematics.symbols.retrieve(groups=imported.key)
         assert [s.name for s in symbols] == ["Inlet"]
 

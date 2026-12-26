@@ -210,9 +210,10 @@ describe("Project", () => {
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
         filename: `${src.name}.zip`,
+        renameIfTaken: true,
       });
       expect(imported.key).not.toEqual(src.key);
-      expect(imported.name).toEqual(src.name);
+      expect(imported.name).toEqual(`${src.name} (1)`);
       const logs = await client.logs.retrieve({ projects: [imported.key] });
       const panels = await client.panels.retrieve({ projects: [imported.key] });
       expect([...logs, ...panels].map(({ name }) => name).sort()).toEqual([
@@ -225,9 +226,9 @@ describe("Project", () => {
       const src = await client.projects.create({ name: `import-${id.create()}` });
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
-      const legacy = { fileName: `${src.name}.zip` };
+      const legacy = { fileName: `${src.name}.zip`, renameIfTaken: true };
       const imported = await client.projects.import(bundle, legacy);
-      expect(imported.name).toEqual(src.name);
+      expect(imported.name).toEqual(`${src.name} (1)`);
     });
 
     test("recreates group directories as groups", async () => {
@@ -242,6 +243,7 @@ describe("Project", () => {
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
         filename: `${src.name}.zip`,
+        renameIfTaken: true,
       });
       const groups = await client.groups.retrieve({
         parents: [project.resourceID(imported.key)],

@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/net/v0"
@@ -54,48 +55,53 @@ Status = status.Status<StatusDetails> {
 }
 
 Socket struct {
-    key    Key = create {
+    key     Key = create {
         @doc value "uniquely identifies the socket."
         @key
     }
-    rack   rack.Key                  {
+    rack    rack.Key                  {
         @doc value "is the key of the rack whose Driver opens the socket."
     }
-    name   string                    {
+    name    string                    {
         @doc value "is a human-readable name for the socket."
     }
-    local  net.BindAddress = {} {
+    local   net.BindAddress = {} {
         @doc value """
             is the local address and port to bind. An absent port is valid only on a
             socket with a remote.
         """
     }
-    remote net.Endpoint?             {
+    remote  net.Endpoint?             {
         @doc value """
             is where the socket sends datagrams, and the only host it receives from.
             Absent when the socket only receives.
         """
     }
-    reads  map<string, ReadChannels> = {} {
+    reads   map<string, ReadChannels> = {} {
         @doc value """
             holds the channels that deploying read tasks made for each message, keyed by
             the key of the read entry and the key of the message joined as
             <entry>#<message>. The next deploy reuses them.
         """
     }
-    writes map<string, WriteChannel> = {} {
+    writes  map<string, WriteChannel> = {} {
         @doc value """
             holds the command channel that deploying write tasks made for each bound
             field, keyed by the key of the write target and the key of the field joined
             as <target>#<field>. The next deploy reuses them.
         """
     }
-    status Status?                   {
+    status  Status?                   {
         @doc value  "is the current status of the socket."
         @go marshal omit
     }
-    group  group.Key?                {
+    group   group.Key?                {
         @doc value "is the group the socket sits in, if any."
+    }
+    project project.Key?              {
+        @doc value """
+            is the project that holds the socket. Absent when the socket is Core-wide.
+        """
     }
 
     @doc value     "is a UDP socket that a rack's Driver opens."

@@ -188,10 +188,11 @@ describe("wrapForm", () => {
     const Renderer = createRenderer();
     await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
     const input = await waitFor(findNameInput);
-    await act(async () => commitFieldInput(input, "Renamed Test Task"));
+    const name = uniqueName("Renamed Test Task");
+    await act(async () => commitFieldInput(input, name));
     await waitFor(async () => {
       const updated = await client.tasks.retrieve({ key: tsk.key });
-      expect(updated.name).toBe("Renamed Test Task");
+      expect(updated.name).toBe(name);
     });
     expect(screen.queryByText(/updating task|updated task/iu)).toBeNull();
     expect(
@@ -218,13 +219,14 @@ describe("wrapForm", () => {
       taskKey: tsk.key,
     });
     const input = await waitFor(findNameInput);
-    await act(async () => commitFieldInput(input, "Renamed Test Task"));
+    const name = uniqueName("Renamed Test Task");
+    await act(async () => commitFieldInput(input, name));
     await waitFor(() => expect(flush).toHaveBeenCalled());
     // The form's client caches the edit before it sends, so another client reads.
     const stored = async () => (await createTestClient().tasks.retrieve(tsk.key)).name;
     expect(await stored()).toBe(tsk.name);
     gate.resolve();
-    await waitFor(async () => expect(await stored()).toBe("Renamed Test Task"));
+    await waitFor(async () => expect(await stored()).toBe(name));
   });
 
   describe("rack", () => {
@@ -470,7 +472,9 @@ describe("wrapForm", () => {
 
     it("should configure with the project that is open at the deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
         async (_client, config) => [config, 0],
       );
@@ -599,11 +603,11 @@ describe("wrapForm", () => {
       await waitFor(() =>
         expect(screen.getByText("device-status:Device is required")).toBeTruthy(),
       );
-      const input = findNameInput();
-      await act(async () => commitFieldInput(input, "Renamed Test Task"));
+      const name = uniqueName("Renamed Test Task");
+      await act(async () => commitFieldInput(findNameInput(), name));
       await waitFor(async () => {
         const updated = await client.tasks.retrieve({ key: draft.key });
-        expect(updated.name).toBe("Renamed Test Task");
+        expect(updated.name).toBe(name);
       });
       expect(screen.getByText("device-status:Device is required")).toBeTruthy();
     });
@@ -1043,10 +1047,11 @@ describe("wrapForm", () => {
       });
       await clickDeploy(container);
       await screen.findByText("Failed to start task");
-      await act(async () => commitFieldInput(findNameInput(), "Renamed Test Task"));
+      const name = uniqueName("Renamed Test Task");
+      await act(async () => commitFieldInput(findNameInput(), name));
       await waitFor(async () => {
         const updated = await client.tasks.retrieve({ key: draft.key });
-        expect(updated.name).toBe("Renamed Test Task");
+        expect(updated.name).toBe(name);
       });
       // The form reads the Core's echo of the rename before the footer is checked.
       await act(async () => await client.tasks.settled(draft.key));

@@ -2654,9 +2654,9 @@ var _ = Describe("SyncConfigs", func() {
 		)
 		return t
 	}
-	create := func(ctx context.Context, name string, cfg msgpack.EncodedJSON) task.Task {
+	create := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
 		GinkgoHelper()
-		return createTask(ctx, task.Task{Name: name, Config: cfg})
+		return createTask(ctx, task.Task{Name: "Watched", Config: cfg})
 	}
 	sync := func(ctx context.Context) {
 		GinkgoHelper()
@@ -2712,7 +2712,7 @@ var _ = Describe("SyncConfigs", func() {
 
 	It("Should store the current config hash of each task", func(ctx SpecContext) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
+		t := create(ctx, msgpack.EncodedJSON{"device": device})
 		row := t
 		row.Config, row.Status, row.ConfigHash = nil, nil, "stale"
 		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&row).Exec(ctx, db)).
@@ -2727,7 +2727,7 @@ var _ = Describe("SyncConfigs", func() {
 		"record, and report the task in a status with no owner", func(ctx SpecContext) {
 		setStatus(ctx, db, stat, device, detachMessage)
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		before, _ := stored(ctx, t.Key)
 		Expect(before).To(HaveLen(1))
@@ -2805,7 +2805,7 @@ var _ = Describe("SyncConfigs", func() {
 	) {
 		setStatus(ctx, db, stat, device, detachMessage)
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		sync(ctx)
 		before, own := reports(ctx), taskStatus(ctx, t)
@@ -2819,7 +2819,7 @@ var _ = Describe("SyncConfigs", func() {
 	) {
 		setStatus(ctx, db, stat, device, "a")
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		own := taskStatus(ctx, t)
 		sync(ctx)
@@ -2833,7 +2833,7 @@ var _ = Describe("SyncConfigs", func() {
 		ctx SpecContext,
 	) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
+		t := create(ctx, msgpack.EncodedJSON{"device": device})
 		setStatus(ctx, db, stat, device, brokenMessage)
 		Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
 		sync(ctx)

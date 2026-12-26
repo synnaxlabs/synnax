@@ -163,6 +163,7 @@ func (r *Reporter) Step(step Step) {
 func (r *Reporter) Running(addresses []Address) {
 	r.update(func(s *State) {
 		s.Phase = PhaseRunning
+		s.Step = StepServe
 		s.Addresses = addresses
 		s.Cause = nil
 	})

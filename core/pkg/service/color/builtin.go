@@ -84,8 +84,10 @@ func comparePositions(a, b *string) int {
 	return strings.Compare(*a, *b)
 }
 
-func isBuiltin(key Key) bool {
-	return lo.ContainsBy(series[:], func(s shipped) bool { return s.key == key })
+func isBuiltin(key Key) bool { return slices.Contains(builtinKeys(), key) }
+
+func builtinKeys() []Key {
+	return lo.Map(series[:], func(s shipped, _ int) Key { return s.key })
 }
 
 // Builtins returns the named colors that the Core ships, with their shipped values. A
@@ -115,11 +117,10 @@ func (s *Service) createBuiltins(
 	db *gorp.DB,
 	groups *group.Service,
 ) error {
-	keys := lo.Map(series[:], func(s shipped, _ int) Key { return s.key })
 	return db.WithTx(ctx, func(tx gorp.Tx) error {
 		var existing []Named
 		if err := s.NewRetrieve().
-			Where(MatchKeys(keys...)).
+			Where(MatchKeys(builtinKeys()...)).
 			SkipMissingKeys().
 			Entries(&existing).
 			Exec(ctx, tx); err != nil {

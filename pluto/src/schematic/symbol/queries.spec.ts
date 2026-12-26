@@ -364,11 +364,12 @@ describe("Symbol queries", () => {
         data: createData(),
       });
       const { result } = renderHook(() => Symbol.useRename(), { wrapper });
+      const renamed = `new-name ${id.create()}`;
       await act(async () => {
-        await result.current.updateAsync({ key: symbol.key, name: "new-name" });
+        await result.current.updateAsync({ key: symbol.key, name: renamed });
       });
       expect(client.schematics.symbols.watch(symbol.key).getCached()).toMatchObject({
-        name: "new-name",
+        name: renamed,
       });
     });
   });

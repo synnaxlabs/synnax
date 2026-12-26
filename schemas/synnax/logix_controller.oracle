@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -94,7 +95,7 @@ Controller struct {
         @doc value "uniquely identifies the controller."
         @key
     }
-    rack    rack.Key    {
+    rack    rack.Key     {
         @doc value         """
             is the key of the rack whose Driver connects to the controller.
         """
@@ -103,7 +104,7 @@ Controller struct {
         @ref on_delete     restrict
         @validate required
     }
-    name    string      {
+    name    string       {
         @doc value         "is a human-readable name for the controller."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
@@ -112,7 +113,7 @@ Controller struct {
         @search
         @validate required
     }
-    address net.Address {
+    address net.Address  {
         @doc value """
             is the address of the controller, or of the Ethernet module in its chassis.
             An absent port takes 44818.
@@ -137,12 +138,12 @@ Controller struct {
         @patch
         @validate unique channel
     }
-    status  Status?     {
+    status  Status?      {
         @doc value  "is the current connection status of the controller."
         @go marshal omit
         @include
     }
-    group   group.Key?  {
+    group   group.Key?   {
         @cpp omit
         @doc value     "is the group the controller sits in, if any."
         @group pinned
@@ -150,6 +151,17 @@ Controller struct {
         @patch
         @ref kind      place
         @ref on_delete detach
+    }
+    project project.Key? {
+        @cpp omit
+        @doc value     """
+            is the project that holds the controller. Absent when the controller is
+            Core-wide.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
     }
 
     action Create {
@@ -185,14 +197,19 @@ Where filter Controller {
     key
     name
     rack
-    groups  group.Key[] {
+    groups   group.Key[]   {
         @cpp omit
         @doc value "matches the controllers in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @cpp omit
         @doc value "matches the controllers in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the controllers in any of the given projects."
+        @pb omit
     }
 
     @doc value         "is a filter that selects Logix controllers."

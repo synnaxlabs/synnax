@@ -14,6 +14,7 @@ package v1
 import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/validate"
@@ -52,6 +53,9 @@ type Chassis struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the chassis sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the chassis. Absent when the chassis is
+	// Core-wide.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

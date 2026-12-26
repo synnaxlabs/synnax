@@ -184,7 +184,7 @@ var _ = Describe("Delete", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		v = createVideo(ctx, "Deleted")
+		v = createVideo(ctx, uuid.New().String())
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
 		return del(AuthedCtx(ctx, u), apivideo.DeleteRequest{Keys: []video.Key{v.Key}})
@@ -240,7 +240,7 @@ var _ = Describe("Dispatch", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		v = createVideo(ctx, "Dispatched")
+		v = createVideo(ctx, uuid.New().String())
 	})
 	dispatchAs := func(ctx SpecContext, acts ...video.Action) (apivideo.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apivideo.DispatchRequest{
@@ -256,7 +256,7 @@ var _ = Describe("Dispatch", func() {
 		func(ctx SpecContext) {
 			Expect(dispatchAs(ctx, rename)).Error().
 				To(Denied(u, access.ActionUpdate, v.ResourceID()))
-			Expect(retrieveVideo(ctx, v.Key).Name).To(Equal("Dispatched"))
+			Expect(retrieveVideo(ctx, v.Key).Name).To(Equal(v.Name))
 		},
 	)
 	It("Should apply the actions with update on the video view", func(ctx SpecContext) {
@@ -340,7 +340,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest, g = CreateProjectGroup(ctx, db, svc, "Create destination")
+			dest, g = CreateProjectGroup(ctx, db, svc)
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -412,9 +412,9 @@ var _ = Describe("Dispatch of a move", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		target = createVideo(ctx, "Moved")
-		g = createGroup(ctx, "Source")
-		dest, destG = CreateProjectGroup(ctx, db, svc, "Destination")
+		target = createVideo(ctx, uuid.New().String())
+		g = createGroup(ctx, uuid.New().String())
+		dest, destG = CreateProjectGroup(ctx, db, svc)
 		rec = &Recorder[video.Key, video.Action]{}
 	})
 	setGroup := func(k group.Key) video.Action {

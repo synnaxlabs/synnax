@@ -419,7 +419,7 @@ var _ = Describe("Layer", func() {
 			schGroup, symGroup, rackGroup group.Group
 		)
 		BeforeEach(func(ctx SpecContext) {
-			sch = createSchematic(ctx, "moved")
+			sch = createSchematic(ctx, uuid.New().String())
 			schGroup = group.Group{
 				Name:   "Plots",
 				Parent: new(project.ResourceID(*sch.Project)),
@@ -636,15 +636,15 @@ var _ = Describe("Layer", func() {
 			return e, err
 		}
 		// createBody returns a batch that creates the enumeration with key and the ICD
-		// with icdKey, then runs the requests of rest.
+		// with icdKey, each named after its key, then runs the requests of rest.
 		createBody := func(key, icdKey uuid.UUID, rest string) string {
 			return fmt.Sprintf(`{"requests": [
 				{"endpoint": "/enumeration/create", "payload": {"enumerations": [
-					{"key": %[1]q, "name": "Valve states"}
+					{"key": %[1]q, "name": %[1]q}
 				]}},
 				{
 					"endpoint": "/icd/create",
-					"payload": {"icds": [{"key": %[2]q, "name": "Valves"}]}
+					"payload": {"icds": [{"key": %[2]q, "name": %[2]q}]}
 				}%[3]s
 			]}`, key, icdKey, rest)
 		}
@@ -656,7 +656,7 @@ var _ = Describe("Layer", func() {
 			key, icdKey := uuid.New(), uuid.New()
 			MustSucceed(execBatch(ctx, u, createBody(key, icdKey, "")))
 			Expect(MustSucceed(retrieveEnumeration(ctx, key)).Name).
-				To(Equal("Valve states"))
+				To(Equal(key.String()))
 			Expect(MustSucceed(svc.ICD.NewRetrieve().
 				Where(icd.MatchKeys(icdKey)).
 				Count(ctx, db))).To(Equal(1))
@@ -680,7 +680,7 @@ var _ = Describe("Layer", func() {
 			}}
 			ic := icd.ICD{
 				Key:  uuid.New(),
-				Name: "Valves",
+				Name: uuid.New().String(),
 				Messages: []icd.Message{{
 					Key:  uuid.New(),
 					Name: "Status",
@@ -692,11 +692,11 @@ var _ = Describe("Layer", func() {
 			icdJSON := string(MustSucceed(json.Codec.Encode(ic)))
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{"endpoint": "/enumeration/create", "payload": {"enumerations": [{
-					"key": %q,
-					"name": "Valve states",
+					"key": %[1]q,
+					"name": %[1]q,
 					"entries": [{"key": "open", "value": 1, "name": "Open"}]
 				}]}},
-				{"endpoint": "/icd/create", "payload": {"icds": [%s]}}
+				{"endpoint": "/icd/create", "payload": {"icds": [%[2]s]}}
 			]}`, key, icdJSON)))
 			Expect(MustSucceed(svc.ICD.NewRetrieve().
 				Where(icd.MatchKeys(ic.Key)).

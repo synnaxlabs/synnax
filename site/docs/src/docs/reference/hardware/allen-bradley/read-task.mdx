@@ -59,9 +59,17 @@ with the computer clock. See [timing](/reference/hardware/tasks#timing).
 
 1. In the devices toolbar, right-click the controller and select **Create read task**.
 2. Set **Sample rate** and **Stream rate**.
-3. In the channel list, enter the **Tag** of the channel and select its **Data type**.
-   To add more, click **Add channel**.
+3. In the **Browser**, find the tags to read, and drag them into **Channels**. You can
+   select more than one.
 4. Click <Icon.Play /> (**Deploy and start**).
+
+The **Browser** lists the tags of the controller, the tags of its I/O modules, and then
+its programs. Open a structure or an array to see its members or elements. When you drag
+a structure, an array, or a program, the Console finds the tags under it and asks before
+it adds a channel for each one.
+
+You can also click **Add channel**, enter the **Tag**, and select its **Data type**. Use
+this for one bit of an integer, such as `Faults.4`, which the browser does not list.
 
 The Console creates the channels and names each one after its tag, such as
 `Main_Pump_Speed`. When you read the same tag with the same data type in another task,

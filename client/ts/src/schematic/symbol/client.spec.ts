@@ -454,7 +454,7 @@ describe("Symbol Client", () => {
       const archive = await download(exported.key);
       expect(archive.startsWith("PK")).toBe(true);
       expect(archive).toContain("manifest.json");
-      expect(archive).toContain("Inlet.json");
+      expect(archive).toContain(`${name}.json`);
     });
 
     it("should skip a nested group", async () => {
@@ -471,7 +471,7 @@ describe("Symbol Client", () => {
       });
       const archive = await download(exported.key);
       expect(archive).toContain("manifest.json");
-      expect(archive).toContain("Inlet.json");
+      expect(archive).toContain(`${name}.json`);
       expect(archive).not.toContain("Nested");
     });
   });
@@ -514,7 +514,7 @@ describe("Symbol Client", () => {
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.schematics.symbols.importGroup(bundle);
       expect(imported.key).not.toEqual(exported.key);
-      expect(imported.name).toEqual(exported.name);
+      expect(imported.name).toEqual(`${exported.name} (1)`);
       const symbols = await client.schematics.symbols.retrieve({
         groups: [imported.key],
       });

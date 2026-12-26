@@ -176,7 +176,7 @@ var _ = Describe("Delete", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		l = createLog(ctx, "Deleted")
+		l = createLog(ctx, uuid.New().String())
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
 		return del(AuthedCtx(ctx, u), apilog.DeleteRequest{Keys: []log.Key{l.Key}})
@@ -232,7 +232,7 @@ var _ = Describe("Dispatch", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		l = createLog(ctx, "Dispatched")
+		l = createLog(ctx, uuid.New().String())
 	})
 	dispatchAs := func(ctx SpecContext, acts ...log.Action) (apilog.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apilog.DispatchRequest{
@@ -248,7 +248,7 @@ var _ = Describe("Dispatch", func() {
 		func(ctx SpecContext) {
 			Expect(dispatchAs(ctx, rename)).Error().
 				To(Denied(u, access.ActionUpdate, l.ResourceID()))
-			Expect(retrieveLog(ctx, l.Key).Name).To(Equal("Dispatched"))
+			Expect(retrieveLog(ctx, l.Key).Name).To(Equal(l.Name))
 		},
 	)
 	It("Should apply the actions with update on the log", func(ctx SpecContext) {
@@ -334,7 +334,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest, g = CreateProjectGroup(ctx, db, svc, "Create destination")
+			dest, g = CreateProjectGroup(ctx, db, svc)
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -404,9 +404,9 @@ var _ = Describe("Dispatch of a move", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		target = createLog(ctx, "Moved")
-		g = createGroup(ctx, "Source")
-		dest, destG = CreateProjectGroup(ctx, db, svc, "Destination")
+		target = createLog(ctx, uuid.New().String())
+		g = createGroup(ctx, uuid.New().String())
+		dest, destG = CreateProjectGroup(ctx, db, svc)
 		rec = &Recorder[log.Key, log.Action]{}
 	})
 	setGroup := func(k group.Key) log.Action {

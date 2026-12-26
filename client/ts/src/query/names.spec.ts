@@ -81,7 +81,7 @@ describe.each(Object.entries(CREATES))("the name of a new %s", (_, create) => {
   it("should refuse a name that is taken", async () => {
     const name = `Fridge ${id.create()}`;
     await create(name);
-    await expect(create(name)).rejects.toThrow(ValidationError);
+    await expect(create(name)).rejects.toSatisfy(ValidationError.matches);
   });
 
   it("should number a name that is taken with renameIfTaken", async () => {

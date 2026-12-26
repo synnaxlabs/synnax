@@ -91,6 +91,19 @@ constexpr Type type_of() {
     }
 }
 
+/// @brief a line of a tag list, or a member of a structure.
+struct Symbol {
+    std::string name;
+    /// @brief a Type, or the number of a layout with STRUCTURE_SYMBOL. SYSTEM_SYMBOL
+    /// marks what the controller made for itself.
+    std::uint16_t type = 0;
+    /// @brief the size of each dimension of an array. A member has at most one.
+    std::vector<std::uint32_t> dims;
+};
+
+constexpr std::uint16_t STRUCTURE_SYMBOL = 0x8000;
+constexpr std::uint16_t SYSTEM_SYMBOL = 0x1000;
+
 /// @brief the settings of a Controller that a test fixes before it starts.
 struct Config {
     /// @brief the backplane slot of the controller. A connection to another slot is
@@ -180,6 +193,20 @@ public:
     void
     set_structure(const std::string &name, std::uint16_t handle, const Bytes &data);
 
+    /// @brief sets the answer to a request for the list of tags. It lists symbols only,
+    /// not the tags that set() creates.
+    /// @param program the program of the tags, such as "Program:Main", or empty for the
+    /// tags of the controller, which name each program too.
+    void list(const std::string &program, const std::vector<Symbol> &symbols);
+
+    /// @brief sets the answer to a request for the layout of a structure.
+    /// @param structure the number of the layout.
+    void set_layout(
+        std::uint16_t structure,
+        const std::string &name,
+        const std::vector<Symbol> &members
+    );
+
     /// @returns the elements of a tag.
     /// @throws std::out_of_range when no tag has the name, and std::invalid_argument
     /// when its type is not T.
@@ -267,6 +294,13 @@ private:
         std::size_t offset = 0;
     };
 
+    /// @brief the layout of a structure, as a controller sends it.
+    struct Layout {
+        std::uint16_t members = 0;
+        /// @brief the members and then the names.
+        Bytes data;
+    };
+
     /// @brief an open CIP connection.
     struct Connection {
         /// @brief the identifier that the client gave for messages to it.
@@ -287,6 +321,9 @@ private:
     /// @brief guards the members below, which the test and the server thread share.
     mutable std::mutex mu;
     std::map<std::string, Tag> tags;
+    /// @brief the tag list of each program, by its name in lowercase.
+    std::map<std::string, std::vector<Symbol>> lists;
+    std::map<std::uint16_t, Layout> layouts;
     std::map<std::uint32_t, Connection> open;
     std::set<std::shared_ptr<Session>> sessions;
     std::uint32_t next_id = 1;
@@ -315,6 +352,19 @@ private:
     dispatch(std::span<const std::uint8_t> request, std::size_t limit);
     /// @brief answers a request for the product name and revision.
     [[nodiscard]] Bytes identity() const;
+    /// @brief answers a request for the tags of a program from an instance on.
+    [[nodiscard]] Bytes list_tags(
+        const std::string &program,
+        std::uint16_t instance,
+        std::size_t limit
+    ) const;
+    /// @brief answers a request for the size or the members of a layout.
+    [[nodiscard]] Bytes read_layout(
+        std::uint8_t service,
+        std::uint16_t structure,
+        Reader &body,
+        std::size_t limit
+    ) const;
     [[nodiscard]] Bytes multiple(Reader &body, std::size_t limit);
     [[nodiscard]] static Bytes read_tag(
         std::uint8_t service,

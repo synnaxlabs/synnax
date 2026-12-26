@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/feature/logix/controller/browse";
+export * from "@/feature/logix/controller/Browser";
 export * from "@/feature/logix/controller/commands";
 export * from "@/feature/logix/controller/Connect";
 export * from "@/feature/logix/controller/link";

@@ -470,12 +470,14 @@ class TestTaskClient:
         """Should keep tasks that match a filter tree and the other filters."""
         rack = client.racks.create(name=str(uuid4()))
         tasks = [
-            client.tasks.create(name=f"t{i}", type="pagerduty_alert", rack=rack.key)
+            client.tasks.create(
+                name=f"t{i} {uuid4()}", type="pagerduty_alert", rack=rack.key
+            )
             for i in range(3)
         ]
         where = task.Where(
             or_=[
-                task.Where(name=filter.String(eq="t0")),
+                task.Where(name=filter.String(eq=tasks[0].name)),
                 task.Where(key=filter.Set[task.Key](eq=tasks[1].key)),
             ]
         )
@@ -497,7 +499,9 @@ class TestTaskClient:
         """Should return at most the limit of the tasks on a rack."""
         rack = client.racks.create(name=str(uuid4()))
         for i in range(3):
-            client.tasks.create(name=f"t{i}", type="pagerduty_alert", rack=rack.key)
+            client.tasks.create(
+                name=f"t{i} {uuid4()}", type="pagerduty_alert", rack=rack.key
+            )
         assert len(client.tasks.retrieve(rack=rack.key, limit=2)) == 2
 
     def test_retrieve_by_search_term(self, client: sy.Synnax) -> None:
@@ -775,7 +779,9 @@ class TestTaskClient:
         """Should return the final status of each command in the order of the
         commands, whatever order the replies come in."""
         tasks = [
-            client.tasks.create(name=f"t{i}", type="pagerduty_alert", rack=rack.key)
+            client.tasks.create(
+                name=f"t{i} {uuid4()}", type="pagerduty_alert", rack=rack.key
+            )
             for i in range(3)
         ]
 
@@ -833,7 +839,7 @@ class TestTaskClient:
         even after the other task answers."""
         tasks = [
             client.tasks.create(
-                name=f"t{i}", type="pagerduty_alert", rack=silent_rack.key
+                name=f"t{i} {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
             )
             for i in range(2)
         ]
@@ -864,7 +870,7 @@ class TestTaskClient:
         sends no final status."""
         tasks = [
             client.tasks.create(
-                name=f"t{i}", type="pagerduty_alert", rack=silent_rack.key
+                name=f"t{i} {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
             )
             for i in range(2)
         ]

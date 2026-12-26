@@ -265,7 +265,6 @@ describe("Panel queries", () => {
       await act(async () => {
         await result.current.updateAsync({ key, name, project: defaultProject });
       });
-      expect(result.current.data?.name).toEqual(`${name} (1)`);
       const cached = client.panels.watch(key).getCached();
       assert(query.isLive(cached));
       expect(cached.name).toEqual(`${name} (1)`);

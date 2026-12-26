@@ -11,6 +11,7 @@ package enumeration
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -28,8 +29,10 @@ var (
 	LightKey             = uuid.MustParse("ed3c515d-10eb-468a-95bf-15b6204bb5f2")
 )
 
-func isBuiltin(key Key) bool {
-	return lo.ContainsBy(Builtins(), func(e Enumeration) bool { return e.Key == key })
+func isBuiltin(key Key) bool { return slices.Contains(builtinKeys(), key) }
+
+func builtinKeys() []Key {
+	return lo.Map(Builtins(), func(e Enumeration, _ int) Key { return e.Key })
 }
 
 // shippedEntry is an entry of a built-in enumeration, with no color.
@@ -80,12 +83,10 @@ func Builtins() []Enumeration {
 // createBuiltins creates each built-in enumeration that is missing, with its shipped
 // values, and never changes one that exists.
 func (s *Service) createBuiltins(ctx context.Context, db *gorp.DB) error {
-	builtins := Builtins()
-	keys := lo.Map(builtins, func(e Enumeration, _ int) Key { return e.Key })
 	return db.WithTx(ctx, func(tx gorp.Tx) error {
 		var existing []Enumeration
 		if err := s.NewRetrieve().
-			Where(MatchKeys(keys...)).
+			Where(MatchKeys(builtinKeys()...)).
 			SkipMissingKeys().
 			Entries(&existing).
 			Exec(ctx, tx); err != nil {
@@ -94,7 +95,7 @@ func (s *Service) createBuiltins(ctx context.Context, db *gorp.DB) error {
 		stored := set.New(
 			lo.Map(existing, func(e Enumeration, _ int) Key { return e.Key })...,
 		)
-		missing := lo.Reject(builtins, func(e Enumeration, _ int) bool {
+		missing := lo.Reject(Builtins(), func(e Enumeration, _ int) bool {
 			return stored.Contains(e.Key)
 		})
 		return s.NewWriter(tx).WithRenameIfTaken(true).CreateMany(ctx, missing)

@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -48,6 +49,14 @@ constexpr std::uint32_t BITS_PER_DWORD = 32;
 /// what the user can pick instead.
 [[nodiscard]] std::pair<Type, x::errors::Error>
 parse_type(std::span<const std::uint8_t> bytes);
+
+/// @returns the type as Rockwell's tools name it, such as "DINT". A DWORD is a "BOOL",
+/// because it holds them.
+[[nodiscard]] std::string name(Type type);
+
+/// @returns the data type of a channel that holds each value of a tag of the type, or
+/// of each BOOL in a DWORD.
+[[nodiscard]] x::telem::DataType data_type(Type type);
 
 /// @returns the number of bytes in one element of the type.
 [[nodiscard]] std::size_t size(Type type);

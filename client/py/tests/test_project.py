@@ -207,10 +207,10 @@ class TestProjectExportImport:
         bundle = tmp_path / "bundle.zip"
         client.projects.export(src.key, bundle)
         assert _member_names(bundle) == log_names
-        imported = client.projects.import_(bundle)
+        imported = client.projects.import_(bundle, rename_if_taken=True)
         assert imported.key != src.key
-        assert imported.name == name
-        assert client.projects.retrieve(key=imported.key).name == name
+        assert imported.name == f"{name} (1)"
+        assert client.projects.retrieve(key=imported.key).name == f"{name} (1)"
         reexported = tmp_path / "reexported.zip"
         client.projects.export(imported.key, reexported)
         assert _member_names(reexported) == log_names

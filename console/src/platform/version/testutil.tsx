@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, type resource, type Synnax as Client } from "@synnaxlabs/client";
+import { connection, type Synnax as Client } from "@synnaxlabs/client";
 import { semver } from "@synnaxlabs/x";
 import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -30,9 +30,6 @@ import {
   renderWithStatus,
   type TestStore,
 } from "@/testutil";
-
-/** The object whose update action lets a user take the Console past its Core. */
-export const RESOURCE_ID: resource.ID = { type: "builtin", key: "version" };
 
 /** The manifest URL of the Core that {@link createWrapper} selects. */
 export const ENDPOINT = `http://${CONNECTION_PARAMS.host}:${CONNECTION_PARAMS.port}/console/update/latest.json`;

@@ -10,6 +10,7 @@
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/icd"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
@@ -176,6 +177,14 @@ Cluster struct {
         @ref kind      place
         @ref on_delete detach
     }
+    project   project.Key?  {
+        @doc value     """
+            is the project that holds the cluster. Absent when the cluster is Core-wide.
+        """
+        @patch
+        @ref kind      place
+        @ref on_delete cascade
+    }
 
     action Create {
         cluster Cluster
@@ -207,12 +216,15 @@ Where filter Cluster {
     key
     name
     rack
-    groups  group.Key[] {
+    groups   group.Key[]   {
         @doc value "matches the clusters in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @doc value "matches the clusters in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @doc value "matches the clusters in any of the given projects."
     }
 
     @doc value         "is a filter that selects Kafka clusters."

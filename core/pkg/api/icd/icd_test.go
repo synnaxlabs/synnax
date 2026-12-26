@@ -115,7 +115,7 @@ var _ = Describe("ICD", func() {
 			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
 			res := MustSucceed(create(
 				AuthedCtx(ctx, u),
-				apiicd.CreateRequest{ICDs: []icd.ICD{{Name: "Bus"}}},
+				apiicd.CreateRequest{ICDs: []icd.ICD{{Name: uuid.New().String()}}},
 			))
 			Expect(res.ICDs).To(HaveLen(1))
 			Expect(res.ICDs[0].Key).ToNot(BeZero())
@@ -131,7 +131,7 @@ var _ = Describe("ICD", func() {
 			MustSucceed(create(
 				AuthedCtx(ctx, u),
 				apiicd.CreateRequest{
-					ICDs:        []icd.ICD{{Name: "Bus"}},
+					ICDs:        []icd.ICD{{Name: uuid.New().String()}},
 					DispatchKey: "dk-create",
 				},
 			))
@@ -143,7 +143,7 @@ var _ = Describe("ICD", func() {
 		It("Should reject a create that is not granted", func(ctx SpecContext) {
 			Expect(create(
 				AuthedCtx(ctx, createUser(ctx)),
-				apiicd.CreateRequest{ICDs: []icd.ICD{{Name: "Bus"}}},
+				apiicd.CreateRequest{ICDs: []icd.ICD{{Name: uuid.New().String()}}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 	})
@@ -238,7 +238,7 @@ var _ = Describe("ICD", func() {
 		})
 
 		It("Should reject a retrieve that is not granted", func(ctx SpecContext) {
-			ic := createICD(ctx, "Hidden")
+			ic := createICD(ctx, uuid.New().String())
 			Expect(retrieve(
 				AuthedCtx(ctx, createUser(ctx)),
 				apiicd.RetrieveRequest{
@@ -460,7 +460,7 @@ var _ = Describe("ICD", func() {
 			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, granted.ResourceID())
 			Expect(check(
 				AuthedCtx(ctx, u),
-				apiicd.CheckRequest{ICD: createICD(ctx, "Hidden")},
+				apiicd.CheckRequest{ICD: createICD(ctx, uuid.New().String())},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
@@ -578,7 +578,7 @@ var _ = Describe("ICD", func() {
 
 	Describe("Import", func() {
 		It("Should import a DBC file when update is granted", func(ctx SpecContext) {
-			ic := createICD(ctx, "Vehicle")
+			ic := createICD(ctx, uuid.New().String())
 			u := createUser(ctx)
 			grantOn(ctx, u.ResourceID(), access.ActionUpdate, ic.ResourceID())
 			data := MustSucceed(os.ReadFile("../../service/icd/testdata/basic.dbc"))
@@ -645,7 +645,7 @@ var _ = Describe("ICD", func() {
 		})
 
 		It("Should reject an import that is not granted", func(ctx SpecContext) {
-			ic := createICD(ctx, "Locked")
+			ic := createICD(ctx, uuid.New().String())
 			Expect(importFile(
 				AuthedCtx(ctx, createUser(ctx)),
 				apiicd.ImportRequest{Key: ic.Key, Format: icd.ImportFormatDBC},
@@ -663,13 +663,13 @@ var _ = Describe("ICD", func() {
 				AuthedCtx(ctx, u),
 				apiicd.ImportRequest{
 					Key:    key,
-					Name:   "Vehicle",
+					Name:   key.String(),
 					Format: icd.ImportFormatDBC,
 					Data:   data,
 				},
 			))
 			Expect(res.ICD.Key).To(Equal(key))
-			Expect(res.ICD.Name).To(Equal("Vehicle"))
+			Expect(res.ICD.Name).To(Equal(key.String()))
 			Expect(lo.Map(res.ICD.Messages, func(m icd.Message, _ int) string {
 				return m.Name
 			})).To(ConsistOf("Engine", "Battery", "Imu", "Position", "Bulk"))
@@ -706,7 +706,7 @@ var _ = Describe("ICD", func() {
 				AuthedCtx(ctx, createUser(ctx)),
 				apiicd.ImportRequest{
 					Key:    uuid.New(),
-					Name:   "Locked",
+					Name:   uuid.New().String(),
 					Format: icd.ImportFormatDBC,
 					Data:   data,
 				},

@@ -55,7 +55,7 @@ export const createWriteChannel = (
 ): WriteChannel => logix.writeChannelZ.parse(newChannel(channels, copy));
 
 const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({ deviceKey }) => {
-  const config = READ_SCHEMAS.config.parse({ channels: [createReadChannel([])] });
+  const config = READ_SCHEMAS.config.parse({});
   if (deviceKey != null) config.device = deviceKey;
   return { name: "Allen-Bradley read task", type: READ_TYPE, config };
 };
@@ -74,7 +74,7 @@ export const ReadSelectable: Selector.Selectable = {
 };
 
 const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({ deviceKey }) => {
-  const config = WRITE_SCHEMAS.config.parse({ channels: [createWriteChannel([])] });
+  const config = WRITE_SCHEMAS.config.parse({});
   if (deviceKey != null) config.device = deviceKey;
   return { name: "Allen-Bradley write task", type: WRITE_TYPE, config };
 };
