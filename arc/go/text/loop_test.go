@@ -168,7 +168,7 @@ var _ = Describe("Channel loops", func() {
 		GinkgoHelper()
 		diag := analyze(ctx, source)
 		Expect(diag).To(HaveLen(1), diag.String())
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag.Errors()).To(BeEmpty())
 		Expect(diag[0].Code).To(Equal(codes.PossibleFlowLoop.Code))
 		Expect(diag[0].Severity).To(Equal(codes.PossibleFlowLoop.Severity))
 		Expect(diag[0].Message).To(Equal(warning(channels)))

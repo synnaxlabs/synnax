@@ -1777,7 +1777,7 @@ var _ = Describe("A stage that goes to a parameter and to a step of it", func() 
 		ast := MustSucceed(parser.Parse(stage + fill))
 		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics.Errors()).To(BeEmpty())
 		return *ctx.Diagnostics
 	}
 

@@ -71,7 +71,7 @@ func analyzeWarnings(
 	GinkgoHelper()
 	parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
 	_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, extras...))
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics.Errors()).To(BeEmpty())
 	return testutil.Warnings(diagnostics)
 }
 
@@ -9684,7 +9684,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				Expect(inter.Authorities.Channels).To(Equal(map[uint32]uint8{100: 150}))
 			},
 		)
