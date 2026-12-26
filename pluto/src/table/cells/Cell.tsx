@@ -25,7 +25,6 @@ export interface CellProps extends PropsWithChildren {
   /** How far the cell slides while a move previews where it lands. */
   shift: xy.XY;
   selected: boolean;
-  onSelect: (key: string, ev: React.MouseEvent) => void;
 }
 
 const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
@@ -36,10 +35,7 @@ const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
     .join(" ");
 };
 
-/**
- * Cell is the <td> that holds the {@link Content} of a variant. A click or a context
- * menu selects it.
- */
+/** Cell is the <td> that holds the {@link Content} of a variant. */
 export const Cell = ({
   cellKey,
   box: b,
@@ -47,10 +43,8 @@ export const Cell = ({
   fill,
   shift,
   selected,
-  onSelect,
   children,
 }: CellProps): ReactElement => {
-  const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
   // The canvas draws into the box, so the <td> takes the stored size, not the size of
   // its content: with hidden indicators, the first data row sets the width of each
   // column.
@@ -64,8 +58,6 @@ export const Cell = ({
   return (
     <td
       id={cellKey}
-      onClick={handleSelect}
-      onContextMenu={handleSelect}
       style={cellStyle}
       className={CSS.cls(
         CSS.BE("table", "cell"),

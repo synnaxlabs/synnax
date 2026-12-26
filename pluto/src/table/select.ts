@@ -56,13 +56,13 @@ export interface UseSelectProps {
 export interface UseSelectReturn {
   /** Selects the cells. Shift then extends the block from the first to the last. */
   select: (cells: string[]) => void;
-  /** Handles a click or a context menu on a cell. */
-  selectCell: (key: string, e: React.MouseEvent) => void;
   /** Handles a click or a context menu on the number of a row. */
   selectRow: (index: number, e: React.MouseEvent) => void;
   /** Handles a click or a context menu on the letter of a column. */
   selectColumn: (index: number, e: React.MouseEvent) => void;
   selectAll: () => void;
+  /** Handles a click or a context menu on the table, which selects the cell there. */
+  onClick: (e: React.MouseEvent) => void;
   /** Handles a press on the table. A drag from cell to cell selects the block. */
   onPointerDown: (e: React.PointerEvent) => void;
   /** Handles the arrow keys and Tab. */
@@ -84,6 +84,14 @@ export const useSelect = ({
   const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Ends | null>(null);
   const pressedRef = useRef("");
+
+  // Null when the target is on no cell, such as in a dialog that a cell opened.
+  const cellAt = ({ target }: React.MouseEvent): string | null => {
+    const cell = target instanceof Element ? target.closest("td")?.id : null;
+    return cell != null && findCellPosition(rowsRef.current, cell) != null
+      ? cell
+      : null;
+  };
 
   const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
@@ -125,9 +133,9 @@ export const useSelect = ({
   // A touch drag scrolls the table, and a drag in text under edit selects the text.
   const handlePointerDown = (e: React.PointerEvent): void => {
     if (!editable || e.pointerType === "touch" || isInputOrContentEditable(e)) return;
-    if (e.shiftKey || e.ctrlKey || e.metaKey || !(e.target instanceof Element)) return;
-    const cell = e.target.closest("td")?.id;
-    if (cell == null || findCellPosition(rowsRef.current, cell) == null) return;
+    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+    const cell = cellAt(e);
+    if (cell == null) return;
     pressedRef.current = cell;
     startDrag(e);
   };
@@ -164,6 +172,11 @@ export const useSelect = ({
     commit(cells, block);
   };
 
+  const handleClick = (e: React.MouseEvent): void => {
+    const cell = cellAt(e);
+    if (cell != null) press([cell], e, (at) => at);
+  };
+
   const selectAll = (): void => {
     if (editable) select(rowsRef.current.flatMap(({ cells }) => cells));
   };
@@ -195,7 +208,6 @@ export const useSelect = ({
 
   return {
     select,
-    selectCell: (key, e) => press([key], e, (at) => at),
     selectRow: (index, e) =>
       press(rowsRef.current[index]?.cells ?? [], e, ({ y }) => ({ x: 0, y })),
     selectColumn: (index, e) =>
@@ -205,6 +217,7 @@ export const useSelect = ({
         ({ x }) => ({ x, y: 0 }),
       ),
     selectAll,
+    onClick: handleClick,
     onPointerDown: handlePointerDown,
     onKeyDown: handleKeyDown,
   };

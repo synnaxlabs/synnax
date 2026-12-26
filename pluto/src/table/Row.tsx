@@ -41,7 +41,6 @@ export interface RowProps extends Pick<
   bottomInsets: number[];
   showIndicator?: boolean;
   onSelect: (index: number, ev: React.MouseEvent) => void;
-  onCellSelect: (cellKey: string, ev: React.MouseEvent) => void;
   /** How far the row slides while a move previews where it lands. */
   shift?: number;
   /** How far each column slides while a move previews where it lands. */
@@ -64,7 +63,6 @@ export const Row = memo(
     showIndicator = true,
     onResizeStart,
     onSelect,
-    onCellSelect,
     onMovePress,
     shift = 0,
     colShifts,
@@ -109,7 +107,6 @@ export const Row = memo(
             height={size}
             borderRadius={borderRadii[i]}
             bottomInset={bottomInsets[i]}
-            onSelect={onCellSelect}
             shiftX={colShifts?.[i] ?? 0}
             shiftY={shift}
           />
@@ -129,7 +126,6 @@ interface VariantCellProps {
   height: number;
   borderRadius?: border.CrudeRadius;
   bottomInset: number;
-  onSelect: (cellKey: string, ev: React.MouseEvent) => void;
   shiftX: number;
   shiftY: number;
 }
@@ -148,7 +144,6 @@ const VariantCell = memo(
     height,
     borderRadius,
     bottomInset,
-    onSelect,
     shiftX,
     shiftY,
   }: VariantCellProps): ReactElement | null => {
@@ -175,16 +170,15 @@ const VariantCell = memo(
     };
     const Spec = Cell.resolveSpec(config.variant);
     return (
-      <Aether.Composite path={path}>
-        <Cell.Cell
-          cellKey={cellKey}
-          box={b}
-          borderRadius={borderRadius}
-          fill={fill}
-          shift={shift}
-          selected={selected}
-          onSelect={onSelect}
-        >
+      <Cell.Cell
+        cellKey={cellKey}
+        box={b}
+        borderRadius={borderRadius}
+        fill={fill}
+        shift={shift}
+        selected={selected}
+      >
+        <Aether.Composite path={path}>
           <Spec.Content
             cellKey={cellKey}
             box={b}
@@ -194,8 +188,8 @@ const VariantCell = memo(
             onChange={handleChange}
             {...config}
           />
-        </Cell.Cell>
-      </Aether.Composite>
+        </Aether.Composite>
+      </Cell.Cell>
     );
   },
 );

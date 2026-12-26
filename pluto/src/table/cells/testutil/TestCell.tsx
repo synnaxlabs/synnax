@@ -26,20 +26,12 @@ export const TestCell = ({
   box: b = box.construct(xy.ZERO, 100, 20),
   shift = xy.ZERO,
   selected = false,
-  onSelect = () => {},
   ...rest
 }: TestCellProps): ReactElement => {
   const { Content, schema } = Cell.resolveSpec(config.variant);
   return (
     <Cell.Editable value={editable}>
-      <Cell.Cell
-        cellKey={cellKey}
-        box={b}
-        shift={shift}
-        selected={selected}
-        onSelect={onSelect}
-        {...rest}
-      >
+      <Cell.Cell cellKey={cellKey} box={b} shift={shift} selected={selected} {...rest}>
         <Content
           cellKey={cellKey}
           box={b}

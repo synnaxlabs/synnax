@@ -9,8 +9,8 @@
 
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { box, xy } from "@synnaxlabs/x";
-import { fireEvent, render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { Cell } from "@/table/cells";
 
@@ -24,7 +24,6 @@ const renderCell = (props: Partial<Cell.CellProps> = {}): HTMLElement => {
             box={box.construct({ x: 5, y: 6 }, { width: 120, height: 36 })}
             shift={xy.ZERO}
             selected={false}
-            onSelect={vi.fn()}
             {...props}
           />
         </tr>
@@ -41,14 +40,6 @@ describe("Cell.Cell", () => {
     const { style } = renderCell();
     expect(style.width).toBe("120px");
     expect(style.height).toBe("36px");
-  });
-
-  it("should select on a click and on a context menu", () => {
-    const onSelect = vi.fn();
-    const cell = renderCell({ onSelect });
-    fireEvent.click(cell);
-    fireEvent.contextMenu(cell);
-    expect(onSelect.mock.calls.map(([key]) => key)).toEqual(["a", "a"]);
   });
 
   it.each([true, false])(
