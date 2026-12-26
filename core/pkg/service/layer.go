@@ -653,6 +653,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
+		Builtins: []group.Key{color.SeriesPalette},
 	}); !ok(err, l.Group) {
 		return nil, err
 	}

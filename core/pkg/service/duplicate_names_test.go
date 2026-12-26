@@ -130,6 +130,29 @@ var _ = Describe("Duplicate names of an older release", func() {
 		start(ctx, numbered)
 	})
 
+	It("Should keep the name of the Series palette", func(ctx SpecContext) {
+		// A lower key than that of the palette.
+		mine := group.Group{
+			Key:   uuid.MustParse("00000000-0000-4000-8000-000000000001"),
+			Name:  "Series",
+			Scope: resource.TypeColor,
+		}
+		Expect(gorp.WrapWriter[group.Key, *group.Group](n.DB).Set(ctx, &mine)).
+			To(Succeed())
+		l := MustOpenContext(layer.Open(ctx, n))
+		var stored []group.Group
+		Expect(l.Group.NewRetrieve().
+			Where(group.MatchKeys(mine.Key, color.SeriesPalette)).
+			Entries(&stored).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(stored).To(ConsistOf(
+			SatisfyAll(HaveField("Key", mine.Key), HaveField("Name", "Series (1)")),
+			SatisfyAll(
+				HaveField("Key", color.SeriesPalette), HaveField("Name", "Series"),
+			),
+		))
+	})
+
 	It("Should send no status for a store with unique names", func(ctx SpecContext) {
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(told(ctx, l)).To(BeEmpty())
