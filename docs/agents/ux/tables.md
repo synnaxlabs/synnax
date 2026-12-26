@@ -56,6 +56,21 @@ other.
   They describe another channel, so a copy could show a wrong unit.
 - The table draws each result, new rows included, before the release.
 
+## The fill handle
+
+- A selected block has a handle at its lower right corner while a person edits the
+  table. A drag repeats the block one way, the way the pointer is further from it, and
+  adds rows or columns past the end.
+- Names and texts continue with the step between the selected cells, and a lone one
+  counts up. A lone plain number repeats, as in a spreadsheet.
+- **It never guesses a channel.** A cell takes a channel only when exactly one with the
+  same kind of values has a name that fits. A cell with none, or with several, stays
+  empty: the preview shows it in the warning color, and a warning lists the names.
+- The preview shows each cell before the release, and Escape cancels the drag.
+- A fill replaces content with no question, as in a spreadsheet: the person sees each
+  cell that it covers, and one undo brings the content back.
+- An outer line of the table stays at the edge and does not repeat.
+
 ## Fills and lines
 
 A table works like a spreadsheet made for instruments. A person can style every cell,

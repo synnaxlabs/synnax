@@ -200,8 +200,10 @@ with `<base>` when there is no `<base>_state`. The rule moves from
 
 A drag of the handle continues the cells: format, type, channel, and text. It counts up
 the number in a name (`ht_1` to `ht_2`), or keeps the step of several cells (`ht_1` and
-`ht_3` to `ht_5`). It uses a name only when exactly one channel fits. The preview shows
-each name. A cell with no match, or with two, stays empty, and a warning lists it.
+`ht_3` to `ht_5`). It uses a name only when exactly one channel with the same kind of
+values fits. The preview shows each name. A cell with no match, or with two, stays
+empty, and a warning lists it. A fill replaces content with no question, as in a
+spreadsheet.
 
 ## 4 Outside this design
 
