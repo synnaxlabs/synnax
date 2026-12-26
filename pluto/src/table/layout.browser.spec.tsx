@@ -135,12 +135,12 @@ describe("Table layout", () => {
   });
 
   describe("blank space", () => {
-    const renderSelected = async () => {
+    const renderSelected = async (editable = true) => {
       const Layout = await setup();
       const onSelectionChange = vi.fn();
       await renderThemed(
         <Layout
-          editable
+          editable={editable}
           selected={["top-left"]}
           onSelectionChange={onSelectionChange}
         />,
@@ -161,6 +161,12 @@ describe("Table layout", () => {
       const { width, height } = frame.getBoundingClientRect();
       await userEvent.click(frame, { position: { x: width - 2, y: height - 2 } });
       expect(onSelectionChange.mock.calls).toEqual([[[]]]);
+    });
+
+    it("should keep the selection on a click while editing is off", async () => {
+      const { onSelectionChange, blank } = await renderSelected(false);
+      await userEvent.click(blank, { position: { x: 10, y: 10 } });
+      expect(onSelectionChange).not.toHaveBeenCalled();
     });
 
     it("should start a new range of cells after a click there", async () => {

@@ -25,12 +25,25 @@ import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
+/** @returns whether this window centers the table, and a setter for it. */
+const useCentered = (): [boolean, (next: boolean) => void] => {
+  const key = Base.useKey();
+  const position = Session.Table.useSelectPosition();
+  const dispatch = Session.useDispatch();
+  const setCentered = (next: boolean): void => {
+    dispatch(
+      Session.Table.setPosition({ key, position: next ? "center" : "top_left" }),
+    );
+  };
+  return [position === "center", setCentered];
+};
+
 const Internal: Panel.Content = () => {
   const key = Base.useKey();
   const editable = Session.Table.useSelectEditable();
   const indicatorsVisible = Session.Table.useSelectIndicatorsVisible();
   const selected = Session.Table.useSelectSelectedCellKeys();
-  const centered = Session.Table.useSelectPosition() === "center";
+  const [centered, setCentered] = useCentered();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
   const isAcquired = Session.Table.useSelectControlIsAcquired();
   const canEdit = hasUpdatePermission && editable;
@@ -49,11 +62,6 @@ const Internal: Panel.Content = () => {
   const handleShowIndicatorsChange = (next: boolean) =>
     dispatch(Session.Table.setIndicatorsVisible({ key, indicatorsVisible: next }));
 
-  const handleCenteredChange = (next: boolean) =>
-    dispatch(
-      Session.Table.setPosition({ key, position: next ? "center" : "top_left" }),
-    );
-
   const handleDoubleClick = () => {
     if (canEdit) dispatch(Session.Nav.showBottom({}));
   };
@@ -71,7 +79,7 @@ const Internal: Panel.Content = () => {
         showIndicators={canEdit || indicatorsVisible}
         onShowIndicatorsChange={handleShowIndicatorsChange}
         centered={centered}
-        onCenteredChange={handleCenteredChange}
+        onCenteredChange={setCentered}
         canCommand={canCommand}
         onDoubleClick={handleDoubleClick}
         extraMenuItems={<ContextMenu.ReloadConsoleItem />}
@@ -85,23 +93,19 @@ const TableControls = (): ReactElement => {
   const key = Base.useKey();
   const editable = Session.Table.useSelectEditable();
   const indicatorsVisible = Session.Table.useSelectIndicatorsVisible();
-  const centered = Session.Table.useSelectPosition() === "center";
+  const [centered, setCentered] = useCentered();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
   const dispatch = Session.useDispatch();
   const handleEdit = () => dispatch(Session.Table.setEditable({ key }));
   const handleIndicatorsVisibleChange = (next: boolean) =>
     dispatch(Session.Table.setIndicatorsVisible({ key, indicatorsVisible: next }));
-  const handleCenteredChange = (next: boolean) =>
-    dispatch(
-      Session.Table.setPosition({ key, position: next ? "center" : "top_left" }),
-    );
   const canEdit = hasUpdatePermission && editable;
   const isAcquired = Session.Table.useSelectControlIsAcquired();
   return (
     <Vis.Controls x>
       <Button.Toggle
         value={centered}
-        onChange={handleCenteredChange}
+        onChange={setCentered}
         size="small"
         tooltipLocation={location.BOTTOM_LEFT}
         tooltip={centered ? "Align table to top left" : "Center table"}
