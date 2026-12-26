@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager, include_image};
 
 use crate::panel::Panel;
 use crate::snapshot::{Condition, Snapshot};
+use crate::watch::Watcher;
 
 const ID: &str = "core";
 
@@ -151,6 +152,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
                 if crate::webview::is_missing(app) {
                     return crate::webview::explain(app);
                 }
+                app.state::<Watcher>().check_firewall();
                 app.state::<Panel>().toggle(rect);
             }
         })

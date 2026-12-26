@@ -54,6 +54,14 @@ pub enum Change {
     SetPort {
         port: u16,
     },
+    /// Makes other computers use TLS, or ends that.
+    SetEncryption {
+        on: bool,
+    },
+    /// Lets other computers connect, through Windows Firewall too, or ends that.
+    SetOtherComputers {
+        on: bool,
+    },
     Log,
     SupportFile,
     /// Installs a release now, or once nothing records.
@@ -120,6 +128,10 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     pub icon_hidden: bool,
+    /// Whether Windows Firewall has the rules of the Core, which let in other computers.
+    /// None on macOS, and when Windows does not tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firewall_open: Option<bool>,
     /// Whether FileVault holds the start of this Mac until a person logs in.
     pub file_vault: bool,
 }
@@ -138,8 +150,14 @@ impl Snapshot {
             check: None,
             file: None,
             icon_hidden: false,
+            firewall_open: None,
             file_vault: false,
         }
+    }
+
+    /// Returns the certificate that other computers must trust, in PEM.
+    pub fn certificate(&self) -> Option<&str> {
+        self.state.as_ref()?["ca"]["certificate"].as_str()
     }
 
     /// Returns the data folder of a Core that works but saves nothing, because the disk
@@ -178,11 +196,14 @@ struct Cause {
     kind: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Address {
     pub host: String,
     pub port: u16,
     pub secure: bool,
+    /// Whether a program on this computer can also connect without TLS.
+    #[serde(default)]
+    pub plain_loopback: bool,
 }
 
 /// The parts of `core.json` that the tool itself reads.
@@ -203,6 +224,13 @@ pub struct Report {
     pub addresses: Vec<Address>,
     #[serde(default)]
     cause: Option<Cause>,
+}
+
+impl Report {
+    /// Returns what a firewall rule applies to: the process and its addresses.
+    pub fn listens(&self) -> (u32, &[Address]) {
+        (self.process, &self.addresses)
+    }
 }
 
 /// Reads a time, which the Core writes as a string because JavaScript rounds a number of
@@ -653,9 +681,14 @@ mod tests {
         assert_eq!(report.started, 1_766_500_000_123_000_000);
         assert_eq!(report.addresses[0].host, "test-cell-2");
         assert_eq!(report.addresses[0].port, 9090);
-        assert!(!report.addresses[0].secure);
+        assert!(report.addresses[0].secure);
+        assert!(report.addresses[0].plain_loopback);
         let mut snapshot = Snapshot::new(Condition::Running);
-        snapshot.state = Some(state);
+        assert_eq!(snapshot.certificate(), None);
+        let certificate = state["ca"]["certificate"].as_str().unwrap();
+        assert!(certificate.starts_with("-----BEGIN CERTIFICATE-----\n"));
+        snapshot.state = Some(state.clone());
+        assert_eq!(snapshot.certificate(), Some(certificate));
         assert_eq!(
             snapshot.full_disk(),
             Some("/Library/Application Support/synnax-core/data")

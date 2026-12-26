@@ -84,15 +84,11 @@ A unit that you wrote yourself also works with `synnax update`, if its name is `
 
 <Fragment slot="Windows">
 
-The Windows installer installs the Core as a service by default. That service runs
-without TLS and with no license file, in the data folder that you chose in the
-installer, and listens on port 9090 of every network interface, so other computers can
-reach it. To limit it to this computer, replace the `listen: localhost:9090` line in
-`C:\ProgramData\Synnax\config.yaml` with a list that holds one listener, with
-`address: localhost:9090` and
-[`loopback: true`](/reference/enterprise/cli-reference#listener-loopback), then restart
-the service. A `loopback` key outside the `listen` list has no effect. To add the flags
-below to the service, edit the same file, then restart the service.
+The Windows installer installs the Core as a service by default. That service has no
+license file, and keeps its data in the folder that you chose in the installer. It
+listens on port 9090, and only programs on this computer can connect. To change that,
+see [Let other computers connect](#let-other-computers-connect). To add the flags below
+to the service, edit `C:\ProgramData\Synnax\config.yaml`, then restart the service.
 
 To install with no questions, run the installer with `/S` as an administrator:
 
@@ -198,10 +194,11 @@ another setting, edit `config.yaml`, then run `synnax service restart`. Running
 <Fragment slot="macOS">
 
 The [macOS installer](/reference/enterprise?platform=macOS#install-the-core) installs
-the Core as a service and starts it. That service runs without TLS and with no license
-file, and listens on port 9090 of every network interface, so other computers can reach
-it. To add the flags below to the service, edit `config.yaml` in
-`/Library/Application Support/synnax-core`, then restart the service.
+the Core as a service and starts it. That service has no license file. It listens on
+port 9090, and only programs on this computer can connect. To change that, see
+[Let other computers connect](#let-other-computers-connect). To add the flags below to
+the service, edit `config.yaml` in `/Library/Application Support/synnax-core`, then
+restart the service.
 
 To install with no questions, such as from a device management system, use the
 `installer` command. It opens no window:
@@ -362,6 +359,8 @@ The icon shows the state of the Core:
   restart of the computer, until an administrator starts it.
 - **Change the port** -> when another program uses the port of the Core, open Synnax
   Core and click **Use another port**. It needs an administrator.
+- **Change who can connect** -> see
+  [Let other computers connect](#let-other-computers-connect).
 - **Read the log** -> open Synnax Core and click **Log**. It opens a copy of the recent
   log. It needs an administrator.
 - **Save a support file** -> open Synnax Core and click **Save support file**. See
@@ -369,14 +368,73 @@ The icon shows the state of the Core:
 - **Uninstall the Core** -> on macOS, open Synnax Core, then the **More** menu beside
   the version, and select **Uninstall the Core…**. It needs an administrator. On
   Windows, use **Settings** > **Apps**. When it fails, a message names the cause. Fix
-  it, then uninstall again. The data and the settings stay, and a new install uses them
-  again. To remove them also, delete `/Library/Application Support/synnax-core` or
+  it, then uninstall again. The data, the settings, and the certificates stay, and a new
+  install uses them again. They include `ca.key`, the private key of the CA. To remove
+  them also, delete `/Library/Application Support/synnax-core` or
   `C:\ProgramData\Synnax`.
 
 The tool needs Microsoft Edge WebView2, which some versions of Windows Server do not
 have. The Windows installer installs it with no internet, but `synnax update` does not.
 Without it, the icon still shows the state, but a click opens a message. To fix this,
 run the installer again. It keeps the data and the settings of the Core.
+
+<Divider.Divider x />
+
+## Let other computers connect
+
+A new Core from the Windows or macOS installer accepts connections from programs on the
+same computer only. To connect a Console, a script, or a Driver on another computer:
+
+1. Open Synnax Core and turn on **Let other computers connect**. The window lists what
+   the restart of the Core interrupts. Windows or macOS then asks for an administrator.
+   On Windows, the Core also gets two rules in Windows Firewall.
+2. In the Console on the other computer,
+   [add the Core](/reference/enterprise/console#add-a-core) with the name or address of
+   its computer, and set **Security** to **TLS**.
+3. The Console shows a **Certificate code**. Compare it with the **Certificate code** in
+   the Synnax Core window. When they are the same, click **The codes match**.
+
+The connection is encrypted, and the Console accepts only this Core from then on. A
+browser, a script, and a standalone Driver do not compare a code. Click the download
+icon beside the code to save `ca.crt`, then
+[install it](/reference/enterprise/certificates) on their computer.
+
+<Note.Note variant="info">
+  A Desktop license works only while no other computer can connect. Other computers need
+  an Enterprise license.
+</Note.Note>
+
+On Windows, one firewall rule lets in each computer on private and domain networks. The
+other lets in only computers of the same subnet on public networks, because Windows
+calls a network with no internet access public. Both are only for the program of the
+Core, and go away when you turn the switch off or uninstall the Core.
+
+On the computer of the Core, programs connect to `localhost` without TLS, so a script
+there needs no certificate. This traffic does not leave the computer.
+
+### Encrypt a Core from an earlier version
+
+An update does not change who can connect. A Core that an earlier installer set up runs
+without TLS and accepts connections from every computer. To encrypt them:
+
+1. Open Synnax Core and turn on **Encrypt connections**. The Core restarts.
+2. On each other computer, change the Core in the Console: set **Security** to **TLS**,
+   and compare the code. In scripts and Drivers, turn on TLS and give them `ca.crt`.
+
+Until step 2, the Consoles, scripts, and Drivers on other computers cannot connect.
+
+The Core signs its certificate with the `ca.key` in its certificate folder. A `node.crt`
+and `node.key` of your own stay there as they are, but the Core does not serve them. To
+serve them, see
+[Use your own certificate](/reference/enterprise/tls#use-your-own-certificate).
+
+The Synnax Core window does not show the two switches for a Core with more than one
+listener. The commands `synnax service set encryption` and
+`synnax service set other-computers` do the same as the switches. They refuse a Core
+with more than one listener. When `config.yaml` names a certificate of your own in
+`node-cert` or `node-key`, they also refuse to turn on encryption or to let in only this
+computer. For these, edit `config.yaml`. See the
+[CLI reference](/reference/enterprise/cli-reference#service-set).
 
 <Divider.Divider x />
 
@@ -415,6 +473,11 @@ back the metadata from before the update, and starts the earlier version. The ch
 channels, users, and settings since the update are lost. When the earlier version cannot
 read the telemetry from after the update, the tool says so before you confirm. On
 Windows, version 0.62 and earlier have no tool, so going back to one of them removes it.
+
+Version 0.62 does not send its CA certificate, so a Console that compared a
+**Certificate code** cannot connect to it. Before you go back to version 0.62, turn off
+**Encrypt connections**. Then edit the Core in each Console on another computer, and set
+**Security** to **None**.
 
 To do these steps in a terminal, see the
 [CLI reference](/reference/enterprise/cli-reference#update).

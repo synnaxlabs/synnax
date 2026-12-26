@@ -67,7 +67,9 @@ export const createInfo = ({
       process: 412,
       started: String(STARTED),
       updated: String(STARTED),
-      addresses: [{ host, port: 9090, secure: true }],
+      addresses: [
+        { host, port: 9090, secure: true, loopback: false, plain_loopback: false },
+      ],
       activities,
       disk_full: diskFull,
     },
