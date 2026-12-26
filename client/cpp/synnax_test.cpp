@@ -322,13 +322,40 @@ TEST(SynnaxConnectivity, ProbeFailsAgainstUnreachableCore) {
     synnax::Config cfg;
     cfg.port = 1;
     cfg.insecure = true;
-    cfg.username = "";
-    cfg.password = "";
     const synnax::Synnax client(cfg);
     const auto state = client.connectivity->check();
     EXPECT_EQ(state.status, synnax::connection::Status::FAILED);
     EXPECT_TRUE(state.error.matches(freighter::UNREACHABLE));
     EXPECT_FALSE(state.message.empty());
+}
+
+/// @brief it should default the username, but not the password.
+TEST(ConfigCredentials, NoDefaultPassword) {
+    const synnax::Config cfg;
+    EXPECT_EQ(cfg.username, "synnax");
+    EXPECT_EQ(cfg.password, "");
+}
+
+/// @brief it should take an API key or a password as credentials.
+TEST(ConfigCredentials, AcceptsAPIKeyOrPassword) {
+    EXPECT_NIL(synnax::Config{.password = "test-password"}.check_credentials());
+    EXPECT_NIL(synnax::Config{.api_key = "syk_key"}.check_credentials());
+}
+
+/// @brief it should fail a call without credentials before it reaches for the Core. A
+/// call that tried port 1 would fail with UNREACHABLE.
+TEST(ConfigCredentials, CallsFailWithoutCredentials) {
+    synnax::Config cfg;
+    cfg.port = 1;
+    cfg.insecure = true;
+    const synnax::Synnax client(cfg);
+    const auto err = client.channels.retrieve("missing").second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(
+        err.data(),
+        "No credentials were given. Give an API key or a username and password."
+    );
+    ASSERT_OCCURRED_AS(client.auth->authenticate(), x::errors::VALIDATION);
 }
 
 namespace {
@@ -585,6 +612,7 @@ TEST(SynnaxNoTLS, NamesCauseAndFix) {
     synnax::Config cfg;
     cfg.host = "127.0.0.1";
     cfg.port = server.port;
+    cfg.password = "test-password";
     const synnax::Synnax client(cfg);
     const auto want = "The Core at " + cfg.address() +
                       " does not use TLS. If it runs with --insecure, set insecure to "
