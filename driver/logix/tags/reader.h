@@ -93,8 +93,10 @@ class Reader {
         /// @brief the type of the tag, or nothing until the controller reports it.
         std::optional<value::Type> type;
         /// @brief the requests that read the members. While the type is unknown, one
-        /// request without fields that finds it.
+        /// request without fields that finds it. Empty when the type fits no member.
         std::vector<Request> requests;
+        /// @brief when to ask for the type again while the group has no requests.
+        Clock::time_point retry_at;
     };
 
     connection::Client client;

@@ -310,6 +310,21 @@ TEST_F(ReaderTest, TagAppears) {
     expect_values(reader, {std::int32_t{3}});
 }
 
+/// @brief it should ask again for the type of a tag that no address fits, but not at
+/// each read.
+TEST_F(ReaderTest, TypeFits) {
+    this->controller.set<float>("Rate", 1.5F);
+    auto reader = this->reader({"Rate.3"});
+    ASSERT_NIL(reader.read());
+    this->controller.set<std::int32_t>("Rate", 8);
+    this->controller.clear_requests();
+    ASSERT_NIL(reader.read());
+    expect_refused(reader, 0, "it is a REAL, which has no bits: remove the .3");
+    EXPECT_EQ(this->reads(), 0);
+    this->ahead = RETRY_DELAY;
+    expect_values(reader, {std::uint8_t{1}});
+}
+
 /// @brief it should refuse a tag while it is missing, and read it as soon as it is
 /// back.
 TEST_F(ReaderTest, TagGone) {

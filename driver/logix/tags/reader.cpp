@@ -86,7 +86,10 @@ void Reader::plan(
         }
         fields.push_back(field);
     }
-    if (fields.empty()) return;
+    if (fields.empty()) {
+        group.retry_at = this->now() + RETRY_DELAY;
+        return;
+    }
     std::ranges::stable_sort(fields, {}, &Field::address);
     for (const auto &block:
          common::plan_blocks(fields, MAX_BLOCK_SIZE / value::size(type), MAX_GAP))
@@ -142,6 +145,8 @@ x::errors::Error Reader::settle(Request &request, std::vector<Request> &next) {
 
 x::errors::Error Reader::open() {
     const auto now = this->now();
+    for (auto &group: this->groups)
+        if (group.requests.empty() && group.retry_at <= now) forget(group);
     while (true) {
         bool waiting = false;
         for (auto &group: this->groups)
