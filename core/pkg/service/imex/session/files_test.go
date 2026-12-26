@@ -353,6 +353,11 @@ var _ = Describe("Tree", func() {
 						Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{
 							Markup: `<svg xmlns="http://www.w3.org/2000/svg"/>`,
 						}},
+						Parts:        []symbol.Part{},
+						Handles:      []symbol.Handle{},
+						Commands:     []symbol.Command{},
+						Looks:        []symbol.Look{},
+						Interactions: []symbol.Interaction{},
 						States: []symbol.State{{Variant: symbol.EnumerationState{
 							Key:         "active",
 							Name:        "Active",

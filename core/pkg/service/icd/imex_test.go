@@ -119,7 +119,11 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.Format("icd")).To(Equal(imex.Format{
 			Type:    resource.TypeICD,
 			Version: versions.Latest,
-			Links:   versions.Links,
+			Links: []imex.Link{{
+				Path: "messages.*.payload.fields.*.states.enumeration",
+				Type: resource.TypeEnumeration,
+			}},
+			Carried: []string{"enumeration_version", "enumerations"},
 			Updates: true,
 		}))
 	})

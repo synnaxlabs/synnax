@@ -39,7 +39,7 @@ type provider struct {
 }
 
 // Placed implements resource.Provider. A certificate that only pins use is internal
-// (ReferenceConfig.Pin).
+// (ReferenceConfig.Pin). The expiry status that a certificate owns does not use it.
 func (p provider) Placed(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -59,8 +59,11 @@ func (p provider) Placed(
 		return nil, err
 	}
 	for i := range placed {
-		placed[i].Internal = len(deps[i]) > 0 &&
-			lo.EveryBy(deps[i], func(d gorp.Dependent) bool { return d.Tag == pinTag })
+		uses := lo.Filter(deps[i], func(d gorp.Dependent, _ int) bool {
+			return d.Kind == gorp.Use
+		})
+		placed[i].Internal = len(uses) > 0 &&
+			lo.EveryBy(uses, func(d gorp.Dependent) bool { return d.Tag == pinTag })
 	}
 	return placed, nil
 }

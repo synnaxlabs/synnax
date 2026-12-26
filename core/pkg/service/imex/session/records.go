@@ -106,8 +106,7 @@ func (r record) path() string {
 }
 
 // at returns the record of type t with name in folder and in the project of the files.
-// ok is false when there is none. More than one is a validation error. The record may
-// be one that no path may name.
+// ok is false when there is none. The record may be one that no path may name.
 func (r *records) at(
 	t resource.Type,
 	folder resource.ID,
@@ -118,20 +117,11 @@ func (r *records) at(
 		return resource.ID{}, false, err
 	}
 	for _, rec := range all {
-		if rec.Name != name || rec.project != r.project || rec.folder() != folder {
-			continue
+		if rec.Name == name && rec.project == r.project && rec.folder() == folder {
+			return rec.ID, true, nil
 		}
-		if ok {
-			return resource.ID{}, false, errors.Wrapf(
-				validate.ErrValidation,
-				"more than one %s is at %q; rename all but one of them",
-				t,
-				rec.path(),
-			)
-		}
-		id, ok = rec.ID, true
 	}
-	return id, ok, nil
+	return resource.ID{}, false, nil
 }
 
 // named returns the records of type t that path names in a file of the project: each

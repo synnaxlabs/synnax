@@ -70,10 +70,10 @@ var _ = Describe("Tree files", func() {
 		})
 		return g
 	}
-	createColor := func(ctx SpecContext, in *group.Key) color.Named {
+	createNamed := func(ctx SpecContext, name string, in *group.Key) color.Named {
 		GinkgoHelper()
 		c := color.Named{
-			Name:  "Trip",
+			Name:  name,
 			Light: MustSucceed(xcolor.Parse("#ff0000")),
 			Group: in,
 		}
@@ -81,6 +81,16 @@ var _ = Describe("Tree files", func() {
 			return l.Color.NewWriter(tx).Create(ctx, &c)
 		})
 		return c
+	}
+	createColor := func(ctx SpecContext, in *group.Key) color.Named {
+		GinkgoHelper()
+		return createNamed(ctx, "Trip", in)
+	}
+	// createTwin creates a color in no group with the path of trip as its name, so the
+	// path names two colors.
+	createTwin := func(ctx SpecContext) {
+		GinkgoHelper()
+		createNamed(ctx, "Alarms.Trip", nil)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
@@ -234,21 +244,6 @@ var _ = Describe("Tree files", func() {
 			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 		})
 
-		It("Should refuse two records with the name in the folder", func(
-			ctx SpecContext,
-		) {
-			stored := createLog(ctx, &feed.Key)
-			createLog(ctx, &feed.Key)
-			f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
-			Expect(plan(ctx, f)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					`more than one log is at "Feed.Pressures"`,
-				)),
-			))
-			Expect(apply(ctx, f, "")).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should refuse a plan made before the record existed", func(
 			ctx SpecContext,
 		) {
@@ -272,6 +267,7 @@ var _ = Describe("Tree files", func() {
 			)))
 			f := fileIn(&feed.Key, string(b))
 			f.Tree = false
+			f.Options.RenameIfTaken = true
 			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 			made := MustSucceed(apply(ctx, f, "")).Records
 			Expect(made).To(HaveLen(1))
@@ -425,7 +421,7 @@ var _ = Describe("Tree files", func() {
 
 		It("Should refuse a path that two records are at", func(ctx SpecContext) {
 			stored := createLog(ctx, &feed.Key)
-			createColor(ctx, &palette.Key)
+			createTwin(ctx)
 			f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
 			Expect(plan(ctx, f)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -465,7 +461,7 @@ var _ = Describe("Tree files", func() {
 			write(ctx, func(tx gorp.Tx) error {
 				return l.Schematic.NewWriter(tx).Create(ctx, &sch)
 			})
-			createColor(ctx, &palette.Key)
+			createTwin(ctx)
 			f := fileIn(nil, strings.Replace(
 				treeText(ctx, sch.ResourceID(), nil), `"key":"Alarms.Trip",`, "", 1,
 			))
@@ -486,7 +482,7 @@ var _ = Describe("Tree files", func() {
 			ctx SpecContext,
 		) {
 			stored := createLog(ctx, &feed.Key)
-			createColor(ctx, &palette.Key)
+			createTwin(ctx)
 			f := fileIn(&feed.Key, strings.NewReplacer(
 				`"key":"Alarms.Trip",`, "", `"alias":""`, `"alias":"Tank"`,
 			).Replace(treeText(ctx, stored.ResourceID(), nil)))
