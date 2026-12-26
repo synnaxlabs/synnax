@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { xy } from "@synnaxlabs/x";
 
+import { Path } from "@/schematic/edge/common/path";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -166,20 +167,15 @@ const frame = (
   at: number,
   origin?: xy.XY,
 ): Part.Frame | null => {
-  const start = first ? points[0] : points[points.length - 1];
-  const step = first ? 1 : -1;
-  for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
-    const len = xy.distance(start, points[i]);
-    if (len === 0) continue;
-    const u = xy.scale(xy.sub(points[i], start), 1 / len);
-    const o = xy.translate(origin ?? start, xy.scale(u, at));
-    return {
-      origin: { x: n(o.x), y: n(o.y) },
-      along: { x: n(u.x), y: n(u.y) },
-      across: { x: n(-u.y), y: n(u.x) },
-    };
-  }
-  return null;
+  const leaves = Path.leave(points, first);
+  if (leaves == null) return null;
+  const { u } = leaves;
+  const o = xy.translate(origin ?? leaves.at, xy.scale(u, at));
+  return {
+    origin: { x: n(o.x), y: n(o.y) },
+    along: { x: n(u.x), y: n(u.y) },
+    across: { x: n(-u.y), y: n(u.x) },
+  };
 };
 
 /** Placed is the shapes of a fitting at the end of its line, in the line's units. */

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -481,16 +482,13 @@ var _ = Describe("Cutover", func() {
 
 		openObserved := func(ctx context.Context) *ni.Service {
 			GinkgoHelper()
-			var core zapcore.Core
-			core, logs = observer.New(zapcore.WarnLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
+			var ins alamos.Instrumentation
+			ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 			return MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:              node.DB,
 				Status:          stat,
 				Legacy:          devices,
-				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				Instrumentation: ins,
 			}))
 		}
 

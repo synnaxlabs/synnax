@@ -75,7 +75,7 @@ var _ = Describe("Reporter", func() {
 			Reporter: r,
 			Restart:  func() error { return nil },
 		}))
-		return MustSucceed(s.Info()).State
+		return s.Info(true).State
 	}
 	// current is for Eventually, because on Windows a read can fail while the Reporter
 	// replaces the file.
@@ -192,6 +192,7 @@ var _ = Describe("Reporter", func() {
 		r.Activities(activities)
 		clock.Advance(time.Second)
 		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseRunning))
+		Expect(read().Step).To(Equal(installation.StepServe))
 		Expect(read().Addresses).To(Equal(addresses))
 		Expect(read().Activities).To(Equal(activities))
 		r.Stopping()
@@ -199,6 +200,7 @@ var _ = Describe("Reporter", func() {
 		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseStopping))
 		r.Close(nil)
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		Expect(read().Step).To(Equal(installation.StepServe))
 		Expect(read().Addresses).To(BeEmpty())
 		Expect(read().Activities).To(BeEmpty())
 	}, SpecTimeout(time.Minute))
@@ -247,6 +249,22 @@ var _ = Describe("Reporter", func() {
 		r.DiskFull(false)
 		clock.Advance(time.Second)
 		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeFalse()))
+	}, SpecTimeout(time.Minute))
+
+	It("Should show whether the Console can update the Core", func(ctx SpecContext) {
+		r := open()
+		r.ConsoleUpdates(false)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(true)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("ConsoleUpdates", BeTrue()))
+		r.ConsoleUpdates(true)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(false)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("ConsoleUpdates", BeFalse()))
 	}, SpecTimeout(time.Minute))
 
 	It("Should not say after a stop that the disk is full", func(ctx SpecContext) {
@@ -404,6 +422,7 @@ var _ = Describe("Reporter", func() {
 		r.Running(nil)
 		r.Activities(nil)
 		r.DiskFull(true)
+		r.ConsoleUpdates(true)
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)

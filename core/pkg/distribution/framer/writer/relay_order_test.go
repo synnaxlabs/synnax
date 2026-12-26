@@ -117,7 +117,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 	}
 	// timesIn returns the stamps that fr holds under the clock of src in w.
 	timesIn := func(w *writer.Writer, fr frame.Frame) []byte {
-		return DataOf(fr.Get(w.Clocks[channel.Key(src)]))
+		return DataOf(fr.Get(w.Clocks()[channel.Key(src)]))
 	}
 	// valuesAt returns a frame for w with the samples v of key at seconds.
 	valuesAt := func(

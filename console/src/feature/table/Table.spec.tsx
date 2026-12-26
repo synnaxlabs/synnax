@@ -132,9 +132,9 @@ describe("Table tab content", () => {
 
     it("moves the table to the top left and back to the center", async () => {
       const state = await renderView({ editable: false });
-      fireEvent.click(getIconButton(document.body, "align-box-center"));
-      await waitFor(() => expect(state()?.position).toBe("top_left"));
       fireEvent.click(getIconButton(document.body, "align-box-top-left"));
+      await waitFor(() => expect(state()?.position).toBe("top_left"));
+      fireEvent.click(getIconButton(document.body, "align-box-center"));
       await waitFor(() => expect(state()?.position).toBe("center"));
     });
   });

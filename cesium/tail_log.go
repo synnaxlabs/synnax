@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -57,7 +58,7 @@ func (e *engine) inspectTail(
 	if err != nil || !damaged {
 		return 0, false, err
 	}
-	info, err := e.fs.Stat(segmentName(s.Key, s.ID))
+	info, err := e.fs.Stat(names.Segment(s.Key, s.ID))
 	if err != nil {
 		return 0, false, err
 	}
@@ -116,7 +117,7 @@ func (e *engine) scanTails() tails {
 		if seg.Length == 0 {
 			continue
 		}
-		h := e.budget.Open(e.fs, segmentName(key, seg.ID))
+		h := e.budget.Open(e.fs, names.Segment(key, seg.ID))
 		s := e.committed(key, seg)
 		from, short, err := e.inspectTail(rd, h, s)
 		if closeErr := h.Close(); closeErr != nil {
@@ -509,7 +510,7 @@ func (e *engine) sampleBoundary(
 	k uint32,
 	from int64,
 ) (uint32, int64, error) {
-	h := e.budget.Open(e.dataFS(seg.File), dataFileName(key, seg.ID, seg.File))
+	h := e.budget.Open(e.dataFS(seg.File), names.Data(key, seg.ID, seg.File))
 	s := e.committed(key, *seg)
 	n, off, err := s.Cut(h, int64(p.Offset), p.Samples, k, from)
 	if err = errors.Join(err, h.Close()); err != nil {
@@ -556,7 +557,7 @@ func (e *engine) stampIn(
 		if a < p.Alignment || a >= p.Alignment.AddSamples(p.Samples) {
 			continue
 		}
-		h := e.budget.Open(e.dataFS(seg.File), dataFileName(clock, seg.ID, seg.File))
+		h := e.budget.Open(e.dataFS(seg.File), names.Data(clock, seg.ID, seg.File))
 		s := e.committed(clock, *seg)
 		stamp, err := s.Stamp(
 			segment.NewReader(nil),
