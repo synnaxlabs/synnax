@@ -69,8 +69,8 @@ export const Row = memo(
   }: RowProps): ReactElement => {
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
-    // A new size of one row gives every row a new list of cells. The radii read only its
-    // length, so the corner cells do not render.
+    // A new size of one row gives every row a new list of cells. The radii read only
+    // its length, so the corner cells do not render.
     const { length } = cells;
     const borderRadii = Array.from({ length }, (_, i) => {
       const left = i === 0;

@@ -167,6 +167,14 @@ describe("aether Table", () => {
       expect(drawn()).toEqual([{ x: 100, y: 50 }]);
     });
 
+    it("lays out no cell past the edge of the region", () => {
+      const { draw, valueOf } = mount(["A1", "A3"]);
+      const [shown, past] = ["A1", "A3"].map((at) => vi.spyOn(valueOf(at), "layout"));
+      draw();
+      expect(shown).toHaveBeenCalled();
+      expect(past).not.toHaveBeenCalled();
+    });
+
     it("draws a cell that only partly overlaps the region", () => {
       // The value centers its text, so the top 20 px of the cell hold it.
       const { draw, drawn } = mount(["A3"], { scroll: { x: 0, y: 20 } });
@@ -223,6 +231,39 @@ describe("aether Table", () => {
       const ops = recorder.upper2d.calls.map(({ op }) => op);
       expect(ops.indexOf("set:font")).toBeGreaterThanOrEqual(0);
       expect(ops.indexOf("set:font")).toBeLessThan(ops.indexOf("scissor"));
+    });
+  });
+
+  describe("a cell of two parts", () => {
+    const drawTwo = () => {
+      const recorder = canvasTest.record();
+      const h = renderAether(table.Table, {
+        state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
+        render: recorder,
+        registry: { ...table.REGISTRY, ...value.REGISTRY },
+        children: {
+          A1: cellChild("A1", { first: createNumber(), second: createNumber() }),
+        },
+      });
+      recorder.clear();
+      h.component.render();
+      const widthOf = (part: string) =>
+        h.child<table.Cell>("A1").getChild<value.Value>(part)?.state.width;
+      return { ops: recorder.upper2d.raw.calls.map(({ op }) => op), widthOf };
+    };
+
+    it("puts the canvas back between them", () => {
+      const { ops } = drawTwo();
+      const first = ops.indexOf("setTransform");
+      const second = ops.lastIndexOf("setTransform");
+      expect(second).toBeGreaterThan(first);
+      expect(ops.slice(first, second)).toContain("restore");
+    });
+
+    it("lets each one act after the draw", () => {
+      const { widthOf } = drawTwo();
+      expect(widthOf("first")).toBeGreaterThan(0);
+      expect(widthOf("second")).toBeGreaterThan(0);
     });
   });
 
