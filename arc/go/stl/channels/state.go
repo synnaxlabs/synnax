@@ -149,6 +149,9 @@ func (b *buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
 // ProgramState manages channel I/O buffers and the time groups of the outputs.
 type ProgramState struct {
 	outputs
+	// digests holds the digest of each channel that the program names. Storage or a
+	// calculator picks the clocks, and a channel can leave a clock for good.
+	digests map[uint32]Digest
 	// reads holds each buffer by pointer, so Ingest and ClearReads change it in place.
 	reads map[uint32]*buffer
 	// waiting holds each buffer with series that wait for their times. ClearReads fills
@@ -187,12 +190,17 @@ type ProgramState struct {
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
 // program's outputs. A write to a channel in no group goes out with no time.
 func NewProgramState(digests []Digest, groups []Group) *ProgramState {
-	return &ProgramState{
+	ps := &ProgramState{
 		outputs: newOutputs(digests, groups),
+		digests: make(map[uint32]Digest, len(digests)),
 		reads:   make(map[uint32]*buffer),
 		inUse:   make(set.Set[uint32]),
 		awaited: make(map[uint32]telem.Alignment),
 	}
+	for _, d := range digests {
+		ps.digests[d.Key] = d
+	}
+	return ps
 }
 
 // Ingest adds external channel data to the read buffer. It records a Truncation for the

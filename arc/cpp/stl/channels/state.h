@@ -235,7 +235,7 @@ class State {
         x::telem::Timestamp next = NO_STAMP;
     };
 
-    /// @brief what the program wrote to the time of a group.
+    /// @brief what the state knows of a Group while the program runs.
     struct GroupState {
         /// @brief the timestamps of this cycle.
         Series times;
@@ -370,8 +370,8 @@ class State {
         buf->write(value);
     }
 
-    /// @brief gives every sample written this cycle a timestamp and returns the
-    /// highest timestamp it synthesized.
+    /// @brief gives every sample written this cycle to a grouped channel a timestamp
+    /// and returns the highest timestamp it synthesized.
     x::telem::Timestamp stamp_writes(x::telem::Timestamp now);
 
     /// @brief gives the body writes of out, the one writer of its group, a timestamp
@@ -415,6 +415,13 @@ public:
     State(const std::vector<Digest> &digests, const std::vector<Group> &groups);
 
     State() = default;
+
+    // Outputs point at the groups of their own state, so a copy would share them.
+    State(const State &) = delete;
+    State &operator=(const State &) = delete;
+    State(State &&) = default;
+    State &operator=(State &&) = default;
+    ~State() = default;
 
     /// @brief buffers each series of frame for reading, and moves it out of frame. The
     /// time of a series is the one that frame holds for its clock, or for its time

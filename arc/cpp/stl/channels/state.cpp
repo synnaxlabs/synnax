@@ -660,12 +660,12 @@ x::telem::Timestamp State::stamp_writes(const x::telem::Timestamp now) {
 }
 
 x::telem::Timestamp State::stamp_alone(Output &out, const x::telem::Timestamp now) {
-    auto &[times, last, writers] = *out.group;
+    auto &group = *out.group;
     std::vector<size_t> order;
     auto highest = NO_STAMP;
     if (const auto n = size_of(out.body); n > 0) {
-        order = out.write_order(size_of(times));
-        highest = std::max(now, last.next);
+        order = out.write_order(size_of(group.times));
+        highest = std::max(now, group.last.next);
         auto stamps = x::mem::make_local_shared<x::telem::Series>(
             x::telem::TIMESTAMP_T,
             n
@@ -674,11 +674,11 @@ x::telem::Timestamp State::stamp_alone(Output &out, const x::telem::Timestamp no
             stamps->write(highest);
         stamps->alignment = out.body->alignment;
         stamps->time_range = out.body->time_range;
-        append_series(times, stamps);
+        append_series(group.times, stamps);
         out.take_body();
     }
-    sort_by_time(out.samples, times, std::move(order));
-    return std::max(highest, this->break_ties(*out.group, highest, now));
+    sort_by_time(out.samples, group.times, std::move(order));
+    return std::max(highest, this->break_ties(group, highest, now));
 }
 
 x::telem::Timestamp State::stamp_shared(Output &out, const x::telem::Timestamp now) {

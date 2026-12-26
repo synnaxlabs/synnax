@@ -48,10 +48,9 @@ type group struct {
 
 // outputs holds the writes of a program and gives them timestamps.
 type outputs struct {
-	// digests holds the digest of each channel that the program names. Storage or a
-	// calculator picks the clocks, and a channel can leave a clock for good.
-	digests map[uint32]Digest
-	byKey   map[uint32]*output
+	// byKey holds the output of each channel that the program names, and of any other
+	// that it writes.
+	byKey map[uint32]*output
 	// written and writtenGroups hold what the program wrote this cycle, in the order of
 	// the first writes.
 	written       []*output
@@ -63,12 +62,9 @@ type outputs struct {
 }
 
 func newOutputs(digests []Digest, groups []Group) outputs {
-	o := outputs{
-		digests: make(map[uint32]Digest, len(digests)),
-		byKey:   make(map[uint32]*output),
-	}
+	o := outputs{byKey: make(map[uint32]*output, len(digests))}
 	for _, d := range digests {
-		o.digests[d.Key] = d
+		o.byKey[d.Key] = &output{Digest: d}
 	}
 	for _, g := range groups {
 		grp := &group{clock: g.Clock, last: lastStamp{noStamp, noStamp}}
@@ -82,8 +78,7 @@ func newOutputs(digests []Digest, groups []Group) outputs {
 func (o *outputs) output(key uint32) *output {
 	out := o.byKey[key]
 	if out == nil {
-		out = &output{Digest: o.digests[key]}
-		out.Key = key
+		out = &output{Digest: Digest{Key: key}}
 		o.byKey[key] = out
 	}
 	return out
@@ -102,7 +97,8 @@ func (o *outputs) SetClock(output, clock uint32) {
 // not count the timestamps from now through last as supplied.
 func (o *outputs) SetReserved(last telem.TimeStamp) { o.reserved = last }
 
-// flush does the work of ProgramState.Flush.
+// flush adds the writes of the cycle to fr as Flush of ProgramState describes, and
+// clears them.
 func (o *outputs) flush(
 	fr telem.Frame[uint32],
 	now telem.TimeStamp,
@@ -290,16 +286,16 @@ func sortByTime(data, times *telem.Series, order []int) {
 // that a program writes.
 const noStamp = telem.TimeStamp(math.MinInt64)
 
-// lastStamp holds what Flush wrote to the time of a group in earlier cycles: next, 1ns
+// lastStamp holds what flush wrote to the time of a group in earlier cycles: next, 1ns
 // after the last timestamp, and supplied, the last one that the program supplied. Each
 // is noStamp until the group has one.
 type lastStamp struct{ supplied, next telem.TimeStamp }
 
-// breakTies moves each timestamp written to g this cycle that is not after the
-// last one to 1ns after it, unless the program supplied it and it is below the last one
-// that the program supplied. The first one is checked against the last timestamp of g.
-// A timestamp that the clock of this cycle gave to a node, or equal to made, the one
-// that the body writes to g got, does not count as supplied. breakTies returns the last
+// breakTies moves each timestamp written to g this cycle that is not after the last one
+// to 1ns after it, unless the program supplied it and it is below the last one that the
+// program supplied. The first one is checked against the last timestamp of g. A
+// timestamp that the clock of this cycle gave to a node, or equal to made, the one that
+// the body writes to g got, does not count as supplied. breakTies returns the last
 // timestamp it moved that the program did not supply, or zero when there is none.
 func (o *outputs) breakTies(g *group, made, now telem.TimeStamp) telem.TimeStamp {
 	var (
