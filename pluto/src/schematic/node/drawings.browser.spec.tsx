@@ -59,6 +59,8 @@ interface Frame {
   size: string;
   /** matrix places the drawing in its node: it holds the turn and the scale. */
   matrix: string;
+  /** handles holds the side and place of each handle by its key, which stored lines
+   * attach to. */
   handles: Record<string, string>;
 }
 
