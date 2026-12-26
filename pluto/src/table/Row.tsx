@@ -75,16 +75,18 @@ export const Row = memo(
       cellXs.push(xCursor);
       xCursor += columns[i];
     }
+    // Only the values are stable: each render of the table makes a new corners object.
+    const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
     const borderRadii = cells.map((_, i): border.CrudeRadius | undefined => {
       const left = i === 0;
       const right = i === cells.length - 1;
       if ((!top && !last) || (!left && !right)) return undefined;
       return {
-        topLeft: top && left ? corners.topLeft : 0,
-        topRight: top && right ? corners.topRight : 0,
-        bottomRight: last && right ? corners.bottomRight : 0,
-        bottomLeft: last && left ? corners.bottomLeft : 0,
+        topLeft: top && left ? topLeft : 0,
+        topRight: top && right ? topRight : 0,
+        bottomRight: last && right ? bottomRight : 0,
+        bottomLeft: last && left ? bottomLeft : 0,
       };
     });
     return (

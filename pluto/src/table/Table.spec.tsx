@@ -20,6 +20,7 @@ import type { z } from "zod";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -749,6 +750,50 @@ describe("Table", () => {
         undefined,
         corner("bottomRight"),
       ]);
+    });
+  });
+
+  describe("renders", () => {
+    const INDICES = [0, 1, 2];
+
+    // The table hides its indicators, so all four of its corners are round. Returns the
+    // keys of the cells that render for each new set of props.
+    const renderCounted = async (props: Partial<Table.TableProps>) => {
+      const project = await client.projects.create({ name: "renders" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "renders_table",
+        rows: INDICES.map((y) => ({
+          size: ROW_SIZE,
+          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant: "text" } })),
+        })),
+        columns: INDICES.map(() => ({ size: COL_SIZE })),
+      });
+      await loadTable(wrapper, tableKey);
+      const cell = vi.spyOn(Cell.REGISTRY.text, "Cell");
+      const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
+      const element = (props: Partial<Table.TableProps>): ReactElement => (
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table visible showIndicators={false} {...props} />
+        </Table.Suspended>
+      );
+      const { rerender } = render(element(props), { wrapper });
+      await waitFor(() => expect(new Set(rendered()).size).toBe(9));
+      return (next: Partial<Table.TableProps>): string[] => {
+        cell.mockClear();
+        rerender(element(next));
+        return rendered();
+      };
+    };
+
+    it("should render only the cells that the selection takes or leaves", async () => {
+      const rerender = await renderCounted({ selected: ["11"] });
+      expect(rerender({ selected: ["12"] })).toEqual(["11", "12"]);
+    });
+
+    it("should render no cell when the table moves in its container", async () => {
+      const rerender = await renderCounted({ centered: false });
+      expect(rerender({ centered: true })).toEqual([]);
     });
   });
 
