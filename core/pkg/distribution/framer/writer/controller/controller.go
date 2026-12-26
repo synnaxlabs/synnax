@@ -162,9 +162,6 @@ func (c *Controller) release(g *Gate) Transfer {
 func (c *Controller) setAuthority(g *Gate, auth control.Authority) Transfer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !slices.Contains(c.gates, g) {
-		return Transfer{}
-	}
 	// held reads the gates before the transfer, and seal runs after it.
 	var buf [4]*Gate
 	held := c.held(buf[:0])
