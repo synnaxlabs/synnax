@@ -68,9 +68,11 @@ func (s *Service) legacyMigration(
 			if err != nil {
 				return err
 			}
+			var renames legacy.Renames
 			for _, d := range rows {
 				if err := s.move(
 					ctx, tx, ins, statuses, channels, d, paired[legacy.TypedKey(d.Key)],
+					&renames,
 				); err != nil {
 					return err
 				}
@@ -78,7 +80,7 @@ func (s *Service) legacyMigration(
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, statuses)
 		},
 	)
 }
@@ -155,6 +157,7 @@ func (s *Service) move(
 	channels *channel.Service,
 	d legacy.Device,
 	paired map[channel.Key]set.Set[string],
+	renames *legacy.Renames,
 ) error {
 	next, unknown, err := typedDevice(d)
 	if err != nil {
@@ -187,7 +190,7 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := s.Devices.NewWriter(tx)
+	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true)
 	next.Key = legacy.TypedKey(d.Key)
 	if next.Group, err = legacy.KeepGroup(
 		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),
@@ -200,6 +203,7 @@ func (s *Service) move(
 		}
 		return err
 	}
+	renames.Add(next.ResourceID(), d.Name, next.Name)
 	if len(found) > 0 && found[0].Key != next.Key {
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err

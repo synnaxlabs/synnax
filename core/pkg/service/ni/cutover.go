@@ -56,8 +56,12 @@ func (s *Service) legacyMigration(
 				statuses: statuses,
 				chassis:  make(map[legacy.Key]chassis.Key),
 				moved:    make(set.Set[uuid.UUID]),
+				renames:  new(legacy.Renames),
 			}
-			return c.run(ctx, devices)
+			if err := c.run(ctx, devices); err != nil {
+				return err
+			}
+			return c.renames.Report(ctx, tx, ins, statuses)
 		},
 	)
 }
@@ -109,7 +113,8 @@ type cutover struct {
 	statuses *status.Service
 	chassis  map[legacy.Key]chassis.Key
 	// moved holds the key of each record that the move made.
-	moved set.Set[uuid.UUID]
+	moved   set.Set[uuid.UUID]
+	renames *legacy.Renames
 }
 
 func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
@@ -215,7 +220,7 @@ func (c cutover) moveChassis(
 		Exec(ctx, c.tx); err != nil {
 		return err
 	}
-	w := c.svc.Chassis.NewWriter(c.tx)
+	w := c.svc.Chassis.NewWriter(c.tx).WithRenameIfTaken(true)
 	var modules []device.Device
 	if len(found) > 0 {
 		if c.moved.Contains(found[0].Key) {
@@ -241,6 +246,7 @@ func (c cutover) moveChassis(
 	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
+	c.renames.Add(next.ResourceID(), d.Name, next.Name)
 	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
@@ -347,7 +353,7 @@ func (c cutover) moveDevice(
 		Exec(ctx, c.tx); err != nil {
 		return err
 	}
-	w := c.svc.Devices.NewWriter(c.tx)
+	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true)
 	if len(found) > 0 {
 		if c.moved.Contains(found[0].Key) {
 			return c.drop(ctx, d, sharedResourceName)
@@ -376,6 +382,7 @@ func (c cutover) moveDevice(
 		return err
 	}
 	c.moved.Add(next.Key)
+	c.renames.Add(next.ResourceID(), d.Name, next.Name)
 	if err := legacy.ReportPorts(ctx, c.tx, c.statuses, d, unknown); err != nil {
 		return err
 	}

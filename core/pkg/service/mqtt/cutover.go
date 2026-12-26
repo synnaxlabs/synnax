@@ -131,14 +131,20 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bs}
+				m := move{
+					svc: s, tx: tx, ins: ins, d: d, bindings: bs, renames: &renames,
+				}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
 				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			return s.clearMissingBrokers(ctx, tx, ins)
 		},
@@ -223,6 +229,7 @@ type move struct {
 	ins      alamos.Instrumentation
 	d        device.Device
 	bindings map[broker.Key]*bindings
+	renames  *device.Renames
 	secrets  []secret.Key
 	certs    []certificate.Key
 }
@@ -255,12 +262,15 @@ func (m *move) run(ctx context.Context) error {
 	}
 	if next.Transport, err = m.transport(ctx, p); err == nil {
 		if next.Auth, err = m.auth(ctx, p); err == nil {
-			err = m.svc.Brokers.NewWriter(m.tx).Create(ctx, &next)
+			err = m.svc.Brokers.NewWriter(m.tx).
+				WithRenameIfTaken(true).
+				Create(ctx, &next)
 		}
 	}
 	if err != nil {
 		return m.discard(ctx, err)
 	}
+	m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
 	if err := m.reportClientCertificate(ctx, p, next); err != nil {
 		return err
 	}

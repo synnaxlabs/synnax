@@ -126,8 +126,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			if err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
+				m := move{
+					cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes, renames: &renames,
+				}
 				if err := m.run(ctx, d); err != nil {
 					return err
 				}
@@ -135,7 +138,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, cfg.Status)
 		},
 	)
 }
@@ -143,11 +146,12 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 // move moves one device. It keeps the secrets and certificates that it creates, so it
 // can delete them when it drops the device.
 type move struct {
-	cfg   ServiceConfig
-	svc   *Service
-	tx    gorp.Tx
-	ins   alamos.Instrumentation
-	nodes map[server.Key]map[slot][]string
+	cfg     ServiceConfig
+	svc     *Service
+	tx      gorp.Tx
+	ins     alamos.Instrumentation
+	nodes   map[server.Key]map[slot][]string
+	renames *device.Renames
 
 	secrets []secret.Key
 	certs   []certificate.Key
@@ -166,7 +170,9 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 		return err
 	}
 	if err = m.credentials(ctx, d, p.Connection, &next); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
+		err = m.svc.Servers.NewWriter(m.tx).
+			WithRenameIfTaken(true).
+			Create(ctx, &next)
 	}
 	if err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
@@ -177,6 +183,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 		}
 		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
 	}
+	m.renames.Add(next.ResourceID(), d.Name, next.Name)
 	if err := m.reportTimeouts(ctx, d, p.Connection, next.Connection); err != nil {
 		return err
 	}

@@ -11,21 +11,16 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/telem"
-	"go.uber.org/zap"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 )
-
-// maxListedRenames is the most renames that the status of the migration of duplicate
-// names lists.
-const maxListedRenames = 100
 
 // namedService is a service that keeps the names of its records unique.
 type namedService interface {
@@ -33,9 +28,10 @@ type namedService interface {
 }
 
 // newDuplicateNameMigration returns a migration that gives a free name, such as
-// "Overview (1)", to each stored record of services whose name another record of its
-// type holds at its place. It logs each rename, and one warning status lists them. It
-// runs after every migration that makes a record.
+// "Overview (1)", to each stored record of services whose name another record holds at
+// its place, and to the status of the record. It logs each rename, and one warning
+// status lists them. Of the services that share their names, the last one keeps a name.
+// The migration runs after every migration that makes a record.
 func newDuplicateNameMigration(
 	statuses *status.Service,
 	services ...namedService,
@@ -43,7 +39,7 @@ func newDuplicateNameMigration(
 	return migrate.New(
 		"v63_number_duplicate_names",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var renames []group.Rename
+			var renames device.Renames
 			for _, s := range services {
 				renamed, err := s.NumberDuplicateNames(ctx, tx)
 				if err != nil {
@@ -51,42 +47,17 @@ func newDuplicateNameMigration(
 				}
 				renames = append(renames, renamed...)
 			}
-			if len(renames) == 0 {
-				return nil
-			}
+			w := statuses.NewWriter(tx)
 			for _, r := range renames {
-				ins.L.Info(
-					"renamed a record whose name was taken",
-					zap.Stringer("record", r.ID),
-					zap.String("from", r.From),
-					zap.String("to", r.To),
-				)
+				// Many records own no status, and a user can delete the one of a task.
+				if err := errors.Skip(
+					w.RenameOwned(ctx, r.ID, r.To),
+					query.ErrNotFound,
+				); err != nil {
+					return err
+				}
 			}
-			s := duplicateNameStatus(renames)
-			return statuses.NewWriter(tx).Set(ctx, &s)
+			return renames.Report(ctx, tx, ins, statuses)
 		},
 	)
-}
-
-// duplicateNameStatus returns the status that lists renames.
-func duplicateNameStatus(renames []group.Rename) status.Status[any] {
-	var b strings.Builder
-	b.WriteString(
-		"Each name is now unique in its folder, its project, or the Core. The upgrade " +
-			"gave these records a new name:\n",
-	)
-	for i, r := range renames {
-		if i == maxListedRenames {
-			fmt.Fprintf(&b, "\nThe log of the Core lists %d more.", len(renames)-i)
-			break
-		}
-		noun := strings.ReplaceAll(string(r.ID.Type), "_", " ")
-		fmt.Fprintf(&b, "\n- %s `%s` is now `%s`", noun, r.From, r.To)
-	}
-	return status.Status[any]{
-		Variant:     status.VariantWarning,
-		Message:     "Renamed records with taken names",
-		Description: b.String(),
-		Time:        telem.Now(),
-	}
 }

@@ -118,14 +118,25 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
+				m := move{
+					svc:      s,
+					tx:       tx,
+					ins:      ins,
+					d:        d,
+					bindings: bindings,
+					renames:  &renames,
+				}
 				if err = m.run(ctx); err != nil {
 					return err
 				}
 				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err = renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			if err = clearMissingServers(
 				ctx, tx, s.Servers, ins, func(c *ReadConfig) **server.Key {
@@ -150,6 +161,7 @@ type move struct {
 	d        device.Device
 	bindings map[server.Key][]binding
 	secrets  []secret.Key
+	renames  *device.Renames
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -210,7 +222,9 @@ func (m *move) run(ctx context.Context) error {
 		return err
 	}
 	if next.Auth, err = m.auth(ctx, p.Auth); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
+		err = m.svc.Servers.NewWriter(m.tx).
+			WithRenameIfTaken(true).
+			Create(ctx, &next)
 	}
 	if err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
@@ -222,6 +236,7 @@ func (m *move) run(ctx context.Context) error {
 		}
 		return m.dropDevice(ctx, err)
 	}
+	m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
 	moved, err := m.moveQuery(ctx, icds, loc.query)
 	if err != nil {
 		return err

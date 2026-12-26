@@ -34,7 +34,6 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -364,26 +363,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 }
 
 // NumberDuplicateNames gives a free name to each stored task whose name another one
-// holds at its place, and to its status, and returns the renames.
+// holds at its place, and returns the renames.
 func (s *Service) NumberDuplicateNames(
 	ctx context.Context,
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
-	renames, err := s.indexes.named(s.table).NumberDuplicates(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	statuses := s.cfg.Status.NewWriter(tx)
-	for _, r := range renames {
-		// The status API can delete the status of a task that still exists.
-		if err := errors.Skip(
-			statuses.RenameOwned(ctx, r.ID, r.To),
-			query.ErrNotFound,
-		); err != nil {
-			return nil, err
-		}
-	}
-	return renames, nil
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of tasks.

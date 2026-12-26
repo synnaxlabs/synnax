@@ -113,7 +113,15 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, overrides: overrides}
+			var renames device.Renames
+			m := move{
+				cfg:       cfg,
+				svc:       s,
+				tx:        tx,
+				ins:       ins,
+				overrides: overrides,
+				renames:   &renames,
+			}
 			for _, d := range rows {
 				if err := m.run(ctx, d); err != nil {
 					return err
@@ -122,7 +130,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, cfg.Status)
 		},
 	)
 }
@@ -133,6 +141,7 @@ type move struct {
 	tx        gorp.Tx
 	ins       alamos.Instrumentation
 	overrides map[server.Key]map[location]overrideSet
+	renames   *device.Renames
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
@@ -149,7 +158,9 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		); err != nil {
 			return err
 		}
-		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
+		err = m.svc.Servers.NewWriter(m.tx).
+			WithRenameIfTaken(true).
+			Create(ctx, &next)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
@@ -160,6 +171,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	if reason != "" {
 		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason)
 	}
+	m.renames.Add(next.ResourceID(), d.Name, next.Name)
 	if len(changes) > 0 {
 		if err := device.Report(
 			ctx, m.tx, m.cfg.Status, d, "Changed limits in the update", fmt.Sprintf(
