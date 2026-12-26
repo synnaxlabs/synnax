@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -72,7 +71,7 @@ func NewStreams[RQ, RS freighter.Payload](
 type StreamServer[RQ, RS freighter.Payload] struct {
 	mu      sync.RWMutex
 	handler func(context.Context, freighter.ServerStream[RQ, RS]) error
-	address address.Address
+	address string
 	reporter
 	freighter.MiddlewareCollector
 	bufferSize int
@@ -155,7 +154,7 @@ type StreamClient[RQ, RS freighter.Payload] struct {
 // Stream implements the freighter.StreamClient interface.
 func (sc *StreamClient[RQ, RS]) Stream(
 	ctx context.Context,
-	target address.Address,
+	target string,
 ) (stream freighter.ClientStream[RQ, RS], err error) {
 	_, err = sc.Exec(
 		freighter.Context{
@@ -181,7 +180,7 @@ func (sc *StreamClient[RQ, RS]) Stream(
 				} else if sc.network != nil {
 					srv, ok := sc.network.resolveStreamTarget(target)
 					if !ok || srv.boundHandler() == nil {
-						return oCtx, address.NewTargetNotFoundError(target)
+						return oCtx, newTargetNotFoundError(target)
 					}
 					server = srv
 					targetBufferSize = srv.bufferSize

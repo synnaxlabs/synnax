@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -42,7 +41,7 @@ func errorCodec() *errors.Codec {
 // serve serves h on a new listener and returns the server and the address it bound to.
 // The server shuts down when the enclosing scope ends. Shutdown cancels the context of
 // each request in flight, as the Core does.
-func serve(h http.Handler, keepAlives bool) (*http.Server, address.Address) {
+func serve(h http.Handler, keepAlives bool) (*http.Server, string) {
 	GinkgoHelper()
 	lis := MustSucceed(net.Listen("tcp", "localhost:0"))
 	base, cancel := context.WithCancel(context.Background())
@@ -64,11 +63,11 @@ func serve(h http.Handler, keepAlives bool) (*http.Server, address.Address) {
 		Eventually(done).Should(BeClosed())
 		cancel()
 	})
-	return srv, address.Address(lis.Addr().String())
+	return srv, lis.Addr().String()
 }
 
 // serveRouter runs router and serves it. Run ends after the server shuts down.
-func serveRouter(router *fhttp.Router) address.Address {
+func serveRouter(router *fhttp.Router) string {
 	GinkgoHelper()
 	StartRun(router.Run)
 	_, addr := serve(router, true)
@@ -105,7 +104,7 @@ func (*plainUnaryClient) Report() alamos.Report { return alamos.Report{} }
 
 func (c *plainUnaryClient) Send(
 	ctx context.Context,
-	target address.Address,
+	target string,
 	req testutil.Request,
 ) (testutil.Response, error) {
 	var res testutil.Response
@@ -128,7 +127,7 @@ func (c *plainUnaryClient) Send(
 			httpReq, err := http.NewRequestWithContext(
 				fCtx,
 				http.MethodPost,
-				"http://"+target.String(),
+				"http://"+target,
 				bytes.NewReader(body),
 			)
 			if err != nil {
@@ -185,7 +184,7 @@ func (*plainStreamClient) Report() alamos.Report { return alamos.Report{} }
 
 func (c *plainStreamClient) Stream(
 	ctx context.Context,
-	target address.Address,
+	target string,
 ) (freighter.ClientStream[testutil.Request, testutil.Response], error) {
 	var stream *clientStream
 	_, err := c.Exec(
@@ -205,7 +204,7 @@ func (c *plainStreamClient) Stream(
 			header.Set("Content-Type", json.Codec.ContentType())
 			conn, res, err := (&ws.Dialer{}).DialContext(
 				fCtx,
-				"ws://"+target.String(),
+				"ws://"+target,
 				header,
 			)
 			if err != nil {
@@ -388,7 +387,7 @@ func setHeaders(h http.Header, params freighter.Params) {
 
 func responseContext(
 	res *http.Response,
-	target address.Address,
+	target string,
 	variant freighter.Variant,
 ) freighter.Context {
 	ctx := freighter.Context{

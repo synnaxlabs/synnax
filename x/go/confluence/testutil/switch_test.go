@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/address"
 	. "github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -47,7 +46,7 @@ var _ = Describe("Switch", func() {
 			cancel()
 		})
 		It("Should route values to the correct inlets", func() {
-			sw.Switch = func(ctx context.Context, i int) (address.Address, bool, error) {
+			sw.Switch = func(ctx context.Context, i int) (string, bool, error) {
 				if i%2 == 0 {
 					return "single", true, nil
 				} else {
@@ -66,7 +65,7 @@ var _ = Describe("Switch", func() {
 			Expect(double.Outlet()).To(BeClosed())
 		})
 		It("Should exit of the switch returns an error", func() {
-			sw.Switch = func(ctx context.Context, i int) (address.Address, bool, error) {
+			sw.Switch = func(ctx context.Context, i int) (string, bool, error) {
 				return "", false, errors.New("test error")
 			}
 			sw.Flow(ctx, CloseOutputInletsOnExit())
@@ -77,12 +76,12 @@ var _ = Describe("Switch", func() {
 			Expect(ctx.Wait()).To(MatchError("test error"))
 		})
 		It("Should return an error if the address can't be resolved", func() {
-			sw.Switch = func(ctx context.Context, i int) (address.Address, bool, error) {
+			sw.Switch = func(ctx context.Context, i int) (string, bool, error) {
 				return "hello", true, nil
 			}
 			sw.Flow(ctx, CloseOutputInletsOnExit(), WithAddress("toCoverThis"))
 			input.Inlet() <- 1
-			Expect(ctx.Wait()).To(MatchError(address.ErrNotFound))
+			Expect(ctx.Wait()).To(MatchError(ContainSubstring("[address] - not found")))
 		})
 	})
 })

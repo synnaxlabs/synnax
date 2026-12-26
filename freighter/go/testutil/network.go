@@ -16,16 +16,20 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/errors"
 )
+
+func newTargetNotFoundError(target string) error {
+	return errors.Newf("target %s not found: [address] - not found", target)
+}
 
 // Network is a mock network implementation that is ideal for in-memory testing
 // scenarios. It serves as a factory for unary and stream servers and clients.
 type Network[RQ, RS freighter.Payload] struct {
 	mu struct {
 		entries      []networkEntry[RQ, RS]
-		unaryRoutes  map[address.Address]*UnaryServer[RQ, RS]
-		streamRoutes map[address.Address]*StreamServer[RQ, RS]
+		unaryRoutes  map[string]*UnaryServer[RQ, RS]
+		streamRoutes map[string]*StreamServer[RQ, RS]
 		sync.RWMutex
 	}
 }
@@ -33,8 +37,8 @@ type Network[RQ, RS freighter.Payload] struct {
 // NewNetwork returns a new network that can exchange the provided message types.
 func NewNetwork[RQ, RS freighter.Payload]() *Network[RQ, RS] {
 	n := &Network[RQ, RS]{}
-	n.mu.unaryRoutes = make(map[address.Address]*UnaryServer[RQ, RS])
-	n.mu.streamRoutes = make(map[address.Address]*StreamServer[RQ, RS])
+	n.mu.unaryRoutes = make(map[string]*UnaryServer[RQ, RS])
+	n.mu.streamRoutes = make(map[string]*StreamServer[RQ, RS])
 	return n
 }
 
@@ -57,13 +61,13 @@ type networkEntry[RQ, RS freighter.Payload] struct {
 	// Error is what the handler returned, nil on success.
 	Error error
 	// Target is the address the client dialed.
-	Target address.Address
+	Target string
 }
 
 // UnaryServer returns a new freighter.UnaryServer hosted at the given address. An empty
 // host takes the next free localhost port. The server is not reachable until
 // BindHandler is called.
-func (n *Network[RQ, RS]) UnaryServer(host address.Address) *UnaryServer[RQ, RS] {
+func (n *Network[RQ, RS]) UnaryServer(host string) *UnaryServer[RQ, RS] {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	pHost := n.parseTarget(host)
@@ -80,7 +84,7 @@ func (n *Network[RQ, RS]) UnaryClient() *UnaryClient[RQ, RS] {
 }
 
 func (n *Network[RQ, RS]) resolveUnaryTarget(
-	target address.Address,
+	target string,
 ) (*UnaryServer[RQ, RS], bool) {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -93,7 +97,7 @@ func (n *Network[RQ, RS]) resolveUnaryTarget(
 // response channel given to each stream. The server is not reachable until BindHandler
 // is called.
 func (n *Network[RQ, RS]) StreamServer(
-	host address.Address,
+	host string,
 	buffer ...int,
 ) *StreamServer[RQ, RS] {
 	n.mu.Lock()
@@ -113,7 +117,7 @@ func (n *Network[RQ, RS]) StreamClient(buffers ...int) *StreamClient[RQ, RS] {
 }
 
 func (n *Network[RQ, RS]) resolveStreamTarget(
-	target address.Address,
+	target string,
 ) (*StreamServer[RQ, RS], bool) {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -121,17 +125,15 @@ func (n *Network[RQ, RS]) resolveStreamTarget(
 	return t, ok
 }
 
-func (n *Network[RQ, RS]) parseTarget(target address.Address) address.Address {
+func (n *Network[RQ, RS]) parseTarget(target string) string {
 	if target == "" {
-		return address.Address(
-			fmt.Sprintf("localhost:%v", len(n.mu.unaryRoutes)+len(n.mu.streamRoutes)),
-		)
+		return fmt.Sprintf("localhost:%v", len(n.mu.unaryRoutes)+len(n.mu.streamRoutes))
 	}
 	return target
 }
 
 func (n *Network[RQ, RS]) appendEntry(
-	target address.Address,
+	target string,
 	req RQ,
 	res RS,
 	err error,

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
@@ -97,7 +96,7 @@ var codec = errors.NewCodec(freighter.ErrorProvider())
 
 var _ = Describe("UnaryClient", func() {
 	var (
-		addr   address.Address
+		addr   string
 		pool   *Pool
 		server *unaryServer
 		client *UnaryClient[*v1.Request, *v1.Request, *v1.Response, *v1.Response]
@@ -183,7 +182,7 @@ var _ = Describe("UnaryClient", func() {
 
 var _ = Describe("StreamClient", func() {
 	var (
-		addr   address.Address
+		addr   string
 		fake   *fakeStream
 		client *StreamClient[*v1.Request, *v1.Request, *v1.Response, *v1.Response]
 	)

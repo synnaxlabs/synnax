@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
@@ -216,11 +215,11 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 var (
-	distAddr       address.Address = "distribution"
-	utAddr         address.Address = "updater_transform"
-	downsampleAddr address.Address = "downsample"
-	throttleAddr   address.Address = "throttle"
-	videoAddr      address.Address = "video"
+	distAddr       = "distribution"
+	utAddr         = "updater_transform"
+	downsampleAddr = "downsample"
+	throttleAddr   = "throttle"
+	videoAddr      = "video"
 )
 
 const (
@@ -271,8 +270,8 @@ func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
 	p.MustConnect[Response](routeOutletFrom, videoAddr, 1)
 	return &plumber.Segment[Request, Response]{
 		Pipeline:         p,
-		RouteInletsTo:    []address.Address{utAddr},
-		RouteOutletsFrom: []address.Address{videoAddr},
+		RouteInletsTo:    []string{utAddr},
+		RouteOutletsFrom: []string{videoAddr},
 	}, nil
 }
 

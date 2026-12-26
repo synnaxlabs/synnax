@@ -58,7 +58,7 @@ func (s *Service) Refused(
 	}
 	for _, l := range s.cfg.Listeners {
 		if chain, err := readChain(l.Source); err == nil {
-			add("certificate of "+string(l.Address), chain[0])
+			add("certificate of "+l.Address, chain[0])
 		}
 	}
 	var certs []Certificate

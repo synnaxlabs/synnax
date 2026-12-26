@@ -15,7 +15,6 @@ package node
 import (
 	"strconv"
 
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/types"
 )
@@ -41,7 +40,7 @@ func (k Key) String() string { return strconv.Itoa(int(k)) }
 // Node is a node of a Core, reached at Address.
 type Node struct {
 	// Address is the network address of the node.
-	Address address.Address
+	Address string
 	// Key identifies the node.
 	Key Key
 }

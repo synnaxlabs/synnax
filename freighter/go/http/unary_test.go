@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/gob"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -44,7 +43,7 @@ var (
 	unaryServerClosing          freighter.UnaryServer[testutil.Request, *closingResponse]
 	closingResponses            = make(chan *closingResponse, 1)
 	unaryClient                 freighter.UnaryClient[testutil.Request, testutil.Response]
-	unaryAddr                   address.Address
+	unaryAddr                   string
 	errFailingEncoderEncodeFail = errors.New("failing encoder: encode rejected by test")
 	errTruncatingEncoderFail    = errors.New("truncating encoder: failed partway")
 )
@@ -236,7 +235,7 @@ var _ = Describe("Unary", func() {
 	testutil.UnarySuite(func() (
 		freighter.UnaryServer[testutil.Request, testutil.Response],
 		freighter.UnaryClient[testutil.Request, testutil.Response],
-		address.Address,
+		string,
 	) {
 		return unaryServer, unaryClient, unaryAddr
 	})
@@ -266,7 +265,7 @@ var _ = Describe("Unary", func() {
 			httpReq := MustSucceed(http.NewRequestWithContext(
 				ctx,
 				http.MethodPost,
-				"http://"+unaryAddr.String()+"/",
+				"http://"+unaryAddr+"/",
 				bytes.NewReader(body),
 			))
 			httpReq.Header.Set("Content-Type", contentType)
@@ -318,7 +317,7 @@ var _ = Describe("Unary", func() {
 				)
 				req := testutil.Request{ID: 1, Message: "q"}
 				httpReq := MustSucceed(http.NewRequestWithContext(
-					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/two-encoders",
+					ctx, http.MethodPost, "http://"+unaryAddr+"/two-encoders",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
@@ -348,7 +347,7 @@ var _ = Describe("Unary", func() {
 					},
 				)
 				httpReq := MustSucceed(http.NewRequestWithContext(
-					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/two-encoders",
+					ctx, http.MethodPost, "http://"+unaryAddr+"/two-encoders",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
@@ -521,7 +520,7 @@ var _ = Describe("Unary", func() {
 				httpReq := MustSucceed(http.NewRequestWithContext(
 					ctx,
 					http.MethodPost,
-					"http://"+unaryAddr.String()+"/encode-failure",
+					"http://"+unaryAddr+"/encode-failure",
 					bytes.NewReader(body),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
@@ -552,7 +551,7 @@ var _ = Describe("Unary", func() {
 				httpReq := MustSucceed(http.NewRequestWithContext(
 					ctx,
 					http.MethodPost,
-					"http://"+unaryAddr.String()+"/encode-failure",
+					"http://"+unaryAddr+"/encode-failure",
 					bytes.NewReader(body),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
@@ -600,7 +599,7 @@ var _ = Describe("Unary", func() {
 			body := MustSucceed(json.Codec.Encode(testutil.Request{}))
 			httpReq := MustSucceed(http.NewRequestWithContext(
 				ctx, http.MethodPost,
-				"http://"+unaryAddr.String()+"/?"+query,
+				"http://"+unaryAddr+"/?"+query,
 				bytes.NewReader(body),
 			))
 			maps.Copy(httpReq.Header, headers)
@@ -616,7 +615,7 @@ var _ = Describe("Unary", func() {
 			body := MustSucceed(json.Codec.Encode(testutil.Request{}))
 			httpReq := MustSucceed(http.NewRequestWithContext(
 				ctx, http.MethodPost,
-				"http://"+unaryAddr.String()+"/",
+				"http://"+unaryAddr+"/",
 				bytes.NewReader(body),
 			))
 			httpReq.Header.Set("Content-Type", "application/json")
@@ -672,14 +671,14 @@ var _ = Describe("Unary", func() {
 
 		It("should expose the Host header as a param", func(ctx context.Context) {
 			bindParamEcho("Host")
-			Expect(post(ctx, "", nil).Message).To(Equal(unaryAddr.String()))
+			Expect(post(ctx, "", nil).Message).To(Equal(unaryAddr))
 		})
 
 		DescribeTable(
 			"should not let a query param replace the Host",
 			func(ctx context.Context, query string) {
 				bindParamEcho("Host")
-				Expect(post(ctx, query, nil).Message).To(Equal(unaryAddr.String()))
+				Expect(post(ctx, query, nil).Message).To(Equal(unaryAddr))
 			},
 			Entry("named in canonical case", "freighterctxHost=evil"),
 			Entry("named in lower case", "freighterctxhost=evil"),
@@ -719,7 +718,7 @@ var _ = Describe("Unary", func() {
 				)
 				req := testutil.Request{ID: 1, Message: "gob-only"}
 				httpReq := MustSucceed(http.NewRequestWithContext(
-					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/gob-only",
+					ctx, http.MethodPost, "http://"+unaryAddr+"/gob-only",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
@@ -741,7 +740,7 @@ var _ = Describe("Unary", func() {
 				)
 				req := testutil.Request{ID: 2, Message: "gob-only"}
 				httpReq := MustSucceed(http.NewRequestWithContext(
-					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/gob-only",
+					ctx, http.MethodPost, "http://"+unaryAddr+"/gob-only",
 					bytes.NewReader(MustSucceed(gobCodec.Encode(req))),
 				))
 				httpReq.Header.Set("Content-Type", "application/x-gob")
@@ -763,7 +762,7 @@ var _ = Describe("Unary", func() {
 				)
 				req := testutil.Request{ID: 3, Message: "round-trip"}
 				httpReq := MustSucceed(http.NewRequestWithContext(
-					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/gob-only",
+					ctx, http.MethodPost, "http://"+unaryAddr+"/gob-only",
 					bytes.NewReader(MustSucceed(gobCodec.Encode(req))),
 				))
 				httpReq.Header.Set("Content-Type", "application/x-gob")
@@ -815,7 +814,7 @@ var _ = Describe("Unary", func() {
 		) (httptestutil.Response, error) {
 			GinkgoHelper()
 			httpReq := MustSucceed(http.NewRequestWithContext(
-				ctx, http.MethodPost, "http://"+unaryAddr.String()+"/streaming",
+				ctx, http.MethodPost, "http://"+unaryAddr+"/streaming",
 				bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
 			))
 			httpReq.Header.Set("Content-Type", "application/json")
@@ -928,7 +927,7 @@ var _ = Describe("Unary", func() {
 				defer GinkgoRecover()
 				defer close(done)
 				httpReq := MustSucceed(http.NewRequestWithContext(
-					reqCtx, http.MethodPost, "http://"+unaryAddr.String()+"/streaming",
+					reqCtx, http.MethodPost, "http://"+unaryAddr+"/streaming",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
@@ -970,7 +969,7 @@ var _ = Describe("Unary", func() {
 			httpReq := MustSucceed(http.NewRequestWithContext(
 				ctx,
 				http.MethodPost,
-				"http://"+unaryAddr.String()+"/closing",
+				"http://"+unaryAddr+"/closing",
 				bytes.NewReader(
 					MustSucceed(json.Codec.Encode(testutil.Request{})),
 				),
@@ -1008,7 +1007,7 @@ var _ = Describe("Unary", func() {
 		serveCancelling := func(
 			entered chan<- struct{},
 			release <-chan struct{},
-		) (*http.Server, address.Address) {
+		) (*http.Server, string) {
 			GinkgoHelper()
 			router := MustSucceed(
 				fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
@@ -1028,14 +1027,14 @@ var _ = Describe("Unary", func() {
 		}
 		// post sends a request to addr in the background and returns the decoded
 		// error payload of the response on the returned channel.
-		post := func(ctx context.Context, addr address.Address) <-chan errors.Payload {
+		post := func(ctx context.Context, addr string) <-chan errors.Payload {
 			res := make(chan errors.Payload, 1)
 			go func() {
 				defer GinkgoRecover()
 				httpReq := MustSucceed(http.NewRequestWithContext(
 					ctx,
 					http.MethodPost,
-					"http://"+addr.String()+"/",
+					"http://"+addr+"/",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")

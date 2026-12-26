@@ -25,7 +25,6 @@ import (
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
@@ -83,7 +82,7 @@ func newStreamClient(pool *Pool) *StreamClient[
 func startPair() (
 	freighter.StreamServer[testutil.Request, testutil.Response],
 	freighter.StreamClient[testutil.Request, testutil.Response],
-	address.Address,
+	string,
 ) {
 	GinkgoHelper()
 	var (
@@ -104,7 +103,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 	var (
 		server freighter.StreamServer[testutil.Request, testutil.Response]
 		client freighter.StreamClient[testutil.Request, testutil.Response]
-		addr   address.Address
+		addr   string
 	)
 
 	BeforeAll(func() {
@@ -115,7 +114,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 	testutil.StreamSuite(func() (
 		freighter.StreamServer[testutil.Request, testutil.Response],
 		freighter.StreamClient[testutil.Request, testutil.Response],
-		address.Address,
+		string,
 	) {
 		return server, client, addr
 	})

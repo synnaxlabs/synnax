@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -345,7 +344,7 @@ var _ = Describe("Create", func() {
 			gorp.IdempotencyRecord[label.Key],
 		) (labelsResponse, error),
 		edit ...func(*bind.Replay[labelsResponse, label.Key]),
-	) address.Address {
+	) string {
 		srv := network.UnaryServer("")
 		replay := bind.Replay[labelsResponse, label.Key]{
 			Index: svc.Label.Idempotency(),

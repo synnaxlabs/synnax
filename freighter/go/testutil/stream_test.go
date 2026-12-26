@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -40,7 +39,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 	testutil.StreamSuite(func() (
 		freighter.StreamServer[testutil.Request, testutil.Response],
 		freighter.StreamClient[testutil.Request, testutil.Response],
-		address.Address,
+		string,
 	) {
 		return server, client, "localhost:0"
 	})
@@ -151,6 +150,14 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 				To(MatchError(ContainSubstring("session ended")))
 		},
 	)
+
+	It("Should return an error when no server hosts the target", func(
+		ctx SpecContext,
+	) {
+		net := testutil.NewNetwork[testutil.Request, testutil.Response]()
+		Expect(net.StreamClient().Stream(ctx, "localhost:99")).Error().
+			To(MatchError(ContainSubstring("target localhost:99 not found")))
+	})
 })
 
 // Go picks at random between the ready cases of a select, so a cancelled context and

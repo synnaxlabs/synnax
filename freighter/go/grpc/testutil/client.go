@@ -11,13 +11,13 @@ package testutil
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -34,22 +34,22 @@ const passthroughScheme = "passthrough:///"
 type Pool struct {
 	opts  []grpc.DialOption
 	mu    sync.Mutex
-	conns map[address.Address]*grpc.ClientConn
+	conns map[string]*grpc.ClientConn
 }
 
 // openPool returns a Pool that dials with opts.
 func openPool(opts ...grpc.DialOption) *Pool {
-	return &Pool{opts: opts, conns: make(map[address.Address]*grpc.ClientConn)}
+	return &Pool{opts: opts, conns: make(map[string]*grpc.ClientConn)}
 }
 
 // Acquire returns the connection to addr, and dials it on the first call.
-func (p *Pool) Acquire(addr address.Address) (*grpc.ClientConn, error) {
+func (p *Pool) Acquire(addr string) (*grpc.ClientConn, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if c, ok := p.conns[addr]; ok {
 		return c, nil
 	}
-	c, err := grpc.NewClient(passthroughScheme+addr.String(), p.opts...)
+	c, err := grpc.NewClient(passthroughScheme+addr, p.opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -102,13 +102,13 @@ func (*UnaryClient[RQ, RQT, RS, RST]) Report() alamos.Report { return report() }
 // Send implements freighter.UnaryClient.
 func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 	ctx context.Context,
-	target address.Address,
+	target string,
 	req RQ,
 ) (res RS, err error) {
 	_, err = u.MiddlewareCollector.Exec(
 		freighter.Context{
 			Context:  ctx,
-			Target:   address.Newf("%s.%s", target, u.ServiceDesc.ServiceName),
+			Target:   fmt.Sprintf("%s.%s", target, u.ServiceDesc.ServiceName),
 			Role:     freighter.RoleClient,
 			Protocol: "grpc",
 			Params:   make(freighter.Params),
@@ -129,7 +129,7 @@ func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 				oCtx = freighter.Context{
 					Context:  iCtx.Context,
 					Protocol: iCtx.Protocol,
-					Target:   address.Address(u.ServiceDesc.ServiceName),
+					Target:   u.ServiceDesc.ServiceName,
 					Params:   make(freighter.Params),
 					Role:     iCtx.Role,
 				}
@@ -181,7 +181,7 @@ func (*StreamClient[RQ, RQT, RS, RST]) Report() alamos.Report { return report() 
 // Stream implements freighter.StreamClient.
 func (s *StreamClient[RQ, RQT, RS, RST]) Stream(
 	ctx context.Context,
-	target address.Address,
+	target string,
 ) (stream freighter.ClientStream[RQ, RS], _ error) {
 	_, err := s.Exec(
 		freighter.Context{

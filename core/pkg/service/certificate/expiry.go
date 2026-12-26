@@ -264,20 +264,20 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 		}
 	}
 	for _, l := range s.cfg.Listeners {
-		key := s.ownPrefix() + string(l.Address)
+		key := s.ownPrefix() + l.Address
 		chain, err := readChain(l.Source)
 		if err != nil {
 			c.unread.Add(key)
 			s.cfg.L.Error(
 				"failed to read the certificate of a listener",
-				zap.Stringer("address", l.Address),
+				zap.String("address", l.Address),
 				zap.Error(err),
 			)
 			continue
 		}
 		add(
 			key,
-			"Certificate of "+string(l.Address),
+			"Certificate of "+l.Address,
 			newDetails(chain[0]),
 			hasP256CA(chain),
 		)
