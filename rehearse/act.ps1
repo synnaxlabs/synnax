@@ -1,6 +1,10 @@
 # Stands for the person in a rehearsal: clicks in the real windows and photographs them.
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 $A = [Windows.Automation.AutomationElement]
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class Native { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); }
+"@
 $script:photo = 0
 function Photo([string]$title) {
     $script:photo++
@@ -39,6 +43,11 @@ function Press($window, [string]$label, [int]$seconds = 20) {
             elseif ($p -is [Windows.Automation.TogglePattern]) { $p.Toggle() } else { $p.Expand() }
             Write-Host "  pressed '$($e.Current.Name)'"; Start-Sleep 2; return $true
         }
+    }
+    if ($e.Current.NativeWindowHandle) {
+        # BM_CLICK, for the buttons of an installer.
+        [void][Native]::PostMessage([IntPtr]$e.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        Write-Host "  clicked '$($e.Current.Name)'"; Start-Sleep 2; return $true
     }
     Write-Host "  '$label' has no press"; return $false
 }
