@@ -518,11 +518,11 @@ Slave struct {
         @ref on_delete restrict
     }
     name               string              {
-        @doc value    "is a human-readable name for the slave."
+        @doc value     "is a human-readable name for the slave."
         @filter
         @index sibling project
         @index sorted
-        @index space "device"
+        @index space   "device"
         @patch
         @search
     }

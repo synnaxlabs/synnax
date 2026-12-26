@@ -11,13 +11,16 @@ package service_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
@@ -46,42 +49,8 @@ var _ = Describe("Legacy device upgrade", func() {
 		ctx SpecContext,
 		store func(context.Context, *gorp.DB, rack.Key, []device.Device),
 	) {
-		node, _ := newCoreRackNode(ctx, cluster.Integration)
-		var coreRack rack.Rack
-		Expect(gorp.BindValue(
-			gorp.NewRetrieve[rack.Key, *rack.Rack]().
-				Where(gorp.Match[rack.Key, *rack.Rack](
-					func(_ gorp.Context, r *rack.Rack) (bool, error) {
-						return r.Embedded, nil
-					},
-				)),
-			&coreRack,
-		).Exec(ctx, node.DB)).To(Succeed())
-		coreRack.Integrations = []rack.Integration{
-			cluster.Integration,
-			broker.Integration,
-			environment.Integration,
-		}
-		Expect(gorp.WrapWriter[rack.Key, *rack.Rack](node.DB).Set(ctx, &coreRack)).
-			To(Succeed())
-		markChainApplied(
-			ctx,
-			node.DB,
-			types.Name[secret.Secret](),
-			secretversions.NewMigrations(coreRack.Key),
-		)
-		apiKey := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Key: uuid.New(), Name: "Sift API key"},
-		}}
-		Expect(gorp.WrapWriter[secret.Key, *secret.Secret](node.DB).Set(ctx, &apiKey)).
-			To(Succeed())
-		devices := legacyDevicesOfEveryMake()
-		for _, d := range devices {
-			if d.Make == "sift" {
-				d.Properties["api_key"] = apiKey.Base().Key.String()
-			}
-		}
-		store(ctx, node.DB, coreRack.Key, devices)
+		node, rackKey, devices := newLegacyUpgrade(ctx)
+		store(ctx, node.DB, rackKey, devices)
 
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 
@@ -113,7 +82,106 @@ var _ = Describe("Legacy device upgrade", func() {
 		Entry("from v0.62", storeReleasedDevices),
 		Entry("from the first stored shape", storeFirstShapeDevices),
 	)
+
+	It("Should number the devices of every make that share one name, and say so", func(
+		ctx SpecContext,
+	) {
+		node, rackKey, devices := newLegacyUpgrade(ctx)
+		for i := range devices {
+			devices[i].Name = "Fridge PLC"
+		}
+		storeReleasedDevices(ctx, node.DB, rackKey, devices)
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+
+		moved := lo.Reject(devices, func(d device.Device, _ int) bool {
+			return d.Make == "Acme"
+		})
+		want := []string{"Fridge PLC"}
+		for i := range len(moved) - 1 {
+			want = append(want, fmt.Sprintf("Fridge PLC (%d)", i+1))
+		}
+		records := MustSucceed(layer.Resource.Search(
+			ctx, node.DB, resource.SearchQuery{Types: []resource.Type{
+				resource.TypeCANBus,
+				resource.TypeEtherCATSlave,
+				resource.TypeHTTPServer,
+				resource.TypeKafkaCluster,
+				resource.TypeLabjackDevice,
+				resource.TypeModbusServer,
+				resource.TypeMqttBroker,
+				resource.TypeNIDevice,
+				resource.TypeOPCUAServer,
+				resource.TypeSiftEnvironment,
+			}},
+		))
+		Expect(lo.Map(records, func(r resource.Resource, _ int) string {
+			return r.Name
+		})).To(ConsistOf(want))
+
+		var statuses []status.Status[any]
+		Expect(layer.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, node.DB)).
+			To(Succeed())
+		var listed strings.Builder
+		owned := make(map[resource.ID]string)
+		for _, s := range statuses {
+			if s.Message == "Renamed records with taken names" {
+				listed.WriteString(s.Description)
+			}
+			if s.Owner != nil {
+				owned[*s.Owner] = s.Name
+			}
+		}
+		for _, r := range records {
+			Expect(owned).To(HaveKeyWithValue(r.ID, r.Name))
+			if r.Name != "Fridge PLC" {
+				Expect(strings.Count(listed.String(), "is now `"+r.Name+"`")).
+					To(Equal(1), r.Name)
+			}
+		}
+	})
 })
+
+// newLegacyUpgrade returns a node that has not opened a layer, the key of its rack,
+// which can hold a device of every make, and the devices of an upgrade spec.
+func newLegacyUpgrade(ctx SpecContext) (testutil.Node, rack.Key, []device.Device) {
+	GinkgoHelper()
+	node, _ := newCoreRackNode(ctx, cluster.Integration)
+	var coreRack rack.Rack
+	Expect(gorp.BindValue(
+		gorp.NewRetrieve[rack.Key, *rack.Rack]().
+			Where(gorp.Match[rack.Key, *rack.Rack](
+				func(_ gorp.Context, r *rack.Rack) (bool, error) {
+					return r.Embedded, nil
+				},
+			)),
+		&coreRack,
+	).Exec(ctx, node.DB)).To(Succeed())
+	coreRack.Integrations = []rack.Integration{
+		cluster.Integration,
+		broker.Integration,
+		environment.Integration,
+	}
+	Expect(gorp.WrapWriter[rack.Key, *rack.Rack](node.DB).Set(ctx, &coreRack)).
+		To(Succeed())
+	markChainApplied(
+		ctx,
+		node.DB,
+		types.Name[secret.Secret](),
+		secretversions.NewMigrations(coreRack.Key),
+	)
+	apiKey := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Key: uuid.New(), Name: "Sift API key"},
+	}}
+	Expect(gorp.WrapWriter[secret.Key, *secret.Secret](node.DB).Set(ctx, &apiKey)).
+		To(Succeed())
+	devices := legacyDevicesOfEveryMake()
+	for _, d := range devices {
+		if d.Make == "sift" {
+			d.Properties["api_key"] = apiKey.Base().Key.String()
+		}
+	}
+	return node, coreRack.Key, devices
+}
 
 // storeFirstShapeDevices stores devices on rackKey in the first stored shape, with no
 // device migration applied, so that the whole device chain runs.

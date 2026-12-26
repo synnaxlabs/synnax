@@ -77,6 +77,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		// RenameIfTaken gives a slave whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created slaves with their keys.
 	CreateResponse struct {
@@ -130,7 +133,9 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Slave.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.Slave.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Slaves {
 		req.Slaves[i].Status = nil
 		if err := w.Create(ctx, &req.Slaves[i]); err != nil {

@@ -49,6 +49,7 @@ type indexes struct {
 	writesChannel       *gorp.KeyReference[Key, *Broker, channel.Key]
 	edgeCommandsChannel *gorp.KeyReference[Key, *Broker, channel.Key]
 	search              *gorp.SearchIndex[Key, *Broker]
+	sibling             *gorp.UniqueIndex[Key, *Broker, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -355,6 +356,29 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex("device", siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Broker records.
+func siblingOf(e *Broker) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Broker],
+) group.NamedTable[Key, *Broker] {
+	return group.NamedTable[Key, *Broker]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Broker, name string) { e.Name = name },
 	}
 }
 
@@ -364,6 +388,7 @@ func (i indexes) all() []gorp.Index[Key, *Broker] {
 	return []gorp.Index[Key, *Broker]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

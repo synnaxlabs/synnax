@@ -63,6 +63,9 @@ func (v *view) DecodeOrc(r *orc.Reader) error {
 	return err
 }
 
+// gauge stands in for a record that shares its names with the views.
+type gauge struct{ view }
+
 // placeOfView returns the place of v: its folder, or its unit with no folder.
 func placeOfView(v *view) (group.Sibling, bool) {
 	s := group.Sibling{Parent: v.Group, Name: v.Name}
@@ -80,7 +83,7 @@ var _ = Describe("NamedTable", func() {
 	// open opens the views of db.
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		index := group.NewNameIndex(resource.TypeSchematic, placeOfView)
+		index := group.NewNameIndex("view", placeOfView)
 		views = group.NamedTable[string, *view]{
 			Type: resource.TypeSchematic,
 			Table: MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *view]{
@@ -340,5 +343,98 @@ var _ = Describe("NamedTable", func() {
 				"1": "Overview", "2": "Overview", "3": "Pumps", "4": "Pumps",
 			}))
 		})
+
+		// numberShared stores views and gauges, which share their names, as an older
+		// release did. It numbers the views, then the gauges, and returns the renames.
+		numberShared := func(
+			ctx context.Context,
+			storedViews []*view,
+			storedGauges []*gauge,
+		) []group.Rename {
+			GinkgoHelper()
+			Expect(gorp.WrapWriter[string, *view](db).Set(ctx, storedViews...)).
+				To(Succeed())
+			Expect(gorp.WrapWriter[string, *gauge](db).Set(ctx, storedGauges...)).
+				To(Succeed())
+			StartRun(db.Run)
+			open(ctx)
+			placeOfGauge := func(g *gauge) (group.Sibling, bool) {
+				return placeOfView(&g.view)
+			}
+			index := group.NewNameIndex("view", placeOfGauge)
+			gauges := group.NamedTable[string, *gauge]{
+				Type: resource.TypeSymbol,
+				Table: MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *gauge]{
+					DB:      db,
+					Name:    string(resource.TypeSymbol),
+					Indexes: []gorp.Index[string, *gauge]{index},
+				})),
+				Index:     index,
+				SiblingOf: placeOfGauge,
+				SetName:   func(g *gauge, name string) { g.Name = name },
+			}
+			var renames []group.Rename
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				for _, number := range []func(
+					context.Context, gorp.Tx,
+				) ([]group.Rename, error){
+					views.NumberDuplicates, gauges.NumberDuplicates,
+				} {
+					renamed, err := number(ctx, tx)
+					if err != nil {
+						return err
+					}
+					renames = append(renames, renamed...)
+				}
+				return nil
+			})).To(Succeed())
+			return renames
+		}
+
+		It("Should keep a name in the last of the tables that share a space", func(
+			ctx SpecContext,
+		) {
+			Expect(numberShared(ctx,
+				[]*view{
+					{Key: "1", Name: "Overview", Project: stand3},
+					{Key: "2", Name: "Overview", Project: stand4},
+					{Key: "3", Name: "Pumps"},
+				},
+				[]*gauge{
+					{view{Key: "1", Name: "Overview", Project: stand3}},
+					{view{Key: "2", Name: "Pumps", Project: stand4}},
+				},
+			)).To(Equal([]group.Rename{
+				rename("3", "Pumps", "Pumps (1)"),
+				rename("1", "Overview", "Overview (1)"),
+			}))
+		})
+
+		It("Should give no number that a record of another table holds", func(
+			ctx SpecContext,
+		) {
+			Expect(numberShared(ctx,
+				[]*view{{Key: "1", Name: "Overview"}, {Key: "2", Name: "Overview"}},
+				[]*gauge{{view{Key: "1", Name: "Overview (1)"}}},
+			)).To(Equal([]group.Rename{rename("2", "Overview", "Overview (2)")}))
+		})
+	})
+
+	Describe("Rename", func() {
+		DescribeTable("Should name the kind of the record and both names", func(
+			t resource.Type,
+			text string,
+		) {
+			Expect(group.Rename{
+				ID: resource.ID{Type: t, Key: "1"}, From: "PLC", To: "PLC (1)",
+			}.String()).To(Equal(text))
+		},
+			Entry("a schematic", resource.TypeSchematic,
+				"schematic `PLC` is now `PLC (1)`"),
+			Entry("an NI device", resource.TypeNIDevice,
+				"NI device `PLC` is now `PLC (1)`"),
+			Entry("a Modbus server", resource.TypeModbusServer,
+				"Modbus server `PLC` is now `PLC (1)`"),
+		)
 	})
 })

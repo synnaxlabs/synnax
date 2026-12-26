@@ -106,9 +106,9 @@ Camera struct {
     name      string        {
         @doc value         "is a human-readable name for the camera."
         @filter
-        @index sibling project
+        @index sibling     project
         @index sorted
-        @index space "device"
+        @index space       "device"
         @patch
         @search
         @validate required

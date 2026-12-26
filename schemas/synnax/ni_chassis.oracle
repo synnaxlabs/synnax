@@ -32,11 +32,11 @@ Chassis struct {
         @ref on_delete restrict
     }
     name          string       {
-        @doc value    "is a human-readable name for the chassis."
+        @doc value     "is a human-readable name for the chassis."
         @filter
         @index sibling project
         @index sorted
-        @index space "device"
+        @index space   "device"
         @patch
         @search
     }

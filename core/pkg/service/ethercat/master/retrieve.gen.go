@@ -44,6 +44,7 @@ type indexes struct {
 	group        *gorp.KeyReference[Key, *Master, group.Key]
 	project      *gorp.KeyReference[Key, *Master, project.Key]
 	search       *gorp.SearchIndex[Key, *Master]
+	sibling      *gorp.UniqueIndex[Key, *Master, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -136,6 +137,29 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex("device", siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Master records.
+func siblingOf(e *Master) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Master],
+) group.NamedTable[Key, *Master] {
+	return group.NamedTable[Key, *Master]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Master, name string) { e.Name = name },
 	}
 }
 
@@ -146,6 +170,7 @@ func (i indexes) all() []gorp.Index[Key, *Master] {
 		i.name,
 		i.interfaceVal,
 		i.search,
+		i.sibling,
 	}
 }
 

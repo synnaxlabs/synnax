@@ -31,8 +31,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -139,6 +142,56 @@ var _ = Describe("Duplicate names of an older release", func() {
 		description := told(ctx, l)[0].Description
 		Expect(strings.Count(description, "\n- ")).To(Equal(100))
 		Expect(description).To(HaveSuffix("The log of the Core lists 2 more."))
+	})
+
+	It("Should number NI devices and keep the name of a chassis", func(
+		ctx SpecContext,
+	) {
+		const name = "NI 9205"
+		var module ni.Device
+		rk := rack.NewKey(n.Identity.HostKey, 1)
+		Expect(gorp.WrapWriter[chassis.Key, *chassis.Chassis](n.DB).Set(
+			ctx, &chassis.Chassis{Key: uuid.New(), Rack: rk, Name: name, Model: "PXIe"},
+		)).To(Succeed())
+		for i := range 2 {
+			module = ni.Device{Key: uuid.New(), Rack: rk, Name: name, Model: name}
+			module.ResourceName = fmt.Sprintf("Dev%d", i)
+			Expect(gorp.WrapWriter[ni.Key, *ni.Device](n.DB).Set(ctx, &module)).
+				To(Succeed())
+		}
+		Expect(gorp.WrapWriter[status.Key, *status.Status[any]](n.DB).Set(
+			ctx, &status.Status[any]{
+				Key:     "module",
+				Owner:   new(module.ResourceID()),
+				Name:    name,
+				Variant: status.VariantSuccess,
+				Message: "Device present",
+			},
+		)).To(Succeed())
+		l := MustOpenContext(layer.Open(ctx, n))
+		var chassisStored []chassis.Chassis
+		Expect(l.NI.Chassis.NewRetrieve().Entries(&chassisStored).Exec(ctx, n.DB)).
+			To(Succeed())
+		Expect(chassisStored).To(ConsistOf(HaveField("Name", name)))
+		var modules []ni.Device
+		Expect(l.NI.Devices.NewRetrieve().Entries(&modules).Exec(ctx, n.DB)).
+			To(Succeed())
+		Expect(modules).To(ConsistOf(
+			HaveField("Name", name+" (1)"), HaveField("Name", name+" (2)"),
+		))
+		Expect(told(ctx, l)[0].Description).To(SatisfyAll(
+			ContainSubstring("\n- NI device `NI 9205` is now `NI 9205 (1)`"),
+			ContainSubstring("\n- NI device `NI 9205` is now `NI 9205 (2)`"),
+		))
+		By("renaming the status of a device with it")
+		var owned status.Status[any]
+		Expect(l.Status.NewRetrieve[any]().
+			Where(status.MatchOwners[any](module.ResourceID())).
+			Entry(&owned).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(owned.Name).To(Equal(MustSucceed(l.Resource.Names(
+			ctx, n.DB, []resource.ID{module.ResourceID()},
+		))[0]))
 	})
 
 	It("Should number the records of each type with unique names", func(
