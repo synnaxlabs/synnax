@@ -10,10 +10,10 @@
 import { id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { type role } from "@/access/role";
-import { ValidationError } from "@/errors";
-import { type project } from "@/project";
-import { type query } from "@/query";
+import type { role } from "@/access/role";
+import { ValidationError } from "@/index";
+import type { project } from "@/project";
+import type { query } from "@/query";
 import { CERTIFICATE, createTestClient } from "@/testutil";
 
 const client = createTestClient();
