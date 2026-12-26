@@ -485,6 +485,7 @@ nanokelvins
 navigations
 nbirth
 ncmd
+nctx
 ndeath
 needrestart
 neondatabase
@@ -542,6 +543,7 @@ nrse
 nsis
 ntdll
 nvme
+nyquist
 nzdt
 nzst
 objcopy
