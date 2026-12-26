@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type xy } from "@synnaxlabs/x";
+import { box, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -25,49 +25,63 @@ import { value } from "@/vis/value/aether";
 
 const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 300 });
 
-const cell = (x: number, y: number, width = 60, height = 30): box.Box =>
-  box.construct({ x, y }, { width, height });
+// The last row and the last column start past the edge of the region.
+const COLUMNS = { A: 60, B: 340, C: 60 };
+const ROWS = { "1": 30, "2": 270, "3": 30 };
 
-// clip makes each drawn cell scissor its own box, which is how drawn() sees it. A cell
-// with no text draws nothing, so each cell shows a value.
-const cellChild = (b: box.Box): MountChild => ({
+const lanes = (sizes: Record<string, number>) =>
+  Object.entries(sizes).map(([key, size]) => ({ key, size }));
+
+const cellChild = (at: string, children: Record<string, MountChild>): MountChild => ({
+  type: table.Cell.TYPE,
+  state: { column: at[0], row: at[1] },
+  children,
+});
+
+const size = { width: 60, height: 30 };
+
+// A value with no text draws nothing, so each cell shows one.
+const createNumber = (): MountChild => ({
   type: value.Value.TYPE,
   state: {
-    box: b,
+    box: box.construct(xy.ZERO, size),
     clip: true,
     telem: telemTest.numberSourceSpec(telemTest.source<number>(1)),
   },
 });
 
+const valueKey = (at: string): string => `${at}-value`;
+
+/** Mounts a table with a number in each cell named, such as "A1". */
 const mount = (
-  cells: Record<string, box.Box>,
+  cells: string[],
   state: Partial<z.input<typeof table.tableStateZ>> = {},
 ) => {
   const recorder = canvasTest.record();
   const h = renderAether(table.Table, {
-    state: { region: REGION, ...state },
+    state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS), ...state },
     render: recorder,
-    registry: value.REGISTRY,
+    registry: { ...table.REGISTRY, ...value.REGISTRY },
     children: Object.fromEntries(
-      Object.entries(cells).map(([key, b]) => [key, cellChild(b)]),
+      cells.map((at) => [at, cellChild(at, { [valueKey(at)]: createNumber() })]),
     ),
   });
   const draw = (): void => {
     recorder.clear();
     h.component.render();
   };
-  const drawn = (): box.Box[] =>
-    recorder.upper2d.calls
-      .filter((c) => c.op === "scissor")
-      .map((c) => c.args[0] as box.Box);
-  const origin = (): xy.XY => {
-    // The recorder's device pixel ratio is 1, so the translation is in drawing units.
-    const set = recorder.upper2d.raw.calls.find((c) => c.op === "setTransform");
-    if (set == null) throw new Error("no cell drew");
-    const [, , , , x, y] = set.args as number[];
-    return { x, y };
+  // Where the top left of each cell drawn is on the canvas. The recorder's device pixel
+  // ratio is 1, so a translation is in drawing units.
+  const drawn = (): xy.XY[] =>
+    recorder.upper2d.raw.calls
+      .filter(({ op }) => op === "setTransform")
+      .map(({ args }) => ({ x: Number(args[4]), y: Number(args[5]) }));
+  const valueOf = (at: string): value.Value => {
+    const found = h.child<table.Cell>(at).getChild<value.Value>(valueKey(at));
+    if (found == null) throw new Error(`no value in ${at}`);
+    return found;
   };
-  return { h, recorder, draw, drawn, origin };
+  return { h, recorder, draw, drawn, valueOf };
 };
 
 describe("aether Table", () => {
@@ -75,48 +89,68 @@ describe("aether Table", () => {
     describeChildRenders(table.Table, { region: REGION });
   });
 
-  describe("origin", () => {
-    it("draws cells relative to the top left of the region", () => {
-      const { draw, origin } = mount({ a: cell(0, 0) });
+  describe("placement", () => {
+    it("draws a cell where its column and its row start", () => {
+      const { draw, drawn } = mount(["A1", "B1", "A2", "B2"]);
       draw();
-      expect(origin()).toEqual(box.topLeft(REGION));
+      expect(drawn()).toEqual([
+        { x: 100, y: 50 },
+        { x: 160, y: 50 },
+        { x: 100, y: 80 },
+        { x: 160, y: 80 },
+      ]);
     });
 
-    it("shifts the origin back by the scroll offset", () => {
-      const { draw, origin } = mount(
-        { a: cell(40, 120) },
-        { scroll: { x: 40, y: 120 } },
-      );
+    it("moves the cells after a column and a row that change size", () => {
+      const { h, draw, drawn } = mount(["A1", "B2"]);
+      h.setState((p) => ({
+        ...p,
+        columns: lanes({ ...COLUMNS, A: 75 }),
+        rows: lanes({ ...ROWS, "1": 40 }),
+      }));
       draw();
-      expect(origin()).toEqual({ x: 100 - 40, y: 50 - 120 });
+      expect(drawn()).toEqual([
+        { x: 100, y: 50 },
+        { x: 175, y: 90 },
+      ]);
     });
 
-    it("adds the offset to the origin, and takes the scroll from it", () => {
-      const { h, draw, origin } = mount({ a: cell(0, 0) }, { offset: { x: 30, y: 7 } });
+    it("moves the cells of a column to its new place", () => {
+      const { h, draw, drawn } = mount(["A1", "B1"]);
+      h.setState((p) => ({ ...p, columns: lanes({ B: 340, A: 60 }) }));
       draw();
-      expect(origin()).toEqual({ x: 130, y: 57 });
+      expect(drawn()).toEqual([
+        { x: 440, y: 50 },
+        { x: 100, y: 50 },
+      ]);
+    });
+
+    it("draws nothing for a cell in a row that is gone", () => {
+      const { h, draw, drawn } = mount(["A1", "A2"]);
+      h.setState((p) => ({ ...p, rows: lanes({ "2": 270 }) }));
+      draw();
+      expect(drawn()).toEqual([{ x: 100, y: 50 }]);
+    });
+
+    it("adds the offset to each place, and takes the scroll from it", () => {
+      const { h, draw, drawn } = mount(["A1"], { offset: { x: 30, y: 7 } });
+      draw();
+      expect(drawn()).toEqual([{ x: 130, y: 57 }]);
       h.setState((p) => ({ ...p, scroll: { x: 10, y: 20 } }));
       draw();
-      expect(origin()).toEqual({ x: 120, y: 37 });
-    });
-
-    it("moves the origin when the scroll changes", () => {
-      const { h, draw, origin } = mount({ a: cell(0, 0) });
-      h.setState((p) => ({ ...p, scroll: { x: 10, y: 20 } }));
-      draw();
-      expect(origin()).toEqual({ x: 90, y: 30 });
+      expect(drawn()).toEqual([{ x: 120, y: 37 }]);
     });
   });
 
   describe("clipping", () => {
     it("leaves the clip to the loop", () => {
-      const { recorder, draw } = mount({ a: cell(0, 0) });
+      const { recorder, draw } = mount(["A1"]);
       draw();
       expect(recorder.scissorCalls).toEqual([]);
     });
 
     it("asks the loop to draw in the region while scrolled", () => {
-      const { recorder, h } = mount({ a: cell(40, 120) });
+      const { recorder, h } = mount(["A1"]);
       recorder.clear();
       h.setState((p) => ({ ...p, scroll: { x: 40, y: 120 } }));
       expect(recorder.loopCalls.at(-1)?.args[0].region).toEqual(REGION);
@@ -124,70 +158,51 @@ describe("aether Table", () => {
   });
 
   describe("culling", () => {
-    it("draws every cell inside the region", () => {
-      const boxes = { a: cell(0, 0), b: cell(60, 0), c: cell(0, 30) };
-      const { draw, drawn } = mount(boxes);
+    it.each([
+      ["bottom", "A3"],
+      ["right", "C1"],
+    ])("skips a cell past the %s of the region", (_, past) => {
+      const { draw, drawn } = mount(["A1", past]);
       draw();
-      expect(drawn()).toEqual([boxes.a, boxes.b, boxes.c]);
+      expect(drawn()).toEqual([{ x: 100, y: 50 }]);
     });
 
-    it("skips a cell past the bottom of the region", () => {
-      const boxes = { a: cell(0, 0), b: cell(0, 400) };
-      const { draw, drawn } = mount(boxes);
+    it("lays out no cell past the edge of the region", () => {
+      const { draw, valueOf } = mount(["A1", "A3"]);
+      const [shown, past] = ["A1", "A3"].map((at) => vi.spyOn(valueOf(at), "layout"));
       draw();
-      expect(drawn()).toEqual([boxes.a]);
-    });
-
-    it("skips a cell past the right of the region", () => {
-      const boxes = { a: cell(0, 0), b: cell(500, 0) };
-      const { draw, drawn } = mount(boxes);
-      draw();
-      expect(drawn()).toEqual([boxes.a]);
+      expect(shown).toHaveBeenCalled();
+      expect(past).not.toHaveBeenCalled();
     });
 
     it("draws a cell that only partly overlaps the region", () => {
       // The value centers its text, so the top 20 px of the cell hold it.
-      const boxes = { a: cell(0, 280) };
-      const { draw, drawn } = mount(boxes);
+      const { draw, drawn } = mount(["A3"], { scroll: { x: 0, y: 20 } });
       draw();
-      expect(drawn()).toEqual([boxes.a]);
+      expect(drawn()).toEqual([{ x: 100, y: 330 }]);
     });
 
-    it("skips a cell that only touches the edge of the region", () => {
-      const boxes = { a: cell(0, 300) };
-      const { draw, drawn } = mount(boxes);
-      draw();
-      expect(drawn()).toEqual([]);
-    });
-
-    it("draws a cell the scroll brings into view", () => {
-      const boxes = { a: cell(0, 400) };
-      const { h, draw, drawn } = mount(boxes);
-      draw();
-      expect(drawn()).toEqual([]);
+    it("draws a cell that the scroll brings into view", () => {
+      const { h, draw, drawn } = mount(["A3"]);
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 200 } }));
       draw();
-      expect(drawn()).toEqual([boxes.a]);
+      expect(drawn()).toEqual([{ x: 100, y: 150 }]);
     });
 
     it("skips a cell the offset takes out of view until it scrolls back", () => {
-      const boxes = { a: cell(0, 250) };
-      const { h, draw, drawn } = mount(boxes, { offset: { x: 0, y: 60 } });
+      const { h, draw, drawn } = mount(["A2"], { offset: { x: 0, y: 280 } });
       draw();
       expect(drawn()).toEqual([]);
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 60 } }));
       draw();
-      expect(drawn()).toEqual([boxes.a]);
+      expect(drawn()).toEqual([{ x: 100, y: 300 }]);
     });
 
     it("skips a cell the scroll takes out of view", () => {
-      const boxes = { a: cell(0, 0), b: cell(0, 250) };
-      const { h, draw, drawn } = mount(boxes);
+      const { h, draw, drawn } = mount(["A1", "A2"]);
+      h.setState((p) => ({ ...p, scroll: { x: 0, y: 30 } }));
       draw();
-      expect(drawn()).toEqual([boxes.a, boxes.b]);
-      h.setState((p) => ({ ...p, scroll: { x: 0, y: 200 } }));
-      draw();
-      expect(drawn()).toEqual([boxes.b]);
+      expect(drawn()).toEqual([{ x: 100, y: 50 }]);
     });
   });
 
@@ -195,15 +210,20 @@ describe("aether Table", () => {
     it("shares the style of the first cell that has one", () => {
       const recorder = canvasTest.record();
       const h = renderAether(table.Table, {
-        state: { region: REGION },
+        state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
         render: recorder,
-        registry: { ...value.REGISTRY, ...bandStrip.REGISTRY },
+        registry: { ...table.REGISTRY, ...value.REGISTRY, ...bandStrip.REGISTRY },
         children: {
-          bar: {
-            type: bandStrip.BandStrip.TYPE,
-            state: { box: cell(0, 0, 60, 3), scale: { bands: [], smooth: false } },
-          },
-          a: cellChild(cell(0, 0)),
+          A1: cellChild("A1", {
+            bar: {
+              type: bandStrip.BandStrip.TYPE,
+              state: {
+                box: box.construct(0, 0, 60, 3),
+                scale: { bands: [], smooth: false },
+              },
+            },
+          }),
+          B1: cellChild("B1", { number: createNumber() }),
         },
       });
       recorder.clear();
@@ -214,39 +234,73 @@ describe("aether Table", () => {
     });
   });
 
+  describe("a cell of two parts", () => {
+    const drawTwo = () => {
+      const recorder = canvasTest.record();
+      const h = renderAether(table.Table, {
+        state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
+        render: recorder,
+        registry: { ...table.REGISTRY, ...value.REGISTRY },
+        children: {
+          A1: cellChild("A1", { first: createNumber(), second: createNumber() }),
+        },
+      });
+      recorder.clear();
+      h.component.render();
+      const widthOf = (part: string) =>
+        h.child<table.Cell>("A1").getChild<value.Value>(part)?.state.width;
+      return { ops: recorder.upper2d.raw.calls.map(({ op }) => op), widthOf };
+    };
+
+    it("puts the canvas back between them", () => {
+      const { ops } = drawTwo();
+      const first = ops.indexOf("setTransform");
+      const second = ops.lastIndexOf("setTransform");
+      expect(second).toBeGreaterThan(first);
+      expect(ops.slice(first, second)).toContain("restore");
+    });
+
+    it("lets each one act after the draw", () => {
+      const { widthOf } = drawTwo();
+      expect(widthOf("first")).toBeGreaterThan(0);
+      expect(widthOf("second")).toBeGreaterThan(0);
+    });
+  });
+
   describe("hidden cells", () => {
     it("draws nothing for a hidden cell", () => {
-      const boxes = { a: cell(0, 0), b: cell(60, 0) };
-      const { draw, drawn } = mount(boxes, { hidden: ["a"] });
+      const { draw, drawn } = mount(["A1", "B1"], { hidden: ["A1"] });
       draw();
-      expect(drawn()).toEqual([boxes.b]);
+      expect(drawn()).toEqual([{ x: 160, y: 50 }]);
     });
 
     it("draws a cell again once it is no longer hidden", () => {
-      const boxes = { a: cell(0, 0), b: cell(60, 0) };
-      const { h, draw, drawn } = mount(boxes, { hidden: ["a"] });
+      const { h, draw, drawn } = mount(["A1", "B1"], { hidden: ["A1"] });
       h.setState((p) => ({ ...p, hidden: [] }));
       draw();
-      expect(drawn()).toEqual([boxes.a, boxes.b]);
+      expect(drawn()).toEqual([
+        { x: 100, y: 50 },
+        { x: 160, y: 50 },
+      ]);
     });
   });
 
   describe("visibility", () => {
     it("draws no cells while hidden", () => {
-      const { draw, drawn } = mount({ a: cell(0, 0) }, { visible: false });
+      const { draw, drawn } = mount(["A1"], { visible: false });
       draw();
       expect(drawn()).toEqual([]);
     });
 
     it("leaves the canvas on becoming hidden", () => {
-      const { recorder, h } = mount({ a: cell(0, 0) });
+      const { recorder, h } = mount(["A1"]);
       recorder.clear();
       h.setState((p) => ({ ...p, visible: false }));
       expect(recorder.removeCalls).toEqual([`${table.Table.TYPE}-${h.component.key}`]);
     });
 
     it("leaves the canvas on delete", () => {
-      const { recorder, h } = mount({ a: cell(0, 0) });
+      const { recorder, h } = mount(["A1"]);
       recorder.clear();
       h.unmount();
       expect(recorder.removeCalls).toEqual([`${table.Table.TYPE}-${h.component.key}`]);
@@ -255,25 +309,25 @@ describe("aether Table", () => {
 
   describe("render requests", () => {
     it("requests a render when the state changes", () => {
-      const { recorder, h } = mount({ a: cell(0, 0) });
+      const { recorder, h } = mount(["A1"]);
       recorder.clear();
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
       expect(recorder.loopCalls).toHaveLength(1);
     });
 
-    it("asks the loop to clear its region on the 2D canvases only", () => {
-      const { recorder, h } = mount({ a: cell(0, 0) }, { clearOverScan: 5 });
+    it("asks the loop to clear its region on the canvas that cells draw on", () => {
+      const { recorder, h } = mount(["A1"], { clearOverScan: 5 });
       recorder.clear();
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
       expect(recorder.loopCalls[0].args[0]).toMatchObject({
         region: REGION,
         overscan: { x: 5, y: 5 },
-        canvases: ["upper2d", "lower2d"],
+        canvases: ["upper2d"],
       });
     });
 
     it("requests no render while hidden", () => {
-      const { recorder, h } = mount({ a: cell(0, 0) });
+      const { recorder, h } = mount(["A1"]);
       recorder.clear();
       h.setState((p) => ({ ...p, visible: false }));
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
@@ -284,17 +338,19 @@ describe("aether Table", () => {
   it("draws a text cell", () => {
     const recorder = canvasTest.record();
     const h = renderAether(table.Table, {
-      state: { region: REGION },
+      state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
       render: recorder,
-      registry: stringValue.REGISTRY,
+      registry: { ...table.REGISTRY, ...stringValue.REGISTRY },
       children: {
-        a: {
-          type: stringValue.StringValue.TYPE,
-          state: {
-            box: cell(0, 0),
-            telem: telemTest.stringSourceSpec(telemTest.source<string>("Open")),
+        A1: cellChild("A1", {
+          text: {
+            type: stringValue.StringValue.TYPE,
+            state: {
+              box: box.construct(xy.ZERO, size),
+              telem: telemTest.stringSourceSpec(telemTest.source<string>("Open")),
+            },
           },
-        },
+        }),
       },
     });
     recorder.clear();
@@ -304,24 +360,59 @@ describe("aether Table", () => {
   });
 
   describe("cell failures", () => {
-    it("reports a failing cell instead of throwing", () => {
-      const { h, draw } = mount({ a: cell(0, 0) });
-      vi.spyOn(h.child<value.Value>("a"), "draw").mockImplementation(() => {
+    const failFirst = () => {
+      const m = mount(["A1", "B1"]);
+      vi.spyOn(m.valueOf("A1"), "draw").mockImplementation(() => {
         throw new Error("cell blew up");
       });
-      expect(() => draw()).not.toThrow();
+      m.draw();
+      return m;
+    };
+
+    it("reports a failing cell instead of throwing", () => {
+      const { h } = failFirst();
       expect(h.providers.status?.state.statuses.at(-1)?.message).toEqual(
         "Failed to render table",
       );
     });
 
     it("draws the cells after a failing cell", () => {
-      const { h, draw, drawn } = mount({ a: cell(0, 0), b: cell(0, 30) });
-      vi.spyOn(h.child<value.Value>("a"), "draw").mockImplementation(() => {
-        throw new Error("cell blew up");
-      });
-      draw();
-      expect(drawn()).toEqual([cell(0, 30)]);
+      const { drawn } = failFirst();
+      expect(drawn()).toEqual([{ x: 160, y: 50 }]);
     });
+  });
+
+  describe("a cell that loses its value", () => {
+    const eraseFirst = () => {
+      const m = mount(["A1", "B1"]);
+      m.draw();
+      m.recorder.clear();
+      m.h.deleteChild("A1", valueKey("A1"));
+      return m;
+    };
+
+    it("asks to clear only where the value was", () => {
+      const { recorder } = eraseFirst();
+      const damage = recorder.loopCalls.at(-1)?.args[0].damage?.() ?? [];
+      const at = (x: number) => box.construct({ x, y: 50 }, size);
+      expect(damage).toHaveLength(1);
+      expect(box.areaIsZero(box.intersection(damage[0], at(100)))).toBe(false);
+      expect(box.right(damage[0])).toBeLessThan(box.right(at(100)));
+    });
+
+    it("draws the value no more", () => {
+      const { draw, drawn } = eraseFirst();
+      draw();
+      expect(drawn()).toEqual([{ x: 160, y: 50 }]);
+    });
+  });
+
+  it("asks for a render when a cell goes to another row", () => {
+    const { h, recorder, draw, drawn } = mount(["A1"]);
+    recorder.clear();
+    h.setChildState("A1", table.Cell.TYPE, { column: "A", row: "2" });
+    expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ reason: "layout" });
+    draw();
+    expect(drawn()).toEqual([{ x: 100, y: 80 }]);
   });
 });

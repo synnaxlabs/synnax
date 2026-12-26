@@ -17,13 +17,14 @@ import { type border, type box, color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
-import { CSS } from "@/css";
-import { Cell as Base } from "@/table/cells/Cell";
+import { Content } from "@/table/cells/Cell";
+import { useEditable } from "@/table/cells/editable";
 
 export const textConfigZ = table.textCellConfigZ;
 export type TextConfig = table.TextCellConfig;
 
-export type CellProps<C extends table.CellConfig = table.CellConfig> = C & {
+/** What the table gives the content of a cell, beside its config. */
+export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
   cellKey: string;
   box: box.Box;
   /**
@@ -35,27 +36,19 @@ export type CellProps<C extends table.CellConfig = table.CellConfig> = C & {
   fill?: color.Color;
   /** The height that the line on the bottom edge takes from the cell. */
   bottomInset?: number;
-  selected: boolean;
-  editable: boolean;
-  onSelect: (key: string, ev: React.MouseEvent) => void;
   onChange: (config: C) => void;
 };
 
 export const Text = ({
-  cellKey,
   onChange,
   value = "",
-  selected,
-  editable,
-  onSelect,
-  box: b,
-  borderRadius,
   align = "center",
   level = "h5",
   weight = 400,
   fill,
   textColor,
-}: CellProps<TextConfig>): ReactElement => {
+}: VariantProps<TextConfig>): ReactElement => {
+  const editable = useEditable();
   const resolve = Color.useResolve();
   const t = Theming.use();
   const text = resolve(textColor) ?? theme.textOn(t, t.colors.text, fill);
@@ -63,15 +56,7 @@ export const Text = ({
     onChange({ variant: "text", value, level, weight, align, textColor });
   const editableStyle = { justifyContent: align };
   return (
-    <Base
-      cellKey={cellKey}
-      box={b}
-      borderRadius={borderRadius}
-      fill={fill}
-      selected={selected}
-      onSelect={onSelect}
-      className={CSS.BEM("table", "cell", "text")}
-    >
+    <Content kind="text">
       <BaseText.Editable
         level={level}
         value={value}
@@ -83,6 +68,6 @@ export const Text = ({
         allowEmpty
         outline={false}
       />
-    </Base>
+    </Content>
   );
 };

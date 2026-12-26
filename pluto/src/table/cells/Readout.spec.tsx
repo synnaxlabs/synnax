@@ -9,14 +9,14 @@
 
 import { color, DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { box, color as xcolor, id, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color as xcolor, id, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { render, type RenderResult, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
-import { Cell } from "@/table/cells";
+import { TestCell } from "@/table/cells/testutil";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -63,15 +63,7 @@ const renderReadout = (config: Partial<table.ReadoutCellConfig>): RenderResult =
       <table>
         <tbody>
           <tr>
-            <Cell.Readout
-              {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
-              cellKey="c1"
-              box={box.construct(0, 0, 100, 20)}
-              selected={false}
-              editable={false}
-              onSelect={vi.fn()}
-              onChange={vi.fn()}
-            />
+            <TestCell config={{ variant: "readout", ...config }} />
           </tr>
         </tbody>
       </table>
@@ -132,18 +124,9 @@ const renderLiveReadout = async (
       <table>
         <tbody>
           <tr>
-            <Cell.Readout
-              {...table.readoutCellConfigZ.parse({
-                variant: "readout",
-                channel,
-                ...config,
-              })}
+            <TestCell
+              config={{ variant: "readout", channel, ...config }}
               cellKey={id.create()}
-              box={box.construct(0, 0, 100, 20)}
-              selected={false}
-              editable={false}
-              onSelect={vi.fn()}
-              onChange={vi.fn()}
             />
           </tr>
         </tbody>
@@ -362,18 +345,12 @@ describe("Cell.Readout", () => {
       <table>
         <tbody>
           <tr>
-            <Cell.Readout
-              {...table.readoutCellConfigZ.parse({
+            <TestCell
+              config={{
                 variant: "readout",
                 textColor: { type: "named", key: named.key },
-              })}
-              cellKey="c1"
-              box={box.construct(0, 0, 100, 20)}
+              }}
               fill={xcolor.construct("#222222")}
-              selected={false}
-              editable={false}
-              onSelect={vi.fn()}
-              onChange={vi.fn()}
             />
           </tr>
         </tbody>

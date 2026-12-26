@@ -9,7 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-table__cell--readout > .pluto-table__cell--content {
+.pluto-table__cell--readout {
     display: flex;
     padding: 0 1rem var(--pluto-table-bar-room, 0);
     align-items: center;
