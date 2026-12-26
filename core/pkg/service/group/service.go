@@ -308,6 +308,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create creates g, assigning a new key when g.Key is zero. A group with a parent takes
 // the parent's scope, and a scope that differs from the parent's is a validation error.
+// A group of Tiered members that gives its scope can also sit directly under a project.
 // A project group with no parent is a validation error, as a project group sits only
 // under a project. The commit carries a create action that holds the stored group.
 // Create returns an error wrapping validate.ErrValidation when a group with g.Key
@@ -317,7 +318,7 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 		g.Key = uuid.New()
 	}
 	if g.Parent != nil {
-		scope, err := w.parentScope(ctx, *g.Parent)
+		scope, err := w.parentScope(ctx, *g.Parent, g.Scope)
 		if err != nil {
 			return err
 		}
@@ -386,7 +387,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			var scope resource.Type
 			if next.Parent != nil {
-				if scope, err = w.parentScope(ctx, *next.Parent); err != nil {
+				if scope, err = w.parentScope(
+					ctx,
+					*next.Parent,
+					next.Scope,
+				); err != nil {
 					return nil, err
 				}
 			}
@@ -449,9 +454,10 @@ func checkName(rules map[resource.Type]NameRule, g *Group) error {
 
 // SetParent moves the groups with keys under parent, or to the top level when parent is
 // nil, by applying a set parent action to each. Each group's scope must match the scope
-// of parent, and a project group cannot move to the top level. A group that holds a
-// rack or device cannot move under a new top parent. A move under a new top parent runs
-// the MoveMembers hook.
+// of parent, except that a group of Tiered members can also move under a project. A
+// project group cannot move to the top level. A group that holds a rack or device
+// cannot move under a new top parent. A move under a new top parent runs the
+// MoveMembers hook.
 func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key) error {
 	act := NewSetParentAction(SetParentPayload{Parent: parent})
 	for _, k := range keys {
@@ -462,14 +468,19 @@ func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key)
 	return nil
 }
 
-// parentScope returns the scope a group takes under parent: the scope of a parent
-// group, project for a project, and device for a rack.
+// parentScope returns the scope that a group of the given scope takes under parent: the
+// scope of a parent group, and device for a rack. Under a project, a group of a tiered
+// scope keeps its scope, and any other group takes project.
 func (w Writer) parentScope(
 	ctx context.Context,
 	parent resource.ID,
+	scope resource.Type,
 ) (resource.Type, error) {
 	switch parent.Type {
 	case resource.TypeProject:
+		if tieredScope(scope) {
+			return scope, nil
+		}
 		return resource.TypeProject, nil
 	case resource.TypeRack:
 		return resource.TypeDevice, nil

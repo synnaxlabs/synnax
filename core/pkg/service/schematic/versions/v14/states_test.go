@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	enumerationv0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumerationv1 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
@@ -33,7 +33,7 @@ import (
 
 type interned struct {
 	name    string
-	entries []enumerationv0.Entry
+	entries []enumerationv1.Entry
 }
 
 func selectNode(key, label string, options ...v13.StateMapping) v13.Node {
@@ -76,13 +76,13 @@ var _ = Describe("Select and state indicator states", func() {
 		intern := func(
 			_ context.Context,
 			name string,
-			entries []enumerationv0.Entry,
-		) (enumerationv0.Enumeration, error) {
+			entries []enumerationv1.Entry,
+		) (enumerationv1.Enumeration, error) {
 			if refusal != nil {
-				return enumerationv0.Enumeration{}, refusal
+				return enumerationv1.Enumeration{}, refusal
 			}
 			calls = append(calls, interned{name: name, entries: entries})
-			return enumerationv0.Enumeration{Key: uuid.New()}, nil
+			return enumerationv1.Enumeration{Key: uuid.New()}, nil
 		}
 		table, err := gorp.OpenTable(ctx, gorp.TableConfig[v14.Key, *v14.Schematic]{
 			DB: db,
@@ -118,7 +118,7 @@ var _ = Describe("Select and state indicator states", func() {
 			Expect(calls).To(HaveLen(3))
 			Expect(calls[0]).To(Equal(interned{
 				name: "Select: Mode",
-				entries: []enumerationv0.Entry{
+				entries: []enumerationv1.Entry{
 					{Key: "off", Value: 0, Name: "Off", Color: fixed(1)},
 				},
 			}))
@@ -229,7 +229,7 @@ var _ = Describe("Migrated states", func() {
 		n v14.Node,
 	) enumeration.Enumeration {
 		GinkgoHelper()
-		var key *enumerationv0.Key
+		var key *enumerationv1.Key
 		switch cfg := n.Config.Variant.(type) {
 		case v14.SelectNodeConfig:
 			key = cfg.Enumeration
@@ -311,9 +311,9 @@ var _ = Describe("InternStates", func() {
 				func(
 					context.Context,
 					string,
-					[]enumerationv0.Entry,
-				) (enumerationv0.Enumeration, error) {
-					return enumerationv0.Enumeration{Key: uuid.New()}, nil
+					[]enumerationv1.Entry,
+				) (enumerationv1.Enumeration, error) {
+					return enumerationv1.Enumeration{Key: uuid.New()}, nil
 				},
 				alamos.Instrumentation{},
 			)).To(MatchError(ContainSubstring(
