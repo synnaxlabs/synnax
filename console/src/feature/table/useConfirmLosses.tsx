@@ -11,7 +11,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Table } from "@synnaxlabs/pluto";
-import { deep, strings } from "@synnaxlabs/x";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
@@ -68,16 +68,8 @@ const usePrompt = Modals.createPrompt<boolean, ConfirmParams>(Confirm);
 
 const useConfirm = (words: Words): Table.ConfirmLosses => {
   const prompt = usePrompt();
-  return async (read) => {
-    let losses = read();
-    while (losses.length > 0) {
-      if ((await prompt({ losses, words })) !== true) return false;
-      const now = read();
-      if (deep.equal(losses, now)) return true;
-      losses = now;
-    }
-    return true;
-  };
+  return async (read) =>
+    await Modals.confirmLosses(read, async (losses) => await prompt({ losses, words }));
 };
 
 const CHANGE: Words = {

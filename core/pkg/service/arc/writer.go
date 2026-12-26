@@ -24,11 +24,13 @@ import (
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/stamp"
@@ -64,7 +66,7 @@ type Writer struct {
 		context.Context, gorp.Snapshot, *resolver.Lookups, Key,
 	) (Build, error)
 	hashModules func(
-		context.Context, gorp.Snapshot, []string,
+		context.Context, gorp.Snapshot, *project.Key, []string,
 	) (map[string]string, error)
 	now func() telem.TimeStamp
 }
@@ -108,7 +110,13 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 		return err
 	}
 	module := a.Type() == TypeModule
-	if err := w.validateEntry(ctx, w.root, a.ResourceID(), b.Name, module); err != nil {
+	if err := w.validateEntry(
+		ctx,
+		placement{directory: w.root, project: b.Project},
+		a.ResourceID(),
+		b.Name,
+		module,
+	); err != nil {
 		return err
 	}
 	b.Directory = &w.root
@@ -397,7 +405,7 @@ func (w Writer) hash(
 	if b.err == nil {
 		paths = b.loaded
 	}
-	modules, err := w.hashModules(ctx, w.tx, paths)
+	modules, err := w.hashModules(ctx, w.tx, a.Base().Project, paths)
 	if err != nil {
 		return "", drift.Hashes{}, err
 	}
@@ -480,8 +488,9 @@ func (w Writer) syncStatus(ctx context.Context, module ModuleArc, b Build) error
 	return w.status.NewWriter(w.tx).Set(ctx, &stat)
 }
 
-// writeTask creates the arc's task on rackKey with cfg, or applies the arc's name,
-// rackKey when present, and cfg to the existing task, stamping the arc's key into cfg.
+// writeTask creates the arc's task on rackKey with cfg, or applies the arc's name and
+// project, rackKey when present, and cfg to the existing task, stamping the arc's key
+// into cfg.
 // cfg.Hash is the arc's compiled hash, so the task's config hash tracks the arc's
 // content and the task drift mechanism reports arc content drift with no extra
 // machinery.
@@ -504,10 +513,11 @@ func (w Writer) writeTask(
 	tw := w.tasks.NewWriter(w.tx)
 	if len(existing) == 0 {
 		tsk := task.Task{
-			Rack:   rackKey,
-			Name:   a.Name,
-			Type:   TaskType,
-			Config: encoded,
+			Rack:    rackKey,
+			Project: a.Project,
+			Name:    a.Name,
+			Type:    TaskType,
+			Config:  encoded,
 		}
 		if err := tw.Create(ctx, &tsk); err != nil {
 			return nil, err
@@ -516,6 +526,7 @@ func (w Writer) writeTask(
 	}
 	actions := []task.Action{
 		task.NewSetAction(task.SetPayload{Path: []string{"name"}, Value: a.Name}),
+		newTaskProjectAction(a.Project),
 	}
 	if rackKey != nil {
 		actions = append(actions, task.NewSetAction(
@@ -533,6 +544,31 @@ func (w Writer) writeTask(
 		return nil, err
 	}
 	return &tsk, nil
+}
+
+func newTaskProjectAction(p *project.Key) task.Action {
+	return newProjectAction(
+		p,
+		func(s patch.Set) task.Action { return task.NewSetAction(task.SetPayload(s)) },
+		func(r patch.Remove) task.Action {
+			return task.NewRemoveAction(task.RemovePayload(r))
+		},
+	)
+}
+
+// moveTasks moves each task of the Arc a into the project of a.
+func (w Writer) moveTasks(ctx context.Context, a Base) error {
+	keys, err := retrieveTaskKeys(ctx, w.tasks, w.tx, w.matchTasks(a.Key))
+	if err != nil {
+		return err
+	}
+	tw := w.tasks.NewWriter(w.tx)
+	for _, key := range keys {
+		if _, err := tw.Apply(ctx, key, newTaskProjectAction(a.Project)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // retrieveTask returns the task with the given key and its decoded config.
@@ -554,9 +590,9 @@ func (w Writer) retrieveTask(
 	return tsk, cfg, err
 }
 
-// syncTask applies the arc's name and compiled hash to the arc's task, and rewrites its
-// drift record, when an edit changed either. A no-op for arcs with no rack bound and
-// for edits, like graph layout moves, that change neither.
+// syncTask applies the arc's name, project, and compiled hash to the arc's task, and
+// rewrites its drift record, when any of them differs. A no-op for arcs with no rack
+// bound and for edits, like graph layout moves, that change none.
 func (w Writer) syncTask(ctx context.Context, a Arc, built Build) error {
 	b := a.Base()
 	existing, err := retrieveTaskKeys(
@@ -574,7 +610,8 @@ func (w Writer) syncTask(ctx context.Context, a Arc, built Build) error {
 		return err
 	}
 	hash, hashes, err := w.hash(ctx, a, rec.Stored, built)
-	if err != nil || (cfg.Hash == hash && tsk.Name == b.Name) {
+	if err != nil || (cfg.Hash == hash && tsk.Name == b.Name &&
+		sameProject(tsk.Project, b.Project)) {
 		return err
 	}
 	cfg.Hash = hash

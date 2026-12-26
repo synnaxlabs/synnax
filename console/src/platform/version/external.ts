@@ -12,6 +12,7 @@ import { Notification } from "@/platform/version/Notification";
 
 export * from "@/platform/version/Badge";
 export {
+  CORE_REFUSED_KEY_PREFIX,
   CORE_UPDATE_KEY_PREFIX,
   UPDATE_GUIDE_URL,
 } from "@/platform/version/CoreNotice";

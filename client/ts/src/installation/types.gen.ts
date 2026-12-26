@@ -19,7 +19,7 @@ export interface PhaseZ extends PhaseZSchema {}
 export const phaseZ: PhaseZ = phaseZSchema;
 export type Phase = z.infer<typeof phaseZ>;
 
-export const STEPS = ["config", "data", "services", "port", "driver"] as const;
+export const STEPS = ["config", "data", "services", "port", "driver", "serve"] as const;
 const stepZSchema = z.enum(STEPS);
 type StepZSchema = typeof stepZSchema;
 export interface StepZ extends StepZSchema {}
@@ -92,6 +92,11 @@ export interface BaseActivity extends z.infer<typeof baseActivityZ> {}
 const addressZSchema = z.object({
   /** host is the host that the Core listens on. */
   host: z.string(),
+  /**
+   * networkHost is the name of this computer on its network. It is set when other
+   * computers can connect and host does not name this computer.
+   */
+  networkHost: z.string().optional(),
   /** port is the port that the Core listens on. */
   port: zod.uint16,
   /** secure is whether the address serves TLS. */
@@ -500,11 +505,11 @@ const infoZSchema = z.object({
    */
   updateBlocks: updateBlockZ.array().default(() => []),
   /**
-   * undoneVersion is the version whose update failed after it opened the data, so the
+   * refusedVersion is the version whose update failed after it opened the data, so the
    * Core undid it. The Core refuses that version until someone runs `synnax update
    * retry` on its computer. It is absent when there is none.
    */
-  undoneVersion: z.string().optional(),
+  refusedVersion: z.string().optional(),
 });
 type InfoZSchema = typeof infoZSchema;
 export interface InfoZ extends InfoZSchema {}

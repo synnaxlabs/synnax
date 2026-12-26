@@ -93,6 +93,16 @@ export const Columns = ({
 };
 Columns.displayName = "Indicator.Columns";
 
+/** A drag of the edge of a row or column. */
+export interface Resize {
+  /** Shows a new size. */
+  show: (size: number) => void;
+  /** Stores the last size shown. */
+  commit: () => void;
+  /** Goes back to the size from before the drag. */
+  cancel: () => void;
+}
+
 export interface ItemProps {
   direction: direction.Direction;
   index: number;
@@ -101,11 +111,8 @@ export interface ItemProps {
   value: number;
   editable: boolean;
   selected?: boolean;
-  /**
-   * Starts a drag of the edge of the row or column with the given key.
-   * @returns the function that takes each new size of that row or column.
-   */
-  onResizeStart: (key: string) => (size: number) => void;
+  /** Starts a drag of the edge of the row or column with the given key. */
+  onResizeStart: (key: string) => Resize;
   /** Handles a double click on the edge, which fits the size to the content. */
   onFit?: (key: string) => void;
   onSelect: (index: number, ev: React.MouseEvent) => void;
@@ -132,15 +139,17 @@ export const Item = ({
   shift = 0,
 }: ItemProps): ReactElement => {
   const valueRef = useSyncedRef(value);
-  const dragRef = useRef<{ from: number; resize: (size: number) => void } | null>(null);
+  const dragRef = useRef<{ from: number; resize: Resize } | null>(null);
   const onDragStart = Cursor.useDrag({
     onStart: () => {
       dragRef.current = { from: valueRef.current, resize: onResizeStart(itemKey) };
     },
     onMove: (b: box.Box) => {
       const drag = dragRef.current;
-      drag?.resize(drag.from + box.dim(b, dir, true));
+      drag?.resize.show(drag.from + box.dim(b, dir, true));
     },
+    onEnd: () => dragRef.current?.resize.commit(),
+    onCancel: () => dragRef.current?.resize.cancel(),
   });
   const dim = direction.dimension(dir);
   const style = { [dim]: value, transform: transform(xy.construct(dir, shift)) };

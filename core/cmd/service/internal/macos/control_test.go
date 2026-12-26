@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -107,9 +108,9 @@ var _ = Describe("Control job", func() {
 	Describe("Install", func() {
 		It("Should load the job, and load it again only when it changed", func() {
 			Expect(launchctl.calls()).To(ConsistOf("bootstrap system " + job()))
-			Expect(host.Update()).To(Succeed())
+			Expect(host.Configure()).To(Succeed())
 			Expect(os.WriteFile(job(), []byte("old"), 0o644)).To(Succeed())
-			Expect(host.Update()).To(Succeed())
+			Expect(host.Configure()).To(Succeed())
 			Expect(launchctl.calls()).To(Equal([]string{
 				"bootout " + controlTarget,
 				"bootstrap system " + job(),
@@ -157,7 +158,7 @@ var _ = Describe("Control job", func() {
 		})
 
 		It("Should not start a Core on hold", func() {
-			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 			launchctl.calls()
 			Expect(ask("start\n")).To(ContainSubstring(" stopped the Core on "))
 			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
@@ -261,7 +262,7 @@ var _ = Describe("Control job", func() {
 		})
 
 		It("Should return the answer of the job as an error", func() {
-			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 			serve(
 				func(conn net.Conn) { Expect(host.Answer(conn, macos.Actions{})).To(Succeed()) },
 			)
@@ -318,6 +319,8 @@ var _ = Describe("Control job", func() {
 		}
 		resumeNow := func() (uint32, error) { return host.RequestResumeNow() }
 
+		longest := "0.64.0-" + strings.Repeat("a", installation.MaxVersion-7)
+
 		DescribeTable("Should start the update only for root",
 			func(request func() (uint32, error), args string) {
 				core := newCore(host.Binary())
@@ -336,6 +339,8 @@ var _ = Describe("Control job", func() {
 			Entry("an update", update("0.64.0", false), "update 0.64.0 --detached"),
 			Entry("an update that waits", update("0.64.0-rc.1", true),
 				"update 0.64.0-rc.1 --detached --when-idle"),
+			Entry("the longest request", update(longest, true),
+				"update "+longest+" --detached --when-idle"),
 		)
 
 		DescribeTable("Should start nothing for root with a version that is not one",
