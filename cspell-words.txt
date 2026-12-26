@@ -276,6 +276,7 @@ ethcat
 ethercat
 ethercatmaster
 ethercatslave
+etimes
 excit
 expandednodeid
 failf
