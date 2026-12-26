@@ -24,7 +24,7 @@ describe("base styles", () => {
       const { container } = await render(
         <p
           style={{
-            color: "var(--pluto-gray-l8)",
+            color: "var(--site-muted-color)",
             background: `var(--pluto-gray-${level})`,
           }}
         >
@@ -37,6 +37,19 @@ describe("base styles", () => {
       expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
     },
   );
+
+  it("should leave the border step of the gray lighter than muted text", async () => {
+    const { container } = await render(
+      <>
+        <p style={{ color: "var(--pluto-gray-l8)" }}>Border</p>
+        <p style={{ color: "var(--site-muted-color)" }}>Muted</p>
+      </>,
+    );
+    const [border, muted] = [...container.querySelectorAll("p")].map((el) =>
+      contrast(getComputedStyle(el).color, "#ffffff"),
+    );
+    expect(border).toBeLessThan(muted);
+  });
 
   describe.each(["light", "dark"])("code in %s", (scheme) => {
     // The code block of each theme. The gray steps follow the system, not the element.

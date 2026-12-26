@@ -35,7 +35,11 @@ const { title, description, action, href, primary = false } = Astro.props;
     >
         {title}
     </Text.Text>
-    <Text.Text level="p" color={8} className="docs-choice__description">
+    <Text.Text
+        level="p"
+        color="var(--site-muted-color)"
+        className="docs-choice__description"
+    >
         {description}
     </Text.Text>
     <Button.Button

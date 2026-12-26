@@ -13,6 +13,9 @@
     --nav-height: clamp(7rem, 5.5rem + 2vw, 9rem);
     --content-padding: clamp(2rem, 1rem + 2vw, 7rem);
     --pluto-gray-l8: #7c7c7c;
+
+    /* The color of muted text. A site can set its own. */
+    --site-muted-color: var(--pluto-gray-l8);
     --space-sm: clamp(2rem, 1rem + 1vw, 4rem);
     --space-md: clamp(3rem, 1.5rem + 2vw, 6rem);
     --space-lg: clamp(5rem, 2rem + 3vw, 10rem);
@@ -20,7 +23,7 @@
     --space-2xl: clamp(8rem, 3rem + 5vw, 20rem);
     --space-3xl: clamp(10rem, 4rem + 6vw, 25rem);
     --astro-code-foreground: var(--pluto-text-color);
-    --astro-code-token-comment: var(--pluto-gray-l8);
+    --astro-code-token-comment: var(--site-muted-color);
     --astro-code-token-string: light-dark(#1c7a3e, var(--pluto-secondary-m1));
     --astro-code-token-string-expression: var(--astro-code-token-string);
     --astro-code-token-function: light-dark(#2f66ba, #556bf8);

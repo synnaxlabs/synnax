@@ -44,7 +44,9 @@ const links = releaseLinks({ ...Astro.props, date });
                         Desktop {majorMinor(desktopVersion)}
                     </Text.Text>
                 )}
-                <Text.Text color={8}>{date ?? "Unreleased"}</Text.Text>
+                <Text.Text color="var(--site-muted-color)">
+                    {date ?? "Unreleased"}
+                </Text.Text>
                 {breakingChanges ? (
                     <Text.Text className="breaking-changes" level="small">
                         Breaking changes

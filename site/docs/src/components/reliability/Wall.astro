@@ -82,7 +82,11 @@ const LEGEND = [
                     <Text.Text level="p" weight={500}>
                         {product.name}
                     </Text.Text>
-                    <Text.Text level="small" variant="code" color={8}>
+                    <Text.Text
+                        level="small"
+                        variant="code"
+                        color="var(--site-muted-color)"
+                    >
                         {product.tests.length.toLocaleString("en-US")}
                     </Text.Text>
                 </Flex.Box>
@@ -109,7 +113,11 @@ const LEGEND = [
             <Icon.Check />
             <span />
         </Text.Text>
-        <Text.Text level="small" color={8} className="reliability-card-meta" />
+        <Text.Text
+            level="small"
+            color="var(--site-muted-color)"
+            className="reliability-card-meta"
+        />
     </div>
 </Flex.Box>
 
