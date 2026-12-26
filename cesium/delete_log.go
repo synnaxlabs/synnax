@@ -916,13 +916,14 @@ func (e *engine) addFree(
 	n int,
 ) ([]*log.Tombstone, []ChannelKey, error) {
 	limit := log.Tombstones(e.entryLimit) - n
+	var buf []byte
 	for i, f := range d.Free {
 		if len(ts) >= limit {
 			return ts, lo.Uniq(lo.Map(d.Free[i:], func(f state.Free, _ int) ChannelKey {
 				return f.Key
 			})), nil
 		}
-		t, err := e.tombstone(rd, new([]byte), f.Key, f.Ends, telem.TimeRange{
+		t, err := e.tombstone(rd, &buf, f.Key, f.Ends, telem.TimeRange{
 			Start: f.Start,
 			End:   f.End,
 		})

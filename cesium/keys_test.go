@@ -10,6 +10,8 @@
 package cesium_test
 
 import (
+	"sync"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -17,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -57,6 +60,57 @@ var _ = Describe("Keys", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(db.Keys).Should(HaveLen(3))
 	})
+
+	It(
+		"Should end a Delete, and list a key whose files stay as not deleted, when "+
+			"the removal of those files fails on the one thread that the Delete waits for",
+		func(ctx SpecContext) {
+			disk := fstestutil.Intercept(xfs.NewMem())
+			serial := newBrkSerial()
+			DeferCleanup(serial.stop)
+			errs := &errorLog{}
+			db := mustOpenDBOnFS(
+				ctx,
+				disk,
+				errs.handler(),
+				cesium.WithExecutor(serial.run),
+			)
+			index, data, other := GenerateChannelKey(), GenerateChannelKey(),
+				GenerateChannelKey()
+			writeSamples(ctx, db, 1, index, data)
+			writeSamples(ctx, db, 1, other)
+			// The read keeps the directory of data until it closes.
+			read := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data},
+			}))
+			Expect(read.SeekFirst(ctx)).To(BeTrue())
+			deleteKeys(db, data)
+			held, freed := make(chan struct{}), make(chan struct{})
+			free := sync.OnceFunc(func() { close(freed) })
+			DeferCleanup(free)
+			disk.Add(func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpRemove && c.Path == channelKeyToPath(data)
+			}, func(*fstestutil.Call, func() error) error {
+				close(held)
+				<-freed
+				return errRemoveRefused
+			})
+			closed, deleted := make(chan error, 1), make(chan error, 1)
+			go func() { closed <- read.Close() }()
+			Eventually(held).Should(BeClosed())
+			waiting := serial.waiting()
+			go func() { deleted <- db.Delete([]cesium.ChannelKey{other}) }()
+			// The Delete holds the lock of the keys once its log step waits for the
+			// thread.
+			Eventually(serial.waiting).Should(BeNumerically(">", waiting))
+			free()
+			Eventually(deleted).Should(Receive(BeNil()))
+			Eventually(closed).Should(Receive(BeNil()))
+			Eventually(db.Keys).Should(ContainElement(cesium.StoredKey{Key: data}))
+			Expect(errs.sent()).To(ConsistOf(beMarked(cesium.ErrRemoveFailed)))
+		},
+	)
 
 	It("Should list a channel directory that Open skipped, with the size of its files",
 		func(ctx SpecContext) {

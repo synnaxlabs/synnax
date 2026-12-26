@@ -12,7 +12,6 @@ package cesium
 import (
 	"cmp"
 	"context"
-	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -282,8 +281,9 @@ func (c *cover) waitAll() {
 }
 
 // unlinkLater unlinks what free took on the executor, then removes each directory that
-// is due, and sends each failure to the error handler. It marks torn each key whose
-// directory stays.
+// is due, and sends each failure to the error handler. It cannot take the lock of the
+// keys there: a Delete holds that lock while it waits for a step that the executor
+// runs.
 func (e *engine) unlinkLater(f freed) {
 	if len(f.dead) == 0 && len(f.dirs) == 0 && len(f.parts) == 0 {
 		return
@@ -304,12 +304,8 @@ func (e *engine) unlinkLater(f freed) {
 			))
 		}
 		for _, key := range dirs {
-			if err = e.removeDir(key); err == nil {
-				continue
-			}
-			e.errorHandler(removeFailedError(key, err))
-			if !errors.Is(err, errUnsynced) {
-				e.keys.markTorn(key)
+			if err = e.removeDir(key); err != nil {
+				e.errorHandler(removeFailedError(key, err))
 			}
 		}
 	})
@@ -475,11 +471,16 @@ func (e *engine) removeDir(key ChannelKey) error {
 	return err
 }
 
-// droppingKeys returns the keys for which dropping reports true.
-func (e *engine) droppingKeys() []ChannelKey {
+// droppingKeys returns the keys for which dropping reports true, each with whether its
+// last removal ended and left the directory.
+func (e *engine) droppingKeys() map[ChannelKey]bool {
 	e.cover.Lock()
 	defer e.cover.Unlock()
-	return slices.Collect(maps.Keys(e.cover.dropped))
+	keys := make(map[ChannelKey]bool, len(e.cover.dropped))
+	for key, d := range e.cover.dropped {
+		keys[key] = d.taken && e.cover.unlinking[key] == 0
+	}
+	return keys
 }
 
 // dropping reports whether a Drop took key out of the state and the removal of its

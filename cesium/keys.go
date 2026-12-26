@@ -22,13 +22,16 @@ import (
 
 // keys holds the keys that a call may not use as those of stored channels, because of a
 // delete or of what Open found in their directory, and the keys that no open may pick
-// as a clock. Its lock is taken before that of cover. A delete holds it while it logs
-// its intents, so no writer opens on a key whose intent is on its way to the log.
+// as a clock. Its lock is taken before that of cover, and never on the executor. Delete
+// holds it while it logs its intents, so a call that checks a key waits for an intent
+// on
+// its way to the log. A range delete logs the intents of its clocks without it.
 type keys struct {
 	// torn holds the keys whose directory holds no segment that the state names: a
 	// directory that Open finds with a file other than a segment, check, undone, or
-	// channel file, or one that a removal left when it failed or stopped after its
-	// Drop. A Delete removes its files.
+	// channel file, or one that a removal of Run left when it failed or stopped after
+	// its Drop. cover holds a key whose directory a later removal left. A Delete
+	// removes its files.
 	torn set.Set[ChannelKey]
 	// deleting holds the keys whose delete Run has not finished.
 	deleting set.Set[ChannelKey]
@@ -66,13 +69,6 @@ func newKeys() keys {
 func (k *keys) signal() {
 	close(k.removed)
 	k.removed = make(chan struct{})
-}
-
-// markTorn marks torn a key whose directory a removal left after its Drop.
-func (k *keys) markTorn(key ChannelKey) {
-	k.Lock()
-	defer k.Unlock()
-	k.torn.Add(key)
 }
 
 // markDeleting marks the clocks whose delete intent a range delete logged.
@@ -122,9 +118,10 @@ func (k *keys) hold(pending set.Set[ChannelKey]) {
 	k.signal()
 }
 
-// removalEnded ends the removal of key, which err failed unless Run stopped it.
-// dropped is true once the Drop of key is durable. The key is then torn unless its
-// files went.
+// removalEnded ends the removal of key. err is its failure, or the end of Run when
+// stopped is true. dropped is true once the Drop of key is durable. The key is then
+// torn
+// when err left its files.
 func (k *keys) removalEnded(key ChannelKey, dropped, stopped bool, err error) {
 	k.Lock()
 	defer k.Unlock()

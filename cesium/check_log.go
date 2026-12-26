@@ -214,7 +214,7 @@ func (c *checker) round(ctx context.Context) (again bool, err error) {
 
 // check checks t, and logs a failure. It reports whether a claim or a change cut the
 // check short, so that the next round tries t again. It returns only an error of ctx,
-// of close, or of a failed state.
+// of stop, or of a failed state.
 func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 	defer func() { c.sg = pass{} }()
 	fields := []zap.Field{zap.Uint32("key", t.key), zap.Uint64("segment", t.seg)}

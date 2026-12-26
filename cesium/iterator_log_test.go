@@ -356,7 +356,10 @@ var _ = Describe("Reads on the pointer log", func() {
 			Clock:    r.idx,
 			Start:    30 * telem.SecondTS,
 		})).Error().To(MatchError(cesium.ErrChannelNotFound))
-		Eventually(r.db.Keys).Should(ContainElement(HaveField("Key", r.data)))
+		Eventually(r.db.Keys).Should(ContainElement(SatisfyAll(
+			HaveField("Key", r.data),
+			HaveField("Deleted", BeFalse()),
+		)))
 		r.fs.prefix.Store(nil)
 		deleteKeys(r.db, r.data)
 		Eventually(func() bool { return MustSucceed(r.fs.Exists(prefix)) }).
