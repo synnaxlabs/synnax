@@ -721,6 +721,18 @@ describe("Feed", () => {
     );
   });
 
+  it("should close its streamer once when it closes", async () => {
+    const core = createCore();
+    const open = vi.spyOn(core, "openStreamer");
+    const direct = core.openFeed(OPTIONS);
+    const key = core.index.key;
+    await loaded(direct.subscribe(latest([key])), key);
+    await expect.poll(() => open.mock.results, POLL).toHaveLength(1);
+    const close = vi.spyOn(open.mock.results[0].value as framer.Streamer, "close");
+    await direct.close();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   describe("dispose", () => {
     it("should close the feed at the end of an await using block", async () => {
       const core = createCore();
