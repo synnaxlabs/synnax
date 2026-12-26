@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/schematic/arrange";
 export { Control } from "@/schematic/control";
 export * from "@/schematic/DragScope";
 export * from "@/schematic/edge";
@@ -32,3 +33,4 @@ export { Scope } from "@/schematic/scope";
 export * from "@/schematic/Suspended";
 export * from "@/schematic/symbol";
 export * from "@/schematic/useAccessories";
+export { type Arrangement, useArrange } from "@/schematic/useArrange";

@@ -295,6 +295,7 @@ fhttp
 fhttptestutil
 fieldtest
 flatnonzero
+flippable
 flowmeters
 fmock
 forbidigo

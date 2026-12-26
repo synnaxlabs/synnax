@@ -273,13 +273,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
           </Input.Item>
         </Form.Section>
       )}
-      {lines.size > 0 && (
-        <LineStyleSection
-          configs={lines}
-          onChange={handleChange}
-          note={<MultiEdit.Reach count={lines.size} total={total} />}
-        />
-      )}
+      {lines.size > 0 && <LineStyleSection configs={lines} total={total} />}
     </Form.Sections>
   );
 };

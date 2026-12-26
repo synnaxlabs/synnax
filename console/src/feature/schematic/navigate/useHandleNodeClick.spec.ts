@@ -89,46 +89,23 @@ const expectNotOpened = async (store: TestStore, key: string): Promise<void> => 
 };
 
 describe("Navigate.useHandleNodeClick", () => {
-  it("navigates to the referenced schematic on double click", async () => {
-    const target = await createSchematic({ name: uniqueName("target") });
-    const { result, store } = await renderNavigateHook({
-      configs: { n1: offPageConfig({ type: "schematic", key: target.key }) },
-    });
-    act(() => result.current.handler("n1", true));
-    await expectNavigatedTo(store, target);
+  const args = async () => ({
+    project: await testProjectKey(),
+    name: uniqueName("target"),
   });
 
-  it("navigates to a referenced line plot", async () => {
-    const target = await client.lineplots.create({
-      project: await testProjectKey(),
-      name: uniqueName("target"),
-    });
+  it.each<{ type: schematic.Page["type"]; create: () => Promise<{ key: string }> }>([
+    { type: "schematic", create: createSchematic },
+    {
+      type: "lineplot",
+      create: async () => await client.lineplots.create(await args()),
+    },
+    { type: "log", create: async () => await client.logs.create(await args()) },
+    { type: "table", create: async () => await client.tables.create(await args()) },
+  ])("navigates to a referenced $type on double click", async ({ type, create }) => {
+    const target = await create();
     const { result, store } = await renderNavigateHook({
-      configs: { n1: offPageConfig({ type: "lineplot", key: target.key }) },
-    });
-    act(() => result.current.handler("n1", true));
-    await expectNavigatedTo(store, target);
-  });
-
-  it("navigates to a referenced log", async () => {
-    const target = await client.logs.create({
-      project: await testProjectKey(),
-      name: uniqueName("target"),
-    });
-    const { result, store } = await renderNavigateHook({
-      configs: { n1: offPageConfig({ type: "log", key: target.key }) },
-    });
-    act(() => result.current.handler("n1", true));
-    await expectNavigatedTo(store, target);
-  });
-
-  it("navigates to a referenced table", async () => {
-    const target = await client.tables.create({
-      project: await testProjectKey(),
-      name: uniqueName("target"),
-    });
-    const { result, store } = await renderNavigateHook({
-      configs: { n1: offPageConfig({ type: "table", key: target.key }) },
+      configs: { n1: offPageConfig({ type, key: target.key }) },
     });
     act(() => result.current.handler("n1", true));
     await expectNavigatedTo(store, target);

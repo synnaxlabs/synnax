@@ -245,7 +245,7 @@ export interface RecordSymbolUsePayload {
   symbol: string;
 }
 
-const MAX_RECENT_SYMBOLS = 20;
+export const MAX_RECENT_SYMBOLS = 20;
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
