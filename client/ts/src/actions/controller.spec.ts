@@ -103,6 +103,7 @@ const setupStore = (
   opts: Partial<{
     isUndoable: (a: Action) => boolean;
     kindOf: (acts: Action[]) => string;
+    compact: (acts: Action[]) => Action[];
     coalesceWindow: TimeSpan;
     stackCap: number;
     now: () => TimeStamp;
@@ -138,6 +139,7 @@ const setupStore = (
     encode: opts.encode,
     isUndoable: opts.isUndoable,
     kindOf: opts.kindOf,
+    compact: opts.compact,
     createOf: (a) => (a.type === "create" ? a.doc : undefined),
     coalesceWindow: opts.coalesceWindow,
     stackCap: opts.stackCap,
@@ -713,6 +715,33 @@ describe("actions.Controller", () => {
       controller.prepareUndo("k")?.commit();
       expect(controller.prepareRedo("k")?.actions).toEqual([
         { type: "set", key: "a", value: 1 },
+      ]);
+    });
+
+    it("compacts the actions of an undo and a redo, not the entry", async () => {
+      const compact = (acts: Action[]) =>
+        actions.compact(
+          acts,
+          (a) => (a.type === "set" ? a.key : undefined),
+          () => true,
+        );
+      const { docs, controller, send } = setupStore({ compact });
+      prime(docs, "k", { a: 0, b: 0 });
+      const tx = controller.transaction("k");
+      for (let i = 1; i <= 5; i++)
+        await controller.dispatch("k", [set("a", i), set("b", -i)]);
+      await tx.commit({ gathers: true });
+      send.mockClear();
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+      expect(await controller.redo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 5, b: -5 });
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+      expect(send.mock.calls.map(([, acts]) => acts)).toEqual([
+        [set("b", 0), set("a", 0)],
+        [set("a", 5), set("b", -5)],
+        [set("b", 0), set("a", 0)],
       ]);
     });
 
@@ -2237,6 +2266,28 @@ describe("actions.Controller", () => {
         expect.any(String),
       );
       expect(valuesSeen(encode)).toEqual([{ a: 0 }, { a: 1 }, { a: 1, b: 2 }]);
+    });
+
+    it("reduces the actions before a path action together, and none after the last one", async () => {
+      const encode = createEncode();
+      const reduce = vi.fn(reducer);
+      const { docs, controller, send } = setupStore({ encode, reduce });
+      prime(docs, "k", { a: 0 });
+      const tag = (key: string): Action => ({ type: "tag", key, tag: "t" });
+      const around = (path: Action): Action[] => [
+        tag("x"),
+        tag("y"),
+        path,
+        tag("z"),
+        tag("w"),
+      ];
+      const sent = around(set("a", 1));
+      await controller.dispatch("k", around(set("A", 1)));
+      expect(send).toHaveBeenCalledWith("k", sent, expect.any(String));
+      expect(reduce.mock.calls.map(([, acts]) => acts)).toEqual([
+        sent.slice(0, 2),
+        sent,
+      ]);
     });
 
     it("sends undo and redo actions as they are stored", async () => {

@@ -196,6 +196,14 @@ describe("Editable", () => {
     });
   });
 
+  it("should write nothing on a render that shows the same text", () => {
+    const c = render(<Text.Editable value="Hello" onChange={vi.fn()} />);
+    const writes = new MutationObserver(() => {});
+    writes.observe(c.getByText("Hello"), { childList: true });
+    c.rerender(<Text.Editable value="Hello" color={9} onChange={vi.fn()} />);
+    expect(writes.takeRecords()).toEqual([]);
+  });
+
   describe("repainting after a commit", () => {
     it("should keep the committed text while the value prop is stale", () => {
       const { c, text } = renderEditing();

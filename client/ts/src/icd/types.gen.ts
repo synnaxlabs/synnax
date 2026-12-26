@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { enumeration } from "@/enumeration";
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const HTTP_PARAMETER_LOCATIONS = ["header", "query", "path"] as const;
@@ -735,11 +736,14 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
+    /** projects matches the ICDs in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -1462,6 +1466,8 @@ const icdZSchema = z.object({
    * a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
+  /** project is the project that holds the ICD. Absent when Core-wide. */
+  project: project.keyZ.optional(),
 });
 type ICDZSchema = typeof icdZSchema;
 export interface ICDZ extends ICDZSchema {}

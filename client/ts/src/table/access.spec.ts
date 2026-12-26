@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import { id } from "@synnaxlabs/x";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
 import { project } from "@/project";
@@ -17,7 +18,7 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 const client = createTestClient();
 
 const createTable = async () => {
-  const proj = await client.projects.create({ name: "test" });
+  const proj = await client.projects.create({ name: `test ${id.create()}` });
   return await client.tables.create({ project: proj.key, name: "test" });
 };
 
@@ -54,7 +55,7 @@ describe("table", () => {
         actions: ["create", "update"],
       });
       const proj = await client.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
       await userClient.tables.create({ project: proj.key, name: "test" });
     });
@@ -65,7 +66,7 @@ describe("table", () => {
         objects: [table.resourceID("")],
         actions: ["create"],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await expect(
         userClient.tables.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -78,7 +79,7 @@ describe("table", () => {
         actions: [],
       });
       const proj = await client.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
       await expect(
         userClient.tables.create({ project: proj.key, name: "test" }),

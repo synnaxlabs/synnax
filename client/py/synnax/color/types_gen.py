@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_
+from synnax import group as group_, project as project_
 from synnax.resource import ID
 from x import color, filter
 from x.filter import shorthand
@@ -51,6 +51,7 @@ class Named(BaseModel):
         light: Is the color in the light theme.
         dark: Is the color in the dark theme. When absent, the theme derives it.
         group: Is the palette that holds the color, if any.
+        project: Is the project that holds the color. Absent when Core-wide.
         position: Is where the color sits in its palette, as a fractional index. A
             palette sorts its colors by position, compared by code point, and a color
             with none comes last.
@@ -61,6 +62,7 @@ class Named(BaseModel):
     light: color.Color
     dark: color.Color | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
     position: str | None = None
 
     @_override
@@ -79,6 +81,7 @@ class Where(BaseModel):
         name: Selects by name.
         groups: Matches the named colors in any of the given palettes.
         grouped: Matches the named colors in a palette, or in no palette when false.
+        projects: Matches the named colors in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -90,8 +93,9 @@ class Where(BaseModel):
     name: filter.String | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -109,6 +113,7 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )

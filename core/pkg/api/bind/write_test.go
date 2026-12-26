@@ -507,18 +507,6 @@ var _ = Describe("Write", func() {
 			},
 		),
 		Entry(
-			"update on the range of a new range key-value pair",
-			func(ctx context.Context) rule {
-				r := createRange(ctx, nil)
-				return rule{
-					write: func(ctx context.Context, tx gorp.Tx) error {
-						return createPair(ctx, tx, r.Key, "new")
-					},
-					needed: need{access.ActionUpdate, r.ResourceID()},
-				}
-			},
-		),
-		Entry(
 			"update on the range of a changed range key-value pair",
 			func(ctx context.Context) rule {
 				r := createRange(ctx, nil)

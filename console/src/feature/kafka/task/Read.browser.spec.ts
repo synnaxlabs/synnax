@@ -205,7 +205,7 @@ const renderRead = async ({
     topics: empty ? [] : [{ name: TOPIC, records: [...first, ...records] }, ...topics],
   });
   const draft = await client.tasks.create(
-    { name: "Kafka read task", type: Kafka.Task.READ_TYPE, config },
+    { name: uniqueName("Kafka read task"), type: Kafka.Task.READ_TYPE, config },
     Kafka.Task.READ_SCHEMAS,
   );
   await beforeRender?.(dev);

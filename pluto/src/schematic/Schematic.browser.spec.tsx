@@ -1336,7 +1336,7 @@ describe("Schematic", () => {
     "should give a part with a click pointer events %s edit mode",
     async (_, editable, pointerEvents) => {
       const symbol = await client.schematics.symbols.create({
-        name: "Lamp",
+        name: `Lamp ${id.create()}`,
         data: {
           drawing: {
             type: "svg",

@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -29,6 +30,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	tbl        *gorp.Table[Key, *Table]
+	named      group.NamedTable[Key, *Table]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -36,6 +38,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a table whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -47,7 +56,9 @@ func (w Writer) Create(ctx context.Context, t *Table) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
 	}
-	return w.write(ctx, t, w.tbl.NewCreate().Exclusive().Entry(t).Exec)
+	return w.write(ctx, t, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, t)
+	})
 }
 
 // replace gives t the key of the stored table id and writes t in its place, by the
@@ -56,10 +67,10 @@ func (w Writer) replace(ctx context.Context, id resource.ID, t *Table) (err erro
 	if t.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return w.write(ctx, t, w.tbl.NewUpdate().
+	return group.SiblingError(w.write(ctx, t, w.tbl.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Table](t.Key)).
 		Change(func(gorp.Context, *Table) *Table { return t }).
-		Exec)
+		Exec))
 }
 
 // write fills in and checks t, then writes it through store.
@@ -228,7 +239,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

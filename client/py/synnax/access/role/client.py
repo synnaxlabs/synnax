@@ -31,6 +31,7 @@ from x.params import deprecate_positional
 
 class _CreateRequest(BaseModel):
     roles: list[Role]
+    rename_if_taken: bool = False
 
 
 _CreateResponse = _CreateRequest
@@ -53,20 +54,26 @@ class Client:
     def create(
         self,
         roles: Role,
+        *,
+        rename_if_taken: bool = ...,
     ) -> Role: ...
 
     @overload
     def create(
         self,
         roles: list[Role],
+        *,
+        rename_if_taken: bool = ...,
     ) -> list[Role]: ...
 
     def create(
         self,
         roles: Role | list[Role],
+        *,
+        rename_if_taken: bool = False,
     ) -> Role | list[Role]:
         is_single = not isinstance(roles, list)
-        req = _CreateRequest(roles=normalize(roles))
+        req = _CreateRequest(roles=normalize(roles), rename_if_taken=rename_if_taken)
         res = self._client.send("/access/role/create", req, _CreateResponse)
         return res.roles[0] if is_single else res.roles
 

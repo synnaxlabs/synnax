@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -29,6 +30,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *LinePlot]
+	named      group.NamedTable[Key, *LinePlot]
 	dispatcher actions.Dispatcher[Key, Action]
 	color      *color.Service
 	ranger     *ranger.Service
@@ -42,6 +44,13 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a line plot whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given line plot, assigning a new key when lp.Key is zero. Each
 // line and rule with no color gets a series color, and a repeated range reference is
 // dropped. The x1 kind must match the data type of the x1 channel. The line plot must
@@ -52,7 +61,9 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if lp.Key == uuid.Nil() {
 		lp.Key = uuid.New()
 	}
-	return w.write(ctx, lp, w.table.NewCreate().Exclusive().Entry(lp).Exec)
+	return w.write(ctx, lp, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, lp)
+	})
 }
 
 // replace gives lp the key of the stored line plot id and writes lp in its place, by
@@ -62,10 +73,10 @@ func (w Writer) replace(ctx context.Context, id resource.ID, lp *LinePlot) (err 
 	if lp.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return w.write(ctx, lp, w.table.NewUpdate().
+	return group.SiblingError(w.write(ctx, lp, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *LinePlot](lp.Key)).
 		Change(func(gorp.Context, *LinePlot) *LinePlot { return lp }).
-		Exec)
+		Exec))
 }
 
 // write fills in and checks lp, then writes it through store.
@@ -206,7 +217,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

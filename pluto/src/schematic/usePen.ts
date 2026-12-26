@@ -321,7 +321,7 @@ export const usePen = (
       let invalid = false;
       for (const node of nodes().values()) {
         const routing = routingOf(node.id);
-        if (node.id === s.source.node || (routing !== "around" && routing !== "under"))
+        if (routing == null || !Edge.Lines.solid(routing) || node.id === s.source.node)
           continue;
         const b = Base.internalNodeBox(node);
         for (let i = 1; i < parts.length; i++)

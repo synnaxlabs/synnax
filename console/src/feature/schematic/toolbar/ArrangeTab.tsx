@@ -25,7 +25,8 @@ import {
   useOperations,
 } from "@/feature/schematic/arrangeOperations";
 import { LineRouteSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
-import { Reach, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
+import { type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
+import { MultiEdit } from "@/platform/multiedit";
 
 // An eighth of the default drag speed of a numeric field.
 const GAP_DRAG_SCALE = { x: 1.25, y: 0.125 };
@@ -243,7 +244,7 @@ export const ArrangeTab = ({
         <LineRouteSection
           configs={lines}
           onChange={handleChange}
-          note={<Reach count={lines.size} total={total} />}
+          note={<MultiEdit.Reach count={lines.size} total={total} />}
         />
       )}
     </Form.Sections>

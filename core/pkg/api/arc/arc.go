@@ -264,8 +264,8 @@ func (s *Service) Delete(
 // other clients editing a single arc.
 type DispatchRequest = actions.DispatchRequest[arc.Key, arc.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as the
+// Core broadcasts the actions that it adds.
 type DispatchResponse = actions.DispatchResponse[arc.Action]
 
 // Dispatch applies the action sequence to the arc in tx. Subscribers to the arc action

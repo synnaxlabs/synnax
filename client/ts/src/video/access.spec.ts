@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import { id } from "@synnaxlabs/x";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
 import { project } from "@/project";
@@ -17,7 +18,7 @@ import { video } from "@/video";
 const client = createTestClient();
 
 const createVideo = async () => {
-  const proj = await client.projects.create({ name: "test" });
+  const proj = await client.projects.create({ name: `test ${id.create()}` });
   return await client.videos.create({ project: proj.key, name: "test" });
 };
 
@@ -53,7 +54,7 @@ describe("video", () => {
         objects: [video.resourceID(""), project.TYPE_RESOURCE_ID],
         actions: ["create", "update"],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await userClient.videos.create({ project: proj.key, name: "test" });
     });
 
@@ -63,7 +64,7 @@ describe("video", () => {
         objects: [video.resourceID("")],
         actions: ["create"],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await expect(
         userClient.videos.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -75,7 +76,7 @@ describe("video", () => {
         objects: [video.resourceID("")],
         actions: [],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await expect(
         userClient.videos.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);

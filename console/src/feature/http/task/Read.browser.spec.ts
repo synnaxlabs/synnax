@@ -84,7 +84,10 @@ const ZERO_DRAFT: task.New<HTTP.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<HTTP.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 await preloadForms(HTTP.Task.FORMS);
 

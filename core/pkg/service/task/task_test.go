@@ -568,7 +568,7 @@ var _ = Describe("Task", Ordered, func() {
 			t := &task.Task{
 				Type:   testType,
 				Rack:   new(testRack.Key),
-				Name:   "Test Task",
+				Name:   "Test Task " + uuid.New().String(),
 				Config: config,
 			}
 			Expect(w.Create(ctx, t)).To(Succeed())
@@ -634,7 +634,7 @@ var _ = Describe("Task", Ordered, func() {
 					t := &task.Task{
 						Type:   "labjack_read",
 						Rack:   new(testRack.Key),
-						Name:   "LabJack Read",
+						Name:   "LabJack Read " + uuid.New().String(),
 						Config: config,
 					}
 					Expect(w.Create(ctx, t)).To(Succeed())
@@ -1679,7 +1679,11 @@ var _ = Describe("Task", Ordered, func() {
 		It("Should resume strictly past the key", func(ctx SpecContext) {
 			keys := make([]task.Key, 3)
 			for i := range keys {
-				t := &task.Task{Type: testType, Rack: new(testRack.Key), Name: "Paged"}
+				t := &task.Task{
+					Type: testType,
+					Rack: new(testRack.Key),
+					Name: fmt.Sprintf("Paged %d", i),
+				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				keys[i] = t.Key
 			}
@@ -2141,7 +2145,7 @@ var _ = Describe("Task", Ordered, func() {
 				t := &task.Task{
 					Type: testType,
 					Rack: new(r.Key),
-					Name: "Test Task",
+					Name: "Suspect Task",
 					Status: &task.Status{
 						Variant: status.VariantSuccess,
 						Message: "Task is running",
@@ -2163,7 +2167,7 @@ var _ = Describe("Task", Ordered, func() {
 						Exec(ctx, db)).To(Succeed())
 					g.Expect(taskStatus.Message).To(Equal("Task stopped responding"))
 					g.Expect(taskStatus.Variant).To(Equal(status.VariantWarning))
-					g.Expect(taskStatus.Name).To(Equal("Test Task"))
+					g.Expect(taskStatus.Name).To(Equal("Suspect Task"))
 					g.Expect(taskStatus.Description).To(Equal(
 						"The Core lost contact with the Driver on suspect rack " +
 							"while the task was running.",
@@ -2317,7 +2321,7 @@ var _ = Describe("Task", Ordered, func() {
 				frozenNow.Store(int64(now))
 				DeferCleanup(func() { frozenNow.Store(0) })
 				r := rack.Rack{Name: "reported rack"}
-				t := &task.Task{Type: testType, Name: "Reported Task"}
+				t := &task.Task{Type: testType, Name: "Task Reported Late"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := rackService.NewWriter(tx).Create(ctx, &r); err != nil {
 						return err
@@ -2942,7 +2946,7 @@ var _ = Describe("MatchICDs", func() {
 		svc := openService(ctx, config.NewHolders())
 		createICD := func() icd.Key {
 			GinkgoHelper()
-			ic := icd.ICD{Name: "Plant"}
+			ic := icd.ICD{Name: "Plant " + uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
@@ -2953,7 +2957,7 @@ var _ = Describe("MatchICDs", func() {
 			t := task.Task{
 				Type: kafka.WriteTaskType,
 				Rack: r,
-				Name: "Setpoints",
+				Name: "Setpoints " + uuid.New().String(),
 				Config: msgpack.EncodedJSON{"targets": []any{
 					map[string]any{"key": "plant", "icd": ic.String()},
 				}},
@@ -3002,7 +3006,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			Key:    key,
 			Type:   testType,
 			Rack:   new(testRack.Key),
-			Name:   "Concurrent",
+			Name:   "Concurrent " + key.String(),
 			Config: msgpack.EncodedJSON{"routing_key": routingKey(i)},
 		}
 	}

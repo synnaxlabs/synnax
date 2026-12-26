@@ -420,14 +420,13 @@ func (s *Service) retrieve(
 		where := channel.NormalizeWhere(*req.Where)
 		req.Where = &where
 	}
-	lookups := exactLookups(req.Where)
-	var res []channel.Channel
 	if req.Strict {
 		if err := checkStrict(req); err != nil {
 			return nil, err
 		}
 		return s.lookUp(ctx, snap, req.Where)
 	}
+	var res []channel.Channel
 	q, err := ApplyRetrieve(
 		req,
 		s.internal.NewRetrieve().AllowFolders(snap.Allowed).Entries(&res),
@@ -435,6 +434,11 @@ func (s *Service) retrieve(
 	if err != nil {
 		return nil, err
 	}
+	// Clients name channels by name or path as they do by key, so each match of a
+	// lookup needs retrieve. Named holds the keys of the top level.
+	unkeyed := lo.FromPtr(req.Where)
+	unkeyed.Key = nil
+	lookups, _ := lookupsOf(unkeyed)
 	if len(lookups) > 0 {
 		if err = s.enforceLookups(ctx, snap, lookups); err != nil {
 			return nil, err
@@ -582,7 +586,7 @@ func (s *Service) lookUp(
 	snap bind.Snapshot,
 	where *channel.Where,
 ) ([]channel.Channel, error) {
-	lookups, err := strictLookups(where)
+	lookups, err := strictLookups(lo.FromPtr(where))
 	if err != nil {
 		return nil, err
 	}
@@ -608,107 +612,89 @@ func (s *Service) lookUp(
 
 // strictLookups returns each key, name, and path that a strict where looks up, and a
 // validation error when where holds a match other than a key, name, or path.
-func strictLookups(where *channel.Where) ([]lookup, error) {
-	refuse := validate.PathedError(
-		validate.Errorf("a strict retrieve takes only key, name, and path matches"),
-		"where",
-	)
-	if where == nil {
-		return nil, refuse
-	}
-	branches := []channel.Where{*where}
-	if len(where.Or) > 0 {
-		if !lookupsOnly(*where) || where.Key != nil || where.Name != nil ||
-			where.Path != nil {
-			return nil, refuse
-		}
-		branches = where.Or
+func strictLookups(where channel.Where) ([]lookup, error) {
+	lines, only := lookupsOf(where)
+	if !only {
+		return nil, validate.PathedError(
+			validate.Errorf("a strict retrieve takes only key, name, and path matches"),
+			"where",
+		)
 	}
 	var lookups []lookup
-	for _, b := range branches {
-		var ok bool
-		if lookups, ok = appendBranchLookups(lookups, b); !ok {
-			return nil, refuse
+	for _, l := range lines {
+		if k := l.Key; k != nil {
+			for _, key := range valuesOf(k.Eq, k.In) {
+				lookups = append(lookups, lookup{key: key})
+			}
+		}
+		if n := l.Name; n != nil {
+			for _, name := range valuesOf(n.Eq, n.In) {
+				lookups = append(lookups, lookup{path: name, byPath: true})
+			}
+		}
+		if p := l.Path; p != nil {
+			for _, path := range valuesOf(p.Eq, p.In) {
+				lookups = append(lookups, lookup{path: path, byPath: true})
+			}
 		}
 	}
 	return lookups, nil
 }
 
-// appendBranchLookups appends to lookups each key, name, and path that one branch of a
-// strict where looks up, and returns false when the branch holds any other match.
-func appendBranchLookups(lookups []lookup, b channel.Where) ([]lookup, bool) {
-	if !isLookup(b) {
-		return nil, false
+// valuesOf returns the values of in, then the value of eq when it is set.
+func valuesOf[T any](eq *T, in []T) []T {
+	if eq == nil {
+		return in
 	}
-	if k := b.Key; k != nil {
-		for _, key := range k.In {
-			lookups = append(lookups, lookup{key: key})
-		}
-		if k.Eq != nil {
-			lookups = append(lookups, lookup{key: *k.Eq})
-		}
-	}
-	appendPaths := func(in []string, eq *string) {
-		for _, p := range in {
-			lookups = append(lookups, lookup{path: p, byPath: true})
-		}
-		if eq != nil {
-			lookups = append(lookups, lookup{path: *eq, byPath: true})
-		}
-	}
-	if n := b.Name; n != nil {
-		appendPaths(n.In, n.Eq)
-	}
-	if p := b.Path; p != nil {
-		appendPaths(p.In, p.Eq)
-	}
-	return lookups, true
+	return append(slices.Clone(in), *eq)
 }
 
-// isLookup reports whether b looks up keys, names, or paths and holds no other match.
-func isLookup(b channel.Where) bool {
-	if n := b.Name; n != nil && (n.Contains != nil || n.StartsWith != nil ||
+// lookupsOf returns a where for each line of w that looks up channels: each key, name,
+// and path line of its top level, and of the branches of an or whose every branch only
+// looks up. It reports whether w holds nothing but those lines, at the top level or in
+// an or.
+func lookupsOf(w channel.Where) (lines []channel.Where, only bool) {
+	top, only := linesOf(w)
+	if len(w.Or) == 0 {
+		return top, only
+	}
+	lines = top
+	for _, b := range w.Or {
+		branch, ok := linesOf(b)
+		if !ok {
+			return top, false
+		}
+		lines = append(lines, branch...)
+	}
+	return lines, w.Key == nil && w.Name == nil && w.Path == nil && !matchesOther(w)
+}
+
+// linesOf returns a where for each of the key, name, and path lines of w that holds a
+// value to look up, in that order. It reports whether w has such a line and holds no
+// other match, an or included.
+func linesOf(w channel.Where) (lines []channel.Where, only bool) {
+	if k := w.Key; k != nil && (k.Eq != nil || len(k.In) > 0) {
+		lines = append(lines, channel.Where{Key: k})
+	}
+	if n := w.Name; n != nil && (n.Eq != nil || len(n.In) > 0) {
+		lines = append(lines, channel.Where{Name: n})
+	}
+	if p := w.Path; p != nil && (p.Eq != nil || len(p.In) > 0) {
+		lines = append(lines, channel.Where{Path: p})
+	}
+	if n := w.Name; n != nil && (n.Contains != nil || n.StartsWith != nil ||
 		n.Regex != nil || n.CaseInsensitive) {
-		return false
+		return lines, false
 	}
-	return lookupsOnly(b) && len(b.Or) == 0 && looksUp(b)
+	return lines, len(lines) > 0 && len(w.Or) == 0 && !matchesOther(w)
 }
 
-// looksUp reports whether w holds a key, name, or path to look up.
-func looksUp(w channel.Where) bool {
-	return w.Key != nil && (w.Key.Eq != nil || len(w.Key.In) > 0) ||
-		w.Name != nil && (w.Name.Eq != nil || len(w.Name.In) > 0) ||
-		w.Path != nil && (w.Path.Eq != nil || len(w.Path.In) > 0)
-}
-
-// lookupsOnly reports whether w holds no match but key, name, path, and or.
-func lookupsOnly(w channel.Where) bool {
-	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
-		w.DataType == nil && w.Builtin == nil && w.Virtual == nil &&
-		w.Calculated == nil && len(w.Groups) == 0 && len(w.Within) == 0 &&
-		w.Grouped == nil && w.Used == nil
-}
-
-// exactLookups returns a where for each line of where that names channels: an exact
-// name or path line of its top level, and each key, name, and path line of the branches
-// of an or whose every branch looks up. Clients name channels by name or path as they
-// do by key, so each match needs retrieve. Named holds the keys of the top level.
-func exactLookups(where *channel.Where) []channel.Where {
-	if where == nil {
-		return nil
-	}
-	lines := []channel.Where{{Name: where.Name}, {Path: where.Path}}
-	if len(where.Or) > 0 && lo.EveryBy(where.Or, isLookup) {
-		for _, b := range where.Or {
-			lines = append(
-				lines,
-				channel.Where{Key: b.Key},
-				channel.Where{Name: b.Name},
-				channel.Where{Path: b.Path},
-			)
-		}
-	}
-	return lo.Filter(lines, func(l channel.Where, _ int) bool { return looksUp(l) })
+// matchesOther reports whether w holds a match other than a key, name, path, or or.
+func matchesOther(w channel.Where) bool {
+	return len(w.And) > 0 || w.Not != nil || w.Leaseholder != nil ||
+		w.DataType != nil || w.Builtin != nil || w.Virtual != nil ||
+		w.Calculated != nil || len(w.Groups) > 0 || len(w.Within) > 0 ||
+		w.Grouped != nil || w.Used != nil
 }
 
 // translateForward returns the API form of channels. Each channel that a calculation in

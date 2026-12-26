@@ -327,8 +327,7 @@ export const Node = ({
     stalenessTimeout,
     motionDisabled,
   } = config;
-  const tubesOf = Handle.useTubes();
-  const tubes = tubesOf(nodeKey);
+  const tubes = Handle.useTubes(nodeKey);
   const resolved = useResolved(config.spec, tubes, scale, config);
   const size = Primitive.resolveScale(scale);
   const placed = placeAt(resolved, size, config);

@@ -160,7 +160,8 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return *opts.Record, nil
 		}
 		t := Task{Name: env.Name, Type: env.Type, Config: config}
-		if err := s.NewWriter(tx).Create(ctx, &t); err != nil {
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
+		if err := w.Create(ctx, &t); err != nil {
 			return resource.ID{}, fileError(err)
 		}
 		return ResourceID(t.Key), nil

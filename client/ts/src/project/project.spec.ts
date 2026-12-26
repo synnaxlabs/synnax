@@ -21,38 +21,43 @@ const client = createTestClient();
 describe("Project", () => {
   describe("create", () => {
     test("create one", async () => {
+      const name = `Schematic ${id.create()}`;
       const proj = await client.projects.create({
-        name: "Schematic",
+        name,
       });
-      expect(proj.name).toEqual("Schematic");
+      expect(proj.name).toEqual(name);
       expect(proj.key).not.toEqual(uuid.ZERO);
     });
     test("rename sent right after the create goes after it", async () => {
+      const newName = `Right after ${id.create()}`;
+      const name = `Schematic ${id.create()}`;
       const key = uuid.create();
       const created = client.projects.create(
-        { key, name: "Schematic" },
+        { key, name },
         { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
       );
-      const renamed = client.projects.rename(key, "Right after");
+      const renamed = client.projects.rename(key, newName);
       await created;
       await renamed;
       const res = await client.projects.retrieve(key);
-      expect(res.name).toEqual("Right after");
+      expect(res.name).toEqual(newName);
     });
   });
   describe("rename", () => {
     test("rename one", async () => {
+      const renamed = `Schematic2 ${id.create()}`;
+      const name = `Schematic ${id.create()}`;
       const proj = await client.projects.create({
-        name: "Schematic",
+        name,
       });
-      await client.projects.rename(proj.key, "Schematic2");
+      await client.projects.rename(proj.key, renamed);
       const res = await client.projects.retrieve(proj.key);
-      expect(res.name).toEqual("Schematic2");
+      expect(res.name).toEqual(renamed);
     });
   });
   describe("dispatch", () => {
     test("should apply the action to the project", async () => {
-      const proj = await client.projects.create({ name: "Schematic" });
+      const proj = await client.projects.create({ name: `Schematic ${id.create()}` });
       const name = `project-${id.create()}`;
       await client.projects.dispatch(
         proj.key,
@@ -63,8 +68,9 @@ describe("Project", () => {
   });
   describe("delete", () => {
     test("delete one", async () => {
+      const name = `Schematic ${id.create()}`;
       const proj = await client.projects.create({
-        name: "Schematic",
+        name,
       });
       await client.projects.delete(proj.key);
       await expect(client.projects.retrieve(proj.key)).rejects.toThrow(
@@ -81,14 +87,14 @@ describe("Project", () => {
       expect(results.map((p) => p.name).sort()).toEqual(names);
     });
     test("throw a NotFoundError for a missing key in a key list", async () => {
-      const proj = await client.projects.create({ name: "survivor" });
+      const proj = await client.projects.create({ name: `survivor ${id.create()}` });
       const missing = uuid.create();
       await expect(client.projects.retrieve([proj.key, missing])).rejects.toThrow(
         new NotFoundError(`project with key ${missing} not found`),
       );
     });
     test("omit missing keys from a filter on keys", async () => {
-      const proj = await client.projects.create({ name: "survivor" });
+      const proj = await client.projects.create({ name: `survivor ${id.create()}` });
       const res = await client.projects.retrieve({ key: [proj.key, uuid.create()] });
       expect(res.map(({ key }) => key)).toEqual([proj.key]);
     });

@@ -89,7 +89,7 @@ describe("queries", () => {
 
     it("should retrieve the resources that use a secret", async () => {
       const cert = await client.certificates.create({
-        name: "Uses certificate",
+        name: `Uses certificate ${id.create()}`,
         source: "stored",
         pem: CERTIFICATE.pem,
         privateKeyPem: CERTIFICATE.privateKeyPem,
@@ -104,6 +104,7 @@ describe("queries", () => {
     });
 
     it("should update a secret read with its uses when it is renamed", async () => {
+      const renamed = `after rename ${id.create()}`;
       const created = await createSecret("before rename");
       const { result } = await renderHookSuspended(
         () => Secret.use({ key: created.key, includeUses: true }),
@@ -111,9 +112,9 @@ describe("queries", () => {
       );
       expect(result.current.uses).toEqual([]);
       await act(async () => {
-        await client.secrets.rename(created.key, "after rename");
+        await client.secrets.rename(created.key, renamed);
       });
-      await waitFor(() => expect(result.current.name).toEqual("after rename"));
+      await waitFor(() => expect(result.current.name).toEqual(renamed));
       expect(result.current.uses).toEqual([]);
     });
 
@@ -150,7 +151,7 @@ describe("queries", () => {
   describe("useMultiple", () => {
     it("should retrieve the uses of several secrets in one read", async () => {
       const cert = await client.certificates.create({
-        name: "Multiple uses certificate",
+        name: `Multiple uses certificate ${id.create()}`,
         source: "stored",
         pem: CERTIFICATE.pem,
         privateKeyPem: CERTIFICATE.privateKeyPem,
@@ -172,6 +173,7 @@ describe("queries", () => {
     });
 
     it("should keep the uses of a secret when it is renamed", async () => {
+      const renamed = `multiple after rename ${id.create()}`;
       const first = await createSecret("multiple before rename");
       const second = await createSecret("multiple untouched");
       const { result } = await renderHookSuspended(
@@ -179,11 +181,11 @@ describe("queries", () => {
         { wrapper },
       );
       await act(async () => {
-        await client.secrets.rename(first.key, "multiple after rename");
+        await client.secrets.rename(first.key, renamed);
       });
       await waitFor(() =>
         expect(result.current.map(({ name }) => name).sort()).toEqual([
-          "multiple after rename",
+          renamed,
           "multiple untouched",
         ]),
       );
@@ -209,7 +211,7 @@ describe("queries", () => {
   describe("useMultiple without keys", () => {
     it("should read the uses of every secret and track additions and deletions", async () => {
       const cert = await client.certificates.create({
-        name: "All uses certificate",
+        name: `All uses certificate ${id.create()}`,
         source: "stored",
         pem: CERTIFICATE.pem,
         privateKeyPem: CERTIFICATE.privateKeyPem,
@@ -292,14 +294,15 @@ describe("queries", () => {
 
   describe("useRename", () => {
     it("should rename a secret", async () => {
+      const renamed = `after rename ${id.create()}`;
       const created = await createSecret("before rename");
       const { result } = renderHook(() => Secret.useRename(), { wrapper });
       await act(async () => {
-        await result.current.updateAsync({ key: created.key, name: "after rename" });
+        await result.current.updateAsync({ key: created.key, name: renamed });
       });
       expect(result.current.variant).toEqual("success");
       const retrieved = await createTestClient().secrets.retrieve(created.key);
-      expect(retrieved.name).toEqual("after rename");
+      expect(retrieved.name).toEqual(renamed);
     });
   });
 

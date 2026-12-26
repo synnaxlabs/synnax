@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -60,8 +61,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		statusSvc    *status.Service
 		channelSvc   *channel.Service
 		channelGraph *calcgraph.Graph
-		writerSvc    *writer.Service
-		iteratorSvc  *iterator.Service
+		serviceCfg   calculation.ServiceConfig
 		creator      calctestutil.Creator
 		calcSvc      *calcsvc.Service
 	)
@@ -164,7 +164,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			ControlSubject:   testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 			[]telem.Series{telem.NewSeries(stamps), samples},
 		))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
@@ -222,7 +222,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		// in its own cleanup. A leaked streamer blocks the relay from closing.
 		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
-		w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+		w := MustSucceed(serviceCfg.Writer.Open(ctx, writer.Config{
 			Start:          1 * telem.SecondTS,
 			Keys:           writerKeys,
 			TimeGroups:     groups,
@@ -277,17 +277,6 @@ var _ = Describe("Calculation", Ordered, func() {
 			Channel:     channelSvc,
 			Calculation: calcSvc,
 		}
-		writerSvc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			DB:      dist.DB,
-			Framer:  dist.Framer,
-			Channel: channelSvc,
-		}))
-		iteratorSvc = MustSucceed(iterator.NewService(iterator.ServiceConfig{
-			DB:          dist.DB,
-			Framer:      dist.Framer,
-			Channel:     channelSvc,
-			Calculation: calcSvc,
-		}))
 		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          dist.DB,
 			Calculation: calcSvc,
@@ -295,30 +284,20 @@ var _ = Describe("Calculation", Ordered, func() {
 			Status:      statusSvc,
 			Group:       groups,
 		}))
-		c = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:           dist.DB,
-			Framer:       dist.Framer,
-			Writer:       writerSvc,
-			Iterator:     iteratorSvc,
+		serviceCfg = serviceConfig(dist, framertestutil.Services{
+			Status:       statusSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
-		}))
+		})
+		c = MustOpen(calculation.OpenService(ctx, serviceCfg))
 		StartRun(c.Run)
 	})
 
 	Describe("Run", func() {
 		var svc *calculation.Service
 		BeforeEach(func(ctx SpecContext) {
-			svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-				DB:           dist.DB,
-				Framer:       dist.Framer,
-				Writer:       writerSvc,
-				Iterator:     iteratorSvc,
-				Channel:      channelSvc,
-				Calculation:  calcSvc,
-				ChannelGraph: channelGraph,
-			}))
+			svc = MustSucceed(calculation.OpenService(ctx, serviceCfg))
 		})
 		It("Should start a calculation requested before Run", func(ctx SpecContext) {
 			DeferClose(svc)
@@ -430,14 +409,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				blockOnce := sync.OnceFunc(func() { close(compiling); <-release })
 				blocked := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -588,7 +561,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		) {
 			GinkgoHelper()
 			Expect(w.Close()).To(Succeed())
-			reopened := MustSucceed(writerSvc.Open(ctx, writer.Config{
+			reopened := MustSucceed(serviceCfg.Writer.Open(ctx, writer.Config{
 				Start:          1 * telem.SecondTS,
 				Keys:           channel.Keys{ch.Key()},
 				ControlSubject: testSubject,
@@ -889,7 +862,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				// Each sum has a series of its own, since inputs this slow have no
 				// lead.
 				stamps := telem.NewSeriesSecondsTSV(2, 4, 6, 8)
-				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+				w := MustSucceed(serviceCfg.Writer.Open(ctx, writer.Config{
 					Start: 2 * telem.SecondTS,
 					Keys:  channel.Keys{a.Key(), b.Key(), trigger.Key()},
 					TimeGroups: []channel.Keys{
@@ -919,7 +892,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(receive(sOutlet, total, 4)).To(Equal(want))
 				Expect(w.Close()).To(Succeed())
 				Expect(requests.Close()).To(Succeed())
-				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				iter := MustSucceed(serviceCfg.Iterator.Open(ctx, iterator.Config{
 					Keys:   channel.Keys{total.Key()},
 					Bounds: telem.TimeRangeMax,
 				}))
@@ -1186,15 +1159,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			// A day later, on a stream that opens then.
 			expectEach(c, 0.5, 86_400, 86_401)
 			restarted := MustOpen(
-				calculation.OpenService(ctx, calculation.ServiceConfig{
-					DB:           dist.DB,
-					Framer:       dist.Framer,
-					Writer:       writerSvc,
-					Iterator:     iteratorSvc,
-					Channel:      channelSvc,
-					Calculation:  calcSvc,
-					ChannelGraph: channelGraph,
-				}),
+				calculation.OpenService(ctx, serviceCfg),
 			)
 			StartRun(restarted.Run)
 			expectEach(restarted, 0.5, 172_800)
@@ -1714,7 +1679,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					defer func() { Expect(requests.Close()).To(Succeed()) }()
 					Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 					a, b := bases[0].Key(), bases[1].Key()
-					w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+					w := MustSucceed(serviceCfg.Writer.Open(ctx, writer.Config{
 						Start:          telem.SecondTS,
 						Keys:           channel.Keys{a, b},
 						TimeGroups:     []channel.Keys{{a, b}},
@@ -2481,14 +2446,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				compileFails.Store(true)
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -2549,14 +2508,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				broken := createDouble(ctx, brokenBase)
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -2641,14 +2594,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				// the graph keeps output as its dependency while output has none.
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -2757,26 +2704,21 @@ var _ = Describe("Calculation", Ordered, func() {
 			failed := errors.New("compile failed")
 			compileErr.Store(&failed)
 			failures.Store(0)
-			svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-				DB:           dist.DB,
-				Framer:       dist.Framer,
-				Writer:       writerSvc,
-				Iterator:     iteratorSvc,
-				Channel:      channelSvc,
-				Calculation:  calcSvc,
-				ChannelGraph: channelGraph,
-				Compile: func(
-					compileCtx context.Context,
-					db *gorp.DB,
-					cfgs ...compiler.Config,
-				) (compiler.Module, error) {
-					if err := compileErr.Load(); err != nil {
-						failures.Add(1)
-						return compiler.Module{}, *err
-					}
-					return compiler.Compile(compileCtx, db, cfgs...)
-				},
-			}))
+			svc = MustOpen(
+				calculation.OpenService(ctx, serviceCfg, calculation.ServiceConfig{
+					Compile: func(
+						compileCtx context.Context,
+						db *gorp.DB,
+						cfgs ...compiler.Config,
+					) (compiler.Module, error) {
+						if err := compileErr.Load(); err != nil {
+							failures.Add(1)
+							return compiler.Module{}, *err
+						}
+						return compiler.Compile(compileCtx, db, cfgs...)
+					},
+				}),
+			)
 			StartRun(svc.Run)
 			w = MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -2996,14 +2938,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				defer cancelReq()
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -3075,14 +3011,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				var compiled atomic.Int32
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -3194,28 +3124,23 @@ var _ = Describe("Calculation", Ordered, func() {
 			func(ctx SpecContext) {
 				base := createVirtual(ctx, telem.Int64T)
 				calc := createDouble(ctx, base)
-				svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-					DB:           dist.DB,
-					Framer:       dist.Framer,
-					Writer:       writerSvc,
-					Iterator:     iteratorSvc,
-					Channel:      channelSvc,
-					Calculation:  calcSvc,
-					ChannelGraph: channelGraph,
-					Compile: func(
-						ctx context.Context,
-						db *gorp.DB,
-						cfgs ...compiler.Config,
-					) (compiler.Module, error) {
-						if cfgs[0].Channel.Key() != calc.Key() {
-							return compiler.Compile(ctx, db, cfgs...)
-						}
-						return compiler.Module{}, cesium.ChannelError{
-							Key: uint32(base.Key()),
-							Err: errors.New("storage failed"),
-						}
-					},
-				}))
+				svc := MustOpen(
+					calculation.OpenService(ctx, serviceCfg, calculation.ServiceConfig{
+						Compile: func(
+							ctx context.Context,
+							db *gorp.DB,
+							cfgs ...compiler.Config,
+						) (compiler.Module, error) {
+							if cfgs[0].Channel.Key() != calc.Key() {
+								return compiler.Compile(ctx, db, cfgs...)
+							}
+							return compiler.Module{}, cesium.ChannelError{
+								Key: uint32(base.Key()),
+								Err: errors.New("storage failed"),
+							}
+						},
+					}),
+				)
 				StartRun(svc.Run)
 				rm := svc.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
@@ -3694,31 +3619,26 @@ var _ = Describe("Calculation", Ordered, func() {
 			onChanged func(),
 		) *calculation.Service {
 			GinkgoHelper()
-			svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-				DB:           dist.DB,
-				Framer:       dist.Framer,
-				Writer:       writerSvc,
-				Iterator:     iteratorSvc,
-				Channel:      channelSvc,
-				Calculation:  calcSvc,
-				ChannelGraph: channelGraph,
-				RetryDelay:   retryDelay,
-				Compile: func(
-					ctx context.Context,
-					db *gorp.DB,
-					cfgs ...compiler.Config,
-				) (compiler.Module, error) {
-					if uint32(cfgs[0].Channel.Key()) == target.Load() &&
-						changes.Add(-1) >= 0 {
-						changed <- struct{}{}
-						if onChanged != nil {
-							onChanged()
+			svc := MustOpen(
+				calculation.OpenService(ctx, serviceCfg, calculation.ServiceConfig{
+					RetryDelay: retryDelay,
+					Compile: func(
+						ctx context.Context,
+						db *gorp.DB,
+						cfgs ...compiler.Config,
+					) (compiler.Module, error) {
+						if uint32(cfgs[0].Channel.Key()) == target.Load() &&
+							changes.Add(-1) >= 0 {
+							changed <- struct{}{}
+							if onChanged != nil {
+								onChanged()
+							}
+							return compiler.Module{}, resolver.ErrLookupsChanged
 						}
-						return compiler.Module{}, resolver.ErrLookupsChanged
-					}
-					return compiler.Compile(ctx, db, cfgs...)
-				},
-			}))
+						return compiler.Compile(ctx, db, cfgs...)
+					},
+				}),
+			)
 			StartRun(svc.Run)
 			previous := c
 			c = svc

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { resource, type Synnax as Client } from "@synnaxlabs/client";
+import { id } from "@synnaxlabs/x";
 import {
   createEmptyRole,
   createTestClient,
@@ -116,7 +117,7 @@ const createStreamlessUser = async (): Promise<Credentials> => {
   const root = createTestClient();
   const role = await createEmptyRole(root);
   await root.access.policies.create({
-    name: "all but streams",
+    name: `all but streams ${id.create()}`,
     role: role.key,
     objects: resource.TYPES.filter((type) => type !== "framer").map((type) => ({
       type,

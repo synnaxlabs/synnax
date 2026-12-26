@@ -59,19 +59,16 @@ impl Source {
     /// Returns the Core of this computer. A pretend Core comes from the folder `pretend`,
     /// and no change of it reaches the system.
     fn new(pretend: Option<PathBuf>) -> Self {
-        match pretend {
-            Some(dir) => Self {
-                dir,
-                observe: service::observe,
-                change: |_, _, _| Err(Refusal::Failed("this Core is a pretend one".into())),
-                is_firewall_open: service::is_firewall_open,
-            },
-            None => Self {
-                dir: service::state_dir(),
-                observe: service::observe,
-                change: service::change,
-                is_firewall_open: service::is_firewall_open,
-            },
+        let change: fn(Change, bool, Input) -> Answer = if pretend.is_some() {
+            |_, _, _| Err(Refusal::Failed("this Core is a pretend one".into()))
+        } else {
+            service::change
+        };
+        Self {
+            dir: pretend.unwrap_or_else(service::state_dir),
+            observe: service::observe,
+            change,
+            is_firewall_open: service::is_firewall_open,
         }
     }
 }

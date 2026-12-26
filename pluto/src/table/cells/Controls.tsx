@@ -14,6 +14,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, location, primitive, TimeSpan } from "@synnaxlabs/x";
 import {
@@ -119,7 +120,10 @@ const useCommand = (
 interface FrameProps
   extends
     PropsWithChildren,
-    Pick<CellProps, "cellKey" | "box" | "selected" | "editable" | "onSelect"> {
+    Pick<
+      CellProps,
+      "cellKey" | "box" | "borderRadius" | "fill" | "selected" | "editable" | "onSelect"
+    > {
   variant: Variant;
   deleted: boolean;
   /** What the cell shows before its control. */
@@ -133,6 +137,8 @@ const Frame = ({
   variant,
   cellKey,
   box: b,
+  borderRadius,
+  fill,
   selected,
   editable,
   onSelect,
@@ -144,6 +150,8 @@ const Frame = ({
   <Base
     cellKey={cellKey}
     box={b}
+    borderRadius={borderRadius}
+    fill={fill}
     selected={selected}
     onSelect={onSelect}
     className={CSS.BEM("table", "cell", "control")}
@@ -295,7 +303,7 @@ const State = ({ box: b, children }: StateProps): ReactElement => {
 
 interface NumberStateProps extends Pick<
   CellProps<table.SetpointCellConfig>,
-  "cellKey" | "box" | "stateChannel" | "stalenessTimeout" | "level"
+  "cellKey" | "box" | "fill" | "stateChannel" | "stalenessTimeout" | "level"
 > {}
 
 // NumberState draws the number that the device reports on the canvas, so a sample never
@@ -303,17 +311,18 @@ interface NumberStateProps extends Pick<
 const NumberState = ({
   cellKey,
   box: b,
+  fill,
   stateChannel,
   stalenessTimeout,
   level,
 }: NumberStateProps): ReactElement => {
-  const theme = Theming.use();
+  const t = Theming.use();
   Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
     telem: Value.stringSource({ channel: stateChannel }),
-    color: theme.colors.gray.l11,
-    stalenessColor: Staleness.resolveColor(undefined, theme),
+    fill,
+    stalenessColor: Staleness.resolveColor(undefined, t),
     stalenessTimeout,
     level,
     location: location.CENTER,
@@ -361,8 +370,8 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
 // OptionState shows the name of the state that the device reports. A number that no
 // entry names shows as itself.
 const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => {
-  const { cellKey, box: b, stateChannel, enumeration, stalenessTimeout } = props;
-  const theme = Theming.use();
+  const { cellKey, box: b, fill, stateChannel, enumeration, stalenessTimeout } = props;
+  const t = Theming.use();
   const { entry, unnamed, stale } = Readout.useEntry({
     aetherKey: `${cellKey}-option`,
     loading: false,
@@ -377,7 +386,11 @@ const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => 
         <Text.Text
           level="h5"
           overflow="fade"
-          color={stale ? Staleness.resolveColor(undefined, theme) : 11}
+          color={
+            stale
+              ? Staleness.resolveColor(undefined, t)
+              : theme.textOn(t, t.colors.gray.l11, fill)
+          }
         >
           {Options.optionName(entry)}
         </Text.Text>

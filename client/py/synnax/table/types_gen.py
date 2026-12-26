@@ -16,10 +16,25 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, color, group as group_, project as project_, vis
+from synnax import (
+    channel as channel_,
+    color as color_,
+    group as group_,
+    project as project_,
+    vis,
+)
 from synnax.resource import ID
 from x import filter, spatial, telem, text
 from x.filter import shorthand
+
+GRIDLINES_ALWAYS: Literal["always"] = "always"
+
+GRIDLINES_EDITING: Literal["editing"] = "editing"
+
+GRIDLINES_NEVER: Literal["never"] = "never"
+
+
+Gridlines = Literal["always", "editing", "never"]
 
 SPARKLINE_STYLE_LINE: Literal["line"] = "line"
 
@@ -27,6 +42,17 @@ SPARKLINE_STYLE_AREA: Literal["area"] = "area"
 
 
 SparklineStyle = Literal["line", "area"]
+
+LINE_STYLE_SOLID: Literal["solid"] = "solid"
+
+LINE_STYLE_DASHED: Literal["dashed"] = "dashed"
+
+LINE_STYLE_DOTTED: Literal["dotted"] = "dotted"
+
+LINE_STYLE_NONE: Literal["none"] = "none"
+
+
+LineStyle = Literal["solid", "dashed", "dotted", "none"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -64,8 +90,6 @@ class Sparkline(BaseModel):
 
     Attributes:
         visible: Is true when the cell draws the sparkline.
-        value_location: Is where the cell places its value while the sparkline is
-            visible. A hidden sparkline leaves the value in the center.
         overlaid: Is true when the sparkline fills the cell behind the value. When
             false, it takes the free space beside, above, or below the value, and draws
             behind it when there is none.
@@ -78,9 +102,6 @@ class Sparkline(BaseModel):
     """
 
     visible: bool = False
-    value_location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
     overlaid: bool = False
     style: SparklineStyle = "line"
     redline_visible: bool = False
@@ -90,6 +111,21 @@ class Sparkline(BaseModel):
     channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+
+
+class Line(BaseModel):
+    """Is a line on one edge of a cell.
+
+    Attributes:
+        style: Is how the line is drawn.
+        width: Is the width of the line in pixels.
+        color: Is the color of the line, a named color or a fixed color. Absent takes
+            the color from the theme.
+    """
+
+    style: LineStyle = "solid"
+    width: int = Field(default=1, ge=1, le=8)
+    color: color_.Ref | None = None
 
 
 class Order(BaseModel):
@@ -170,8 +206,7 @@ class TextCellConfig(BaseModel):
     level: text.Level = "h5"
     weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
     align: FlexAlignment = "center"
-    fill_color: color.Ref | None = None
-    text_color: color.Ref | None = None
+    text_color: color_.Ref | None = None
 
 
 class ReadoutCellConfig(vis.ReadoutConfig):
@@ -179,7 +214,8 @@ class ReadoutCellConfig(vis.ReadoutConfig):
 
     variant: Literal["readout"] = "readout"
     level: text.Level = "h5"
-    staleness_color: color.Ref | None = None
+    location: spatial.LocationXY | None = None
+    staleness_color: color_.Ref | None = None
     sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
 
 
@@ -222,6 +258,22 @@ CellConfig = Annotated[
 ]
 
 
+class Borders(BaseModel):
+    """Are the lines on the edges of a cell.
+
+    Attributes:
+        top: Is the line on the top edge. Absent shows the gridline.
+        right: Is the line on the right edge. Absent shows the gridline.
+        bottom: Is the line on the bottom edge. Absent shows the gridline.
+        left: Is the line on the left edge. Absent shows the gridline.
+    """
+
+    top: Line | None = None
+    right: Line | None = None
+    bottom: Line | None = None
+    left: Line | None = None
+
+
 class RetrieveRequest(BaseModel):
     """Is a request to retrieve tables.
 
@@ -248,10 +300,15 @@ class Cell(BaseModel):
     Attributes:
         key: Is the unique identifier for this cell within the table.
         config: Is the content the cell draws and its settings.
+        fill_color: Is the fill behind the cell, a named color or a fixed color. Absent
+            paints no fill.
+        borders: Are the lines on the edges of the cell.
     """
 
     key: str
     config: CellConfig
+    fill_color: color_.Ref | None = None
+    borders: Borders = Field(default_factory=lambda: Borders())
 
 
 class Row(BaseModel):
@@ -279,6 +336,7 @@ class Table(BaseModel):
         columns: Are the table columns in display order, left to right.
         group: Is the group the table sits in, if any.
         project: Is the project that holds the table.
+        gridlines: Is when the table shows the thin lines between its cells.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -287,6 +345,7 @@ class Table(BaseModel):
     columns: list[Column] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
+    gridlines: Gridlines = "always"
 
     @_override
     def __hash__(self) -> int:

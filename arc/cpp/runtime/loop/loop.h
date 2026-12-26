@@ -147,9 +147,7 @@ struct Config {
     ExecutionMode mode = ExecutionMode::AUTO;
     x::telem::TimeSpan interval = x::telem::TimeSpan(0);
     x::telem::TimeSpan spin_duration = timing::HYBRID_SPIN_DEFAULT;
-    int rt_priority = DEFAULT_RT_PRIORITY;
     int cpu_affinity = CPU_AFFINITY_AUTO;
-    bool memory_locked = false;
 
     Config() = default;
 
@@ -210,11 +208,10 @@ struct Config {
     /// conversion.
     [[nodiscard]] x::thread::rt::Config rt() const {
         x::thread::rt::Config cfg;
-        cfg.enabled = this->rt_priority > 0;
-        cfg.priority = this->rt_priority;
+        cfg.enabled = true;
+        cfg.priority = DEFAULT_RT_PRIORITY;
         cfg.cpu_affinity = this->cpu_affinity;
-        cfg.lock_memory = this->memory_locked;
-        if (cfg.enabled && this->interval.nanoseconds() > 0) {
+        if (this->interval.nanoseconds() > 0) {
             cfg.period = this->interval;
             cfg.computation = this->interval * 0.2;
             cfg.deadline = this->interval * 0.8;
@@ -231,12 +228,6 @@ struct Config {
         if (cfg.mode == ExecutionMode::HYBRID)
             os << "  " << x::log::SHALE() << "spin duration" << x::log::RESET() << ": "
                << cfg.spin_duration << "\n";
-        if (cfg.mode == ExecutionMode::RT_EVENT) {
-            os << "  " << x::log::SHALE() << "rt priority" << x::log::RESET() << ": "
-               << cfg.rt_priority << "\n";
-            os << "  " << x::log::SHALE() << "lock memory" << x::log::RESET() << ": "
-               << (cfg.memory_locked ? "yes" : "no") << "\n";
-        }
         if (cfg.cpu_affinity >= 0)
             os << "  " << x::log::SHALE() << "cpu affinity" << x::log::RESET() << ": "
                << cfg.cpu_affinity << "\n";

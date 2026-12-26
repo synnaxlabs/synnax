@@ -50,6 +50,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/icd/where.gen";
+import { project } from "@/project";
 import { query } from "@/query";
 import { util } from "@/util";
 
@@ -69,7 +70,11 @@ export type RetrieveSingleParams = {
   includeUses?: boolean;
 };
 
-const createReqZ = z.object({ icds: icdZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  icds: icdZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const createResZ = z.object({ icds: icdZ.array() });
 const checkReqZ = z.object({ icd: icdZ });
 const checkResZ = z.object({ problems: errors.payloadZ.array() });
@@ -83,6 +88,7 @@ const importReqZ = z.object({
   format: importFormatZ,
   data: z.string(),
   dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
 });
 const importResZ = z.object({ icd: icdZ });
 
@@ -138,8 +144,9 @@ export class Client extends query.Retriever<
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
         // A matching ICD whose uses the client does not hold fetches the query again.
-        matches: (icd, req) => uses.match(icd, req, matches(icd, req.where)),
-        serverComputed: (req) => serverComputed(req.where),
+        matches: (icd, req) =>
+          uses.match(icd, req, matches(project.MEMBER_LINES, icd, req.where)),
+        serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
         triggers: [uses.trigger],
       },
       compose: (record, q) => uses.compose(record, q),
@@ -156,11 +163,11 @@ export class Client extends query.Retriever<
    * @throws {ValidationError} if an ICD with the same key exists, or if an ICD or one
    * of its messages has a bad shape.
    */
-  async create(icd: New, opts?: query.WriteOptions<ICD[]>): Promise<ICD>;
-  async create(icds: New[], opts?: query.WriteOptions<ICD[]>): Promise<ICD[]>;
+  async create(icd: New, opts?: query.CreateOptions<ICD[]>): Promise<ICD>;
+  async create(icds: New[], opts?: query.CreateOptions<ICD[]>): Promise<ICD[]>;
   async create(
     icds: New | New[],
-    opts: query.WriteOptions<ICD[]> = {},
+    opts: query.CreateOptions<ICD[]> = {},
   ): Promise<ICD | ICD[]> {
     const isMany = Array.isArray(icds);
     const optimistic = array
@@ -177,7 +184,7 @@ export class Client extends query.Retriever<
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/icd/create",
-              { icds: optimistic, dispatchKey },
+              { icds: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),
@@ -279,6 +286,7 @@ export class Client extends query.Retriever<
    * document that fails to import creates no ICD.
    * @param data - The raw bytes of the document.
    * @param format - The file format of the document.
+   * @param opts - Whether a new ICD whose name is taken gets a free one.
    * @returns The ICD as the Core stored it.
    * @throws {ValidationError} if the format is unknown, the document is invalid, or the
    * name is empty.
@@ -287,6 +295,7 @@ export class Client extends query.Retriever<
     target: Key | { name: string },
     data: Uint8Array,
     format: ImportFormat,
+    opts: query.NameOptions = {},
   ): Promise<ICD> {
     if (typeof target !== "string" && target.name === "")
       throw new ValidationError("name is required");
@@ -299,7 +308,14 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/icd/import",
-          { key, name, format, data: binary.encodeBase64(data), dispatchKey },
+          {
+            key,
+            name,
+            format,
+            data: binary.encodeBase64(data),
+            dispatchKey,
+            renameIfTaken: opts.renameIfTaken,
+          },
           importReqZ,
           importResZ,
         ),

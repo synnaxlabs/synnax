@@ -14,6 +14,54 @@ package v7
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
+func (b *Borders) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "top":
+		if c = c.Next(); c.Done() || b.Top == nil {
+			return patch.OptionalValue(&b.Top, c)
+		}
+		next := *b.Top
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		b.Top = &next
+		return nil
+	case "right":
+		if c = c.Next(); c.Done() || b.Right == nil {
+			return patch.OptionalValue(&b.Right, c)
+		}
+		next := *b.Right
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		b.Right = &next
+		return nil
+	case "bottom":
+		if c = c.Next(); c.Done() || b.Bottom == nil {
+			return patch.OptionalValue(&b.Bottom, c)
+		}
+		next := *b.Bottom
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		b.Bottom = &next
+		return nil
+	case "left":
+		if c = c.Next(); c.Done() || b.Left == nil {
+			return patch.OptionalValue(&b.Left, c)
+		}
+		next := *b.Left
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		b.Left = &next
+		return nil
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (cv *Cell) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "config":
@@ -21,6 +69,23 @@ func (cv *Cell) Patch(c patch.Cursor) error {
 			return patch.Value(&cv.Config, c)
 		}
 		return cv.Config.Patch(c)
+	case "fill_color":
+		if c = c.Next(); c.Done() || cv.FillColor == nil {
+			return patch.OptionalValue(&cv.FillColor, c)
+		}
+		next := *cv.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cv.FillColor = &next
+		return nil
+	case "borders":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cv.Borders, c, func(def *Cell) {
+				cv.Borders = def.Borders
+			})
+		}
+		return cv.Borders.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -28,6 +93,32 @@ func (cv *Cell) Patch(c patch.Cursor) error {
 
 // PatchKey returns the key that paths name the value by in a list.
 func (cv *Cell) PatchKey() string { return cv.Key }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (l *Line) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "style":
+		return patch.Defaulted(&l.Style, c.Next(), func(def *Line) {
+			l.Style = def.Style
+		})
+	case "width":
+		return patch.Defaulted(&l.Width, c.Next(), func(def *Line) {
+			l.Width = def.Width
+		})
+	case "color":
+		if c = c.Next(); c.Done() || l.Color == nil {
+			return patch.OptionalValue(&l.Color, c)
+		}
+		next := *l.Color
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		l.Color = &next
+		return nil
+	default:
+		return c.UnknownField()
+	}
+}
 
 // Patch applies the path action at c, which is not done, to the value.
 func (r *Row) Patch(c patch.Cursor) error {
@@ -47,13 +138,6 @@ func (s *Sparkline) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "visible":
 		return patch.Value(&s.Visible, c.Next())
-	case "value_location":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&s.ValueLocation, c, func(def *Sparkline) {
-				s.ValueLocation = def.ValueLocation
-			})
-		}
-		return s.ValueLocation.Patch(c)
 	case "overlaid":
 		return patch.Value(&s.Overlaid, c.Next())
 	case "style":
@@ -84,6 +168,10 @@ func (t *Table) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&t.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&t.Project, c.Next())
+	case "gridlines":
+		return patch.Defaulted(&t.Gridlines, c.Next(), func(def *Table) {
+			t.Gridlines = def.Gridlines
+		})
 	default:
 		return c.UnknownField()
 	}
@@ -192,16 +280,6 @@ func (tcc *TextCellConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tcc.Align, c.Next(), func(def *TextCellConfig) {
 			tcc.Align = def.Align
 		})
-	case "fill_color":
-		if c = c.Next(); c.Done() || tcc.FillColor == nil {
-			return patch.OptionalValue(&tcc.FillColor, c)
-		}
-		next := *tcc.FillColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		tcc.FillColor = &next
-		return nil
 	case "text_color":
 		if c = c.Next(); c.Done() || tcc.TextColor == nil {
 			return patch.OptionalValue(&tcc.TextColor, c)
@@ -257,20 +335,20 @@ func (rcc *ReadoutCellConfig) Patch(c patch.Cursor) error {
 		}
 		rcc.ReadoutConfig.TextColor = &next
 		return nil
-	case "fill_color":
-		if c = c.Next(); c.Done() || rcc.ReadoutConfig.FillColor == nil {
-			return patch.OptionalValue(&rcc.ReadoutConfig.FillColor, c)
-		}
-		next := *rcc.ReadoutConfig.FillColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		rcc.ReadoutConfig.FillColor = &next
-		return nil
 	case "level":
 		return patch.Defaulted(&rcc.Level, c.Next(), func(def *ReadoutCellConfig) {
 			rcc.Level = def.Level
 		})
+	case "location":
+		if c = c.Next(); c.Done() || rcc.Location == nil {
+			return patch.OptionalValue(&rcc.Location, c)
+		}
+		next := *rcc.Location
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rcc.Location = &next
+		return nil
 	case "staleness_color":
 		if c = c.Next(); c.Done() || rcc.StalenessColor == nil {
 			return patch.OptionalValue(&rcc.StalenessColor, c)

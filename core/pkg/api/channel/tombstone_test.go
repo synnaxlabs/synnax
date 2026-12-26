@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"fmt"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,7 +18,6 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -106,9 +104,7 @@ var _ = Describe("Tombstone", func() {
 				}
 				return channelSvc.NewWriter(tx).Delete(ctx, dead.Key(), false)
 			})).To(Succeed())
-			u = MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
+			u = CreateUser(ctx, db, layer)
 			grantOn(
 				ctx,
 				u.ResourceID(),
@@ -167,12 +163,7 @@ var _ = Describe("Tombstone", func() {
 		It(
 			"Should name a display that the subject can retrieve in a refused create",
 			func(ctx SpecContext) {
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					sch.ResourceID(),
-				)
+				GrantRetrieve(ctx, db, layer, u, sch.ResourceID())
 				Expect(create(ctx)).Error().To(SatisfyAll(
 					MatchError(access.ErrDenied),
 					MatchError(ContainSubstring(

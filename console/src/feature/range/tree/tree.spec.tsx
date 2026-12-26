@@ -13,7 +13,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Flux } from "@synnaxlabs/pluto";
-import { color as xcolor, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, color as xcolor, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useEffect } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -193,7 +193,10 @@ describe("range tree", () => {
   });
 
   it("should repaint a bar when its named color changes", async () => {
-    const named = await client.colors.create({ name: "tree", light: "#123456" });
+    const named = await client.colors.create({
+      name: `tree ${id.create()}`,
+      light: "#123456",
+    });
     const { key } = await createTestLabel(client, {
       name: "tree",
       color: { type: "fixed", value: "#000000" },

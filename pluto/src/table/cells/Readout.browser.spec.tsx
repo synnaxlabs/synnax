@@ -150,7 +150,10 @@ describe("Cell.Readout kinds", () => {
 
   // setup renders a readout cell. number and text return what the worker draws on the
   // canvas, and name returns what the page shows.
-  const setup = async (config: Partial<table.ReadoutCellConfig>, cell = CELL) => {
+  const setup = async (
+    config: Partial<table.ReadoutCellConfig>,
+    { cell = CELL, fill }: { cell?: box.Box; fill?: color.Color } = {},
+  ) => {
     let number = (): string | undefined => undefined;
     let numberColor = (): color.Color | undefined => undefined;
     let drawn = (): box.Box | undefined => undefined;
@@ -198,6 +201,7 @@ describe("Cell.Readout kinds", () => {
                   {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
                   cellKey="c1"
                   box={cell}
+                  fill={fill}
                   selected={false}
                   editable={false}
                   onSelect={vi.fn()}
@@ -284,11 +288,22 @@ describe("Cell.Readout kinds", () => {
       expect(s.renders()).toBe(0);
     });
 
-    it("should stay gray on a dark fill with no text color", async () => {
-      const s = await setup({
-        channel: await createChannel(),
-        fillColor: { type: "fixed", value: color.construct("#1a1a1a") },
-      });
+    it("should turn light on a dark fill with no text color", async () => {
+      const channel = await createChannel();
+      const fill = color.construct("#1a1a1a");
+      const s = await setup({ channel, units: "psi" }, { fill });
+      await s.send(12);
+      await expectShown(s, { number: "12.00", page: "psi" });
+      expect(s.numberColor()).toEqual(THEME.colors.gray.l0);
+      const units = color.construct(
+        getComputedStyle(s.find(".pluto-table__units")).color,
+      );
+      expect(color.contrast(units, fill)).toBeGreaterThan(4.5);
+    });
+
+    it("should stay gray on a light fill with no text color", async () => {
+      const fill = color.construct("#f5deb3");
+      const s = await setup({ channel: await createChannel() }, { fill });
       await s.send(12);
       await expectShown(s, { number: "12.00" });
       expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
@@ -361,26 +376,30 @@ describe("Cell.Readout kinds", () => {
 
     it("should keep the text color of a number that has no name", async () => {
       const white = color.construct("#ffffff");
-      const s = await setup({
-        channel: await createChannel(DataType.UINT8),
-        enumeration: await createNames(createEntry("Open", 1)),
-        textColor: { type: "fixed", value: white },
-        fillColor: { type: "fixed", value: color.construct("#003366") },
-      });
+      const s = await setup(
+        {
+          channel: await createChannel(DataType.UINT8),
+          enumeration: await createNames(createEntry("Open", 1)),
+          textColor: { type: "fixed", value: white },
+        },
+        { fill: color.construct("#003366") },
+      );
       await s.send(7);
       await expectShown(s, { number: "7.00" });
       expect(s.numberColor()).toEqual(white);
     });
 
-    it("should keep a number with no text color gray on a dark fill", async () => {
-      const s = await setup({
-        channel: await createChannel(DataType.UINT8),
-        enumeration: await createNames(createEntry("Open", 1)),
-        fillColor: { type: "fixed", value: color.construct("#1a1a1a") },
-      });
+    it("should turn a number that has no name light on a dark fill", async () => {
+      const s = await setup(
+        {
+          channel: await createChannel(DataType.UINT8),
+          enumeration: await createNames(createEntry("Open", 1)),
+        },
+        { fill: color.construct("#1a1a1a") },
+      );
       await s.send(7);
       await expectShown(s, { number: "7.00" });
-      expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
+      expect(s.numberColor()).toEqual(THEME.colors.gray.l0);
     });
 
     it("should show no units, redline, or sparkline", async () => {
@@ -425,7 +444,10 @@ describe("Cell.Readout kinds", () => {
 
     const showUnits = async ({ cell, level = "h5" }: Args) => {
       const channel = await createChannel();
-      const s = await setup({ channel, units: "psi", redline: REDLINE, level }, cell);
+      const s = await setup(
+        { channel, units: "psi", redline: REDLINE, level },
+        { cell },
+      );
       await s.send(12);
       await expectShown(s, { number: "12.00", page: "psi" });
       return { s, content: s.find(".pluto-table__units"), level };
@@ -436,7 +458,7 @@ describe("Cell.Readout kinds", () => {
       const names = await createNames(
         createEntry("Open", 1, { color: { type: "fixed", value: RED } }),
       );
-      const s = await setup({ channel, enumeration: names, level }, cell);
+      const s = await setup({ channel, enumeration: names, level }, { cell });
       await s.send(1);
       await expectShown(s, { page: "Open" });
       return { s, content: s.find("td .lyra-text"), level };

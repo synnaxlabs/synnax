@@ -96,7 +96,7 @@ export const use = (core: Target | undefined, enabled: boolean = true): Read => 
   }>();
   useAsyncEffect(
     async (signal) => {
-      if (key == null) return;
+      if (key == null || signal.aborted) return;
       const certificate = await retrieve(core);
       if (!signal.aborted) setRead({ key, attempt, certificate });
     },

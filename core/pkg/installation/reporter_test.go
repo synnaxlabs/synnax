@@ -75,7 +75,7 @@ var _ = Describe("Reporter", func() {
 			Reporter: r,
 			Restart:  func() error { return nil },
 		}))
-		return MustSucceed(s.Info()).State
+		return MustSucceed(s.Info(true)).State
 	}
 	// current is for Eventually, because on Windows a read can fail while the Reporter
 	// replaces the file.
@@ -248,6 +248,22 @@ var _ = Describe("Reporter", func() {
 		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeFalse()))
 	}, SpecTimeout(time.Minute))
 
+	It("Should show whether the Console can update the Core", func(ctx SpecContext) {
+		r := open()
+		r.ConsoleUpdates(false)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(true)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("ConsoleUpdates", BeTrue()))
+		r.ConsoleUpdates(true)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(false)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("ConsoleUpdates", BeFalse()))
+	}, SpecTimeout(time.Minute))
+
 	It("Should not say after a stop that the disk is full", func(ctx SpecContext) {
 		r := open()
 		r.DiskFull(true)
@@ -403,6 +419,7 @@ var _ = Describe("Reporter", func() {
 		r.Running(nil)
 		r.Activities(nil)
 		r.DiskFull(true)
+		r.ConsoleUpdates(true)
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)

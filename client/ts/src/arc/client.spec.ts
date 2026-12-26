@@ -95,4 +95,22 @@ describe("arc.Client", () => {
       await expect.poll(() => nodeX(expectLive(arcs.watch(key).getCached()))).toBe(5);
     });
   });
+
+  describe("undo", () => {
+    it("should send one move for a node that moved three times", async () => {
+      const key = uuid.create();
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce({ arcs: [createGraphArc(key, 0)], seq: 1 })
+        .mockResolvedValue({ actions: [] });
+      const { arcs } = await createStreamedClient(send);
+      await arcs.retrieve(key);
+      const moveTo = (x: number) =>
+        arc.setNodePosition({ key: "node", position: { x, y: 0 } });
+      for (const x of [1, 2, 3]) await arcs.dispatch(key, moveTo(x));
+      expect(await arcs.undo(key)).toBe(true);
+      expect(send.mock.lastCall?.[1].actions).toEqual([moveTo(0)]);
+      expect(nodeX(expectLive(arcs.watch(key).getCached()))).toBe(0);
+    });
+  });
 });

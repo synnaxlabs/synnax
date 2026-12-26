@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -216,8 +217,36 @@ var _ = Describe("Dispatch", func() {
 			from.ResourceID(),
 			to.ResourceID(),
 		)
-		MustSucceed(move(ctx))
+		Expect(MustSucceed(move(ctx)).Actions).To(BeEmpty())
 		Expect(groupSymbols(ctx, to.Key)).To(ConsistOf(symbol.ResourceID(sym.Key)))
+	})
+	It("Should return the project of the new group", func(ctx SpecContext) {
+		proj := project.Project{Name: "stand_3"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projSvc.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			to = group.Group{
+				Name:   "Valves",
+				Scope:  resource.TypeSchematicSymbol,
+				Parent: new(proj.ResourceID()),
+			}
+			return groupSvc.NewWriter(tx).Create(ctx, &to)
+		})).To(Succeed())
+		grantUpdateOn(
+			ctx,
+			u.ResourceID(),
+			sym.ResourceID(),
+			from.ResourceID(),
+			to.ResourceID(),
+			proj.ResourceID(),
+		)
+		Expect(MustSucceed(move(ctx)).Actions).To(Equal([]symbol.Action{
+			symbol.NewSetAction(symbol.SetPayload{
+				Path:  []string{"project"},
+				Value: proj.Key,
+			}),
+		}))
 	})
 })
 

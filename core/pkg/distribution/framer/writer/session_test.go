@@ -214,7 +214,7 @@ var _ = Describe("Session", func() {
 					ControlSubject:   testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[dataA], dataA, w.Clocks[dataB], dataB},
+					channel.Keys{w.Clocks()[dataA], dataA, w.Clocks()[dataB], dataB},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11),
 						telem.NewSeriesV[int64](1, 2),

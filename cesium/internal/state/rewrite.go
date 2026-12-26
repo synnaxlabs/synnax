@@ -40,46 +40,37 @@ type Candidate struct {
 	Reclaimable bool
 }
 
-type candidatesRequest struct {
-	candidates []Candidate
-	done       chan error
+// Candidates returns the segments that pass the candidate test of a rewrite, in rising
+// order of identity. It leaves out the segments of a key with a delete intent, since
+// Replace refuses them.
+func (s *State) Candidates() ([]Candidate, error) {
+	var found []Candidate
+	err := s.ask(func() error {
+		found = s.core.listCandidates()
+		return nil
+	})
+	return found, err
 }
 
-func (r *candidatesRequest) fail(err error) { r.done <- err }
-
-func (r *candidatesRequest) run(s *State) {
-	ids := slices.Sorted(maps.Keys(s.core.candidates))
-	r.candidates = make([]Candidate, 0, len(ids))
+func (c *core) listCandidates() []Candidate {
+	ids := slices.Sorted(maps.Keys(c.candidates))
+	found := make([]Candidate, 0, len(ids))
 	for _, id := range ids {
-		seg := s.core.segments[id]
-		if s.core.intents.Contains(seg.key) {
+		seg := c.segments[id]
+		if c.intents.Contains(seg.key) {
 			continue
 		}
 		rec := seg.vis
 		rec.Pointers = seg.dur.pointers
 		rec.Length, rec.TailCRC = seg.dur.length, seg.dur.tailCRC
-		r.candidates = append(r.candidates, Candidate{
+		found = append(found, Candidate{
 			Key:         seg.key,
 			Segment:     rec,
-			Encodable:   s.core.candidates[id].encodable,
-			Reclaimable: s.core.candidates[id].reclaimable,
+			Encodable:   c.candidates[id].encodable,
+			Reclaimable: c.candidates[id].reclaimable,
 		})
 	}
-	r.done <- nil
-}
-
-// Candidates returns the segments that pass the candidate test of a rewrite, in rising
-// order of identity. It leaves out the segments of a key with a delete intent, since
-// Replace refuses them.
-func (s *State) Candidates() ([]Candidate, error) {
-	r := &candidatesRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return nil, err
-	}
-	if err := wait(s, r.done); err != nil {
-		return nil, err
-	}
-	return r.candidates, nil
+	return found
 }
 
 type idRequest struct {

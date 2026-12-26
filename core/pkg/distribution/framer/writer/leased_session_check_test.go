@@ -124,7 +124,9 @@ var _ = Describe(
 				Expect(mixed.Write(mixedFrame(mixed))).To(BeTrue())
 				var res relay.Response
 				Eventually(spec, db.writes.Outlet()).Should(Receive(&res))
-				Expect(res.Frame.KeysSlice()).To(ConsistOf(mixed.Clocks[data], data, v))
+				Expect(
+					res.Frame.KeysSlice(),
+				).To(ConsistOf(mixed.Clocks()[data], data, v))
 				Consistently(db.writes.Outlet()).ShouldNot(Receive())
 				Expect(mixed.Close()).To(Succeed())
 			})
@@ -138,7 +140,7 @@ var _ = Describe(
 				Expect(mixed.Write(mixedFrame(mixed))).To(BeFalse())
 				var res relay.Response
 				Eventually(spec, db.writes.Outlet()).Should(Receive(&res))
-				Expect(res.Frame.KeysSlice()).To(ConsistOf(mixed.Clocks[data], data))
+				Expect(res.Frame.KeysSlice()).To(ConsistOf(mixed.Clocks()[data], data))
 				end, authorized := MustSucceed2(mixed.Commit())
 				Expect(end).To(Equal(10*telem.SecondTS + 1))
 				Expect(authorized).To(BeFalse())

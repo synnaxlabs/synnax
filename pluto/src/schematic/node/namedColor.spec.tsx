@@ -241,7 +241,6 @@ const ENTRIES: Array<[string, Entry]> = [
       render: (strokeColor) => (
         <svg>
           <Lines.Drawing
-            drawOf={() => "tube"}
             lines={[
               {
                 key: "e1",
@@ -251,11 +250,10 @@ const ENTRIES: Array<[string, Entry]> = [
                 ],
                 bridges: [],
                 gaps: [],
-                variant: "pipe",
+                draw: "tube",
                 strokeWidth: 2,
                 width: Lines.tubeWidth(2),
                 color: strokeColor,
-                tubular: true,
                 labels: [],
               },
             ]}

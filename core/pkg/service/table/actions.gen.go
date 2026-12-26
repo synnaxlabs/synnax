@@ -57,16 +57,17 @@ type CreatePayload struct {
 
 // AddRowPayload inserts a row with the given key at the given index. Three flows:
 //
-// 1. User gesture with cell_template against a non-empty table: replicate the template
-// once per existing column. 2. User gesture with cell_template against a fully-empty
+// 1. User gesture with cell_template against a non-empty table: use cells for the first
+// columns, and replicate the template for the rest. Cells whose index exceeds the
+// column count are dropped. 2. User gesture with cell_template against a fully-empty
 // table: seed a 1x1 grid (one template replica plus one default-sized column). 3. Undo
 // replay of RemoveRow (cell_template is null, cells is non-empty): use cells as-is. If
 // the original RemoveRow had stripped the table down to no columns, the explicit cells
 // trigger the same column-bootstrap as flow 2.
 //
 // Derived replica keys come from the template's key with the last four hex digits
-// replaced by the column index. Bootstrapped columns derive their keys from the row's
-// key the same way. Out-of-range indices clamp to the end.
+// replaced by the replica's index. Bootstrapped columns derive their keys from the
+// row's key the same way. Out-of-range indices clamp to the end.
 type AddRowPayload struct {
 	Index        uint32  `json:"index" msgpack:"index"`
 	Key          string  `json:"key" msgpack:"key"`
@@ -83,17 +84,17 @@ type RemoveRowPayload struct {
 
 // AddColPayload inserts a column with the given key at the given index. Three flows:
 //
-// 1. User gesture with cell_template against a non-empty table: replicate the template
-// once per existing row. 2. User gesture with cell_template against a fully-empty
-// table: seed a 1x1 grid (one template replica plus one default-sized row). 3. Undo
-// replay of RemoveCol (cell_template is null, cells is non-empty): use cells as-is. If
-// the original RemoveCol had stripped the table down to no rows, the explicit cells
-// trigger the same row-bootstrap as flow 2.
+// 1. User gesture with cell_template against a non-empty table: use cells for the first
+// rows, and replicate the template for the rest. 2. User gesture with cell_template
+// against a fully-empty table: seed a 1x1 grid (one template replica plus one
+// default-sized row). 3. Undo replay of RemoveCol (cell_template is null, cells is
+// non-empty): use cells as-is. If the original RemoveCol had stripped the table down to
+// no rows, the explicit cells trigger the same row-bootstrap as flow 2.
 //
 // Derived replica keys come from the template's key with the last four hex digits
-// replaced by the row index. Bootstrapped rows derive their keys from the column's key
-// the same way. Cells whose index exceeds the row count are dropped. Out-of-range
-// indices clamp to the end of every row's cells list.
+// replaced by the replica's index. Bootstrapped rows derive their keys from the
+// column's key the same way. Cells whose index exceeds the row count are dropped.
+// Out-of-range indices clamp to the end of every row's cells list.
 type AddColPayload struct {
 	Index        uint32  `json:"index" msgpack:"index"`
 	Key          string  `json:"key" msgpack:"key"`
@@ -138,27 +139,28 @@ type MoveColPayload struct {
 	To  uint32 `json:"to" msgpack:"to"`
 }
 
-// SetCellPayload replaces the config of the cell with the key cell.key. No-op if no row
-// holds a cell with that key.
+// SetCellPayload replaces the config of the cell with the key cell.key, and keeps its
+// fill and borders. No-op if no row holds a cell with that key.
 type SetCellPayload struct {
 	Cell Cell `json:"cell" msgpack:"cell"`
 }
 
 // EraseCellsPayload erases the cells whose keys are in cells. Any row whose every cell
 // is in the selection is removed entirely; same for columns. Cells that survive that
-// row/column removal have their config replaced with the template, keeping their
-// original keys. Keys that no row holds are skipped.
+// row/column removal have their config replaced with the template, keeping their keys,
+// fills, and borders. Keys that no row holds are skipped.
 type EraseCellsPayload struct {
 	Cells    []string   `json:"cells" msgpack:"cells"`
 	Template CellConfig `json:"template" msgpack:"template"`
 }
 
-// SetPayload replaces the value at a path in the table's name, group, or project, or in
-// the config of a cell. No-op when no row holds the cell.
+// SetPayload replaces the value at a path in the table's name, group, project, or
+// gridlines, or in the config, fill, or borders of a cell. No-op when no row holds the
+// cell.
 type SetPayload patch.Set
 
-// RemovePayload removes the table's group or project, or an entry or field in the
-// config of a cell. No-op when no row holds the cell.
+// RemovePayload removes the table's group, project, or gridlines, or an entry or field
+// in the config, fill, or borders of a cell. No-op when no row holds the cell.
 type RemovePayload patch.Remove
 
 // InsertPayload adds an entry to a list in the config of a cell. No-op when no row

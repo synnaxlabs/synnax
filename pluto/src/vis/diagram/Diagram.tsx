@@ -452,6 +452,7 @@ export const create = ({
 
     const fitView = View.useFit();
     const isFitStale = View.useIsFitStale();
+    const isFitted = View.useIsFitted();
     // Edit mode keeps the view, so opening a toolbar does not move the symbols.
     const fitIfStale = (): void => {
       if (!editable && isFitStale()) fitView(fitViewOptions);
@@ -487,7 +488,7 @@ export const create = ({
       if (isNaN(vp.x) || isNaN(vp.y) || isNaN(vp.zoom)) return;
       // Before the dedupe: a remounted React Flow reports an unchanged viewport on a
       // new element.
-      writeZoom(vp.zoom);
+      writeZoom(vp.zoom, isFitted(vp));
       const prev = viewportRef.current;
       if (prev != null && prev.x === vp.x && prev.y === vp.y && prev.zoom === vp.zoom)
         return;

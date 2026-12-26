@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Change } from "@/change";
@@ -25,15 +27,6 @@ export interface UpdatesProps {
   /** Called when a button needs an answer before it acts. */
   onAsk: (question: Core.Question) => void;
 }
-
-const describeWait = ({ state }: Core.Snapshot): string => {
-  const [first, second, ...rest] = state?.activities ?? [];
-  if (first == null) return "Nothing is recording, so it starts soon";
-  if (second == null) return `Waits for ${first.name}`;
-  // The window lists all of them above.
-  const others = rest.length === 0 ? second.name : `${rest.length + 1} more`;
-  return `Waits for ${first.name} and ${others}`;
-};
 
 const Waiting = ({ onAsk }: UpdatesProps): ReactElement => {
   const core = Native.useCore();
@@ -49,7 +42,7 @@ const Waiting = ({ onAsk }: UpdatesProps): ReactElement => {
       </Line>
       <Line>
         <Text.Text level="small" color={9} overflow="fade" grow>
-          {describeWait(core)}
+          {installation.describeWait(core.state?.activities ?? [])}
         </Text.Text>
         {Core.canAsk("resume_update", core) && (
           <Button.Button
@@ -93,7 +86,7 @@ const Offer = ({ onAsk }: UpdatesProps): ReactElement | null => {
         Update to {latest}
       </Button.Button>
     );
-  if (Core.canAsk("go_back", core))
+  if (latest == null && Core.canAsk("go_back", core))
     return (
       <Button.Button size="tiny" disabled={waiting} onClick={() => onAsk("go_back")}>
         Go back to {state?.goBack?.version}
@@ -216,27 +209,33 @@ export const Updates = ({ onAsk }: UpdatesProps): ReactElement => {
   );
 };
 
-/** Says that the last update failed, and why. Empty when it did not. */
+/**
+ * Says that the last update failed, and why, and allows a version again that the Core
+ * refuses since then. Empty when the update did not fail.
+ */
 export const UpdateFailure = (): ReactElement | null => {
   const { dismissUpdate } = Native.useBridge();
   const { update } = Native.useCore();
   if (update?.phase !== "failed") return null;
+  const dismiss = (
+    <Button.Button size="tiny" onClick={dismissUpdate}>
+      Dismiss
+    </Button.Button>
+  );
   return (
     <Group>
       <Line
         label={
           <Text.Text el="span" level="small" status="error">
             <Status.Indicator variant="error" />
-            {Core.describeUpdateFailure(update)}
+            {installation.describeUpdateFailure(update)}
           </Text.Text>
         }
       >
         <Text.Text level="small" color={9}>
           {Core.formatTime(update.updated)}
         </Text.Text>
-        <Button.Button size="tiny" onClick={dismissUpdate}>
-          Dismiss
-        </Button.Button>
+        {!update.refused && dismiss}
       </Line>
       <Text.Text
         level="small"
@@ -244,8 +243,22 @@ export const UpdateFailure = (): ReactElement | null => {
         overflow="wrap"
         className={CSS.BE("window", "error")}
       >
-        {Core.toSentence(update.error ?? "")}
+        {strings.completeSentence(update.error ?? "")}
       </Text.Text>
+      {update.refused && (
+        <>
+          <Text.Text level="small" color={9} overflow="wrap">
+            The Core put the data back. Fix the cause before you install {update.to}{" "}
+            again.
+          </Text.Text>
+          <Line>
+            <Change.Button size="tiny" change={{ type: "retry_update" }}>
+              Allow {update.to} again
+            </Change.Button>
+            {dismiss}
+          </Line>
+        </>
+      )}
     </Group>
   );
 };

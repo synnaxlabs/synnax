@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -30,6 +31,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Schematic]
+	named      group.NamedTable[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
 	lines      map[EdgeConfigType]symbol.Builtin
@@ -44,6 +46,13 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a schematic whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given schematic, assigning a new key when s.Key is zero. The
 // schematic must belong to a project. A schematic in a group belongs to the project
 // that holds the group. Create returns an error wrapping validate.ErrValidation when a
@@ -52,7 +61,9 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	return w.write(ctx, s, w.table.NewCreate().Exclusive().Entry(s).Exec)
+	return w.write(ctx, s, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, s)
+	})
 }
 
 // replace gives s the key of the stored schematic id and writes s in its place, by the
@@ -61,10 +72,10 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err 
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return w.write(ctx, s, w.table.NewUpdate().
+	return group.SiblingError(w.write(ctx, s, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Schematic](s.Key)).
 		Change(func(gorp.Context, *Schematic) *Schematic { return s }).
-		Exec)
+		Exec))
 }
 
 // write fills in and checks s, then writes it through store.
@@ -218,7 +229,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

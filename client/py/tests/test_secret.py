@@ -21,16 +21,19 @@ from x.testutil import assert_eventually
 class TestSecret:
     def test_create_stored(self, client: sy.Synnax) -> None:
         """Should create a stored secret."""
-        s = client.secrets.create(secret.NewStored(name="Password", value="hunter2"))
+        name = f"Password {uuid4()}"
+        s = client.secrets.create(secret.NewStored(name=name, value="hunter2"))
         assert isinstance(s, secret.StoredSecret)
-        assert s.name == "Password"
+        assert s.name == name
         assert s.updated > 0
 
     def test_create_file(self, client: sy.Synnax) -> None:
         """Should create a file secret on a rack."""
         r = client.racks.create(name="File secret")
         s = client.secrets.create(
-            secret.NewFile(name="Client key", filename="client.key", rack=r.key)
+            secret.NewFile(
+                name=f"Client key {uuid4()}", filename="client.key", rack=r.key
+            )
         )
         assert isinstance(s, secret.FileSecret)
         assert s.filename == "client.key"
@@ -38,11 +41,14 @@ class TestSecret:
 
     def test_create_from_keywords(self, client: sy.Synnax) -> None:
         """Should create a stored or file secret from keyword arguments."""
-        stored = client.secrets.create(name="Token", value="abc")
+        token = f"Token {uuid4()}"
+        stored = client.secrets.create(name=token, value="abc")
         assert isinstance(stored, secret.StoredSecret)
-        assert stored.name == "Token"
+        assert stored.name == token
         r = client.racks.create(name="Keyword file secret")
-        file = client.secrets.create(name="Key file", filename="key.pem", rack=r.key)
+        file = client.secrets.create(
+            name=f"Key file {uuid4()}", filename="key.pem", rack=r.key
+        )
         assert isinstance(file, secret.FileSecret)
         assert file.filename == "key.pem"
         assert file.rack == r.key
@@ -74,8 +80,10 @@ class TestSecret:
         r = client.racks.create(name="Multiple secrets")
         secrets = client.secrets.create(
             [
-                secret.NewStored(name="Token", value="abc"),
-                secret.NewFile(name="Key file", filename="key.pem", rack=r.key),
+                secret.NewStored(name=f"Token {uuid4()}", value="abc"),
+                secret.NewFile(
+                    name=f"Key file {uuid4()}", filename="key.pem", rack=r.key
+                ),
             ]
         )
         assert isinstance(secrets[0], secret.StoredSecret)
@@ -83,40 +91,47 @@ class TestSecret:
 
     def test_create_existing_key(self, client: sy.Synnax) -> None:
         """Should refuse a key that exists."""
-        first = client.secrets.create(secret.NewStored(name="API key", value="one"))
+        api_key = f"API key {uuid4()}"
+        first = client.secrets.create(secret.NewStored(name=api_key, value="one"))
         with pytest.raises(sy.ValidationError, match="already exists"):
             client.secrets.create(
-                secret.NewStored(key=first.key, name="API key v2", value="two")
+                secret.NewStored(
+                    key=first.key, name=f"API key v2 {uuid4()}", value="two"
+                )
             )
-        assert client.secrets.retrieve(key=first.key).name == "API key"
+        assert client.secrets.retrieve(key=first.key).name == api_key
 
     def test_retrieve_by_keys(self, client: sy.Synnax) -> None:
         """Should retrieve secrets by key."""
+        multi_1 = f"Multi 1 {uuid4()}"
+        multi_2 = f"Multi 2 {uuid4()}"
         created = client.secrets.create(
             [
-                secret.NewStored(name="Multi 1", value="a"),
-                secret.NewStored(name="Multi 2", value="b"),
+                secret.NewStored(name=multi_1, value="a"),
+                secret.NewStored(name=multi_2, value="b"),
             ]
         )
         retrieved = client.secrets.retrieve(keys=[s.key for s in created])
-        assert sorted(s.name for s in retrieved) == ["Multi 1", "Multi 2"]
+        assert sorted(s.name for s in retrieved) == [multi_1, multi_2]
 
     def test_retrieve_unused(self, client: sy.Synnax) -> None:
         """Should retrieve empty uses for a secret that nothing uses."""
-        s = client.secrets.create(secret.NewStored(name="Unused", value="abc"))
+        s = client.secrets.create(
+            secret.NewStored(name=f"Unused {uuid4()}", value="abc")
+        )
         assert client.secrets.retrieve(key=s.key, include_uses=True).uses == []
         assert client.secrets.retrieve(key=s.key).uses is None
 
     def test_retrieve_by_where(self, client: sy.Synnax) -> None:
         """Should leave out a key that no secret has."""
-        s = client.secrets.create(secret.NewStored(name="Kept", value="a"))
+        s = client.secrets.create(secret.NewStored(name=f"Kept {uuid4()}", value="a"))
         where = secret.Where(key=filter.Set[secret.Key](in_=[s.key, uuid4()]))
         assert client.secrets.retrieve(where=where) == [s]
 
     def test_retrieve_key_list(self, client: sy.Synnax) -> None:
         """Should return a list for a list of keys, leaving out a key that no secret
         has."""
-        s = client.secrets.create(secret.NewStored(name="Listed", value="a"))
+        s = client.secrets.create(secret.NewStored(name=f"Listed {uuid4()}", value="a"))
         assert client.secrets.retrieve(key=[s.key, uuid4()]) == [s]
 
     def test_retrieve_with_search_term(self, client: sy.Synnax) -> None:
@@ -159,38 +174,45 @@ class TestSecret:
 
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename a secret."""
-        s = client.secrets.create(secret.NewStored(name="Before", value="abc"))
-        client.secrets.rename(s.key, "After")
-        assert client.secrets.retrieve(key=s.key).name == "After"
+        after = f"After {uuid4()}"
+        s = client.secrets.create(
+            secret.NewStored(name=f"Before {uuid4()}", value="abc")
+        )
+        client.secrets.rename(s.key, after)
+        assert client.secrets.retrieve(key=s.key).name == after
 
     def test_replace_value(self, client: sy.Synnax) -> None:
         """Should replace the value of a stored secret and set updated."""
-        s = client.secrets.create(secret.NewStored(name="Token", value="abc"))
+        name = f"Token {uuid4()}"
+        s = client.secrets.create(secret.NewStored(name=name, value="abc"))
         client.secrets.replace_value(s.key, "def")
         got = client.secrets.retrieve(key=s.key)
-        assert got.name == "Token"
+        assert got.name == name
         assert got.updated > s.updated
 
     def test_replace_value_empty(self, client: sy.Synnax) -> None:
         """Should reject an empty value."""
-        s = client.secrets.create(secret.NewStored(name="Token", value="abc"))
+        s = client.secrets.create(
+            secret.NewStored(name=f"Token {uuid4()}", value="abc")
+        )
         with pytest.raises(sy.ValidationError, match="value: required"):
             client.secrets.replace_value(s.key, "")
 
     def test_rename_empty(self, client: sy.Synnax) -> None:
         """Should reject an empty name."""
-        s = client.secrets.create(secret.NewStored(name="Keep", value="abc"))
+        name = f"Keep {uuid4()}"
+        s = client.secrets.create(secret.NewStored(name=name, value="abc"))
         with pytest.raises(sy.PathError, match=r"^name: required$"):
             client.secrets.rename(s.key, "")
-        assert client.secrets.retrieve(key=s.key).name == "Keep"
+        assert client.secrets.retrieve(key=s.key).name == name
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete secrets."""
         r = client.racks.create(name="Delete")
         secrets = client.secrets.create(
             [
-                secret.NewStored(name="Delete 1", value="a"),
-                secret.NewFile(name="Delete 2", filename="b", rack=r.key),
+                secret.NewStored(name=f"Delete 1 {uuid4()}", value="a"),
+                secret.NewFile(name=f"Delete 2 {uuid4()}", filename="b", rack=r.key),
             ]
         )
         client.secrets.delete([s.key for s in secrets])
@@ -204,9 +226,14 @@ class TestSecret:
         """Should return the key of a new grant each time."""
         r = client.racks.create(name="Grant rack")
         t = client.tasks.create(
-            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=r.key
+            name=f"Grant scanner {uuid4()}",
+            type="sift_scan",
+            config={"rate": 1},
+            rack=r.key,
         )
-        s = client.secrets.create(secret.NewStored(name="Grant", value="abc"))
+        s = client.secrets.create(
+            secret.NewStored(name=f"Grant {uuid4()}", value="abc")
+        )
         first = client.secrets.grant(
             rack.resource_id(r.key), s.key, task=t.key, type_="test_connection"
         )
@@ -223,7 +250,10 @@ class TestSecret:
         """Should raise NotFoundError when no secret has a key."""
         r = client.racks.create(name="Grant rack")
         t = client.tasks.create(
-            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=r.key
+            name=f"Grant scanner {uuid4()}",
+            type="sift_scan",
+            config={"rate": 1},
+            rack=r.key,
         )
         key = uuid4()
         with pytest.raises(sy.NotFoundError, match=f"Secrets with keys \\[{key}\\]"):
@@ -236,9 +266,14 @@ class TestSecret:
         r = client.racks.create(name="Grant rack")
         other = client.racks.create(name="Other rack")
         t = client.tasks.create(
-            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=other.key
+            name=f"Grant scanner {uuid4()}",
+            type="sift_scan",
+            config={"rate": 1},
+            rack=other.key,
         )
-        s = client.secrets.create(secret.NewStored(name="Grant", value="abc"))
+        s = client.secrets.create(
+            secret.NewStored(name=f"Grant {uuid4()}", value="abc")
+        )
         with pytest.raises(sy.ValidationError, match="is not on rack:"):
             client.secrets.grant(
                 rack.resource_id(r.key), s.key, task=t.key, type_="test_connection"
@@ -250,7 +285,10 @@ class TestSecret:
         r = client.racks.create(name="Grant rack")
         other = client.racks.create(name="Other rack")
         t = client.tasks.create(
-            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=r.key
+            name=f"Grant scanner {uuid4()}",
+            type="sift_scan",
+            config={"rate": 1},
+            rack=r.key,
         )
 
         def file(name: str, rack_key: int) -> certificate.Certificate:

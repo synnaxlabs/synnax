@@ -16,6 +16,7 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
@@ -110,23 +111,58 @@ func (u Updater) update(ctx context.Context, r request) (err error) {
 		return err
 	}
 	defer func() { err = errors.Combine(err, lock.Close()) }()
-	from, err := version.OfBinary(ctx, u.cfg.Installation.Binary)
-	if err != nil {
-		return err
-	}
 	c := u.begin(installation.Update{
-		From:     from,
+		// The updater is the installed Core, unless a person starts another one.
+		From:     version.Get(),
 		WhenIdle: r.whenIdle,
 		Step:     installation.UpdateStepDownload,
 	})
-	if r.to != "" {
-		if ok, err := c.check(ctx, r.to); !ok || err != nil {
+	if c.last, err = u.last(); err != nil {
+		if u.cfg.Detached {
+			// The file can hold an update that waits.
+			return err
+		}
+		// An update by a person replaces a file that does not read.
+		c.last = nil
+	}
+	waits := c.last != nil && c.last.Phase == installation.UpdatePhaseWaiting
+	if u.cfg.Detached && waits {
+		// The person who asked for the other update did not give it up.
+		return errors.New("another update waits until nothing records")
+	}
+	if ok, err := c.prepareVersion(ctx, r.to); !ok || err != nil {
+		// The management tool offers to allow a version that the Core refuses, so it
+		// must show that one again.
+		if !u.cfg.Detached && (c.why == "" || waits) {
 			return c.errors(err)
 		}
-		c.update.To = &r.to
+		if err == nil {
+			err = errors.Newf(
+				"Core %s is already installed. Restart the Core to use it.",
+				r.to,
+			)
+		}
+		return c.finish(ctx, err)
 	}
-	_, err = u.waiting()
-	return c.do(ctx, r, err == nil)
+	return c.do(ctx, r, waits)
+}
+
+// prepareVersion finds the version of the installed Core, and checks that it can update
+// to Core to. It returns false, after it prints why, when Core to is already installed.
+// It checks nothing when to is empty.
+func (c *change) prepareVersion(ctx context.Context, to string) (bool, error) {
+	if to != "" {
+		c.update.To = &to
+	}
+	from, err := version.OfBinary(ctx, c.Installation.Binary)
+	if err != nil {
+		return false, err
+	}
+	c.update.From = from
+	if to == "" {
+		return true, nil
+	}
+	return c.check(ctx, to)
 }
 
 // do gets the binary of r, and installs it or lets it wait. waits is whether an update
@@ -134,9 +170,6 @@ func (u Updater) update(ctx context.Context, r request) (err error) {
 func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 	inst := c.Installation
 	if !waits {
-		if err = removeBinary(inst.Waiting()); err != nil {
-			return err
-		}
 		c.step(installation.UpdateStepDownload)
 	}
 	defer func() {
@@ -147,6 +180,11 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 			err = c.finish(ctx, err)
 		}
 	}()
+	if !waits {
+		if err = removeBinary(inst.Waiting()); err != nil {
+			return err
+		}
+	}
 	if ok, err := c.prepare(ctx, r); !ok || err != nil {
 		return err
 	}
@@ -247,6 +285,10 @@ func (c *change) check(ctx context.Context, to string) (bool, error) {
 	}
 	switch {
 	case state == storage.UpdateUndone:
+		c.why = fmt.Sprintf("The update to Core %s failed before.", to)
+		if l := c.last; l != nil && l.Refused && lo.FromPtr(l.To) == to {
+			c.why = lo.FromPtr(l.Error)
+		}
 		return false, errors.Newf(
 			"The update to Core %s failed before. Fix the cause, run `synnax update "+
 				"retry`, then update again.",
@@ -427,12 +469,14 @@ func (c *change) restore(ctx context.Context, to string, cause error) error {
 // failure returns the error of an update to Core to that failed with cause, once the
 // old Core runs again.
 func (c *change) failure(ctx context.Context, to string, cause error) error {
+	back := fmt.Sprintf("Core %s runs again. ", c.update.From)
 	text := fmt.Sprintf(
 		"Update to Core %s failed. Core %s runs again.",
 		to,
 		c.update.From,
 	)
 	if cause == nil {
+		c.why = back + "Find the cause in the Core log."
 		return errors.New(text + " Find the cause in the Core log, fix it, and run " +
 			"`synnax update retry` before you update again.")
 	}
@@ -441,6 +485,7 @@ func (c *change) failure(ctx context.Context, to string, cause error) error {
 		return after(cause, errors.Wrap(err, text+" The data does not read"))
 	}
 	if state == storage.UpdateUndone {
+		c.why = back + "Cause: " + cause.Error()
 		text += " Fix the cause and run `synnax update retry` before you update again."
 	}
 	return errors.Wrap(cause, text+" Cause")

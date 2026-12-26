@@ -243,17 +243,40 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		})).To(Succeed())
 	})
 
-	It("Should allow repeated names in the groups of other scopes", func(
-		ctx SpecContext,
-	) {
-		for _, scope := range []resource.Type{
-			resource.TypeColor,
-			resource.TypeSchematicSymbol,
-		} {
+	DescribeTable("Should refuse a repeated name in the groups of each other scope",
+		func(ctx SpecContext, scope resource.Type) {
 			name := unique("other")
 			MustSucceed(create(ctx, name, scope, nil))
-			MustSucceed(create(ctx, name, scope, nil))
-		}
+			Expect(createErr(ctx, name, scope, nil)).To(taken)
+		},
+		Entry(nil, resource.TypeColor),
+		Entry(nil, resource.TypeDevice),
+		Entry(nil, resource.TypeSchematicSymbol),
+	)
+
+	It(
+		"Should number a taken name for a writer that can rename",
+		func(ctx SpecContext) {
+			name := unique("palette")
+			MustSucceed(create(ctx, name, resource.TypeColor, nil))
+			second := group.Group{Name: name, Scope: resource.TypeColor}
+			Expect(write(ctx, func(w group.Writer) error {
+				return w.WithRenameIfTaken(true).Create(ctx, &second)
+			})).To(Succeed())
+			Expect(second.Name).To(Equal(name + " (1)"))
+		},
+	)
+
+	It("Should refuse a taken name in a scope with a name rule for each writer", func(
+		ctx SpecContext,
+	) {
+		name := unique("ruled")
+		MustSucceed(create(ctx, name, resource.TypeChannel, nil))
+		Expect(write(ctx, func(w group.Writer) error {
+			return w.WithRenameIfTaken(true).Create(
+				ctx, &group.Group{Name: name, Scope: resource.TypeChannel},
+			)
+		})).To(taken)
 	})
 
 	It(

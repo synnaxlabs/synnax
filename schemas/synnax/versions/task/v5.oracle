@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
 
@@ -84,6 +85,11 @@ Task struct<
     status      Status<StatusData>? {
         @doc value  "is the current execution status of the task."
         @go marshal omit
+    }
+    project     project.Key?        {
+        @doc value """
+            is the project that holds the task. Absent when the task is Core-wide.
+        """
     }
 
     @doc value     """

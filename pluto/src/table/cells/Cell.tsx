@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { box } from "@synnaxlabs/x";
+import { border, box, color } from "@synnaxlabs/x";
 import type { CSSProperties, PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -18,16 +18,30 @@ export interface CellProps extends PropsWithChildren {
   cellKey: string;
   /** The stored size of the cell, and its place in the table. */
   box: box.Box;
+  /** Rounding of the corners in px. */
+  borderRadius?: border.CrudeRadius;
+  /** The color behind the content. */
+  fill?: color.Color;
   selected: boolean;
   onSelect: (key: string, ev: React.MouseEvent) => void;
   style?: CSSProperties;
   className?: string;
 }
 
+const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
+  if (radius == null) return undefined;
+  const { topLeft, topRight, bottomRight, bottomLeft } = border.constructRadius(radius);
+  return [topLeft, topRight, bottomRight, bottomLeft]
+    .map(({ x }) => `${x}px`)
+    .join(" ");
+};
+
 /** Cell is the <td> of every cell variant. A click or a context menu selects it. */
 export const Cell = ({
   cellKey,
   box: b,
+  borderRadius,
+  fill,
   selected,
   onSelect,
   style,
@@ -38,9 +52,11 @@ export const Cell = ({
   const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
   // The canvas draws into the box, so the <td> takes the stored size, not the size of
   // its content: with hidden indicators, the first data row sets the width of each
-  // column. The <td> is a border box, so its border adds no height.
+  // column.
   const cellStyle = {
     ...style,
+    borderRadius: cssRadius(borderRadius),
+    backgroundColor: color.cssString(fill),
     width: box.width(b),
     height: box.height(b),
     transform: transform(shift),

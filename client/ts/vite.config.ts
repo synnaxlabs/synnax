@@ -38,8 +38,6 @@ const NODE_SPECS = [
   "src/task/task.spec.ts",
   "src/testutil/client.spec.ts",
   "src/transport/keepAlive.spec.ts",
-  // Listen for unhandled rejections on `process`.
-  "src/framer/cache/streamer/streamer.spec.ts",
   // Read the filter vectors from the file system.
   "src/**/where.spec.ts",
   // Reads the frame codec vectors from the file system.

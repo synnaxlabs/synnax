@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
@@ -49,6 +50,7 @@ func validateWrite(l Log) error {
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Log]
+	named      group.NamedTable[Key, *Log]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -59,6 +61,13 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a log whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given log, assigning a new key when l.Key is zero. The log must
 // belong to a project. A log in a group belongs to the project that holds the group.
 // Create returns an error wrapping validate.ErrValidation when a log with l.Key exists.
@@ -66,7 +75,9 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
 	}
-	return w.write(ctx, l, w.table.NewCreate().Exclusive().Entry(l).Exec)
+	return w.write(ctx, l, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, l)
+	})
 }
 
 // replace gives l the key of the stored log id and writes l in its place, by the rules
@@ -75,10 +86,10 @@ func (w Writer) replace(ctx context.Context, id resource.ID, l *Log) (err error)
 	if l.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return w.write(ctx, l, w.table.NewUpdate().
+	return group.SiblingError(w.write(ctx, l, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Log](l.Key)).
 		Change(func(gorp.Context, *Log) *Log { return l }).
-		Exec)
+		Exec))
 }
 
 // write fills in and checks l, then writes it through store.
@@ -192,7 +203,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

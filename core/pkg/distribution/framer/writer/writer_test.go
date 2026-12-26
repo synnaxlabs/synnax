@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -45,9 +46,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Writer", func() {
@@ -1077,13 +1076,10 @@ var _ = Describe("Writer", func() {
 				"Should commit the samples of the last holder of a channel first, "+
 					"at the first write of the next holder",
 				func(ctx SpecContext) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1259,13 +1255,10 @@ var _ = Describe("Writer", func() {
 					"leaves channels that it holds, and store the samples of the "+
 					"next holder",
 				func(ctx SpecContext, returned bool) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1343,13 +1336,10 @@ var _ = Describe("Writer", func() {
 				"Should drop with no warning the uncommitted samples of the last holder "+
 					"of a channel that closes before the next holder writes",
 				func(ctx SpecContext, refused bool) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1925,7 +1915,7 @@ var _ = Describe("Writer", func() {
 				Expect(w.Write(clockedFrame(w, keys, 10, 11, 12))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(ctx, frames).Should(Receive(&res))
-				stamps := res.Frame.Get(w.Clocks[keys[0]]).Series[0]
+				stamps := res.Frame.Get(w.Clocks()[keys[0]]).Series[0]
 				Expect(res.Frame.Get(keys[0]).Series[0].Alignment).To(
 					Equal(stamps.Alignment),
 				)
@@ -1953,7 +1943,7 @@ var _ = Describe("Writer", func() {
 				Eventually(ctx, frames).Should(Receive(&res))
 				want := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				Expect(
-					res.Frame.Get(w.Clocks[keys[0]]).Series[0].TimeRange,
+					res.Frame.Get(w.Clocks()[keys[0]]).Series[0].TimeRange,
 				).To(Equal(want))
 				Expect(res.Frame.Get(keys[0]).Series[0].TimeRange).To(Equal(want))
 				Expect(w.Close()).To(Succeed())
@@ -1976,7 +1966,7 @@ var _ = Describe("Writer", func() {
 				))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(ctx, frames).Should(Receive(&res))
-				stamps := res.Frame.Get(w.Clocks[keys[0]]).Series[0]
+				stamps := res.Frame.Get(w.Clocks()[keys[0]]).Series[0]
 				Expect(stamps.Len()).To(Equal(int64(3)))
 				Expect(res.Frame.Get(keys[0]).Series[0].Alignment).To(
 					Equal(stamps.Alignment),

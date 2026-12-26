@@ -1,0 +1,272 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package query
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	groupdomain "github.com/synnaxlabs/oracle/domain/group"
+	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
+	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
+	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
+	"github.com/synnaxlabs/oracle/plugin/output"
+	"github.com/synnaxlabs/oracle/plugin/resolver"
+	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/errors"
+)
+
+const (
+	groupKeyType   = "group.Key"
+	projectKeyType = "project.Key"
+)
+
+// siblingPlace is what the @index sibling and @index exempt marks of a name declare.
+type siblingPlace struct {
+	// Group qualifies the names of the group package, such as "group.", or is empty in
+	// that package.
+	Group string
+	// Name is the selector that reads the record's name from an entry, such as Name, or
+	// Base().Name when IsUnion is true.
+	Name    string
+	IsUnion bool
+	// Parent is the selector of the record's group, and Project the one of its project.
+	// Each reads a pointer, and is empty when the mark does not name it.
+	Parent, Project string
+	// Exempt is the Go condition on an entry e that the rule leaves out, or empty.
+	Exempt string
+}
+
+// placeOf returns the place that newSiblingPlace returns for typ, whose table is named
+// tableName, and adds the import of the group package to imps when it returns one.
+func placeOf(
+	typ resolution.Type,
+	tableName string,
+	groups *groupdomain.Data,
+	ctx *resolver.Context,
+	table *resolution.Table,
+	imps *imports.Manager,
+	aliasOverrides map[string]string,
+) (*siblingPlace, error) {
+	place, err := newSiblingPlace(typ, table)
+	if err != nil || place == nil {
+		return nil, err
+	}
+	if tableName == "" {
+		return nil, errors.Newf(
+			"%s: @index sibling needs @resource type on the record",
+			typ.QualifiedName,
+		)
+	}
+	if groups == nil {
+		return nil, errors.Newf(
+			"%s: @index sibling needs a group record in the schemas",
+			typ.QualifiedName,
+		)
+	}
+	place.Group = qualifier(ctx.OutputPath, ctx.RepoRoot, imps, aliasOverrides)(
+		output.GetPath(groups.Record, "go"),
+	)
+	return place, nil
+}
+
+// newSiblingPlace returns the place that the @index sibling mark of a field of typ
+// declares, or nil when no field has one.
+func newSiblingPlace(
+	typ resolution.Type,
+	table *resolution.Table,
+) (*siblingPlace, error) {
+	fields, _ := resolution.RecordFields(typ, table)
+	i := slices.IndexFunc(fields, func(f resolution.Field) bool {
+		return plugindomain.HasExprFromField(f, "index", "sibling")
+	})
+	if i < 0 {
+		if slices.ContainsFunc(fields, func(f resolution.Field) bool {
+			return plugindomain.HasExprFromField(f, "index", "exempt")
+		}) {
+			return nil, errors.Newf(
+				"%s: @index exempt needs @index sibling",
+				typ.QualifiedName,
+			)
+		}
+		return nil, nil
+	}
+	name := fields[i]
+	if name.Name != "name" || name.Type.Name != "string" || name.Optional {
+		return nil, errors.Newf(
+			"%s: @index sibling goes on a required string called name, not on %s",
+			typ.QualifiedName,
+			name.Name,
+		)
+	}
+	selector, err := accessOf(typ, name, table)
+	if err != nil {
+		return nil, err
+	}
+	_, isUnion := typ.Form.(resolution.UnionForm)
+	place := &siblingPlace{Name: selector, IsUnion: isUnion}
+	index := name.Domains["index"]
+	sibling, _ := index.Expressions.Find("sibling")
+	for _, value := range sibling.Values {
+		if err := place.add(typ, fields, value.IdentValue, table); err != nil {
+			return nil, err
+		}
+	}
+	if exempt, ok := index.Expressions.Find("exempt"); ok {
+		if place.Exempt, err = exemption(typ, fields, exempt, table); err != nil {
+			return nil, err
+		}
+	}
+	return place, nil
+}
+
+// add sets the part of p that the field of typ called name holds.
+func (p *siblingPlace) add(
+	typ resolution.Type,
+	fields []resolution.Field,
+	name string,
+	table *resolution.Table,
+) error {
+	f, err := findField(typ, fields, "sibling", name)
+	if err != nil {
+		return err
+	}
+	selector, err := accessOf(typ, f, table)
+	if err != nil {
+		return err
+	}
+	switch {
+	case f.Optional && f.Type.Name == groupKeyType:
+		p.Parent = selector
+	case f.Optional && f.Type.Name == projectKeyType:
+		p.Project = selector
+	default:
+		return errors.Newf(
+			"%s: @index sibling takes an optional %s or %s, not %s",
+			typ.QualifiedName,
+			groupKeyType,
+			projectKeyType,
+			name,
+		)
+	}
+	return nil
+}
+
+// exemption returns the Go condition on an entry e of typ that exempt leaves out: that
+// one of its fields is true or set, or is the string after the name of the field.
+func exemption(
+	typ resolution.Type,
+	fields []resolution.Field,
+	exempt resolution.Expression,
+	table *resolution.Table,
+) (string, error) {
+	var conditions []string
+	for i, value := range exempt.Values {
+		if value.Kind == resolution.ValueKindString {
+			continue
+		}
+		var equals *string
+		if next := i + 1; next < len(exempt.Values) &&
+			exempt.Values[next].Kind == resolution.ValueKindString {
+			equals = &exempt.Values[next].StringValue
+		}
+		condition, err := exemptCondition(typ, fields, value.IdentValue, equals, table)
+		if err != nil {
+			return "", err
+		}
+		conditions = append(conditions, condition)
+	}
+	if len(conditions) == 0 {
+		return "", errors.Newf(
+			"%s: @index exempt takes the name of a field",
+			typ.QualifiedName,
+		)
+	}
+	return strings.Join(conditions, " || "), nil
+}
+
+// exemptCondition returns the Go condition that the field of typ called name holds
+// equals, or, when equals is nil, that it is true or set.
+func exemptCondition(
+	typ resolution.Type,
+	fields []resolution.Field,
+	name string,
+	equals *string,
+	table *resolution.Table,
+) (string, error) {
+	f, err := findField(typ, fields, "exempt", name)
+	if err != nil {
+		return "", err
+	}
+	selector, err := accessOf(typ, f, table)
+	if err != nil {
+		return "", err
+	}
+	selector = "e." + selector
+	base := resolution.PrimitiveBase(f.Type, table)
+	switch {
+	case equals != nil && base == "string" && !f.Optional:
+		return selector + " == " + strconv.Quote(*equals), nil
+	case equals != nil:
+		return "", errors.Newf(
+			"%s: @index exempt takes a value for a required string, not for %s",
+			typ.QualifiedName,
+			f.Name,
+		)
+	case f.Optional && base != "bool":
+		return selector + " != nil", nil
+	case !f.Optional && base == "bool":
+		return selector, nil
+	default:
+		return "", errors.Newf(
+			"%s: @index exempt takes a bool, an optional field, or a string and its "+
+				"value, not %s",
+			typ.QualifiedName,
+			f.Name,
+		)
+	}
+}
+
+// accessOf returns the selector that reads f from an entry of typ.
+func accessOf(
+	typ resolution.Type,
+	f resolution.Field,
+	table *resolution.Table,
+) (string, error) {
+	selector, ok := matcher.Access(typ, f, table)
+	if !ok {
+		return "", errors.Newf(
+			"%s: a variant drops field %s, so no index can read it",
+			typ.QualifiedName,
+			f.Name,
+		)
+	}
+	return selector, nil
+}
+
+func findField(
+	typ resolution.Type,
+	fields []resolution.Field,
+	mark, name string,
+) (resolution.Field, error) {
+	i := slices.IndexFunc(fields, func(f resolution.Field) bool {
+		return f.Name == name
+	})
+	if i < 0 {
+		return resolution.Field{}, errors.Newf(
+			"%s: @index %s names %q, which is not a field",
+			typ.QualifiedName,
+			mark,
+			name,
+		)
+	}
+	return fields[i], nil
+}

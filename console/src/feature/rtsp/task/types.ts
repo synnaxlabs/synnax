@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, rtsp, type task } from "@synnaxlabs/client";
+import { rtsp, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
+import { READ_TYPE } from "@/feature/rtsp/types";
 import { Task } from "@/platform/task";
 
-export const PREFIX = rack.integrationZ.enum.rtsp;
-
-export const READ_TYPE = `${PREFIX}_read`;
+export { PREFIX, READ_TYPE } from "@/feature/rtsp/types";
 
 /** Matches a query parameter that some cameras take a password in. */
 const PASSWORD_PARAMETER = /[?&](?:password|passwd|pwd|pass)=[^&]/i;

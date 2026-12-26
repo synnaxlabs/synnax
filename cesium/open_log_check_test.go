@@ -306,7 +306,16 @@ var _ = Describe("Pointer log open check", func() {
 			Image: fault.Config{Capacity: size + 1<<20},
 		}))
 		Expect(closeDB()).To(Succeed())
-		_, closeImage := MustSucceed2(openLog(ctx, image, small))
+		re, closeImage := MustSucceed2(openLog(ctx, image, small))
+		// A Restart that finds no room stays pending, and then no writer opens.
+		Expect(commitOn(
+			ctx,
+			re,
+			9,
+			10*telem.SecondTS,
+			map[cesium.ChannelKey]telem.DataType{9: telem.TimestampT},
+			telem.UnaryFrame(cesium.ChannelKey(9), telem.NewSeriesSecondsTSV(10)),
+		)).To(Succeed())
 		Expect(closeImage()).To(Succeed())
 	})
 

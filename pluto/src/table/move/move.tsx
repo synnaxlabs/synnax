@@ -22,6 +22,7 @@ import {
 import { CSS } from "@/css";
 import { Indicator } from "@/table/indicator";
 import { transform } from "@/table/shift";
+import { offsetOf } from "@/table/sizing";
 
 /** A move of rows or columns in progress. */
 export interface Plan {
@@ -47,8 +48,8 @@ export interface UseProps {
   /** The table element. Rows and columns start one indicator in from its corner. */
   ref: RefObject<HTMLElement | null>;
   /**
-   * Called on release with the finished move, resolved against the latest items. A
-   * cancelled pointer drops the move.
+   * Called on release with the finished move, resolved against the latest items. Escape
+   * and a lost pointer drop the move.
    */
   onMove: (move: Plan) => void;
 }
@@ -68,9 +69,6 @@ interface Held {
   keys: string[];
   to: number;
 }
-
-const offsetOf = (sizes: number[], index: number): number =>
-  math.sum(sizes.slice(0, index));
 
 const indicesOf = (items: Item[], keys: string[]): number[] =>
   items.flatMap((item, i) => (keys.includes(item.key) ? [i] : []));
@@ -125,6 +123,13 @@ export const use = ({
   // How far the pointer sits past the leading edge of the moved block.
   const grabRef = useRef(0);
   const movedRef = useRef(false);
+  const end = (): Held | null => {
+    const last = heldRef.current;
+    heldRef.current = null;
+    Cursor.clearGlobalStyle();
+    setHeld(null);
+    return last;
+  };
   const startDrag = Cursor.useDrag({
     onStart: (start: xy.XY) => {
       const items = itemsRef.current;
@@ -154,15 +159,12 @@ export const use = ({
       heldRef.current = { keys: current.keys, to };
       setHeld(heldRef.current);
     },
-    onEnd: (_: box.Box, e: PointerEvent) => {
-      const current = heldRef.current;
-      heldRef.current = null;
-      Cursor.clearGlobalStyle();
-      setHeld(null);
-      if (current == null || e.type === "pointercancel") return;
-      const move = resolve(itemsRef.current, current);
+    onEnd: () => {
+      const last = end();
+      const move = last == null ? null : resolve(itemsRef.current, last);
       if (move != null) onMoveRef.current(move);
     },
+    onCancel: end,
   });
   const press = (key: string, e: ReactPointerEvent) => {
     movedRef.current = false;
@@ -180,19 +182,24 @@ export const use = ({
 };
 
 /**
- * Returns how far each row or column slides while a move previews where it lands: the
- * moved ones close up into a block at their landing, and the rest make room.
+ * Returns the indices of count rows or columns in the order that a move gives them: the
+ * moved ones close up into a block at their landing.
  */
-export const shifts = (
-  items: Array<{ size: number }>,
-  { indices, to }: Plan,
-): number[] => {
+export const order = (count: number, { indices, to }: Plan): number[] => {
+  const rest = Array.from({ length: count }, (_, i) => i).filter(
+    (i) => !indices.includes(i),
+  );
+  return [...rest.slice(0, to), ...indices, ...rest.slice(to)];
+};
+
+/**
+ * Returns how far each row or column slides while a move previews where it lands.
+ */
+export const shifts = (items: Array<{ size: number }>, move: Plan): number[] => {
   const sizes = items.map(({ size }) => size);
-  const rest = [...sizes.keys()].filter((i) => !indices.includes(i));
-  const order = [...rest.slice(0, to), ...indices, ...rest.slice(to)];
   const result = new Array<number>(sizes.length);
   let offset = 0;
-  for (const i of order) {
+  for (const i of order(sizes.length, move)) {
     result[i] = offset - offsetOf(sizes, i);
     offset += sizes[i];
   }

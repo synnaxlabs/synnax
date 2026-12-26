@@ -59,6 +59,13 @@ type LogLevelZSchema = typeof logLevelZSchema;
 export interface LogLevelZ extends LogLevelZSchema {}
 export const logLevelZ: LogLevelZ = logLevelZSchema;
 export type LogLevel = z.infer<typeof logLevelZ>;
+
+export const UPDATE_BLOCKS = ["no_service", "setting_off", "not_encrypted"] as const;
+const updateBlockZSchema = z.enum(UPDATE_BLOCKS);
+type UpdateBlockZSchema = typeof updateBlockZSchema;
+export interface UpdateBlockZ extends UpdateBlockZSchema {}
+export const updateBlockZ: UpdateBlockZ = updateBlockZSchema;
+export type UpdateBlock = z.infer<typeof updateBlockZ>;
 const baseCauseZSchema = z.object({
   /** message is the text of the error. */
   message: z.string(),
@@ -184,6 +191,12 @@ const updateZSchema = z.object({
   whenIdle: z.boolean(),
   /** undo is whether the Core goes back to the version before an update. */
   undo: z.boolean(),
+  /**
+   * refused is whether the update failed after the new Core opened the data. The data
+   * is back as it was, and the Core refuses this version until an administrator of the
+   * computer allows it again.
+   */
+  refused: z.boolean().default(false),
   /** process is the ID of the process of the updater. */
   process: z.uint32(),
   /** started is when that process started. */
@@ -455,6 +468,11 @@ const stateZSchema = z.object({
    * still logs in.
    */
   setup: setupZ.optional(),
+  /**
+   * consoleUpdates is whether the Core lets an administrator update it from the
+   * Console. The setting in the config file decides, and this only shows it.
+   */
+  consoleUpdates: z.boolean().default(false),
 });
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}
@@ -471,6 +489,22 @@ const infoZSchema = z.object({
    * Core that keeps its data in memory.
    */
   freeSpace: telem.sizeZ.optional(),
+  /**
+   * update is the update that waits or goes on, or that failed. It is absent once the
+   * Core has the version of the update.
+   */
+  update: updateZ.optional(),
+  /**
+   * updateBlocks are the reasons why this Console cannot update the Core now. It is
+   * empty when it can.
+   */
+  updateBlocks: updateBlockZ.array().default(() => []),
+  /**
+   * undoneVersion is the version whose update failed after it opened the data, so the
+   * Core undid it. The Core refuses that version until someone runs `synnax update
+   * retry` on its computer. It is absent when there is none.
+   */
+  undoneVersion: z.string().optional(),
 });
 type InfoZSchema = typeof infoZSchema;
 export interface InfoZ extends InfoZSchema {}

@@ -1,0 +1,217 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package group_test
+
+import (
+	"context"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+var _ = Describe("Siblings of two tiers", func() {
+	const (
+		inProject = "name: a group named pressure already exists in a project"
+		coreWide  = "name: a group named pressure already exists in the Core-wide part"
+	)
+	var (
+		stand3, stand4 = uuid.New(), uuid.New()
+		db             *gorp.DB
+		svc            *group.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		svc = MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: nameRules},
+		))
+	})
+	folderIn := func(project uuid.UUID, name string) group.Group {
+		return group.Group{
+			Key:    uuid.New(),
+			Name:   name,
+			Scope:  resource.TypeChannel,
+			Parent: &resource.ID{Type: resource.TypeProject, Key: project.String()},
+		}
+	}
+	// store writes a folder at the top of project with no check, since the Writer takes
+	// no channel folder there.
+	store := func(ctx context.Context, project uuid.UUID, name string) group.Key {
+		GinkgoHelper()
+		g := folderIn(project, name)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
+		})).To(Succeed())
+		return g.Key
+	}
+	create := func(ctx context.Context, name string, parent *group.Key) error {
+		g := group.Group{Name: name, Scope: resource.TypeChannel}
+		if parent != nil {
+			g.Parent = new(group.ResourceID(*parent))
+		}
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &g)
+		})
+	}
+	rename := func(ctx context.Context, key group.Key, name string) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Rename(ctx, key, name)
+		})
+	}
+	moveToTop := func(ctx context.Context, key group.Key) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetParent(ctx, nil, key)
+		})
+	}
+
+	It("Should refuse a Core-wide folder of a name at the top of a project", func(
+		ctx SpecContext,
+	) {
+		holder := store(ctx, stand3, "pressure")
+		err := create(ctx, "pressure", nil)
+		Expect(err).To(MatchError(inProject))
+		Expect(
+			MustBeOK(errors.AsType[gorp.UniqueError](err)),
+		).To(Equal(gorp.UniqueError{
+			Space:  group.SiblingSpace(resource.TypeChannel),
+			Holder: gorp.NewTarget("group", holder),
+			Value:  group.Sibling{Name: "pressure"},
+			Held:   group.Sibling{Project: stand3, Name: "pressure"},
+		}))
+	})
+
+	It("Should take a name in a folder that a project holds at its top", func(
+		ctx SpecContext,
+	) {
+		store(ctx, stand3, "pressure")
+		var fridge group.Group
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			fridge = group.Group{Name: "fridge", Scope: resource.TypeChannel}
+			return svc.NewWriter(tx).Create(ctx, &fridge)
+		})).To(Succeed())
+		Expect(create(ctx, "pressure", &fridge.Key)).To(Succeed())
+	})
+
+	It(
+		"Should check a rename in a project against its own names and the Core-wide ones",
+		func(ctx SpecContext) {
+			g := store(ctx, stand3, "valves")
+			store(ctx, stand4, "pressure")
+			Expect(svc.CheckRename(ctx, db, g, "pressure", nil)).To(Succeed())
+			Expect(rename(ctx, g, "pressure")).To(Succeed())
+			Expect(rename(ctx, g, "valves")).To(Succeed())
+			Expect(create(ctx, "heaters", nil)).To(Succeed())
+			refused := MatchError(
+				"name: a group named heaters already exists in the Core-wide part",
+			)
+			Expect(svc.CheckRename(ctx, db, g, "heaters", nil)).To(refused)
+			Expect(rename(ctx, g, "heaters")).To(refused)
+			store(ctx, stand3, "pumps")
+			refused = MatchError("name: a group named pumps already exists")
+			Expect(svc.CheckRename(ctx, db, g, "pumps", nil)).To(refused)
+			Expect(rename(ctx, g, "pumps")).To(refused)
+		},
+	)
+
+	It("Should refuse a move out of a project to a name that another project holds",
+		func(ctx SpecContext) {
+			g := store(ctx, stand3, "pressure")
+			other := store(ctx, stand4, "pressure")
+			Expect(svc.CheckMove(ctx, db, []group.Key{g}, nil, nil)).
+				To(MatchError(inProject))
+			Expect(moveToTop(ctx, g)).To(MatchError(inProject))
+			Expect(rename(ctx, other, "valves")).To(Succeed())
+			Expect(svc.CheckMove(ctx, db, []group.Key{g}, nil, nil)).To(Succeed())
+			Expect(moveToTop(ctx, g)).To(Succeed())
+		},
+	)
+
+	Describe("CheckArrivals", func() {
+		check := func(ctx context.Context, groups ...group.Group) error {
+			return group.SiblingError(svc.CheckArrivals(
+				ctx, db, group.ArrivalsOf(groups...), nil, nil,
+			))
+		}
+		top := group.Group{
+			Key: uuid.New(), Name: "pressure", Scope: resource.TypeChannel,
+		}
+
+		It("Should let two projects take one name", func(ctx SpecContext) {
+			Expect(create(ctx, "valves", nil)).To(Succeed())
+			Expect(check(
+				ctx, folderIn(stand3, "pressure"), folderIn(stand4, "pressure"),
+			)).To(Succeed())
+		})
+
+		It("Should refuse two arrivals that give both tiers one name", func(
+			ctx SpecContext,
+		) {
+			Expect(check(ctx, folderIn(stand3, "pressure"), top)).
+				To(MatchError(inProject))
+			Expect(check(
+				ctx, folderIn(stand4, "valves"), top, folderIn(stand3, "pressure"),
+			)).To(MatchError(coreWide))
+			Expect(check(
+				ctx,
+				folderIn(stand4, "pressure"),
+				folderIn(stand3, "pressure"),
+				folderIn(stand3, "pressure"),
+			)).To(MatchError("name: a group named pressure already exists"))
+		})
+
+		DescribeTable(
+			"Should name the holder in one project when it passes over the other",
+			func(ctx SpecContext, passed, named int) {
+				keys := []group.Key{
+					store(ctx, stand3, "pressure"), store(ctx, stand4, "pressure"),
+				}
+				namesOther := HaveField("Holder", gorp.NewTarget("group", keys[named]))
+				err := svc.CheckArrivals(
+					ctx,
+					db,
+					group.ArrivalsOf(top),
+					set.New(gorp.NewTarget("group", keys[passed])),
+					nil,
+				)
+				Expect(MustBeOK(errors.AsType[gorp.UniqueError](err))).To(namesOther)
+				err = svc.CheckArrivals(
+					ctx, db, group.ArrivalsOf(top), nil,
+					func(id resource.ID) (bool, error) {
+						return id != group.ResourceID(keys[passed]), nil
+					},
+				)
+				Expect(MustBeOK(errors.AsType[gorp.UniqueError](err))).To(namesOther)
+			},
+			Entry("that was stored first", 0, 1),
+			Entry("that was stored last", 1, 0),
+		)
+	})
+
+	Describe("Sibling", func() {
+		It("Should return its place without its project from Unowned", func() {
+			s, owned := group.Sibling{Project: stand3, Name: "pt"}.Unowned()
+			Expect(owned).To(BeTrue())
+			Expect(s).To(Equal(group.Sibling{Name: "pt"}))
+			in := group.Sibling{Parent: uuid.New(), Name: "pt"}
+			s, owned = in.Unowned()
+			Expect(owned).To(BeFalse())
+			Expect(s).To(Equal(in))
+		})
+	})
+})

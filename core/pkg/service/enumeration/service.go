@@ -17,6 +17,8 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -79,6 +81,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
+		Migrations: versions.Migrations,
 		// A named color delete inlines the color into each entry that names it, which
 		// no enumeration write does, so the service sends the enumeration as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, e *Enumeration) error {
@@ -117,7 +120,21 @@ func (s *Service) NewRetrieve() Retrieve {
 
 // NewWriter opens a Writer that changes enumerations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
-	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
+	return Writer{
+		tx:         tx,
+		table:      s.table,
+		named:      s.indexes.named(s.table),
+		dispatcher: s.state.Dispatcher(),
+	}
+}
+
+// NumberDuplicateNames gives a free name to each stored enumeration whose name another
+// one holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // DropDangling removes each reference of e whose target the Core does not hold, such as

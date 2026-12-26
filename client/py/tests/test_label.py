@@ -227,7 +227,7 @@ class TestLabelClient:
     def test_dispatch_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no label has the key."""
         with pytest.raises(sy.NotFoundError):
-            client.labels.rename(uuid4(), "Missing")
+            client.labels.rename(uuid4(), f"Missing {uuid4()}")
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a label."""

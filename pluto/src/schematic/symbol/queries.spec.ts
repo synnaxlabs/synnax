@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { id } from "@synnaxlabs/x";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -72,8 +73,9 @@ describe("Symbol queries", () => {
 
   describe("retrieve", () => {
     it("should retrieve a single symbol by key", async () => {
+      const name = `retrieve-test ${id.create()}`;
       const symbol = await client.schematics.symbols.create({
-        name: "retrieve-test",
+        name,
         data: createData("<svg>test</svg>"),
       });
 
@@ -86,7 +88,7 @@ describe("Symbol queries", () => {
 
       await waitFor(() => {
         expect(result.current).not.toBeNull();
-        expect(result.current?.name).toBe("retrieve-test");
+        expect(result.current?.name).toBe(name);
         expect(result.current?.data.drawing.markup).toBe("<svg>test</svg>");
       });
     });
@@ -94,8 +96,12 @@ describe("Symbol queries", () => {
 
   describe("useResultMultiple", () => {
     it("should load several symbols and follow their edits", async () => {
+      const { key: group } = await client.groups.create({
+        scope: "schematic_symbol",
+        name: "test-symbols-multiple",
+      });
       const create = async (name: string) =>
-        await client.schematics.symbols.create({ name, data: createData() });
+        await client.schematics.symbols.create({ name, group, data: createData() });
       const [a, b] = [await create("a"), await create("b")];
       const { result } = renderHook(
         () => Symbol.useResultMultiple({ keys: [a.key, b.key] }),
@@ -111,7 +117,7 @@ describe("Symbol queries", () => {
   describe("useResolved", () => {
     const create = async () =>
       await client.schematics.symbols.create({
-        name: "resolved-test",
+        name: `resolved-test ${id.create()}`,
         data: { drawing: { type: "svg", markup: "<svg></svg>" } },
       });
 
@@ -201,7 +207,7 @@ describe("Symbol queries", () => {
 
     it("should load the drawing with a name on each shape", async () => {
       const symbol = await client.schematics.symbols.create({
-        name: "unnamed-shapes",
+        name: `unnamed-shapes ${id.create()}`,
         data: {
           drawing: {
             type: "svg",
@@ -227,7 +233,7 @@ describe("Symbol queries", () => {
         name: "test-symbol-refused",
       });
       const symbol = await client.schematics.symbols.create({
-        name: "refused-symbol",
+        name: `refused-symbol ${id.create()}`,
         group: parent.key,
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
@@ -247,12 +253,13 @@ describe("Symbol queries", () => {
     });
 
     it("should serve a warm symbol from the cache without suspending", async () => {
+      const name = `warm-symbol ${id.create()}`;
       const parent = await client.groups.create({
         scope: "schematic_symbol",
         name: "test-symbol-warm",
       });
       const symbol = await client.schematics.symbols.create({
-        name: "warm-symbol",
+        name,
         group: parent.key,
         data: createData("<svg>warm</svg>"),
       });
@@ -266,7 +273,7 @@ describe("Symbol queries", () => {
           () => Symbol.useForm({ query: { key: symbol.key } }),
           { wrapper },
         );
-        expect(result.current.form.get(path.name).value).toBe("warm-symbol");
+        expect(result.current.form.get(path.name).value).toBe(name);
         expect(result.current.form.get(path.data.drawing.markup).value).toBe(
           "<svg>warm</svg>",
         );
@@ -277,12 +284,13 @@ describe("Symbol queries", () => {
     });
 
     it("should update an existing symbol", async () => {
+      const name = `original-name ${id.create()}`;
       const parent = await client.groups.create({
         scope: "schematic_symbol",
         name: "test-symbol-update",
       });
       const symbol = await client.schematics.symbols.create({
-        name: "original-name",
+        name,
         group: parent.key,
         data: createData("<svg>original</svg>"),
       });
@@ -296,7 +304,7 @@ describe("Symbol queries", () => {
       );
 
       await waitFor(() => {
-        expect(result.current.form.get(path.name).value).toBe("original-name");
+        expect(result.current.form.get(path.name).value).toBe(name);
         expect(result.current.form.get(path.group).value).toBe(parent.key);
         expect(result.current.form.get(path.data.drawing.markup).value).toBe(
           "<svg>original</svg>",
@@ -329,8 +337,9 @@ describe("Symbol queries", () => {
 
   describe("useRename", () => {
     it("should rename an existing symbol", async () => {
+      const name = `original-name ${id.create()}`;
       const symbol = await client.schematics.symbols.create({
-        name: "original-name",
+        name,
         data: createData(),
       });
 
@@ -349,8 +358,9 @@ describe("Symbol queries", () => {
     });
 
     it("should apply the rename optimistically", async () => {
+      const name = `original-name ${id.create()}`;
       const symbol = await client.schematics.symbols.create({
-        name: "original-name",
+        name,
         data: createData(),
       });
       const { result } = renderHook(() => Symbol.useRename(), { wrapper });
@@ -366,7 +376,7 @@ describe("Symbol queries", () => {
   describe("useDelete", () => {
     it("should delete an existing symbol", async () => {
       const symbol = await client.schematics.symbols.create({
-        name: "to-be-deleted",
+        name: `to-be-deleted ${id.create()}`,
         data: createData(),
       });
 
@@ -395,7 +405,7 @@ describe("Symbol queries", () => {
         name: "group-to-be-deleted",
       });
       const symbol = await client.schematics.symbols.create({
-        name: "symbol-in-group",
+        name: `symbol-in-group ${id.create()}`,
         group: grp.key,
         data: SYMBOL_DATA,
       });

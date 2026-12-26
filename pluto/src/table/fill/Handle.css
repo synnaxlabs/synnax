@@ -1,0 +1,31 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-table-frame__fill-handle {
+    --pluto-table-fill-handle-size: 1.25rem;
+
+    position: absolute;
+    z-index: 11;
+    box-sizing: content-box;
+    width: var(--pluto-table-fill-handle-size);
+    height: var(--pluto-table-fill-handle-size);
+    margin: calc(var(--pluto-table-fill-handle-size) / -2 - var(--pluto-border-width));
+    background: var(--pluto-primary-z);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l0);
+    cursor: crosshair;
+
+    /* A press just beside the square takes it too. */
+    &::before {
+        content: "";
+        position: absolute;
+        inset: -0.75rem;
+    }
+}

@@ -81,7 +81,8 @@ What changes with the unit is on the device, and what the rig chooses is in the 
 - **`Camera`** (`schemas/synnax/rtsp_camera.oracle`): `rack`, `name`, `address`,
   `transport` (`tls.Transport`), `auth` (a union of `none` and a user name with an
   optional `secret.Key`), `status`, `group`, and `reads`, which binds each stream path
-  to its channel. The auth, the links, and their delete rules are those of a broker.
+  to its channel. The auth is that of a broker, and so are the links and their delete
+  rules, except that the Core refuses to delete a channel that a stream writes to.
 - **`ReadConfig`** (`schemas/synnax/rtsp.oracle`): `device` and the `path` of one
   stream, with its query. It extends `task.PersistConfig`, as the other read tasks do
   (§4.0).
@@ -275,8 +276,10 @@ an H.264 stream and 0.8% of an H.265 stream.
 When the channel holds stored video, a time strip under the picture shows when, with the
 ranges of that time over it. The view plays, pauses, steps one frame, changes speed, and
 scrubs, and **Live** returns to the camera. The player is the view's own, and nothing of
-it is stored. The view also gains a `range` (`ranger.Ref`), absent for live, which it
-opens at.
+it is stored. The view also gains a `range`, the key of a saved range, absent for live.
+The view opens paused at the start of the range, with the strip over all of it, and play
+goes on past its end. The key is a weak link: after a delete the view keeps it and shows
+"Deleted range", never live video, until the range is restored.
 
 - **Where the video is**: `/api/v1/frame/times-with-data` gives the time ranges that a
   channel holds samples for, from the domains of Cesium. It serves any stored channel.
@@ -304,9 +307,8 @@ opens at.
 
 - **Retention and compression**: They apply to every channel and get an RFC of their
   own. Until it lands, a camera that saves all day fills the disk to its reserve, and a
-  person deletes old video by hand. A delete inside a recording is refused while it runs
-  (RFC 0121 §5.6), so the person stops the task first. That design has to delete the
-  oldest data of a channel that still records, and skip sample compression for `video`.
+  person deletes old video by hand, also while the camera records. That design has to
+  delete the oldest data without a person, and skip sample compression for `video`.
 - **Other sources and outputs**: WHIP (OBS), RTMP, SRT, MP4 import and export, raw USB
   and machine-vision cameras, transcoding, and audio.
 - **A first picture at once**: The Core could keep the current GOP of each channel for

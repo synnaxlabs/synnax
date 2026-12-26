@@ -1,0 +1,117 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package testutil
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Names holds the parts of a service whose records take a unique name at their place
+// that the name specs use.
+type Names[K gorp.Key, E gorp.Entry[K]] struct {
+	// DB is the database that the service stores its records in.
+	DB *gorp.DB
+	// Kind names a record as a refusal does, such as "a line plot".
+	Kind string
+	// New returns a record with a new key and the given name. The records that New
+	// returns share one place.
+	New func(name string) E
+	// Name returns the name of e.
+	Name func(e E) string
+	// Create creates e in tx through a writer of the service with renameIfTaken.
+	Create func(ctx context.Context, tx gorp.Tx, e E, renameIfTaken bool) error
+	// Rename gives e the name in tx. Nil for a service whose records keep their names.
+	Rename func(ctx context.Context, tx gorp.Tx, e E, name string) error
+	// NumberDuplicateNames is the method of the service.
+	NumberDuplicateNames func(ctx context.Context, tx gorp.Tx) ([]group.Rename, error)
+}
+
+// DescribeNames describes the unique names of the records of a service. names runs
+// before each spec, after the suite setup. The specs commit nothing.
+func DescribeNames[K gorp.Key, E gorp.Entry[K]](
+	names func(ctx ginkgo.SpecContext) Names[K, E],
+) bool {
+	ginkgo.GinkgoHelper()
+	return ginkgo.Describe("Unique names", func() {
+		var (
+			n    Names[K, E]
+			tx   gorp.Tx
+			name string
+		)
+		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
+			n = names(ctx)
+			tx = testutil.DeferClose(n.DB.OpenTx())
+			name = "Overview " + uuid.New().String()
+		})
+		refused := func(name string) gomega.OmegaMatcher {
+			return gomega.SatisfyAll(
+				gomega.MatchError(validate.ErrValidation),
+				gomega.MatchError(gomega.ContainSubstring(
+					"name: %s named %s already exists", n.Kind, name,
+				)),
+			)
+		}
+
+		ginkgo.It("Should refuse a create with a taken name", func(
+			ctx ginkgo.SpecContext,
+		) {
+			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
+			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(refused(name))
+		})
+
+		ginkgo.It("Should number a taken name for a writer that can rename", func(
+			ctx ginkgo.SpecContext,
+		) {
+			first, second := n.New(name), n.New(name)
+			gomega.Expect(n.Create(ctx, tx, first, true)).To(gomega.Succeed())
+			gomega.Expect(n.Create(ctx, tx, second, true)).To(gomega.Succeed())
+			gomega.Expect(n.Name(first)).To(gomega.Equal(name))
+			gomega.Expect(n.Name(second)).To(gomega.Equal(name + " (1)"))
+		})
+
+		ginkgo.It("Should refuse a rename to a taken name", func(
+			ctx ginkgo.SpecContext,
+		) {
+			if n.Rename == nil {
+				ginkgo.Skip("the records keep their names")
+			}
+			other := n.New(name + " B")
+			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
+			gomega.Expect(n.Create(ctx, tx, other, false)).To(gomega.Succeed())
+			gomega.Expect(n.Rename(ctx, tx, other, name)).To(refused(name))
+			gomega.Expect(n.Rename(ctx, tx, other, name+" C")).To(gomega.Succeed())
+		})
+
+		ginkgo.It("Should number the stored duplicates of an older release", func(
+			ctx ginkgo.SpecContext,
+		) {
+			// A write past the table runs no check, as v0.62 ran none.
+			gomega.Expect(gorp.WrapWriter[K, E](tx).
+				Set(ctx, n.New(name), n.New(name), n.New(name+" B")),
+			).To(gomega.Succeed())
+			renames := testutil.MustSucceed(n.NumberDuplicateNames(ctx, tx))
+			moved := make(map[string]string)
+			for _, r := range renames {
+				moved[r.From] = r.To
+			}
+			gomega.Expect(moved).To(gomega.HaveKeyWithValue(name, name+" (1)"))
+			gomega.Expect(moved).ToNot(gomega.HaveKey(name + " B"))
+			gomega.Expect(n.NumberDuplicateNames(ctx, tx)).To(gomega.BeEmpty())
+		})
+	})
+}

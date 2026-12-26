@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import { id } from "@synnaxlabs/x";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
 import { project } from "@/project";
@@ -24,7 +25,7 @@ describe("project", () => {
         actions: [],
       });
       const randomProject = await client.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
       await expect(userClient.projects.retrieve(randomProject.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
@@ -38,7 +39,7 @@ describe("project", () => {
         actions: ["retrieve"],
       });
       const randomProject = await client.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
       const retrieved = await userClient.projects.retrieve(randomProject.key);
       expect(retrieved.key).toBe(randomProject.key);
@@ -52,7 +53,7 @@ describe("project", () => {
         actions: ["create"],
       });
       await userClient.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
     });
 
@@ -64,7 +65,7 @@ describe("project", () => {
       });
       await expect(
         userClient.projects.create({
-          name: "test",
+          name: `test ${id.create()}`,
         }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
     });
@@ -76,7 +77,7 @@ describe("project", () => {
         actions: ["delete", "retrieve"],
       });
       const randomProject = await client.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
       await userClient.projects.delete(randomProject.key);
       await expect(userClient.projects.retrieve(randomProject.key)).rejects.toThrow(
@@ -91,7 +92,7 @@ describe("project", () => {
         actions: [],
       });
       const randomProject = await client.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
       await expect(userClient.projects.delete(randomProject.key)).rejects.toSatisfy(
         AccessDeniedError.matches,

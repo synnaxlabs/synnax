@@ -152,6 +152,19 @@ describe("Editable", () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
+    it.each(["Enter", "Escape"])(
+      "should leave no text selected after %s",
+      async (key) => {
+        const { getByText } = await renderThemed(<Field />);
+        const el = getByText("Name").element();
+        await userEvent.dblClick(el);
+        await expect.poll(() => window.getSelection()?.toString()).toBe("Name");
+        await userEvent.keyboard(`{${key}}`);
+        await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+        expect(window.getSelection()?.toString()).toBe("");
+      },
+    );
+
     it("should resolve asyncEdit as not renamed", async () => {
       const onChange = vi.fn();
       const { container } = await renderThemed(

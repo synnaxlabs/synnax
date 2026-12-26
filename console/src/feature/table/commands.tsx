@@ -30,4 +30,52 @@ const EraseCommand = Command.create({
   keys: ["Delete", "Backspace"],
 });
 
-export const COMMANDS = [CreateCommand, EraseCommand];
+const SelectAllCommand = Command.create({
+  key: Table.SELECT_ALL_COMMAND,
+  name: "Select all cells",
+  icon: <Icon.Selection />,
+  keys: ["Mod+A"],
+});
+
+const SelectVariantCommand = Command.create({
+  key: Table.SELECT_VARIANT_COMMAND,
+  name: "Select cells of the same type",
+  icon: <Icon.Selection />,
+  keys: ["Mod+Alt+A"],
+});
+
+const BoldCommand = Command.create({
+  key: Table.BOLD_COMMAND,
+  name: "Make text bold",
+  icon: <Icon.Text />,
+  keys: ["Mod+B"],
+});
+
+/**
+ * Copy the properties of cells and paste them onto the selection. A table in edit mode
+ * provides them, their keys act only while the table has the focus, and the context
+ * menu shows their keys.
+ */
+export const PROPERTIES_COMMANDS = {
+  copy: Command.create({
+    key: "table_copy_properties",
+    name: "Copy cell properties",
+    icon: <Icon.Copy />,
+    keys: ["Mod+Alt+C"],
+  }),
+  paste: Command.create({
+    key: "table_paste_properties",
+    name: "Paste cell properties",
+    icon: <Icon.Paste />,
+    keys: ["Mod+Alt+V"],
+  }),
+};
+
+export const COMMANDS = [
+  CreateCommand,
+  EraseCommand,
+  SelectAllCommand,
+  SelectVariantCommand,
+  BoldCommand,
+  ...Object.values(PROPERTIES_COMMANDS),
+];

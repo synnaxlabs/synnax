@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { expect } from "vitest";
+import { id } from "@synnaxlabs/x";
 
 import type Synnax from "@/client";
 import type { query } from "@/query";
@@ -60,7 +61,7 @@ export const expectClientCertificateSet = async ({
   remote,
 }: ExpectClientCertificateSetArgs): Promise<void> => {
   const certificate = await client.certificates.create({
-    name: "Client",
+    name: `Client ${id.create()}`,
     source: "stored",
     ...CERTIFICATE,
   });

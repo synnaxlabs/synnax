@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -79,37 +80,55 @@ func allKeys(t table.Table) []string {
 	return slices.Concat(rows...)
 }
 
-// configOf returns the config of the cell with the given key.
-func configOf(t table.Table, key string) table.CellConfig {
+// cellOf returns the cell with the given key.
+func cellOf(t table.Table, key string) table.Cell {
 	GinkgoHelper()
 	for _, r := range t.Rows {
 		for _, c := range r.Cells {
 			if c.Key == key {
-				return c.Config
+				return c
 			}
 		}
 	}
 	Fail("no row holds cell " + key)
-	return table.CellConfig{}
+	return table.Cell{}
+}
+
+// configOf returns the config of the cell with the given key.
+func configOf(t table.Table, key string) table.CellConfig {
+	GinkgoHelper()
+	return cellOf(t, key).Config
+}
+
+// styled returns a text cell with a fill and a bottom line.
+func styled(key string) table.Cell {
+	GinkgoHelper()
+	red := &color.Ref{
+		Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse("#ff0000"))},
+	}
+	c := cell(key, textCfg("Pressure"))
+	c.FillColor = red
+	c.Borders.Bottom = &table.Line{Style: table.LineStyleSolid, Width: 2, Color: red}
+	return c
 }
 
 // create2x2 returns a 2x2 table with cells a,b across row r0 and c,d across row r1, in
 // columns c0 and c1. Every cell is an empty text cell.
 func create2x2() table.Table {
-	return table.Table{
+	return defaults.Fill(table.Table{
 		Name: "t",
 		Rows: []table.Row{
 			row("r0", 30, textCfg(""), "a", "b"),
 			row("r1", 30, textCfg(""), "c", "d"),
 		},
 		Columns: []table.Column{{Key: "c0", Size: 80}, {Key: "c1", Size: 80}},
-	}
+	})
 }
 
 // create3x3 returns a 3x3 table with cells a..i in row-major order, in rows r0..r2 and
 // columns c0..c2. Every cell is an empty readout cell.
 func create3x3() table.Table {
-	return table.Table{
+	return defaults.Fill(table.Table{
 		Name: "t",
 		Rows: []table.Row{
 			row("r0", 36, valueCfg(""), "a", "b", "c"),
@@ -121,7 +140,7 @@ func create3x3() table.Table {
 			{Key: "c1", Size: 80},
 			{Key: "c2", Size: 80},
 		},
-	}
+	})
 }
 
 var _ = Describe("Reducer", func() {
@@ -159,6 +178,18 @@ var _ = Describe("Reducer", func() {
 			Expect(cells).To(Equal([]table.Cell{
 				cell("e", textCfg("E")),
 				cell("f", textCfg("F")),
+			}))
+		})
+
+		It("Should give each replica of a template its fill and borders", func() {
+			template := styled("t")
+			out := MustSucceed(
+				table.Reduce(create2x2(), table.NewAddRowAction(table.AddRowPayload{
+					Index: 2, Key: "r2", Size: 40, CellTemplate: &template,
+				})),
+			)
+			Expect(out.Rows[2].Cells).To(Equal([]table.Cell{
+				styled("t-0000"), styled("t-0001"),
 			}))
 		})
 
@@ -312,6 +343,41 @@ var _ = Describe("Reducer", func() {
 				}),
 				[]string{"a", "b", "11111111-2222-4333-8444-555555550000"},
 			),
+		)
+
+		DescribeTable("fits the given cells to the opposing axis",
+			func(given, want []string) {
+				cells := lo.Map(given, func(key string, _ int) table.Cell {
+					return cell(key, textCfg(key))
+				})
+				short := cell("t", textCfg(""))
+				row := MustSucceed(
+					table.Reduce(create2x2(), table.NewAddRowAction(table.AddRowPayload{
+						Index:        2,
+						Key:          "r2",
+						Size:         36,
+						Cells:        cells,
+						CellTemplate: &short,
+					})),
+				)
+				Expect(keysOf(row.Rows[2])).To(Equal(want))
+				col := MustSucceed(
+					table.Reduce(create2x2(), table.NewAddColAction(table.AddColPayload{
+						Index:        2,
+						Key:          "c2",
+						Size:         72,
+						Cells:        cells,
+						CellTemplate: &short,
+					})),
+				)
+				Expect(lo.Map(col.Rows, func(r table.Row, _ int) string {
+					return keysOf(r)[2]
+				})).To(Equal(want))
+			},
+			Entry("fills the gap after too few cells",
+				[]string{"x"}, []string{"x", "t-0000"}),
+			Entry("drops the extra of too many cells",
+				[]string{"x", "y", "z"}, []string{"x", "y"}),
 		)
 
 		It(
@@ -552,6 +618,17 @@ var _ = Describe("Reducer", func() {
 			Expect(allKeys(out)).To(HaveLen(4))
 		})
 
+		It("Should keep the fill and borders of the cell", func() {
+			state := create2x2()
+			state.Rows[0].Cells[0] = styled("a")
+			out := MustSucceed(table.Reduce(state, table.NewSetCellAction(
+				table.SetCellPayload{Cell: cell("a", valueCfg("psi"))},
+			)))
+			expected := styled("a")
+			expected.Config = valueCfg("psi")
+			Expect(cellOf(out, "a")).To(Equal(expected))
+		})
+
 		It("Should be a no-op when no cell with the given key exists", func() {
 			out := MustSucceed(
 				table.Reduce(create2x2(), table.NewSetCellAction(table.SetCellPayload{
@@ -632,6 +709,17 @@ var _ = Describe("Reducer", func() {
 			},
 		)
 
+		It("Should keep the fill and borders of a cell that stays", func() {
+			state := create3x3()
+			state.Rows[0].Cells[1] = styled("b")
+			out := MustSucceed(table.Reduce(state, table.NewEraseCellsAction(
+				table.EraseCellsPayload{Cells: []string{"b"}, Template: template},
+			)))
+			expected := styled("b")
+			expected.Config = template
+			Expect(cellOf(out, "b")).To(Equal(expected))
+		})
+
 		It("Should be a no-op for an empty selection", func() {
 			out := MustSucceed(
 				table.Reduce(
@@ -653,9 +741,13 @@ var _ = Describe("Path actions", func() {
 			table.SetPayload{Path: path, Value: value, Guards: guards},
 		)
 	}
-	// configPath returns the path into the config of cell a, which row r0 holds.
+	// cellPath and configPath return paths into cell a, which row r0 holds, and into
+	// its config.
+	cellPath := func(fields ...string) []string {
+		return append([]string{"rows", "r0", "cells", "a"}, fields...)
+	}
 	configPath := func(fields ...string) []string {
-		return append([]string{"rows", "r0", "cells", "a", "config"}, fields...)
+		return append(cellPath("config"), fields...)
 	}
 
 	Describe("SetPayload", func() {
@@ -672,6 +764,40 @@ var _ = Describe("Path actions", func() {
 				table.Reduce(create2x2(), set(configPath(), valueCfg("psi"))),
 			)
 			Expect(configOf(next, "a").Variant).To(HaveField("Units", "psi"))
+		})
+
+		It("Should set a line of a cell and keep the others", func() {
+			state := create2x2()
+			state.Rows[0].Cells[0] = styled("a")
+			next := MustSucceed(table.Reduce(state, set(
+				cellPath("borders", "top"),
+				map[string]any{"style": "dashed", "width": 3},
+			)))
+			expected := styled("a")
+			expected.Borders.Top = &table.Line{Style: table.LineStyleDashed, Width: 3}
+			Expect(cellOf(next, "a")).To(Equal(expected))
+		})
+
+		It("Should set a field of a line in one replica of a template", func() {
+			template := styled("t")
+			next := MustSucceed(table.Reduce(
+				create2x2(),
+				table.NewAddRowAction(table.AddRowPayload{
+					Index: 2, Key: "r2", Size: 40, CellTemplate: &template,
+				}),
+				set([]string{
+					"rows", "r2", "cells", "t-0000", "borders", "bottom", "width",
+				}, 4),
+			))
+			Expect(cellOf(next, "t-0000").Borders.Bottom.Width).To(Equal(uint8(4)))
+			Expect(cellOf(next, "t-0001").Borders.Bottom.Width).To(Equal(uint8(2)))
+		})
+
+		It("Should set the gridlines", func() {
+			next := MustSucceed(
+				table.Reduce(create2x2(), set([]string{"gridlines"}, "editing")),
+			)
+			Expect(next.Gridlines).To(Equal(table.GridlinesEditing))
 		})
 
 		It("Should do nothing when the variant guard fails", func() {
@@ -757,14 +883,35 @@ var _ = Describe("Path actions", func() {
 		It("Should remove a field from a cell config", func() {
 			state := create2x2()
 			text := asText(textCfg(""))
-			text.FillColor = &color.Ref{
+			text.TextColor = &color.Ref{
 				Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse("#ff0000"))},
 			}
 			state.Rows[0].Cells[0].Config = table.CellConfig{Variant: text}
 			next := MustSucceed(table.Reduce(state, table.NewRemoveAction(
-				table.RemovePayload{Path: configPath(), Key: "fill_color"},
+				table.RemovePayload{Path: configPath(), Key: "text_color"},
 			)))
-			Expect(asText(configOf(next, "a")).FillColor).To(BeNil())
+			Expect(asText(configOf(next, "a")).TextColor).To(BeNil())
+		})
+
+		It("Should remove the fill of a cell and keep its borders", func() {
+			state := create2x2()
+			state.Rows[0].Cells[0] = styled("a")
+			next := MustSucceed(table.Reduce(state, table.NewRemoveAction(
+				table.RemovePayload{Path: cellPath(), Key: "fill_color"},
+			)))
+			Expect(cellOf(next, "a").FillColor).To(BeNil())
+			Expect(cellOf(next, "a").Borders).To(Equal(styled("a").Borders))
+		})
+
+		It("Should remove one line of a cell and keep the others", func() {
+			state := create2x2()
+			state.Rows[0].Cells[0] = styled("a")
+			left := &table.Line{Style: table.LineStyleNone, Width: 1}
+			state.Rows[0].Cells[0].Borders.Left = left
+			next := MustSucceed(table.Reduce(state, table.NewRemoveAction(
+				table.RemovePayload{Path: cellPath("borders"), Key: "bottom"},
+			)))
+			Expect(cellOf(next, "a").Borders).To(Equal(table.Borders{Left: left}))
 		})
 	})
 

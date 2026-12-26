@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"fmt"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,9 +18,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -69,20 +67,12 @@ var _ = Describe("Namer", func() {
 	})
 	newUser := func(ctx SpecContext) user.User {
 		GinkgoHelper()
-		return MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc,
-			user.User{Name: "namer-" + uuid.New().String()},
-		))
+		return apitestutil.CreateUser(ctx, db, layer)
 	}
 
 	It("Should name a channel that the subject can retrieve", func(ctx SpecContext) {
 		u := newUser(ctx)
-		grantOn(
-			ctx,
-			u.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
-			channel.ResourceID(ch.Key()),
-		)
+		apitestutil.GrantRetrieve(ctx, db, layer, u, channel.ResourceID(ch.Key()))
 		named := namer.Name(ctx, u.ResourceID(), chErr)
 		Expect(named).To(MatchError(fmt.Sprintf(
 			"write failed: channel %q: disk full",
@@ -95,12 +85,7 @@ var _ = Describe("Namer", func() {
 		ctx SpecContext,
 	) {
 		u := newUser(ctx)
-		grantOn(
-			ctx,
-			u.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
-			channel.ResourceID(ch.Key()),
-		)
+		apitestutil.GrantRetrieve(ctx, db, layer, u, channel.ResourceID(ch.Key()))
 		err := distchannel.Error{Key: ch.Key(), Err: errors.New("disk full")}
 		Expect(namer.Name(ctx, u.ResourceID(), err)).To(MatchError(
 			fmt.Sprintf("channel %q: disk full", ch.Name),

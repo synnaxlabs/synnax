@@ -114,11 +114,13 @@ const createLog = (key: string, name: string, ch: Channels): log.New => ({
 const textCell = (key: string, value: string): table.Cell => ({
   key,
   config: table.textCellConfigZ.parse({ variant: "text", value, align: "start" }),
+  borders: {},
 });
 
 const valueCell = (key: string, channel: channel.Key, units = ""): table.Cell => ({
   key,
   config: table.readoutCellConfigZ.parse({ variant: "readout", channel, units }),
+  borders: {},
 });
 
 const createTable = (key: string, name: string, ch: Channels): table.New => ({

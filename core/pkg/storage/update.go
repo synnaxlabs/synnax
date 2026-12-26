@@ -196,6 +196,10 @@ func (b *Backups) undo(
 	return nil
 }
 
+// AdviceMark starts the part of the error of a failed update that tells a person at a
+// terminal where the data is and which command to run.
+const AdviceMark = ". The data is back at "
+
 // failedUpdateError returns the error for the failed update to version, with the data
 // back at recorded. cause is the reason, or nil when it is not known.
 func failedUpdateError(version, recorded string, cause error) error {
@@ -209,9 +213,9 @@ func failedUpdateError(version, recorded string, cause error) error {
 		run, back = "Run that version", "the version before the update"
 	}
 	return errors.Mark(errors.Newf(
-		"%s. The data is back at %s. %s, or fix the cause and run `synnax update "+
-			"retry`.",
+		"%s%s%s. %s, or fix the cause and run `synnax update retry`.",
 		failed,
+		AdviceMark,
 		back,
 		run,
 	), ErrRefused)
@@ -277,7 +281,7 @@ func (b *Backups) checkUpdate(current string) error {
 			)
 		}
 	}
-	failed, err := b.failedVersion()
+	failed, err := b.FailedVersion()
 	if err != nil || failed != current {
 		return err
 	}
@@ -316,9 +320,10 @@ func (b *Backups) pendingUpdate() (*pendingUpdate, error) {
 	}, nil
 }
 
-// failedVersion returns the version of the last failed update, or an empty string when
-// none failed.
-func (b *Backups) failedVersion() (string, error) {
+// FailedVersion returns the version of the last failed update, or an empty string when
+// none failed. That Core does not open the data until Retry. FailedVersion takes no
+// lock.
+func (b *Backups) FailedVersion() (string, error) {
 	data, err := xfs.ReadFile(b.fs, failedUpdateFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -330,7 +335,7 @@ func (b *Backups) failedVersion() (string, error) {
 // the data again. It returns the version of the update, and an error when no update
 // failed. The retry stays after a power loss once Retry returns.
 func (b *Backups) Retry() (string, error) {
-	failed, err := b.failedVersion()
+	failed, err := b.FailedVersion()
 	if err != nil {
 		return "", err
 	}
@@ -378,7 +383,7 @@ func (b *Backups) UpdateState(version string) (UpdateState, error) {
 	if err != nil {
 		return 0, err
 	}
-	failed, err := b.failedVersion()
+	failed, err := b.FailedVersion()
 	if err != nil {
 		return 0, err
 	}

@@ -97,6 +97,6 @@ func (s *Service) createBuiltins(ctx context.Context, db *gorp.DB) error {
 		missing := lo.Reject(builtins, func(e Enumeration, _ int) bool {
 			return stored.Contains(e.Key)
 		})
-		return s.NewWriter(tx).CreateMany(ctx, missing)
+		return s.NewWriter(tx).WithRenameIfTaken(true).CreateMany(ctx, missing)
 	})
 }

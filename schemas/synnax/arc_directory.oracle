@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/project"
 import "schemas/x/filter"
 import "schemas/x/patch"
 
@@ -19,11 +20,11 @@ Key = uuid {
 }
 
 Directory struct {
-    key    Key    {
+    key     Key          {
         @doc value "is the unique identifier for this directory."
         @key
     }
-    name   string {
+    name    string       {
         @doc value         """
             is the name of the directory, one segment of an import path.
         """
@@ -31,11 +32,19 @@ Directory struct {
         @search
         @validate required
     }
-    parent Key?   {
+    parent  Key?         {
         @doc value     "is the directory that holds this directory. The root has none."
         @ref acyclic
         @ref kind      place
         @ref on_delete restrict
+    }
+    project project.Key? {
+        @doc value     """
+            is the project that holds the directory. Absent when the directory is
+            Core-wide.
+        """
+        @ref kind      place
+        @ref on_delete cascade
     }
 
     action Create {
@@ -66,14 +75,17 @@ Directory struct {
 Where filter Directory {
     key
     name
-    parents Key[] {
+    parents  Key[]         {
         @doc value "matches the directories that any of the given directories hold."
     }
-    nested  bool  {
+    nested   bool          {
         @doc value """
             matches the directories that another directory holds, or the root when
             false.
         """
+    }
+    projects project.Key[] {
+        @doc value "matches the directories in any of the given projects."
     }
 
     @doc value         "is a filter that selects Arc directories."

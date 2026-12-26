@@ -85,7 +85,7 @@ export class TestVideoPlayer
     this.held = held;
   }
 
-  hold(time: TimeStamp): void {
+  pauseAt(time: TimeStamp): void {
     this.move(time, false);
   }
 

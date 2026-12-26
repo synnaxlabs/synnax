@@ -17,7 +17,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
+import { id, box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Node } from "@/schematic/node";
+import { Reported } from "@/schematic/reported";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
@@ -206,7 +207,7 @@ describe("GroupBox walls", () => {
   it("should leave unfilled each shape of a custom outline that sets no fill", async () => {
     const client = createTestClient();
     const hull = await client.schematics.symbols.create({
-      name: "Hull",
+      name: `Hull ${id.create()}`,
       data: {
         drawing: {
           type: "svg",
@@ -259,7 +260,7 @@ describe("Trace", () => {
   it("should trace the box that stands in for a custom outline that fails to load", async () => {
     const client = createTestClient();
     const Wrapper = await createAsyncSynnaxWrapper({ client });
-    const store = Node.GroupBox.createTraceStore();
+    const store = Reported.createStore<Node.GroupBox.Trace>();
     // No symbol has this key, so the outline fails to load.
     const wall = createWall(
       { type: "custom", key: "00000000-0000-4000-8000-000000000000" },
@@ -523,7 +524,7 @@ describe("Container face", () => {
   const createHull = async (client: Synnax): Promise<string> =>
     (
       await client.schematics.symbols.create({
-        name: "Filled hull",
+        name: `Filled hull ${id.create()}`,
         data: {
           drawing: {
             type: "svg",
@@ -628,7 +629,7 @@ describe("Container face", () => {
   it("should leave out of the face each shape that a custom outline does not draw", async () => {
     const client = createTestClient();
     const { key } = await client.schematics.symbols.create({
-      name: "Clipped hull",
+      name: `Clipped hull ${id.create()}`,
       data: {
         drawing: {
           type: "svg",
@@ -678,12 +679,12 @@ describe("Container face", () => {
       name: "Face palette",
     });
     const named = await client.colors.create({
-      name: "Deck blue",
+      name: `Deck blue ${id.create()}`,
       light: "#3366cc",
       group: palette.key,
     });
     const { key } = await client.schematics.symbols.create({
-      name: "Named hull",
+      name: `Named hull ${id.create()}`,
       data: {
         drawing: {
           type: "svg",
@@ -741,7 +742,7 @@ describe("Container face", () => {
   it("should keep in the wall the fill of a shape in a color the face cannot read", async () => {
     const client = createTestClient();
     const { key } = await client.schematics.symbols.create({
-      name: "Wide gamut hull",
+      name: `Wide gamut hull ${id.create()}`,
       data: {
         drawing: {
           type: "svg",

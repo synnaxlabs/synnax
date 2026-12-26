@@ -441,6 +441,28 @@ var _ = Describe("Pointer log breaker", func() {
 		return wide, series
 	}
 
+	// expectKept expects idx to hold the stamps of second 1 and of each second from
+	// first to last, and the first data channel of wide to hold a sample for each. The
+	// failed Sync of the writer before first takes back all but its first commit.
+	expectKept := func(
+		ctx context.Context,
+		wide []cesium.ChannelKey,
+		first, last telem.TimeStamp,
+	) {
+		GinkgoHelper()
+		want := []telem.TimeStamp{1 * telem.SecondTS}
+		for s := first; s <= last; s++ {
+			want = append(want, s*telem.SecondTS)
+		}
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, wide[1]))
+		got := make([]telem.TimeStamp, 0, len(want))
+		for _, s := range fr.Get(idx).Series {
+			got = append(got, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(got).To(Equal(want))
+		Expect(fr.Get(wide[1]).Len()).To(Equal(int64(len(want))))
+	}
+
 	Describe("A writer with many commits before a Sync", func() {
 		It("Should sync its commits on a log with room", func(ctx SpecContext) {
 			wide, series := createWide()
@@ -489,11 +511,11 @@ var _ = Describe("Pointer log breaker", func() {
 				Expect(failed.Sync(ctx)).To(MatchError(errBrkSync))
 				fail.Store(false)
 				Expect(failed.Close(ctx)).To(MatchError(errBrkSync))
-				before := newestLog()
+				before, from := newestLog(), second+1
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: wide,
 					Clock:    idx,
-					Start:    (second + 1) * telem.SecondTS,
+					Start:    from * telem.SecondTS,
 					Types:    types,
 				}))
 				for range Sweep(2, 5) {
@@ -504,7 +526,7 @@ var _ = Describe("Pointer log breaker", func() {
 				Expect(newestLog()).To(BeNumerically(">", before))
 				closeDB()
 				open(ctx)
-				Expect(read(ctx).Series).To(BeEmpty())
+				expectKept(ctx, wide, from, second)
 			})
 
 		It("Should reopen after a switch that follows a writer whose last Sync failed",
@@ -542,11 +564,11 @@ var _ = Describe("Pointer log breaker", func() {
 					To(MatchError(errBrkSync))
 				fail.Store(false)
 				Expect(failed.Close(ctx)).To(MatchError(errBrkSync))
-				before := newestLog()
+				before, from := newestLog(), second+1
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: wide,
 					Clock:    idx,
-					Start:    (second + 1) * telem.SecondTS,
+					Start:    from * telem.SecondTS,
 					Types:    types,
 				}))
 				for range Sweep(2, 5) {
@@ -557,7 +579,7 @@ var _ = Describe("Pointer log breaker", func() {
 				Expect(newestLog()).To(BeNumerically(">", before))
 				closeDB()
 				open(ctx)
-				Expect(read(ctx).Series).To(BeEmpty())
+				expectKept(ctx, wide, from, second)
 			})
 	})
 })

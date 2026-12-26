@@ -375,10 +375,7 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 			// The calculation was deleted, so its requests wait for a new one.
 			n := s.state.graph.Requests(ch.Key())
 			for range n {
-				if _, err := s.state.graph.Remove(ch.Key()); err != nil {
-					s.cfg.L.Error("failed to remove a deleted calculation",
-						zap.Error(err), zap.Stringer("channel", ch.Key()))
-				}
+				s.state.graph.Remove(ch.Key())
 			}
 			s.state.pending[ch.Key()] += n
 			rebuild = true
@@ -1063,9 +1060,7 @@ func (s *Service) applyRequests(
 		if releaseUnheld(s.state.pending, k) || releaseUnheld(s.state.rejected, k) {
 			continue
 		}
-		if _, err := s.state.graph.Remove(k); err != nil {
-			return err
-		}
+		s.state.graph.Remove(k)
 	}
 	if err := s.start(ctx, running); err != nil {
 		return errors.Mark(err, errNotStarted)

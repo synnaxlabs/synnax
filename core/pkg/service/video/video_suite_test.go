@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -42,6 +43,7 @@ var (
 	groupSvc   *group.Service
 	proj       project.Project
 	projectSvc *project.Service
+	rangerSvc  *ranger.Service
 	svc        *video.Service
 	imexSvc    *imex.Service
 	// ch is a channel for the video views to show.
@@ -61,6 +63,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	imexSvc = imex.NewService()
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
+	}))
+	rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+		DB:    db,
+		Group: groupSvc,
 	}))
 	svc = MustOpen(video.OpenService(ctx, video.ServiceConfig{
 		DB:   db,

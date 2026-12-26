@@ -577,6 +577,10 @@ type ImportOptions struct {
 	// Record is the record to update, of the type of the Importer. Nil makes a new
 	// record.
 	Record *resource.ID
+	// RenameIfTaken gives the imported resource a free name, such as "Overview (1)",
+	// when another one holds its name. Without it, a taken name fails the import. The
+	// records that an import makes beside the resource always get a free name.
+	RenameIfTaken bool
 	// Retrievable reports whether the importer can retrieve a stored record. An import
 	// reuses only such records. Nil means none: a bundle import leaves it nil, so its
 	// members reuse no stored record.
