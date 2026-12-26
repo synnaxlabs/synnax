@@ -381,6 +381,16 @@ describe("Cell.Readout kinds", () => {
       await expectShown(s, { page: "--" });
     });
 
+    it("should turn the dashes light on a dark fill", async () => {
+      const fill = color.construct("#1a1a1a");
+      const channel = await createChannel(DataType.UINT8);
+      const enumeration = await createNames(createEntry("Open", 1));
+      const s = await setup({ channel, enumeration }, { fill });
+      await expectShown(s, { page: "--" });
+      const dashes = getComputedStyle(s.find("td .lyra-text")).color;
+      expect(color.contrast(color.construct(dashes), fill)).toBeGreaterThan(4.5);
+    });
+
     it("should show the number of a sample that has no name", async () => {
       const channel = await createChannel(DataType.UINT8);
       const names = await createNames(createEntry("Open", 1, { color: OPEN }));

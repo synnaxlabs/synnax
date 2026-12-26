@@ -129,7 +129,9 @@ export const Name = ({
           {Options.optionName(entry)}
         </Text.Text>
       )}
-      {ready && entry == null && !unnamed && <Readout.Placeholder level={level} />}
+      {ready && entry == null && !unnamed && (
+        <Readout.Placeholder level={level} fill={fill} />
+      )}
       {unnamed && (
         <Unnamed
           nodeKey={nodeKey}

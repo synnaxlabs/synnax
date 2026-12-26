@@ -264,10 +264,11 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
 };
 
 const TextReadout = (props: KindProps): ReactElement => {
-  const { cellKey, channel, level, box: b, stalenessTimeout, deleted } = props;
+  const { cellKey, channel, level, box: b, fill, stalenessTimeout, deleted } = props;
   const colors = useColors(props);
   const { stale } = StringValue.use({
     ...colors,
+    fill,
     aetherKey: cellKey,
     box: box.construct(
       { x: box.left(b) + TEXT_INSET, y: box.top(b) },
@@ -337,7 +338,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
         </Text.Text>
       )}
       {ready && entry == null && !unnamed && !deleted && (
-        <BaseReadout.Placeholder level={level} />
+        <BaseReadout.Placeholder level={level} fill={fill} />
       )}
       {unnamed && (
         <Unnamed

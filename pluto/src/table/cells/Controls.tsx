@@ -383,7 +383,7 @@ const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => 
   if (unnamed) return <NumberState {...props} level="h5" />;
   return (
     <State box={b}>
-      {ready && entry == null && <Readout.Placeholder level="h5" />}
+      {ready && entry == null && <Readout.Placeholder level="h5" fill={fill} />}
       {entry != null && (
         <Text.Text
           level="h5"

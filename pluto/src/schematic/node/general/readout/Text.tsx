@@ -50,6 +50,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     telem: telem.streamChannelStringValue({ channel }),
     level,
     color: resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill),
+    fill,
     stalenessTimeout,
     placeholder: Readout.PLACEHOLDER,
   });
