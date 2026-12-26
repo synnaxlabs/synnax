@@ -26,6 +26,7 @@ import {
   expectDeleted,
   expectLive,
   expectUsesFetchOnlyOnMatch,
+  holdRequests,
   holdResponses,
   PushStreamer,
   RECONCILE_RETRY,
@@ -982,6 +983,8 @@ describe("Secret", () => {
       });
       const q = { key: s.key, includeUses: true };
       const results: Array<query.Cached<secret.Secret> | undefined> = [];
+      // The Core gets the read after the delete, so it never answers with the secret.
+      const hold = holdRequests(client, "/secret/retrieve");
       const off = client.secrets.watch(q).onChange((res) => results.push(res));
       try {
         // The read joins the fetch of the subscription, so that fetch has settled once
@@ -990,6 +993,7 @@ describe("Secret", () => {
           NotFoundError,
         );
         await client.secrets.delete(s.key);
+        hold.release();
         await reading;
         expect(expectDeleted(results.at(-1)).corpse.key).toEqual(s.key);
         expect(internal).toEqual([]);
