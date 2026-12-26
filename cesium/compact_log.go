@@ -161,15 +161,20 @@ func (c *compactor) pass(ctx context.Context) error {
 		)
 	})
 	encoding := false
+	yields := func() bool { return encoding && len(c.e.rewrites.wake) > 0 }
 	for _, cand := range candidates {
 		if c.failed.Contains(cand.Segment.ID) {
 			continue
 		}
 		if !cand.Reclaimable {
+			// A new delete gets nothing from the wait, so look for one first.
+			if yields() {
+				return nil
+			}
 			if err = c.files.pace(ctx, 0); err != nil {
 				return err
 			}
-			if encoding && len(c.e.rewrites.wake) > 0 {
+			if yields() {
 				return nil
 			}
 			encoding, c.tried = true, cand.Segment.ID

@@ -1114,8 +1114,9 @@ The writer reads the end of its channel and goes on after it.
   segment that the conversion made. The tries go on after the last segment that the pass
   before tried, and wrap around, so a clock that deletes keep changing holds up no
   other. Each try waits for the limit of the check files (§5.1) and counts as a file. A
-  rewrite that frees space does neither, so a new delete waits at most for one try and
-  its wait for the limit, which is at most half a second at the default rate.
+  rewrite that frees space does neither. A delete that comes during a try waits for that
+  try only. One that comes during a wait for the limit waits for its end, which is at
+  most half a second at the default rate.
 
 ### 5.7 Alignment
 
