@@ -85,6 +85,28 @@ type member struct {
 	variant string
 }
 
+// object is a type that holds fields: a struct or a union.
+type object struct {
+	// names are the names of the fields, in the order that the type declares them.
+	names []string
+	// fields holds each member with the name.
+	fields map[string][]member
+	// union is the path of the field that selects a variant, or "" for a struct.
+	union string
+	// variants is the number of variants, or 1 for a struct.
+	variants int
+}
+
+func (o *object) add(f resolution.Field, variant string) {
+	if !stored(f) {
+		return
+	}
+	if _, ok := o.fields[f.Name]; !ok {
+		o.names = append(o.names, f.Name)
+	}
+	o.fields[f.Name] = append(o.fields[f.Name], member{Field: f, variant: variant})
+}
+
 type pathWalker struct {
 	table   *resolution.Table
 	targets refdomain.Targets
@@ -106,26 +128,11 @@ func (w *pathWalker) walk(ref resolution.TypeRef, path string) error {
 	if elem, ok := elemOf(ref); ok {
 		return w.walk(elem, path+".*")
 	}
-	var (
-		members  []member
-		union    string
-		variants = 1
-	)
-	switch form := typ.Form.(type) {
-	case resolution.DistinctForm:
+	if form, ok := typ.Form.(resolution.DistinctForm); ok {
 		return w.walk(form.Base, path)
-	case resolution.StructForm:
-		for _, f := range resolution.UnifiedFields(typ, w.table) {
-			members = append(members, member{Field: f})
-		}
-	case resolution.UnionForm:
-		union, variants = below(path, form.Discriminator), len(form.Variants)
-		for _, v := range form.Variants {
-			for _, of := range resolver.VariantFields(form, v, "go", w.table) {
-				members = append(members, member{Field: of.Field, variant: v.Name})
-			}
-		}
-	default:
+	}
+	o, ok := w.objectOf(typ, path)
+	if !ok {
 		return nil
 	}
 	if w.onPath.Contains(typ.QualifiedName) {
@@ -136,20 +143,12 @@ func (w *pathWalker) walk(ref resolution.TypeRef, path string) error {
 	defer w.onPath.Remove(typ.QualifiedName)
 	before := w.found
 	args := resolution.TypeArgMap(resolution.TypeParams(typ.Form), ref.TypeArgs)
-	var names []string
-	declared := make(map[string][]member)
-	for _, m := range members {
-		if !stored(m.Field) {
-			continue
+	for _, name := range o.names {
+		members := o.fields[name]
+		for i, m := range members {
+			members[i].Type = resolution.SubstituteTypeRef(m.Type, args)
 		}
-		m.Type = resolution.SubstituteTypeRef(m.Type, args)
-		if _, ok := declared[m.Name]; !ok {
-			names = append(names, m.Name)
-		}
-		declared[m.Name] = append(declared[m.Name], m)
-	}
-	for _, name := range names {
-		err := w.visit(below(path, name), declared[name], union, variants)
+		err := w.visit(below(path, name), members, o.union, o.variants)
 		if err != nil {
 			return err
 		}
@@ -170,6 +169,28 @@ func (w *pathWalker) walk(ref resolution.TypeRef, path string) error {
 		)
 	}
 	return nil
+}
+
+// objectOf returns the fields of typ, the type at path. ok is false for a type that
+// holds none, such as an enum.
+func (w *pathWalker) objectOf(typ resolution.Type, path string) (o object, ok bool) {
+	o = object{fields: make(map[string][]member), variants: 1}
+	switch form := typ.Form.(type) {
+	case resolution.StructForm:
+		for _, f := range resolution.UnifiedFields(typ, w.table) {
+			o.add(f, "")
+		}
+	case resolution.UnionForm:
+		o.union, o.variants = below(path, form.Discriminator), len(form.Variants)
+		for _, v := range form.Variants {
+			for _, of := range resolver.VariantFields(form, v, "go", w.table) {
+				o.add(of.Field, v.Name)
+			}
+		}
+	default:
+		return object{}, false
+	}
+	return o, true
 }
 
 // visit records the use of the field at the path at, which each of members declares,

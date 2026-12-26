@@ -43,32 +43,14 @@ func readTree(
 	if env.Name == "" {
 		return imex.Envelope{}, nil, validate.PathedError(validate.ErrRequired, "name")
 	}
-	if env.Version != format.Version {
-		return imex.Envelope{}, nil, validate.PathedError(errors.Wrapf(
-			validate.ErrValidation,
-			"the file is at version %d, and this Core reads a tree at version %d",
-			env.Version,
-			format.Version,
-		), "version")
+	if err = checkVersion(env, format); err != nil {
+		return imex.Envelope{}, nil, err
 	}
 	links := slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
 		return l.Type == resource.TypeChannel
 	})
 	recs := newRecords(ctx, snap, resources, opts.Retrievable, opts.Parent)
-	var wrong []error
-	env, err = env.MapLinks(links, func(
-		l imex.Link,
-		at []string,
-		path string,
-	) (string, bool, error) {
-		id, err := recs.find(l.Type, path)
-		if errors.Is(err, validate.ErrValidation) {
-			wrong = append(wrong, validate.PathedError(err, at...))
-			return path, true, nil
-		}
-		return id.Key, true, err
-	})
-	if err = errors.Join(append(wrong, err)...); err != nil {
+	if env, err = resolveLinks(env, links, recs); err != nil {
 		return imex.Envelope{}, nil, err
 	}
 	var folder resource.ID
@@ -105,4 +87,44 @@ func readTree(
 		return path == "", err
 	}, channels.LinkWriter(ctx, snap, opts.Retrievable))
 	return env, &id, err
+}
+
+// checkVersion returns an error when env is not at the version that an export of its
+// type stamps today.
+func checkVersion(env imex.Envelope, format imex.Format) error {
+	if env.Version == format.Version {
+		return nil
+	}
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"the file is at version %d, and this Core reads a tree at version %d",
+		env.Version,
+		format.Version,
+	), "version")
+}
+
+// resolveLinks returns env with the key of the record in place of the path of each of
+// links. The error names every link that names no record.
+func resolveLinks(
+	env imex.Envelope,
+	links []imex.Link,
+	recs *records,
+) (imex.Envelope, error) {
+	var wrong []error
+	env, err := env.MapLinks(links, func(
+		l imex.Link,
+		at []string,
+		path string,
+	) (string, bool, error) {
+		id, err := recs.find(l.Type, path)
+		if errors.Is(err, validate.ErrValidation) {
+			wrong = append(wrong, validate.PathedError(err, at...))
+			return path, true, nil
+		}
+		return id.Key, true, err
+	})
+	if err = errors.Join(append(wrong, err)...); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env, nil
 }
