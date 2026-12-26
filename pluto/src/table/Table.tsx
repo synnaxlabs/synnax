@@ -365,7 +365,7 @@ export const Table = ({
   };
 
   // A drag on the edge of one of several selected rows or columns resizes all of them.
-  // Both read the table at the press, so a new selection renders no row again.
+  // Both read the table at the press, so a new selection makes no new handlers.
   const handleRowResizeStart = (rowKey: string) => {
     const start = rowsRef.current;
     const selected = fullySelectedRows(start, selectedRef.current);
@@ -454,6 +454,7 @@ export const Table = ({
         <>
           <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
           <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
+          <Shortcut.Handler command={SELECT_ALL_COMMAND} onRun={selection.selectAll} />
           {/* Erase keys act only from the table, so Delete elsewhere in the tab cannot
           wipe cells. */}
           {selected.length > 0 && (
@@ -464,12 +465,6 @@ export const Table = ({
               />
             </Shortcut.Area>
           )}
-          <Shortcut.Area active keysActive={tableHasFocus}>
-            <Shortcut.Handler
-              command={SELECT_ALL_COMMAND}
-              onRun={selection.selectAll}
-            />
-          </Shortcut.Area>
         </>
       )}
       <div
