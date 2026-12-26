@@ -1263,7 +1263,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	if err != nil {
 		return nil, err
 	}
-	file, err := e.files.hold(key, r.Segment.ID, r.Segment.File)
+	file, err := e.files.hold(key, *r.Segment)
 	if err != nil {
 		return nil, err
 	}
@@ -1271,20 +1271,19 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	if !ok {
 		lr = &logReader{}
 	}
+	if c.rd == nil {
+		c.rd = e.files.reader()
+	}
 	var lender *logCursor
-	if e.files.checked() {
-		if c.rd == nil {
-			c.rd = e.files.reader()
-		}
+	var own *segment.Reader
+	if c.rd != nil {
 		c.rd.UseCache(c.seeked)
 		lender = c
 		c.open++
-	}
-	c.seeked = false
-	var own *segment.Reader
-	if lender == nil {
+	} else {
 		own = e.files.decoder()
 	}
+	c.seeked = false
 	*lr = logReader{
 		e:      e,
 		lender: lender,
@@ -1374,7 +1373,7 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 		err = r.lender.rd.Read(r.file.ReaderAt, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
 		err = r.own.ReadStored(r.file.ReaderAt, r.seg, p[:n], at)
-	} else if _, rerr := r.file.ReadAt(p[:n], fileOff); rerr != nil {
+	} else if _, rerr := r.file.ReaderAt.ReadAt(p[:n], fileOff); rerr != nil {
 		err = r.seg.ReadError(rerr, at)
 	}
 	if err != nil {

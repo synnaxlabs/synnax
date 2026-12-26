@@ -2378,11 +2378,11 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 
 // syncHandles syncs the segment files of hs and names the channel of each that fails.
 func syncHandles(e *engine, hs []keyedHandle) error {
-	files := make([]*segment.Handle, len(hs))
+	handles := make([]*segment.Handle, len(hs))
 	for i, s := range hs {
-		files[i] = s.h
+		handles[i] = s.h
 	}
-	errs := e.files.sync(files)
+	errs := e.files.syncEach(handles)
 	for i, err := range errs {
 		errs[i] = channel.Wrap(hs[i].key, err)
 	}

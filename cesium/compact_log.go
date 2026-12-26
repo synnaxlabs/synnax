@@ -246,7 +246,7 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 // error handler once until the file opens. Both return a nil file.
 func (c *compactor) open(cand state.Candidate) (io.ReaderAt, func()) {
 	id := cand.Segment.ID
-	file, err := c.e.files.hold(cand.Key, id, cand.Segment.File)
+	file, err := c.e.files.hold(cand.Key, cand.Segment)
 	if err != nil {
 		switch {
 		case errors.Is(err, place.ErrCorrupt):
@@ -384,7 +384,7 @@ func (c *compactor) write(
 		fits, err = fill(w)
 	}
 	if err == nil && fits {
-		err = errors.Join(c.e.files.sync([]*segment.Handle{dst})...)
+		err = c.e.files.sync(dst)
 	}
 	if err = errors.Join(err, dst.Close()); err != nil || !fits {
 		return nil, errors.Join(err, c.remove(key, id))

@@ -44,7 +44,8 @@ type files struct {
 	// blocks is the cache of checked blocks that the readers share, or nil when reads
 	// are not checked.
 	blocks *segment.Cache
-	mu     sync.RWMutex
+	// mu guards handles.
+	mu sync.RWMutex
 	// handles holds the read handles of each segment file that hold opened, by key and
 	// segment ID, until the file is removed or files closes. A key with no handle has
 	// no entry.
@@ -106,16 +107,27 @@ func (f *files) reopen(key ChannelKey, id uint64) (*segment.Handle, error) {
 	return f.budget.OpenHeld(f.fs, names.Segment(key, id))
 }
 
-// sync makes each write to a handle of hs that returned before the call durable. It
-// returns the error of each handle at its index in hs, nil when its sync succeeded.
-func (f *files) sync(hs []*segment.Handle) []error { return f.budget.SyncEach(hs) }
+// remove removes the file of segment id of key, whose old data file is old for version
+// 0
+// and zero otherwise. closeSegment must come first.
+func (f *files) remove(key ChannelKey, id uint64, old uint16) error {
+	return f.data(old).Remove(names.Data(key, id, old))
+}
 
-// heldFile is a segment file that hold keeps open for one read. Pass its ReaderAt to a
-// call that takes one, since a heldFile in an interface allocates.
+// sync makes each write to h that returned before the call durable.
+func (f *files) sync(h *segment.Handle) error {
+	return f.budget.Sync([]*segment.Handle{h})
+}
+
+// syncEach syncs each handle of hs as sync does. It returns the error of each at its
+// index in hs, nil when its sync succeeded.
+func (f *files) syncEach(hs []*segment.Handle) []error { return f.budget.SyncEach(hs) }
+
+// heldFile is a segment file that hold keeps open for one read, through ReaderAt.
 type heldFile struct {
-	io.ReaderAt
-	of *fileHandles
-	h  *segment.Handle
+	ReaderAt io.ReaderAt
+	of       *fileHandles
+	h        *segment.Handle
 }
 
 // release ends the read. The file must not be used after it.
@@ -124,12 +136,11 @@ func (h heldFile) release() {
 	h.of.give(h.h)
 }
 
-// hold opens the file of segment id of key, whose old data file is old for version 0
-// and zero otherwise, for one read, and keeps it open until its release. Later reads
-// of the segment use the handle again.
-func (f *files) hold(key ChannelKey, id uint64, old uint16) (heldFile, error) {
-	of := f.handlesOf(key, id, old)
-	h := of.take(f.budget, f.data(old))
+// hold opens the file of seg, a segment of key, for one read, and keeps it open until
+// its release. Later reads of the segment use the handle again.
+func (f *files) hold(key ChannelKey, seg state.Segment) (heldFile, error) {
+	of := f.handlesOf(key, seg.ID, seg.File)
+	h := of.take(f.budget, f.data(seg.File))
 	r, err := h.Hold()
 	if err != nil {
 		of.give(h)

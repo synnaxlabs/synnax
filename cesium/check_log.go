@@ -316,7 +316,7 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 			},
 		}
 	}
-	file, err := c.e.files.hold(t.key, seg.ID, seg.File)
+	file, err := c.e.files.hold(t.key, seg)
 	if err != nil {
 		return state.Segment{}, true, err
 	}

@@ -324,10 +324,7 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	for _, d := range dead {
 		segErr := e.files.closeSegment(d.Key, d.Segment)
 		if e.lastOfFile(d) {
-			segErr = errors.Join(
-				segErr,
-				e.files.data(d.File).Remove(names.Data(d.Key, d.Segment, d.File)),
-			)
+			segErr = errors.Join(segErr, e.files.remove(d.Key, d.Segment, d.File))
 		}
 		if d.Checked {
 			segErr = errors.Join(segErr, e.fs.Remove(names.Check(d.Key, d.Segment)))
