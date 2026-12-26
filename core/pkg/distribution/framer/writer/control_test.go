@@ -123,7 +123,7 @@ var _ = Describe("Control", func() {
 			return "none"
 		}
 		name := s.Subject.Name
-		Expect(s.Subject).To(Equal(control.Subject{Key: name, Name: name}))
+		Expect(s.Subject).To(Equal(control.Subject{Key: name + "-key", Name: name}))
 		return fmt.Sprintf("%s@%d", name, s.Authority)
 	}
 	states := func() map[string]string {
@@ -316,6 +316,13 @@ var _ = Describe("Control", func() {
 			set("a", at(10, 90), s1, s2).sends("s2 a@100 -> a@90"),
 		),
 		Entry(
+			"a writer of only virtual channels sets the authority of one",
+			open("a", at(2, 4), v1, v2).sends("v1 none -> a@2", "v2 none -> a@4"),
+			open("b", at(3), v2),
+			set("a", at(1), v2).sends("v2 a@4 -> b@3"),
+			closes("b").sends("v2 b@3 -> a@1"),
+		),
+		Entry(
 			"a set authority names no channel",
 			open("c", at(200), s3).sends("s3 none -> c@200"),
 			open("a", at(100), s1, s2, s3).
@@ -399,7 +406,7 @@ var _ = Describe("Control", func() {
 		return SatisfyAll(
 			MatchError(control.ErrUnauthorized),
 			MatchError(ContainSubstring(
-				"[a]<a> has no control authority - it is currently held by [b]<b>",
+				"[a]<a-key> has no control authority - it is currently held by [b]<b-key>",
 			)),
 			MatchError(func(err error) bool {
 				chErr, ok := errors.AsType[channel.Error](err)
