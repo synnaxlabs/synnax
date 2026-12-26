@@ -13,7 +13,7 @@ import { screen } from "@testing-library/react";
 import { getInputItem } from "@/testutil";
 
 /** @returns the hex boxes of the color controls labeled with the given text. */
-export const getHexInputs = (label: string): HTMLInputElement[] =>
+const getHexInputs = (label: string): HTMLInputElement[] =>
   screen
     .getAllByLabelText(label)
     .filter((el): el is HTMLInputElement => el instanceof HTMLInputElement);
