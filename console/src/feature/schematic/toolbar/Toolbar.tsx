@@ -27,11 +27,8 @@ import {
   useChangeableSymbols,
   useSymbolName,
 } from "@/feature/schematic/toolbar/selection";
-import {
-  Symbols,
-  type SymbolsChangeProps,
-  SymbolSearch,
-} from "@/feature/schematic/toolbar/Symbols";
+import type { SymbolsChangeProps } from "@/feature/schematic/toolbar/SymbolGrid";
+import { Symbols, SymbolSearch } from "@/feature/schematic/toolbar/Symbols";
 import { useConfirmChange } from "@/feature/schematic/toolbar/useConfirmChange";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
