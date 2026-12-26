@@ -114,6 +114,23 @@ describe("Browser", () => {
     expect((await findItem(/Span/)).getAttribute("draggable")).not.toBe("true");
   });
 
+  it("should leave a tag that Synnax does not read out of a drag of several", async () => {
+    await renderBrowser({
+      tags: [
+        PRESSURE,
+        createItem("Speed"),
+        createItem("Span", { type: "LTIME", dataType: "" }),
+      ],
+    });
+    fireEvent.click(await screen.findByText("Pressure"));
+    fireEvent.click(screen.getByText("Speed"), { ctrlKey: true });
+    fireEvent.click(screen.getByText("Span"), { ctrlKey: true });
+    fireEvent.dragStart(await findItem(/Pressure/), {
+      dataTransfer: new DataTransfer(),
+    });
+    expect(document.querySelector(".lyra-haul-preview__count")?.textContent).toBe("2");
+  });
+
   it("should count the tags of programs when a limit cuts the list", async () => {
     const { controller, statuses } = await renderBrowser({
       tags: [PRESSURE, RATE, createItem("Program:Main.Speed")],
