@@ -71,6 +71,8 @@ type record struct {
 	folder resource.ID
 	// folders are the names of the folders above the record, from the top down.
 	folders []string
+	// readable reports whether a path may name the record.
+	readable bool
 }
 
 func (r record) path() string {
@@ -78,7 +80,9 @@ func (r record) path() string {
 }
 
 // at returns the record of type t with name in folder and in the project of the files.
-// ok is false when there is none. More than one is a validation error.
+// ok is false when there is none. More than one is a validation error. The record may
+// be
+// one that no path may name.
 func (r *records) at(
 	t resource.Type,
 	folder resource.ID,
@@ -115,7 +119,7 @@ func (r *records) named(t resource.Type, path string) ([]record, error) {
 	var found []record
 	for _, rec := range all {
 		inSight := rec.project == r.project || rec.project.IsZero()
-		if inSight && rec.path() == path {
+		if rec.readable && inSight && rec.path() == path {
 			found = append(found, rec)
 		}
 	}
@@ -173,7 +177,7 @@ func (r *records) pathOf(id resource.ID) (string, error) {
 	return path, nil
 }
 
-// of returns every record of type t that a path may name.
+// of returns every record of type t.
 func (r *records) of(t resource.Type) ([]record, error) {
 	if all, ok := r.types[t]; ok {
 		return all, nil
@@ -184,25 +188,20 @@ func (r *records) of(t resource.Type) ([]record, error) {
 	}
 	all := make([]record, 0, len(placed))
 	for _, p := range placed {
-		if !r.readable(p.ID) {
-			continue
-		}
-		rec, ok, err := r.locate(p)
+		rec, err := r.locate(p)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			all = append(all, rec)
-		}
+		all = append(all, rec)
 	}
 	r.types[t] = all
 	return all, nil
 }
 
-// locate returns p with its project and its folders. ok is false when a folder above p
-// is not readable.
-func (r *records) locate(p resource.Placed) (rec record, ok bool, err error) {
-	rec = record{Resource: p.Resource}
+// locate returns p with its project and its folders. No path may name a record when
+// readable refuses it or a folder above it.
+func (r *records) locate(p resource.Placed) (record, error) {
+	rec := record{Resource: p.Resource, readable: r.readable(p.ID)}
 	// A Core before v0.63 stored a parent with no cycle check.
 	passed := make(set.Set[resource.ID])
 	for places := p.Places; places != nil; {
@@ -216,12 +215,10 @@ func (r *records) locate(p resource.Placed) (rec record, ok bool, err error) {
 				continue
 			}
 			passed.Add(id)
-			if !r.readable(id) {
-				return record{}, false, nil
-			}
+			rec.readable = rec.readable && r.readable(id)
 			folder, err := r.folder(id)
 			if err != nil {
-				return record{}, false, err
+				return record{}, err
 			}
 			above = folder.Places
 			if id.Type == resource.TypeArcDirectory && len(above) == 0 {
@@ -236,7 +233,7 @@ func (r *records) locate(p resource.Placed) (rec record, ok bool, err error) {
 		places = above
 	}
 	slices.Reverse(rec.folders)
-	return rec, true, nil
+	return rec, nil
 }
 
 // folder returns the folder id. It lists the folders of its type on the first call.
