@@ -10,10 +10,9 @@
 import type { channel, schematic } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { primitive, type xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
-import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
@@ -64,12 +63,11 @@ const useReadback = ({
 export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElement => {
   const {
     nodeKey,
-    name,
     position,
     config: {
-      label,
-      control,
-      places,
+      label: _label,
+      control: _control,
+      places: _places,
       commandChannel,
       stateChannel,
       stalenessTimeout,
@@ -83,7 +81,6 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
   const sink = aetherControl.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,
@@ -91,15 +88,9 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
     size,
     stalenessTimeout,
   });
-  const controlled = rest.disabled ? [] : [commandChannel];
-  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
-  Lens.useReport(nodeKey, {
-    control: primitive.isNonZero(commandChannel) && !rest.disabled,
-    reading: primitive.isNonZero(stateChannel),
-    lost: taken || Lens.isLost({ channel: stateChannel, stale, received, deleted }),
-  });
+  const { guard, disabled, ...field } = Control.useField(props, { stale, received });
   return (
-    <Control.Frame {...props} channels={controlled} deleted={deleted} stale={stale}>
+    <Control.Field {...props} {...field}>
       <Primitive.Input
         onSend={guard(set)}
         fillColor={resolve(fillColor)}
@@ -112,8 +103,8 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
           )
         }
         {...rest}
-        disabled={rest.disabled || deleted}
+        disabled={disabled}
       />
-    </Control.Frame>
+    </Control.Field>
   );
 };

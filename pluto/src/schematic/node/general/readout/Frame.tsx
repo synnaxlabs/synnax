@@ -11,10 +11,8 @@ import type { schematic } from "@synnaxlabs/client";
 import { type ReactElement, type ReactNode, useRef } from "react";
 
 import { Keepout } from "@/schematic/keepout";
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
+import { Shell } from "@/schematic/node/common/shell";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 
@@ -32,14 +30,9 @@ export interface FrameProps
   extends
     Pick<
       KindProps,
-      | "nodeKey"
-      | "name"
-      | "onNameChange"
-      | "onConfigChange"
-      | "selected"
-      | "config"
-      | "deleted"
+      "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
+    Pick<Shell.ShellProps, "stale" | "unknown" | "deleted">,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -51,23 +44,11 @@ export interface FrameProps
       | "strip"
       | "contentRef"
     > {
-  stale: boolean;
-  /** Set when the content cannot be told. A deleted channel has its own badge. */
-  unknown?: boolean;
   children?: ReactNode;
 }
 
 /** Frame is what every kind of content shares: the label, the badges, and the box. */
 export const Frame = ({
-  nodeKey,
-  name,
-  onNameChange,
-  onConfigChange,
-  selected,
-  config: { label, places, level, inlineSize, orientation },
-  deleted,
-  stale,
-  unknown = false,
   width,
   minWidth,
   names,
@@ -77,7 +58,15 @@ export const Frame = ({
   strip,
   contentRef,
   children,
+  unknown = false,
+  ...rest
 }: FrameProps): ReactElement => {
+  const {
+    nodeKey,
+    onConfigChange,
+    config: { level, inlineSize, orientation },
+    deleted = false,
+  } = rest;
   const reading = useRef<HTMLDivElement>(null);
   // The default width of a number and the names of an entry load after the box mounts.
   Keepout.useRefit(nodeKey, minWidth == null ? null : (names ?? []).join("\n"));
@@ -88,22 +77,12 @@ export const Frame = ({
     () => reading.current?.offsetWidth ?? inlineSize ?? Primitive.DEFAULT_WIDTH,
   );
   return (
-    <Grid.Grid
-      editable={selected}
-      nodeKey={nodeKey}
-      places={places}
-      onPlacesChange={onConfigChange}
-      allowRotate={false}
-      {...resize}
+    <Shell.Shell
+      {...rest}
+      grid={{ allowRotate: false, ...resize }}
+      // A deleted channel has its own badge.
+      unknown={unknown && !deleted}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-      />
-      <Indicator.Corner stale={stale} unknown={unknown && !deleted} />
-      {deleted && <Deleted.Item />}
       <Primitive.Readout
         level={level}
         orientation={orientation}
@@ -119,6 +98,6 @@ export const Frame = ({
       >
         {children}
       </Primitive.Readout>
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };

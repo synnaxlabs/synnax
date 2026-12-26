@@ -11,10 +11,9 @@ import type { channel, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, primitive, xy } from "@synnaxlabs/x";
+import { box, xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
-import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
@@ -87,7 +86,6 @@ export const Symbol = (
 ): ReactElement => {
   const {
     nodeKey,
-    name,
     position,
     config: {
       orientation = "left",
@@ -97,7 +95,6 @@ export const Symbol = (
       stalenessTimeout,
       fillColor,
       size,
-      disabled,
       onClickDelay,
       inlineSize,
     },
@@ -106,7 +103,6 @@ export const Symbol = (
   const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,
@@ -114,22 +110,16 @@ export const Symbol = (
     size,
     stalenessTimeout,
   });
-  const controlled = disabled ? [] : [commandChannel];
-  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
-  Lens.useReport(nodeKey, {
-    control: primitive.isNonZero(commandChannel) && !disabled,
-    reading: primitive.isNonZero(stateChannel),
-    lost: taken || Lens.isLost({ channel: stateChannel, stale, received, deleted }),
-  });
+  const { guard, disabled, ...field } = Control.useField(props, { stale, received });
   return (
-    <Control.Frame {...props} channels={controlled} deleted={deleted} stale={stale}>
+    <Control.Field {...props} {...field}>
       <Primitive.Setpoint
         onSend={guard(set)}
         value={value}
         units={units}
         fillColor={resolve(fillColor)}
         orientation={orientation}
-        disabled={disabled || deleted}
+        disabled={disabled}
         size={size}
         onClickDelay={onClickDelay}
         inlineSize={inlineSize}
@@ -139,6 +129,6 @@ export const Symbol = (
           )
         }
       />
-    </Control.Frame>
+    </Control.Field>
   );
 };

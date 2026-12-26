@@ -20,13 +20,11 @@ import { Lens } from "@/schematic/lens";
 import { labelInside, scalable } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
@@ -206,9 +204,9 @@ type Names = Pick<ReadoutProps, "name" | "names">;
 
 const NO_NAMES: Names = { name: null };
 
-// useNames returns the name that a readout shows for what its state found, and the names
-// that size it. The name is blank with no data and while the enumeration loads. It is a
-// hook so that the compiler caches the result, as useBound does.
+// useNames returns the name that a readout shows for what its state found, and the
+// names that size it. The name is blank with no data and while the enumeration loads.
+// It is a hook so that the compiler caches the result, as useBound does.
 const useNames = (
   readout: ReadoutOf | undefined,
   entries: ReadonlyMap<string, Custom.Found>,
@@ -312,17 +310,9 @@ const resolveClick = (
   };
 };
 
-export const Node = ({
-  nodeKey,
-  name,
-  onNameChange,
-  config,
-  selected,
-  onConfigChange,
-}: NodeProps<Config>): ReactElement => {
+export const Node = (props: NodeProps<Config>): ReactElement => {
+  const { nodeKey, name, onConfigChange, config } = props;
   const {
-    label,
-    places,
     orientation,
     mirrored,
     scale,
@@ -418,30 +408,25 @@ export const Node = ({
   const minimum = NodeForm.minimumScale(config);
   const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
   return (
-    <Grid.Grid
-      editable={selected}
-      nodeKey={nodeKey}
-      orientation={orientation}
-      mirrored={mirrored}
-      onRotate={onConfigChange}
-      places={places}
-      onPlacesChange={onConfigChange}
-      place={place}
-      minHeight={
-        minimum == null || placed == null
-          ? undefined
-          : (placed.frame.height * minimum) / size
-      }
-      allowCenter={inside}
-      {...(scalable(config, fitted) ? scaleResize : {})}
+    <Shell.Shell
+      {...props}
+      grid={{
+        orientation,
+        mirrored,
+        onRotate: onConfigChange,
+        place,
+        minHeight:
+          minimum == null || placed == null
+            ? undefined
+            : (placed.frame.height * minimum) / size,
+        allowCenter: inside,
+        ...(scalable(config, fitted) ? scaleResize : {}),
+      }}
+      labelLocation={inside ? "center" : "top"}
+      stale={staleIndicated}
+      unknown={unknown}
+      deleted={deleted}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-        location={inside ? "center" : "top"}
-      />
       {readout != null && (
         <Readout
           nodeKey={nodeKey}
@@ -462,8 +447,6 @@ export const Node = ({
         channels={controlled}
         deleted={deleted}
       />
-      <Indicator.Corner stale={staleIndicated} unknown={unknown} />
-      {deleted && <Deleted.Item />}
       <Drawn
         {...bound}
         color={color}
@@ -495,7 +478,7 @@ export const Node = ({
           />
         )}
       </Dialog.Frame>
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
 
