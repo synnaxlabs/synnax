@@ -120,6 +120,9 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
           <Status.Indicator variant={statusVariant} />
         </Tooltip.Dialog>
       )}
+      {kind?.calculated === true && (
+        <Icon.Calculation color={9} aria-label="Calculated" />
+      )}
       {kind?.virtual === true && <Icon.Virtual color={9} />}
       {dataType != null && (
         <Text.Text
