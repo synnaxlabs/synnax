@@ -7,10 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build !windows
+package testutil_test
 
-package exit_test
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil"
+)
 
-import "syscall"
-
-const diskFull = syscall.ENOSPC
+var _ = Describe("ErrDiskFull", func() {
+	It("Should be an error that IsDiskFull finds", func() {
+		Expect(xfs.IsDiskFull(testutil.ErrDiskFull)).To(BeTrue())
+	})
+})
