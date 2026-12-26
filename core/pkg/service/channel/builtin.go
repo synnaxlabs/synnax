@@ -132,14 +132,14 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		if i == match {
 			continue
 		}
-		if err := w.rehome(ctx, h); err != nil {
+		if err := w.renameHolder(ctx, h); err != nil {
 			return err
 		}
 	}
 	if match >= 0 {
 		*ch = holders[match]
 	} else {
-		if err := w.rehomeFolders(ctx, ch.Name); err != nil {
+		if err := w.renameFolders(ctx, ch.Name); err != nil {
 			return err
 		}
 		if err := w.Create(ctx, ch, func(o *createOptions) {
@@ -183,9 +183,9 @@ func (w Writer) computed(ctx context.Context, key Key) (bool, error) {
 	return slices.ContainsFunc(uses[0], w.svc.cfg.Computes), nil
 }
 
-// rehome renames h, a channel that holds the name of a built-in, with the first free
-// suffix and writes a warning status that says so.
-func (w Writer) rehome(ctx context.Context, h Channel) error {
+// renameHolder renames h, a channel that holds the name of a built-in, with the first
+// free suffix and writes a warning status that says so.
+func (w Writer) renameHolder(ctx context.Context, h Channel) error {
 	if w.svc.IsBuiltin(h.Key()) {
 		return errors.Newf(
 			"built-in channel %q has another data type or virtual flag",
@@ -205,10 +205,10 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 	))
 }
 
-// rehomeFolders renames each folder that refuses name at the top level, the one there
+// renameFolders renames each folder that refuses name at the top level, the one there
 // and the one at the top of each project, with the first free suffix. It writes a
 // warning status for each that says so.
-func (w Writer) rehomeFolders(ctx context.Context, name string) error {
+func (w Writer) renameFolders(ctx context.Context, name string) error {
 	clashes, err := w.svc.indexes.sibling.Clashes(
 		ctx, w.tx, group.Sibling{Name: name},
 	)
