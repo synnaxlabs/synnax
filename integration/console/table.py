@@ -112,7 +112,7 @@ class Table(ConsolePage):
         :param col: Column index (0-based)
         :returns: The text value of the cell
         """
-        self._select_cell(row, col)
+        self._open_style(row, col)
         text_input = self.page.locator("text=Text").locator("..").locator("input").first
         return text_input.input_value().strip()
 
@@ -225,7 +225,7 @@ class Table(ConsolePage):
     def _open_style(self, row: int, col: int) -> None:
         """Open the style tab of a cell."""
         self._select_cell(row, col)
-        self.page.get_by_role("tab", name="Style", exact=True).click()
+        self.open_style()
 
     def _open_redline_bands(self, row: int, col: int) -> Locator:
         """Open the redline tab of a cell and return its band list."""
@@ -444,14 +444,21 @@ class Table(ConsolePage):
         identity = self.page.locator(".console-table__variant > .lyra-text")
         return identity.inner_text().strip()
 
+    def open_style(self) -> None:
+        """Open the style tab of the selected cells."""
+        self.layout.show_visualization_toolbar()
+        self.page.get_by_role("tab", name="Style", exact=True).click()
+
     def set_toolbar_size(self, label: str) -> None:
         """Click one of the toolbar's Size buttons (XL/L/M/S/XS)."""
+        self.open_style()
         toolbar = self.layout.show_visualization_toolbar()
         toolbar.get_by_text(label, exact=True).first.click()
 
     def get_toolbar_size(self) -> str | None:
         """Return the selected Size button label, or None when no size is
         active (multi-cell anchor has no level or selected cells disagree)."""
+        self.open_style()
         toolbar = self.layout.show_visualization_toolbar()
         try:
             return self.layout.get_selected_button(

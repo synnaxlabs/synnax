@@ -30,4 +30,11 @@ const EraseCommand = Command.create({
   keys: ["Delete", "Backspace"],
 });
 
-export const COMMANDS = [CreateCommand, EraseCommand];
+const SelectAllCommand = Command.create({
+  key: Table.SELECT_ALL_COMMAND,
+  name: "Select all cells",
+  icon: <Icon.Selection />,
+  keys: ["Mod+A"],
+});
+
+export const COMMANDS = [CreateCommand, EraseCommand, SelectAllCommand];

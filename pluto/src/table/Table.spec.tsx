@@ -22,7 +22,7 @@ import {
   xy,
 } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 import {
   afterEach,
   beforeEach,
@@ -915,10 +915,18 @@ describe("Table", () => {
       };
     };
 
-    it("should render only the cells that the selection takes or leaves", async () => {
-      const rerender = await renderCounted({ selected: ["11"] });
-      expect(rerender({ selected: ["12"] })).toEqual(["11", "12"]);
-    });
+    it.each([false, true])(
+      "should render only the cells that the selection takes or leaves with editable %s",
+      async (editable) => {
+        const props = {
+          editable,
+          showIndicators: editable,
+          onSelectionChange: vi.fn(),
+        };
+        const rerender = await renderCounted({ ...props, selected: ["11"] });
+        expect(rerender({ ...props, selected: ["12"] })).toEqual(["11", "12"]);
+      },
+    );
 
     it("should render no cell when the table moves in its container", async () => {
       const rerender = await renderCounted({ centered: false });
@@ -1341,6 +1349,211 @@ describe("Table", () => {
       expect(c.container.querySelector(".pluto-table-frame--moving")).toBeNull();
       release({ x: 200, y: 5 });
       await expectStored(tableKey, CELLS);
+    });
+  });
+
+  describe("selecting cells", () => {
+    const BINDINGS = { [Table.SELECT_ALL_COMMAND]: ["Mod+A"] };
+
+    // renderSelectable renders a table of four rows and three columns that keeps its
+    // selection. The cell in column b of row 2 has the key b2.
+    const renderSelectable = async () => {
+      const project = await client.projects.create({ name: "select" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "select_table",
+        rows: [1, 2, 3, 4].map((y) => ({
+          key: `r${y}`,
+          size: ROW_SIZE,
+          cells: ["a", "b", "c"].map((x) => ({
+            key: `${x}${y}`,
+            config: { variant: "text" as const, value: `cell ${x}${y}` },
+          })),
+        })),
+        columns: ["a", "b", "c"].map((x) => ({ key: x, size: COL_SIZE })),
+      });
+      await loadTable(wrapper, tableKey);
+      const onSelectionChange = vi.fn();
+      const Stateful = (): ReactElement => {
+        const [selected, setSelected] = useState<string[]>([]);
+        onSelectionChange.mockImplementation(setSelected);
+        return (
+          <Table.Table
+            editable
+            visible
+            selected={selected}
+            onSelectionChange={onSelectionChange}
+          />
+        );
+      };
+      const c = render(
+        <Shortcut.Provider bindings={BINDINGS} os="Linux">
+          <Table.Suspended tableKey={tableKey}>
+            <Stateful />
+          </Table.Suspended>
+        </Shortcut.Provider>,
+        { wrapper },
+      );
+      await waitFor(() => expect(c.getByText("cell a1")).toBeTruthy());
+      const press = (key: string, init: KeyboardEventInit = {}): void => {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
+      };
+      const expectSelected = (...cells: string[]): void =>
+        expect(onSelectionChange).toHaveBeenLastCalledWith(cells);
+      return { ...c, press, expectSelected, onSelectionChange };
+    };
+
+    const SHIFT = { shiftKey: true };
+
+    it("should grow and shrink the block with Shift and the arrow keys", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("b2", "c2", "b3", "c3");
+      c.press("ArrowLeft", SHIFT);
+      c.press("ArrowLeft", SHIFT);
+      c.expectSelected("a2", "b2", "a3", "b3");
+    });
+
+    it("should start a new block after a click on the same cell", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("a1", "a2");
+    });
+
+    it("should stop the block at the edge of the table", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      c.onSelectionChange.mockClear();
+      c.press("ArrowUp", SHIFT);
+      expect(c.onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should move from the anchor on an arrow key without Shift", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowDown");
+      c.expectSelected("a2");
+    });
+
+    it("should extend a row by whole rows", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("a2", "b2", "c2", "a3", "b3", "c3");
+    });
+
+    it("should keep the anchor through several Shift clicks on row numbers", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      fireEvent.click(c.getByText("4"), SHIFT);
+      fireEvent.click(c.getByText("1"), SHIFT);
+      c.expectSelected("a1", "b1", "c1", "a2", "b2", "c2");
+    });
+
+    it("should select whole columns from a cell to a Shift click on a letter", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b3"));
+      fireEvent.click(c.getByText("C"), SHIFT);
+      c.expectSelected("b1", "c1", "b2", "c2", "b3", "c3", "b4", "c4");
+    });
+
+    it("should select every cell on Mod+A from anywhere in the tab", async () => {
+      const c = await renderSelectable();
+      expect(document.activeElement).toBe(document.body);
+      c.press("a", { code: "KeyA", ctrlKey: true });
+      expect(c.onSelectionChange.mock.lastCall?.[0]).toHaveLength(12);
+      c.press("ArrowDown");
+      c.expectSelected("a2");
+    });
+  });
+
+  describe("resizing rows and columns", () => {
+    const at = (p: number) => ({
+      pointerId: 1,
+      button: 0,
+      isPrimary: true,
+      clientX: p,
+      clientY: p,
+    });
+
+    const drag = async (handle: HTMLElement, by: number): Promise<void> => {
+      fireEvent.pointerDown(handle, at(300));
+      fireEvent.pointerMove(window, at(300 + by));
+      await act(scheduler.nextFrame);
+      fireEvent.pointerUp(window, at(300 + by));
+    };
+
+    const renderSizes = async (selected: string[]) => {
+      const project = await client.projects.create({ name: "resize" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "resize_table",
+        rows: [40, 60, 80].map((size, y) => ({
+          key: `r${y}`,
+          size,
+          cells: ["a", "b", "c"].map((x) => ({
+            key: `${x}${y}`,
+            config: { variant: "text" as const, value: `cell ${x}${y}` },
+          })),
+        })),
+        columns: [100, 200, 50].map((size, x) => ({ key: `c${x}`, size })),
+      });
+      await loadTable(wrapper, tableKey);
+      const c = render(
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table editable visible selected={selected} />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      await waitFor(() => expect(c.getByText("cell a0")).toBeTruthy());
+      const expectSizes = async (columns: number[], rows: number[]): Promise<void> =>
+        await waitFor(async () => {
+          const stored = await client.tables.retrieve({ key: tableKey });
+          expect(stored.columns.map(({ size }) => size)).toEqual(columns);
+          expect(stored.rows.map(({ size }) => size)).toEqual(rows);
+        });
+      return { ...c, expectSizes };
+    };
+
+    const A_AND_B = ["a0", "a1", "a2", "b0", "b1", "b2"];
+    const ROWS_1_AND_2 = ["a0", "b0", "c0", "a1", "b1", "c1"];
+
+    it("should scale every selected column in proportion", async () => {
+      const c = await renderSizes(A_AND_B);
+      await drag(c.getByLabelText("Resize column A"), 50);
+      await c.expectSizes([150, 300, 50], [40, 60, 80]);
+    });
+
+    it("should scale every selected row in proportion", async () => {
+      const c = await renderSizes(ROWS_1_AND_2);
+      await drag(c.getByLabelText("Resize row 2"), 60);
+      await c.expectSizes([100, 200, 50], [80, 120, 80]);
+    });
+
+    it("should stop the group when its smallest column reaches the floor", async () => {
+      const c = await renderSizes(A_AND_B);
+      await drag(c.getByLabelText("Resize column B"), -190);
+      await c.expectSizes([32, 64, 50], [40, 60, 80]);
+    });
+
+    it("should resize one column alone when it is not selected", async () => {
+      const c = await renderSizes(A_AND_B);
+      await drag(c.getByLabelText("Resize column C"), 30);
+      await c.expectSizes([100, 200, 80], [40, 60, 80]);
+    });
+
+    it("should resize one column alone when only some of its cells are selected", async () => {
+      const c = await renderSizes(["a0", "b0"]);
+      await drag(c.getByLabelText("Resize column A"), 30);
+      await c.expectSizes([130, 200, 50], [40, 60, 80]);
     });
   });
 
