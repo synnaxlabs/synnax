@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"fmt"
+	"io"
 	"math"
 	"slices"
 	"sync"
@@ -39,13 +40,15 @@ type relayCase struct {
 	period  time.Duration
 	// commits makes each writer call Commit after each second of writes, about as the
 	// live writer of the Driver does. The Driver counts the second from its last
-	// Commit,
-	// so it falls less far behind when a Commit takes longer than that.
+	// Commit, so it falls less far behind when a Commit takes longer than that.
 	commits bool
 	// spread starts the writers at even steps over one second. They otherwise start at
 	// even steps over one period, so their commits come at once.
 	spread bool
 }
+
+// perSecond returns the count of writes of each writer in one second.
+func (c relayCase) perSecond() int { return int(time.Second / c.period) }
 
 func (c relayCase) name() string {
 	return fmt.Sprintf(
@@ -144,18 +147,31 @@ func (w *relayWriter) run(begin time.Time, period time.Duration, perCommit int) 
 	return nil
 }
 
-func benchRelayDelay(b *testing.B, c relayCase) {
+func createDataChannels(
+	b *testing.B,
+	dist testutil.Node,
+	count int,
+) channel.Keys {
 	b.Helper()
-	dist := openDiskNode(b)
-	channels := make([]channel.Channel, c.writers)
+	channels := make([]channel.Channel, count)
 	for i := range channels {
 		channels[i] = channel.Channel{
 			Name:     fmt.Sprintf("data_%d", i),
 			DataType: telem.Int64T,
 		}
 	}
-	channels = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels))
-	keys := testutil.ChannelKeys(channels)
+	return testutil.ChannelKeys(
+		xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels)),
+	)
+}
+
+// openRelayStreamer opens a streamer of keys. The outlet closes once closer closes.
+func openRelayStreamer(
+	b *testing.B,
+	dist testutil.Node,
+	keys channel.Keys,
+) (responses <-chan framer.StreamerResponse, closer io.Closer) {
+	b.Helper()
 	streamer := xtestutil.MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 		Keys:        keys,
 		SendOpenAck: new(true),
@@ -163,17 +179,19 @@ func benchRelayDelay(b *testing.B, c relayCase) {
 	_, out := confluencetestutil.Attach(streamer, 1)
 	sCtx, cancel := signal.WithCancel(b.Context())
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	closer := signal.NewHardShutdown(sCtx, cancel)
 	<-out.Outlet()
+	return out.Outlet(), signal.NewHardShutdown(sCtx, cancel)
+}
 
-	perSecond := int(time.Second / c.period)
-	var perCommit int
-	if c.commits {
-		perCommit = perSecond
-	}
-	n := b.N * perSecond
-	ws := make([]*relayWriter, c.writers)
-	byKey := make(map[channel.Key]*relayWriter, c.writers)
+// openRelayWriters opens a writer of each key that sends the given count of writes.
+func openRelayWriters(
+	b *testing.B,
+	dist testutil.Node,
+	keys channel.Keys,
+	writes int,
+) []*relayWriter {
+	b.Helper()
+	ws := make([]*relayWriter, len(keys))
 	for i, key := range keys {
 		ws[i] = &relayWriter{
 			Writer: xtestutil.MustSucceed(dist.Framer.OpenWriter(
@@ -185,41 +203,58 @@ func benchRelayDelay(b *testing.B, c relayCase) {
 				},
 			)),
 			key:      key,
-			due:      make([]time.Time, n),
-			sent:     make([]time.Time, n),
-			received: make([]time.Time, n),
+			due:      make([]time.Time, writes),
+			sent:     make([]time.Time, writes),
+			received: make([]time.Time, writes),
 		}
-		byKey[key] = ws[i]
 	}
+	return ws
+}
 
-	b.ResetTimer()
-	left, received := n*c.writers, make(chan struct{})
-	go func() {
-		defer close(received)
-		for res := range out.Outlet() {
-			now := time.Now()
-			for key, series := range res.Frame.Entries() {
-				w, ok := byKey[key]
-				if !ok {
-					continue
-				}
-				for _, i := range series.Unmarshal[int64]() {
-					w.received[i] = now
-					left--
-				}
+// receiveRelayed sets the time that each sample of ws arrives, until all of them have
+// or responses closes. It returns the count of samples that did not arrive.
+func receiveRelayed(
+	responses <-chan framer.StreamerResponse,
+	ws []*relayWriter,
+) (missed int) {
+	byKey := make(map[channel.Key]*relayWriter, len(ws))
+	for _, w := range ws {
+		byKey[w.key] = w
+		missed += len(w.received)
+	}
+	for res := range responses {
+		now := time.Now()
+		for key, series := range res.Frame.Entries() {
+			w, ok := byKey[key]
+			if !ok {
+				continue
 			}
-			if left == 0 {
-				return
+			for _, i := range series.Unmarshal[int64]() {
+				w.received[i] = now
+				missed--
 			}
 		}
-	}()
-	var wg sync.WaitGroup
+		if missed == 0 {
+			return 0
+		}
+	}
+	return missed
+}
+
+// runRelayWriters runs the writes of ws, and returns when all of them are done.
+func runRelayWriters(b *testing.B, ws []*relayWriter, c relayCase) {
+	b.Helper()
+	var perCommit int
+	if c.commits {
+		perCommit = c.perSecond()
+	}
 	begin, over := time.Now(), c.period
 	if c.spread {
 		over = time.Second
 	}
+	var wg sync.WaitGroup
 	for i, w := range ws {
-		at := begin.Add(time.Duration(i) * over / time.Duration(c.writers))
+		at := begin.Add(time.Duration(i) * over / time.Duration(len(ws)))
 		wg.Go(func() {
 			if err := w.run(at, c.period, perCommit); err != nil {
 				b.Error(err)
@@ -227,6 +262,23 @@ func benchRelayDelay(b *testing.B, c relayCase) {
 		})
 	}
 	wg.Wait()
+}
+
+func benchRelayDelay(b *testing.B, c relayCase) {
+	b.Helper()
+	dist := openDiskNode(b)
+	keys := createDataChannels(b, dist, c.writers)
+	responses, closer := openRelayStreamer(b, dist, keys)
+	ws := openRelayWriters(b, dist, keys, b.N*c.perSecond())
+
+	b.ResetTimer()
+	var missed int
+	received := make(chan struct{})
+	go func() {
+		defer close(received)
+		missed = receiveRelayed(responses, ws)
+	}()
+	runRelayWriters(b, ws, c)
 	b.StopTimer()
 	for _, w := range ws {
 		if err := w.Close(); err != nil {
@@ -243,7 +295,7 @@ func benchRelayDelay(b *testing.B, c relayCase) {
 	}
 	<-received
 	if !b.Failed() {
-		b.ReportMetric(float64(left), "missed")
+		b.ReportMetric(float64(missed), "missed")
 		reportRelayDelay(b, ws)
 	}
 }
