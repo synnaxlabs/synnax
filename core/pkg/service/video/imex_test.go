@@ -125,8 +125,15 @@ var _ = Describe("ImEx", func() {
 		id := MustSucceed(importVideo(ctx, WireRoundTrip(env)))
 		Expect(id.Type).To(Equal(resource.TypeVideo))
 		Expect(id.Key).ToNot(Equal(v.Key.String()))
-		v.Key = MustSucceed(uuid.Parse(id.Key))
+		// A range is not in a file, so the copy opens at live video.
+		v.Key, v.Range = MustSucceed(uuid.Parse(id.Key)), nil
 		Expect(retrieveVideo(ctx, v.Key)).To(Equal(v))
+	})
+
+	It("Should leave the range out of an export", func(ctx SpecContext) {
+		v := createVideo(ctx, video.Video{Name: "Reviewed", Range: new(uuid.New())})
+		env := WireRoundTrip(MustSucceed(imexSvc.Export(ctx, db, v.ResourceID())))
+		Expect(MustSucceed(env.Decode[map[string]any]())).ToNot(HaveKey("range"))
 	})
 
 	DescribeTable(
