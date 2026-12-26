@@ -146,7 +146,9 @@ acquire_lock() {
 }
 
 release_lock() {
-    rm -f "$LOCK_FILE"
+    if [ "$(cat "$LOCK_FILE" 2> /dev/null)" = "$$" ]; then
+        rm -f "$LOCK_FILE"
+    fi
 }
 
 trap release_lock EXIT
