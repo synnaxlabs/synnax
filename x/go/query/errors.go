@@ -33,16 +33,11 @@ var (
 	ErrUnsupported = errors.Wrap(ErrQuery, "unsupported")
 )
 
-// NotFound returns an error that matches ErrNotFound and whose text is format and args
-// alone, with no ": not found" after them, also once it is encoded and decoded.
-func NotFound(format string, args ...any) error {
-	return textError{sentinel: ErrNotFound, msg: fmt.Sprintf(format, args...)}
-}
-
-// MultipleFound returns an error that matches ErrMultipleFound and whose text is format
-// and args alone, as NotFound does.
-func MultipleFound(format string, args ...any) error {
-	return textError{sentinel: ErrMultipleFound, msg: fmt.Sprintf(format, args...)}
+// Newf returns an error that matches sentinel, an error of this package, and whose text
+// is format and args alone, with no text of sentinel after them, also once it is
+// encoded and decoded.
+func Newf(sentinel error, format string, args ...any) error {
+	return textError{sentinel: sentinel, msg: fmt.Sprintf(format, args...)}
 }
 
 // textError matches sentinel and has only the text msg.
@@ -78,7 +73,7 @@ func wrap(ref error, data string) error {
 }
 
 // decodeText decodes data as wrap does when the sentinel text ends it. Otherwise, it
-// returns an error with the text data alone, as NotFound and MultipleFound do.
+// returns an error with the text data alone, as Newf does.
 func decodeText(ref error, data string) error {
 	if data == ref.Error() || strings.HasSuffix(data, ": "+ref.Error()) {
 		return wrap(ref, data)

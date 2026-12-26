@@ -1427,6 +1427,10 @@ class TestWriteFrameAdapter:
             def top_level(self, names: list[str]) -> list[sy.channel.Payload]:
                 return [ch for ch in channels if ch.name in names]
 
+            def in_project(self, project: sy.project.Lookup | None) -> Retriever:
+                assert project is None
+                return self
+
         retriever: Any = Retriever()
         stream = Mock()
         client = Client(

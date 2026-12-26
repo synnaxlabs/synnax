@@ -98,7 +98,7 @@ class TestChannelProject:
         """Should write and read a channel by its path in a project."""
         data = create_stored(client, "float64")
         start = sy.Timestamp.now()
-        client.write(start, data.name, 1.5, project=project)
+        client.write(start, data.name, 1.5, time=[start], project=project)
         tr = sy.TimeRange(start, start + sy.TimeSpan.SECOND)
         assert client.read(tr, data.name, project=project).to_numpy().tolist() == [1.5]
         client.delete(data.name, tr, project=project)
@@ -229,6 +229,17 @@ class TestTwoChannelsAtOnePath:
         assert len(client.requests) == 1
 
 
+def test_look_up_found_in_a_missing_project() -> None:
+    """Should raise the error of the Core, not leave out each path."""
+    error = sy.NotFoundError(f"project {MISSING} not found")
+    client = MockUnaryClient(
+        responses=[RetrieveResponse(channels=[])] * 2,
+        response_errors=[error, error],
+    )
+    with pytest.raises(sy.NotFoundError, match=str(error)):
+        Retriever(client=client, project=MISSING).look_up_found([PATH])
+
+
 @pytest.mark.project
 class TestProjectLookup:
     """Tests of the name of a project as a caller gives it."""
@@ -239,6 +250,8 @@ class TestProjectLookup:
         name = f"Stand {random_name()}"
         with pytest.raises(sy.NotFoundError, match=f"project {name} not found"):
             client.channels.retrieve(path, project=name)
+        with pytest.raises(sy.NotFoundError, match=f"project {name} not found"):
+            client.control.acquire("", read=path, write=None, project=name)
 
     def test_shared_name(self, client: sy.Synnax) -> None:
         """Should raise MultipleFoundError that gives the key of each project."""

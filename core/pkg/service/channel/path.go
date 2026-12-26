@@ -224,11 +224,11 @@ func (r Retrieve) folderOf(holder gorp.Target) (group.Key, bool, error) {
 // splitPath returns the path of the folder of path and its last segment, and false when
 // path has one segment.
 func splitPath(path string) (parent, name string, nested bool) {
-	i := strings.LastIndexByte(path, PathSeparator)
-	if i < 0 {
+	parent, name, nested = strings.CutLast(path, string(PathSeparator))
+	if !nested {
 		return "", path, false
 	}
-	return path[:i], path[i+1:], true
+	return parent, name, true
 }
 
 // Place is a place among channels: a folder, nil for the top level, and a name in it.
@@ -495,10 +495,11 @@ func (s *Service) notFound(
 		seen = append(seen, text)
 	}
 	if len(seen) == 0 {
-		return query.NotFound("%s does not exist", path)
+		return query.Newf(query.ErrNotFound, "%s does not exist", path)
 	}
 	slices.Sort(seen)
-	return query.NotFound(
+	return query.Newf(
+		query.ErrNotFound,
 		"%s does not exist. Did you mean %s?",
 		path,
 		strings.Join(seen, ", "),

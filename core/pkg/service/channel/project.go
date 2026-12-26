@@ -37,7 +37,7 @@ func CheckProject(
 		return err
 	}
 	if len(names) == 0 {
-		return query.NotFound("project %s not found", key)
+		return query.Newf(query.ErrNotFound, "project %s not found", key)
 	}
 	return nil
 }
@@ -118,7 +118,8 @@ func multipleFound(
 	default:
 		places = append(places, fmt.Sprintf("%d in other projects", hidden))
 	}
-	return query.MultipleFound(
+	return query.Newf(
+		query.ErrMultipleFound,
 		"multiple channels found at %s: %s. Name a project to get one of them.",
 		path,
 		strings.Join(places, " and "),

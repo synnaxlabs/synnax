@@ -162,6 +162,9 @@ class Retriever:
         """Looks up each key and path of channels as look_up does, and returns the
         channel of each lookup that finds one, keyed by the lookup as given. A lookup
         that finds no channel is left out.
+
+        :raises NotFoundError: If channels holds a path, and the project of the
+            retriever does not exist.
         """
         refs = lookups(channels)
         keys = [r for r in refs if not isinstance(r, str)]
@@ -171,13 +174,8 @@ class Retriever:
         try:
             return dict(zip(refs, self.look_up(refs), strict=True))
         except NotFoundError:
-            found: dict[Lookup, Payload] = {}
-            for ref in refs:
-                try:
-                    found[ref] = self.look_up(ref)[0]
-                except NotFoundError:
-                    continue
-            return found
+            # A retrieve leaves out a missing channel, and fails for a missing project.
+            return {ref: ch for ref in refs for ch in self.retrieve(ref)}
 
     @trace("debug")
     def top_level(self, names: list[str]) -> list[Payload]:

@@ -511,7 +511,8 @@ describe("Write", () => {
       const name = `${dev.name}_coil_output_0_cmd`;
       const lookups = count
         .to("/channel/retrieve")
-        .filter((req) => JSON.stringify(req).includes(name));
+        // The search for a free name holds the name inside a regex.
+        .filter((req) => JSON.stringify(req).includes(`"${name}"`));
       expect(lookups.length).toBeGreaterThan(0);
       lookups.forEach((req) => expect(req).toMatchObject({ project }));
     });

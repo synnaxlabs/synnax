@@ -65,9 +65,13 @@ var _ = Describe("Errors", func() {
 
 	DescribeTable(
 		"Should keep the text of an error with text alone across round trips",
-		func(create func(string, ...any) error, sentinel error) {
+		func(sentinel error) {
 			codec := errors.NewCodec(query.ErrorProvider())
-			err := create("pt_01 does not exist. Did you mean %s?", "stand_a.pt_01")
+			err := query.Newf(
+				sentinel,
+				"pt_01 does not exist. Did you mean %s?",
+				"stand_a.pt_01",
+			)
 			Expect(err).To(MatchError(sentinel))
 			Expect(err).To(MatchError(query.ErrQuery))
 			Expect(err).
@@ -78,7 +82,7 @@ var _ = Describe("Errors", func() {
 			Expect(decoded).To(MatchError(sentinel))
 			Expect(decoded).To(MatchError(err.Error()))
 		},
-		Entry("NotFound", query.NotFound, query.ErrNotFound),
-		Entry("MultipleFound", query.MultipleFound, query.ErrMultipleFound),
+		Entry("not found", query.ErrNotFound),
+		Entry("multiple found", query.ErrMultipleFound),
 	)
 })
