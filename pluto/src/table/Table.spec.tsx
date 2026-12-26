@@ -792,10 +792,18 @@ describe("Table", () => {
       };
     };
 
-    it("should render only the cells that the selection takes or leaves", async () => {
-      const rerender = await renderCounted({ selected: ["11"] });
-      expect(rerender({ selected: ["12"] })).toEqual(["11", "12"]);
-    });
+    it.each([false, true])(
+      "should render only the cells that the selection takes or leaves with editable %s",
+      async (editable) => {
+        const props = {
+          editable,
+          showIndicators: editable,
+          onSelectionChange: vi.fn(),
+        };
+        const rerender = await renderCounted({ ...props, selected: ["11"] });
+        expect(rerender({ ...props, selected: ["12"] })).toEqual(["11", "12"]);
+      },
+    );
 
     it("should render no cell when the table moves in its container", async () => {
       const rerender = await renderCounted({ centered: false });
@@ -1334,12 +1342,13 @@ describe("Table", () => {
       c.expectSelected("b1", "c1", "b2", "c2", "b3", "c3", "b4", "c4");
     });
 
-    it("should select every cell on Mod+A while the table has the focus", async () => {
+    it("should select every cell on Mod+A from anywhere in the tab", async () => {
       const c = await renderSelectable();
-      fireEvent.click(c.getByText("cell b2"));
+      expect(document.activeElement).toBe(document.body);
       c.press("a", { code: "KeyA", ctrlKey: true });
-      const cells = c.onSelectionChange.mock.lastCall?.[0];
-      expect(cells).toHaveLength(12);
+      expect(c.onSelectionChange.mock.lastCall?.[0]).toHaveLength(12);
+      c.press("ArrowDown");
+      c.expectSelected("a2");
     });
   });
 
