@@ -169,8 +169,7 @@ var _ = Describe("Clock continuation", func() {
 		Expect(ok).To(BeFalse())
 		ch = state.NewChannel(1, state.Segment{ID: 1, Clock: 20},
 			state.Segment{ID: 2, Clock: 10})
-		clock, ok := ch.NewestClock()
-		Expect(ok).To(BeTrue())
+		clock := MustBeOK(ch.NewestClock())
 		Expect(clock).To(Equal(uint32(10)))
 	})
 
