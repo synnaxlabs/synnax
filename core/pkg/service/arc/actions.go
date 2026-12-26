@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -349,41 +350,42 @@ func containsTextEdit(actions []Action) bool {
 	return false
 }
 
-// Handle applies the set to the Arc's name or the graph's node inputs.
+// Handle applies the set to the Arc's name or project, or the graph's node inputs.
 func (p SetPayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Set(p))
 }
 
-// Handle applies the remove to the Arc's name or the graph's node inputs.
+// Handle applies the remove to the Arc's name or project, or the graph's node inputs.
 func (p RemovePayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Remove(p))
 }
 
-// Handle applies the insert to the Arc's name or the graph's node inputs.
+// Handle applies the insert to the Arc's name or project, or the graph's node inputs.
 func (p InsertPayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Insert(p))
 }
 
-// Handle applies the move to the Arc's name or the graph's node inputs.
+// Handle applies the move to the Arc's name or project, or the graph's node inputs.
 func (p MovePayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Move(p))
 }
 
 // document is the part of an Arc, outside its graph, that path actions edit.
 type document struct {
-	Name string `json:"name"`
+	Name    string       `json:"name"`
+	Project *project.Key `json:"project,omitzero"`
 }
 
-// edit applies a path action to the Arc's name or to the inputs of the node that its
-// path names. A path to another field is rejected.
+// edit applies a path action to the Arc's name or project, or to the inputs of the node
+// that its path names. A path to another field is rejected.
 func edit(state Arc, a patch.Action) (Arc, error) {
 	if patch.Field(a) != "graph" {
 		b := state.Base()
-		d, err := patch.Edit(document{Name: b.Name}, a)
+		d, err := patch.Edit(document{Name: b.Name, Project: b.Project}, a)
 		if err != nil {
 			return Arc{}, err
 		}
-		b.Name = d.Name
+		b.Name, b.Project = d.Name, d.Project
 		state.SetBase(b)
 		return state, nil
 	}

@@ -426,6 +426,46 @@ var _ = Describe("Export", func() {
 		Expect(members).To(ConsistOf(a.ResourceID(), p.ResourceID()))
 	})
 
+	It("Should leave out the tasks and Arcs of the project that no panel shows", func(
+		ctx SpecContext,
+	) {
+		proj := createProject(ctx, "Panel Tier")
+		shown, hidden := createTask(ctx), createTask(ctx)
+		for _, key := range []task.Key{shown.Key, hidden.Key} {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := taskSvc.NewWriter(tx).Apply(ctx, key, task.NewSetAction(
+					task.SetPayload{Path: []string{"project"}, Value: proj.Key},
+				))
+				return err
+			})).To(Succeed())
+		}
+		a := createArc(ctx, "purge", "")
+		var root directory.Directory
+		Expect(arcSvc.NewDirectoryRetrieve().
+			Where(directory.MatchNested(false)).
+			Entry(&root).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := arcSvc.NewWriter(tx)
+			d := directory.Directory{Name: "interlocks", Project: &proj.Key}
+			if err := w.CreateDirectory(ctx, &d, root.Key); err != nil {
+				return err
+			}
+			return w.Apply(ctx, a.Base().Key, arc.NewSetAction(
+				arc.SetPayload{Path: []string{"project"}, Value: proj.Key},
+			))
+		})).To(Succeed())
+		p := createPanel(
+			ctx, "Controls", proj.Key, leaf(resourceTab(shown.ResourceID())),
+		)
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
+		Expect(files).To(HaveLen(3))
+		Expect(files).To(HaveKey("Sequence.json"))
+		Expect(members).To(ConsistOf(shown.ResourceID(), p.ResourceID()))
+	})
+
 	It("Should place a task referenced by two panels once", func(ctx SpecContext) {
 		proj := createProject(ctx, "Shared Task")
 		t := createTask(ctx)

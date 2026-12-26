@@ -739,6 +739,8 @@ var _ = Describe("The parts that a read takes", func() {
 			Eventually(func() (bool, error) {
 				return db.fs.Exists(channelKeyToPath(data1))
 			}).Should(BeFalse())
+			// The delete ends after it syncs the removal of the directory.
+			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data1)))
 			Expect(read()).To(BeEmpty())
 			for _, first := range []int{2000, 3000} {
 				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).

@@ -95,7 +95,7 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
 export const stageStill = async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
   await session.click(capture.control(page, "edit-off"), { zoom: false });
-  await session.click(capture.control(page, "align-box-center"), { zoom: false });
+  await session.click(capture.control(page, "align-box-top-left"), { zoom: false });
   await capture.hideBottomToolbar(session);
   await session.settleWall(2000);
   await session.settle(500);

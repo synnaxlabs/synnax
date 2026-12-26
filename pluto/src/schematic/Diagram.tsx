@@ -11,6 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { Store } from "@synnaxlabs/lyra/store";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { array, box, deep, xy } from "@synnaxlabs/x";
 import {
@@ -37,11 +38,7 @@ import { Edge } from "@/schematic/edge";
 import { type ElementConfig, renameElement } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { useOccupiedPorts } from "@/schematic/held";
-import {
-  createHighlightStore,
-  HighlightContext,
-  useHighlighted,
-} from "@/schematic/highlight";
+import { HighlightProvider, useHighlighted } from "@/schematic/highlight";
 import { Keepout } from "@/schematic/keepout";
 import { Lens } from "@/schematic/lens";
 import { useLock } from "@/schematic/lock";
@@ -93,10 +90,7 @@ const useNameProps = (
   return { name, onNameChange };
 };
 
-const [LockedContext, useLockedContext] = context.create<ReadonlySet<string>>({
-  defaultValue: new Set(),
-  displayName: "Schematic.LockedContext",
-});
+const Locked = Store.createMembership("Schematic.Locked");
 
 // handlesKeyOf names what places a node's handles: its symbol, its turn, and its flip.
 const handlesKeyOf = (config: Node.Config | undefined): string | null => {
@@ -106,18 +100,13 @@ const handlesKeyOf = (config: Node.Config | undefined): string | null => {
   return `${Node.symbolKey(config)}:${orientation}:${mirrored}`;
 };
 
-const [ParentOfContext, useParentOfContext] = context.create<Map<string, string>>({
-  defaultValue: new Map(),
-  displayName: "Schematic.ParentOfContext",
-});
+const Parents = Store.createEntries<string>("Schematic.Parents");
 
-// The group that a person is inside, after a double-click on one of its members.
-const [FocusContext, useFocusContext] = context.create<string | null>({
-  defaultValue: null,
-  displayName: "Schematic.FocusContext",
-});
+const Focus = Store.createPresence("Schematic.Focus");
 
-export { FocusContext };
+/** FocusContext holds the group that a person is inside, after a double-click on one of
+ * its members. */
+export const FocusContext = Focus.Context;
 
 // How drags snap, so the pen snaps a nozzle on a tank's wall as they do.
 const [SnapContext, useSnapContext] = context.create<Base.snap.State | undefined>({
@@ -151,10 +140,10 @@ const NodeRenderer = ({
 }: Base.NodeProps): ReactElement | null => {
   const [config, handleChange] = useConfig<Node.Config>(nodeKey);
   const nameProps = useNameProps("nodes", nodeKey);
-  const locked = useLockedContext().has(nodeKey);
-  const parent = useParentOfContext().get(nodeKey);
+  const locked = Locked.useIsMember(nodeKey);
+  const parent = Parents.useEntry(nodeKey);
   const covered = useAnySelected(parent == null ? [] : [parent], selected);
-  const focused = useFocusContext() === nodeKey;
+  const focused = Focus.useIsPresent(nodeKey);
   const highlighted = useHighlighted(nodeKey);
   const faded = Lens.useFaded(nodeKey);
   const hover = Lens.useHover();
@@ -279,7 +268,7 @@ const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
   const nameProps = useNameProps("edges", edgeKey);
   const holders = Group.holdersOf(
     { key: edgeKey, source: { node: sourceNode }, target: { node: targetNode } },
-    useParentOfContext(),
+    Parents.useEntries(),
   );
   // A line that a selected group holds keeps its selected stroke, but no grips.
   const covered = useAnySelected(holders, selected);
@@ -502,18 +491,17 @@ const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const parentOf = useParentOf();
   const members = Group.childrenOf(parentOf);
   const locked = useLocked();
-  const [highlight] = useState(createHighlightStore);
   return (
     <Node.GroupBox.MembersProvider value={members}>
-      <ParentOfContext value={parentOf}>
-        <LockedContext value={locked}>
-          <HighlightContext value={highlight}>
+      <Parents.Context value={parentOf}>
+        <Locked.Context value={[...locked]}>
+          <HighlightProvider>
             <DragScope>
               <LinesProvider>{children}</LinesProvider>
             </DragScope>
-          </HighlightContext>
-        </LockedContext>
-      </ParentOfContext>
+          </HighlightProvider>
+        </Locked.Context>
+      </Parents.Context>
     </Node.GroupBox.MembersProvider>
   );
 };
