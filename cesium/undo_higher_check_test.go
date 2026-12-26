@@ -215,11 +215,13 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 					errCrash := errors.New("crash")
 					crash, n := at(fs), 0
 					disk := Intercept(fs)
-					disk.Add(func(c *Call) bool {
+					var rule *Rule
+					rule = disk.Add(func(c *Call) bool {
 						return c.Op == OpRename &&
 							layoutFile.MatchString(c.Path)
 					}, func(c *Call, next func() error) error {
 						if crash(c.Path, n) {
+							rule.Stop()
 							return errCrash
 						}
 						n++
