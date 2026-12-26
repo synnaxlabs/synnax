@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -73,7 +74,7 @@ func (l Pointers) nexts(times []telem.TimeRange) []Pointer {
 // of the begin, at the same indexes, with the end that d keeps for key. An empty time
 // takes nothing.
 func (d *Delete) Times(key uint32) []telem.TimeRange {
-	if cut, ok := d.cut[key]; ok {
+	if cut, ok := d.early[key]; ok {
 		return cut
 	}
 	return d.times
@@ -86,9 +87,9 @@ func (d *Delete) endAt(key uint32, i int, end telem.TimeStamp) bool {
 	if end = max(end, times[i].Start); end >= times[i].End {
 		return false
 	}
-	if _, ok := d.cut[key]; !ok {
+	if _, ok := d.early[key]; !ok {
 		times = slices.Clone(times)
-		d.cut[key] = times
+		d.early[key] = times
 	}
 	times[i].End = end
 	return true
@@ -98,6 +99,13 @@ func (d *Delete) endAt(key uint32, i int, end telem.TimeStamp) bool {
 func (d *Delete) takes(key uint32) bool {
 	return slices.ContainsFunc(d.Times(key), func(tr telem.TimeRange) bool {
 		return tr.Start < tr.End
+	})
+}
+
+// reached returns the segments of records with a pointer that reaches a time of d.
+func (d *Delete) reached(records []Segment) []Segment {
+	return lo.Filter(records, func(seg Segment, _ int) bool {
+		return seg.Pointers.reaches(d.times)
 	})
 }
 
@@ -111,7 +119,7 @@ func (d *Delete) span() span {
 // its times, with the index of that time.
 func (d *Delete) left(key uint32, ptrs Pointers) iter.Seq2[int, span] {
 	return func(yield func(int, span) bool) {
-		cut, early := d.cut[key]
+		cut, early := d.early[key]
 		if d.keys.Contains(key) && !early {
 			return
 		}
