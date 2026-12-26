@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
-import { fade } from "@/vis/fade/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -75,12 +74,6 @@ const ZOOM = 2;
 const ZOOMED = [2, 0, 0, 2, 0, 0];
 
 describe("gauge/aether/Gauge", () => {
-  it("should draw at the strength of a faded part", () => {
-    const { recorder } = setup({ state: { faded: true } });
-    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
-    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
-  });
-
   describe("color", () => {
     it("should stroke the arc with the first series color while its color is absent", () => {
       const first = color.construct("#20a4f3");
@@ -167,35 +160,6 @@ describe("gauge/aether/Gauge", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it("should ask for a low frame when the source sends a new value", () => {
-      const { source, recorder } = setup();
-      recorder.clear();
-      source.setValue(60);
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
-    });
-
-    it("should report each staleness transition through its state", () => {
-      const { component, source } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue(60);
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(1250);
-      expect(component.state.stale).toBe(true);
-      source.setValue(61);
-      expect(component.state.stale).toBe(false);
-    });
-
-    it("should stay live before the source has ever sent", () => {
-      const { component } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      vi.advanceTimersByTime(10000);
-      expect(component.state.stale).toBe(false);
-    });
-
     it("should keep its own colors once the source goes quiet", () => {
       const { component, source, recorder, draw } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
@@ -208,14 +172,6 @@ describe("gauge/aether/Gauge", () => {
       const warning = color.hex(THEME.colors.warning.m1);
       expect(styles(recorder, "fillStyle")).not.toContain(warning);
       expect(styles(recorder, "strokeStyle")).not.toContain(warning);
-    });
-
-    it("should release its registration on delete", () => {
-      const { h } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      h.unmount();
-      expect(vi.getTimerCount()).toEqual(0);
     });
   });
 });

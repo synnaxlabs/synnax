@@ -25,12 +25,11 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
+import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 import { sparkline } from "@/vis/sparkline/aether";
-import { staleness } from "@/vis/staleness/aether";
 import { RecentWidth } from "@/vis/value/aether/recentWidth";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
@@ -51,8 +50,7 @@ const missingZ = z.enum(["samples", "numbers"]);
 
 export type Missing = z.infer<typeof missingZ>;
 
-const valueState = staleness.stateZ.extend({
-  ...fade.stateZ.shape,
+const valueState = live.stateZ.extend({
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
   // its color.
   stalenessColor: color.colorZ.optional(),
@@ -229,16 +227,10 @@ const nextWidth = (
 };
 
 interface InternalState {
-  fade: fade.Fade;
-  theme: theme.Theme;
-  renderCtx: render.Context;
-  telem: telem.NumberSource;
-  stopListening?: () => void;
-  requestRender: render.Requestor;
+  live: live.Live<number>;
   // The color of the text while the value is not stale.
   textColor: color.Color;
   fontString: string;
-  staleness: staleness.Registration;
   unitsWidth: number;
   // A text as wide as a group with no width holds.
   widest: string;
@@ -261,23 +253,18 @@ export class Value
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.fade ??= new fade.Fade();
-    i.fade.update(this.state.faded);
-    i.renderCtx = render.Context.use(ctx);
-    i.theme = theming.use(ctx);
-    i.textColor = this.pickTextColor();
-    i.requestRender = render.useRequestor(ctx, this.key);
-
-    i.telem = telem.useSource(ctx, this.state.telem, i.telem);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
-      i.requestRender("data"),
-    );
-    i.stopListening?.();
-    i.stopListening = i.telem.onChange(() => {
-      i.staleness.received();
-      i.requestRender("data");
+    i.live = new live.Live(ctx, i.live, this, {
+      source: this.state.telem,
+      // A set width can cut the decimals of a number, which then rounds from its value.
+      look: (v) => (this.state.group?.width == null ? this.format(v) : v),
+      onRepeat: () => {
+        const now = TimeStamp.now();
+        i.recentWhole.renew(now);
+        i.recentExponent.renew(now);
+      },
     });
-    i.fontString = theme.fontString(i.theme, {
+    i.textColor = this.pickTextColor();
+    i.fontString = theme.fontString(i.live.theme, {
       level: this.state.level,
       variant: "numeric",
     });
@@ -291,19 +278,15 @@ export class Value
       i.sparkline = undefined;
     } else {
       i.sparkline ??= new sparkline.Sparkline();
-      i.sparkline.update(ctx, this.state.sparkline, () => i.requestRender("data"));
+      i.sparkline.update(ctx, this.state.sparkline, () => i.live.requestRender("data"));
     }
-    i.requestRender("layout");
   }
 
   override afterDelete(): void {
     const { internal: i } = this;
     clearTimeout(i.release);
-    i.stopListening?.();
-    i.staleness?.cleanup();
-    i.telem.cleanup?.();
     i.sparkline?.cleanup();
-    i.requestRender("layout");
+    i.live.cleanup();
   }
 
   get box(): box.Box {
@@ -315,8 +298,12 @@ export class Value
     return this.state.received ? "numbers" : "samples";
   }
 
+  private format(value: number, precision = this.state.precision): string {
+    return notation.stringifyNumber(value, precision, this.state.notation);
+  }
+
   private get fontHeight(): number {
-    const { theme } = this.internal;
+    const { theme } = this.internal.live;
     return theme.typography[this.state.level].size * theme.sizes.base;
   }
 
@@ -326,7 +313,7 @@ export class Value
   }
 
   private pickTextColor(): color.Color {
-    const { theme: t } = this.internal;
+    const { theme: t } = this.internal.live;
     const { l0, l11 } = t.colors.gray;
     const { fill = color.TRANSPARENT, color: c } = this.state;
     if (c == null) return theme.textOn(t, l11, fill);
@@ -341,14 +328,14 @@ export class Value
   }
 
   private textWidth(text: string): number {
-    const { renderCtx, fontString } = this.internal;
-    return renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS).width;
+    const { live, fontString } = this.internal;
+    return live.renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS).width;
   }
 
   // measureUnits returns the width of the units and the space before them.
   private measureUnits(units: string): number {
     if (units.length === 0) return 0;
-    const { renderCtx, theme: t } = this.internal;
+    const { renderCtx, theme: t } = this.internal.live;
     const level = text.downLevel(this.state.level);
     const font = theme.fontString(t, { level, weight: UNITS_WEIGHT });
     return renderCtx.text.width(units, font) + t.sizes.base;
@@ -356,7 +343,7 @@ export class Value
 
   private get groupEdge(): number {
     return groupEdge({
-      base: this.internal.theme.sizes.base,
+      base: this.internal.live.theme.sizes.base,
       fontHeight: this.fontHeight,
       signWidth: this.textWidth("-"),
       range: this.state.group?.range,
@@ -390,13 +377,12 @@ export class Value
     if (expiresIn == null || i.release != null) return;
     i.release = setTimeout(() => {
       i.release = undefined;
-      i.requestRender("data");
+      i.live.requestRender("data");
     }, Math.ceil(expiresIn.milliseconds));
   }
 
   private layoutGroup({ width }: GroupState, value: number, full: string): Group {
     const { unitsWidth } = this.internal;
-    const { precision, notation: n } = this.state;
     const edge = this.groupEdge;
     const total = width ?? this.defaultGroupWidth;
     const now = TimeStamp.now();
@@ -407,8 +393,8 @@ export class Value
       : this.slot(unsigned(text), now);
     if (width != null && !empty) {
       const room = total - 2 * edge - unitsWidth;
-      for (let p = precision - 1; p >= 0 && slot.width > room; p--) {
-        text = notation.stringifyNumber(value, p, n);
+      for (let p = this.state.precision - 1; p >= 0 && slot.width > room; p--) {
+        text = this.format(value, p);
         slot = this.slot(unsigned(text), now);
       }
     }
@@ -424,16 +410,15 @@ export class Value
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
-    this.internal.fade.step();
-    const { renderCtx, telem, fontString, theme } = this.internal;
+    const { live, fontString } = this.internal;
+    const { renderCtx, source, theme } = live;
+    live.fade.step();
     const { location, box: b, group: groupState, footer } = this.state;
     if (box.areaIsZero(b)) return null;
     const topLeft = box.topLeft(b);
-    const value = telem.value().data;
+    const value = source.value().data;
     const empty = Number.isNaN(value);
-    let text = empty
-      ? this.state.placeholder
-      : notation.stringifyNumber(value, this.state.precision, this.state.notation);
+    let text = empty ? this.state.placeholder : this.format(value);
     const group = groupState == null ? null : this.layoutGroup(groupState, value, text);
     if (group != null) ({ text } = group);
     const negative = !empty && text[0] === "-";
@@ -507,9 +492,9 @@ export class Value
     fontHeight: number,
     clip: Layout["clip"],
   ): box.Box {
-    const { renderCtx, fontString } = this.internal;
+    const { live, fontString } = this.internal;
     const textBox = (value: string, at: xy.XY): box.Box =>
-      renderCtx.text.box(value, fontString, at, FILL_TEXT_OPTIONS);
+      live.renderCtx.text.box(value, fontString, at, FILL_TEXT_OPTIONS);
     const parts = [textBox(text, position)];
     if (negative)
       parts.push(
@@ -532,18 +517,19 @@ export class Value
   draw(layout: Layout | null): void {
     if (layout == null) return;
     const { position, fontHeight, clip } = layout;
-    const canvas = this.internal.renderCtx.upper2d;
+    const { live, fontString } = this.internal;
+    const canvas = live.renderCtx.upper2d;
     canvas.setTransform(layout.transform);
-    canvas.globalAlpha = this.internal.fade.opacity;
+    canvas.globalAlpha = live.fade.opacity;
     if (clip != null) canvas.scissor(clip.region, xy.ZERO, clip.radius);
     if (layout.sparkline != null)
       this.internal.sparkline?.draw(
         canvas,
         layout.sparkline,
-        this.internal.fade.opacity,
+        live.fade.opacity,
         this.state.stale,
       );
-    canvas.font = this.internal.fontString;
+    canvas.font = fontString;
     canvas.textAlign = "left";
     canvas.textBaseline = "alphabetic";
     canvas.fillStyle = color.hex(fade.ink(layout.color, this.state.faded));
@@ -560,7 +546,7 @@ export class Value
 
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
-    if (this.internal.fade.easing) this.internal.requestRender("tool");
+    this.internal.live.continueFade();
     const { width, groupWidth, missing, gutter } = layout;
     const { state } = this;
     if (

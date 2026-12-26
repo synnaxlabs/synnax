@@ -101,7 +101,7 @@ export const Number = ({
             box={loading ? box.ZERO : stripBox}
             source={source}
             scale={redline}
-            stale={stale}
+            stalenessTimeout={stalenessTimeout}
             borderRadius={{
               topLeft: 0,
               topRight: 0,

@@ -25,7 +25,10 @@ const zoneColor = (c: color.Crude): string =>
 
 export interface BandStripProps
   extends
-    Omit<z.input<typeof bandStrip.stateZ>, "clock" | "scale" | "offNominal">,
+    Omit<
+      z.input<typeof bandStrip.stateZ>,
+      "clock" | "scale" | "offNominal" | "stale" | "received"
+    >,
     Omit<ComponentPropsWithRef<"div">, "children" | "className" | "style"> {
   aetherKey: string;
   scale: color.Scale;
@@ -45,7 +48,7 @@ export const BandStrip = ({
   box,
   source,
   scale,
-  stale,
+  stalenessTimeout,
   borderRadius,
   faded,
   onOffNominalChange,
@@ -59,7 +62,7 @@ export const BandStrip = ({
     aetherKey,
     type: bandStrip.BandStrip.TYPE,
     schema: bandStrip.stateZ,
-    props: { box, source, clock, scale, stale, borderRadius, faded },
+    props: { box, source, clock, scale, stalenessTimeout, borderRadius, faded },
     select: (state) => state.offNominal,
   });
   useEffect(() => onOffNominalChange?.(offNominal), [offNominal, onOffNominalChange]);

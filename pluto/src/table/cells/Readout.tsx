@@ -237,7 +237,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
             box={barBox(b, bottomInset)}
             source={source}
             scale={redline}
-            stale={stale}
+            stalenessTimeout={stalenessTimeout}
             borderRadius={BAR_RADIUS}
           />
         ) : undefined

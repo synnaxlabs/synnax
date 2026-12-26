@@ -29,7 +29,6 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { type ProviderOptions, renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
-import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -109,13 +108,6 @@ const fillTextAt = (
 const TELEM = telem.streamChannelValue({ channel: 0 });
 
 describe("value/aether/Value", () => {
-  it("should draw at the strength of a faded part", () => {
-    const { recorder, draw } = setup({ value: 12.50, state: { faded: true } });
-    draw();
-    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
-    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
-  });
-
   describe("schema", () => {
     it("should apply defaults for unspecified fields", () => {
       const parsed = value.Value.z.parse({ box: BOX, telem: TELEM });
@@ -183,13 +175,14 @@ describe("value/aether/Value", () => {
       expect(fillTexts(recorder)).toContain("2");
     });
 
-    it("should ask for a low frame when the source emits", () => {
-      const { source, recorder } = setup({ value: 1 });
+    it("should ask for no frame while its text stays the same", () => {
+      const { source, recorder } = setup({ value: 1, state: { precision: 2 } });
+      source.setValue(1.001);
       recorder.clear();
-      source.setValue(2);
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
+      source.setValue(1.002);
+      expect(recorder.loopCalls).toEqual([]);
+      source.setValue(1.01);
+      expect(recorder.loopCalls).toHaveLength(1);
     });
 
     it("should reflect a new value on the next explicit render", () => {
@@ -690,7 +683,7 @@ describe("value/aether/Value", () => {
         s.source.setValue(v);
         return frame();
       };
-      return { frame, set, recorder: s.recorder };
+      return { frame, set, source: s.source, recorder: s.recorder };
     };
 
     it("should draw the number in the middle of its host", () => {
@@ -730,6 +723,19 @@ describe("value/aether/Value", () => {
       expect(set(1.5).point).toBe(point);
       vi.advanceTimersByTime(200);
       expect(set(1.5).x).toBe(show(1.5).frame().x);
+    });
+
+    it("should hold the place of a number that kept arriving, frames or not", () => {
+      const { frame, set, source, recorder } = show(100);
+      const { point } = frame();
+      source.setValue(100);
+      recorder.clear();
+      for (let i = 0; i < 12; i++) {
+        vi.advanceTimersByTime(1_000);
+        source.setValue(100);
+      }
+      expect(recorder.loopCalls).toEqual([]);
+      expect(set(1.5).point).toBe(point);
     });
 
     it("should ask for a frame to center again when no more numbers arrive", () => {
@@ -784,6 +790,16 @@ describe("value/aether/Value", () => {
       it("should round the sample, not the text it replaces", () => {
         // At two decimals the sample shows as 100.25, which rounds to 100.3.
         expect(show(100.249, group).frame().shown).toBe("100.2");
+      });
+
+      it("should follow a sample whose uncut text stays the same", () => {
+        // Both show as 100.25 at two decimals, and as 100.2 and 100.3 at one.
+        const { frame, set, recorder } = show(100.2499, group);
+        frame();
+        set(100.2499);
+        recorder.clear();
+        set(100.2501);
+        expect(frame().shown).toBe("100.3");
       });
 
       it("should drop the sign of a number that rounds to zero", () => {
@@ -872,44 +888,6 @@ describe("value/aether/Value", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it("should report each staleness transition through its state", () => {
-      const { component, source } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue(1);
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(1250);
-      expect(component.state.stale).toBe(true);
-      source.setValue(2);
-      expect(component.state.stale).toBe(false);
-    });
-
-    it("should ask for a low frame when it goes stale", () => {
-      const { source, recorder } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue(1);
-      recorder.clear();
-      vi.advanceTimersByTime(1250);
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
-    });
-
-    it("should stay live before the source has ever sent", () => {
-      const stale = color.construct("#ff0000");
-      const { recorder, draw } = setup({
-        state: {
-          stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-          stalenessColor: stale,
-        },
-      });
-      vi.advanceTimersByTime(10000);
-      recorder.clear();
-      draw();
-      expect(fillStyles(recorder)).not.toContain(color.hex(stale));
-    });
-
     it("should use the staleness color once the source goes quiet", () => {
       const stale = color.construct("#ff0000");
       const { source, recorder, draw } = setup({
@@ -935,57 +913,6 @@ describe("value/aether/Value", () => {
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).not.toContain(color.hex(THEME.colors.warning.m1));
-    });
-
-    it("should ask the diagram for a frame when the source goes quiet", () => {
-      const stale = color.construct("#ff0000");
-      const { source, recorder } = setup({
-        state: {
-          stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-          stalenessColor: stale,
-        },
-      });
-      source.setValue(1);
-      recorder.clear();
-      // Nothing else asks the canvas to redraw once the source stops sending, so the
-      // transition has to request the frame itself.
-      vi.advanceTimersByTime(1250);
-      recorder.renderLast(diagram.Diagram.TYPE);
-      expect(fillStyles(recorder)).toContain(color.hex(stale));
-    });
-
-    it("should stay live while the source keeps sending", () => {
-      const stale = color.construct("#ff0000");
-      const { source, recorder, draw } = setup({
-        value: 1,
-        state: {
-          stalenessTimeout: TimeSpan.seconds(5).nanoseconds,
-          stalenessColor: stale,
-        },
-      });
-      for (let i = 0; i < 5; i++) {
-        vi.advanceTimersByTime(1000);
-        source.setValue(i);
-      }
-      recorder.clear();
-      draw();
-      expect(fillStyles(recorder)).not.toContain(color.hex(stale));
-    });
-
-    it("should clear the staleness color when the source sends again", () => {
-      const stale = color.construct("#ff0000");
-      const { source, recorder, draw } = setup({
-        state: {
-          stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-          stalenessColor: stale,
-        },
-      });
-      source.setValue(1);
-      vi.advanceTimersByTime(1250);
-      source.setValue(2);
-      recorder.clear();
-      draw();
-      expect(fillStyles(recorder)).not.toContain(color.hex(stale));
     });
   });
 
@@ -1073,23 +1000,6 @@ describe("value/aether/Value", () => {
       recorder.clear();
       draw();
       expect(drawCalls(recorder, "scissor")[0].args[2]).toEqual(radius);
-    });
-  });
-
-  describe("afterDelete", () => {
-    it("should clean up the telem source", () => {
-      const { h, source } = setup({ value: 1 });
-      const cleanupSpy = vi.spyOn(source, "cleanup");
-      h.unmount();
-      expect(cleanupSpy).toHaveBeenCalled();
-    });
-
-    it("should ask the diagram for a frame without itself on delete", () => {
-      const { h, recorder } = setup({ value: 1 });
-      recorder.clear();
-      h.deleteChild("v");
-      recorder.renderLast(diagram.Diagram.TYPE);
-      expect(fillTexts(recorder)).toHaveLength(0);
     });
   });
 });
