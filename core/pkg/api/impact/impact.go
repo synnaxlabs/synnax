@@ -512,43 +512,11 @@ func (s *Service) planOf(
 func (s *Service) ApplyHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[ApplyRequest, Response] {
+	apply := s.applyAs(binder, func(req ApplyRequest) ApplyRequest { return req })
 	return func(ctx context.Context, req ApplyRequest) (Response, error) {
-		var (
-			visible bind.Retrievable
-			pass    *tree.TextPass
-		)
-		apply := func(
-			ctx context.Context,
-			tx gorp.Tx,
-			retrievable bind.Retrievable,
-			req ApplyRequest,
-		) (impact.Plan, error) {
-			visible = retrievable
-			if err := s.refuseApply(ctx, tx, retrievable, req, pass); err != nil {
-				return impact.Plan{}, err
-			}
-			return s.applyOf(ctx, tx, retrievable, req, pass)
-		}
-		ids, err := bind.Read(binder, s.stopping)(ctx, req)
+		plan, err := apply(ctx, req)
 		if err != nil {
 			return Response{}, err
-		}
-		if pass, err = s.prepare(ctx, req.Change); err != nil {
-			return Response{}, err
-		}
-		if len(ids) > 0 {
-			// A write that its checks refuse must stop nothing, so it runs once and
-			// rolls back before the stop.
-			if err = bind.RehearseRetrievable(binder, apply)(ctx, req); err != nil {
-				return Response{}, bind.Redact(err, visible)
-			}
-			if err = s.cfg.Impact.Stop(ctx, ids); err != nil {
-				return Response{}, err
-			}
-		}
-		plan, err := bind.WriteRetrievable(binder, apply)(ctx, req)
-		if err != nil {
-			return Response{}, bind.Redact(err, visible)
 		}
 		return respond(req.Change, plan), nil
 	}
@@ -557,17 +525,76 @@ func (s *Service) ApplyHandler(
 // DeleteHandler returns on binder the route of a request that deletes the records that
 // recordsOf returns for it. It deletes as the apply route does with no token and no
 // picks: it stops what must stop first, and it fails when a record that the delete
-// keeps holds a record that it removes and must not lose it.
+// keeps holds a record that it removes and must not lose it. The subject needs what
+// bind.Write checks, so it needs retrieve on the records only when R is bind.Named.
 func (s *Service) DeleteHandler[R any](
 	binder *bind.Service,
 	recordsOf func(R) []resource.ID,
 ) freighter.UnaryHandler[R, struct{}] {
-	apply := s.ApplyHandler(binder)
-	return func(ctx context.Context, req R) (struct{}, error) {
-		_, err := apply(ctx, ApplyRequest{
+	apply := s.applyAs(binder, func(req R) ApplyRequest {
+		return ApplyRequest{
 			Change: Change{Variant: DeleteChange{Records: recordsOf(req)}},
-		})
+		}
+	})
+	return func(ctx context.Context, req R) (struct{}, error) {
+		_, err := apply(ctx, req)
 		return struct{}{}, err
+	}
+}
+
+// applyAs returns on binder a handler that applies the request that requestOf returns,
+// as ApplyHandler describes, and returns its plan. binder checks access for R.
+func (s *Service) applyAs[R any](
+	binder *bind.Service,
+	requestOf func(R) ApplyRequest,
+) freighter.UnaryHandler[R, impact.Plan] {
+	stopping := bind.Read(binder, func(
+		ctx context.Context,
+		snap bind.Snapshot,
+		r R,
+	) ([]resource.ID, error) {
+		return s.stopping(ctx, snap, requestOf(r))
+	})
+	return func(ctx context.Context, r R) (impact.Plan, error) {
+		var (
+			visible bind.Retrievable
+			req     = requestOf(r)
+		)
+		ids, err := stopping(ctx, r)
+		if err != nil {
+			return impact.Plan{}, err
+		}
+		pass, err := s.prepare(ctx, req.Change)
+		if err != nil {
+			return impact.Plan{}, err
+		}
+		apply := func(
+			ctx context.Context,
+			tx gorp.Tx,
+			retrievable bind.Retrievable,
+			_ R,
+		) (impact.Plan, error) {
+			visible = retrievable
+			if err := s.refuseApply(ctx, tx, retrievable, req, pass); err != nil {
+				return impact.Plan{}, err
+			}
+			return s.applyOf(ctx, tx, retrievable, req, pass)
+		}
+		if len(ids) > 0 {
+			// A write that its checks refuse must stop nothing, so it runs once and
+			// rolls back before the stop.
+			if err = bind.RehearseRetrievable(binder, apply)(ctx, r); err != nil {
+				return impact.Plan{}, bind.Redact(err, visible)
+			}
+			if err = s.cfg.Impact.Stop(ctx, ids); err != nil {
+				return impact.Plan{}, err
+			}
+		}
+		plan, err := bind.WriteRetrievable(binder, apply)(ctx, r)
+		if err != nil {
+			return impact.Plan{}, bind.Redact(err, visible)
+		}
+		return plan, nil
 	}
 }
 
