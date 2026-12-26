@@ -16,13 +16,14 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   Access,
   Color,
   Panel as PPanel,
-  type Properties,
+  Properties,
   Staleness,
   Table,
 } from "@synnaxlabs/pluto";
@@ -36,6 +37,7 @@ import {
   setColors,
   TableForm,
 } from "@/feature/table/Format";
+import { SizeSection } from "@/feature/table/Size";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -187,16 +189,22 @@ const useFormatOf = (cellKey: string): Table.CellFormat | undefined => {
   return rows.flatMap(({ cells }) => cells).find(({ key }) => key === cellKey);
 };
 
+// The selected tab belongs to the table, so it stays when the selection changes.
+const usePropertiesTab = (): Properties.SelectionProps => {
+  const key = Table.useKey();
+  const dispatch = Session.useDispatch();
+  const tab = Session.Table.useSelectPropertiesTab({ key });
+  const onTabChange = (tab: Properties.TabKey) =>
+    dispatch(Session.Table.setPropertiesTab({ key, tab }));
+  return { tab, onTabChange };
+};
+
 interface CellFormProps {
   cellKey: string;
 }
 
 const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
-  const key = Table.useKey();
-  const sessionDispatch = Session.useDispatch();
-  const tab = Session.Table.useSelectPropertiesTab({ key });
-  const handleTabChange = (tab: Properties.TabKey) =>
-    sessionDispatch(Session.Table.setPropertiesTab({ key, tab }));
+  const tabProps = usePropertiesTab();
   const { form } = Table.useCellForm({ cellKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
   const C = Table.Cell.REGISTRY[variant];
@@ -206,11 +214,11 @@ const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
   return (
     <Form.Form<typeof Table.Cell.configZ> {...form}>
       <C.Form
-        tab={tab}
-        onTabChange={handleTabChange}
+        {...tabProps}
         fill={resolve(format?.fillColor)}
         fillField={<FillField cellKeys={cellKeys} />}
         bordersSection={<BordersSection cellKeys={cellKeys} />}
+        sizeSection={<SizeSection cellKeys={cellKeys} />}
       />
     </Form.Form>
   );
@@ -248,6 +256,7 @@ interface MultiCellFormProps {
 
 const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const cellsByKey = Table.useCells({ cellKeys });
+  const tabProps = usePropertiesTab();
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
   const theme = Theming.use();
@@ -288,68 +297,112 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     dispatch(actions);
   };
 
+  const timeouts = selection.values("stalenessTimeout");
+  const precisions = selection.values("precision");
+  const levels = selection.values("level");
+  const tabs: Properties.TabKey[] = ["arrange", "style"];
+  if (timeouts.length > 0 || precisions.length > 0) tabs.push("telemetry");
+  const reach = ({ length }: unknown[]): ReactElement => (
+    <MultiEdit.Reach count={length} total={cellKeys.length} />
+  );
   return (
-    <Form.Sections x>
-      <MultiEdit.ColorsSection>
-        {selection.has("textColor") && (
-          <MultiEdit.ColorField
-            label="Text"
-            values={selection.colors("textColor", (_, key) =>
-              Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
+    <Properties.Tabs tabs={tabs} {...tabProps}>
+      <Tabs.Content itemKey="arrange">
+        <Form.Sections x>
+          <SizeSection cellKeys={cellKeys} />
+        </Form.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="style">
+        <Form.Sections x>
+          <MultiEdit.ColorsSection>
+            {selection.has("textColor") && (
+              <MultiEdit.ColorField
+                label="Text"
+                values={selection.colors("textColor", (_, key) =>
+                  Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
+                )}
+                onChange={(c) => selection.set("textColor", c)}
+              />
             )}
-            onChange={(c) => selection.set("textColor", c)}
-          />
-        )}
-        <FillField cellKeys={cellKeys} />
-        {selection.has("fillColor") && (
-          <MultiEdit.ColorField
-            label="Control"
-            values={selection.colors("fillColor", () =>
-              Table.Cell.colorFallbacks.controlColor(theme),
+            <FillField cellKeys={cellKeys} />
+            {selection.has("fillColor") && (
+              <MultiEdit.ColorField
+                label="Control"
+                values={selection.colors("fillColor", () =>
+                  Table.Cell.colorFallbacks.controlColor(theme),
+                )}
+                onChange={(c) => selection.set("fillColor", c)}
+              />
             )}
-            onChange={(c) => selection.set("fillColor", c)}
-          />
-        )}
-        <MultiEdit.SelectionColors
-          refs={[...configRefs, ...colorRefs(formats, cellKeys)]}
-          onChange={handleColors}
-        />
-      </MultiEdit.ColorsSection>
-      <BordersSection cellKeys={cellKeys} />
-      {selection.has("level") && (
-        <Form.Section title="Text">
-          <Input.Item label="Size" padHelpText={false}>
-            <Select.Text.Level
-              value={MultiEdit.common(selection.values("level"))}
-              onChange={(level: text.Level) => selection.set("level", level)}
+            <MultiEdit.SelectionColors
+              refs={[...configRefs, ...colorRefs(formats, cellKeys)]}
+              onChange={handleColors}
             />
-          </Input.Item>
-        </Form.Section>
-      )}
-      {selection.has("stalenessTimeout") && (
-        <MultiEdit.StalenessSection
-          timeout={selection.first("stalenessTimeout")}
-          onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-        >
-          {selection.has("stalenessColor") && (
-            <MultiEdit.ColorField
-              label="Color"
-              values={selection.colors("stalenessColor", () =>
-                Staleness.resolveColor(undefined, theme),
+          </MultiEdit.ColorsSection>
+          <BordersSection cellKeys={cellKeys} />
+          {levels.length > 0 && (
+            <Form.Section title="Text" actions={reach(levels)}>
+              <Input.Item label="Size" padHelpText={false}>
+                <Select.Text.Level
+                  value={MultiEdit.common(levels)}
+                  onChange={(level: text.Level) => selection.set("level", level)}
+                />
+              </Input.Item>
+              {selection.has("weight") && (
+                <Input.Item label="Weight" padHelpText={false}>
+                  <Select.Text.Weight
+                    value={MultiEdit.common(selection.values("weight"))}
+                    onChange={(weight: number) => selection.set("weight", weight)}
+                  />
+                </Input.Item>
               )}
-              onChange={(c) => selection.set("stalenessColor", c)}
+              {selection.has("align") && (
+                <Input.Item label="Alignment" padHelpText={false}>
+                  <Select.Flex.Alignment
+                    value={MultiEdit.common(selection.values("align"))}
+                    onChange={(align: Flex.Alignment) => selection.set("align", align)}
+                  />
+                </Input.Item>
+              )}
+            </Form.Section>
+          )}
+        </Form.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="telemetry">
+        <Form.Sections x>
+          {timeouts.length > 0 && (
+            <MultiEdit.StalenessSection
+              actions={reach(timeouts)}
+              mixed={MultiEdit.common(timeouts) == null}
+              timeout={selection.first("stalenessTimeout")}
+              onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
+            >
+              {selection.has("stalenessColor") && (
+                <MultiEdit.ColorField
+                  label="Color"
+                  values={selection.colors("stalenessColor", () =>
+                    Staleness.resolveColor(undefined, theme),
+                  )}
+                  onChange={(c) => selection.set("stalenessColor", c)}
+                />
+              )}
+            </MultiEdit.StalenessSection>
+          )}
+          {precisions.length > 0 && (
+            <MultiEdit.NumberFormatSection
+              actions={reach(precisions)}
+              mixed={{
+                notation: MultiEdit.common(selection.values("notation")) == null,
+                precision: MultiEdit.common(precisions) == null,
+              }}
+              notation={selection.first("notation")}
+              precision={selection.first("precision")}
+              onNotationChange={(v) => selection.set("notation", v)}
+              onPrecisionChange={(v) => selection.set("precision", v)}
             />
           )}
-        </MultiEdit.StalenessSection>
-      )}
-      {selection.has("precision") && (
-        <MultiEdit.NumberFormatSection
-          notation={selection.first("notation")}
-          precision={selection.first("precision")}
-          onNotationChange={(v) => selection.set("notation", v)}
-          onPrecisionChange={(v) => selection.set("precision", v)}
-        />
-      )}
-    </Form.Sections>
+        </Form.Sections>
+      </Tabs.Content>
+    </Properties.Tabs>
   );
 };

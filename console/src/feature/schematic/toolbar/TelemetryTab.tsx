@@ -17,7 +17,6 @@ import type { ReactElement } from "react";
 import { Category } from "@/feature/schematic/category";
 import {
   declaresTab,
-  Reach,
   type TabProps,
   useChange,
   useSelection,
@@ -61,7 +60,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
           <Form.Section
             key={key}
             title={items[0].rate.name}
-            actions={<Reach count={items.length} total={total} />}
+            actions={<MultiEdit.Reach count={items.length} total={total} />}
           >
             <Schematic.Node.Form.NominalField
               value={MultiEdit.common(items.map(({ rate }) => rate.bounds.upper))}
@@ -81,7 +80,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
       {readouts.length > 0 && (
         <Form.Section
           title="Readout"
-          actions={<Reach count={readouts.length} total={total} />}
+          actions={<MultiEdit.Reach count={readouts.length} total={total} />}
         >
           <Input.Item label="Show readout" align="start" padHelpText={false}>
             <Input.Switch
@@ -101,7 +100,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
       )}
       {timeouts.length > 0 && (
         <MultiEdit.StalenessSection
-          actions={<Reach count={timeouts.length} total={total} />}
+          actions={<MultiEdit.Reach count={timeouts.length} total={total} />}
           timeout={selection.first("stalenessTimeout")}
           mixed={MultiEdit.common(timeouts) == null}
           onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
@@ -109,7 +108,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
       )}
       {precisions.length > 0 && (
         <MultiEdit.NumberFormatSection
-          actions={<Reach count={precisions.length} total={total} />}
+          actions={<MultiEdit.Reach count={precisions.length} total={total} />}
           mixed={{
             notation: MultiEdit.common(notations) == null,
             precision: MultiEdit.common(precisions) == null,

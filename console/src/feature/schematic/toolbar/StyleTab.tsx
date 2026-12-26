@@ -16,12 +16,7 @@ import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
 import { linesOf, LineStyleSection } from "@/feature/schematic/toolbar/LineSections";
-import {
-  declaresTab,
-  Reach,
-  type TabProps,
-  useChange,
-} from "@/feature/schematic/toolbar/tab";
+import { declaresTab, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
 type Config = Schematic.ElementConfig;
@@ -212,12 +207,12 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       <Schematic.Node.DimensionFields
         configs={configs}
         onChange={handleChange}
-        reach={(count) => <Reach count={count} total={total} />}
+        reach={(count) => <MultiEdit.Reach count={count} total={total} />}
       />
       {valves.length > 0 && (
         <Form.Section
           title="Valve"
-          actions={<Reach count={valves.length} total={total} />}
+          actions={<MultiEdit.Reach count={valves.length} total={total} />}
         >
           <Schematic.Node.Valves.Fields
             pairs={valves.map((v) => v.pair)}
@@ -226,7 +221,9 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         </Form.Section>
       )}
       {hasColors && (
-        <MultiEdit.ColorsSection actions={<Reach count={colored} total={total} />}>
+        <MultiEdit.ColorsSection
+          actions={<MultiEdit.Reach count={colored} total={total} />}
+        >
           {mainColors.length > 0 && (
             <MultiEdit.ColorField
               label="Color"
@@ -248,7 +245,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       {scalable.length > 0 && (
         <Form.Section
           title="Symbol size"
-          actions={<Reach count={scalable.length} total={total} />}
+          actions={<MultiEdit.Reach count={scalable.length} total={total} />}
         >
           <Input.Item label="Scale" align="start" padHelpText={false}>
             <Input.Numeric
@@ -264,7 +261,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       {ends.length > 0 && (
         <Form.Section
           title="Pipe ends"
-          actions={<Reach count={ends.length} total={total} />}
+          actions={<MultiEdit.Reach count={ends.length} total={total} />}
         >
           <Input.Item label="Ends" align="start" padHelpText={false}>
             <Schematic.Ends.Select
@@ -280,7 +277,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         <LineStyleSection
           configs={lines}
           onChange={handleChange}
-          note={<Reach count={lines.size} total={total} />}
+          note={<MultiEdit.Reach count={lines.size} total={total} />}
         />
       )}
     </Form.Sections>
