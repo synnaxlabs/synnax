@@ -1449,18 +1449,6 @@ class Forwarder {
         return until ? std::min(*until, due) : due;
     }
 
-    /// @returns true once frames frames of bytes bytes, sent since the last commit,
-    /// reach the bounds of MAX_UNCONFIRMED_BYTES.
-    /// @param held the bytes that all forwarders of the budget hold this way.
-    [[nodiscard]] bool
-    at_bounds(const size_t frames, const size_t bytes, const size_t held) const {
-        if (frames >= std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES))
-            return true;
-        return bytes >= MAX_UNCONFIRMED_BYTES &&
-               (frames >= MIN_UNCONFIRMED_FRAMES ||
-                held >= this->budget->size() / UNCONFIRMED_SHARE);
-    }
-
     /// @brief commits writer once commit_interval passes since the last commit, or once
     /// the ops sent since then reach the bounds of MAX_UNCONFIRMED_BYTES, so the Core
     /// confirms that it took the ops that the live writer sent.
@@ -1469,11 +1457,11 @@ class Forwarder {
     x::errors::Error
     confirm_due(::driver::pipeline::Writer &writer, const bool more = false) {
         if (this->unconfirmed.empty()) return x::errors::NIL;
-        if (!this->at_bounds(
-                this->unconfirmed.size(),
-                this->unconfirmed_bytes,
-                this->budget->held_sent()
-            ) &&
+        const auto frames = this->unconfirmed.size();
+        if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
+            (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
+             (frames < MIN_UNCONFIRMED_FRAMES &&
+              this->budget->held_sent() < this->budget->size() / UNCONFIRMED_SHARE)) &&
             (more || std::chrono::steady_clock::now() - this->confirmed_at <
                          this->commit_interval))
             return x::errors::NIL;
@@ -2979,9 +2967,10 @@ class Forwarder {
     /// @brief sends the frames of run that the spool refused, and removes them from
     /// run. Sends a run of frames that lack the same channels through one writer. When
     /// the Core refuses that writer as not valid, it sends each of them alone, so only
-    /// the refused frame stops it. Commits the live writer within the bounds of
-    /// MAX_UNCONFIRMED_BYTES, since requeue() can force the frames since the last
-    /// commit into the budget.
+    /// the refused frame stops it. requeue() can force the frames since the last commit
+    /// into the budget, so the live writer commits after MAX_UNCONFIRMED_FRAMES, or
+    /// after MAX_UNCONFIRMED_BYTES once the frames that all forwarders of the budget
+    /// hold this way reach a 1/UNCONFIRMED_SHARE part of it.
     /// @returns synnax::errors::DISK_FULL when the Core did not store one of them. The
     /// frames since the last commit then stay in run. After any other Core error, they
     /// go to unconfirmed, so wait() keeps or counts them as other live frames.
@@ -3002,9 +2991,12 @@ class Forwarder {
             else if (err.matches(x::errors::UNAUTHORIZED)) {
                 this->count_uncontrolled(sent.size());
                 err = x::errors::NIL;
-            } else if (err)
+            } else if (err) {
                 this->keep_sent(sent);
+                return err;
+            }
             sent.clear();
+            this->budget->release_sent(sent_bytes);
             sent_bytes = 0;
             return err;
         };
@@ -3016,15 +3008,18 @@ class Forwarder {
                     this->keep_sent(sent);
                     return w_err;
                 }
-                sent_bytes += frame_bytes(kept.frame);
+                const auto bytes = frame_bytes(kept.frame);
+                sent_bytes += bytes;
+                this->budget->hold_sent(bytes);
                 sent.push_back(std::move(kept));
                 run.unstored.pop_front();
-                if (this->at_bounds(
-                        sent.size(),
-                        sent_bytes,
-                        this->budget->held_sent() + sent_bytes
-                    ))
-                    if (const auto c_err = confirm()) return c_err;
+                if (sent.size() <
+                        std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
+                    (sent_bytes < MAX_UNCONFIRMED_BYTES ||
+                     this->budget->held_sent() <
+                         this->budget->size() / UNCONFIRMED_SHARE))
+                    continue;
+                if (const auto c_err = confirm()) return c_err;
                 continue;
             }
             if (const auto c_err = confirm()) return c_err;
@@ -3054,14 +3049,13 @@ class Forwarder {
     }
 
     /// @brief adds frames, which the live writer sent since its last commit, to
-    /// unconfirmed.
+    /// unconfirmed. The budget counts them as sent already.
     void keep_sent(std::deque<Kept> &frames) {
         for (auto &[frame, dropped]: frames) {
             const auto bytes = frame_bytes(frame);
             std::optional<x::telem::Frame> held;
             this->unconfirmed.push_back(frame_entry(frame, bytes, true, held, dropped));
             this->unconfirmed_bytes += bytes;
-            this->budget->hold_sent(bytes);
         }
     }
 
