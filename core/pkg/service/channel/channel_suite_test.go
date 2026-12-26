@@ -191,3 +191,41 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// storeName writes name to the channel with key k past the writer, as an older Core
+// could store it.
+func storeName(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *channel.Service,
+	k channel.Key,
+	name string,
+) {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(svc.NewRetrieve().
+		Where(channel.MatchKeys(k)).
+		Entry(&ch).
+		Exec(ctx, db)).To(Succeed())
+	ch.Name = name
+	Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
+		To(Succeed())
+}
+
+// createFolder creates a channel folder named name in tx and returns its key. The
+// folder sits under parent, or at the top when parent is nil.
+func createFolder(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups *group.Service,
+	name string,
+	parent *group.Key,
+) group.Key {
+	GinkgoHelper()
+	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	if parent != nil {
+		g.Parent = new(group.ResourceID(*parent))
+	}
+	Expect(groups.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+	return g.Key
+}

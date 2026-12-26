@@ -27,6 +27,7 @@ import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement, Fragment } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -38,6 +39,7 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
+import type { Task } from "@/platform/task";
 import {
   answerCommand,
   answerNextCommand,
@@ -1115,7 +1117,7 @@ describe("Read", () => {
     ).toBeTruthy();
   });
 
-  it("should say why the server did not browse some objects", async () => {
+  it("should say why variables are missing from some objects", async () => {
     const folder = createFolder();
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
@@ -1132,7 +1134,7 @@ describe("Read", () => {
     await screen.findByText(`Add 1 variable from ${folder.name}?`);
     expect(
       screen.getByText(
-        "The server did not browse 2 objects, so their variables are missing. First failure: ns=1;s=A: Access denied.",
+        "Some variables are missing from 2 objects. First reason: ns=1;s=A: Access denied.",
       ),
     ).toBeTruthy();
   });
@@ -1161,6 +1163,52 @@ describe("Read", () => {
       expect.objectContaining({ variant: "loading", name: folder.name }),
     );
     expect(await retrieveChannels(draft.key)).toEqual([held]);
+  });
+
+  it("should take no node from the browser of another server", async () => {
+    const [node, other] = [
+      createVariableNode("float64"),
+      createVariableNode("float64"),
+    ];
+    const scanned = [
+      await createScannedDevice(client),
+      await createScannedDevice(client),
+    ];
+    const roots = [
+      await answerNextCommand(client, scanned[0].scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: [node] },
+      }),
+      await answerNextCommand(client, scanned[1].scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: [other] },
+      }),
+    ];
+    const held = createReadChannel();
+    const draft = await createDraft(
+      client,
+      createReadConfig(scanned[0].device.key, [held]),
+    );
+    const Read = OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE];
+    const target = await OPCUA.Device.retrieveTarget(client, scanned[1].device.key);
+    const ReadBesideOther = (props: Task.FormTabProps) =>
+      createElement(
+        Fragment,
+        null,
+        createElement(Read, props),
+        createElement(OPCUA.Device.Browser, { target }),
+      );
+    await renderTaskFormTab(ReadBesideOther, { client, taskKey: draft.key });
+    await awaitEditableForm();
+    await Promise.all(roots.map(async ({ answered }) => await answered));
+    await dragNode(other.name, held);
+    await dragNode(node.name, held);
+    await waitFor(async () =>
+      expect((await retrieveChannels(draft.key)).map(({ nodeId }) => nodeId)).toEqual([
+        held.nodeId,
+        node.nodeId,
+      ]),
+    );
   });
 
   it("should add a node dragged from the details", async () => {

@@ -81,6 +81,14 @@ func held(
 	)
 }
 
+// expectEnd checks that a delete of tr from key ends at end for key.
+func expectEnd(s *state.State, key uint32, tr telem.TimeRange, end telem.TimeStamp) {
+	GinkgoHelper()
+	d := MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), tr.Start, tr.End))
+	Expect(d.EndOf(key)).To(Equal(end))
+	Expect(d.Release()).To(Succeed())
+}
+
 // expectClaimFrom checks that the claim of an open writer of s on key starts at first.
 func expectClaimFrom(
 	ctx context.Context,

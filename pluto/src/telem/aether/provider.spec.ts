@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import type { aether } from "@/aether/aether";
@@ -32,6 +32,7 @@ const TELEM_KEY = "telem";
 interface StubCore {
   openFeed: Mock;
   channels: telem.Client["channels"];
+  timesWithData: Mock;
   connection: { status: { details: { clockSkew: TimeSpan } } };
 }
 
@@ -40,6 +41,7 @@ const stubCore = (clockSkew: TimeSpan = TimeSpan.ZERO): StubCore => ({
   openFeed: vi.fn(() => ({
     close: async () => {},
   })),
+  timesWithData: vi.fn(),
   channels: {
     retrieve: async () => {
       throw new Error("unused");
@@ -98,6 +100,7 @@ describe("telem.Provider", () => {
     expect(spy).toHaveBeenCalledWith({
       feed: core.openFeed.mock.results[0].value,
       channels: core.channels,
+      timesWithData: expect.any(Function),
       now: expect.any(Function),
     });
   });
@@ -115,6 +118,18 @@ describe("telem.Provider", () => {
     );
   });
 
+  it("should read the time ranges of a channel from the Core", async () => {
+    const core = stubCore();
+    const held = [TimeStamp.seconds(10).range(TimeStamp.seconds(20))];
+    core.timesWithData.mockResolvedValue(held);
+    mockUse.mockReturnValue(core);
+    const spy = vi.fn((client: telem.Client | null) => telem.createFactory(client));
+    mountProvider(spy);
+    const client = spy.mock.calls[0][0] as telem.Client;
+    await expect(client.timesWithData(TimeRange.MAX, 12)).resolves.toEqual(held);
+    expect(core.timesWithData).toHaveBeenCalledWith(TimeRange.MAX, 12);
+  });
+
   it("rebuilds the context when the core swaps", () => {
     const spy = vi.fn((client: telem.Client | null) => telem.createFactory(client));
     mockUse.mockReturnValue(null);
@@ -128,6 +143,7 @@ describe("telem.Provider", () => {
     expect(spy).toHaveBeenLastCalledWith({
       feed: core.openFeed.mock.results[0].value,
       channels: core.channels,
+      timesWithData: expect.any(Function),
       now: expect.any(Function),
     });
   });

@@ -131,6 +131,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Devices) {
 		return nil, err
 	}
+	s.Chassis.OnProjectSet(s.Devices.FollowChassis)
 	if cfg.Legacy != nil {
 		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: cfg.Instrumentation,

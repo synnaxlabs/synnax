@@ -33,7 +33,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	licensetestutil "github.com/synnaxlabs/synnax/pkg/service/license/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -41,9 +41,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -494,12 +492,9 @@ var _ = Describe("License", func() {
 			func(ctx SpecContext, key []byte) {
 				Expect(db.Set(ctx, key, []byte(numericKey))).To(Succeed())
 				store(ctx, newLicense())
-				core, logs := observer.New(zapcore.WarnLevel)
-				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-					ZapLogger: zap.New(core),
-				}))
+				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 				svc := open(ctx, license.ServiceConfig{
-					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					Instrumentation: ins,
 				})
 				Expect(svc.Retrieve().State).To(Equal(license.StateOk))
 				Expect(logs.All()).To(BeEmpty())

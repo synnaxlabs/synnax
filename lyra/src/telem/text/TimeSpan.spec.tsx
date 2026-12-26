@@ -32,7 +32,7 @@ describe("TimeSpan", () => {
   it("should render zero timespan", () => {
     const span = XTimeSpan.ZERO;
     const c = render(<Telem.Text.TimeSpan>{span}</Telem.Text.TimeSpan>);
-    expect(c.container.textContent).toBe("");
+    expect(c.container.textContent).toBe("0s");
   });
   it("should accept number timespan in microseconds", () => {
     const span = XTimeSpan.seconds(90).valueOf();

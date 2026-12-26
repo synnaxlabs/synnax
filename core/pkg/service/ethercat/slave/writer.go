@@ -14,9 +14,12 @@ import (
 	"fmt"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -161,16 +164,21 @@ func validateSlave(s Slave) error {
 }
 
 // Create stores s and writes a pending status when it has none. An existing status
-// takes the name and rack of s. A slave with a nil key gets a new one. It returns a
-// validation error when s is invalid, a binding does not address one entry of its
-// PDOs, two bindings hold one read or state channel, its rack or master does not
-// exist, or a slave with its key exists. After the transaction commits, Create
+// takes the name and rack of s. A slave with a nil key gets a new one, and a slave
+// takes the project of its master, if any. It returns a validation error when s is
+// invalid, a binding does not address one entry of its PDOs, two bindings hold one read
+// or state channel, its rack or master does not exist, it is in another project than
+// its master, or a slave with its key exists. After the transaction commits, Create
 // broadcasts a create action that carries the stored slave.
 func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
 	if err := validateSlave(*s); err != nil {
+		return err
+	}
+	var err error
+	if s.Project, err = w.follow(ctx, *s, nil); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
@@ -185,29 +193,54 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 
 // Apply applies the actions to the slave stored under key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
-// action edits only its path, so concurrent edits to different fields both survive.
-// Apply returns an error wrapping validate.ErrValidation when an action is a create,
-// the result is invalid, a binding does not address one entry of its PDOs, or two
-// bindings hold one read or state channel, and an error wrapping query.ErrNotFound when
-// no slave is stored under key.
+// action edits only its path, so concurrent edits to different fields both survive. A
+// slave that moves to another master takes the project of that master, if any. Apply
+// returns an error wrapping validate.ErrValidation when an action is a create, the
+// result is invalid, a binding does not address one entry of its PDOs, two bindings
+// hold one read or state channel, or the slave leaves the project of its master. It
+// returns an error wrapping query.ErrNotFound when no slave is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.update(ctx, key, func(s Slave) (Slave, error) {
+	followed, err := w.update(ctx, key, func(s Slave) (Slave, error) {
 		return Reduce(s, acts...)
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	if followed != nil {
+		// With no dispatch key, the client that sent the actions applies it too.
+		w.dispatcher.WithDispatchKey("").
+			Attach(w.tx, key, newSetProjectAction(*followed))
+	}
 	return nil
 }
 
-// update applies change to the slave stored under key and writes the status on a
-// rename or rack move.
+func newSetProjectAction(proj project.Key) Action {
+	return NewSetAction(SetPayload{Path: []string{"project"}, Value: proj})
+}
+
+// follow returns the project of s, whose stored project is prev: the project of its
+// master, or its own when the master is Core-wide.
+func (w Writer) follow(
+	ctx context.Context,
+	s Slave,
+	prev *project.Key,
+) (*project.Key, error) {
+	return project.Follow(ctx, w.tx, master.ResourceID(s.Master), prev, s.Project)
+}
+
+// update applies change to the slave stored under key and writes the status on a rename
+// or rack move. When the slave takes the project of its master and change did not set
+// it, update returns that project.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
 	change func(Slave) (Slave, error),
-) error {
-	var prev, next Slave
+) (*project.Key, error) {
+	var (
+		prev, next Slave
+		followed   *project.Key
+	)
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Slave](key)).
 		ChangeErr(func(_ gorp.Context, s *Slave) (*Slave, error) {
@@ -215,6 +248,13 @@ func (w Writer) update(
 			updated, err := change(*s)
 			if err != nil {
 				return nil, err
+			}
+			proj, err := w.follow(ctx, updated, s.Project)
+			if err != nil {
+				return nil, err
+			}
+			if lo.FromPtr(proj) != lo.FromPtr(updated.Project) {
+				updated.Project, followed = proj, proj
 			}
 			updated.Key = key
 			if err := validateSlave(updated); err != nil {
@@ -224,12 +264,14 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
-		return w.setStatus(ctx, next)
+		if err := w.setStatus(ctx, next); err != nil {
+			return nil, err
+		}
 	}
-	return nil
+	return followed, nil
 }
 
 // Delete removes the slaves stored under keys with their statuses. Each master keeps

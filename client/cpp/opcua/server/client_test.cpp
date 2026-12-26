@@ -119,4 +119,16 @@ TEST(Client, DeletesServer) {
     ASSERT_NIL(client.opcua.servers.del({srv.key}));
     ASSERT_OCCURRED_AS_P(client.opcua.servers.retrieve(srv.key), x::errors::NOT_FOUND);
 }
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(Client, RefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.opcua.servers.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "\xFF"})}
+        ),
+        x::errors::VALIDATION
+    );
+}
 }

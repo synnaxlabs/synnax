@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { box, xy } from "@synnaxlabs/x";
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactElement } from "react";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -188,6 +189,17 @@ describe("Primitive.useCanvasBox", () => {
     shift(by);
     rerender({ layout: "0 0 6 0" });
     expect(result.current.box).toEqual(box.translate(CONTENT, by));
+  });
+
+  it("should leave the first layout to the browser on mount", () => {
+    const read = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get");
+    onTestFinished(() => read.mockRestore());
+    const Readout = (): ReactElement =>
+      createElement("div", { ref: Primitive.useCanvasBox(undefined, "0 0 0 0").ref });
+    render(
+      createElement("div", { className: "react-flow__node" }, createElement(Readout)),
+    );
+    expect(read).not.toHaveBeenCalled();
   });
 
   // A primitive sits inside the node's border, whose width depends on the screen.

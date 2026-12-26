@@ -40,6 +40,7 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/enumeration/where.gen";
+import { project } from "@/project";
 import { query } from "@/query";
 import { util } from "@/util";
 
@@ -132,8 +133,12 @@ export class Client extends query.Retriever<
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
         matches: (enumeration, req) =>
-          uses.match(enumeration, req, matches(enumeration, req.where)),
-        serverComputed: (req) => serverComputed(req.where),
+          uses.match(
+            enumeration,
+            req,
+            matches(project.MEMBER_LINES, enumeration, req.where),
+          ),
+        serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
         triggers: [uses.trigger],
       },
       compose: (record, q) => uses.compose(record, q),

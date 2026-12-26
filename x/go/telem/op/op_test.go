@@ -18,6 +18,42 @@ import (
 	"github.com/synnaxlabs/x/telem/op"
 )
 
+// expectDerivative expects derivative to give rates for values sampled each second.
+func expectDerivative[T telem.NumericSample](
+	derivative func(
+		input, inputTime telem.Series,
+		prevVal *T,
+		prevTS *telem.TimeStamp,
+		hasPrev *bool,
+		output, outputTime *telem.Series,
+	),
+	values []T,
+	rates ...float64,
+) {
+	GinkgoHelper()
+	stamps := make([]telem.TimeStamp, len(values))
+	for i := range stamps {
+		stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+	}
+	var (
+		prevVal T
+		prevTS  telem.TimeStamp
+		hasPrev bool
+	)
+	output := telem.Series{DataType: telem.Float64T}
+	outputTime := telem.Series{DataType: telem.TimestampT}
+	derivative(
+		telem.NewSeriesV(values...),
+		telem.NewSeriesV(stamps...),
+		&prevVal,
+		&prevTS,
+		&hasPrev,
+		&output,
+		&outputTime,
+	)
+	Expect(output.Unmarshal[float64]()).To(Equal(rates))
+}
+
 var _ = Describe("Vectorized Operations", func() {
 	Describe("Comparison Operations", func() {
 		Context("Equal Length Series", func() {
@@ -1049,7 +1085,7 @@ var _ = Describe("Vectorized Operations", func() {
 		It("should work with I32 type and output float64", func() {
 			input := telem.NewSeriesV[int32](0, 100, 300)
 			inputTime := telem.NewSeriesSecondsTSV(1, 2, 4)
-			var prevVal float64
+			var prevVal int32
 			var prevTS telem.TimeStamp
 			hasPrev := false
 			outData := telem.Series{DataType: telem.Float64T}
@@ -1098,7 +1134,7 @@ var _ = Describe("Vectorized Operations", func() {
 		It("should work with U8 type and output float64", func() {
 			input := telem.NewSeriesV[uint8](0, 10, 30)
 			inputTime := telem.NewSeriesSecondsTSV(1, 2, 4)
-			var prevVal float64
+			var prevVal uint8
 			var prevTS telem.TimeStamp
 			hasPrev := false
 			outData := telem.Series{DataType: telem.Float64T}
@@ -1120,10 +1156,35 @@ var _ = Describe("Vectorized Operations", func() {
 			Expect(vals[2]).To(BeNumerically("~", 10.0, 0.01))
 		})
 
+		It("should subtract I64 values before converting them", func() {
+			const start = 1_700_000_000_000_000_001
+			expectDerivative(
+				op.DerivativeI64,
+				[]int64{start, start + 1, start - 1},
+				0, 1, -2,
+			)
+		})
+
+		It("should subtract the full range of I64", func() {
+			expectDerivative(
+				op.DerivativeI64,
+				[]int64{math.MinInt64, math.MaxInt64, math.MaxInt64 - 1, math.MinInt64},
+				0, 0x1p64, -1, -0x1p64,
+			)
+		})
+
+		It("should subtract the full range of U64", func() {
+			expectDerivative(
+				op.DerivativeU64,
+				[]uint64{0, math.MaxUint64, math.MaxUint64 - 1, 0},
+				0, 0x1p64, -1, -0x1p64,
+			)
+		})
+
 		It("should produce negative derivatives for decreasing unsigned input", func() {
 			input := telem.NewSeriesV[uint8](100, 80, 50)
 			inputTime := telem.NewSeriesSecondsTSV(1, 2, 4)
-			var prevVal float64
+			var prevVal uint8
 			var prevTS telem.TimeStamp
 			hasPrev := false
 			outData := telem.Series{DataType: telem.Float64T}
