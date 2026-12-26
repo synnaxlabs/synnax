@@ -56,7 +56,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 }
 
 // WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
-// a free name, such as "PLC (1)", to a environment whose name is taken.
+// a free name, such as "PLC (1)", to an environment whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
 	return w

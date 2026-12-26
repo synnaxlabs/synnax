@@ -146,8 +146,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NumberDuplicateNames gives a free name to each stored device whose name another
-// device
-// holds at its place, and returns the renames.
+// device holds at its place, and returns the renames.
 func (s *Service) NumberDuplicateNames(
 	ctx context.Context,
 	tx gorp.Tx,

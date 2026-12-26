@@ -26,7 +26,7 @@ import (
 // and one for each project, and the device scope has one for each rack. A name at the
 // top of the Core-wide tree is at the top of no project. A namespaced scope keeps each
 // Sibling unique among its records and its groups. Any other scope keeps it unique
-// among its groups, and NewNameIndex keeps it unique among the records of one type.
+// among its groups, and NewNameIndex keeps it unique among the records of one space.
 type Sibling struct {
 	// Project is the project whose tree has Name at its top, and the zero key in a
 	// group and at the top of any other tree.
