@@ -18,7 +18,8 @@
 #   freeze <id>   Stops (SIGSTOP) the builds that SSH logins from other machines run
 #                 outside the slots, and each new one once it is a few seconds old. Goes
 #                 on until the pause of <id> ends, then continues them all. The time
-#                 limits of a stopped build still run.
+#                 limits of a stopped build still run. A stopped background job of a
+#                 terminal dies if its shell exits, which bash warns about first.
 #   wait <secs>   Waits until no job holds a factory-bench slot and the 1-minute load
 #                 is under the limit. Fails after <secs> seconds.
 #   release <id>  Continues the processes that <id> stopped, and removes the pause file
