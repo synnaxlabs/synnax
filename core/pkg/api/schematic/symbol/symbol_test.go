@@ -227,7 +227,7 @@ var _ = Describe("Dispatch", func() {
 				return err
 			}
 			to = group.Group{
-				Name:   "Valves",
+				Name:   uuid.New().String(),
 				Scope:  resource.TypeSchematicSymbol,
 				Parent: new(proj.ResourceID()),
 			}
@@ -618,8 +618,9 @@ var _ = Describe("ImportGroup", func() {
 	) {
 		u := createUser(ctx)
 		grantCreateOn(ctx, u.ResourceID(), groupType, symbolType)
-		res := MustSucceed(importGroup(AuthedCtx(ctx, u), newBundle("Valves")))
-		Expect(res.Group.Name).To(Equal("Valves"))
+		name := uuid.New().String()
+		res := MustSucceed(importGroup(AuthedCtx(ctx, u), newBundle(name)))
+		Expect(res.Group.Name).To(Equal(name))
 		Expect(groupSymbols(ctx, res.Group.Key)).To(HaveLen(1))
 	})
 	It("Should reject the request when create is not granted on the types", func(

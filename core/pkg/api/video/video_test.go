@@ -248,21 +248,23 @@ var _ = Describe("Dispatch", func() {
 			Actions: acts,
 		})
 	}
-	rename := video.NewSetAction(
-		video.SetPayload{Path: []string{"name"}, Value: "Renamed"},
-	)
+	rename := func() video.Action {
+		return video.NewSetAction(video.SetPayload{
+			Path: []string{"name"}, Value: "Renamed " + v.Key.String(),
+		})
+	}
 	It(
 		"Should refuse a dispatch without update on the video view and write nothing",
 		func(ctx SpecContext) {
-			Expect(dispatchAs(ctx, rename)).Error().
+			Expect(dispatchAs(ctx, rename())).Error().
 				To(Denied(u, access.ActionUpdate, v.ResourceID()))
 			Expect(retrieveVideo(ctx, v.Key).Name).To(Equal(v.Name))
 		},
 	)
 	It("Should apply the actions with update on the video view", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), v.ResourceID())
-		MustSucceed(dispatchAs(ctx, rename))
-		Expect(retrieveVideo(ctx, v.Key).Name).To(Equal("Renamed"))
+		MustSucceed(dispatchAs(ctx, rename()))
+		Expect(retrieveVideo(ctx, v.Key).Name).To(Equal("Renamed " + v.Key.String()))
 	})
 	It("Should require retrieve on a channel that an action sets", func(
 		ctx SpecContext,

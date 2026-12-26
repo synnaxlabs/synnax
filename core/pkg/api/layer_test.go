@@ -425,7 +425,7 @@ var _ = Describe("Layer", func() {
 				Parent: new(project.ResourceID(*sch.Project)),
 			}
 			sym = defaults.Fill(symbol.Symbol{
-				Name: "moved",
+				Name: uuid.New().String(),
 				Data: symbol.Spec{
 					Drawing: symbol.Drawing{
 						Variant: symbol.SVGDrawing{Markup: "<svg></svg>"},
@@ -433,8 +433,12 @@ var _ = Describe("Layer", func() {
 				},
 			})
 			rck = rack.Rack{Name: "moved"}
-			symGroup = group.Group{Name: "Symbols", Scope: resource.TypeSchematicSymbol}
-			rackGroup = group.Group{Name: "Racks", Scope: resource.TypeDevice}
+			symGroup = group.Group{
+				Name: uuid.New().String(), Scope: resource.TypeSchematicSymbol,
+			}
+			rackGroup = group.Group{
+				Name: uuid.New().String(), Scope: resource.TypeDevice,
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				gw := svc.Group.NewWriter(tx)
 				for _, g := range []*group.Group{&schGroup, &symGroup, &rackGroup} {
@@ -560,7 +564,7 @@ var _ = Describe("Layer", func() {
 	Describe("ICD entries", func() {
 		var held icd.ICD
 		BeforeEach(func(ctx SpecContext) {
-			held = icd.ICD{Name: "Held"}
+			held = icd.ICD{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.ICD.NewWriter(tx).Create(ctx, &held)
 			})).To(Succeed())
@@ -586,11 +590,12 @@ var _ = Describe("Layer", func() {
 					"payload": {"icds": [{"key": %[1]q, "name": "Added"}]}
 				},
 				{"endpoint": "/icd/dispatch", "payload": {"key": %[2]q, "actions": [
-					{"type": "set", "set": {"path": ["name"], "value": "Renamed"}}
+					{"type": "set", "set": {"path": ["name"], "value": %[2]q}}
 				]}}
 			]}`, key, held.Key)))
 			Expect(MustSucceed(retrieveICD(ctx, key)).Name).To(Equal("Added"))
-			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal("Renamed"))
+			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).
+				To(Equal(held.Key.String()))
 		})
 
 		It("Should commit no ICD change when a later dispatch fails", func(
@@ -604,7 +609,7 @@ var _ = Describe("Layer", func() {
 					"payload": {"icds": [{"key": %[1]q, "name": "Discarded"}]}
 				},
 				{"endpoint": "/icd/dispatch", "payload": {"key": %[2]q, "actions": [
-					{"type": "set", "set": {"path": ["name"], "value": "Renamed"}}
+					{"type": "set", "set": {"path": ["name"], "value": %[2]q}}
 				]}},
 				{"endpoint": "/icd/dispatch", "payload": {"key": %[3]q, "actions": [
 					{"type": "set", "set": {"path": ["name"], "value": "Missing"}}
@@ -617,7 +622,7 @@ var _ = Describe("Layer", func() {
 				)),
 			))
 			Expect(retrieveICD(ctx, key)).Error().To(MatchError(query.ErrNotFound))
-			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal("Held"))
+			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal(held.Name))
 		})
 	})
 

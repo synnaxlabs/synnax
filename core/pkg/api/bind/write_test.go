@@ -740,7 +740,9 @@ var _ = Describe("Write", func() {
 			}
 		}),
 		Entry("a use target created", func(context.Context) (apply, []need) {
-			l := label.Label{Key: uuid.New(), Name: "new", Color: labelColor}
+			l := label.Label{
+				Key: uuid.New(), Name: uuid.New().String(), Color: labelColor,
+			}
 			r := newRange(nil, l.Key)
 			return func(ctx context.Context, tx gorp.Tx) error {
 				if err := svc.Label.NewWriter(tx).Create(ctx, &l); err != nil {

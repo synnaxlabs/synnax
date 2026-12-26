@@ -10,6 +10,7 @@
 package impact_test
 
 import (
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -26,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -169,6 +172,32 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		for _, e := range plan.Entries {
 			Expect(e.Choices).To(BeEmpty())
 		}
+	})
+
+	It("Should take the commit of the project with it", func(ctx SpecContext) {
+		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		applied := commit.Commit{
+			Project: stand3,
+			Hash:    strings.Repeat("a", 40),
+			Path:    "stands/stand_3",
+		}
+		other := commit.Commit{Project: stand4, Hash: strings.Repeat("b", 40)}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := layer.Commit.NewWriter(tx)
+			return errors.Join(w.Set(ctx, &applied), w.Set(ctx, &other))
+		})).To(Succeed())
+		id := project.ResourceID(*stand3)
+		plan := MustSucceed(layer.Impact.Plan(
+			ctx, db, []resource.ID{id}, impact.PlanOptions{},
+		))
+		Expect(effects(plan)).To(SatisfyAll(
+			HaveKeyWithValue(applied.ResourceID(), impact.EffectCascade),
+			Not(HaveKey(other.ResourceID())),
+		))
+		Expect(apply(ctx, id, impact.ApplyOptions{Token: plan.Token})).To(Succeed())
+		var left []commit.Commit
+		Expect(layer.Commit.NewRetrieve().Entries(&left).Exec(ctx, db)).To(Succeed())
+		Expect(left).To(ConsistOf(other))
 	})
 
 	It("Should delete the programs and tasks of the project and no other", func(

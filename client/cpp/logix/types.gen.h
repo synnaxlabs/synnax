@@ -19,16 +19,34 @@
 #include "client/cpp/logix/controller/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/types.gen.h"
 
 namespace synnax::logix {
 
-struct BaseChannel;
 struct ScanConfig;
+struct BaseChannel;
 struct ReadChannel;
 struct WriteChannel;
 struct ReadConfig;
 struct WriteConfig;
+
+constexpr const char *DATA_TYPE_FLOAT_64 = "float64";
+constexpr const char *DATA_TYPE_FLOAT_32 = "float32";
+constexpr const char *DATA_TYPE_INT_64 = "int64";
+constexpr const char *DATA_TYPE_INT_32 = "int32";
+constexpr const char *DATA_TYPE_INT_16 = "int16";
+constexpr const char *DATA_TYPE_INT_8 = "int8";
+constexpr const char *DATA_TYPE_UINT_64 = "uint64";
+constexpr const char *DATA_TYPE_UINT_32 = "uint32";
+constexpr const char *DATA_TYPE_UINT_16 = "uint16";
+constexpr const char *DATA_TYPE_UINT_8 = "uint8";
+constexpr const char *DATA_TYPE_BOOLEAN = "boolean";
+
+/// @brief ScanConfig configures a Logix scan task.
+struct ScanConfig : public ::synnax::task::ScanConfig {
+
+    static ScanConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
 
 /// @brief BaseChannel carries the fields every Logix channel shares.
 struct BaseChannel {
@@ -42,17 +60,11 @@ struct BaseChannel {
     /// Program:<name>.<tag> for a program tag. Members follow a dot, array indexes go
     /// in brackets, and a bit number comes last, as in Flags.4.
     std::string tag = "";
-    /// @brief data_type is the data type of the Synnax channel.
-    std::string data_type = ::x::telem::NUMERIC_DATA_TYPE_FLOAT_32;
+    /// @brief data_type is the data type of the channel that a deploy creates for the
+    /// tag. A channel that exists keeps its own.
+    std::string data_type = DATA_TYPE_FLOAT_32;
 
     static BaseChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief ScanConfig configures a Logix scan task.
-struct ScanConfig : public ::synnax::task::ScanConfig {
-
-    static ScanConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 

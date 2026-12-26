@@ -116,37 +116,36 @@ func statusLabels(ctx SpecContext, key status.Key) []label.Key {
 }
 
 var _ = Describe("Dispatch", func() {
-	rename := []label.Action{label.NewSetAction(label.SetPayload{
-		Path:  []string{"name"},
-		Value: "Anomaly",
-	})}
+	rename := func(key label.Key) apilabel.DispatchRequest {
+		return apilabel.DispatchRequest{
+			Key:         key,
+			DispatchKey: "dk",
+			Actions: []label.Action{label.NewSetAction(label.SetPayload{
+				Path:  []string{"name"},
+				Value: "Anomaly " + key.String(),
+			})},
+		}
+	}
 	It("Should apply the actions when update is granted", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), l.ResourceID())
-		MustSucceed(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
-		))
-		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Anomaly"))
+		MustSucceed(dispatch(AuthedCtx(ctx, u), rename(l.Key)))
+		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Anomaly " + l.Key.String()))
 	})
 	It("Should reject the request when update is not granted", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
-		Expect(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
-		)).Error().To(MatchError(access.ErrDenied))
+		Expect(dispatch(AuthedCtx(ctx, u), rename(l.Key))).Error().
+			To(MatchError(access.ErrDenied))
 		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal(l.Name))
 	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
 		grant(ctx, access.ActionUpdate, u.ResourceID(), label.ResourceID(key))
-		Expect(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: key, DispatchKey: "dk", Actions: rename},
-		)).Error().To(MatchError(query.ErrNotFound))
+		Expect(dispatch(AuthedCtx(ctx, u), rename(key))).Error().
+			To(MatchError(query.ErrNotFound))
 	})
 })
 

@@ -69,10 +69,11 @@ var _ = Describe("Import of an old file with a symbol copy", func() {
 		var cfg v13.CustomActuatorNodeConfig
 		cfg.SetDefaults()
 		cfg.SpecKey = sym.Key.String()
-		env := imex.Envelope{Version: v13.Version, Type: "schematic", Name: "Panel"}
+		name := uuid.New().String()
+		env := imex.Envelope{Version: v13.Version, Type: "schematic", Name: name}
 		Expect(env.Encode(v13.Schematic{
 			Key:   uuid.New(),
-			Name:  "Panel",
+			Name:  name,
 			Nodes: []v13.Node{{Key: "a", Config: v13.NodeConfig{Variant: cfg}}},
 		})).To(Succeed())
 		fctx := AuthedCtx(ctx, u)
