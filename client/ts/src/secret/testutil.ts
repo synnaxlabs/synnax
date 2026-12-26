@@ -137,7 +137,6 @@ export const createFake = async () => {
     return query.isLive(cached) ? cached.uses : undefined;
   };
   return {
-    secrets,
     core,
     usesRequests,
     errors,
