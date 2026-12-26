@@ -370,6 +370,17 @@ describe("Plot", () => {
       expect(after.end).toEqual(before.end!.add(TimeSpan.milliseconds(100)));
     });
 
+    it("should end its stream when it closes", async () => {
+      const core = createCore();
+      await using h = createPlot(core);
+      const key = core.data[0].key;
+      const points = h.subscribe(key, LIVE, RAW);
+      await h.joined(key);
+      expect(core.streams(key)).toBe(true);
+      h.unsubscribe(points);
+      await expect.poll(() => core.streams(key), POLL).toBe(false);
+    });
+
     it("should draw a waiting join's samples, and keep them as the status changes", async () => {
       const core = createCore();
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
