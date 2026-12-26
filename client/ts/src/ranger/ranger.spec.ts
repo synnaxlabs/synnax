@@ -382,6 +382,32 @@ describe("range", () => {
       const series = await r.read(data.key);
       expect(Array.from(series)).toEqual([1, 2]);
     });
+    it("should write one channel object at the start of the range", async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write-one-object",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      const time = [start, start.add(TimeSpan.seconds(1))];
+      await r.write(data, new Float32Array([1, 2]), { time });
+      const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([1, 2]);
+    });
+    it("should write a list of the time and channel objects", async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write-object-list",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      await r.write(
+        ["time", data],
+        [[start, start.add(TimeSpan.seconds(1))], new Float32Array([3, 4])],
+      );
+      const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([3, 4]);
+    });
     it("should write a list of channels at the start of the range", async () => {
       const data = await newStoredChannel(client, DataType.FLOAT32);
       const start = TimeStamp.now();

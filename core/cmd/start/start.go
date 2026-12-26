@@ -73,12 +73,16 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL] - Defaults to os.Stderr
 	Stderr io.Writer
-	// Reporter gets each step of the start, and what a stop interrupts while the Core
-	// serves. The caller closes it with the result of Run.
+	// Reporter gets each step of the start, whether the disk is full, and what a stop
+	// interrupts while the Core serves. The caller closes it with the result of Run.
 	//
 	// [OPTIONAL] - Defaults to nil, which reports nothing.
 	Reporter *installation.Reporter
-	insecure *bool
+	// Installation is the service that runs this Core, for its administrators.
+	//
+	// [OPTIONAL] - Defaults to nil, for a Core that does not run as a service.
+	Installation *installation.Service
+	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -243,6 +247,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		Version:         override.String(c.Version, other.Version),
 		Stderr:          override.Nil(c.Stderr, other.Stderr),
 		Reporter:        override.Nil(c.Reporter, other.Reporter),
+		Installation:    override.Nil(c.Installation, other.Installation),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -648,7 +653,10 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 	b.cfg.Reporter.Step(installation.StepData)
 	// The storage and service layers report faults before the status service opens, so
 	// the reporter holds them until the service layer binds it.
-	b.faults = fault.New(fault.Config{Instrumentation: b.cfg.Child("fault")})
+	b.faults = fault.New(fault.Config{
+		Instrumentation: b.cfg.Child("fault"),
+		OnDiskFull:      b.cfg.Reporter.DiskFull,
+	})
 	b.clockLease, err = channel.NewClockLease(channel.ClockLeaseConfig{
 		ErrorHandler: b.faults.Handle,
 	})
@@ -728,7 +736,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 func (b *boot) reportRootPassword(password string) error {
 	_, err := fmt.Fprintf(
 		b.cfg.Stderr,
-		"generated root password for %s: %s\n"+
+		installation.GeneratedPassword+" for %s: %s\n"+
 			"The Core keeps its data in memory, so this password is lost when it "+
 			"stops. Use --password to set a fixed password.\n",
 		b.cfg.rootCredentials.Username,
@@ -751,7 +759,6 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
-	b.announce()
 	b.cfg.Reporter.Running(lo.Map(
 		b.addresses,
 		func(a net.Address, _ int) installation.Address {
@@ -762,6 +769,7 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 			}
 		},
 	))
+	b.announce()
 	close(ready)
 	select {
 	case <-ctx.Done():
@@ -830,6 +838,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 		Distribution:    b.distribution,
 		Errors:          errs,
 		RootUsername:    b.cfg.rootCredentials.Username,
+		Installation:    b.cfg.Installation,
 	})
 	if err != nil {
 		return nil, err

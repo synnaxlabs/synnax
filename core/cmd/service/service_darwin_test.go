@@ -69,6 +69,8 @@ var _ = Describe("macOS service", func() {
 		Entry("hold", "stop", "--hold"),
 		Entry("restart", "restart"),
 		Entry("set", "set", "port", "9091"),
+		Entry("log", "log"),
+		Entry("support file", "support-file"),
 		Entry("setup", "setup"),
 	)
 
@@ -108,6 +110,8 @@ var _ = Describe("macOS service", func() {
 			"set",
 			"setup",
 			"status",
+			"log",
+			"support-file",
 		} {
 			Expect(out).To(MatchRegexp(`(?m)^  ` + name + ` `))
 		}

@@ -100,6 +100,7 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(*c, NewCreateAction(CreatePayload{Calculation: *c}))
 	w.svc.announce(w.tx, w.channelWriter(), *c, true)
+	w.svc.recomputed.Add(w.tx, c.Output)
 	return nil
 }
 
@@ -283,7 +284,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	// applies them. The remove of a primary by the save is in computed, not in changes.
 	sent := next
 	sent.Primary = reduced
-	w.attach(next, slices.Concat(changes(c, sent), computed)...)
+	changed := slices.Concat(changes(c, sent), computed)
+	w.attach(next, changed...)
+	if len(changed) > 0 {
+		w.svc.recomputed.Add(w.tx, next.Output)
+	}
 	if !slices.Equal(w.svc.Channels(next), w.svc.Channels(c)) {
 		w.svc.announceKey(w.tx, w.channelWriter(), next, true)
 	}
@@ -388,28 +393,28 @@ func (w Writer) compileAnalyzed(
 
 // rewrite compiles c, which a heal of a channel path or EditText rewrote in the
 // transaction of w, as a save does, stores it with the reads that the compile finds,
-// and sends it as a create. When the expression of c does not analyze, c keeps its
-// reads, and only the cycle check runs. Any other failure refuses the write with an
-// error that names no channel, since the subject of the request may not see the
+// sends it as a create, and returns it. When the expression of c does not analyze, c
+// keeps its reads, and only the cycle check runs. Any other failure refuses the write
+// with an error that names no channel, since the subject of the request may not see the
 // channels of c.
-func (w Writer) rewrite(ctx context.Context, c Calculation) error {
+func (w Writer) rewrite(ctx context.Context, c Calculation) (Calculation, error) {
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().
 		Where(channel.MatchKeys(c.Output)).
 		Entry(&output).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return Calculation{}, err
 	}
 	if err := w.recompile(ctx, output, &c); err != nil {
-		return unnamed(err)
+		return Calculation{}, unnamed(err)
 	}
 	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
-		return err
+		return Calculation{}, err
 	}
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
 	w.svc.announceKey(w.tx, w.channelWriter(), c, true)
-	return nil
+	return c, nil
 }
 
 // recompile compiles c, which writes output, for rewrite.
@@ -605,6 +610,7 @@ func (w Writer) SetReads(
 		return err
 	}
 	w.attach(next, NewSetAction(SetPayload{Path: []string{"reads"}, Value: reads}))
+	w.svc.recomputed.Add(w.tx, next.Output)
 	return nil
 }
 
@@ -627,6 +633,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	w.svc.moveStamps(w.tx, keys...)
 	for _, c := range deleted {
 		w.svc.announce(w.tx, w.channelWriter(), c, false)
+		w.svc.recomputed.Add(w.tx, c.Output)
 	}
 	return nil
 }

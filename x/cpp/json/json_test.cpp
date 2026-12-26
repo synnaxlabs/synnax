@@ -2037,4 +2037,15 @@ TEST(CheckItems, BindEachMapValueItsError) {
     for (const auto &err: *parser.errors)
         EXPECT_EQ(err["message"], err["path"] == "named.a" ? "low" : "high");
 }
+
+/// @brief it should write JSON as text with every string exact.
+TEST(Encode, WritesText) {
+    const auto text = ASSERT_NIL_P(encode(json{{"name", "caf\xC3\xA9"}}));
+    ASSERT_EQ(text, "{\"name\":\"caf\xC3\xA9\"}");
+}
+
+/// @brief it should return VALIDATION for a string that is not valid UTF-8.
+TEST(Encode, RefusesInvalidUTF8) {
+    ASSERT_OCCURRED_AS_P(encode(json("\xFF")), errors::VALIDATION);
+}
 }

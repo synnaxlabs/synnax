@@ -276,10 +276,7 @@ export const openOperator = async (session: capture.CaptureSession): Promise<voi
 /** fitOperator fits the Operator schematic to its leaf once. */
 export const fitOperator = async (session: capture.CaptureSession): Promise<void> => {
   const diagram = session.page.locator(".pluto-diagram:visible").first();
-  const expand = capture.control(diagram, "expand");
-  // Each click also toggles fit on resize, so a second click turns it back off.
-  await expand.click();
-  await expand.click();
+  await capture.control(diagram, "expand").click();
   await session.settle(300);
 };
 

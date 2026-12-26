@@ -284,8 +284,6 @@ export interface DiagramProps
   onEditableChange: (v: boolean) => void;
   onViewportChange: (vp: diagram.Viewport) => void;
   viewport: diagram.Viewport;
-  fitViewOnResize: boolean;
-  setFitViewOnResize: (v: boolean) => void;
   viewportMode: BaseViewport.Mode;
   onViewportModeChange: (v: BaseViewport.Mode) => void;
   gestures?: BaseViewport.Gestures;
@@ -418,8 +416,6 @@ export const create = ({
     viewport,
     gestures = BaseViewport.ZOOM_GESTURES,
     onViewportChange,
-    fitViewOnResize,
-    setFitViewOnResize,
     visible,
     fitViewOptions = diagram.FIT_VIEW_OPTIONS,
     minZoom = diagram.MIN_ZOOM,
@@ -459,11 +455,22 @@ export const create = ({
     useEffect(() => setState((prev) => ({ ...prev, visible })), [visible]);
 
     const fitView = View.useFit();
-    const debouncedFitView = useDebouncedCallback(
-      (args: diagram.FitViewOptions) => fitView(args),
+    const isFitStale = View.useIsFitStale();
+    // Edit mode keeps the view, so opening a toolbar does not move the symbols.
+    const fitIfStale = (): void => {
+      if (!editable && isFitStale()) fitView(fitViewOptions);
+    };
+    const reveal = View.useReveal(editable);
+    const debouncedResize = useDebouncedCallback(
+      () => {
+        reveal();
+        fitIfStale();
+      },
       FIT_VIEW_DEBOUNCE,
-      [fitView],
+      [reveal, fitIfStale],
     );
+    // The pane can change size in edit mode, as when a toolbar opens and stays open.
+    useEffect(fitIfStale, [editable]);
 
     // React Flow fits its view against the container it mounts into, so mounting
     // against an unsized one (a tab whose content is not currently hosted in the DOM)
@@ -471,7 +478,7 @@ export const create = ({
     const [isSized, setIsSized] = useState(false);
     const resizeRef = Canvas.useRegion((region) => {
       setIsSized(!box.areaIsZero(region));
-      if (fitViewOnResize) debouncedFitView(fitViewOptions);
+      debouncedResize();
       setState((prev) => ({ ...prev, region }));
     });
 
@@ -683,8 +690,6 @@ export const create = ({
       visible,
       editable,
       onEditableChange,
-      fitViewOnResize,
-      setFitViewOnResize,
       fitViewOptions,
       viewportMode,
       onViewportModeChange,
@@ -837,9 +842,11 @@ export const create = ({
 
   const Diagram: FC<DiagramProps> = (props) => (
     <ReactFlowProvider>
-      <Provider>
-        <Base {...props} />
-      </Provider>
+      <View.FitProvider>
+        <Provider>
+          <Base {...props} />
+        </Provider>
+      </View.FitProvider>
     </ReactFlowProvider>
   );
 

@@ -807,8 +807,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.History, err = history.NewPublisher(ctx, history.Config{
-		Framer:  cfg.Distribution.Framer,
-		Signals: l.Signals,
+		Instrumentation: cfg.Child("history"),
+		DB:              cfg.Distribution.DB,
+		Framer:          cfg.Distribution.Framer,
+		Calculation:     l.Calculation,
+		Signals:         l.Signals,
 	}); !ok(err, l.History) {
 		return nil, err
 	}

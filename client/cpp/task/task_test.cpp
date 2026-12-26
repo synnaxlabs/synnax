@@ -208,6 +208,16 @@ TEST(TaskTests, testDispatchNotFound) {
     );
 }
 
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(TaskTests, testDispatchRefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.tasks
+            .dispatch(x::uuid::create(), {set({.path = {"name"}, .value = "\xFF"})}),
+        x::errors::VALIDATION
+    );
+}
+
 /// @brief it should convert a task key to a resource ID
 TEST(TaskTests, testTaskResourceID) {
     const auto key = x::uuid::create();
