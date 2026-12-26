@@ -234,6 +234,33 @@ TEST_F(LogixScanTest, BrowseOff) {
     EXPECT_TRUE(status.description.contains("No answer from 127.0.0.1"));
 }
 
+/// @brief it should not say that a controller is off when only its list takes too long.
+TEST_F(LogixScanTest, BrowseSlow) {
+    this->controller.set_delay(std::chrono::milliseconds(100));
+    Scanner impatient{
+        this->ctx,
+        this->task,
+        std::make_shared<connection::Groups>(),
+        std::chrono::milliseconds(20)
+    };
+    synnax::task::Command cmd{
+        .task = this->task.key,
+        .type = BROWSE_CMD_TYPE,
+        .key = "test",
+        .args = this->args(),
+    };
+    ASSERT_TRUE(impatient.exec(cmd, this->task, this->ctx));
+    const auto statuses = this->ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(statuses[0].message, "Failed to browse tags");
+    EXPECT_EQ(
+        statuses[0].description,
+        "The controller answered, but it did not send the whole list in time. Browse "
+        "again when the controller is less busy."
+    );
+}
+
 /// @brief it should fail a browse without an address.
 TEST_F(LogixScanTest, BrowseInvalid) {
     const auto status = this->exec(BROWSE_CMD_TYPE, {{"path", "1,0"}});
