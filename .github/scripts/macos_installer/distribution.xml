@@ -18,6 +18,18 @@
         enable_currentUserHome="false"
         enable_localSystem="true"
     />
+    <background
+        file="logo.png"
+        mime-type="image/png"
+        alignment="bottomleft"
+        scaling="none"
+    />
+    <background-darkAqua
+        file="logo_dark.png"
+        mime-type="image/png"
+        alignment="bottomleft"
+        scaling="none"
+    />
     <welcome file="welcome.html" mime-type="text/html" />
     <conclusion file="conclusion.html" mime-type="text/html" />
     <volume-check>

@@ -36,11 +36,20 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/scripts" "$WORK/resources"
 install -m 0755 "$SOURCE/postinstall" "$WORK/scripts/postinstall"
 install -m 0755 "$CORE" "$WORK/scripts/synnax"
+cp "$SOURCE/logo.png" "$SOURCE/logo_dark.png" "$WORK/resources"
+
+# A page can only hold a picture as data. Installer takes its size from the file: 56
+# points, for a screen with two pixels per point.
+sips --resampleHeightWidth 112 112 --setProperty dpiWidth 144 \
+    --setProperty dpiHeight 144 "$SOURCE/../../../manager/src-tauri/icons/icon.png" \
+    --out "$WORK/icon.png" > /dev/null
+ICON="data:image/png;base64,$(base64 -i "$WORK/icon.png")"
+
 # Installer shows a page as plain text when a comment comes before its doctype, so the
 # license header goes.
 for FILE in welcome.html conclusion.html; do
-    sed -e "/^<!--$/,/-->$/d" -e "s/@VERSION@/$VERSION/g" "$SOURCE/$FILE" \
-        > "$WORK/resources/$FILE"
+    sed -e "/^<!--$/,/-->$/d" -e "s/@VERSION@/$VERSION/g" \
+        -e "s|@ICON@|$ICON|" "$SOURCE/$FILE" > "$WORK/resources/$FILE"
 done
 sed "s/@VERSION@/$VERSION/g" "$SOURCE/distribution.xml" > "$WORK/distribution.xml"
 
