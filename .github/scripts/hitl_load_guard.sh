@@ -136,13 +136,15 @@ other_logins() {
         '
 }
 
-# Tells whether the process $1 is the server of a remote editor, or whether such a
-# server started it or one of its parents, as with a language server.
+# Tells whether the process $1 is the server of a remote editor, or belongs to one with
+# no shell between them, as a language server does. A build in the terminal of the editor
+# has a shell between them.
 in_editor() {
     local pid=$1 stat fields
     while [ "$pid" -gt 1 ]; do
         case "$(readlink "$proc/$pid/exe" || true)" in
             */.vscode-server/* | */.cursor-server/*) return 0 ;;
+            */bash | */sh | */dash | */zsh | */fish) return 1 ;;
         esac
         stat=$(cat "$proc/$pid/stat" 2> /dev/null) || return 1
         # The parent is the 2nd field after the name.

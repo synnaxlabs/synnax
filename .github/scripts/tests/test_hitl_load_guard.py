@@ -232,11 +232,11 @@ class TestFreeze:
         harness.wait_for(build, stopped=True)
         assert not is_stopped(session)
 
-    def test_leaves_what_an_editor_starts_alone(self, harness: Harness) -> None:
+    def test_stops_only_the_builds_of_an_editor(self, harness: Harness) -> None:
         editor = harness.start("10.0.0.2", exe="/home/me/.cursor-server/bin/node")
         shell = harness.start("10.0.0.2", exe="/usr/bin/bash", parent=editor)
-        language_server = harness.start("10.0.0.2", name="clangd", parent=shell)
-        build = harness.start("10.0.0.2")
+        language_server = harness.start("10.0.0.2", name="clangd", parent=editor)
+        build = harness.start("10.0.0.2", parent=shell)
         harness.run("pause", "42-1")
         harness.run("freeze", "42-1")
         harness.wait_for(build, stopped=True)
