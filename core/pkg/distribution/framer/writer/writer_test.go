@@ -1925,7 +1925,7 @@ var _ = Describe("Writer", func() {
 				Expect(w.Write(clockedFrame(w, keys, 10, 11, 12))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(ctx, frames).Should(Receive(&res))
-				stamps := res.Frame.Get(w.Clocks[keys[0]]).Series[0]
+				stamps := res.Frame.Get(w.Clocks()[keys[0]]).Series[0]
 				Expect(res.Frame.Get(keys[0]).Series[0].Alignment).To(
 					Equal(stamps.Alignment),
 				)
@@ -1953,7 +1953,7 @@ var _ = Describe("Writer", func() {
 				Eventually(ctx, frames).Should(Receive(&res))
 				want := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				Expect(
-					res.Frame.Get(w.Clocks[keys[0]]).Series[0].TimeRange,
+					res.Frame.Get(w.Clocks()[keys[0]]).Series[0].TimeRange,
 				).To(Equal(want))
 				Expect(res.Frame.Get(keys[0]).Series[0].TimeRange).To(Equal(want))
 				Expect(w.Close()).To(Succeed())
@@ -1976,7 +1976,7 @@ var _ = Describe("Writer", func() {
 				))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(ctx, frames).Should(Receive(&res))
-				stamps := res.Frame.Get(w.Clocks[keys[0]]).Series[0]
+				stamps := res.Frame.Get(w.Clocks()[keys[0]]).Series[0]
 				Expect(stamps.Len()).To(Equal(int64(3)))
 				Expect(res.Frame.Get(keys[0]).Series[0].Alignment).To(
 					Equal(stamps.Alignment),
