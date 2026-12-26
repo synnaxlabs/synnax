@@ -422,6 +422,30 @@ var _ = Describe("NamedTable", func() {
 		})
 	})
 
+	Describe("SiblingError", func() {
+		DescribeTable("Should name the kind of the holder with its article", func(
+			t resource.Type,
+			kind string,
+		) {
+			sibling := group.Sibling{Name: "PLC"}
+			Expect(group.SiblingError(gorp.UniqueError{
+				Holder: gorp.NewTarget(string(t), "1"),
+				Value:  sibling,
+				Held:   sibling,
+			})).To(MatchError("name: " + kind + " named PLC already exists"))
+		},
+			Entry("CAN bus", resource.TypeCANBus, "a CAN bus"),
+			Entry("EtherCAT master", resource.TypeEtherCATMaster, "an EtherCAT master"),
+			Entry("EtherCAT slave", resource.TypeEtherCATSlave, "an EtherCAT slave"),
+			Entry("HTTP server", resource.TypeHTTPServer, "an HTTP server"),
+			Entry("MQTT broker", resource.TypeMqttBroker, "an MQTT broker"),
+			Entry("NI chassis", resource.TypeNIChassis, "an NI chassis"),
+			Entry("NI device", resource.TypeNIDevice, "an NI device"),
+			Entry("OPC UA server", resource.TypeOPCUAServer, "an OPC UA server"),
+			Entry("RTSP camera", resource.TypeRTSPCamera, "an RTSP camera"),
+		)
+	})
+
 	Describe("Rename", func() {
 		DescribeTable("Should name the kind of the record and both names", func(
 			t resource.Type,

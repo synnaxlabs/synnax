@@ -158,9 +158,12 @@ var _ = Describe("Duplicate names of an older release", func() {
 		const name = "NI 9205"
 		var module ni.Device
 		rk := rack.NewKey(n.Identity.HostKey, 1)
-		Expect(gorp.WrapWriter[chassis.Key, *chassis.Chassis](n.DB).Set(
-			ctx, &chassis.Chassis{Key: uuid.New(), Rack: rk, Name: name, Model: "PXIe"},
-		)).To(Succeed())
+		for i := range 2 {
+			c := chassis.Chassis{Key: uuid.New(), Rack: rk, Name: name, Model: "PXIe"}
+			c.ResourceName = fmt.Sprintf("Chassis%d", i)
+			Expect(gorp.WrapWriter[chassis.Key, *chassis.Chassis](n.DB).Set(ctx, &c)).
+				To(Succeed())
+		}
 		for i := range 2 {
 			module = ni.Device{Key: uuid.New(), Rack: rk, Name: name, Model: name}
 			module.ResourceName = fmt.Sprintf("Dev%d", i)
@@ -180,7 +183,9 @@ var _ = Describe("Duplicate names of an older release", func() {
 		var chassisStored []chassis.Chassis
 		Expect(l.NI.Chassis.NewRetrieve().Entries(&chassisStored).Exec(ctx, n.DB)).
 			To(Succeed())
-		Expect(chassisStored).To(ConsistOf(HaveField("Name", name)))
+		Expect(chassisStored).To(ConsistOf(
+			HaveField("Name", name), HaveField("Name", name+" (3)"),
+		))
 		var modules []ni.Device
 		Expect(l.NI.Devices.NewRetrieve().Entries(&modules).Exec(ctx, n.DB)).
 			To(Succeed())
@@ -190,6 +195,7 @@ var _ = Describe("Duplicate names of an older release", func() {
 		Expect(told(ctx, l)[0].Description).To(SatisfyAll(
 			ContainSubstring("\n- NI device `NI 9205` is now `NI 9205 (1)`"),
 			ContainSubstring("\n- NI device `NI 9205` is now `NI 9205 (2)`"),
+			ContainSubstring("\n- NI chassis `NI 9205` is now `NI 9205 (3)`"),
 		))
 		By("renaming the status of a device with it")
 		var owned status.Status[any]
