@@ -73,7 +73,7 @@ const STATE_PART = 0.4;
 const stateBox = (cell: box.Box): box.Box => {
   const free = box.width(cell) - ICON_SIZE - 4 * PADDING;
   return box.construct(
-    { x: box.left(cell) + PADDING, y: box.top(cell) },
+    { x: PADDING, y: 0 },
     { width: Math.max(0, Math.round(free * STATE_PART)), height: box.height(cell) },
   );
 };

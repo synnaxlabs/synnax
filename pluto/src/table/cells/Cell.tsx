@@ -16,7 +16,7 @@ import { transform, useShift } from "@/table/shift";
 
 export interface CellProps extends PropsWithChildren {
   cellKey: string;
-  /** The stored size of the cell, and its place in the table. */
+  /** The stored size of the cell, from its own top left. */
   box: box.Box;
   /** Rounding of the corners in px. */
   borderRadius?: border.CrudeRadius;

@@ -59,7 +59,7 @@ const footerOf = (bottomInset: number): number => bottomInset + BAR_BOTTOM + BAR
 const barBox = (cell: box.Box, bottomInset: number): box.Box => {
   const inset = Math.min(BAR_INSET, box.width(cell) / 4);
   return box.construct(
-    { x: box.left(cell) + inset, y: box.bottom(cell) - footerOf(bottomInset) },
+    { x: inset, y: box.height(cell) - footerOf(bottomInset) },
     { width: box.width(cell) - 2 * inset, height: BAR_HEIGHT },
   );
 };
@@ -75,7 +75,7 @@ interface BarProps {
 const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
   const bar = barBox(cell, bottomInset);
   const style: CSSProperties = {
-    left: box.left(bar) - box.left(cell),
+    left: box.left(bar),
     bottom: BAR_BOTTOM + bottomInset,
     width: box.width(bar),
     height: BAR_HEIGHT,
@@ -265,7 +265,7 @@ const TextReadout = (props: KindProps): ReactElement => {
     fill,
     aetherKey: cellKey,
     box: box.construct(
-      { x: box.left(b) + TEXT_INSET, y: box.top(b) },
+      { x: TEXT_INSET, y: 0 },
       { width: Math.max(box.width(b) - 2 * TEXT_INSET, 0), height: box.height(b) },
     ),
     justify: "center",

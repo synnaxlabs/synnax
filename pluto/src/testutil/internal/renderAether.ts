@@ -25,6 +25,8 @@ import { canvasTest } from "@/vis/render/testutil";
 export interface MountChild {
   type: string;
   state: record.Unknown;
+  /** Children to mount under the child. */
+  children?: Record<string, MountChild>;
 }
 
 /** Constructor + static-schema shape every component passed to {@link renderAether}
@@ -134,8 +136,13 @@ export const renderAether = <C extends ComponentClass>(
   const componentPath = [...stack.basePath, key];
   stack.driver.update(componentPath, Component.TYPE, initialState as record.Unknown);
 
-  for (const [childKey, child] of Object.entries(children))
-    stack.driver.update([...componentPath, childKey], child.type, child.state);
+  const mountUnder = (path: string[], under: Record<string, MountChild>): void =>
+    Object.entries(under).forEach(([childKey, child]) => {
+      const childPath = [...path, childKey];
+      stack.driver.update(childPath, child.type, child.state);
+      mountUnder(childPath, child.children ?? {});
+    });
+  mountUnder(componentPath, children);
 
   const component = stack.driver.find<InstanceType<C>>(componentPath);
   // Component (the public type) and Leaf<S> (typed state access) are two views of the

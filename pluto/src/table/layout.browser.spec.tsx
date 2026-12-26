@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, id, notation, text } from "@synnaxlabs/x";
+import { box, color, id, notation, text, type xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -69,7 +69,7 @@ const REGION = { width: 600, height: 400 };
 const setup = async (options: TableOptions = {}) =>
   await layoutOf(await createTable(options));
 
-const layoutOf = async (key: table.Key) => {
+const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
   const Synnax = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
@@ -80,7 +80,7 @@ const layoutOf = async (key: table.Key) => {
       ...stringValue.REGISTRY,
     },
     telemFactories: [],
-    renderContext: canvasTest.record(),
+    renderContext: recorder,
   });
   const Layout = (props: Omit<Table.TableProps, "visible">): ReactElement => (
     <Synnax>
@@ -162,6 +162,70 @@ describe("Table layout", () => {
       const painted = await first;
       await expect.poll(() => box.center(cellsBox())).toEqual(CENTER);
       expect(painted).toEqual(box.construct(get("#top-left")));
+    });
+  });
+
+  describe("the values that the canvas draws", () => {
+    const CELLS = ["top-left", "top-right", "bottom-left", "bottom-right"];
+
+    const renderReadouts = async (props: Partial<Table.TableProps>) => {
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "values",
+        rows: ["top", "bottom"].map((row, y) => ({
+          key: row,
+          size: 40 + 10 * y,
+          cells: ["left", "right"].map((col) => ({
+            key: `${row}-${col}`,
+            config: { variant: "readout" },
+          })),
+        })),
+        columns: [{ size: 50 }, { size: 100 }],
+      });
+      const recorder = canvasTest.record();
+      const Layout = await layoutOf(key, recorder);
+      const { rerender } = await renderThemed(<Layout {...props} />);
+      // Each readout has no channel, so it draws dashes at the place of its cell.
+      const drawn = (): xy.XY[] => {
+        const { calls } = recorder.upper2d.raw;
+        const from = calls.length;
+        const request = recorder.loopCalls.at(-1)?.args[0];
+        request?.render([request.region]);
+        return calls
+          .slice(from)
+          .filter(({ op }) => op === "setTransform")
+          .map(({ args }) => ({ x: Number(args[4]), y: Number(args[5]) }));
+      };
+      const cells = (): xy.XY[] =>
+        CELLS.map((cell) => box.topLeft(box.construct(get(`#${cell}`))));
+      return {
+        drawn,
+        cells,
+        rerender: (p: typeof props) => rerender(<Layout {...p} />),
+      };
+    };
+
+    it("should be over their cells when the labels show and when they hide", async () => {
+      const { drawn, cells, rerender } = await renderReadouts({
+        showIndicators: false,
+      });
+      await expect.poll(drawn).toEqual(cells());
+      await rerender({ showIndicators: true, editable: true });
+      await expect.element(page.getByLabelText("Resize column A")).toBeInTheDocument();
+      await expect.poll(() => drawn()).toEqual(cells());
+    });
+
+    it("should follow their cells when a column before them grows", async () => {
+      const { drawn, cells } = await renderReadouts({
+        showIndicators: true,
+        editable: true,
+        centered: false,
+      });
+      const [, before] = cells();
+      await userEvent.dblClick(page.getByLabelText("Resize column A"));
+      await expect.poll(() => cells()[1].x).toBeGreaterThan(before.x);
+      await expect.poll(() => drawn()).toEqual(cells());
     });
   });
 

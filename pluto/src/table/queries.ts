@@ -64,9 +64,7 @@ export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
-export const useRows = Scope.bindHook(
-  createSelector(({ rows }) => layoutOf(rows), deep.equal),
-);
+export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
 
 export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns));
 

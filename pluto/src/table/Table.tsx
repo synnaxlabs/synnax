@@ -88,7 +88,7 @@ const displacedCells = (
   rows.forEach((row, y) =>
     row.cells.forEach((cellKey, x) => {
       if ((rowShifts?.[y] ?? 0) !== 0 || (colShifts?.[x] ?? 0) !== 0)
-        keys.push(cellKey, Cell.redlineKey(cellKey), Cell.stateKey(cellKey));
+        keys.push(cellKey);
     }),
   );
   return keys;
@@ -102,6 +102,10 @@ const centerOffset = (space: number, cells: number, indicatorSize: number): numb
 // useSizes is a hook because the compiler caches a hook's result, which keeps the rows
 // from rendering on each change of the selection.
 const useSizes = (items: Sized[]): number[] => items.map(({ size }) => size);
+
+// useSized drops what the canvas does not need, such as the cells of a row.
+const useSized = (items: Sized[]): Sized[] =>
+  items.map(({ key, size }) => ({ key, size }));
 
 // arrange returns the items in the order that a move in progress gives them.
 const arrange = <T,>(items: T[], move: Move.Plan | null): T[] =>
@@ -330,13 +334,24 @@ export const Table = ({
     confirmLosses,
   });
 
+  const sizedRows = useSized(rows);
+  const sizedColumns = useSized(columns);
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
     type: aetherTable.Table.TYPE,
     schema: aetherTable.Table.stateZ,
-    initialState: { region: box.ZERO, visible },
+    initialState: {
+      region: box.ZERO,
+      visible,
+      rows: sizedRows,
+      columns: sizedColumns,
+    },
   });
 
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
+  useEffect(
+    () => setState((s) => ({ ...s, rows: sizedRows, columns: sizedColumns })),
+    [sizedRows, sizedColumns],
+  );
 
   // The browser reports a size right before it paints. React renders a store change
   // before that paint and a state update after it, so state would draw a centered table
@@ -521,20 +536,18 @@ export const Table = ({
   const { x: offsetX, y: offsetY } = offset;
   // The canvas moves the whole table, so a new offset renders no cell again.
   useLayoutEffect(
-    () => setState((s) => ({ ...s, offset: { x: offsetX, y: offsetY } })),
-    [offsetX, offsetY],
+    () =>
+      setState((s) => ({
+        ...s,
+        offset: { x: offsetX + indicatorSize, y: offsetY + indicatorSize },
+      })),
+    [offsetX, offsetY, indicatorSize],
   );
   const frameStyle =
     offset.x === 0 && offset.y === 0
       ? undefined
       : { transform: `translate(${offset.x}px, ${offset.y}px)` };
 
-  const rowYs: number[] = [];
-  let rowYCursor = indicatorSize;
-  for (const row of rows) {
-    rowYs.push(rowYCursor);
-    rowYCursor += row.size;
-  }
   return (
     <div
       className={CSS.cls(CSS.B("table-surface"), className)}
@@ -621,9 +634,7 @@ export const Table = ({
                         itemKey={row.key}
                         resourceKey={key}
                         cells={row.cells}
-                        columns={colSizes}
-                        x={indicatorSize}
-                        y={rowYs[rowIndex]}
+                        columns={columns}
                         size={row.size}
                         selected={touched.rows.includes(rowIndex)}
                         editable={editable}

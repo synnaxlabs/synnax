@@ -8,11 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { type border, box } from "@synnaxlabs/x";
+import { type border, box, xy } from "@synnaxlabs/x";
 import { memo, type ReactElement } from "react";
 
 import { Color } from "@/color";
+import { Aether } from "@/aether";
 import { CSS } from "@/css";
+import { table as aetherTable } from "@/table/aether";
 import type { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
@@ -26,13 +28,9 @@ export interface RowProps extends Pick<
 > {
   index: number;
   size: number;
-  /** The x position of the row's first cell in the table. */
-  x: number;
-  /** The y position of the row in the table. */
-  y: number;
   resourceKey: table.Key;
   cells: string[];
-  columns: number[];
+  columns: table.Column[];
   editable: boolean;
   /** True when the row holds a selected cell. */
   selected: boolean;
@@ -56,8 +54,6 @@ export const Row = memo(
     index,
     itemKey,
     size,
-    x,
-    y,
     resourceKey,
     cells,
     columns,
@@ -74,12 +70,6 @@ export const Row = memo(
     shift = 0,
     colShifts,
   }: RowProps): ReactElement => {
-    const cellXs: number[] = [];
-    let xCursor = x;
-    for (let i = 0; i < cells.length; i++) {
-      cellXs.push(xCursor);
-      xCursor += columns[i];
-    }
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
     const borderRadii = cells.map((_, i): border.CrudeRadius | undefined => {
@@ -114,10 +104,9 @@ export const Row = memo(
             key={cellKey}
             resourceKey={resourceKey}
             row={itemKey}
+            column={columns[i].key}
             cellKey={cellKey}
-            x={cellXs[i]}
-            y={y}
-            width={columns[i]}
+            width={columns[i].size}
             height={size}
             borderRadius={borderRadii[i]}
             bottomInset={bottomInsets[i]}
@@ -136,9 +125,8 @@ Row.displayName = "Row";
 interface VariantCellProps {
   resourceKey: table.Key;
   row: string;
+  column: string;
   cellKey: string;
-  x: number;
-  y: number;
   width: number;
   height: number;
   borderRadius?: border.CrudeRadius;
@@ -152,17 +140,16 @@ interface VariantCellProps {
 // VariantCell is the bridge between the connected Table and the per-variant cell
 // components in @/table/cells. The variant component renders its own <td> (via the Cell
 // primitive); VariantCell wires it to Flux state and a dispatch-backed onChange
-// handler. It takes x/y/width/height as primitives (not a Box) so the memo barrier
-// compares stable scalars; the Box is constructed once per geometry change inside.
+// handler. It takes no position, so a resize renders only the cells of the row or column
+// that it resizes. The table on the canvas places what the cell draws there.
 // Selection is read via Selection.useIsMember so a cell re-renders only when its own
 // selection flips, not on every selection event elsewhere in the table.
 const VariantCell = memo(
   ({
     resourceKey,
     row,
+    column,
     cellKey,
-    x,
-    y,
     width,
     height,
     borderRadius,
@@ -176,7 +163,13 @@ const VariantCell = memo(
     const selected = Selection.useIsMember(cellKey);
     const { dispatch } = useDispatch();
     const resolve = Color.useResolve();
-    const b = box.construct(x, y, width, height);
+    const { path } = Aether.useUnidirectional({
+      aetherKey: cellKey,
+      type: aetherTable.Cell.TYPE,
+      schema: aetherTable.Cell.stateZ,
+      state: { row, column },
+    });
+    const b = box.construct(xy.ZERO, { width, height });
     const shift = { x: shiftX, y: shiftY };
     if (cell == null) return null;
     const { config, fillColor } = cell;
@@ -188,20 +181,22 @@ const VariantCell = memo(
     };
     const Spec = Cell.resolveSpec(config.variant);
     return (
-      <Shift value={shift}>
-        <Spec.Cell
-          cellKey={cellKey}
-          box={b}
-          borderRadius={borderRadius}
-          fill={resolve(fillColor)}
-          bottomInset={bottomInset}
-          selected={selected}
-          editable={editable}
-          onSelect={onSelect}
-          onChange={handleChange}
-          {...config}
-        />
-      </Shift>
+      <Aether.Composite path={path}>
+        <Shift value={shift}>
+          <Spec.Cell
+            cellKey={cellKey}
+            box={b}
+            borderRadius={borderRadius}
+            fill={resolve(fillColor)}
+            bottomInset={bottomInset}
+            selected={selected}
+            editable={editable}
+            onSelect={onSelect}
+            onChange={handleChange}
+            {...config}
+          />
+        </Shift>
+      </Aether.Composite>
     );
   },
 );
