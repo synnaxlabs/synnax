@@ -16,7 +16,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import {
   type CSSProperties,
   type FC,
@@ -72,7 +72,7 @@ interface RenderOptions {
 }
 
 // The schematic fills its parent, and React Flow shows no symbol without a size.
-const SIZE: CSSProperties = { width: 1000, height: 500 };
+const SIZE: CSSProperties = { width: 400, height: 300 };
 
 const renderSchematic = async (
   nodes: schematic.New["nodes"] = PUMP,
@@ -773,6 +773,40 @@ describe("Schematic", () => {
     });
   });
 
+  describe("menu", () => {
+    const TANKS: schematic.New["nodes"] = [
+      ...PUMP,
+      { key: "n2", position: { x: 200, y: 0 }, config: { variant: "tank" } },
+    ];
+    const GROUP: schematic.New["nodes"] = [
+      { key: "g1", position: xy.ZERO, config: { variant: "group_box" } },
+      ...TANKS.map((n) => ({ ...n, parent: "g1" })),
+    ];
+    const ALL = ["g1", "n1", "n2"];
+
+    it.each([
+      ["Duplicate", "CtrlD", TANKS, ["n1", "n2"], 4],
+      ["Group", "CtrlG", TANKS, ["n1", "n2"], 3],
+      ["Ungroup", "CtrlShiftG", GROUP, ALL, 2],
+    ])(
+      "should show the keys of %s and edit the schematic",
+      async (name, keys, nodes, selected, count) => {
+        const { key, utils } = await renderSchematic(nodes, { selected });
+        await utils.findByText("Pump");
+        const node = utils.container.querySelector(".react-flow__node[data-id='n1']");
+        assertDefined(node);
+        fireEvent.contextMenu(node);
+        const item = (await utils.findByText(name)).closest("button");
+        assertDefined(item);
+        expect(within(item).getByLabelText("shortcut").textContent).toBe(keys);
+        fireEvent.click(item);
+        await waitFor(async () =>
+          expect((await client.schematics.retrieve({ key })).nodes).toHaveLength(count),
+        );
+      },
+    );
+  });
+
   describe("group lock", () => {
     const createGroup = (locked: boolean): schematic.New["nodes"] => [
       {
@@ -1265,7 +1299,7 @@ describe("Schematic", () => {
     expect(await utils.findByText("Heater")).toBeDefined();
   });
 
-  it("should keep the tooltip over the stale badge and close it over the control icon", async () => {
+  it("should close the tooltip of a symbol over its control icon", async () => {
     const [command, state] = await client.channels.create(
       [id.create(), id.create()].map((name) => ({
         name,
@@ -1287,14 +1321,12 @@ describe("Schematic", () => {
       ],
       { editable: false, lens: "controls", registry: STALE_REGISTRY },
     );
-    // React Flow hides unmeasured nodes, so role queries cannot see the badge.
-    const badge = await waitFor(() => {
-      const el = utils.container.querySelector<HTMLElement>(".pluto-stale-badge");
-      if (el == null) throw new Error("no stale badge yet");
+    const symbol = await waitFor(() => {
+      const el = utils.container.querySelector<HTMLElement>(".pluto-setpoint");
+      if (el == null) throw new Error("no symbol yet");
       return el;
     });
-    // The badge takes no pointer, so the pointer reaches the symbol under it.
-    await userEvent.hover(badge, { force: true });
+    await userEvent.hover(symbol);
     await utils.findByText(command.name, undefined, { timeout: 3000 });
     const icon = utils.container.querySelector<HTMLElement>(".pluto-control-icon");
     if (icon == null) throw new Error("no control icon");
@@ -1353,9 +1385,9 @@ describe("Schematic", () => {
     },
   );
 
-  // Renders a valve whose state matches no command, hovers it until the tooltip shows,
-  // and clicks it to open its command menu.
-  const openValveMenu = async () => {
+  // Renders a valve whose state matches no command, in view mode. Its tooltip gives the
+  // stale timeout.
+  const renderValve = async () => {
     const { utils } = await renderSchematic(
       [
         {
@@ -1382,6 +1414,20 @@ describe("Schematic", () => {
       if (el == null) throw new Error("no symbol button yet");
       return el;
     });
+    return { utils, button };
+  };
+
+  // A pointer that rests on a symbol while the schematic leaves edit mode moves with no
+  // enter before it.
+  it("should show the tooltip for a pointer that already rests on a symbol", async () => {
+    const { utils, button } = await renderValve();
+    fireEvent.mouseMove(button);
+    await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
+  });
+
+  // Hovers the valve until its tooltip shows, and clicks it to open its command menu.
+  const openValveMenu = async () => {
+    const { utils, button } = await renderValve();
     await userEvent.hover(button);
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
     fireEvent.click(button);

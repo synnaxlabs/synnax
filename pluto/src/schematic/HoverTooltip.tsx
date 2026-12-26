@@ -43,17 +43,18 @@ export const HoverTooltip = (): ReactElement | null => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (domNode == null) return;
-    // The control icon is inside the node and has a tooltip of its own.
-    const handleOver = ({ target }: MouseEvent): void => {
+    // The control icon is inside the node and has a tooltip of its own. A pointer that
+    // rests on a symbol while the schematic leaves edit mode sends moves, but no enter.
+    const handleMove = ({ target }: MouseEvent): void => {
       const el = target instanceof Element ? target : null;
       const overControl = el?.closest(CONTROL_ICON_SELECTOR) != null;
       setAnchor(overControl ? null : (el?.closest<HTMLElement>(NODE_SELECTOR) ?? null));
     };
     const handleLeave = (): void => setAnchor(null);
-    domNode.addEventListener("mouseover", handleOver);
+    domNode.addEventListener("mousemove", handleMove);
     domNode.addEventListener("mouseleave", handleLeave);
     return () => {
-      domNode.removeEventListener("mouseover", handleOver);
+      domNode.removeEventListener("mousemove", handleMove);
       domNode.removeEventListener("mouseleave", handleLeave);
     };
   }, [domNode]);
