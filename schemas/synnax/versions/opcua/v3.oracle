@@ -51,23 +51,16 @@ WriteChannel = v2.WriteChannel
 Sampling = v2.Sampling
 
 ReadConfig struct extends v2.ReadConfig {
-    device           opcua_server.Key? {
+    device   opcua_server.Key? {
         @doc value "is the key of the OPC UA server the task reads from, if any."
     }
-    channels         ReadChannel[]     {
+    channels ReadChannel[]     {
         @doc value "are the OPC UA nodes the task acquires."
     }
-    time             TimeNode?         {
+    time     TimeNode?         {
         @doc value """
             is the node that gives the time of each read. When absent, the Driver stamps
             each read.
-        """
-    }
-    nan_fill_enabled bool = false {
-        @doc value """
-            is true when a bad value of a float channel is written as NaN. When false, a
-            bad value skips the read for every stored channel, or only its channel when
-            that channel is virtual.
         """
     }
 

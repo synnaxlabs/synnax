@@ -131,8 +131,8 @@ struct ReadConfig : public ::synnax::task::ReadConfig {
     /// Driver stamps each read.
     std::optional<TimeNode> time;
     /// @brief nan_fill_enabled is true when a bad value of a float channel is written
-    /// as NaN. When false, a bad value skips the read for every stored channel, or only
-    /// its channel when that channel is virtual.
+    /// as NaN. When false, a bad value skips the read for every channel that shares its
+    /// index.
     bool nan_fill_enabled = false;
 
     ReadConfig() {

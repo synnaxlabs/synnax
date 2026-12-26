@@ -120,8 +120,7 @@ ReadConfig struct extends task.ReadConfig {
     nan_fill_enabled bool = false {
         @doc value """
             is true when a bad value of a float channel is written as NaN. When false, a
-            bad value skips the read for every stored channel, or only its channel when
-            that channel is virtual.
+            bad value skips the read for every channel that shares its index.
         """
     }
 

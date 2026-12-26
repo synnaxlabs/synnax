@@ -110,8 +110,7 @@ type ReadConfig struct {
 	// each read.
 	Time *TimeNode `json:"time,omitzero" msgpack:"time,omitempty"`
 	// NaNFillEnabled is true when a bad value of a float channel is written as NaN.
-	// When false, a bad value skips the read for every stored channel, or only its
-	// channel when that channel is virtual.
+	// When false, a bad value skips the read for every channel that shares its index.
 	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
 }
 
