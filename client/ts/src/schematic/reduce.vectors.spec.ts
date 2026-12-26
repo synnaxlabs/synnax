@@ -58,26 +58,25 @@ const sorted = ({ nodes, edges, ...rest }: schematic.Schematic) => ({
   edges: edges.toSorted((a, b) => a.key.localeCompare(b.key)),
 });
 
-describe("reduce vectors", () => {
-  it.each(vectors.cases.filter((c) => c.refused == null))(
-    "should $name, and undo it",
-    ({ before, actions, after }) => {
-      const state = start(before);
-      const { next, inverse } = reduce(state, actions);
-      if (after == null) {
-        expect(next).toBe(state);
-        expect(inverse).toEqual([]);
-        return;
-      }
-      expect(next).toEqual(start({ ...before, ...after }));
-      expect(sorted(schematic.reduceAll(next, inverse).next)).toEqual(sorted(state));
-    },
-  );
+const casesOf = (refused: boolean) =>
+  vectors.cases
+    .filter((c) => (c.refused != null) === refused)
+    .map((c) => [c.name, c] as const);
 
-  it.each(vectors.cases.filter((c) => c.refused != null))(
-    "should $name",
-    ({ before, actions }) => {
-      expect(() => reduce(start(before), actions)).toThrow("[Schematic] - a path into");
-    },
-  );
+describe("reduce vectors", () => {
+  it.each(casesOf(false))("should %s, and undo it", (_, { before, actions, after }) => {
+    const state = start(before);
+    const { next, inverse } = reduce(state, actions);
+    if (after == null) {
+      expect(next).toBe(state);
+      expect(inverse).toEqual([]);
+      return;
+    }
+    expect(next).toEqual(start({ ...before, ...after }));
+    expect(sorted(schematic.reduceAll(next, inverse).next)).toEqual(sorted(state));
+  });
+
+  it.each(casesOf(true))("should %s", (_, { before, actions }) => {
+    expect(() => reduce(start(before), actions)).toThrow("[Schematic] - a path into");
+  });
 });
