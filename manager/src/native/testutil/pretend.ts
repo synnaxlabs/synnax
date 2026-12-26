@@ -321,6 +321,7 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     pretendSnapshot("running", {
       snapshot: {
         latest: "0.64.0",
+        refused: "0.64.0",
         update: pretendUpdate({
           phase: "failed",
           step: "restore",
@@ -330,6 +331,8 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         }),
       },
     }),
+  update_dismissed: () =>
+    pretendSnapshot("running", { snapshot: { latest: "0.64.0", refused: "0.64.0" } }),
   update_checked: () => pretendSnapshot("running", { snapshot: { check: "done" } }),
   update_unknown: () => pretendSnapshot("running", { snapshot: { check: "failed" } }),
   go_back: () => pretendSnapshot("running", { state: { goBack: PRETEND_GO_BACK } }),

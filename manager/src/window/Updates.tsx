@@ -61,7 +61,7 @@ const Waiting = ({ onAsk }: UpdatesProps): ReactElement => {
 
 const Offer = ({ onAsk }: UpdatesProps): ReactElement | null => {
   const core = Native.useCore();
-  const { latest, state, update } = core;
+  const { latest, refused, state, update } = core;
   const waiting = Core.isWaiting(core);
   if (update?.phase === "running")
     return (
@@ -85,6 +85,13 @@ const Offer = ({ onAsk }: UpdatesProps): ReactElement | null => {
         <Icon.Download />
         Update to {latest}
       </Button.Button>
+    );
+  // The failure has the same button until the person dismisses it.
+  if (latest != null && latest === refused && update == null && Core.canUpdate(core))
+    return (
+      <Change.Button size="tiny" change={{ type: "retry_update" }}>
+        Allow {refused} again
+      </Change.Button>
     );
   if (latest == null && Core.canAsk("go_back", core))
     return (

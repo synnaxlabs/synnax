@@ -295,11 +295,10 @@ describe("questions", () => {
     });
 
     it("should not offer a version that the Core refuses, only a newer one", () => {
-      const update = pretendUpdate({ phase: "failed", refused: true });
       const offers = (question: Core.Question, latest: string): boolean =>
         Core.canAsk(
           question,
-          pretendSnapshot("running", { snapshot: { update, latest } }),
+          pretendSnapshot("running", { snapshot: { refused: "0.64.0", latest } }),
         );
       expect(offers("update", "0.64.0")).toBe(false);
       expect(offers("update", "0.64.1")).toBe(true);

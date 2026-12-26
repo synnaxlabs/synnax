@@ -125,6 +125,10 @@ pub struct Snapshot {
     /// The last update, as the updater wrote it. None when the pages need not show it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<Value>,
+    /// The version that the Core refuses until an administrator allows it again, also
+    /// once the person dismissed the update that failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<Version>,
     /// The newest release, when it is newer than the Core.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latest: Option<Version>,
@@ -152,6 +156,7 @@ impl Snapshot {
             hold: None,
             request: None,
             update: None,
+            refused: None,
             latest: None,
             check: None,
             file: None,
@@ -178,11 +183,7 @@ impl Snapshot {
 
     /// Returns the newest release, unless the Core went back from it and refuses it now.
     pub fn offer(&self) -> Option<Version> {
-        self.latest.filter(|latest| {
-            self.update.as_ref().is_none_or(|update| {
-                update["refused"] != true || update["to"] != latest.to_string()
-            })
-        })
+        self.latest.filter(|latest| self.refused != Some(*latest))
     }
 
     /// Returns whether a Core that works still has the password that it made itself.

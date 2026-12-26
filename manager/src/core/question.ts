@@ -34,7 +34,7 @@ export type Question = z.infer<typeof questionZ>;
 
 /** @returns whether the question still makes sense. */
 export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
-  const { condition, state, latest, update } = snapshot;
+  const { condition, state, latest, refused, update } = snapshot;
   const connections = readConnections(snapshot);
   switch (question) {
     case "stop":
@@ -50,11 +50,8 @@ export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
       return connections?.otherComputers === false;
     case "other_computers_off":
       return connections?.otherComputers === true;
-    case "update": {
-      // The Core refuses this version until an administrator allows it again.
-      const refused = update?.refused === true && update.to === latest;
-      return canUpdate(snapshot) && latest != null && !refused;
-    }
+    case "update":
+      return canUpdate(snapshot) && latest != null && latest !== refused;
     case "update_file":
       return canUpdate(snapshot);
     case "resume_update":

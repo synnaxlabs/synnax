@@ -450,6 +450,10 @@ impl Inner {
             .as_ref()
             .is_some_and(|value| value["phase"] == "failed");
         self.failure = updated.filter(|_| failed);
+        self.snapshot.refused = value
+            .as_ref()
+            .filter(|value| value["refused"] == true)
+            .and_then(|value| value["to"].as_str()?.parse().ok());
         let dismissed = self.failure.is_some() && self.failure == self.dismissed;
         self.snapshot.update = value.filter(|_| !dismissed);
         updating
@@ -649,12 +653,35 @@ mod tests {
         assert!(!inner.show_update(update("failed", 5), false, Some("0.63.0")));
         assert_eq!(phase(&inner), Some(&json!("failed")));
         assert_eq!(inner.failure, Some(5));
+        assert_eq!(inner.snapshot.refused, None);
         inner.dismissed = inner.failure;
         inner.show_update(update("failed", 5), false, Some("0.63.0"));
         assert_eq!(phase(&inner), None);
         // The next update fails too.
         inner.show_update(update("failed", 6), false, Some("0.63.0"));
         assert_eq!(phase(&inner), Some(&json!("failed")));
+    }
+
+    #[test]
+    fn offers_no_refused_version_after_the_person_dismissed_its_failure() {
+        let refused = || {
+            let mut file = update("failed", 5).unwrap();
+            file.value["refused"] = json!(true);
+            Some(file)
+        };
+        let mut inner = inner();
+        inner.snapshot.latest = "0.64.0".parse().ok();
+        assert_eq!(inner.snapshot.offer(), inner.snapshot.latest);
+        for dismissed in [None, Some(5)] {
+            inner.dismissed = dismissed;
+            inner.show_update(refused(), false, Some("0.63.0"));
+            assert_eq!(inner.snapshot.update.is_none(), dismissed.is_some());
+            assert_eq!(inner.snapshot.refused, inner.snapshot.latest);
+            assert_eq!(inner.snapshot.offer(), None);
+        }
+        // An administrator allows the version again, which removes the file.
+        inner.show_update(None, false, Some("0.63.0"));
+        assert_eq!(inner.snapshot.offer(), inner.snapshot.latest);
     }
 
     #[test]
