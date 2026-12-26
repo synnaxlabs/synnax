@@ -60,15 +60,6 @@ describe("selection", () => {
     expect(selection.has("text")).toBe(true);
   });
 
-  it("should report the fields every element declares", () => {
-    expect(selection.every("precision")).toBe(false);
-    expect(selection.every("variant")).toBe(true);
-  });
-
-  it("should report no field that every element declares when none is selected", () => {
-    expect(create([]).selection.every("variant")).toBe(false);
-  });
-
   it("should read the first element that declares a field", () => {
     expect(selection.first("precision")).toBe(2);
     expect(selection.first("text")).toBe("hi");

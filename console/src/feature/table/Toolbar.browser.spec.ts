@@ -9,6 +9,7 @@
 
 import {
   type color as clientColor,
+  DataType,
   type Synnax as Client,
   table,
 } from "@synnaxlabs/client";
@@ -20,7 +21,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Table } from "@synnaxlabs/pluto";
-import { color, TimeSpan } from "@synnaxlabs/x";
+import { color, TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -1030,6 +1031,55 @@ describe("table/Toolbar", () => {
         }),
     });
     await screen.findByText("Arrange");
+    expect(screen.queryByText("Redline")).toBeNull();
+  });
+
+  it("hides the redline when a selected readout shows text", async () => {
+    const channel = await client.channels.create({
+      name: uniqueName("text"),
+      dataType: DataType.STRING,
+      virtual: true,
+    });
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout" },
+          b: { variant: "readout", channel: channel.key },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
+    });
+    await screen.findByText("Number format");
+    await waitFor(() => expect(screen.queryByText("Redline")).toBeNull());
+  });
+
+  it("hides the redline when a selected readout shows names", async () => {
+    const enumeration = await client.enumerations.create({
+      name: uniqueName("states"),
+      entries: [{ key: uuid.create(), value: 0, name: "Off" }],
+    });
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout" },
+          b: { variant: "readout", enumeration: enumeration.key },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
+    });
+    await screen.findByText("Number format");
     expect(screen.queryByText("Redline")).toBeNull();
   });
 

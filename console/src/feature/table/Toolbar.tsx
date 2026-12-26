@@ -24,6 +24,7 @@ import {
   Color,
   Panel as PPanel,
   Properties,
+  Readout,
   Staleness,
   Table,
   Value,
@@ -311,7 +312,13 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const levels = selection.values("level");
   const tabs: Properties.TabKey[] = ["arrange", "style"];
   if (timeouts.length > 0 || precisions.length > 0) tabs.push("telemetry");
-  const hasRedline = selection.every("redline");
+  const readouts = Array.from(cellsByKey.values()).filter(
+    (cell) => cell.variant === "readout",
+  );
+  const kinds = Readout.useKinds(readouts);
+  // Only a number draws a redline.
+  const hasRedline =
+    readouts.length === cellsByKey.size && kinds.every((kind) => kind === "number");
   if (hasRedline) tabs.push("redline");
   const reach = ({ length }: unknown[]): ReactElement => (
     <MultiEdit.Reach count={length} total={cellsByKey.size} />
