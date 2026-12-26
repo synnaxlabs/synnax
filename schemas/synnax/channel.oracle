@@ -116,6 +116,7 @@ Channel struct {
         @doc value     "is the project that holds the channel. Absent when Core-wide."
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
