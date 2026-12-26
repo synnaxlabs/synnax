@@ -13,6 +13,7 @@ import { telem } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import { ranger } from "@/ranger";
 
 export enum WriterCommand {
   Open = 0,
@@ -57,3 +58,139 @@ export interface HistoryChangeZ extends HistoryChangeZSchema {}
  */
 export const historyChangeZ: HistoryChangeZ = historyChangeZSchema;
 export interface HistoryChange extends z.infer<typeof historyChangeZ> {}
+const deleteRequestZSchema = z.object({
+  /** keys are the keys of the channels to delete samples from. */
+  keys: channel.keyZ.array().default(() => []),
+  /** names are the names or paths of more channels to delete samples from. */
+  names: z
+    .string()
+    .array()
+    .default(() => []),
+  /** bounds is the time range to delete. */
+  bounds: telem.timeRangeZ,
+  /**
+   * keepRanges is true to keep the samples inside every range, also one that the caller
+   * cannot retrieve.
+   */
+  keepRanges: z.boolean().default(false),
+});
+type DeleteRequestZSchema = typeof deleteRequestZSchema;
+export interface DeleteRequestZ extends DeleteRequestZSchema {}
+/**
+ * DeleteRequest asks to delete the samples of channels in a time range, or to preview
+ * that delete.
+ */
+export const deleteRequestZ: DeleteRequestZ = deleteRequestZSchema;
+export interface DeleteRequest extends z.infer<typeof deleteRequestZ> {}
+const rangeLossZSchema = z.object({
+  /** key is the key of the range. */
+  key: ranger.keyZ,
+  /** name is the name of the range. */
+  name: z.string(),
+  /** size is the disk space of the samples in the range that the delete takes. */
+  size: telem.sizeZ,
+});
+type RangeLossZSchema = typeof rangeLossZSchema;
+export interface RangeLossZ extends RangeLossZSchema {}
+/** RangeLoss is what a delete takes from a range. */
+export const rangeLossZ: RangeLossZ = rangeLossZSchema;
+export interface RangeLoss extends z.infer<typeof rangeLossZ> {}
+const diskUsageRequestZSchema = z.object({
+  /** keys are the keys of the channels to measure. */
+  keys: channel.keyZ.array().default(() => []),
+  /** names are the names or paths of more channels to measure. */
+  names: z
+    .string()
+    .array()
+    .default(() => []),
+  /** timeRanges are the time ranges to measure. With none, it measures all time. */
+  timeRanges: telem.timeRangeZ.array().default(() => []),
+});
+type DiskUsageRequestZSchema = typeof diskUsageRequestZSchema;
+export interface DiskUsageRequestZ extends DiskUsageRequestZSchema {}
+/**
+ * DiskUsageRequest asks for the disk space of the samples of channels. With no keys and
+ * no names, it asks for each channel that the caller can retrieve.
+ */
+export const diskUsageRequestZ: DiskUsageRequestZ = diskUsageRequestZSchema;
+export interface DiskUsageRequest extends z.infer<typeof diskUsageRequestZ> {}
+const usageZSchema = z.object({
+  /** size is the disk space of the samples in the time ranges. */
+  size: telem.sizeZ,
+  /**
+   * deleted is the disk space that deleted samples, at any time, still use in files
+   * that hold other samples.
+   */
+  deleted: telem.sizeZ,
+  /** stored is the time from the first to the last sample. Absent with no samples. */
+  stored: telem.timeRangeZ.optional(),
+});
+type UsageZSchema = typeof usageZSchema;
+export interface UsageZ extends UsageZSchema {}
+/** Usage is the disk space of samples. */
+export const usageZ: UsageZ = usageZSchema;
+export interface Usage extends z.infer<typeof usageZ> {}
+const deletePreviewZSchema = z.object({
+  /** size is the disk space of the samples that the delete takes. */
+  size: telem.sizeZ,
+  /**
+   * freed is the disk space that the delete gives back. It is less than size when the
+   * samples share a file with samples that stay.
+   */
+  freed: telem.sizeZ,
+  /**
+   * inRanges is the part of size that lies in ranges, those of hidden_ranges included.
+   * Samples in more than one range count once.
+   */
+  inRanges: telem.sizeZ,
+  /**
+   * ranges are the ranges that lose samples and that the caller can retrieve, in the
+   * order of their starts.
+   */
+  ranges: rangeLossZ.array().default(() => []),
+  /** hiddenRanges is how many ranges lose samples that the caller cannot retrieve. */
+  hiddenRanges: z.uint32(),
+});
+type DeletePreviewZSchema = typeof deletePreviewZSchema;
+export interface DeletePreviewZ extends DeletePreviewZSchema {}
+/**
+ * DeletePreview is what a delete would take. The sizes are estimates, because a preview
+ * reads no samples.
+ */
+export const deletePreviewZ: DeletePreviewZ = deletePreviewZSchema;
+export interface DeletePreview extends z.infer<typeof deletePreviewZ> {}
+
+const channelUsageZSchema = usageZ.extend({
+  key: channel.keyZ,
+});
+type ChannelUsageZSchema = typeof channelUsageZSchema;
+export interface ChannelUsageZ extends ChannelUsageZSchema {}
+export const channelUsageZ: ChannelUsageZ = channelUsageZSchema;
+export interface ChannelUsage extends z.infer<typeof channelUsageZ> {}
+const diskUsageZSchema = z.object({
+  /** channels is the usage of each channel, in the order of their keys. */
+  channels: channelUsageZ.array().default(() => []),
+  /**
+   * clocks is the usage of the timestamps that the Core stores for the channels in no
+   * channel. Timestamps that also time other channels count in full.
+   */
+  clocks: usageZ,
+  /**
+   * timeRanges is the size of the samples and their timestamps in each time range of
+   * the request, in the same order.
+   */
+  timeRanges: telem.sizeZ.array().default(() => []),
+  /**
+   * unread are the channels whose sizes can be too low, because the Core could not read
+   * all the records of their files.
+   */
+  unread: channel.keyZ.array().default(() => []),
+});
+type DiskUsageZSchema = typeof diskUsageZSchema;
+export interface DiskUsageZ extends DiskUsageZSchema {}
+/**
+ * DiskUsage is the disk space of the samples of channels. The size of a time range is
+ * an estimate, because the Core reads no samples for it.
+ */
+export const diskUsageZ: DiskUsageZ = diskUsageZSchema;
+export interface DiskUsage extends z.infer<typeof diskUsageZ> {}

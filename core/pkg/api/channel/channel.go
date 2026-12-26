@@ -915,14 +915,14 @@ func (s *Service) Delete(
 }
 
 // LookUpToAct returns the key of the channel at each of paths
-// (channel.Service.KeysByPaths), as the subject of ctx sees tx to take action on the
+// (channel.Service.KeysByPaths), as the subject of ctx sees snap to take action on the
 // resources of type object that have the keys of the channels. A channel counts when
 // the subject can retrieve it or take action on its resource of type object. A folder
 // counts when the subject can retrieve it or take action on it. It returns no keys for
 // no paths.
 func LookUpToAct(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	rbacSvc *rbac.Service,
 	channels *channel.Service,
 	action access.Action,
@@ -933,13 +933,13 @@ func LookUpToAct(
 		return nil, nil
 	}
 	subject := auth.GetSubject(ctx)
-	policies, err := rbacSvc.NewEnforcer(tx).Policies(ctx, subject)
+	policies, err := rbacSvc.NewEnforcer(snap).Policies(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
 	retrieve := rbac.Allows(subject, policies, access.ActionRetrieve)
 	act := rbac.Allows(subject, policies, action)
-	return channels.KeysByPaths(ctx, tx, func(id resource.ID) bool {
+	return channels.KeysByPaths(ctx, snap, func(id resource.ID) bool {
 		if retrieve(id) {
 			return true
 		}

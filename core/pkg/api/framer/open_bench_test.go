@@ -57,6 +57,7 @@ func openAPI(b *testing.B, layer *service.Layer, db *gorp.DB) *apiframer.Service
 		Rack:        layer.Rack,
 		Task:        layer.Task,
 		Activity:    layer.Activity,
+		Ranger:      layer.Ranger,
 	}))
 }
 

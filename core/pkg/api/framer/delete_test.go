@@ -66,7 +66,7 @@ var _ = Describe("Delete by keys and names", func() {
 	) {
 		byKey, keyHasData := written(ctx)
 		byName, nameHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{byKey.Key()},
 			Names:  []string{byName.Name},
 			Bounds: telem.TimeRangeMax,
@@ -81,7 +81,7 @@ var _ = Describe("Delete by keys and names", func() {
 		both, bothHasData := written(ctx)
 		byName, nameHasData := written(ctx)
 		_, otherHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{both.Key()},
 			Names:  []string{both.Name, byName.Name},
 			Bounds: telem.TimeRangeMax,
@@ -95,7 +95,7 @@ var _ = Describe("Delete by keys and names", func() {
 		ctx SpecContext,
 	) {
 		_, otherHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Bounds: telem.TimeRangeMax,
 		})).Error().ToNot(HaveOccurred())
 		Expect(otherHasData()).To(BeTrue())
@@ -118,7 +118,6 @@ var _ = Describe("Delete by keys and names", func() {
 			))
 			Expect(apiSvc.Delete(
 				subjectCtx(ctx, u.ResourceID()),
-				db,
 				apiframer.DeleteRequest{
 					Names:  []string{ch.Name},
 					Bounds: telem.TimeRangeMax,
@@ -133,7 +132,7 @@ var _ = Describe("Delete by keys and names", func() {
 		func(ctx SpecContext) {
 			byKey, keyHasData := written(ctx)
 			missing := UniqueChannelName()
-			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 				Keys:   channel.Keys{byKey.Key()},
 				Names:  []string{missing},
 				Bounds: telem.TimeRangeMax,

@@ -37,6 +37,9 @@ type (
 	StreamerRequest  = framer.StreamerRequest
 	StreamerResponse = framer.StreamerResponse
 	DeleteRequest    = framer.DeleteRequest
+	DeletePreview    = framer.DeletePreview
+	DiskUsageRequest = framer.DiskUsageRequest
+	DiskUsage        = framer.DiskUsage
 	ReadRequest      = framer.ReadRequest
 	ReadResponse     = framer.ReadResponse
 )

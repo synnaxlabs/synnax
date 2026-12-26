@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
@@ -46,6 +47,7 @@ var _ = Describe("ServiceConfig", func() {
 			Namer:           &apichannel.Namer{},
 			Task:            &task.Service{},
 			Activity:        &activity.Service{},
+			Ranger:          &ranger.Service{},
 		}
 	}
 
@@ -126,6 +128,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiframer.ServiceConfig) { c.Activity = nil },
 				"activity: must be non-nil",
 			),
+			Entry(
+				"ranger",
+				func(c *apiframer.ServiceConfig) { c.Ranger = nil },
+				"ranger: must be non-nil",
+			),
 		)
 	})
 
@@ -145,6 +152,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
 			Expect(merged.Task).To(BeIdenticalTo(cfg.Task))
 			Expect(merged.Activity).To(BeIdenticalTo(cfg.Activity))
+			Expect(merged.Ranger).To(BeIdenticalTo(cfg.Ranger))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 
@@ -163,6 +171,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
 			Expect(merged.Task).To(BeIdenticalTo(cfg.Task))
 			Expect(merged.Activity).To(BeIdenticalTo(cfg.Activity))
+			Expect(merged.Ranger).To(BeIdenticalTo(cfg.Ranger))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 	})

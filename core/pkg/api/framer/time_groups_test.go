@@ -86,6 +86,7 @@ var _ = Describe("Writer time groups", func() {
 			Rack:     l.Rack,
 			Task:     l.Task,
 			Activity: l.Activity,
+			Ranger:   l.Ranger,
 		}))
 		create := func() channel.Channel {
 			GinkgoHelper()

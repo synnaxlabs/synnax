@@ -187,11 +187,13 @@ type Transport struct {
 	InstallationSupportFile freighter.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]
 	InstallationRestart     freighter.UnaryServer[installation.RestartRequest, struct{}]
 	// FRAME
-	FrameWriter   freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
-	FrameIterator freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
-	FrameStreamer freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
-	FrameDelete   freighter.UnaryServer[framer.DeleteRequest, struct{}]
-	FrameRead     freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
+	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
+	FrameStreamer      freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
+	FrameDelete        freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameDeletePreview freighter.UnaryServer[framer.DeleteRequest, framer.DeletePreview]
+	FrameDiskUsage     freighter.UnaryServer[framer.DiskUsageRequest, framer.DiskUsage]
+	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -740,6 +742,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameIterator,
 		t.FrameStreamer,
 		t.FrameDelete,
+		t.FrameDeletePreview,
+		t.FrameDiskUsage,
 		t.FrameRead,
 
 		// CONTROL
@@ -1149,7 +1153,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.FrameIterator.BindHandler(l.Framer.Iterate)
 	t.FrameStreamer.BindHandler(l.Framer.Stream)
 	// Frame delete changes Cesium data, not Gorp records, so it checks its own access.
-	t.FrameDelete.BindHandler(bind.WriteUnchecked(db, l.Framer.Delete))
+	t.FrameDelete.BindHandler(l.Framer.Delete)
+	t.FrameDeletePreview.BindHandler(l.Framer.PreviewDelete)
+	t.FrameDiskUsage.BindHandler(l.Framer.DiskUsage)
 	t.FrameRead.BindHandler(l.Framer.Read)
 
 	// CONTROL
@@ -1679,6 +1685,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Namer:           l.namer,
 		Task:            cfg.Service.Task,
 		Activity:        cfg.Service.Activity,
+		Ranger:          cfg.Service.Ranger,
 	}); err != nil {
 		return nil, err
 	}

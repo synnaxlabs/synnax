@@ -308,6 +308,14 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/frame/delete",
 		),
+		FrameDeletePreview: unary[framer.DeleteRequest, framer.DeletePreview](
+			router,
+			"/api/v1/frame/delete/preview",
+		),
+		FrameDiskUsage: unary[framer.DiskUsageRequest, framer.DiskUsage](
+			router,
+			"/api/v1/frame/disk-usage",
+		),
 		FrameRead: unary[framer.ReadRequest, framer.ReadResponse](
 			router,
 			"/api/v1/frame/read",

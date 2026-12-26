@@ -24,6 +24,7 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -43,6 +45,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -136,6 +139,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Rack:        svc.Rack,
 		Task:        svc.Task,
 		Activity:    svc.Activity,
+		Ranger:      svc.Ranger,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).
@@ -196,4 +200,44 @@ func countingClockKeys() func(context.Context, int) ([]cesium.ChannelKey, error)
 		}
 		return keys, nil
 	}
+}
+
+// createStored creates a channel of dataType that stores its samples.
+func createStored(
+	ctx SpecContext,
+	dataType telem.DataType,
+) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: UniqueChannelName(), DataType: dataType}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
+// writeStored writes series to ch, one sample each second from start on, and
+// returns the clock of the samples.
+func writeStored(
+	ctx SpecContext,
+	ch channel.Channel,
+	start telem.TimeStamp,
+	series telem.Series,
+) channel.Key {
+	GinkgoHelper()
+	w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+		Start:          start,
+		Keys:           channel.Keys{ch.Key()},
+		ControlSubject: testSubject,
+	}))
+	stamps := make([]telem.TimeStamp, series.Len())
+	for i := range stamps {
+		stamps[i] = start + telem.TimeStamp(i)*telem.SecondTS
+	}
+	clock := w.Clocks()[ch.Key()]
+	Expect(w.Write(frame.NewMulti(
+		channel.Keys{clock, ch.Key()},
+		[]telem.Series{telem.NewSeries(stamps), series},
+	))).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
+	return clock
 }

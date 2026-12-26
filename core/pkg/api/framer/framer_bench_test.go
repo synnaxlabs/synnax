@@ -166,6 +166,7 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 		Rack:        layer.Rack,
 		Task:        layer.Task,
 		Activity:    layer.Activity,
+		Ranger:      layer.Ranger,
 	}))
 	cases := []struct {
 		name            string
@@ -245,6 +246,7 @@ func BenchmarkCalculationChange(b *testing.B) {
 		Rack:        layer.Rack,
 		Task:        layer.Task,
 		Activity:    layer.Activity,
+		Ranger:      layer.Ranger,
 		Records:     layer.Signals.Records(),
 	}))
 	for _, name := range []string{"sy_calculation_set", "sy_calculation_action_set"} {
