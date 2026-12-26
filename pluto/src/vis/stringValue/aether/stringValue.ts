@@ -33,7 +33,10 @@ export const stateZ = staleness.stateZ.extend({
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
   // its color.
   stalenessColor: color.colorZ.optional(),
-  // placeholder shows in the theme's rest gray while the value is empty.
+  // fill is the color that the host draws behind the text. Absent, the text draws on
+  // the theme's background.
+  fill: color.colorZ.optional(),
+  // placeholder shows in the quiet color of the fill while the value is empty.
   placeholder: z.string().default(""),
 });
 
@@ -122,6 +125,10 @@ export class StringValue
     return color ?? this.internal.theme.colors.text;
   }
 
+  private get placeholderColor(): color.Color {
+    return theme.mutedTextOn(this.internal.theme, this.state.fill);
+  }
+
   layout({ viewportScale }: LayoutContext): Layout | null {
     this.internal.fade.step();
     const { renderCtx, source, fontString, theme } = this.internal;
@@ -136,7 +143,7 @@ export class StringValue
     const fits = textWidth <= width;
     let left = box.left(b);
     if (fits && this.state.justify === "center") left += (width - textWidth) / 2;
-    const textColor = empty ? theme.colors.gray.l9 : this.textColor;
+    const textColor = empty ? this.placeholderColor : this.textColor;
     const props: draw2d.TextProps = {
       text,
       position: xy.construct(left, box.center(b).y),
