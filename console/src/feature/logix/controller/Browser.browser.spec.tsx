@@ -130,10 +130,20 @@ describe("Browser", () => {
     );
   });
 
-  it("should say in place of the tags why they are missing", async () => {
+  it("should say why the tags are missing, clear of the edges of the panel", async () => {
     const controller = await createController(client);
     const { wrapper } = await createConsoleWrapper({ client });
-    render(<Logix.Controller.Browser controller={controller} />, { wrapper });
-    await screen.findByText("Failed to browse tags");
+    render(
+      <main style={{ display: "flex", width: 200, height: 300 }}>
+        <Logix.Controller.Browser controller={controller} />
+      </main>,
+      { wrapper },
+    );
+    const message = await screen.findByText("Failed to browse tags");
+    const reason = message.nextElementSibling!.getBoundingClientRect();
+    const panel = screen.getByRole("main").getBoundingClientRect();
+    expect(reason.width).toBeGreaterThan(0);
+    expect(reason.left).toBeGreaterThan(panel.left + 5);
+    expect(reason.right).toBeLessThan(panel.right - 5);
   });
 });
