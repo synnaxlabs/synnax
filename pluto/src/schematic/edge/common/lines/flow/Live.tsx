@@ -80,13 +80,12 @@ export const Live = ({
   parts,
 }: LiveProps): ReactElement => {
   const { states, stalenessTimeout } = config;
-  const channels = bind.channels(states);
   const { readings } = SymbolNode.use({
     aetherKey: `line-${line.key}`,
-    sources: bind.sources(channels),
+    sources: bind.sources(bind.channels(states)),
     stalenessTimeout,
   });
-  const deleted = Channel.useAnyDeleted(channels);
+  const deleted = Channel.useAnyDeleted(bind.channels(states));
   const binding = states.find((s) => s.key === Flow.FLOW.key || s.key === "messages");
   const channel = binding?.source?.type === "channel" ? binding.source.key : undefined;
   const { data: dataType } = Channel.useResultDataType(

@@ -456,9 +456,8 @@ func (r *reader) list() error {
 }
 
 // keep adds the channel of each kept directory of dirs, and each directory that it
-// skips with a warning, in rising order of key.
+// skips with a warning. dirs is in rising order of key.
 func (r *reader) keep(dirs []dir) {
-	slices.SortFunc(dirs, func(a, b dir) int { return cmp.Compare(a.key, b.key) })
 	r.names = make(map[uint32]string, len(dirs))
 	skip := func(d dir, cause error, msg string, fields ...zap.Field) {
 		r.w.warn(d.key, msg, fields...)
