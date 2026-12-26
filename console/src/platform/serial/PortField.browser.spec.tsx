@@ -178,7 +178,7 @@ describe("Serial.PortField", () => {
   });
 
   it("should block the list until a Driver is chosen", async () => {
-    // A running Driver with serial, so the field asks for a choice and not for a Driver.
+    // A Driver with serial runs, so the field asks for a choice and not for a Driver.
     await createRunningRack(client, "serial");
     await renderField(0);
     await expectBlocked("Select the Driver to connect from");
