@@ -19,7 +19,15 @@ import {
   VideoCodec,
   type VideoSample,
 } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -537,19 +545,19 @@ describe("PlayVideo", () => {
       const start = NOW.sub(FRAME.mult(8));
       camera.record(start, film());
       await load();
-      const { decode } = VideoDecoder.prototype;
-      const slow = vi
-        .spyOn(VideoDecoder.prototype, "decode")
-        .mockImplementation(function (this: VideoDecoder, chunk) {
+      class SlowDecoder extends VideoDecoder {
+        override decode(chunk: EncodedVideoChunk): void {
           setTimeout(() => {
-            if (this.state === "configured") decode.call(this, chunk);
+            if (this.state === "configured") super.decode(chunk);
           }, 300);
-        });
+        }
+      }
+      vi.stubGlobal("VideoDecoder", SlowDecoder);
+      onTestFinished(() => void vi.unstubAllGlobals());
       player.hold(start);
       const seen = watch();
       player.play();
       await expect.poll(() => player.position).toBeNull();
-      slow.mockRestore();
       expect(seen[0]).toBe(Number(START.span(start).valueOf()) / 1e8 + 1);
     });
 
