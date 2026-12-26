@@ -251,6 +251,64 @@ var _ = Describe("Links", func() {
 			}))
 		})
 
+		It(
+			"Should keep the unnamed links of a list that the file does not hold",
+			func() {
+				file := read(`{"version":1,"type":"linked","name":"Feed","parts":[]}`)
+				got := MustSucceed(file.Keep(
+					encoded(linked{Name: "Feed", Labels: []string{"a", "b"}}),
+					links,
+					func(_ imex.Link, text string) (bool, error) {
+						return text == "b", nil
+					},
+				))
+				Expect(
+					MustSucceed(got.Decode[linked]()).Labels,
+				).To(Equal([]string{"b"}))
+			},
+		)
+
+		It("Should leave out an object that the file does not hold", func() {
+			file := read(`{"version":1,"type":"linked","name":"Feed","parts":[]}`)
+			got := MustSucceed(file.Keep(
+				encoded(linked{
+					Name:  "Feed",
+					Parts: []part{{Key: "p1", Color: "red"}},
+					Named: map[string]part{"left": {Key: "p2", Color: "blue"}},
+				}),
+				links,
+				func(imex.Link, string) (bool, error) { return true, nil },
+			))
+			Expect(MustSucceed(got.Decode[linked]())).
+				To(Equal(linked{Name: "Feed", Parts: []part{}}))
+		})
+
+		It("Should match the items of a list with no key by their channel", func() {
+			held := imex.Envelope{Version: testVersion, Type: "listed", Name: "Feed"}
+			Expect(held.Encode(map[string]any{"channels": []any{
+				map[string]any{"channel": "pt_01", "color": "red"},
+				map[string]any{"channel": "pt_02", "color": "blue"},
+			}})).To(Succeed())
+			file := read(`{"version":1,"type":"listed","name":"Feed","channels":[
+				{"channel":"pt_02","alias":"Tank"},{"channel":"pt_03"},{"channel":"pt_01"}
+			]}`)
+			got := MustSucceed(file.Keep(
+				held,
+				[]imex.Link{{Path: "channels.*.color", Type: resource.TypeColor}},
+				func(imex.Link, string) (bool, error) { return true, nil },
+			))
+			Expect(MustSucceed(got.Decode[map[string]any]())["channels"]).
+				To(Equal([]any{
+					map[string]any{
+						"channel": "pt_02",
+						"alias":   "Tank",
+						"color":   "blue",
+					},
+					map[string]any{"channel": "pt_03"},
+					map[string]any{"channel": "pt_01", "color": "red"},
+				}))
+		})
+
 		DescribeTable("Should keep an unnamed link only in the same variant",
 			func(symbol string, want map[string]any) {
 				held := imex.Envelope{Version: testVersion, Type: "drawn", Name: "Feed"}

@@ -175,10 +175,11 @@ func follow(links []Link, name string) (rest []Link, end Link, ok bool) {
 
 // Keep returns e with what the file of stored leaves out, as stored holds it: each
 // field that Encode omitted, whatever e holds there, and each field of links whose text
-// unnamed returns true for, when e holds nothing there. Two items of a list are one
-// part when they hold the same key, so a part that only one of the two holds takes
-// nothing. e must have been unmarshaled, and Encode must have built stored. opts are
-// the options that write the channel links of stored.
+// unnamed returns true for, when e holds nothing there. An object or a part that e does
+// not hold stays out, with the links in it. Two items of a list are one part when they
+// hold the same key, or the same channel when they have no key. e must have been
+// unmarshaled, and Encode must have built stored. opts are the options that write the
+// channel links of stored.
 func (e *Envelope) Keep(
 	stored Envelope,
 	links []Link,
@@ -266,7 +267,10 @@ func keep(
 		links, _, linked := follow(links, s.name)
 		i := slices.IndexFunc(children, s.same)
 		if i < 0 {
-			if taken || linked {
+			listed := slices.ContainsFunc(links, func(l Link) bool {
+				return l.Path == anyStep
+			})
+			if taken || linked || listed {
 				children = append(children, s)
 			}
 			continue
@@ -284,7 +288,8 @@ func keep(
 type child struct {
 	// name is the name of the field, or anyStep for an item.
 	name string
-	// key is the text of the key field of an item that is an object.
+	// key tells apart the items of a list that are objects. It is the text of the key
+	// field, or of the channel field in an item with no key, such as an entry of a log.
 	key   string
 	value jsontext.Value
 }
@@ -336,12 +341,16 @@ func childrenOf(v jsontext.Value) ([]child, error) {
 		c.value = value.Clone()
 		if kind == '[' && next == '{' {
 			var part struct {
-				Key jsontext.Value `json:"key"`
+				Key     jsontext.Value `json:"key"`
+				Channel jsontext.Value `json:"channel"`
 			}
 			if err := json.Unmarshal(c.value, &part, decodeOptions); err != nil {
 				return nil, err
 			}
 			c.key = string(part.Key)
+			if c.key == "" && part.Channel != nil {
+				c.key = "channel " + string(part.Channel)
+			}
 		}
 		children = append(children, c)
 	}

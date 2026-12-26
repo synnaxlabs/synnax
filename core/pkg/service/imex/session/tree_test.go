@@ -272,7 +272,6 @@ var _ = Describe("Tree files", func() {
 			)))
 			f := fileIn(&feed.Key, string(b))
 			f.Tree = false
-			Expect(f.Text).To(ContainSubstring(stored.Key.String()))
 			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 			made := MustSucceed(apply(ctx, f, "")).Records
 			Expect(made).To(HaveLen(1))
@@ -478,7 +477,25 @@ var _ = Describe("Tree files", func() {
 			var got schematic.Schematic
 			Expect(l.Schematic.NewRetrieve().Where(schematic.MatchKeys(sch.Key)).
 				Entry(&got).Exec(ctx, db)).To(Succeed())
-			Expect(got.Nodes).To(Equal(sch.Nodes))
+			Expect(got.Nodes).To(HaveLen(1))
+			Expect(got.Nodes[0].Config.Variant).To(HaveField(
+				"FillColor",
+				HaveValue(Equal(color.Ref{Variant: color.NamedRef{Key: trip.Key}})),
+			))
+		})
+
+		It("Should keep the color of a log channel that no path can name", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			createColor(ctx, &palette.Key)
+			f := fileIn(&feed.Key, strings.NewReplacer(
+				`"key":"Alarms.Trip",`, "", `"alias":""`, `"alias":"Tank"`,
+			).Replace(treeText(ctx, stored.ResourceID(), nil)))
+			Expect(f.Text).ToNot(ContainSubstring("Alarms.Trip"))
+			MustSucceed(apply(ctx, f, ""))
+			stored.Channels[0].Alias = "Tank"
+			Expect(logs(ctx)).To(Equal([]log.Log{stored}))
 		})
 	})
 

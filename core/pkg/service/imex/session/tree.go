@@ -58,11 +58,38 @@ func readTree(
 		folder = group.ResourceID(*opts.Group)
 	}
 	id, ok, err := recs.at(format.Type, folder, env.Name)
-	if err != nil || !ok {
-		return env, nil, err
+	if err != nil {
+		return imex.Envelope{}, nil, err
 	}
+	if !ok {
+		return env, nil, nil
+	}
+	stored, err := exportFor(ctx, registry, snap, id, env, format)
+	if err != nil {
+		return imex.Envelope{}, nil, err
+	}
+	env, err = env.Keep(stored, links, func(l imex.Link, key string) (bool, error) {
+		path, err := recs.pathOf(resource.ID{Type: l.Type, Key: key})
+		return path == "", err
+	}, channels.LinkWriter(ctx, snap, opts.Retrievable))
+	if err != nil {
+		return imex.Envelope{}, nil, err
+	}
+	return env, &id, nil
+}
+
+// exportFor returns the export of the record id, which env updates. It returns an error
+// when env cannot update the record.
+func exportFor(
+	ctx context.Context,
+	registry *imex.Service,
+	snap gorp.Snapshot,
+	id resource.ID,
+	env imex.Envelope,
+	format imex.Format,
+) (imex.Envelope, error) {
 	if !format.Updates {
-		return imex.Envelope{}, nil, validate.PathedError(errors.Wrapf(
+		return imex.Envelope{}, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
 			"%q exists, and no file can update a record of type %s",
 			env.Name,
@@ -71,10 +98,10 @@ func readTree(
 	}
 	stored, err := registry.Export(ctx, snap, id)
 	if err != nil {
-		return imex.Envelope{}, nil, err
+		return imex.Envelope{}, err
 	}
 	if stored.Type != env.Type {
-		return imex.Envelope{}, nil, validate.PathedError(errors.Wrapf(
+		return imex.Envelope{}, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
 			"%q is a %s, and the file holds a %s",
 			env.Name,
@@ -82,11 +109,7 @@ func readTree(
 			env.Type,
 		), "type")
 	}
-	env, err = env.Keep(stored, links, func(l imex.Link, key string) (bool, error) {
-		path, err := recs.pathOf(resource.ID{Type: l.Type, Key: key})
-		return path == "", err
-	}, channels.LinkWriter(ctx, snap, opts.Retrievable))
-	return env, &id, err
+	return stored, nil
 }
 
 // checkVersion returns an error when env is not at the version that an export of its
