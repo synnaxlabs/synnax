@@ -669,7 +669,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 
 	// changeDuringPass writes an old root of keys, holds the pass before its first
 	// read, and calls change. With parted, the switch at the open first moves the
-	// records of the keys to a part. It returns the database once the pass ends its
+	// records of the keys to a part. It returns the database once the pass ends a
 	// round.
 	changeDuringPass := func(
 		ctx SpecContext,
@@ -703,7 +703,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		}
 		change(db)
 		close(gate.release)
-		Eventually(counted(logs, roundDone)).Should(Equal(1))
+		Eventually(counted(logs, roundDone)).Should(BeNumerically(">=", 1))
 		return db, disk, logs, closeDB
 	}
 
@@ -955,8 +955,8 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 	)
 
 	It(
-		"Should keep the samples of a key on another clock at the times of a cut of the "+
-			"clock of its deleted samples",
+		"Should keep the new samples of a key on a second clock when the pass cuts its "+
+			"first clock at the same times",
 		func(ctx SpecContext) {
 			// The cut of the stamp 25 takes the times after 30 and before 40.
 			stamps, seconds := []int64{10, 20, 30, 25, 40}, []int64{10, 20, 30, 35, 40}
