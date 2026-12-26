@@ -19,17 +19,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,42 +35,25 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 	var (
 		layer *service.Layer
 		db    *gorp.DB
-		proj  project.Project
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		proj = project.Project{Name: "Impact delete"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
 	})
 
-	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+	createChannel := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		if ch.Name == "" {
-			ch.Name = UniqueChannelName()
-		}
-		if ch.DataType == "" {
-			ch.DataType, ch.Virtual = telem.Float32T, true
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		return ch
-	}
-	createCalculated := func(ctx SpecContext) channel.Channel {
-		GinkgoHelper()
-		return MustSucceed(calctestutil.Creator{
-			DB:          db,
-			Channel:     layer.Channel,
-			Calculation: layer.Calculation,
-		}.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
-			Expression: "return 1 + 1",
-		}))
 	}
 	exists := func(ctx SpecContext, keys ...channel.Key) bool {
 		GinkgoHelper()
@@ -132,24 +111,6 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		GinkgoHelper()
 		return createModbusTask(ctx, "modbus_read", uuid.Nil(), chs...)
 	}
-	createPlot := func(ctx SpecContext, chs ...channel.Key) lineplot.LinePlot {
-		GinkgoHelper()
-		plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
-		plot.Channels.Y1 = chs
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
-		})).To(Succeed())
-		return plot
-	}
-	retrievePlot := func(ctx SpecContext, k lineplot.Key) lineplot.LinePlot {
-		GinkgoHelper()
-		var stored lineplot.LinePlot
-		Expect(layer.LinePlot.NewRetrieve().
-			Where(lineplot.MatchKeys(k)).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		return stored
-	}
 	deleteOf := func(keys ...channel.Key) []resource.ID {
 		return channel.ResourceIDsFromKeys(keys)
 	}
@@ -177,54 +138,6 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
 		return Delete(ctx, layer.Channel, tx, keys...)
 	}
-	entry := func(id resource.ID, effect impact.Effect) impact.Entry {
-		e := impact.Entry{Record: id, Effect: effect}
-		if effect == impact.EffectRestrict {
-			e.Choices = []impact.Effect{impact.EffectCancel}
-			if id.Type == resource.TypeTask {
-				e.Choices = append(e.Choices, impact.EffectDrop)
-			}
-			e.Choices = append(e.Choices, impact.EffectDelete)
-			e.Default = new(impact.EffectCancel)
-		}
-		return e
-	}
-
-	Describe("Calculated channel index", func() {
-		It("Should list a line plot that loses the index of a deleted calculated "+
-			"channel", func(ctx SpecContext) {
-			calc := createCalculated(ctx)
-			Expect(calc.LocalIndex).ToNot(BeZero())
-			plot := createPlot(ctx, calc.Index())
-			tsk := createTask(ctx, calc.Key())
-			applied := MustSucceed(apply(
-				ctx,
-				map[string]impact.Effect{
-					task.ResourceID(tsk.Key).String(): impact.EffectDelete,
-				},
-				calc.Key(),
-			))
-			Expect(exists(ctx, calc.Index())).To(BeFalse())
-			Expect(retrievePlot(ctx, plot.Key).Channels.Y1).To(BeEmpty())
-			Expect(applied.Entries).To(ContainElement(
-				entry(lineplot.ResourceID(plot.Key), impact.EffectDetach),
-			))
-		})
-
-		It("Should let a caller pick to delete a task that holds the index of a "+
-			"deleted calculated channel", func(ctx SpecContext) {
-			calc := createCalculated(ctx)
-			tsk := createTask(ctx, calc.Index())
-			id := task.ResourceID(tsk.Key).String()
-			Expect(apply(
-				ctx,
-				map[string]impact.Effect{id: impact.EffectDelete},
-				calc.Key(),
-			)).Error().ToNot(HaveOccurred())
-			Expect(exists(ctx, calc.Key())).To(BeFalse())
-			Expect(taskExists(ctx, tsk.Key)).To(BeFalse())
-		})
-	})
 
 	Describe("Built-in channel", func() {
 		It("Should refuse a built-in channel that a task holds as DeleteMany does",
@@ -278,8 +191,8 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 	Describe("Restrict error", func() {
 		It("Should name the target that DeleteMany names for one task that holds "+
 			"two deleted channels", func(ctx SpecContext) {
-			a := createChannel(ctx, channel.Channel{})
-			b := createChannel(ctx, channel.Channel{})
+			a := createChannel(ctx)
+			b := createChannel(ctx)
 			createTask(ctx, a.Key(), b.Key())
 			want := deleteManyErr(ctx, b.Key(), a.Key())
 			Expect(want).To(MatchError(ContainSubstring("cannot delete channel")))
@@ -289,7 +202,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 
 		It("Should name the holder that DeleteMany names for two tasks of two types",
 			func(ctx SpecContext) {
-				ch := createChannel(ctx, channel.Channel{})
+				ch := createChannel(ctx)
 				createModbusTask(
 					ctx,
 					"modbus_read",
@@ -339,7 +252,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 			func(
 				ctx SpecContext,
 			) {
-				ch := createChannel(ctx, channel.Channel{})
+				ch := createChannel(ctx)
 				tsk := createTask(ctx, ch.Key())
 				p := MustSucceed(layer.Impact.Plan(
 					ctx,
@@ -361,9 +274,9 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		It("Should remove the entry of each deleted channel and keep the task", func(
 			ctx SpecContext,
 		) {
-			a := createChannel(ctx, channel.Channel{})
-			b := createChannel(ctx, channel.Channel{})
-			kept := createChannel(ctx, channel.Channel{})
+			a := createChannel(ctx)
+			b := createChannel(ctx)
+			kept := createChannel(ctx)
 			tsk := createTask(ctx, a.Key(), b.Key(), kept.Key())
 			MustSucceed(apply(ctx, dropFrom(tsk), a.Key(), b.Key()))
 			Expect(exists(ctx, a.Key())).To(BeFalse())
@@ -373,7 +286,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		})
 
 		It("Should keep a task that loses its only channel", func(ctx SpecContext) {
-			ch := createChannel(ctx, channel.Channel{})
+			ch := createChannel(ctx)
 			tsk := createTask(ctx, ch.Key())
 			MustSucceed(apply(ctx, dropFrom(tsk), ch.Key()))
 			Expect(exists(ctx, ch.Key())).To(BeFalse())
@@ -382,7 +295,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		})
 
 		It("Should stop a task that a pick drops from", func(ctx SpecContext) {
-			ch := createChannel(ctx, channel.Channel{})
+			ch := createChannel(ctx)
 			tsk := createTask(ctx, ch.Key())
 			Expect(
 				layer.Impact.Stopping(ctx, db, deleteOf(ch.Key()), impact.ApplyOptions{

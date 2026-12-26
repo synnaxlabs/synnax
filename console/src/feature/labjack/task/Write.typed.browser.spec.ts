@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
@@ -66,32 +67,10 @@ const deploy = async (type: string, taskKey: string): Promise<void> => {
   unmount();
 };
 
-const failDeploy = async (type: string, taskKey: string): Promise<void> => {
-  const { container, unmount } = await render(type, taskKey);
-  await clickFailedDeploy(container);
-  unmount();
-};
+const heldMessage = (name: string, device: string): RegExp =>
+  new RegExp(`Channel ${name} already belongs to the device ${device}`);
 
 describe("Write with typed devices", () => {
-  it("should keep a new state index when a later step of configure fails", async () => {
-    const key = await createTypedLabJackDevice(client);
-    const { identifier } = await client.labjack.devices.retrieve({ key });
-    await client.channels.create({
-      name: `${identifier}_DIO1_state`,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const refused = await createWriteDraft(key, [createDigitalWriteChannel("DIO1")]);
-    await failDeploy(LabJack.Task.WRITE_TYPE, refused.key);
-    const { writeStateIndex } = await client.labjack.devices.retrieve({ key });
-    expect(writeStateIndex).toBeDefined();
-
-    const allowed = await createWriteDraft(key, [createDigitalWriteChannel("DIO0")]);
-    await deploy(LabJack.Task.WRITE_TYPE, allowed.key);
-    const after = await client.labjack.devices.retrieve({ key });
-    expect(after.writeStateIndex).toBe(writeStateIndex);
-  });
-
   it("should detach the Mux80 when a write task maps an address line", async () => {
     const key = await createTypedLabJackDevice(client);
     const read = await createReadDraft(key, [createAnalogReadChannel("AIN48")]);
@@ -109,10 +88,13 @@ describe("Write with typed devices", () => {
     const second = await createTypedLabJackDevice(client, { identifier });
     const owned = await createWriteDraft(first, [createDigitalWriteChannel("DIO0")]);
     await deploy(LabJack.Task.WRITE_TYPE, owned.key);
+    const { name } = await client.labjack.devices.retrieve({ key: first });
     const copied = await createWriteDraft(second, [createDigitalWriteChannel("DIO0")]);
-    await failDeploy(LabJack.Task.WRITE_TYPE, copied.key);
+    const { container, unmount } = await render(LabJack.Task.WRITE_TYPE, copied.key);
+    await clickFailedDeploy(container);
+    await screen.findByText(heldMessage(`${identifier}_DIO0_state`, name));
+    unmount();
     const dev = await client.labjack.devices.retrieve({ key: second });
-    expect(dev.writeStateIndex).toBeUndefined();
     expect(dev.ports.digitalOutput).toEqual({});
   });
 });

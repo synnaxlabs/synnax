@@ -12,12 +12,12 @@ import { describe, expect, it } from "vitest";
 import { grammar, grammarRaw, languageConfigurationRaw, tokens } from "@/index";
 
 const collectScopes = (value: unknown, scopes: Set<string>): Set<string> => {
-  if (Array.isArray(value)) value.forEach((v) => collectScopes(v, scopes));
+  if (Array.isArray(value)) for (const v of value) collectScopes(v, scopes);
   else if (typeof value === "object" && value !== null)
-    Object.entries(value).forEach(([key, v]) => {
+    for (const [key, v] of Object.entries(value))
       if (key === "name" && typeof v === "string") scopes.add(v);
       else collectScopes(v, scopes);
-    });
+
   return scopes;
 };
 
@@ -38,7 +38,8 @@ describe("grammar", () => {
 
   it("should resolve every include to a repository entry", () => {
     const includes = grammarRaw.matchAll(/"include":\s*"#([\w-]+)"/g);
-    for (const [, key] of includes) expect(grammar.repository).toHaveProperty(key);
+    // The pattern has one capture group and no optional parts, so it always matches.
+    for (const match of includes) expect(grammar.repository).toHaveProperty(match[1]!);
   });
 
   it("should color every scope it emits except meta scopes", () => {

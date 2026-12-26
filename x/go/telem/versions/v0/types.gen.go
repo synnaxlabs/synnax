@@ -162,7 +162,7 @@ type Size int64
 
 // DataType is a string identifier specifying the format of telemetry samples. Supports
 // fixed-density types (float64, int32, timestamp, etc.) with known byte sizes and
-// variable-density types (String, JSON, Bytes) for flexible data storage.
+// variable-density types (String, JSON, Bytes, Video) for flexible data storage.
 type DataType string
 
 // DataTypeName names a data type.
@@ -201,13 +201,15 @@ const (
 	DataTypeNameJSON DataTypeName = "json"
 	// DataTypeNameBytes is a byte array of any length.
 	DataTypeNameBytes DataTypeName = "bytes"
+	// DataTypeNameVideo is one encoded video frame of any length.
+	DataTypeNameVideo DataTypeName = "video"
 )
 
 // IsValid reports whether d is one of the defined DataTypeName
 // values.
 func (d DataTypeName) IsValid() bool {
 	switch d {
-	case DataTypeNameFloat64, DataTypeNameFloat32, DataTypeNameInt64, DataTypeNameInt32, DataTypeNameInt16, DataTypeNameInt8, DataTypeNameUint64, DataTypeNameUint32, DataTypeNameUint16, DataTypeNameUint8, DataTypeNameTimestamp, DataTypeNameUUID, DataTypeNameBoolean, DataTypeNameString, DataTypeNameJSON, DataTypeNameBytes:
+	case DataTypeNameFloat64, DataTypeNameFloat32, DataTypeNameInt64, DataTypeNameInt32, DataTypeNameInt16, DataTypeNameInt8, DataTypeNameUint64, DataTypeNameUint32, DataTypeNameUint16, DataTypeNameUint8, DataTypeNameTimestamp, DataTypeNameUUID, DataTypeNameBoolean, DataTypeNameString, DataTypeNameJSON, DataTypeNameBytes, DataTypeNameVideo:
 		return true
 	default:
 		return false

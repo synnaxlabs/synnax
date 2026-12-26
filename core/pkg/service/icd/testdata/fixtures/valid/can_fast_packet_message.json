@@ -1,0 +1,40 @@
+{
+  "description": "An NMEA 2000 fast packet of 223 bytes, whose field ends in its last byte.",
+  "icd": {
+    "key": "00000000-0000-4000-8000-000000000fff",
+    "name": "Fixture",
+    "messages": [
+      {
+        "key": "00000000-0000-4000-8000-000000000001",
+        "name": "GNSS Position",
+        "payload": {
+          "format": "binary",
+          "fields": [
+            {
+              "key": "00000000-0000-4000-8000-00000000000a",
+              "name": "a",
+              "scale": 1,
+              "offset": 0,
+              "units": "",
+              "multiplex_values": [],
+              "start_bit": 1776,
+              "bit_length": 8,
+              "byte_order": "little_endian",
+              "kind": "unsigned"
+            }
+          ],
+          "length": 223,
+          "identifier": {
+            "type": "can",
+            "id": 234358016,
+            "extended": true,
+            "fd": false,
+            "transport": {
+              "type": "fast_packet"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

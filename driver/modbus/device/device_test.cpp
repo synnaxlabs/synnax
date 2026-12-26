@@ -40,7 +40,6 @@ std::uint16_t bound_port(const int fd) {
 /// each request to the device's unit.
 TEST(ManagerTest, SharesConnectionPerEndpoint) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
 
@@ -66,7 +65,6 @@ TEST(ManagerTest, SharesConnectionPerEndpoint) {
 /// new one for the next device.
 TEST(ManagerTest, ClosesConnectionWithLastDevice) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
 
@@ -85,7 +83,6 @@ TEST(ManagerTest, ClosesConnectionWithLastDevice) {
 /// @brief it should keep each request whole when threads share a connection.
 TEST(ManagerTest, ConcurrentRequestsShareConnection) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(42);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -161,8 +158,6 @@ TEST(ManagerTest, ConcurrentAcquireIsThreadSafe) {
 
 TEST(DeviceTest, ReadCoilsWorks) {
     testutil::SlaveConfig slave_config;
-    slave_config.host = "127.0.0.1";
-    slave_config.port = 0;
     slave_config.coils[0] = 1;
     slave_config.coils[1] = 0;
     slave_config.coils[2] = 1;
@@ -187,8 +182,6 @@ TEST(DeviceTest, ReadCoilsWorks) {
 
 TEST(DeviceTest, ReadDiscreteInputsWorks) {
     testutil::SlaveConfig slave_config;
-    slave_config.host = "127.0.0.1";
-    slave_config.port = 0;
     slave_config.discrete_inputs[0] = 1;
     slave_config.discrete_inputs[1] = 1;
     slave_config.discrete_inputs[2] = 0;
@@ -213,8 +206,6 @@ TEST(DeviceTest, ReadDiscreteInputsWorks) {
 
 TEST(DeviceTest, ReadHoldingRegistersWorks) {
     testutil::SlaveConfig slave_config;
-    slave_config.host = "127.0.0.1";
-    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(0x1234);
     slave_config.holding_registers[1] = static_cast<uint16_t>(0x5678);
     testutil::Slave slave(slave_config);
@@ -237,8 +228,6 @@ TEST(DeviceTest, ReadHoldingRegistersWorks) {
 
 TEST(DeviceTest, ReadInputRegistersWorks) {
     testutil::SlaveConfig slave_config;
-    slave_config.host = "127.0.0.1";
-    slave_config.port = 0;
     slave_config.input_registers[0] = static_cast<uint16_t>(0xAAAA);
     slave_config.input_registers[1] = static_cast<uint16_t>(0xBBBB);
     testutil::Slave slave(slave_config);
@@ -261,8 +250,6 @@ TEST(DeviceTest, ReadInputRegistersWorks) {
 
 TEST(DeviceTest, WriteBitsWorks) {
     testutil::SlaveConfig slave_config;
-    slave_config.host = "127.0.0.1";
-    slave_config.port = 0;
     slave_config.coils[0] = 0;
     slave_config.coils[1] = 0;
     testutil::Slave slave(slave_config);
@@ -288,8 +275,6 @@ TEST(DeviceTest, WriteBitsWorks) {
 
 TEST(DeviceTest, WriteRegistersWorks) {
     testutil::SlaveConfig slave_config;
-    slave_config.host = "127.0.0.1";
-    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(0);
     slave_config.holding_registers[1] = static_cast<uint16_t>(0);
     testutil::Slave slave(slave_config);
@@ -315,8 +300,6 @@ TEST(DeviceTest, WriteRegistersWorks) {
 
 TEST(DeviceTest, ServerStopsWhileConnected) {
     testutil::SlaveConfig slave_config;
-    slave_config.host = "127.0.0.1";
-    slave_config.port = 0;
     slave_config.coils[0] = 1;
     auto slave = std::make_unique<testutil::Slave>(slave_config);
     ASSERT_NIL(slave->start());
@@ -339,7 +322,6 @@ TEST(DeviceTest, ServerStopsWhileConnected) {
 
 TEST(DeviceTest, ReconnectAfterServerRestart) {
     testutil::SlaveConfig slave_config;
-    slave_config.host = "127.0.0.1";
     slave_config.coils[0] = 1;
 
     Manager manager;
@@ -387,6 +369,7 @@ TEST_P(ClassifyTest, Classifies) {
     ASSERT_OCCURRED_AS(err, expected);
     EXPECT_EQ(err.data(), modbus_strerror(errnum));
     EXPECT_EQ(err.matches(UNREACHABLE), expected.matches(UNREACHABLE));
+    EXPECT_EQ(err.matches(REFUSED), expected.matches(REFUSED));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -399,11 +382,11 @@ INSTANTIATE_TEST_SUITE_P(
         ClassifyCase{EMBMDATA, CRITICAL_ERROR},
         ClassifyCase{EINVAL, CRITICAL_ERROR},
         ClassifyCase{ENOMEM, CRITICAL_ERROR},
-        ClassifyCase{EMBXSFAIL, TEMPORARY_ERROR},
-        ClassifyCase{EMBXACK, TEMPORARY_ERROR},
+        ClassifyCase{EMBXSFAIL, REFUSED},
+        ClassifyCase{EMBXACK, REFUSED},
         ClassifyCase{EMBXSBUSY, TEMPORARY_ERROR},
-        ClassifyCase{EMBXNACK, TEMPORARY_ERROR},
-        ClassifyCase{EMBXMEMPAR, TEMPORARY_ERROR},
+        ClassifyCase{EMBXNACK, REFUSED},
+        ClassifyCase{EMBXMEMPAR, REFUSED},
         ClassifyCase{EMBXGPATH, TEMPORARY_ERROR},
         ClassifyCase{EMBXGTAR, TEMPORARY_ERROR},
         ClassifyCase{EMBBADCRC, TEMPORARY_ERROR},
@@ -420,7 +403,6 @@ INSTANTIATE_TEST_SUITE_P(
 /// one.
 TEST(DeviceTest, ReconnectsAfterDroppedConnection) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.coils[0] = 1;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -441,7 +423,6 @@ TEST(DeviceTest, ReconnectsAfterDroppedConnection) {
 /// retries, and reconnect on the next one.
 TEST(DeviceTest, ReconnectsOnNextRequestWithoutRetries) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.coils[0] = 1;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -528,7 +509,6 @@ TEST(DeviceTest, ConnectTimeoutDoesNotDemoteUnit) {
 /// and keep the connection.
 TEST(DeviceTest, IllegalAddressIsCritical) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -544,7 +524,6 @@ TEST(DeviceTest, IllegalAddressIsCritical) {
 /// @brief it should return a critical error for a function the server rejects.
 TEST(DeviceTest, RejectedFunctionIsCritical) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.reject_function_codes = {MODBUS_FC_READ_COILS};
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -560,7 +539,6 @@ TEST(DeviceTest, RejectedFunctionIsCritical) {
 /// @brief it should connect to a server by host name.
 TEST(ManagerTest, AcquiresByHostName) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.coils[0] = 1;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -647,7 +625,6 @@ ConnectionConfig unit(const std::uint16_t port, const std::uint8_t id) {
 /// attempts in a row, and keep serving the other units on the connection.
 TEST(DeviceTest, DemotesSilentUnit) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.silent_units = {9};
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -657,6 +634,7 @@ TEST(DeviceTest, DemotesSilentUnit) {
     auto silent = ASSERT_NIL_P(manager.acquire(silent_cfg));
     auto healthy = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 1)));
     uint16_t reg = 0;
+    ASSERT_NIL(healthy->read_registers(HoldingRegister, 0, 1, &reg));
 
     ASSERT_OCCURRED_AS(
         silent->read_registers(HoldingRegister, 0, 1, &reg),
@@ -685,7 +663,6 @@ TEST(DeviceTest, DemotesSilentUnit) {
 /// passes.
 TEST(DeviceTest, ServesUnitAfterDemotion) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager(x::telem::MILLISECOND * 100);
@@ -693,7 +670,9 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const auto other = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 7)));
     uint16_t reg = 0;
+    ASSERT_NIL(other->read_registers(HoldingRegister, 0, 1, &reg));
 
     slave.set_silent(6, true);
     for (int i = 0; i < 2; i++)
@@ -717,10 +696,112 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     slave.stop();
 }
 
+/// @brief it should keep sending requests to a silent unit that is alone on its
+/// connection, so a command reaches it as soon as it answers again.
+TEST(DeviceTest, KeepsTryingALoneUnit) {
+    testutil::SlaveConfig slave_config;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(slave.port(), 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    for (std::size_t i = 0; i <= DEMOTE_AFTER; i++) {
+        const auto err = dev->write_registers(0, 1, &reg);
+        ASSERT_OCCURRED_AS(err, UNREACHABLE);
+        EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    }
+    slave.set_silent(6, false);
+    ASSERT_NIL(dev->write_registers(0, 1, &reg));
+    EXPECT_EQ(slave.unit_requests(6), DEMOTE_AFTER + 2);
+    slave.stop();
+}
+
+/// @brief it should count only the units that devices use now, so a unit is alone again
+/// once the other one left the connection, as after a change of the unit ID.
+TEST(DeviceTest, KeepsTryingAUnitWhoseNeighborLeft) {
+    testutil::SlaveConfig slave_config;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(slave.port(), 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    auto other = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 7)));
+    const uint16_t reg = 1;
+    ASSERT_NIL(other->write_registers(0, 1, &reg));
+    other.reset();
+
+    slave.set_silent(6, true);
+    for (std::size_t i = 0; i <= DEMOTE_AFTER; i++) {
+        const auto err = dev->write_registers(0, 1, &reg);
+        ASSERT_OCCURRED_AS(err, UNREACHABLE);
+        EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    }
+    EXPECT_EQ(slave.unit_requests(6), DEMOTE_AFTER + 1);
+    slave.stop();
+}
+
+/// @brief it should close the connection after a write times out, so that the request
+/// cannot arrive later, and keep it open after a read times out.
+TEST(DeviceTest, ClosesConnectionAfterTimedOutWrite) {
+    testutil::SlaveConfig slave_config;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(slave.port(), 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    ASSERT_OCCURRED_AS(dev->read_registers(HoldingRegister, 0, 1, &reg), UNREACHABLE);
+    ASSERT_OCCURRED_AS(dev->write_registers(0, 1, &reg), UNREACHABLE);
+    EXPECT_EQ(slave.connections(), 1);
+    slave.set_silent(6, false);
+    ASSERT_NIL(dev->write_registers(0, 1, &reg));
+    EXPECT_EQ(slave.connections(), 2);
+    slave.stop();
+}
+
+/// @brief it should end a write once MAX_WRITE_DELAY passes, although its retries are
+/// not used up, so that a command never goes out long after it came and the write does
+/// not hold the connection.
+TEST(DeviceTest, StopsSendingALateWrite) {
+    testutil::SlaveConfig slave_config;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(slave.port(), 6);
+    cfg.timeout = x::telem::MILLISECOND * 900;
+    cfg.retries = 10;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    const auto start = std::chrono::steady_clock::now();
+    const auto err = dev->write_registers(0, 1, &reg);
+    const auto took = std::chrono::steady_clock::now() - start;
+    ASSERT_OCCURRED_AS(err, UNREACHABLE);
+    EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    EXPECT_LT(took, (MAX_WRITE_DELAY + cfg.timeout * 2).chrono());
+    const auto sent = slave.unit_requests(6);
+    EXPECT_GE(sent, 2);
+    EXPECT_LE(sent, 4);
+    // The limit can pass during the connect of one more attempt.
+    EXPECT_LE(dev->stats().requests, sent + 1);
+    slave.stop();
+}
+
 /// @brief it should reset the timed-out count of a unit when it answers.
 TEST(DeviceTest, ReplyResetsTimeouts) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -750,7 +831,6 @@ TEST(DeviceTest, ReplyResetsTimeouts) {
 /// next request reads its own reply.
 TEST(DeviceTest, DiscardsLateReply) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(11);
     slave_config.holding_registers[1] = static_cast<uint16_t>(22);
     testutil::Slave slave(slave_config);
@@ -775,7 +855,6 @@ TEST(DeviceTest, DiscardsLateReply) {
 /// the byte timeout as timed out, and serve the next request on the same connection.
 TEST(DeviceTest, TimesOutReplyThatPausesMidway) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.holding_registers[1] = static_cast<uint16_t>(22);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -803,7 +882,6 @@ TEST(DeviceTest, TimesOutReplyThatPausesMidway) {
 /// so the retry reads its own reply on the same socket.
 TEST(DeviceTest, RetriesAfterLateReply) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(11);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -830,7 +908,6 @@ TEST(DeviceTest, RetriesAfterLateReply) {
 /// reply is still on its way.
 TEST(DeviceTest, LateReplyKeepsConnectionOfOtherUnits) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(11);
     slave_config.holding_registers[1] = static_cast<uint16_t>(22);
     testutil::Slave slave(slave_config);
@@ -861,7 +938,6 @@ TEST(DeviceTest, LateReplyKeepsConnectionOfOtherUnits) {
 /// @brief it should send a waiting write before reads that waited longer.
 TEST(DeviceTest, WriteGoesBeforeWaitingReads) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -903,7 +979,6 @@ TEST(DeviceTest, WriteGoesBeforeWaitingReads) {
 /// on a shared connection, and time each reply.
 TEST(DeviceTest, CountsRequestsOfEachUnit) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.gateway_failed_units = {2};
     slave_config.silent_units = {3};
     slave_config.reject_function_codes = {MODBUS_FC_WRITE_MULTIPLE_COILS};
@@ -976,7 +1051,6 @@ TEST(DeviceTest, CountsRequestsOfEachUnit) {
 /// a read-then-write runs.
 TEST(MaskWrite, ReadThenWriteKeepsConcurrentBits) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1017,7 +1091,6 @@ class MaskWriteTest : public ::testing::TestWithParam<MaskWriteCase> {};
 TEST_P(MaskWriteTest, SetsBitsAndKeepsTheRest) {
     const auto &[_, mask_write_supported, expected] = GetParam();
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.holding_registers[4] = static_cast<uint16_t>(0xFF0F);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -1058,7 +1131,6 @@ INSTANTIATE_TEST_SUITE_P(
 /// cannot hold reads back.
 TEST(DeviceTest, ReadWaitsBehindOneWrite) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1105,7 +1177,6 @@ TEST(DeviceTest, ReadWaitsBehindOneWrite) {
 /// request.
 TEST(DeviceTest, ProbeStopsWaitingForBusyConnection) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1137,7 +1208,6 @@ TEST(DeviceTest, ProbeStopsWaitingForBusyConnection) {
 /// interrupted, and fail its later requests at once.
 TEST(DeviceTest, InterruptEndsWaitForBusyConnection) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1196,7 +1266,6 @@ void expect_interrupt_ends_read(Device &dev, const std::function<void()> &ready)
 /// interrupted, make no retry, and count no timeout against the unit.
 TEST(DeviceTest, InterruptEndsWaitForReply) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.silent_units = {1};
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -1218,7 +1287,6 @@ TEST(DeviceTest, InterruptEndsWaitForReply) {
 /// soon after its device is interrupted, before it sends.
 TEST(DeviceTest, InterruptEndsWaitForLateReply) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.silent_units = {1};
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -1245,7 +1313,6 @@ TEST(DeviceTest, InterruptEndsWaitForLateReply) {
 /// device is interrupted, before it sends.
 TEST(DeviceTest, InterruptEndsDelayBeforeRequest) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1303,7 +1370,6 @@ TEST(DeviceTest, InterruptEndsConnect) {
 /// holds the turn runs past the time that its timeout and retries allow.
 TEST(DeviceTest, TurnWaitEndsWhenHolderRunsPastItsLimit) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     const auto port = std::to_string(slave.port());
@@ -1361,7 +1427,6 @@ TEST(DeviceTest, TurnWaitEndsWhenHolderRunsPastItsLimit) {
 /// holder's own timeout.
 TEST(DeviceTest, TurnWaitCountsLateReplyOfEarlierRequest) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     const auto port = std::to_string(slave.port());
@@ -1434,7 +1499,6 @@ TEST(DeviceTest, TurnWaitCountsLateReplyOfEarlierRequest) {
 /// writes with single function codes.
 TEST(DeviceTest, WritesWithSingleCodes) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1462,7 +1526,6 @@ TEST(DeviceTest, WritesWithSingleCodes) {
 /// @brief it should wait the device's delay between requests on the connection.
 TEST(DeviceTest, WaitsDelayBetweenRequests) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1481,7 +1544,6 @@ TEST(DeviceTest, WaitsDelayBetweenRequests) {
 /// @brief it should wait the device's delay before each request of a single-code write.
 TEST(DeviceTest, WaitsDelayBetweenSingleCodeWrites) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1518,7 +1580,6 @@ class ProbeTest : public ::testing::TestWithParam<ProbeCase> {};
 TEST_P(ProbeTest, Probes) {
     const auto &param = GetParam();
     auto slave_config = param.slave;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
@@ -1576,7 +1637,6 @@ class ReplyTest : public ::testing::TestWithParam<ReplyCase> {};
 TEST_P(ReplyTest, ChecksReply) {
     const auto &param = GetParam();
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;

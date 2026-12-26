@@ -12,6 +12,7 @@ package ingest
 import (
 	"context"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,12 +26,12 @@ const batchBuffer = 8
 
 // checkpoint is what a sender saves once Sift confirms every batch before it.
 type checkpoint struct {
-	// cleared holds the marked channels whose stored values are all sent.
-	cleared marks
 	// idle is the last time the reader had handed over every live sample it received.
 	idle telem.TimeStamp
 	// always reports the checkpoint though nothing changed.
 	always bool
+	// filled holds, by the id of each fill, the time before which all of it is sent.
+	filled map[uint64]telem.TimeStamp
 }
 
 // reader reads samples for one attempt and hands them to the sender of the attempt. It
@@ -40,40 +41,43 @@ type reader struct {
 	engine   *Engine
 	out      chan<- batch
 	configID string
-	// sent holds the position of each index after the last batch.
+	// sent holds the position of each channel after the last batch.
 	sent Positions
-	// values holds, for each data channel, the time after its last value.
-	values map[channel.Key]telem.TimeStamp
-	// ends holds, for each index, the alignment after the last live sample.
-	ends map[channel.Key]telem.Alignment
-	// marks holds the channels whose stored values the reader must still send, and
-	// fresh holds the ones that no batch carried yet.
-	marks, fresh marks
+	// ends holds the end of the last live samples of each channel.
+	ends map[channel.Key]liveEnd
 	// live is set once the reader sends live samples.
 	live bool
 	// idle is the last time a live reader had sent every sample it received.
 	idle telem.TimeStamp
 	// last is the time of the last checkpoint.
 	last time.Time
+	// fills holds the queued fills, in the order the reader took them.
+	fills []queuedFill
+	// filled is the filled of the next checkpoint.
+	filled map[uint64]telem.TimeStamp
+}
+
+// liveEnd is the alignment after a sample of a channel, on its clock.
+type liveEnd struct {
+	clock     uint32
+	alignment telem.Alignment
+	// unsent is set when the reader did not send the last live samples of the channel,
+	// so no later sample continues them.
+	unsent bool
 }
 
 // newReader returns a reader that starts from p, with the ingestion config id.
 func newReader(e *Engine, p *progress, id string, out chan<- batch) *reader {
-	r := &reader{
+	e.cfg.Fills.restart()
+	return &reader{
 		engine:   e,
 		out:      out,
 		configID: id,
 		sent:     maps.Clone(p.confirmed),
-		values:   maps.Clone(p.confirmedValues),
-		ends:     make(map[channel.Key]telem.Alignment),
-		marks:    make(marks),
-		fresh:    make(marks),
+		ends:     make(map[channel.Key]liveEnd),
 		last:     time.Now(),
+		filled:   make(map[uint64]telem.TimeStamp),
 	}
-	for index, keys := range p.unindexed {
-		r.marks[index] = maps.Clone(keys)
-	}
-	return r
 }
 
 // run runs read and closes out when it ends.
@@ -85,20 +89,46 @@ func (r *reader) run(
 	return read(ctx, r)
 }
 
-// upload reads the stored samples in tr.
+// upload sends the stored samples of every flow, from the position of each channel to
+// the end of tr, and moves each position there.
 func (r *reader) upload(ctx context.Context, tr telem.TimeRange) error {
 	for _, f := range r.engine.flows {
-		key := f.index.Key()
-		if r.sent[key] >= tr.End {
-			continue
+		if err := r.sendStored(ctx, f, tr.End); err != nil {
+			return err
 		}
+		b := batch{
+			channels: f.channels,
+			last:     slices.Repeat([]telem.TimeStamp{tr.End}, len(f.channels)),
+		}
+		if err := r.emit(ctx, b); err != nil {
+			return err
+		}
+		b.advance(r.sent)
+	}
+	return r.checkpoint(ctx, true)
+}
+
+// sendStored sends the stored samples of f from the position of each channel to end.
+// Only channels at the same position share a read, so an idle channel never makes the
+// reader read the others again.
+func (r *reader) sendStored(
+	ctx context.Context,
+	f flow,
+	end telem.TimeStamp,
+) error {
+	groups := make(map[telem.TimeStamp][]channel.Channel)
+	for _, ch := range f.channels {
+		if pos := r.sent[ch.Key()]; pos < end {
+			groups[pos] = append(groups[pos], ch)
+		}
+	}
+	for _, pos := range slices.Sorted(maps.Keys(groups)) {
 		if err := r.engine.read(
 			ctx,
-			f,
-			f.channels,
-			telem.TimeRange{Start: r.sent[key], End: tr.End},
-			func(fr framer.Frame) error {
-				if err := r.send(ctx, f, newKeyed(fr)); err != nil {
+			groups[pos],
+			telem.TimeRange{Start: pos, End: end},
+			func(fr keyed, through telem.TimeStamp) error {
+				if err := r.send(ctx, f, fr, through); err != nil {
 					return err
 				}
 				return r.maybeCheckpoint(ctx)
@@ -106,28 +136,39 @@ func (r *reader) upload(ctx context.Context, tr telem.TimeRange) error {
 		); err != nil {
 			return err
 		}
-		if err := r.emit(ctx, batch{index: key, next: tr.End}); err != nil {
+	}
+	return nil
+}
+
+// send sends the samples in fr before through of the channels of f, each from its
+// position, and moves the positions past them.
+func (r *reader) send(
+	ctx context.Context,
+	f flow,
+	fr keyed,
+	through telem.TimeStamp,
+) error {
+	return encode(r.configID, f, fr, r.sent, through, func(b batch) error {
+		if err := r.emit(ctx, b); err != nil {
 			return err
 		}
-		r.sent[key] = tr.End
-	}
-	return r.checkpoint(ctx, true)
+		b.advance(r.sent)
+		return nil
+	})
 }
 
 // stream catches up from storage until a pass is short, then reads live samples until
 // ctx ends.
-func (r *reader) stream(ctx context.Context, l *live) (err error) {
-	if err = l.ready(ctx); err != nil {
+func (r *reader) stream(ctx context.Context, l *live) error {
+	if err := l.ready(ctx); err != nil {
 		return err
 	}
-	var frames <-chan framer.Frame
-	defer func() { r.mark(l.drop(frames)) }()
-	if err = r.catchUpUntilShort(ctx, l); err != nil {
+	if err := r.catchUpUntilShort(ctx); err != nil {
 		return err
 	}
-	frames, dropped := l.forward()
-	r.mark(dropped)
-	if err = r.catchUp(ctx, l); err != nil {
+	frames := l.forward()
+	defer l.drop()
+	if err := r.catchUp(ctx); err != nil {
 		return err
 	}
 	r.live = true
@@ -141,14 +182,19 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 			if len(frames) == 0 {
 				r.idle = telem.Now()
 			}
-			if err = r.checkpoint(ctx, false); err != nil {
+			// A writer streams a frame before it stores it, so a frame that streamed
+			// before the live stream opened can reach storage after every catch-up.
+			if err := r.catchUp(ctx); err != nil {
+				return err
+			}
+			if err := r.checkpoint(ctx, false); err != nil {
 				return err
 			}
 		case fr, ok := <-frames:
 			if !ok {
 				return r.fallBehind(ctx, l.err())
 			}
-			if err = r.sendFrame(ctx, fr); err != nil {
+			if err := r.sendFrame(ctx, fr); err != nil {
 				return err
 			}
 		}
@@ -157,10 +203,10 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 
 // catchUpUntilShort catches up from storage until a pass takes less than the handoff
 // window.
-func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
+func (r *reader) catchUpUntilShort(ctx context.Context) error {
 	for {
 		start := time.Now()
-		if err := r.catchUp(ctx, l); err != nil {
+		if err := r.catchUp(ctx); err != nil {
 			return err
 		}
 		if time.Since(start) < handoffWindow {
@@ -169,122 +215,47 @@ func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
 	}
 }
 
-// catchUp sends the stored samples of every flow from its sent position.
-func (r *reader) catchUp(ctx context.Context, l *live) error {
+// catchUp sends the stored samples of every flow from the positions of its channels,
+// and queues the fills that precede those positions for the next checkpoint.
+func (r *reader) catchUp(ctx context.Context) error {
+	ahead := r.takeFills()
 	for _, f := range r.engine.flows {
-		if err := r.engine.read(
-			ctx,
-			f,
-			f.channels,
-			telem.TimeRange{Start: r.sent[f.index.Key()], End: telem.TimeStampMax},
-			func(fr framer.Frame) error {
-				r.mark(l.take())
-				k := newKeyed(fr)
-				// A later value of a marked channel would move the reader past its
-				// earlier ones.
-				if r.carriesMarked(f, k) {
-					if err := r.sendMarked(ctx, f); err != nil {
-						return err
-					}
-				}
-				if err := r.send(ctx, f, k); err != nil {
-					return err
-				}
-				return r.maybeCheckpoint(ctx)
-			},
-		); err != nil {
+		if err := r.sendStored(ctx, f, telem.TimeStampMax); err != nil {
 			return err
 		}
+	}
+	// Only now is every sample ahead of the positions sent. Until then, a failed
+	// attempt must find the fills again.
+	for _, t := range ahead {
+		r.filled[t.id] = t.TimeRange.End
 	}
 	return nil
 }
 
-// sendFrame sends a live frame on every flow, then hands over its marks and a
-// checkpoint when one is due.
+// sendFrame sends a live frame on every flow, then asks for a checkpoint when one is
+// due.
 func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
-	// Marking every flow first keeps the marks of a frame that fails to send.
-	var (
-		k = newKeyed(fr)
-		m = make(marks)
-	)
-	m.markUnindexed(r.engine.flows, k)
-	r.mark(m)
+	k := newKeyed(fr)
 	for _, f := range r.engine.flows {
 		if err := r.sendLive(ctx, f, k); err != nil {
-			return err
-		}
-	}
-	if len(r.fresh) > 0 {
-		if err := r.emit(ctx, batch{}); err != nil {
 			return err
 		}
 	}
 	return r.maybeCheckpoint(ctx)
 }
 
-// mark marks the channels in m.
-func (r *reader) mark(m marks) {
-	for index, keys := range m {
-		for key := range keys {
-			if r.marks.mark(index, key) {
-				r.fresh.mark(index, key)
-			}
-		}
-	}
-}
-
-// emit hands b to the sender, with the fresh marks. It hands over nothing once ctx
-// ends.
+// emit hands b to the sender. It hands over nothing once ctx ends.
 func (r *reader) emit(ctx context.Context, b batch) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	b.live = r.live
-	if len(r.fresh) > 0 {
-		b.marked = r.fresh
-	}
 	select {
 	case r.out <- b:
+		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	// The sender owns the marks now.
-	if b.marked != nil {
-		r.fresh = make(marks)
-	}
-	return nil
-}
-
-// send sends the samples of f in fr from the position of its index, and moves the
-// position past them.
-func (r *reader) send(ctx context.Context, f flow, fr keyed) error {
-	key := f.index.Key()
-	return r.encode(ctx, f, fr, r.sent[key], key)
-}
-
-// encode sends the samples of f in fr at or after from. It moves the position of index,
-// or of no index when index is 0.
-func (r *reader) encode(
-	ctx context.Context,
-	f flow,
-	fr keyed,
-	from telem.TimeStamp,
-	index channel.Key,
-) error {
-	return encode(r.configID, f, fr, from, func(b batch) error {
-		if index == 0 && len(b.requests) == 0 {
-			return nil
-		}
-		b.index = index
-		if err := r.emit(ctx, b); err != nil {
-			return err
-		}
-		if index != 0 {
-			r.sent[index] = b.next
-		}
-		b.advance(r.values)
-		return nil
-	})
 }
 
 func (r *reader) maybeCheckpoint(ctx context.Context) error {
@@ -294,24 +265,19 @@ func (r *reader) maybeCheckpoint(ctx context.Context) error {
 	return r.checkpoint(ctx, false)
 }
 
-// checkpoint sends the stored values of the marked channels, then asks the sender to
-// wait for Sift to confirm every batch so far. Unless always is set, the sender reports
-// nothing when nothing changed.
+// checkpoint sends the queued fills, then asks the sender to wait for Sift to confirm
+// every batch so far. Unless always is set, the sender reports nothing when nothing
+// changed.
 func (r *reader) checkpoint(ctx context.Context, always bool) error {
 	r.last = time.Now()
-	for _, f := range r.engine.flows {
-		if err := r.sendMarked(ctx, f); err != nil {
-			return err
-		}
-	}
-	cleared, err := r.unmark(ctx)
+	filled, err := r.sendFills(ctx)
 	if err != nil {
 		return err
 	}
 	return r.emit(ctx, batch{checkpoint: &checkpoint{
-		cleared: cleared,
-		idle:    r.idle,
-		always:  always,
+		filled: filled,
+		idle:   r.idle,
+		always: always,
 	}})
 }
 
@@ -325,100 +291,109 @@ func (r *reader) fallBehind(ctx context.Context, err error) error {
 	return errors.Combine(r.checkpoint(ctx, false), err)
 }
 
-// sendLive sends the samples of f in a live frame. When the frame does not continue the
-// last live samples of f, as after a frame the relay dropped or a write the streamer
-// missed while it opened, sendLive first sends the stored samples between them.
+// sendLive sends the samples in a live frame of the channels of f. For a channel whose
+// live samples it cannot send, it sends what storage holds, and a later read from
+// storage sends the rest.
 func (r *reader) sendLive(ctx context.Context, f flow, fr keyed) error {
-	key := f.index.Key()
-	series := fr[key]
-	if len(series) == 0 {
-		return nil
-	}
-	var gap telem.TimeStamp
-	for _, s := range series {
-		end, ok := r.ends[key]
-		sameDomain := ok && s.Alignment.DomainIndex() == end.DomainIndex()
-		if !sameDomain || s.Alignment.SampleIndex() > end.SampleIndex() {
-			gap = max(gap, s.ValueAt[telem.TimeStamp](0))
-		}
-		if next := s.Alignment.AddSamples(uint32(s.Len())); !sameDomain || next > end {
-			r.ends[key] = next
-		}
-	}
-	gapped := gap > r.sent[key]
-	// A later value of a marked channel would move the reader past its earlier ones.
-	if gapped || r.carriesMarked(f, fr) {
-		if err := r.sendMarked(ctx, f); err != nil {
-			return err
-		}
-	}
-	if gapped {
-		if err := r.engine.read(
-			ctx,
-			f,
-			f.channels,
-			telem.TimeRange{Start: r.sent[key], End: gap},
-			func(stored framer.Frame) error {
-				return r.send(ctx, f, newKeyed(stored))
-			},
-		); err != nil {
-			return err
-		}
-	}
-	return r.send(ctx, f, fr)
-}
-
-// carriesMarked reports whether fr holds a value of a marked channel of f.
-func (r *reader) carriesMarked(f flow, fr keyed) bool {
-	for key := range r.marks[f.index.Key()] {
-		if len(fr[key]) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// sendMarked sends the stored values of each channel of f that arrived without its
-// index, from its last value sent to the index position. It sends no other channel, so
-// Sift gets no value twice.
-func (r *reader) sendMarked(ctx context.Context, f flow) error {
-	keys := r.marks[f.index.Key()]
-	end := r.sent[f.index.Key()]
+	ready := make(keyed)
 	for _, ch := range f.channels {
-		start := r.values[ch.Key()]
-		if !keys.Contains(ch.Key()) || start >= end {
+		key := ch.Key()
+		if len(fr[key]) == 0 {
 			continue
 		}
-		if err := r.engine.read(
-			ctx,
-			f,
-			[]channel.Channel{ch},
-			telem.TimeRange{Start: start, End: end},
-			func(fr framer.Frame) error {
-				return r.encode(ctx, f, newKeyed(fr), start, 0)
-			},
-		); err != nil {
+		ok, err := r.fillGap(ctx, f, ch, fr)
+		if err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-// unmark clears and returns the mark of each channel that has no stored value at or
-// after the position of its index. Call it only after sendMarked.
-func (r *reader) unmark(ctx context.Context) (marks, error) {
-	cleared := make(marks)
-	for index, keys := range r.marks {
-		for key := range keys {
-			found, err := r.engine.stored(ctx, key, r.sent[index])
-			if err != nil {
-				return nil, err
+		if !ok {
+			// The relay streams each stamp once, so the stamps of these samples can
+			// have come in an earlier frame. Send what storage holds by now.
+			r.ends[key] = liveEnd{unsent: true}
+			if err := r.sendStoredTo(ctx, f, ch, telem.TimeStampMax); err != nil {
+				return err
 			}
-			if !found {
-				cleared.mark(index, key)
-				keys.Remove(key)
-			}
+			continue
+		}
+		ready[key] = fr[key]
+		for _, s := range fr[key] {
+			clock := channel.Key(s.Clock)
+			ready[clock] = fr[clock]
 		}
 	}
-	return cleared, nil
+	return r.send(ctx, f, ready, telem.TimeStampMax)
+}
+
+// fillGap sends the stored samples between the position of ch and its samples in the
+// live frame fr, when these do not continue its last live samples. It returns false
+// when the frame does not hold the stamps of the samples, or when storage does not hold
+// the samples before them yet.
+func (r *reader) fillGap(
+	ctx context.Context,
+	f flow,
+	ch channel.Channel,
+	fr keyed,
+) (bool, error) {
+	var (
+		key    = ch.Key()
+		unsent = r.ends[key].unsent
+		gap    telem.TimeStamp
+		// after is the start of the last series that follows a gap.
+		after liveEnd
+	)
+	for _, s := range fr[key] {
+		if s.Len() == 0 {
+			continue
+		}
+		stamps, ok := fr.covering(s)
+		if !ok {
+			return false, nil
+		}
+		end, ok := r.ends[key]
+		sameDomain := ok && !end.unsent && s.Clock == end.clock &&
+			s.Alignment.DomainIndex() == end.alignment.DomainIndex()
+		if !sameDomain || s.Alignment.SampleIndex() > end.alignment.SampleIndex() {
+			first, _ := stampAt(stamps, s.Alignment)
+			gap = max(gap, first)
+			after = liveEnd{clock: s.Clock, alignment: s.Alignment}
+		}
+		if next := s.AlignmentBounds().Upper; !sameDomain || next > end.alignment {
+			r.ends[key] = liveEnd{clock: s.Clock, alignment: next}
+		}
+	}
+	if gap <= r.sent[key] {
+		return true, nil
+	}
+	// A writer commits the samples of a channel in order, so once storage holds the
+	// first sample of a domain, it holds each unsent one before it.
+	if unsent && after.alignment.SampleIndex() == 0 {
+		after.alignment++
+	}
+	// Storage never holds the samples of a domain from telem.LeadingDomain, so no
+	// wait can fill their gap.
+	if after.alignment.SampleIndex() > 0 &&
+		after.alignment.DomainIndex() < telem.LeadingDomain {
+		stored, err := r.engine.storedThrough(ctx, key, after.clock, after.alignment)
+		if err != nil || !stored {
+			return false, err
+		}
+	}
+	return true, r.sendStoredTo(ctx, f, ch, gap)
+}
+
+// sendStoredTo sends the stored samples of ch, a channel of f, from its position to
+// end.
+func (r *reader) sendStoredTo(
+	ctx context.Context,
+	f flow,
+	ch channel.Channel,
+	end telem.TimeStamp,
+) error {
+	return r.engine.read(
+		ctx,
+		[]channel.Channel{ch},
+		telem.TimeRange{Start: r.sent[ch.Key()], End: end},
+		func(stored keyed, through telem.TimeStamp) error {
+			return r.send(ctx, f, stored, through)
+		},
+	)
 }

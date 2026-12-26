@@ -219,12 +219,22 @@ describe("queries", () => {
     });
   });
 
+  describe("VISUALIZATION_TYPES", () => {
+    it("should hold the types that sit in the groups of a project", () => {
+      const grouped = Object.entries(group.MEMBER_RULES)
+        .filter(([, { scope }]) => scope === "project")
+        .map(([type]) => type);
+      expect([...Project.VISUALIZATION_TYPES].sort()).toEqual(grouped.sort());
+    });
+  });
+
   describe("useResultContents", () => {
     it("should count the visualizations of each type in a project", async () => {
       const proj = await client.projects.create({ name: "contents" });
       await client.schematics.create({ project: proj.key, name: "A" });
       await client.schematics.create({ project: proj.key, name: "B" });
-      await client.lineplots.create({ project: proj.key, name: "C" });
+      await client.linePlots.create({ project: proj.key, name: "C" });
+      await client.videos.create({ project: proj.key, name: "D" });
       const { result } = renderHook(
         () => Project.useResultContents({ key: proj.key }),
         { wrapper },
@@ -235,7 +245,7 @@ describe("queries", () => {
           lineplot: 1,
           log: 0,
           table: 0,
-          panel: 0,
+          video: 1,
         }),
       );
     });
@@ -275,7 +285,7 @@ describe("queries", () => {
         name: "A Schematic",
       });
       const l1 = await client.logs.create({ project: proj.key, name: "My Log" });
-      await client.lineplots.create({ project: proj.key, name: "My Plot" });
+      await client.linePlots.create({ project: proj.key, name: "My Plot" });
 
       const siblings = await Project.retrieveSiblings(client, {
         resourceID: schematic.resourceID(s1.key),
@@ -292,7 +302,7 @@ describe("queries", () => {
         project: proj.key,
         name: "Source Schematic",
       });
-      const lp = await client.lineplots.create({ project: proj.key, name: "A Plot" });
+      const lp = await client.linePlots.create({ project: proj.key, name: "A Plot" });
       const t1 = await client.tables.create({ project: proj.key, name: "A Table" });
       const l1 = await client.logs.create({ project: proj.key, name: "A Log" });
 
@@ -319,7 +329,7 @@ describe("queries", () => {
         project: proj.key,
         name: "Other Schematic",
       });
-      const lp = await client.lineplots.create({ project: proj.key, name: "Plot" });
+      const lp = await client.linePlots.create({ project: proj.key, name: "Plot" });
       const t1 = await client.tables.create({ project: proj.key, name: "Table" });
       const l1 = await client.logs.create({ project: proj.key, name: "Log" });
 
@@ -360,7 +370,7 @@ describe("queries", () => {
           resourceID: { type: "channel", key: "1" },
           types: ["schematic"],
         }),
-      ).rejects.toThrow("a channel does not belong to a project"));
+      ).rejects.toThrow("a channel is not a visualization"));
 
     it("should find siblings inside groups", async () => {
       const proj = await client.projects.create({ name: "grouped_ws" });
@@ -426,8 +436,8 @@ describe("queries", () => {
         name: "P1 Schematic",
       });
       await client.schematics.create({ project: p2.key, name: "P2 Schematic" });
-      const lp1 = await client.lineplots.create({ project: p1.key, name: "P1 Plot" });
-      await client.lineplots.create({ project: p2.key, name: "P2 Plot" });
+      const lp1 = await client.linePlots.create({ project: p1.key, name: "P1 Plot" });
+      await client.linePlots.create({ project: p2.key, name: "P2 Plot" });
 
       const siblings = await Project.retrieveSiblings(client, {
         resourceID: schematic.resourceID(s1.key),

@@ -20,13 +20,14 @@ import {
   type Order,
   type Where,
 } from "@/labjack/device/types.gen";
+import { project } from "@/project";
 import { rack } from "@/rack";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Device, Where, "groups" | "grouped">;
+export type Lines = filter.Lines<Device, Where, "groups" | "grouped" | "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Device,
@@ -70,6 +71,8 @@ const inputsShape = {
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the devices in a group, or in no group when false. */
   grouped: z.boolean().exactOptional(),
+  /** projects matches the devices in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -113,6 +116,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "rack",
         "groups",
         "grouped",
+        "projects",
       ]),
     );
 
@@ -122,10 +126,9 @@ export const LIST_FIELDS: readonly string[] = [
   "rack",
   "name",
   "serial",
-  "read_index",
-  "write_state_index",
   "model",
   "group",
+  "project",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

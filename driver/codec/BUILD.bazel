@@ -16,6 +16,7 @@ cc_library(
     srcs = [
         "binary.cpp",
         "bits.cpp",
+        "fallback.cpp",
         "field.cpp",
         "json.cpp",
         "match.cpp",
@@ -27,6 +28,7 @@ cc_library(
         "binding.h",
         "bits.h",
         "errors.h",
+        "fallback.h",
         "field.h",
         "json.h",
         "mux.h",
@@ -71,6 +73,7 @@ cc_test(
         "check_fixture_test.cpp",
         "decode_fixture_test.cpp",
         "encode_fixture_test.cpp",
+        "fallback_test.cpp",
         "json_test.cpp",
         "round_check_test.cpp",
         "text_test.cpp",

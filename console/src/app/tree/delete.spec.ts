@@ -18,6 +18,7 @@ import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
 import { Schematic } from "@/feature/schematic";
 import { Table } from "@/feature/table";
+import { Video } from "@/feature/video";
 import type { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import { createTestStore } from "@/testutil";
@@ -29,7 +30,8 @@ interface Case {
   item: Tree.Item;
   create: (client: Client) => Promise<string>;
   retrieve: (client: Client, key: string) => Promise<unknown>;
-  remove: (payload: { keys: string[] }) => UnknownAction;
+  /** Removes the window state of a type that keeps any. */
+  remove?: (payload: { keys: string[] }) => UnknownAction;
 }
 
 const createProject = async (): Promise<string> =>
@@ -54,12 +56,12 @@ const CASES: Case[] = [
     item: LinePlot.TREE_ITEMS.lineplot,
     create: async (c) =>
       (
-        await c.lineplots.create({
+        await c.linePlots.create({
           project: await createProject(),
           name: uniqueName("p"),
         })
       ).key,
-    retrieve: async (c, key) => await c.lineplots.retrieve(key),
+    retrieve: async (c, key) => await c.linePlots.retrieve(key),
     remove: Session.LinePlot.remove,
   },
   {
@@ -92,13 +94,20 @@ const CASES: Case[] = [
         })
       ).key,
     retrieve: async (c, key) => await c.arcs.retrieve(key),
-    remove: Session.Arc.remove,
+  },
+  {
+    type: "video",
+    item: Video.TREE_ITEMS.video,
+    create: async (c) =>
+      (await c.videos.create({ project: await createProject(), name: uniqueName("v") }))
+        .key,
+    retrieve: async (c, key) => await c.videos.retrieve(key),
   },
 ];
 
 describe("tree item delete", () => {
   describe.each(CASES)("$type", ({ item, create, retrieve, remove }) => {
-    it("should delete the resource and remove its window state", async () => {
+    it("should delete the resource and any window state", async () => {
       const key = await create(client);
       const store = await createTestStore();
       const dispatched: unknown[] = [];
@@ -111,7 +120,7 @@ describe("tree item delete", () => {
       };
       assertDefined(item.delete);
       await item.delete({ client, store: observed, keys: [key] });
-      expect(dispatched).toContainEqual(remove({ keys: [key] }));
+      if (remove != null) expect(dispatched).toContainEqual(remove({ keys: [key] }));
       await expect(retrieve(client, key)).rejects.toThrow(NotFoundError);
     });
   });

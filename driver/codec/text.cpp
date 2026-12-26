@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -117,11 +119,14 @@ x::errors::Error Text::Field::append_float(double v, x::telem::Series &dst) cons
     return write_float(v, this->narrow, dst);
 }
 
-std::string_view Text::Field::value(const std::vector<std::string_view> &items) const {
+std::string_view Text::Field::value(
+    const std::vector<std::string_view> &items,
+    const std::size_t fixed
+) const {
     if (!this->tagged)
         return this->position < items.size() ? x::strings::trim(items[this->position])
                                              : std::string_view{};
-    for (const auto item: items) {
+    for (const auto item: items | std::views::drop(fixed)) {
         const auto t = x::strings::trim(item);
         const auto claimed = [&t](const std::string &l) { return t.starts_with(l); };
         if (t.starts_with(this->tag) && !std::ranges::any_of(this->longer, claimed))
@@ -148,13 +153,19 @@ Text::Field::decode(const std::string_view value, x::telem::Series &dst) const {
     return this->append_float(v, dst);
 }
 
-std::pair<Text, x::errors::Error>
-Text::create(const std::vector<TextMessage> &messages) {
+std::pair<Text, x::errors::Error> Text::create(
+    const std::vector<TextMessage> &messages,
+    const std::set<std::size_t> &replies
+) {
     Text t;
     t.messages.reserve(messages.size());
     for (std::size_t i = 0; i < messages.size(); i++) {
         const auto &m = messages[i];
-        Message msg{.name = m.name, .delimiter = m.payload.delimiter};
+        Message msg{
+            .name = m.name,
+            .delimiter = m.payload.delimiter,
+            .prefix = m.payload.prefix.size(),
+        };
         std::map<icd::FieldKey, const icd::TextField *> by_key;
         for (const auto &f: m.payload.fields)
             by_key[icd::base(f).key] = &f;
@@ -190,7 +201,7 @@ Text::create(const std::vector<TextMessage> &messages) {
         }
         msg.failures.reserve(msg.fields.size());
         t.messages.push_back(std::move(msg));
-        if (auto err = t.route(m.name, m.payload.prefix, i)) return {Text{}, err};
+        if (auto err = t.route(m.payload.prefix, i, replies)) return {Text{}, err};
     }
     std::ranges::stable_sort(t.prefixed, [](const Prefixed &a, const Prefixed &b) {
         return a.prefix.size() > b.prefix.size();
@@ -198,18 +209,19 @@ Text::create(const std::vector<TextMessage> &messages) {
     return {std::move(t), x::errors::NIL};
 }
 
-x::errors::Error
-Text::route(const std::string &name, const std::string &prefix, const std::size_t i) {
-    if (prefix.empty()) {
-        if (this->fallback.has_value())
-            return x::errors::Error(
-                CONFIG_ERROR,
-                "messages " + this->messages[*this->fallback].name + " and " + name +
-                    " both have no prefix"
-            );
-        this->fallback = i;
-        return x::errors::NIL;
-    }
+x::errors::Error Text::route(
+    const std::string &prefix,
+    const std::size_t i,
+    const std::set<std::size_t> &replies
+) {
+    const auto &name = this->messages[i].name;
+    if (prefix.empty())
+        return this->fallback.add(
+            i,
+            replies,
+            [this](const std::size_t k) { return this->messages[k].name; },
+            "prefix"
+        );
     const auto same = std::ranges::find(this->prefixed, prefix, &Prefixed::prefix);
     if (same != this->prefixed.end())
         return x::errors::Error(
@@ -221,9 +233,10 @@ Text::route(const std::string &name, const std::string &prefix, const std::size_
     return x::errors::NIL;
 }
 
-std::optional<std::size_t> Text::decode(const std::string_view line) {
+std::optional<std::size_t>
+Text::decode(const std::string_view line, const std::optional<std::size_t> reply) {
     if (x::strings::trim(line).empty()) return std::nullopt;
-    std::optional<std::size_t> found = this->fallback;
+    auto found = this->fallback.of(reply);
     for (const auto &p: this->prefixed)
         if (line.starts_with(p.prefix)) {
             found = p.message;
@@ -232,9 +245,12 @@ std::optional<std::size_t> Text::decode(const std::string_view line) {
     if (!found.has_value()) return std::nullopt;
     auto &m = this->messages[*found];
     this->items.clear();
+    std::size_t fixed = 0;
     for (std::size_t start = 0;;) {
         const auto end = line.find(m.delimiter, start);
-        this->items.push_back(line.substr(start, end - start));
+        const auto item = line.substr(start, end - start);
+        this->items.push_back(item);
+        if (start + item.size() <= m.prefix) fixed++;
         if (end == std::string_view::npos) break;
         start = end + m.delimiter.size();
     }
@@ -243,7 +259,7 @@ std::optional<std::size_t> Text::decode(const std::string_view line) {
         const auto &f = m.fields[i];
         auto &dst = m.samples[i];
         dst.clear();
-        const auto value = f.value(this->items);
+        const auto value = f.value(this->items, fixed);
         auto err = f.decode(value, dst);
         if (!err) continue;
         dst.clear();
@@ -320,10 +336,7 @@ std::pair<TextEncoder::Field, x::errors::Error> TextEncoder::Field::create(
     }
     if (!dt.has_value()) {
         if (field.fallback.has_value()) return {std::move(field), x::errors::NIL};
-        return {
-            Field{},
-            x::errors::Error(CONFIG_ERROR, "needs a channel or a default")
-        };
+        return {Field{}, UNFILLED};
     }
     if (auto err = check_scale(b.scale)) return {Field{}, err};
     if (auto err = check_number_channel(*dt, x::payload::KIND_FLOAT, field.scaled))
@@ -365,6 +378,8 @@ std::pair<TextEncoder, x::errors::Error> TextEncoder::create(const TextMessage &
         std::optional<x::telem::DataType> dt;
         if (found != bound.end()) dt = m.bindings[found->second].data_type;
         auto [field, err] = Field::create(f, dt, delimiter);
+        if (err.matches(UNFILLED))
+            return {TextEncoder{}, unfilled(m.name, b.name, m.filler)};
         if (err)
             return {
                 TextEncoder{},

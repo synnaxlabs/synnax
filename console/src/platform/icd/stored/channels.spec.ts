@@ -16,7 +16,7 @@ import { ICD } from "@/platform/icd";
 describe("ICD.Stored", () => {
   describe("bindingsOf", () => {
     const [a, a2, b, c, g, i] = Array.from({ length: 6 }, () => uuid.create());
-    const dataTypes = new Map<channel.Key, string>([
+    const stored = new Map<channel.Key, string>([
       [1, "float64"],
       [2, "string"],
       [4, "int32"],
@@ -25,8 +25,9 @@ describe("ICD.Stored", () => {
       fields: {
         key: string;
         pointer: string;
-        type: "float" | "integer" | "string";
+        type: "float" | "integer" | "string" | "timestamp";
         scale?: number;
+        timeFormat?: "unix_ms";
       }[],
       written = new Set<channel.Key>(),
     ) =>
@@ -34,7 +35,7 @@ describe("ICD.Stored", () => {
         { "/a": 1, "/b": 2, "/gone": 3, "/i": 4 },
         fields.map((f) => icd.jsonFieldZ.parse({ name: "field", ...f })),
         written,
-        dataTypes,
+        stored,
       ).map(({ field, channel }) => [field, channel]);
 
     it("should bind each field to the channel stored for its pointer", () => {
@@ -62,7 +63,7 @@ describe("ICD.Stored", () => {
         position: 1,
       });
       expect(
-        ICD.Stored.bindingsOf({ [c]: 1 }, [field], new Set(), dataTypes).map(
+        ICD.Stored.bindingsOf({ [c]: 1 }, [field], new Set(), stored).map(
           ({ field, channel }) => [field, channel],
         ),
       ).toEqual([[c, 1]]);

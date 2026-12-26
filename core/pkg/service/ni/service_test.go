@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -25,11 +26,13 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
@@ -571,6 +574,62 @@ var _ = Describe("Service", func() {
 				}}},
 			)).Normalize(ctx, db))
 			Expect(channel(read)["device"]).To(BeNil())
+		})
+
+		Describe("An edit to one end of a channel's range", func() {
+			var key task.Key
+			BeforeEach(func(ctx SpecContext) {
+				key = MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+					"channels": []any{map[string]any{
+						"type":  "ai_voltage",
+						"key":   "ai",
+						"range": map[string]any{"lower": -1, "upper": 0},
+					}},
+				}))
+			})
+
+			setEnd := func(end string, value float64) patch.Cursor {
+				GinkgoHelper()
+				return MustSucceed(patch.Begin(patch.Set{
+					Path:  []string{"config", "channels", "ai", "range", end},
+					Value: value,
+				})).Next()
+			}
+
+			DescribeTable("Should store the edit",
+				func(ctx SpecContext, ends []string, lower, upper float64) {
+					values := map[string]float64{"lower": lower, "upper": upper}
+					edits := lo.Map(ends, func(end string, _ int) patch.Cursor {
+						return setEnd(end, values[end])
+					})
+					rec, changed := MustSucceed2(
+						svc.AnalogRead.Edit(ctx, db, key, "", edits),
+					)
+					Expect(changed).To(BeFalse())
+					Expect(rec.Write(ctx, db)).To(Succeed())
+					data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
+					Expect(channel(data)["range"]).To(SatisfyAll(
+						HaveKeyWithValue("lower", BeNumerically("==", lower)),
+						HaveKeyWithValue("upper", BeNumerically("==", upper)),
+					))
+				},
+				Entry("one end, and keep the other", []string{"upper"}, -1.0, 5.0),
+				Entry(
+					"both ends, in an order that passes through an empty range",
+					[]string{"lower", "upper"}, 2.0, 5.0,
+				),
+			)
+
+			It("Should refuse an end that leaves the range empty", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.AnalogRead.Edit(ctx, db, key, "", []patch.Cursor{
+					setEnd("lower", 2),
+				})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("must be less than upper")),
+				))
+			})
 		})
 
 		It("Should fill the default range when an edit removes it", func(

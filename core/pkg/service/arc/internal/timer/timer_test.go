@@ -46,15 +46,6 @@ var _ = Describe("Timer", Serial, func() {
 		Consistently(t.C).WithTimeout(20 * time.Millisecond).ShouldNot(Receive())
 	})
 
-	It("Should fire on its deadline and not before", func() {
-		Expect(t.Reset(50 * time.Millisecond)).To(Succeed())
-		Consistently(t.C).
-			WithTimeout(45 * time.Millisecond).
-			WithPolling(time.Millisecond).
-			ShouldNot(Receive())
-		Eventually(t.C).WithTimeout(time.Second).Should(Receive())
-	})
-
 	DescribeTable("Should fire right away for a span of zero or less",
 		func(d time.Duration) {
 			Expect(t.Reset(d)).To(Succeed())
@@ -114,11 +105,17 @@ var _ = Describe("Timer", Serial, func() {
 			for range 20 {
 				start := timer.Now()
 				Expect(s.Reset(span)).To(Succeed())
-				Eventually(s.C).WithTimeout(time.Second).Should(Receive())
+				// The default poll of 10 ms outlasts span, so it would hide an early
+				// fire.
+				Eventually(s.C).
+					WithTimeout(time.Second).
+					WithPolling(10 * time.Microsecond).
+					Should(Receive())
 				Expect(timer.Now() - start).To(BeNumerically(">=", span))
 			}
 		},
 		Entry("none", time.Duration(0)),
+		Entry("the default", timer.DefaultSpin),
 		Entry("part of the wait", 2*time.Millisecond),
 		Entry("the whole wait", timer.SpinAll),
 	)

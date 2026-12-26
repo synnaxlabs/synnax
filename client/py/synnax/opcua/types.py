@@ -17,6 +17,7 @@ from synnax.opcua.types_gen import (
     ReadChannel,
     ReadConfig,
     Sampling,
+    TimeNode,
     UnarySampling,
     WriteChannel,
     WriteConfig,
@@ -46,7 +47,8 @@ class ReadTask(
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the OPC UA server.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
-        cluster. Only relevant in unary sampling.
+        cluster. Only relevant in unary sampling. Defaults to 25 Hz, or to the sample
+        rate when the sample rate is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -56,7 +58,9 @@ class ReadTask(
     :param channels: The OPC UA nodes to read from and the Synnax channels to write
         their data to.
     :param nan_fill_enabled: Whether to write NaN for a bad value of a float channel.
-        When False, a bad value skips the sample for every channel on its index.
+        When False, a bad value skips the sample for every channel of its read.
+    :param time: The node whose value gives the time of each read. When None, the
+        Driver times each read by its own clock.
     """
 
     TYPE = "opc_read"
@@ -68,16 +72,21 @@ class ReadTask(
         *,
         device: server.Key | None = None,
         name: str = "",
-        sample_rate: CrudeRate = 10,
-        stream_rate: CrudeRate = 5,
+        sample_rate: CrudeRate = ReadConfig.model_fields["sample_rate"].default,
+        stream_rate: CrudeRate | None = None,
         data_saving_disabled: bool = False,
         auto_start: bool = False,
         sampling: Sampling | None = None,
         channels: Sequence[ReadChannel] | None = None,
         nan_fill_enabled: bool = False,
+        time: TimeNode | None = None,
     ) -> None:
         if self._wrap(internal, name, ReadConfig):
             return
+        if stream_rate is None:
+            stream_rate = min(
+                Rate(sample_rate), ReadConfig.model_fields["stream_rate"].default
+            )
         self.config = ReadConfig(
             device=device,
             sample_rate=Rate(sample_rate),
@@ -87,6 +96,7 @@ class ReadTask(
             sampling=sampling if sampling is not None else UnarySampling(),
             channels=list(channels) if channels is not None else [],
             nan_fill_enabled=nan_fill_enabled,
+            time=time,
         )
         task.assign_keys(self.config.channels)
 

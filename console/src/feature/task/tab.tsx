@@ -19,11 +19,13 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { RTSP } from "@/feature/rtsp";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { getIcon, ownedChannelsOf, slavesOf } from "@/feature/task/types";
@@ -38,11 +40,13 @@ const FORMS: Task.Forms = {
   ...HTTP.Task.FORMS,
   ...Kafka.Task.FORMS,
   ...LabJack.Task.FORMS,
+  ...Logix.Task.FORMS,
   ...Modbus.Task.FORMS,
   ...MQTT.Task.FORMS,
   ...NI.Task.FORMS,
   ...OPCUA.Task.FORMS,
   ...PagerDuty.Task.FORMS,
+  ...RTSP.Task.FORMS,
   ...Sift.Task.FORMS,
   ...Serial.Task.FORMS,
   ...TCP.Task.FORMS,

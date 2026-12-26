@@ -1,0 +1,148 @@
+---
+title: "Connect to an RTSP camera"
+description:
+  "Connect an IP camera that streams H.264 or H.265 video over RTSP to Synnax."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import Platforms from "@/components/hardware/Platforms.astro";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+The RTSP integration reads live video from an IP camera into a channel. Most IP cameras
+stream over the Real Time Streaming Protocol (RTSP). In Synnax, a camera is one address
+with its transport and login. A [read task](/reference/hardware/rtsp/read-task) reads
+one stream of the camera. The Core connects to the camera.
+
+<Divider.Divider x />
+
+## Prerequisites
+
+<Platforms integration="rtsp" />
+
+- A camera that streams H.264 or H.265 video over RTSP.
+- A Core that can reach the camera on the network. Synnax Desktop runs one for you.
+- The path of each stream. The manual or the web page of the camera lists it.
+
+<Divider.Divider x />
+
+## Set up the camera
+
+Set these options on the web page of the camera before you connect it:
+
+- **Encoding** -> H.264 plays in every browser. H.265 needs less bandwidth, but some
+  computers cannot play it.
+- **Keyframe interval** -> 2 seconds or less. A viewer can start only at a keyframe. The
+  camera may name it the I-frame interval or the GOP length.
+- **B-frames** -> off. The read task stops when the stream has them.
+- **User** -> a user that can only view video, for Synnax to log in with.
+
+<Divider.Divider x />
+
+## Connect a camera
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
+   <Icon.Add /> (**Connect device**), then select **RTSP camera**. You can also run the
+   "Connect RTSP camera" command.
+2. Enter a name for the camera.
+3. In **Host**, enter the address without `rtsp://`, such as `192.168.1.64`. Enter the
+   port in **Port**. An empty port is 554 for plain text and 322 for TLS.
+4. In **Connect from**, select the Core that connects to the camera.
+5. In **Transport**, keep **Plaintext** for a URL that starts with `rtsp://`. For a URL
+   that starts with `rtsps://`, select **TLS**.
+6. If the camera needs a login, set **Authentication** to **Username**. Enter the
+   **Username**, and select or create a secret for the **Password**.
+7. Click **Connect**.
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+from synnax import rtsp
+from x import net
+
+rack = client.racks.retrieve_embedded_rack("rtsp")
+password = client.secrets.create(name="Test stand camera password", value="<password>")
+camera = client.rtsp.cameras.create(
+    rtsp.camera.Camera(
+        name="Test stand camera",
+        rack=rack.key,
+        address=net.Address(host="192.168.1.64"),
+        auth=rtsp.camera.UsernameAuth(username="viewer", password=password.key),
+    )
+)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rack = await client.racks.retrieve({ name: "Node 1" });
+const password = await client.secrets.create({
+  name: "Test stand camera password",
+  source: "stored",
+  value: "<password>",
+});
+const camera = await client.rtsp.cameras.create({
+  name: "Test stand camera",
+  rack: rack.key,
+  address: { host: "192.168.1.64" },
+  auth: { type: "username", username: "viewer", password: password.key },
+});
+```
+
+  </Fragment>
+</Client.Tabs>
+
+The Core checks that the camera answers and shows the result in the status of the
+camera. It does not test the login, because many cameras lock out a client after a few
+wrong logins. The read task shows a login that fails.
+
+<Divider.Divider x />
+
+## Connection options
+
+| Field       | Default                 | Notes                                                                                                   |
+| ----------- | ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `address`   |                         | The host and port, with no scheme. An empty port is 554, or 322 with TLS.                               |
+| `rack`      |                         | The key of the rack that connects to the camera.                                                        |
+| `transport` | `{"type": "plaintext"}` | `rtsp://` in plain text, `rtsps://` over TLS.                                                           |
+| `auth`      | `{"type": "none"}`      | No login, or a `username` with an optional `password`, which is a secret key.                           |
+| `reads`     | `[]`                    | The channel of each stream. See [streams](/reference/hardware/rtsp/read-task#create-an-rtsp-read-task). |
+
+The Core reads video over the RTSP connection itself (TCP), so a firewall needs only the
+RTSP port open.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"Failed to reach camera"}>
+<Problem.Cause>
+
+The camera does not answer at its address.
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Make sure that the camera has power and that the Core can reach it on the network.
+2. Right-click the camera and select **Edit connection**.
+3. Make sure that **Host** has no `rtsp://` and no path, and that **Port** and
+   **Transport** match the camera.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For a login or a stream that fails, see the troubleshooting section of the
+[read task](/reference/hardware/rtsp/read-task#troubleshooting).

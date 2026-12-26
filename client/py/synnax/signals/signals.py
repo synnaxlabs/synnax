@@ -51,8 +51,8 @@ class Registry:
     ) -> Callable[[Callable[[Latest], None]], Callable[[Latest], None]]:
         """Registers the decorated function to run when filter_f passes.
 
-        filter_f runs on each frame that holds one of the channels, once every channel
-        has a value.
+        filter_f runs on each frame that holds samples of one of the channels, once
+        every channel has a value.
 
         :param channels: The channels the handler reads.
         :param filter_f: Returns true when the handler should run.
@@ -60,7 +60,6 @@ class Registry:
         """
         refs = channel.lookups(channels)
         keys = {r for r in refs if not isinstance(r, str)}
-        self._keys.update({str(k): k for k in keys})
         paths = [r for r in refs if isinstance(r, str)]
         if len(paths) > 0:
             found = self._channel_retriever.look_up_found(paths)
@@ -90,7 +89,7 @@ class Registry:
                 latest = Latest(state)
                 for h in self._handlers:
                     if (
-                        any(key in frame for key in h.channels)
+                        any(key in frame and len(frame[key]) > 0 for key in h.channels)
                         and h.channels.issubset(state.value)
                         and h.filter(latest)
                     ):

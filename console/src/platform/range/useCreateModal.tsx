@@ -63,7 +63,6 @@ const Create = ({
   const { capture } = Analytics.use();
 
   const client = Synnax.use();
-  const clientExists = client != null;
   const { form, save, variant } = Ranger.useCreateForm({
     query: null,
     autoSave: false,
@@ -146,7 +145,7 @@ const Create = ({
           <Button.Button
             variant="filled"
             onClick={() => save()}
-            disabled={!clientExists}
+            disabled={client == null}
             status={variant}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut

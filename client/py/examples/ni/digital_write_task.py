@@ -26,19 +26,9 @@ do_1_cmd = client.channels.create(
     virtual=True,
 )
 
-# Create a channel that will store timestamps for the state of the digital output.
-do_state_time = client.channels.create(
-    name="do_state_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create a channel that will store the state of the digital output.
 do_1_state = client.channels.create(
     name="do_1_state",
-    # Pass in the index key here to associate the channel with the index channel.
-    index=do_state_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )

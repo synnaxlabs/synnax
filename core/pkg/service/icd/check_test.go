@@ -258,6 +258,24 @@ var _ = Describe("Check", func() {
 		Expect(problems).To(BeEmpty())
 	})
 
+	It("Should report a field identifier with no value", func() {
+		id := updateBase(binaryField("id", 0, 8), func(b *icd.BinaryBaseField) {
+			b.Key = uuid.New()
+		})
+		m := updateBinary(binaryMessage("M", id), func(p *icd.BinaryPayload) {
+			p.Identifier = &icd.Identifier{
+				Variant: icd.FieldIdentifier{Field: id.Base().Key},
+			}
+		})
+		m.Key = uuid.New()
+		Expect(problemsOf(icd.ICD{Name: "L", Messages: []icd.Message{m}})).To(
+			ConsistOf(problem{
+				Path:    "messages.0.payload.identifier.value.type",
+				Message: "type is required",
+			}),
+		)
+	})
+
 	It("Should find every problem in an ICD, not only the first", func() {
 		muxKey := uuid.New()
 		mux := updateBase(binaryField("mux", 0, 4), func(b *icd.BinaryBaseField) {
@@ -831,6 +849,40 @@ var _ = Describe("Check", func() {
 				))
 			})
 
+		Describe("Requests", func() {
+			request := func(name string, id uint32, reply icd.Message) icd.Message {
+				m := canMessage(name, id)
+				m.Replies = []icd.MessageKey{reply.Key}
+				return m
+			}
+
+			It("Should give no problem to two requests that share a CAN ID", func() {
+				reply := canMessage("Reply", 0x7E8)
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					reply,
+					request("Speed query", 0x7DF, reply),
+					request("Temperature query", 0x7DF, reply),
+				}}
+				Expect(sameMatchProblems(ic)).To(BeEmpty())
+			})
+
+			It("Should give a problem to a request that shares a CAN ID with a "+
+				"message that is not a request", func() {
+				reply := canMessage("Reply", 0x7E8)
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					reply,
+					canMessage("Status", 0x7DF),
+					request("Speed query", 0x7DF, reply),
+				}}
+				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
+					return p.Path + ": " + strings.TrimSuffix(p.Message, why)
+				})).To(ConsistOf(
+					`messages.1.payload.identifier.id: message "Speed query" matches the same CAN ID 0x7DF`,
+					`messages.2.payload.identifier.id: message "Status" matches the same CAN ID 0x7DF`,
+				))
+			})
+		})
+
 		Describe("JSON rules", func() {
 			matching := func(name string, rule icd.JSONMatch) icd.Message {
 				return icd.Message{Key: uuid.New(), Name: name, Payload: icd.Payload{
@@ -1048,5 +1100,58 @@ var _ = Describe("CheckScale", func() {
 		Entry("one", 1.0),
 		Entry("a negative scale", -0.5),
 		Entry("the smallest positive float", math.SmallestNonzeroFloat64),
+	)
+})
+
+var _ = Describe("CAN limits", func() {
+	frame := icd.Transport{Variant: icd.FrameTransport{}}
+	j1939 := icd.Transport{Variant: icd.J1939Transport{}}
+	fastPacket := icd.Transport{Variant: icd.FastPacketTransport{}}
+
+	DescribeTable(
+		"MaxCANID should return the largest ID that the width of the ID holds",
+		func(extended bool, expected uint32) {
+			Expect(
+				icd.MaxCANID(icd.CANIdentifier{Extended: extended}),
+			).To(Equal(expected))
+		},
+		Entry("an 11-bit standard ID", false, uint32(0x7FF)),
+		Entry("a 29-bit extended ID", true, uint32(0x1FFFFFFF)),
+	)
+
+	DescribeTable("CANLength should return the most bytes of a message and what "+
+		"carries them",
+		func(id icd.CANIdentifier, length uint16, carrier string) {
+			l, c := icd.CANLength(id)
+			Expect(l).To(Equal(length))
+			Expect(c).To(Equal(carrier))
+		},
+		Entry("a classic frame", icd.CANIdentifier{Transport: frame}, uint16(8),
+			"a CAN frame"),
+		Entry("a CAN FD frame", icd.CANIdentifier{Fd: true, Transport: frame},
+			uint16(64), "a CAN frame"),
+		Entry("a J1939 message", icd.CANIdentifier{Transport: j1939}, uint16(1785),
+			"a J1939 message"),
+		Entry("a J1939 message in CAN FD frames",
+			icd.CANIdentifier{Fd: true, Transport: j1939}, uint16(1785),
+			"a J1939 message"),
+		Entry("an NMEA 2000 fast packet", icd.CANIdentifier{Transport: fastPacket},
+			uint16(223), "an NMEA 2000 fast packet"),
+	)
+
+	DescribeTable(
+		"MultiFrame should report whether a message can cross the bus in "+
+			"more than one frame",
+		func(id icd.CANIdentifier, expected bool) {
+			Expect(icd.MultiFrame(id)).To(Equal(expected))
+		},
+		Entry("a classic frame", icd.CANIdentifier{Transport: frame}, false),
+		Entry("a CAN FD frame", icd.CANIdentifier{Fd: true, Transport: frame}, false),
+		Entry("a J1939 message", icd.CANIdentifier{Transport: j1939}, true),
+		Entry(
+			"an NMEA 2000 fast packet",
+			icd.CANIdentifier{Transport: fastPacket},
+			true,
+		),
 	)
 })

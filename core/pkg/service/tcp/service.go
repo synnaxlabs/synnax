@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -99,7 +100,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Servers, err = server.OpenService(ctx, server.ServiceConfig{
+	if s.Servers, err = server.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -120,6 +121,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			WriteReferences: writeConfigReferences(),
 			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
 			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+			ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
+			WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },
+			HashDevice:      s.Servers.Hash,
+			DeviceTables:    server.HashedTables(),
 			Instrumentation: cfg.Instrumentation,
 		},
 	); !ok(

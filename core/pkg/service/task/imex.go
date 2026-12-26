@@ -47,7 +47,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	var t Task
-	if err = s.NewRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchKeys(key)).
 		Entry(&t).
 		Exec(ctx, snap); err != nil {
@@ -72,7 +72,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
-	if err = env.Encode(body); err != nil {
+	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -101,8 +101,8 @@ func (*Service) RequiresLinks() bool { return true }
 // a validation error. A file with no version header is a legacy Console export at
 // version zero.
 //
-// The Write ignores opts: a task always parents under its config record and the task
-// group.
+// The Write takes no parent and no group from its options: a task always parents under
+// its config record and the task group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	store, ok := s.cfg.Configs.Store(env.Type)
 	if !ok {
@@ -135,9 +135,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,
-		_ imex.ImportOptions,
+		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		config, err := decoded.Normalize(ctx, tx)
+		config, err := decoded.Import(ctx, tx, env.Name, opts)
 		if err != nil {
 			return resource.ID{}, err
 		}

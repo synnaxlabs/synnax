@@ -20,7 +20,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 
 interface RenderProps extends Omit<
   schematic.TextBoxNodeConfig,
-  "variant" | "label" | "scale" | "textColor"
+  "variant" | "label" | "places" | "scale" | "textColor"
 > {
   textColor?: color.Crude;
   className?: string;

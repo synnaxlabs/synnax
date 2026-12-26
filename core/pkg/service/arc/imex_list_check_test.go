@@ -22,23 +22,27 @@ import (
 )
 
 var _ = Describe("Check: the lists of an imported older Arc file", func() {
-	It("Should list a channel in a folder that Arc cannot read when the text writes "+
-		"it by a bare name", func(ctx SpecContext) {
+	It("Should write in quotes the path of a channel that the text writes by a bare "+
+		"name, and list the channel", func(ctx SpecContext) {
 		stand := MustSucceed(groupSvc.CreateOrRetrieve(
 			ctx,
 			"Stand "+rand.Text(),
 			resource.TypeChannel,
 		))
 		src, dst := channeltestutil.UniqueChannelName(), channeltestutil.UniqueChannelName()
-		_, nested := createNested(ctx, src, dst, stand.Key)
-		raw := src + " -> " + dst
-		key := importOlderArc(ctx, "arc", "lists", raw)
-		var a arc.Arc
-		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-			To(Succeed())
-		b := a.Base()
-		Expect(textOf(b).Materialize().Raw).To(Equal(raw))
-		Expect(b.Reads).To(BeEmpty())
-		Expect(b.Writes).To(Equal([]channel.Key{nested.Key()}))
+		top, nested := createNested(ctx, src, dst, stand.Key)
+		key := importOlderArc(ctx, "arc", "lists", src+" -> "+dst)
+		Expect(storedText(ctx, key)).
+			To(Equal(src + " -> '" + stand.Name + "." + dst + "'"))
+		// The compile after the create stores the lists of the stored text.
+		Eventually(ctx, func(g Gomega) {
+			var a arc.Arc
+			g.Expect(svc.NewRetrieve().
+				Where(arc.MatchKeys(key)).
+				Entry(&a).
+				Exec(ctx, db)).To(Succeed())
+			g.Expect(a.Base().Reads).To(Equal([]channel.Key{top.Key()}))
+			g.Expect(a.Base().Writes).To(Equal([]channel.Key{nested.Key()}))
+		}).Should(Succeed())
 	})
 })

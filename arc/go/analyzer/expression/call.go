@@ -42,6 +42,10 @@ func AnalyzeCall[T antlr.ParserRuleContext](
 		ctx, noun, fnName, fnType, args, signature, trigger,
 	) {
 		supplied.Add(b.param.Name)
+		// The call of a stage or sequence checks an argument that names one.
+		if k := b.param.Type.Kind; k == types.KindStage || k == types.KindSequence {
+			continue
+		}
 		checkArgType(ctx, fnName, b.param, b.arg, signature, reciprocalInput)
 	}
 	satisfied := set.New(externallySatisfied...)

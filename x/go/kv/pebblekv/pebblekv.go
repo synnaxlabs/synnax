@@ -130,8 +130,7 @@ func (d *db) withTx(ctx context.Context, f func(tx kv.Tx) error) (err error) {
 	if err = f(tx); err != nil {
 		return err
 	}
-	err = tx.Commit(ctx)
-	return err
+	return tx.Commit(ctx)
 }
 
 // Set implement kv.DB.

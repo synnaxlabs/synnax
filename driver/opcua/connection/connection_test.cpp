@@ -135,12 +135,12 @@ TEST(ConnectionTest, testLogFormatsUAString) {
     server.stop();
 }
 
-/// @brief it should return unreachable error when connection is refused.
+/// @brief it should say that no channel opened when the connection is refused.
 TEST(ConnectionTest, connectionRefused) {
     Config cfg;
     cfg.endpoint = "opc.tcp://localhost:9999";
 
-    ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::UNREACHABLE);
+    ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::NOT_OPENED);
 }
 
 /// @brief it should return invalid endpoint error for malformed endpoint.

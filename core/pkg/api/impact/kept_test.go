@@ -75,7 +75,7 @@ var _ = Describe("Kept of a delete through the routes", Ordered, func() {
 	}
 	createSchematic := func(ctx SpecContext, ch channel.Key) schematic.Key {
 		GinkgoHelper()
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = ch
 		s := schematic.Schematic{

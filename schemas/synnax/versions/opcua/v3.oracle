@@ -7,20 +7,61 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/opcua_server/v0"
 import "schemas/synnax/versions/task/v2"
 
 BaseChannel = v2.BaseChannel
 
-ReadChannel = v2.ReadChannel
+ReadChannel struct extends BaseChannel {
+    channel channel.Key = 0 {
+        @doc value "is the Synnax channel that samples are written to."
+    }
+    field   string = "" {
+        @doc value """
+            is the path to a member of the node's structure value. Names join with '.',
+            and '&' escapes the next character. Empty reads the whole value.
+        """
+    }
+
+    @doc value  "is a single OPC UA node the task reads from."
+    @go marshal
+}
+
+TimeNode struct {
+    node_id   string = "" {
+        @doc value "is the OPC UA node ID of the node that gives the time."
+    }
+    node_name string = "" {
+        @doc value "is the browse name of the node."
+    }
+    field     string = "" {
+        @doc value """
+            is the path to a member of the node's structure value. Names join with '.',
+            and '&' escapes the next character. Empty reads the whole value.
+        """
+    }
+
+    @doc value  "is the OPC UA node that gives the time of each read of a task."
+    @go marshal
+}
 
 WriteChannel = v2.WriteChannel
 
 Sampling = v2.Sampling
 
 ReadConfig struct extends v2.ReadConfig {
-    device opcua_server.Key? {
+    device   opcua_server.Key? {
         @doc value "is the key of the OPC UA server the task reads from, if any."
+    }
+    channels ReadChannel[]     {
+        @doc value "are the OPC UA nodes the task acquires."
+    }
+    time     TimeNode?         {
+        @doc value """
+            is the node that gives the time of each read. When absent, the Driver stamps
+            each read.
+        """
     }
 
     @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled

@@ -24,6 +24,7 @@ const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => {
   const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen(
     PlatformCore.isLinkReturn,
   );
+  const openSettings = (): void => setSettingsOpen(true);
   return (
     <Auth.Guard>
       <Version.Guard location={window.location}>
@@ -33,7 +34,12 @@ const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => {
               Settings={Settings.Splash}
               settingsOpen={settingsOpen}
               onSettingsOpenChange={setSettingsOpen}
-              connectionMenu={<Core.Menu />}
+              badge={
+                <Core.Badge
+                  accountItems={<Settings.AccountItems onOpen={openSettings} />}
+                  coreItems={<Settings.CoreItems onOpen={openSettings} />}
+                />
+              }
             >
               {children}
             </Project.Guard>
@@ -53,7 +59,6 @@ const DesktopGuard = ({ children }: PropsWithChildren): ReactElement => {
           Settings={Settings.Splash}
           settingsOpen={settingsOpen}
           onSettingsOpenChange={setSettingsOpen}
-          connectionMenu={<Core.Menu />}
         >
           {children}
         </Project.Guard>

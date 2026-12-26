@@ -128,5 +128,7 @@ class TestTCPTask:
     ) -> None:
         """Should refuse to configure a task on a server that the Core does not
         hold."""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match=r"config\.device: tcp_server \S+ does not exist"
+        ):
             client.tasks.configure(task_type(name="Pump", device=uuid4()))

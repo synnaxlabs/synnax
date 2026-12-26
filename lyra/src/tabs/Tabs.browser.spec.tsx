@@ -100,6 +100,35 @@ describe("Tabs", () => {
     );
   });
 
+  it("should ring a pill that takes a drag over its resting look", async () => {
+    const { getByRole } = await renderThemed(
+      <Tabs.Frame initialValue="selected">
+        <Tabs.Selector variant="pill">
+          <Tabs.Tab itemKey="selected" data-droppable>
+            Selected
+          </Tabs.Tab>
+          <Tabs.Tab itemKey="light" data-droppable>
+            Light
+          </Tabs.Tab>
+          <Tabs.Tab itemKey="strong" data-droppable data-drag-over>
+            Strong
+          </Tabs.Tab>
+        </Tabs.Selector>
+      </Tabs.Frame>,
+    );
+    const ring = (name: string): string =>
+      computed(getByRole("tab", { name }).element(), "box-shadow");
+    const light = resolve("var(--haul-border-color)");
+    expect(ring("Selected")).toContain(light);
+    expect(ring("Light")).toContain(light);
+    expect(ring("Strong")).toContain(resolve("var(--haul-over-border-color)"));
+    const pill = getByRole("tab", { name: "Light" }).element();
+    expect(computed(pill, "border-top-color")).toBe(resolve("var(--pluto-gray-l5)"));
+    expect(computed(pill, "background-color")).toBe(
+      resolve("var(--pluto-gray-l4)", "background-color"),
+    );
+  });
+
   it("should keep the parts of a name close, and space the last from the close", async () => {
     const { getByRole } = await renderThemed(
       <Tabs.Frame initialValue="a">

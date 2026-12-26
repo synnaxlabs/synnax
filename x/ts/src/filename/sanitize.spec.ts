@@ -51,6 +51,11 @@ describe("sanitize", () => {
     expect(filename.sanitize("aux.tar")).toEqual("_aux.tar");
   });
 
+  it("prefixes an underscore to a device name with a superscript digit", () => {
+    expect(filename.sanitize("COM¹")).toEqual("_COM¹");
+    expect(filename.sanitize("lpt³.csv")).toEqual("_lpt³.csv");
+  });
+
   it("prefixes an underscore to a name starting with a dot", () => {
     expect(filename.sanitize(".hidden")).toEqual("_.hidden");
     expect(filename.sanitize(".env", ".json")).toEqual("_.env.json");

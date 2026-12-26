@@ -7,29 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { createPathFixtures, readsAncestors } from "@/channel/testutil";
 import { group } from "@/group";
 import { createTestClient, requestsTo, spyOnSend } from "@/testutil";
 
 const remote = createTestClient();
+const { createChannel, createFolder } = createPathFixtures(remote);
 
 /** Longer than the trip to the Core. */
 const SETTLE = TimeSpan.milliseconds(800);
 
-const readsAncestors = (req: unknown): boolean =>
-  (req as group.RetrieveRequest).where?.ancestorsOf != null;
-
 describe("channel paths on a client with no change stream", () => {
   it("should return the path that the Core gives after another client renames a folder", async () => {
-    const folder = await remote.groups.create({ name: id.create(), scope: "channel" });
-    const ch = await remote.channels.create({
-      name: `path_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: folder.key,
-    });
+    const folder = await createFolder();
+    const ch = await createChannel(folder);
     const bare = createTestClient({ cache: false });
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
     const [before] = await bare.channels.retrieve(request);
@@ -43,20 +37,9 @@ describe("channel paths on a client with no change stream", () => {
   // Has another client move a folder that holds a channel, after a client without a
   // cache read the channel's path.
   const moveFolder = async () => {
-    const [from, to] = await Promise.all([
-      remote.groups.create({ name: id.create(), scope: "channel" }),
-      remote.groups.create({ name: id.create(), scope: "channel" }),
-    ]);
-    const inner = await remote.groups.create({
-      name: id.create(),
-      parent: group.resourceID(from.key),
-    });
-    const ch = await remote.channels.create({
-      name: `path_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: inner.key,
-    });
+    const [from, to] = await Promise.all([createFolder(), createFolder()]);
+    const inner = await createFolder(from);
+    const ch = await createChannel(inner);
     const bare = createTestClient({ cache: false });
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
     await bare.channels.retrieve(request);

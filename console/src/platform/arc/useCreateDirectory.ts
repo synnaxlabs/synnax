@@ -9,6 +9,7 @@
 
 import { arc, resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, type Flux } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
@@ -42,6 +43,7 @@ export const useCreateDirectory = ({
   root,
   state: { addDraft, expand },
 }: UseCreateDirectoryProps): (() => void) => {
+  const handleError = Status.useErrorHandler();
   const { updateAsync } = Arc.Directory.useCreate({ beforeUpdate });
   return () => {
     const id = arc.directory.resourceID(uuid.create());
@@ -49,9 +51,9 @@ export const useCreateDirectory = ({
     const parentKey = resource.idToString(parent);
     if (!resource.idsEqual(parent, root)) expand(parentKey);
     const done = addDraft({ resource: { key, id, name: "" }, parent: parentKey });
-    void (async () => {
+    handleError(async () => {
       await updateAsync({ parent: parent.key, key: id.key, name: "" });
       done();
-    })();
+    }, "Failed to create directory");
   };
 };

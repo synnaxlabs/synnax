@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
@@ -131,78 +130,6 @@ o:
 					err = sErr
 				}
 				break o
-			}
-		}
-	}
-	return err
-}
-
-type MapTargetedSender[M freighter.Payload] map[address.Address]freighter.StreamSenderCloser[M]
-
-func (s MapTargetedSender[M]) Send(
-	_ context.Context,
-	target address.Address,
-	msg M,
-) error {
-	sender, ok := s[target]
-	if !ok {
-		return address.NewTargetNotFoundError(target)
-	}
-	return sender.Send(msg)
-}
-
-func (s MapTargetedSender[M]) Close() error {
-	var err error
-	for _, s := range s {
-		err = errors.Join(err, s.CloseSend())
-	}
-	return err
-}
-
-// BatchSwitchSender wraps a map of freighter.StreamSenderCloser to provide a confluence
-// compatible interface for sending messages over a network freighter. BatchSwitchSender
-// receives a batch of values, resolves their target addresses through a
-// BatchSwitchFunc, and sends them on their merry way.
-type BatchSwitchSender[I, O freighter.Payload] struct {
-	Senders MapTargetedSender[O]
-	Switch  confluence.BatchSwitchFunc[I, O]
-	confluence.AbstractUnarySink[I]
-}
-
-func (bsw *BatchSwitchSender[I, O]) Flow(
-	ctx signal.Context,
-	opts ...confluence.Option,
-) {
-	ctx.Go(bsw.send, confluence.NewOptions(opts).Signal...)
-}
-
-func (bsw *BatchSwitchSender[I, O]) send(ctx context.Context) (err error) {
-	addrMap := make(map[address.Address]O)
-	defer func() {
-		err = errors.Combine(bsw.Senders.Close(), err)
-	}()
-o:
-	for {
-		select {
-		case <-ctx.Done():
-			err = ctx.Err()
-			break o
-		case msg, ok := <-bsw.In.Outlet():
-			if !ok {
-				break o
-			}
-			clear(addrMap)
-			if err = bsw.Switch(ctx, msg, addrMap); err != nil {
-				return err
-			}
-			for target, batch := range addrMap {
-				sErr := bsw.Senders.Send(ctx, target, batch)
-				if sErr != nil {
-					if errors.Is(sErr, freighter.ErrStreamClosed) {
-						return context.Canceled
-					}
-					return sErr
-				}
 			}
 		}
 	}

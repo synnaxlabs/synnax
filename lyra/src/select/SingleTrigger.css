@@ -75,7 +75,7 @@
 }
 
 /* A fixed item's label fills the trigger, so its content can push a part, such as an
-   auto chip, to the trailing edge. */
+   auto badge, to the trailing edge. */
 .lyra-dialog__trigger > .lyra-select__label:has(> .lyra-select__fixed-label) {
     flex-grow: 1;
 

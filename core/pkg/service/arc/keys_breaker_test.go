@@ -17,7 +17,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
@@ -114,23 +113,6 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		}))
 		StartRun(started.Run)
 		Expect(started.FillLists(ctx)).To(Succeed())
-	}
-	graphBase := func(name string, source, sink channel.Key) arc.Base {
-		return arc.Base{
-			Name: name,
-			Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
-				Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
-				Edges: graph.Edges{{
-					Key:    "edge",
-					Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
-					Target: ir.Handle{Node: "sink", Param: ir.DefaultInputParam},
-				}},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"source": {"type": "on", "channel": float64(source)},
-					"sink":   {"type": "write", "channel": float64(sink)},
-				},
-			}}},
-		}
 	}
 
 	BeforeAll(func(ctx SpecContext) {
@@ -248,7 +230,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 
 	It("Should import a graph Arc whose node holds a channel key this Core never "+
 		"issued", func(ctx SpecContext) {
-		a := createArc(ctx, graphBase("kb_g", in.Key(), out.Key()))
+		a := createArc(ctx, pipeBase("kb_g", in.Key(), out.Key()))
 		env := MustSucceed(svc.Export(ctx, db, a.ResourceID()))
 		var body map[string]any
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
@@ -285,7 +267,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		ctx SpecContext,
 	) {
 		// A graph's lists hold the channels of its functions only.
-		b := graphBase("kb_gs", in.Key(), out.Key())
+		b := pipeBase("kb_gs", in.Key(), out.Key())
 		src, ok := b.Source.Variant.(arc.GraphSource)
 		Expect(ok).To(BeTrue())
 		src.Graph.Functions = ir.Functions{{

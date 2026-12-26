@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import { useEffect } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
@@ -23,25 +21,14 @@ export interface UseProps extends Pick<
 
 export interface UseReturn extends Pick<
   z.infer<typeof stateIndicator.stateZ>,
-  "key" | "stale"
+  "key" | "unmatched" | "stale"
 > {}
 
-export const use = ({
-  aetherKey,
-  source,
-  options,
-  stalenessTimeout,
-}: UseProps): UseReturn => {
-  const memoProps = useMemoDeepEqual({ source, options, stalenessTimeout });
-  const [, { key, stale }, setState] = Aether.use({
+export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
+  Aether.useControlled({
     aetherKey,
     type: stateIndicator.StateIndicator.TYPE,
     schema: stateIndicator.stateZ,
-    initialState: { key: null, ...memoProps },
-  });
-  useEffect(
-    () => setState((state) => ({ ...state, ...memoProps })),
-    [memoProps, setState],
-  );
-  return { key, stale };
-};
+    props,
+    select: ({ key, unmatched, stale }) => ({ key, unmatched, stale }),
+  }).reported;

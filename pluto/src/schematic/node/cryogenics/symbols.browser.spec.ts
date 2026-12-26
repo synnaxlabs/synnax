@@ -14,7 +14,7 @@ import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import { active, draw, find, MEDIUM, renderOnPipe } from "@/schematic/node/symboltest";
+import { active, asNode, draw, find, MEDIUM } from "@/schematic/node/symboltest";
 
 const shown = (el: Element): boolean => computed(el, "display") !== "none";
 
@@ -77,8 +77,13 @@ describe("Vacuum and cryogenics", () => {
     });
   });
 
-  it("should draw the walls that hold a medium in the node color", async () => {
-    const wall = await find(await draw("dewar", new Map()), ".pluto-cryogenic__wall");
+  it.each([
+    ["dewar", new Map()],
+    ["heat_switch", active(0)],
+    ["heat_switch", active(1)],
+  ])("should draw the walls of %s in the node color at %o", async (name, value) => {
+    const wall = await find(await draw(name, value), ".pluto-cryogenic__wall");
+    expect(shown(wall)).toBe(true);
     await vi.waitFor(() =>
       expect(computed(wall, "stroke")).toBe(resolve(color.hex(MEDIUM), "stroke")),
     );
@@ -96,7 +101,7 @@ describe("Vacuum and cryogenics", () => {
     it("should wrap its jacket around the width of its pipe", async () => {
       const heights: number[] = [];
       for (const tube of [6, 20]) {
-        const node = await renderOnPipe("bake_out_heater", tube);
+        const node = await asNode("bake_out_heater", { tube });
         const heater = await vi.waitUntil(() =>
           node.querySelector<SVGGraphicsElement>(".pluto-cryogenic__heater"),
         );

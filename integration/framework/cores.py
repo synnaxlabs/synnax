@@ -28,6 +28,8 @@ _STOP_TIMEOUT = 15.0
 _READY_LINE = b"Synnax is running and available at"
 # A licensed Core logs this at startup, before the ready line.
 _LICENSE_LINE = b"license active"
+# The folder of the data directory that holds the samples. The rest holds the metadata.
+_SAMPLES_DIR = "cesium"
 
 
 @dataclass(frozen=True)
@@ -52,9 +54,12 @@ class Process:
         core: Core,
         persisted: bool = False,
         driver_disabled: bool = False,
+        samples: Path | None = None,
     ) -> None:
         """:param persisted: Keeps the data on disk, so it outlives a restart.
         :param driver_disabled: Starts the Core without its embedded Driver.
+        :param samples: The folder that takes the samples, such as one on a volume of
+            its own. The caller removes it. Defaults to one in the data directory.
         """
         self.core = core
         self._data = Path(tempfile.mkdtemp(prefix="synnax-core-"))
@@ -62,6 +67,8 @@ class Process:
         self._log = open(core.log_path, "wb")
         secrets = self._data / "secrets"
         secrets.mkdir()
+        if samples is not None:
+            (self._data / _SAMPLES_DIR).symlink_to(samples, target_is_directory=True)
         args = [str(binary), "start", "-l", core.address, "-d", str(self._data), "-i"]
         args += ["--secrets-dir", str(secrets)]
         if not persisted:
@@ -213,6 +220,43 @@ def start(
     return processes
 
 
+def start_isolated(
+    *,
+    binary: Path,
+    login: SynnaxConnection,
+    log_path: Path,
+    samples: Path | None = None,
+) -> Process:
+    """Starts a Core of a test's own and waits until it runs. The Core listens on a
+    free local port without TLS, takes the username and password of login, keeps its
+    data on disk, and runs no Driver.
+
+    :param samples: The folder that takes the samples, as for Process.
+    :raises RuntimeError: If the Core does not start.
+    """
+    connection = dataclasses.replace(
+        login,
+        server_address="localhost",
+        port=_free_port(),
+        secure=False,
+        ca_cert=None,
+    )
+    core = Core(connection=connection, log_path=log_path)
+    process = Process(
+        binary=binary,
+        core=core,
+        persisted=True,
+        driver_disabled=True,
+        samples=samples,
+    )
+    try:
+        process.wait_ready()
+    except BaseException:
+        stop([process])
+        raise
+    return process
+
+
 def stop(processes: list[Process]) -> None:
     """Interrupts each Core so it stops its Driver, then kills a Core that does not
     exit in time."""
@@ -228,3 +272,9 @@ def _listening(host: str, port: int) -> bool:
             return True
     except OSError:
         return False
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("localhost", 0))
+        return int(s.getsockname()[1])

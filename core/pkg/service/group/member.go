@@ -28,13 +28,26 @@ func KeptOnMove(prevHolder, nextHolder resource.ID, prev, next *Key) bool {
 	return prevHolder != nextHolder && prev != nil && next != nil && *prev == *next
 }
 
+// Tiered reports whether a group that holds records of type t can sit both at the top
+// and directly under a project. Such a record is Core-wide or belongs to one project.
+func Tiered(t resource.Type) bool { return memberRules[t].tiered }
+
+func tieredScope(scope resource.Type) bool {
+	for _, r := range memberRules {
+		if r.scope == scope && r.tiered {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckMember returns a validation error when a record of type t cannot sit in the
 // group with key, as seen by tx. The group's scope must hold t. holder is the record
 // that holds a device: its parent, such as a device, chassis, or master, or else its
 // rack. A device sits only in a group under its rack, and a device held by any record
-// but a rack sits in no group. A rack or project sits only in a group with no top
-// parent. Pass a nil holder for every type but a device. A nil key is no group, which
-// every record can have.
+// but a rack sits in no group. A rack sits only in a group with no top parent. Pass a
+// nil holder for every type but a device. A nil key is no group, which every record can
+// have.
 func CheckMember(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -262,31 +275,4 @@ func sameID(a, b *resource.ID) bool {
 		return a == b
 	}
 	return *a == *b
-}
-
-// CreateObjects returns the groups that a create of records needs update access on.
-// stored holds the records that exist before the create. A new record joins the group
-// it carries, and a nil group adds nothing. A create keeps an existing record in its
-// stored group, so it adds nothing.
-func CreateObjects[K comparable, E interface{ GorpKey() K }](
-	records []E,
-	stored []E,
-	groupOf func(E) *Key,
-) []resource.ID {
-	exists := make(set.Set[K], len(stored))
-	for _, e := range stored {
-		exists.Add(e.GorpKey())
-	}
-	var objects []resource.ID
-	joined := set.New[Key]()
-	for _, e := range records {
-		if exists.Contains(e.GorpKey()) {
-			continue
-		}
-		if k := groupOf(e); k != nil && !joined.Contains(*k) {
-			joined.Add(*k)
-			objects = append(objects, ResourceID(*k))
-		}
-	}
-	return objects
 }

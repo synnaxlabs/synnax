@@ -40,10 +40,6 @@ Before you start, you need a
 
 ## Create a Modbus write task
 
-When you create command channels with a client library, give each one its own index
-channel. A writer that holds several commands on one index must write all of them in
-every frame.
-
 <Client.Tabs>
   <Fragment slot="console">
 
@@ -59,10 +55,9 @@ The register map shows a lane for coils and a lane for holding registers, on one
 scale. A hatched band marks an address that two channels use. See
 [create a Modbus read task](/reference/hardware/modbus/read-task#create-a-modbus-read-task).
 
-The Console creates a command channel and an index channel for each output. For the
-server `Pump skid PLC`, a coil at address 3 gives `Pump_skid_PLC_coil_output_3_cmd` and
-`Pump_skid_PLC_coil_output_3_cmd_time`. To use a different name, right-click the channel
-and select **Rename** before you start the task.
+The Console creates a command channel for each output. For the server `Pump skid PLC`, a
+coil at address 3 gives `Pump_skid_PLC_coil_output_3_cmd`. To use a different name,
+right-click the channel and select **Rename** before you start the task.
 
 <Video id="hardware/modbus/write-task" label="Create and start a Modbus write task" />
 
@@ -76,12 +71,7 @@ import synnax as sy
 from synnax import modbus
 
 dev = client.modbus.servers.retrieve(name="Pump skid PLC")
-cmd_time = client.channels.create(
-    name="pump_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pump_cmd = client.channels.create(
-    name="pump_cmd", index=cmd_time.key, data_type=sy.DataType.UINT8
-)
+pump_cmd = client.channels.create(name="pump_cmd", data_type=sy.DataType.UINT8)
 
 task = modbus.WriteTask(
     name="Pump control",
@@ -101,14 +91,8 @@ TypeScript does not create channels. Create them first.
 import { modbus } from "@synnaxlabs/client";
 
 const dev = await client.modbus.servers.retrieve({ name: "Pump skid PLC" });
-const cmdTime = await client.channels.create({
-  name: "pump_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const pumpCmd = await client.channels.create({
   name: "pump_cmd",
-  index: cmdTime.key,
   dataType: "uint8",
 });
 
@@ -197,8 +181,9 @@ The device does not support function code 15 or 16. Set **Write codes** of the s
 ### The connection dropped
 
 The Driver reconnects and sends the command again at once, up to the **Retries** of the
-server. If that fails, the task shows the warning "Failed to write commands" and keeps
-running. The Driver reconnects at the next command.
+server. If that fails, the task shows the warning "Failed to write commands" and tries
+again for up to 5 seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 For other problems, see
 [Connect a Modbus server](/reference/hardware/modbus/connect-server#troubleshooting) and

@@ -9,11 +9,13 @@
 
 import { type project, query, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { deep, grid, id, map, verbs, type xy } from "@synnaxlabs/x";
+import { deep, id, map, verbs, type xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
+import { formatOf } from "@/table/format";
+import { findCellPosition, layoutOf } from "@/table/layout";
 import { Scope } from "@/table/scope";
 
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
@@ -55,26 +57,24 @@ export interface KeyParams {
   key: table.Key;
 }
 
+/** @returns the whole table. The caller renders again on every change to it. */
+export const useCurrent = Scope.bindHook(createSelector((t) => t));
+
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
-
-/** The key, size, and cell keys of a row: what the grid lays out. */
-export interface RowLayout {
-  key: string;
-  size: number;
-  cells: string[];
-}
-
-/** @returns the layout of each row, without the cell configs. */
-export const layoutOf = (rows: table.Row[]): RowLayout[] =>
-  rows.map(({ key, size, cells }) => ({ key, size, cells: cells.map((c) => c.key) }));
 
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
-export const useRows = Scope.bindHook(
-  createSelector(({ rows }) => layoutOf(rows), deep.equal),
-);
+export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
 
 export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns));
+
+// Value equality keeps the reference stable across edits that change only a cell config
+// or a size, so they redraw no line.
+export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
+
+export const useGridlines = Scope.bindHook(
+  createSelector(({ gridlines }) => gridlines),
+);
 
 export interface CellParams extends KeyParams {
   cellKey: string;
@@ -88,15 +88,19 @@ export interface RowCellParams extends CellParams {
 const rowOf = (rows: table.Row[], cellKey: string): table.Row | undefined =>
   rows.find((r) => r.cells.some((c) => c.key === cellKey));
 
-const configIn = (row: table.Row | undefined, cellKey: string) =>
-  row?.cells.find((c) => c.key === cellKey)?.config;
+const cellIn = (
+  rows: table.Row[],
+  { row, cellKey }: Pick<RowCellParams, "row" | "cellKey">,
+): table.Cell | undefined =>
+  rows.find((r) => r.key === row)?.cells.find((c) => c.key === cellKey);
+
+/** What a cell draws itself. The table draws its lines. */
+export interface CellContent extends Pick<table.Cell, "config" | "fillColor"> {}
 
 export const useCell = Scope.bindHook(
-  createSelector<Cell.Config | undefined, RowCellParams>(({ rows }, { row, cellKey }) =>
-    configIn(
-      rows.find((r) => r.key === row),
-      cellKey,
-    ),
+  createSelector<CellContent | undefined, RowCellParams>(
+    ({ rows }, query) => cellIn(rows, query),
+    (a, b) => a?.config === b?.config && a?.fillColor === b?.fillColor,
   ),
 );
 
@@ -116,11 +120,7 @@ const useDocumentCellForm = Flux.createDocumentForm<
   schema: Cell.configZ,
   domain: (client) => client.tables,
   useEnsure,
-  toValues: ({ rows }, { row, cellKey }) =>
-    configIn(
-      rows.find((r) => r.key === row),
-      cellKey,
-    ),
+  toValues: ({ rows }, query) => cellIn(rows, query)?.config,
   pathOf: ({ row, cellKey }) => ["rows", row, "cells", cellKey, "config"],
 });
 
@@ -150,6 +150,15 @@ export const useCells = Scope.bindHook(
   }, map.equal),
 );
 
+/** @returns a function that reads the table as it is now, for an edit to act on. */
+export const useGetCurrent = ({ key }: KeyParams): (() => table.Table | undefined) => {
+  const client = Synnax.use();
+  return () => {
+    const cached = client?.tables.watch(key).getCached();
+    return query.isLive(cached) ? cached : undefined;
+  };
+};
+
 // useSetChanged returns a function that lists the actions writing only the fields of
 // each cell config that differ between base and next. A cell that no row holds yields
 // none.
@@ -158,12 +167,11 @@ const useSetChangedBase = ({
 }: KeyParams): ((
   changes: Array<Omit<table.SetChangedArgs, "row">>,
 ) => table.Action[]) => {
-  const client = Synnax.use();
+  const getCurrent = useGetCurrent({ key });
   return (changes) => {
-    const cached = client?.tables.watch(key).getCached();
-    if (!query.isLive(cached)) return [];
+    const rows = getCurrent()?.rows ?? [];
     return changes.flatMap((c) => {
-      const row = rowOf(cached.rows, c.key);
+      const row = rowOf(rows, c.key);
       return row == null ? [] : table.setChanged({ ...c, row: row.key });
     });
   };
@@ -257,46 +265,6 @@ export const {
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
 export const useUndo = Scope.bindHook(useUndoBase);
 export const useRedo = Scope.bindHook(useRedoBase);
-
-// findCellPosition returns the (x, y) grid coordinates of the cell with the given key
-// in the given rows, or null if the cell isn't referenced by any row.
-export const findCellPosition = (rows: RowLayout[], cellKey: string): xy.XY | null => {
-  for (let y = 0; y < rows.length; y++) {
-    const x = rows[y].cells.indexOf(cellKey);
-    if (x !== -1) return { x, y };
-  }
-  return null;
-};
-
-// nextCellPosition returns the (x, y) grid coordinates of the cell one step forward
-// (dir=1) or backward (dir=-1) from pos in row-major order. At a row's end (forward)
-// the position wraps to the start of the next row; (backward) to the end of the
-// previous row. Returns null when the move would step past the first or last cell of
-// the table, when pos's row is out of range, or when the resulting row has no cells
-// (e.g. a ragged asymmetric state).
-export const nextCellPosition = (
-  rows: RowLayout[],
-  pos: xy.XY,
-  dir: 1 | -1,
-): xy.XY | null => {
-  if (rows[pos.y] == null) return null;
-  const x = pos.x + dir;
-  if (x >= 0 && x < rows[pos.y].cells.length) return { x, y: pos.y };
-  const y = pos.y + dir;
-  if (y < 0 || y >= rows.length) return null;
-  const row = rows[y];
-  if (row.cells.length === 0) return null;
-  return { x: dir === 1 ? 0 : row.cells.length - 1, y };
-};
-
-// cellsInRegion returns the cell keys inside the inclusive axis-aligned rectangle
-// defined by start and end. Rows or row slots outside the rectangle are skipped
-// silently; ragged rows produce a sparse region.
-export const cellsInRegion = (rows: RowLayout[], start: xy.XY, end: xy.XY): string[] =>
-  grid
-    .region(start, end)
-    .map(({ x, y }) => rows[y]?.cells[x])
-    .filter((cellKey) => cellKey != null);
 
 const useCellPositionBase = ({ key, cellKey }: CellParams): xy.XY | null => {
   const rows = useRows({ key });

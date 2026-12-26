@@ -63,39 +63,22 @@ describe("deepMerge", () => {
   });
 
   describe("overrideValidItems", () => {
-    it("should override valid items", () => {
-      const base = {
-        a: 1,
-        b: 2,
-      };
-      const override = {
-        a: 3,
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.number(),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: 2,
-      });
-    });
-    it("should ignore invalid items", () => {
-      const base = {
-        a: 1,
-        b: 2,
-      };
-      const override = {
-        a: "3",
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.number(),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 1,
-        b: 2,
-      });
+    it.each([
+      {
+        name: "should override valid items",
+        override: { a: 3 },
+        expected: { a: 3, b: 2 },
+      },
+      {
+        name: "should ignore invalid items",
+        override: { a: "3" },
+        expected: { a: 1, b: 2 },
+      },
+    ])("$name", ({ override, expected }) => {
+      const schema = z.object({ a: z.number(), b: z.number() });
+      expect(deep.overrideValidItems({ a: 1, b: 2 }, override, schema)).toEqual(
+        expected,
+      );
     });
     it.each([
       {
@@ -134,11 +117,11 @@ describe("deepMerge", () => {
       })
       .refine((v) => v.a > 0, {
         path: ["a"],
-        message: "a must be greater than 0",
+        error: "a must be greater than 0",
       })
       .refine((v) => v.b > 0, {
         path: ["b"],
-        message: "b must be greater than 0",
+        error: "b must be greater than 0",
       });
     expect(deep.overrideValidItems(base, override, schema)).toEqual({
       a: 3,
@@ -335,7 +318,11 @@ describe("deepMerge", () => {
       ]);
       const base = { a: { x: 0 } };
       const snapshot = deep.copy(base);
-      const out = deep.overrideValidItems(base, { a: { x: "bad", y: 2 } }, union);
+      const out = deep.overrideValidItems<z.infer<typeof union>>(
+        base,
+        { a: { x: "bad", y: 2 } },
+        union,
+      );
       expect(out).toEqual({ a: { x: 0, y: 2 } });
       expect(base).toEqual(snapshot);
     });

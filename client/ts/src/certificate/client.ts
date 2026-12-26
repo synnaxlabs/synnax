@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, narrow } from "@synnaxlabs/x";
+import { array, narrow, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -60,7 +60,7 @@ const newStoredZ = storedCertificateZ
      * privateKeyPem is the private key as PEM. The Core checks that it matches the
      * certificate and saves it as a secret.
      */
-    privateKeyPem: z.string().optional(),
+    privateKeyPem: zod.sensitive(z.string()).optional(),
   });
 
 const newFileZ = fileCertificateZ.omit({ uses: true });

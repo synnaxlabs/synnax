@@ -39,6 +39,14 @@ const toWrites = (
 ): Record<string, udp.socket.WriteChannel> =>
   Object.fromEntries(Object.entries(keys).map(([k, channel]) => [k, { channel }]));
 
+/** Returns the stored form of each read: the record stores no index. */
+const toReads = (
+  reads: Record<string, udp.socket.ReadChannels>,
+): Record<string, udp.socket.ReadChannels> =>
+  Object.fromEntries(
+    Object.entries(reads).map(([k, { channels }]) => [k, { channels }]),
+  );
+
 /**
  * Keeps the channels of UDP task deploys in the reads and writes of the socket. A store
  * sets only the entries that the deploy changed onto the stored ones, so a concurrent
@@ -52,7 +60,7 @@ export const CHANNELS: Bus.ChannelStore<udp.socket.Socket> = {
   },
   store: async (client, { key, read, write }, before) => {
     const { reads, writes } = await client.udp.sockets.retrieve({ key });
-    const nextReads = applyChanges(reads, before.read, read);
+    const nextReads = applyChanges(reads, toReads(before.read), toReads(read));
     const nextWrites = applyChanges(writes, toWrites(before.write), toWrites(write));
     const actions: udp.socket.Action[] = [];
     if (!deep.equal(reads, nextReads))

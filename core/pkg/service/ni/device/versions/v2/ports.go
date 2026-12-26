@@ -34,7 +34,6 @@ func MigrateAnalogInputPorts(
 	if err != nil {
 		return AnalogInputPorts{}, err
 	}
-	ports.Index = presentKey(old.Index)
 	ports.Temperature = presentKey(old.Temperature)
 	return ports, nil
 }
@@ -49,7 +48,6 @@ func MigrateAnalogOutputChannels(
 	if err != nil {
 		return AnalogOutputChannels{}, err
 	}
-	channels.StateIndex = presentKey(old.StateIndex)
 	channels.Command = presentKey(old.Command)
 	channels.State = presentKey(old.State)
 	return channels, nil
@@ -65,37 +63,24 @@ func MigrateCounterInputChannels(
 	if err != nil {
 		return CounterInputChannels{}, err
 	}
-	channels.Index = presentKey(old.Index)
 	channels.Channel = presentKey(old.Channel)
 	return channels, nil
 }
 
-// MigrateDigitalInputChannels migrates the channels of a v1 digital input port,
-// leaving an unset index channel absent.
+// MigrateDigitalInputChannels migrates the channels of a v1 digital input port.
 func MigrateDigitalInputChannels(
 	ctx context.Context,
 	old v1.DigitalInputChannels,
 ) (DigitalInputChannels, error) {
-	channels, err := autoMigrateDigitalInputChannels(ctx, old)
-	if err != nil {
-		return DigitalInputChannels{}, err
-	}
-	channels.Index = presentKey(old.Index)
-	return channels, nil
+	return autoMigrateDigitalInputChannels(ctx, old)
 }
 
-// MigrateDigitalOutputChannels migrates the channels of a v1 digital output port,
-// leaving an unset state index channel absent.
+// MigrateDigitalOutputChannels migrates the channels of a v1 digital output port.
 func MigrateDigitalOutputChannels(
 	ctx context.Context,
 	old v1.DigitalOutputChannels,
 ) (DigitalOutputChannels, error) {
-	channels, err := autoMigrateDigitalOutputChannels(ctx, old)
-	if err != nil {
-		return DigitalOutputChannels{}, err
-	}
-	channels.StateIndex = presentKey(old.StateIndex)
-	return channels, nil
+	return autoMigrateDigitalOutputChannels(ctx, old)
 }
 
 // migrateDigitalOutputChannelsLines migrates the lines of a v1 digital output port. It

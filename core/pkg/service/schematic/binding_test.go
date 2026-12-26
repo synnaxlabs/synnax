@@ -260,13 +260,13 @@ var _ = Describe("Symbol node bindings", func() {
 			},
 			Entry("a label of another node", func() schematic.Action {
 				return schematic.NewSetAction(schematic.SetPayload{
-					Path:  []string{"nodes", "other", "config", "label", "label"},
+					Path:  []string{"nodes", "other", "config", "label", "text"},
 					Value: "Inlet",
 				})
 			}, Succeed()),
 			Entry("a label of the stale node", func() schematic.Action {
 				return schematic.NewSetAction(schematic.SetPayload{
-					Path:  []string{"nodes", "stale", "config", "label", "label"},
+					Path:  []string{"nodes", "stale", "config", "label", "text"},
 					Value: "Heater",
 				})
 			}, Succeed()),
@@ -363,7 +363,8 @@ var _ = Describe("Symbol node bindings", func() {
 		save := func(ctx SpecContext, act symbol.Action) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Symbol.NewWriter(tx).Apply(ctx, sym.Key, act)
+				_, err := svc.Symbol.NewWriter(tx).Apply(ctx, sym.Key, act)
+				return err
 			})).To(Succeed())
 		}
 		stored := func(ctx SpecContext) schematic.Schematic {

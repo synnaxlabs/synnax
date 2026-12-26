@@ -9,16 +9,7 @@
 
 package writer
 
-import (
-	"io"
-
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
-)
+import "github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 
 // These aliases and constants re-export the distribution-layer writer types so
 // service-layer callers can refer to them through this package without importing the
@@ -36,9 +27,18 @@ type (
 	// Response represents a response to a streaming call to a Writer. Re-exported from
 	// [writer.Response].
 	Response = writer.Response
+	// Late describes samples of one clock that a write did not stream for their time.
+	// Re-exported from [writer.Late].
+	Late = writer.Late
 	// StreamWriter is a channel-based writer for telemetry frames. Re-exported from
 	// [writer.StreamWriter].
 	StreamWriter = writer.StreamWriter
+	// Writer is a buffered, synchronous wrapper around a StreamWriter. Re-exported from
+	// [writer.Writer].
+	Writer = writer.Writer
+	// PickedClocks maps each stored channel of a writer to the clock that storage
+	// picked for its group. Re-exported from [writer.PickedClocks].
+	PickedClocks = writer.PickedClocks
 )
 
 const (
@@ -59,6 +59,9 @@ const (
 	// ModePersistOnly persists written frames and does not stream them. Re-exported
 	// from [writer.ModePersistOnly].
 	ModePersistOnly = writer.ModePersistOnly
+	// LateOutcomeOld is for samples that are not streamed, since they are older than a
+	// command of another subject. Re-exported from [writer.LateOutcomeOld].
+	LateOutcomeOld = writer.LateOutcomeOld
 	// ModeStreamOnly streams written frames and does not persist them. Re-exported
 	// from [writer.ModeStreamOnly].
 	ModeStreamOnly = writer.ModeStreamOnly
@@ -73,121 +76,3 @@ const (
 // ErrClosed is returned when a method is called on a Writer after it has been closed,
 // or when its pipeline exits before it answers. Re-exported from [writer.ErrClosed].
 var ErrClosed = writer.ErrClosed
-
-// Writer is a buffered, synchronous wrapper around a StreamWriter that exposes a
-// method-based interface for writing frames. Writer is not safe for concurrent use.
-type Writer struct {
-	requests  confluence.Inlet[Request]
-	responses confluence.Outlet[Response]
-	shutdown  io.Closer
-	closeErr  error
-	cfg       Config
-}
-
-// Write writes the given frame to the cluster, returning whether the write was
-// authorized. When the writer was opened with Sync set to false, authorization failures
-// are only surfaced on Commit or Close. The writer sets the alignment of each series in
-// frame and can set its time range, possibly after Write returns, so the caller must
-// not use frame again. Pass a ShallowCopy to keep using it.
-func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
-	res, err := w.exec(Request{Frame: frame, Command: CommandWrite}, *w.cfg.Sync)
-	if err != nil {
-		return false, err
-	}
-	authorized = !*w.cfg.Sync || res.Authorized
-	return authorized, err
-}
-
-// Commit commits all writes since the last commit and returns the end of the commit.
-// authorized is false if the writer lacks control of a channel with samples to commit,
-// and the end is then zero. authorized is also false if a write since the last commit
-// was refused for no control. When the refused write landed in no channel of an index
-// group, the commit commits nothing in that group, unless a later write landed in it.
-// The next commit then commits the writes before the refused write, unless another
-// writer already stored them. The other groups commit as usual. The end is the latest
-// across the groups, and a group that commits nothing counts the end of its last
-// commit. The writer stays open so that it can regain control.
-func (w *Writer) Commit() (end telem.TimeStamp, authorized bool, err error) {
-	res, err := w.exec(Request{Command: CommandCommit}, true)
-	if err != nil {
-		return 0, false, err
-	}
-	return res.End, res.Authorized, nil
-}
-
-// SetAuthority updates the control authorities the writer holds over its channels.
-func (w *Writer) SetAuthority(cfg Config) error {
-	_, err := w.exec(Request{Command: CommandSetAuthority, Config: cfg}, true)
-	return err
-}
-
-// EndDomain commits the writer, then ends the domains of the given indexes and of the
-// data channels they index. The next write to an index starts a new domain at its first
-// timestamp, which frees the time before that timestamp for a writer in persist mode.
-// It returns false if another writer controls an index or one of its data channels. The
-// index and its data channels then keep their domains. It returns a validation error if
-// indexes is empty, or if a key is not an index the writer was opened with. On the
-// pointer log, a key may also be the index of a stored data channel of the writer when
-// the Clocks of its config hold the index. When the writer does not write that index,
-// EndDomain ends nothing on it or its data channels, and returns false, with no error,
-// while another writer controls the index or one of the writer's channels on it. It
-// returns an error that wraps access.ErrDenied for the index of such a channel outside
-// Clocks.
-func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
-	res, err := w.exec(
-		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},
-		true,
-	)
-	if err != nil {
-		return false, err
-	}
-	return res.Authorized, nil
-}
-
-func (w *Writer) exec(req Request, sync bool) (Response, error) {
-	var res Response
-	if w.closeErr != nil {
-		return res, w.closeErr
-	}
-	select {
-	case res = <-w.responses.Outlet():
-		if res.Err != nil {
-			return Response{}, w.close(res.Err)
-		}
-	case w.requests.Inlet() <- req:
-		if !sync {
-			return res, nil
-		}
-		for res = range w.responses.Outlet() {
-			if res.Err != nil {
-				return Response{}, w.close(res.Err)
-			}
-			if res.Command == req.Command {
-				return res, nil
-			}
-		}
-	}
-	if err := w.close(nil); err != nil {
-		return Response{}, err
-	}
-	return Response{}, errors.Wrap(ErrClosed, "writer exited without a response")
-}
-
-// Close closes the writer, releasing its control over the written region. Close returns
-// any accumulated write error.
-func (w *Writer) Close() error { return w.close(nil) }
-
-func (w *Writer) close(err error) error {
-	if w.closeErr != nil {
-		return errors.Skip(w.closeErr, ErrClosed)
-	}
-	w.closeErr = err
-	w.requests.Close()
-	confluence.Drain(w.responses)
-	w.closeErr = errors.Combine(w.closeErr, w.shutdown.Close())
-	if w.closeErr != nil {
-		return w.closeErr
-	}
-	w.closeErr = ErrClosed
-	return nil
-}

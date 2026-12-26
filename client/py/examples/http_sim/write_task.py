@@ -34,26 +34,20 @@ client = sy.Synnax()
 
 srv = client.http.servers.retrieve(name="HTTP Server")
 
-# Create an index channel for command timestamps
-http_cmd_time = client.channels.create(
-    name="http_cmd_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create a command channel for setpoint control
 setpoint_cmd = client.channels.create(
     name="http_setpoint_cmd",
-    index=http_cmd_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
 
-# Create an ICD whose message holds the request body: a number at /value
+# Create an ICD whose message is the request: a PUT to /api/v1/setpoint whose body
+# holds a number at /value
 value = sy.icd.FloatJSONField(name="value", pointer="/value")
 message = sy.icd.Message(
-    name="PUT /api/v1/setpoint", payload=sy.icd.JSONPayload(fields=[value])
+    name="PUT /api/v1/setpoint",
+    payload=sy.icd.JSONPayload(fields=[value]),
+    http=sy.icd.HTTPRequest(method="PUT", path="/api/v1/setpoint"),
 )
 ic = client.icds.create(name="HTTP Server", messages=[message])
 
@@ -63,8 +57,6 @@ tsk = http.WriteTask(
     device=srv.key,
     endpoints=[
         http.WriteEndpoint(
-            method="PUT",
-            path="/api/v1/setpoint",
             icd=ic.key,
             message=sy.icd.WriteMessage(
                 message=message.key,
@@ -95,7 +87,7 @@ with (
     tsk.run(),
     client.open_writer(
         start=sy.Timestamp.now(),
-        channels=[http_cmd_time.key, setpoint_cmd.key],
+        channels=[setpoint_cmd.name],
         enable_auto_commit=True,
     ) as writer,
 ):
@@ -104,8 +96,8 @@ with (
         print(f"{i + 1:<8} {setpoint_val:>12.1f}")
         writer.write(
             {
-                http_cmd_time.key: sy.Timestamp.now(),
-                setpoint_cmd.key: setpoint_val,
+                "time": sy.Timestamp.now(),
+                setpoint_cmd.name: setpoint_val,
             }
         )
         writer.commit()

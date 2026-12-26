@@ -123,9 +123,6 @@ describe("DigitalRead", () => {
     );
     expect(updated.channels.channels["0l0"]).toBe(c0.channel);
     expect(updated.channels.channels["0l1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.channels.index);
-    expect(index.name).toBe(`${identifier}_di_time`);
-    expect(index.isIndex).toBe(true);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

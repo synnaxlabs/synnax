@@ -13,6 +13,7 @@ package debounce
 
 import (
 	"context"
+	"maps"
 	"runtime/pprof"
 	"sync"
 	"time"
@@ -101,6 +102,16 @@ type window struct {
 type running struct {
 	cancel context.CancelCauseFunc
 	done   chan struct{}
+}
+
+// finished reports whether the callback has returned.
+func (r running) finished() bool {
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // NewKeyed creates a Keyed from the merged set of configs. It starts nothing: the owner
@@ -199,13 +210,7 @@ func (k *Keyed[K]) run(ctx context.Context) {
 		if !next.IsZero() {
 			timer = k.cfg.Clock.RunAt(next, k.poke)
 		}
-		for key, r := range callbacks {
-			select {
-			case <-r.done:
-				delete(callbacks, key)
-			default:
-			}
-		}
+		maps.DeleteFunc(callbacks, func(_ K, r running) bool { return r.finished() })
 		for _, key := range due {
 			prev, ok := callbacks[key]
 			if ok {

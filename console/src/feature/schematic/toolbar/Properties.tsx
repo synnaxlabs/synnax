@@ -23,6 +23,7 @@ import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
 import { ArrangeTab, hasArrange } from "@/feature/schematic/toolbar/ArrangeTab";
 import { ControlTab, hasControl } from "@/feature/schematic/toolbar/ControlTab";
 import { hasLabel, LabelTab } from "@/feature/schematic/toolbar/LabelTab";
+import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
 import { hasStyle, StyleTab } from "@/feature/schematic/toolbar/StyleTab";
 import { totalOf } from "@/feature/schematic/toolbar/tab";
 import { hasTelemetry, TelemetryTab } from "@/feature/schematic/toolbar/TelemetryTab";
@@ -92,6 +93,13 @@ const SchematicConfig = (): ReactElement => {
 const Accessories = ({ nodeKey }: { nodeKey: string }): ReactElement => {
   const { add, hasJacket, hasCoil, coilHint, hasAgitator, canMount, locked } =
     Schematic.useAccessories(nodeKey);
+  const reasonOf = (kind: string, attached: boolean): string | undefined => {
+    if (attached) return "Already attached";
+    if (locked) return "Tank locked";
+    if (kind === "coil") return coilHint;
+    if (kind === "agitator" && !canMount) return "No free mount on top";
+    return undefined;
+  };
   return (
     <Form.Section title="Accessories">
       {(
@@ -101,15 +109,7 @@ const Accessories = ({ nodeKey }: { nodeKey: string }): ReactElement => {
           ["agitator", "Agitator", hasAgitator],
         ] as const
       ).map(([kind, label, attached]) => {
-        const reason = attached
-          ? "Already attached"
-          : locked
-            ? "Tank locked"
-            : kind === "coil"
-              ? coilHint
-              : kind === "agitator" && !canMount
-                ? "No free mount on top"
-                : undefined;
+        const reason = reasonOf(kind, attached);
         return (
           <Button.Button
             key={kind}
@@ -140,19 +140,39 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
   const { form } = Schematic.useConfigForm({ elKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
+  const name = Schematic.useElementName({ elKey });
+  const dispatch = Schematic.useSingleDispatch();
+  const changeSymbol = Schematic.useChangeSymbol();
+  const field = variant in Schematic.Edge.REGISTRY ? "edges" : "nodes";
+  const handleNameChange = (name: string) =>
+    dispatch(Schematic.renameElement(field, elKey, name));
+  const handleBuiltinChange = (name: string) => {
+    const input: Schematic.Node.Input<"symbol"> = {
+      variant: "symbol",
+      spec: { type: "builtin", name },
+    };
+    changeSymbol([{ key: elKey, input }]);
+  };
+  const configs = Schematic.useConfigs({ keys: [elKey] });
   const C = Schematic.ELEMENT_REGISTRY[variant];
   const formProps: Schematic.Node.FormProps = {
     schematicKey,
     nodeKey: elKey,
     accessories: variant === "tank" ? <Accessories nodeKey={elKey} /> : undefined,
+    places: <PlacesSection configs={configs} total={1} />,
     tab,
     onTabChange: handleTabChange,
+    onBuiltinChange: handleBuiltinChange,
   };
   return (
     <Flex.Box className={CSS.BE("schematic", "properties")} y>
       <Form.Form<typeof Schematic.elementConfigZ> {...form}>
         <Enumeration.CreatePromptProvider>
-          <C.Form key={elKey} {...formProps} />
+          <Schematic.Node.Label.NameProvider
+            value={{ name, onNameChange: handleNameChange }}
+          >
+            <C.Form {...formProps} />
+          </Schematic.Node.Label.NameProvider>
         </Enumeration.CreatePromptProvider>
       </Form.Form>
     </Flex.Box>

@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { Context } from "@synnaxlabs/freighter";
-import { id, url, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { errors, id, url, uuid, zod } from "@synnaxlabs/x";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@/auth";
 import { password } from "@/auth/password";
@@ -31,6 +31,20 @@ import {
 } from "@/testutil";
 import { Transport } from "@/transport";
 import { user } from "@/user";
+
+/** @returns an auth client on its own transport that logs in as username. */
+const createAuth = (username: string) => {
+  const { host, port } = testClientParams();
+  const transport = new Transport({
+    url: new url.URL({ host, port: Number(port) }),
+    insecure: true,
+  });
+  const client = new auth.Client(transport.unary, {
+    credentials: { username, password: "old" },
+  });
+  transport.use(client.middleware());
+  return { transport, client };
+};
 
 describe("password", () => {
   describe("set", () => {
@@ -68,7 +82,9 @@ describe("password", () => {
         { credentials: { username, password: "old" } },
         { onSuccess: (key) => successes.push(key) },
       );
-      await expect(self.passwords.set({ password: "new" })).rejects.toThrow();
+      await expect(self.passwords.set({ password: "new" })).rejects.toThrow(
+        "password: required",
+      );
       await self.sessions.retrieve();
       const old = self.session?.key;
       const before = successes.length;
@@ -121,15 +137,7 @@ describe("password", () => {
     it("should resolve a late password change when its cleanup fails", async () => {
       const first = await createUser();
       const second = await createUser();
-      const { host, port } = testClientParams();
-      const transport = new Transport({
-        url: new url.URL({ host, port: Number(port) }),
-        insecure: true,
-      });
-      const client = new auth.Client(transport.unary, {
-        credentials: { username: first.username, password: "old" },
-      });
-      transport.use(client.middleware());
+      const { transport, client } = createAuth(first.username);
       let failDelete = false;
       transport.use(async (ctx, next) => {
         if (failDelete && ctx.target.endsWith("/auth/session/delete"))
@@ -170,15 +178,7 @@ describe("password", () => {
 
     it("should keep and own its new session when a login on the old one fails late", async () => {
       const { username } = await createUser();
-      const { host, port } = testClientParams();
-      const transport = new Transport({
-        url: new url.URL({ host, port: Number(port) }),
-        insecure: true,
-      });
-      const self = new auth.Client(transport.unary, {
-        credentials: { username, password: "old" },
-      });
-      transport.use(self.middleware());
+      const { transport, client: self } = createAuth(username);
       // Once armed, the responses to the password change and to the next login wait for
       // the spec to release them.
       const createGate = (target: string) => ({
@@ -237,15 +237,7 @@ describe("password", () => {
 
     it("should stay logged out when a password change answers after a logout", async () => {
       const { username } = await createUser();
-      const { host, port } = testClientParams();
-      const transport = new Transport({
-        url: new url.URL({ host, port: Number(port) }),
-        insecure: true,
-      });
-      const self = new auth.Client(transport.unary, {
-        credentials: { username, password: "old" },
-      });
-      transport.use(self.middleware());
+      const { transport, client: self } = createAuth(username);
       const responded = Promise.withResolvers<void>();
       const released = Promise.withResolvers<void>();
       transport.use(async (ctx, next) => {
@@ -285,6 +277,19 @@ describe("password", () => {
   });
 
   describe("create", () => {
+    it("should not show the password when it refuses the username", async () => {
+      const client = createTestClient();
+      const err = await client.auth.passwords
+        .create({ username: "bad name", password: "made-up-value" })
+        .catch(errors.fromUnknown);
+      assert(err instanceof zod.ParseError);
+      expect(err.message).toContain("Username must not contain spaces");
+      const text = JSON.stringify([err.message, err.input, err.toStatus()]);
+      expect(text).toContain("bad name");
+      expect(text).not.toContain("made-up-value");
+      expect(errors.encode(err).data).not.toContain("made-up-value");
+    });
+
     it("should refuse a user that already has a password", async () => {
       const client = createTestClient();
       await expect(

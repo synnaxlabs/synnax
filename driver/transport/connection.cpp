@@ -79,14 +79,21 @@ Connection::Guard Connection::lock() {
     return Guard(*this, ticket);
 }
 
+void Connection::set_opener(Opener open) {
+    std::lock_guard lock(this->mu);
+    this->cfg.open = std::move(open);
+}
+
 void Connection::open() {
+    Opener open;
     {
         std::unique_lock lock(this->mu);
         this->cv.wait(lock, [this] { return !this->opening; });
         if (this->current != nullptr || this->cfg.now() < this->next_open) return;
         this->opening = true;
+        open = this->cfg.open;
     }
-    auto [t, err] = this->cfg.open();
+    auto [t, err] = open();
     {
         std::lock_guard lock(this->mu);
         this->opening = false;
@@ -102,9 +109,11 @@ void Connection::open() {
 }
 
 void Connection::failed(const x::errors::Error &err) {
+    const auto longest = err.matches(REJECTED_ERROR) ? this->cfg.max_rejected_backoff
+                                                     : this->cfg.max_backoff;
     this->err = err;
-    this->next_open = this->cfg.now() + this->backoff.chrono();
-    this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
+    this->next_open = this->cfg.now() + std::min(this->backoff, longest).chrono();
+    this->backoff = std::min(this->backoff * 2, longest);
 }
 
 void Connection::report(const Reach reach, const x::errors::Error &err) {
@@ -124,6 +133,7 @@ std::pair<std::shared_ptr<Connection>, x::errors::Error> Connections::acquire(
     Connection::Config cfg
 ) {
     std::shared_ptr<Connection> conn;
+    Opener reopen;
     {
         std::lock_guard lock(this->mu);
         auto &entry = this->entries[key];
@@ -153,8 +163,11 @@ std::pair<std::shared_ptr<Connection>, x::errors::Error> Connections::acquire(
             conn = std::make_shared<Connection>(std::move(cfg));
             entry.conn = conn;
             entry.settings = settings;
-        }
+        } else
+            reopen = std::move(cfg.open);
     }
+    // This can wait for a transport to close, so it must not hold up other devices.
+    if (reopen != nullptr) conn->set_opener(std::move(reopen));
     auto guard = conn->lock();
     if (auto err = guard.transport().second.skip(UNREACHABLE_ERROR))
         return {nullptr, err};

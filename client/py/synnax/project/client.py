@@ -13,9 +13,8 @@ from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
-from synnax import group as group_, imex
+from synnax import imex
 from synnax.exceptions import TooLargeError, _too_large
-from synnax.group import member as group_member
 from synnax.project import actions_gen
 from synnax.project.types_gen import (
     Cursor,
@@ -116,15 +115,6 @@ class Client:
             "/project/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
-    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
-        """Moves projects into a group, or out of their group when group is None.
-
-        :param keys: The key of the record to move, or a list of keys.
-        :param group: The key of the group to move the projects into.
-        :raises ValidationError: If the group does not exist.
-        """
-        group_member.set_group(self._client, "/project/dispatch", keys, group)
-
     def rename(self, key: Key, name: str) -> None:
         """Rename a project.
 
@@ -194,8 +184,7 @@ class Client:
         self,
         *,
         key: Key,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
+        name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -209,8 +198,21 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
+        name: str,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Project: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -225,8 +227,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
+        name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -254,12 +255,10 @@ class Client:
         """Retrieves projects. With no arguments, retrieves every project.
 
         Each filter field takes a value, a list of values, or an operator, and a project
-        must match every field. A plain ``key`` returns one project.
+        must match every field. A plain ``key`` or ``name`` returns one project.
 
         :param key: Keeps projects with this key.
-        :param groups: Keeps projects in any of these groups.
-        :param grouped: Keeps only projects in a group when True, and only projects in
-            no group when False.
+        :param name: Keeps projects with this name.
         :param and_: Keeps projects that match every filter in the list.
         :param or_: Keeps projects that match any filter in the list.
         :param not_: Keeps projects that do not match the filter.
@@ -271,8 +270,8 @@ class Client:
         :param after: Retrieves the projects past this position in the order: the key of
             the last project of the page before, and its value of the order field.
         :param one: Returns one project for any filter.
-        :returns: One project for a plain ``key`` or when ``one`` is set, otherwise a
-            list of projects. The list leaves out keys that do not exist.
+        :returns: One project for a plain ``key`` or ``name``, or when ``one`` is set,
+            otherwise a list of projects. The list leaves out keys that do not exist.
         :raises NotFoundError: If one project is wanted and none matches.
         :raises MultipleFoundError: If one project is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one project is wanted

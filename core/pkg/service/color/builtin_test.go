@@ -20,6 +20,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
 	. "github.com/synnaxlabs/x/testutil"
@@ -69,8 +70,9 @@ var _ = Describe("Built-in named colors", func() {
 	}
 	byName := func(named []color.Named, name string) color.Named {
 		GinkgoHelper()
-		n, ok := lo.Find(named, func(n color.Named) bool { return n.Name == name })
-		Expect(ok).To(BeTrue())
+		n := MustBeOK(
+			lo.Find(named, func(n color.Named) bool { return n.Name == name }),
+		)
 		return n
 	}
 	hex := func(c xcolor.Color) string {
@@ -97,9 +99,10 @@ var _ = Describe("Built-in named colors", func() {
 				return n.Key
 			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Apply(ctx, keys[3], color.NewSetAction(
+				_, err := svc.NewWriter(tx).Apply(ctx, keys[3], color.NewSetAction(
 					color.SetPayload{Path: []string{"position"}, Value: "Zz"},
 				))
+				return err
 			})).To(Succeed())
 			moved := slices.Concat(keys[3:4], keys[:3], keys[4:])
 			Expect(svc.Series(ctx, db)).To(Equal(moved))
@@ -156,9 +159,10 @@ var _ = Describe("Built-in named colors", func() {
 			svc := open(ctx)
 			first := byName(series(ctx, svc), "Series 1")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Apply(ctx, first.Key, color.NewSetAction(
+				_, err := svc.NewWriter(tx).Apply(ctx, first.Key, color.NewSetAction(
 					color.SetPayload{Path: []string{"name"}, Value: "Coolant"},
 				))
+				return err
 			})).To(Succeed())
 			Expect(svc.Close()).To(Succeed())
 			named := series(ctx, open(ctx))
@@ -207,9 +211,10 @@ var _ = Describe("Built-in named colors", func() {
 					}
 					next = g.Key
 				}
-				return svc.NewWriter(tx).Apply(ctx, first.Key, color.NewSetAction(
+				_, err := svc.NewWriter(tx).Apply(ctx, first.Key, color.NewSetAction(
 					color.SetPayload{Path: []string{"group"}, Value: next},
 				))
+				return err
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -222,13 +227,70 @@ var _ = Describe("Built-in named colors", func() {
 		Entry("to no palette", false),
 	)
 
+	Describe("Projects", func() {
+		var proj project.Project
+		BeforeEach(func(ctx SpecContext) {
+			projects := MustOpen(
+				project.OpenService(ctx, project.ServiceConfig{DB: db}),
+			)
+			proj = project.Project{Name: "stand_3"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return projects.NewWriter(tx).Create(ctx, &proj)
+			})).To(Succeed())
+		})
+
+		DescribeTable("Should refuse to move a built-in into a project",
+			func(ctx SpecContext, inPalette bool) {
+				svc := open(ctx)
+				first := byName(series(ctx, svc), "Series 1")
+				tx := DeferClose(db.OpenTx())
+				if !inPalette {
+					Expect(gorp.NewUpdate[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](first.Key)).
+						Change(func(_ gorp.Context, n *color.Named) *color.Named {
+							n.Group = nil
+							return n
+						}).
+						Exec(ctx, tx)).To(Succeed())
+				}
+				Expect(svc.NewWriter(tx).Apply(ctx, first.Key, color.NewSetAction(
+					color.SetPayload{Path: []string{"project"}, Value: proj.Key},
+				))).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"cannot move built-in color Series 1 into a project",
+					)),
+				))
+			},
+			Entry("from the Series palette", true),
+			// An older release could delete the palette and leave its colors in none.
+			Entry("from no palette", false),
+		)
+
+		It("Should refuse to move the Series palette into a project", func(
+			ctx SpecContext,
+		) {
+			svc := open(ctx)
+			g := MustSucceed(palette(ctx))
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.MoveGroups(
+				ctx, tx, []group.Key{g.Key}, new(project.ResourceID(proj.Key)),
+			)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(MatchRegexp(
+					`cannot move built-in color Series \d+ into a project`,
+				)),
+			))
+		})
+	})
+
 	It("Should create only the missing built-ins", func(ctx SpecContext) {
 		svc := open(ctx)
 		named := series(ctx, svc)
 		first := byName(named, "Series 1")
 		second := byName(named, "Series 2")
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.NewWriter(tx).Apply(ctx, second.Key, color.NewSetAction(
+			if _, err := svc.NewWriter(tx).Apply(ctx, second.Key, color.NewSetAction(
 				color.SetPayload{Path: []string{"name"}, Value: "Coolant"},
 			)); err != nil {
 				return err

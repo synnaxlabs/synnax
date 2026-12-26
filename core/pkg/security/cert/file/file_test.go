@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -40,13 +39,13 @@ func copyFile(fs xfs.FS, from, to string) {
 	Expect(dst.Close()).To(Succeed())
 }
 
-func createNodePairIn(fs xfs.FS, dir string, host address.Address) {
+func createNodePairIn(fs xfs.FS, dir, host string) {
 	GinkgoHelper()
 	f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 		FS:       fs,
 		CertsDir: dir,
 		KeySize:  testutil.SmallKeySize,
-		Hosts:    []address.Address{host},
+		Hosts:    []string{host},
 	}))
 	Expect(f.CreateCAPair()).To(Succeed())
 	Expect(f.CreateNodePair()).To(Succeed())
@@ -56,14 +55,26 @@ var _ = Describe("File", func() {
 	var fs xfs.FS
 	BeforeEach(func() { fs = xfs.NewMem() })
 
-	It("Should serve the certificate from disk", func() {
+	It("Should serve the certificate from disk, and the CA after it", func() {
 		testutil.GenerateCerts(fs)
 		src := MustSucceed(file.NewSource(fs,
 			"/usr/local/synnax/certs/node.crt",
 			"/usr/local/synnax/certs/node.key",
 		))
 		c := MustSucceed(src.GetCertificate(&tls.ClientHelloInfo{}))
-		Expect(c.Certificate).To(HaveLen(1))
+		Expect(c.Certificate).To(HaveLen(2))
+	})
+
+	It("Should serve a certificate after a byte order mark", func() {
+		createNodePairIn(fs, "a", "hostA")
+		for _, name := range []string{"node.crt", "node.key"} {
+			data := MustSucceed(xfs.ReadFile(fs, "a/"+name))
+			Expect(xfs.WriteFile(fs, name, append([]byte("\ufeff"), data...))).
+				To(Succeed())
+		}
+		src := MustSucceed(file.NewSource(fs, "node.crt", "node.key"))
+		leaf := leafOf(MustSucceed(src.GetCertificate(&tls.ClientHelloInfo{})))
+		Expect(leaf.DNSNames).To(ContainElement("hostA"))
 	})
 
 	It("Should require both a cert and a key", func() {
@@ -72,8 +83,8 @@ var _ = Describe("File", func() {
 	})
 
 	It("Should reload the certificate when the files change", func() {
-		createNodePairIn(fs, "a", "hostA:9090")
-		createNodePairIn(fs, "b", "hostB:9090")
+		createNodePairIn(fs, "a", "hostA")
+		createNodePairIn(fs, "b", "hostB")
 		copyFile(fs, "a/node.crt", "node.crt")
 		copyFile(fs, "a/node.key", "node.key")
 		src := MustSucceed(file.NewSource(fs, "node.crt", "node.key"))

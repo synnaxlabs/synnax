@@ -94,7 +94,7 @@ var _ = Describe("MigrateTable", func() {
 		cfg, ok := migrateCell(
 			ctx, "value", `{"color": "#112233"}`,
 		).Variant.(v2.ValueCellConfig)
-		Expect(MustBeOk(cfg, ok).TextColor).To(HaveValue(
+		Expect(MustBeOK(cfg, ok).TextColor).To(HaveValue(
 			Equal(color.Color{R: 17, G: 34, B: 51, A: 1}),
 		))
 	})
@@ -110,7 +110,7 @@ var _ = Describe("MigrateTable", func() {
 			"units": "psi", "stalenessTimeout": 5,
 			"redline": {"bounds": {"lower": 0, "upper": 1}, "gradient": []}
 		}`).Variant.(v2.ValueCellConfig)
-		Expect(MustBeOk(cfg, ok).FillColor).To(BeNil())
+		Expect(MustBeOK(cfg, ok).FillColor).To(BeNil())
 		Expect(cfg.TextColor).To(HaveValue(
 			Equal(color.Color{R: 17, G: 34, B: 51, A: 1}),
 		))
@@ -121,7 +121,7 @@ var _ = Describe("MigrateTable", func() {
 		cfg, ok := migrateCell(
 			ctx, "text", `{"backgroundColor": "#112233"}`,
 		).Variant.(v2.TextCellConfig)
-		Expect(MustBeOk(cfg, ok).FillColor).To(HaveValue(
+		Expect(MustBeOK(cfg, ok).FillColor).To(HaveValue(
 			Equal(color.Color{R: 17, G: 34, B: 51, A: 1}),
 		))
 	})
@@ -132,7 +132,7 @@ var _ = Describe("MigrateTable", func() {
 		cfg, ok := migrateCell(
 			ctx, "text", `{"backgroundColor": "#00000000"}`,
 		).Variant.(v2.TextCellConfig)
-		Expect(MustBeOk(cfg, ok).FillColor).To(BeNil())
+		Expect(MustBeOK(cfg, ok).FillColor).To(BeNil())
 	})
 
 	It("Should drop every unchosen color on a value cell", func(ctx SpecContext) {
@@ -140,7 +140,7 @@ var _ = Describe("MigrateTable", func() {
 			"color": "#00000000",
 			"stalenessColor": {"r": 0, "g": 0, "b": 0, "a": 0}
 		}`).Variant.(v2.ValueCellConfig)
-		Expect(MustBeOk(cfg, ok).TextColor).To(BeNil())
+		Expect(MustBeOK(cfg, ok).TextColor).To(BeNil())
 		Expect(cfg.StalenessColor).To(BeNil())
 	})
 
@@ -151,7 +151,7 @@ var _ = Describe("MigrateTable", func() {
 			cfg, ok := migrateCell(
 				ctx, "value", `{"redline": `+legacy+`}`,
 			).Variant.(v2.ValueCellConfig)
-			return MustBeOk(cfg, ok)
+			return MustBeOK(cfg, ok)
 		}
 		var (
 			green  = color.Color{G: 255, A: 1}
@@ -226,7 +226,7 @@ var _ = Describe("MigrateTable", func() {
 						"gradient": [{"key": "s", "color": "#00000000", "position": 0}]
 					}
 				}`).Variant.(v2.ValueCellConfig)
-				Expect(MustBeOk(cfg, ok).FillColor).To(BeNil())
+				Expect(MustBeOK(cfg, ok).FillColor).To(BeNil())
 			})
 
 		It("Should convert an empty gradient into an empty redline", func(
@@ -250,7 +250,7 @@ var _ = Describe("MigrateTable", func() {
 
 	It("Should fill absent fields with their schema defaults", func(ctx SpecContext) {
 		cfg, ok := migrateCell(ctx, "text", `{}`).Variant.(v2.TextCellConfig)
-		Expect(MustBeOk(cfg, ok).Level).To(Equal(text.LevelH5))
+		Expect(MustBeOK(cfg, ok).Level).To(Equal(text.LevelH5))
 		Expect(cfg.Weight).To(Equal(400.0))
 		Expect(cfg.Align).To(Equal(v2.FlexAlignmentCenter))
 	})
@@ -258,13 +258,13 @@ var _ = Describe("MigrateTable", func() {
 	It("Should give stored zero fields their schema defaults", func(ctx SpecContext) {
 		cfg, ok := migrateCell(ctx, "text", `{"weight": 0, "level": ""}`).
 			Variant.(v2.TextCellConfig)
-		Expect(MustBeOk(cfg, ok).Weight).To(Equal(400.0))
+		Expect(MustBeOK(cfg, ok).Weight).To(Equal(400.0))
 		Expect(cfg.Level).To(Equal(text.LevelH5))
 	})
 
 	It("Should give a degraded cell the text cell defaults", func(ctx SpecContext) {
 		cfg, ok := migrateCell(ctx, "hologram", `{}`).Variant.(v2.TextCellConfig)
-		Expect(MustBeOk(cfg, ok).Level).To(Equal(text.LevelH5))
+		Expect(MustBeOK(cfg, ok).Level).To(Equal(text.LevelH5))
 		Expect(cfg.Weight).To(Equal(400.0))
 		Expect(cfg.Align).To(Equal(v2.FlexAlignmentCenter))
 	})
@@ -307,7 +307,7 @@ var _ = Describe("MigrateTable", func() {
 				"stringifier": {"props": {"precision": 2.6}}
 			}}}
 		}`).Variant.(v2.ValueCellConfig)
-		Expect(*MustBeOk(cfg, ok).Precision).To(Equal(int32(2)))
+		Expect(*MustBeOK(cfg, ok).Precision).To(Equal(int32(2)))
 	})
 
 	It("Should leave precision absent when the legacy spec carries none", func(
@@ -315,7 +315,7 @@ var _ = Describe("MigrateTable", func() {
 	) {
 		cfg, ok := migrateCell(ctx, "value", `{"units": "psi"}`).
 			Variant.(v2.ValueCellConfig)
-		Expect(MustBeOk(cfg, ok).Precision).To(BeNil())
+		Expect(MustBeOK(cfg, ok).Precision).To(BeNil())
 	})
 
 	It("Should keep a legacy precision of zero", func(ctx SpecContext) {
@@ -324,7 +324,7 @@ var _ = Describe("MigrateTable", func() {
 				"stringifier": {"props": {"precision": 0}}
 			}}}
 		}`).Variant.(v2.ValueCellConfig)
-		Expect(*MustBeOk(cfg, ok).Precision).To(Equal(int32(0)))
+		Expect(*MustBeOK(cfg, ok).Precision).To(Equal(int32(0)))
 	})
 
 	It("Should decode a cell's channel with the options it is given", func(
@@ -357,7 +357,7 @@ var _ = Describe("MigrateTable", func() {
 			}},
 		}, byName))
 		cfg, ok := out.Cells["a"].Variant.(v2.ValueCellConfig)
-		Expect(MustBeOk(cfg, ok).Channel).To(BeEquivalentTo(7))
+		Expect(MustBeOK(cfg, ok).Channel).To(BeEquivalentTo(7))
 	})
 
 	It("Should round down a fractional averaging window", func(ctx SpecContext) {
@@ -367,7 +367,7 @@ var _ = Describe("MigrateTable", func() {
 				"rollingAverage": {"props": {"windowSize": 2.5}}
 			}}}
 		}`).Variant.(v2.ValueCellConfig)
-		cfg = MustBeOk(cfg, ok)
+		cfg = MustBeOK(cfg, ok)
 		Expect(cfg.Channel).To(BeEquivalentTo(12))
 		Expect(cfg.RollingAverage).To(Equal(int32(2)))
 	})

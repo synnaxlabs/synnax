@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
@@ -44,17 +44,26 @@ var builtinWithin = spatial.Bounds{Lower: 0.9, Upper: 1.1}
 // of its spec key. It returns false for a node with no symbol. It drops the on color of
 // a light and the state overrides of a custom node, which InternLights and the records
 // of NewMigration and an import draw.
-func SymbolNode(old v13.NodeConfig) (SymbolNodeConfig, bool, error) {
+func SymbolNode(
+	ctx context.Context,
+	old v13.NodeConfig,
+) (SymbolNodeConfig, bool, error) {
 	switch v := old.Variant.(type) {
 	case v13.SolenoidValveNodeConfig:
-		n := toggle(v.ToggleConfig, v.StrokeColor)
+		n, err := toggle(ctx, v.ToggleConfig, v.StrokeColor)
+		if err != nil {
+			return SymbolNodeConfig{}, false, err
+		}
 		n.Spec = builtin(string(v13.SolenoidValveNodeConfigType))
 		if v.NormallyOpen {
 			n.Spec = builtin(normallyOpenSolenoidName)
 		}
 		return n, true, nil
 	case v13.LightNodeConfig:
-		n := base(v.LabeledConfig, v.ScaledConfig, v.StrokeColor)
+		n, err := base(ctx, v.LabeledConfig, v.ScaledConfig, v.StrokeColor)
+		if err != nil {
+			return SymbolNodeConfig{}, false, err
+		}
 		n.Spec = builtin(string(v13.LightNodeConfigType))
 		n.StalenessTimeout = v.StalenessTimeout
 		n.States = []StateBinding{{
@@ -64,32 +73,44 @@ func SymbolNode(old v13.NodeConfig) (SymbolNodeConfig, bool, error) {
 		}}
 		return n, true, nil
 	case v13.CustomActuatorNodeConfig:
-		n := toggle(v.ToggleConfig, nil)
+		n, err := toggle(ctx, v.ToggleConfig, nil)
+		if err != nil {
+			return SymbolNodeConfig{}, false, err
+		}
 		n.Spec = custom(v.SpecKey)
 		return n, true, nil
 	case v13.CustomStaticNodeConfig:
-		n := base(v.LabeledConfig, v.ScaledConfig, nil)
+		n, err := base(ctx, v.LabeledConfig, v.ScaledConfig, nil)
+		if err != nil {
+			return SymbolNodeConfig{}, false, err
+		}
 		n.Spec = custom(v.SpecKey)
 		n.States = []StateBinding{{Key: activeState}}
 		return n, true, nil
 	}
-	return shaped(old)
+	return shaped(ctx, old)
 }
 
 // shaped converts an equipment variant that holds its shape as its only field.
-func shaped(old v13.NodeConfig) (SymbolNodeConfig, bool, error) {
+func shaped(
+	ctx context.Context,
+	old v13.NodeConfig,
+) (SymbolNodeConfig, bool, error) {
 	v := reflect.ValueOf(old.Variant)
 	if v.Kind() != reflect.Struct || v.NumField() != 1 {
 		return SymbolNodeConfig{}, false, nil
 	}
-	var n SymbolNodeConfig
+	var (
+		n   SymbolNodeConfig
+		err error
+	)
 	switch s := v.Field(0).Interface().(type) {
 	case v13.StaticSymbolConfig:
-		n = base(s.LabeledConfig, s.ScaledConfig, s.StrokeColor)
+		n, err = base(ctx, s.LabeledConfig, s.ScaledConfig, s.StrokeColor)
 	case v13.ToggleSymbolConfig:
-		n = toggle(s.ToggleConfig, s.StrokeColor)
+		n, err = toggle(ctx, s.ToggleConfig, s.StrokeColor)
 	case v13.DummyToggleSymbolConfig:
-		n = base(s.LabeledConfig, s.ScaledConfig, s.StrokeColor)
+		n, err = base(ctx, s.LabeledConfig, s.ScaledConfig, s.StrokeColor)
 		value := 0.0
 		if s.Enabled {
 			value = 1
@@ -101,6 +122,9 @@ func shaped(old v13.NodeConfig) (SymbolNodeConfig, bool, error) {
 		n.Disabled = !s.Clickable
 	default:
 		return SymbolNodeConfig{}, false, nil
+	}
+	if err != nil {
+		return SymbolNodeConfig{}, false, err
 	}
 	name, err := variantName(old)
 	if err != nil {
@@ -120,7 +144,7 @@ func variantName(cfg v13.NodeConfig) (string, error) {
 	var tagged struct {
 		Variant string `json:"variant"`
 	}
-	if err = json.Unmarshal(b, &tagged); err != nil {
+	if err := json.Unmarshal(b, &tagged); err != nil {
 		return "", err
 	}
 	return tagged.Variant, nil
@@ -131,16 +155,21 @@ func builtin(name string) symbol.Ref {
 }
 
 func base(
-	label LabeledConfig,
+	ctx context.Context,
+	label v13.LabeledConfig,
 	scale ScaledConfig,
 	stroke *xcolor.Color,
-) SymbolNodeConfig {
+) (SymbolNodeConfig, error) {
+	labeled, err := MigrateLabeledConfig(ctx, label)
+	if err != nil {
+		return SymbolNodeConfig{}, err
+	}
 	var n SymbolNodeConfig
 	n.SetDefaults()
-	n.LabeledConfig, n.ScaledConfig = label, scale
+	n.LabeledConfig, n.ScaledConfig = labeled, scale
 	n.Color = fixed(stroke)
 	n.States, n.Commands = []StateBinding{}, []CommandBinding{}
-	return n
+	return n, nil
 }
 
 // custom returns the ref of the custom symbol with key, or a missing ref when key is
@@ -169,11 +198,22 @@ func lightMatch(threshold *spatial.Bounds) *symbol.Matcher {
 	return &symbol.Matcher{Variant: symbol.WithinMatcher{Bounds: b}}
 }
 
-func toggle(c v13.ToggleConfig, stroke *xcolor.Color) SymbolNodeConfig {
-	n := base(c.LabeledConfig, c.ScaledConfig, stroke)
+func toggle(
+	ctx context.Context,
+	c v13.ToggleConfig,
+	stroke *xcolor.Color,
+) (SymbolNodeConfig, error) {
+	n, err := base(ctx, c.LabeledConfig, c.ScaledConfig, stroke)
+	if err != nil {
+		return SymbolNodeConfig{}, err
+	}
 	n.StalenessTimeout = c.StalenessTimeout
 	n.OnClickDelay = c.OnClickDelay
-	n.Control = &c.Control
+	control, err := MigrateControlStateConfig(ctx, c.Control)
+	if err != nil {
+		return SymbolNodeConfig{}, err
+	}
+	n.Control = &control
 	n.States = []StateBinding{{
 		Key: activeState,
 		Source: &Source{Variant: ChannelSource{
@@ -181,7 +221,7 @@ func toggle(c v13.ToggleConfig, stroke *xcolor.Color) SymbolNodeConfig {
 			Command: channelKey(c.CommandChannel),
 		}},
 	}}
-	return n
+	return n, nil
 }
 
 // channelKey returns nil for 0, the key of no channel.
@@ -217,10 +257,10 @@ func actuate(
 			continue
 		}
 		sym.Data = symbol.Actuate(sym.Data)
-		if err = linkActuatorEntries(ctx, tx, intern, &sym); err != nil {
+		if err := linkActuatorEntries(ctx, tx, intern, &sym); err != nil {
 			return err
 		}
-		if err = gorp.NewCreate[symbol.Key, *symbol.Symbol]().
+		if err := gorp.NewCreate[symbol.Key, *symbol.Symbol]().
 			Entry(&sym).
 			Exec(ctx, tx); err != nil {
 			return err
@@ -402,10 +442,9 @@ func warnEmptyThresholds(s v13.Schematic, ins alamos.Instrumentation) {
 	}
 }
 
-// InternLights makes each light of old with an on color a symbol node in s, whose
-// binding has an enumeration from intern: the built-in's entries, with On in that
-// color. It is named for the light's label, or the schematic name when it is empty. s
-// must be old lifted to v14.
+// InternLights gives the binding of each light of old with an on color an enumeration
+// from intern: the built-in's entries, with On in that color. It is named for the
+// light's label, or the schematic name when it is empty. s must be old lifted to v14.
 func InternLights(
 	ctx context.Context,
 	s *Schematic,
@@ -418,11 +457,8 @@ func InternLights(
 			continue
 		}
 		on := light.OnColor
-		cfg, _, err := SymbolNode(n.Config)
-		if err != nil {
-			return err
-		}
-		name := "Light: " + labelOr(light.Label.Label, s.Name)
+		cfg := as[SymbolNodeConfig](s.Nodes[i].Config.Variant)
+		name := "Light: " + nameOr(s.Nodes[i].Name, s.Name)
 		e, err := intern(ctx, name, []enumeration.Entry{
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "on", Value: 1, Name: "On", Color: fixed(on)},
@@ -436,10 +472,10 @@ func InternLights(
 	return nil
 }
 
-// labelOr returns label with no outer spaces, or schematic when label is empty.
-func labelOr(label, schematic string) string {
-	if l := strings.TrimSpace(label); l != "" {
-		return l
+// nameOr returns name with no outer spaces, or schematic when name is empty.
+func nameOr(name, schematic string) string {
+	if n := strings.TrimSpace(name); n != "" {
+		return n
 	}
 	return schematic
 }

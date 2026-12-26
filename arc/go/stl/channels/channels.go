@@ -14,6 +14,7 @@ package channels
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 
@@ -107,17 +108,17 @@ func NewHost(
 		return h, nil
 	}
 	builder := rt.NewHostModuleBuilder(Name)
-	builder = bindI32[uint8](builder, ps, "u8")
-	builder = bindI32[uint16](builder, ps, "u16")
-	builder = bindI32[uint32](builder, ps, "u32")
-	builder = bindI32[int8](builder, ps, "i8")
-	builder = bindI32[int16](builder, ps, "i16")
-	builder = bindI32[int32](builder, ps, "i32")
-	builder = bindI64[uint64](builder, ps, "u64")
-	builder = bindI64[int64](builder, ps, "i64")
+	builder = bindNumber[uint8, uint32](builder, ps, "u8")
+	builder = bindNumber[uint16, uint32](builder, ps, "u16")
+	builder = bindNumber[uint32, uint32](builder, ps, "u32")
+	builder = bindNumber[int8, uint32](builder, ps, "i8")
+	builder = bindNumber[int16, uint32](builder, ps, "i16")
+	builder = bindNumber[int32, uint32](builder, ps, "i32")
+	builder = bindNumber[uint64, uint64](builder, ps, "u64")
+	builder = bindNumber[int64, uint64](builder, ps, "i64")
 	builder = bindBool(builder, ps)
-	builder = bindF32(builder, ps)
-	builder = bindF64(builder, ps)
+	builder = bindNumber[float32, float32](builder, ps, "f32")
+	builder = bindNumber[float64, float64](builder, ps, "f64")
 	builder = bindStr(builder, ps, stringState)
 	if _, err := builder.Instantiate(ctx); err != nil {
 		return nil, err
@@ -126,11 +127,26 @@ func NewHost(
 }
 
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
-	isSource := cfg.Node.Type == "on"
-	isSink := cfg.Node.Type == "write"
-	if !isSource && !isSink {
+	switch cfg.Node.Type {
+	case "on":
+		return newSource(cfg, h.state, false)
+	case "write":
+		return newSink(cfg, h.state)
+	default:
 		return nil, query.ErrNotFound
 	}
+}
+
+// NewTimeSource returns a node that emits, for each new series of the channel that cfg
+// names, the timestamps of the series as both its data and its time. It pairs each
+// series with its time as the on node does.
+func NewTimeSource(cfg node.Config, ps *ProgramState) (node.Node, error) {
+	return newSource(cfg, ps, true)
+}
+
+// channelInput returns the index of the channel input of cfg, or -1 when it has none,
+// and the configured key of the channel.
+func channelInput(cfg node.Config) (int, uint32, error) {
 	channelIdx := -1
 	if idx, terr := cfg.State.ResolveInput("channel"); terr == nil {
 		channelIdx = idx
@@ -141,29 +157,47 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	}
 	var inputs nodeInputs
 	if err := schema.Parse(cfg.Node.Inputs.ValueMap(), &inputs); err != nil {
+		return 0, 0, err
+	}
+	return channelIdx, inputs.Channel, nil
+}
+
+// newSource returns a source of the channel that cfg names. A source of times emits
+// the timestamps of each series in place of its samples.
+func newSource(cfg node.Config, ps *ProgramState, times bool) (node.Node, error) {
+	channelIdx, key, err := channelInput(cfg)
+	if err != nil {
 		return nil, err
 	}
-	if isSource {
-		if len(cfg.Node.Outputs) != 1 {
-			return nil, errors.Newf(
-				"on node %s has %d outputs, not 1",
-				cfg.Node.Key,
-				len(cfg.Node.Outputs),
-			)
-		}
-		out := cfg.Node.Outputs[0].Type
-		dataType, ok := out.ToTelem()
-		if !ok {
-			panic("arc: on node output type " + out.String() + " has no data type")
-		}
-		return &source{
-			State:      cfg.State,
-			key:        inputs.Channel,
-			currKey:    inputs.Channel,
-			channelIdx: channelIdx,
-			state:      h.state,
-			dataType:   dataType,
-		}, nil
+	if len(cfg.Node.Outputs) != 1 {
+		return nil, errors.Newf(
+			"%s node %s has %d outputs, not 1",
+			cfg.Node.Type,
+			cfg.Node.Key,
+			len(cfg.Node.Outputs),
+		)
+	}
+	out := cfg.Node.Outputs[0].Type
+	dataType, ok := out.ToTelem()
+	if !ok {
+		panic("arc: " + cfg.Node.Type + " node output type " + out.String() +
+			" has no data type")
+	}
+	return &source{
+		State:      cfg.State,
+		key:        key,
+		currKey:    key,
+		channelIdx: channelIdx,
+		state:      ps,
+		dataType:   dataType,
+		times:      times,
+	}, nil
+}
+
+func newSink(cfg node.Config, ps *ProgramState) (node.Node, error) {
+	channelIdx, key, err := channelInput(cfg)
+	if err != nil {
+		return nil, err
 	}
 	inputIdx, err := cfg.State.ResolveInput(ir.DefaultInputParam)
 	if err != nil {
@@ -171,8 +205,8 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	}
 	return &sink{
 		State:      cfg.State,
-		state:      h.state,
-		key:        inputs.Channel,
+		state:      ps,
+		key:        key,
 		inputIdx:   inputIdx,
 		channelIdx: channelIdx,
 	}, nil
@@ -201,6 +235,10 @@ func boundKey(s *node.State, channelIdx int, configured uint32) uint32 {
 	return configured
 }
 
+// maxStretches bounds the stretches of a bound clock that a source holds. Each break in
+// the stamps of an index starts a stretch.
+const maxStretches = 64
+
 type source struct {
 	*node.State
 	state   *ProgramState
@@ -210,13 +248,23 @@ type source struct {
 	channelIdx int
 	// dataType is the type of the output, which each series converts to.
 	dataType telem.DataType
+	// times is true when the source emits the timestamps of each series as its data.
+	times bool
 	// cursor is the ingest number after the last series of the bound channel that the
 	// source took or dropped. Only a series at or after it can fire.
 	cursor uint64
 	// mark is the highest end alignment that the source took or dropped in its current
-	// stretch, the high 32 bits of mark. A series in that stretch can fire only from
-	// mark on.
+	// stretch, the high 32 bits of mark, on markClock. A series of that clock in that
+	// stretch can fire only from mark on.
 	mark telem.Alignment
+	// markClock is the clock of the series that set mark. A series of another clock
+	// starts the mark again.
+	markClock uint32
+	// stretches holds the highest end alignment that the source took or dropped in each
+	// of up to maxStretches stretches of a bound clock: the current one and the highest
+	// of the others. A calculation can write the stamps of an earlier stretch under its
+	// clock again, and the mark holds only the current stretch.
+	stretches map[uint32]telem.Alignment
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
 	entryStamp telem.TimeStamp
@@ -250,13 +298,11 @@ func firstAtOrAfter(time telem.Series, stamp telem.TimeStamp) int {
 	})
 }
 
-func (s *source) Init(node.Context) {}
-
 // rebindTo re-points the source at key. A rebind is not a value:
 // only values arriving afterward fire.
 func (s *source) rebindTo(key uint32) {
 	s.currKey = key
-	s.mark = 0
+	s.mark, s.markClock, s.stretches = 0, 0, nil
 	s.skipBuffered()
 }
 
@@ -264,24 +310,69 @@ func (s *source) rebindTo(key uint32) {
 // channel.
 func (s *source) skipBuffered() {
 	b := s.state.reads[s.currKey]
+	if b == nil {
+		s.cursor = 0
+		return
+	}
 	s.cursor = b.ingested
-	if len(b.Series) > 0 {
-		s.raise(b.Series[len(b.Series)-1].AlignmentBounds().Upper)
+	if n := len(b.Series); n > 0 {
+		s.raise(b.Series[n-1].Clock, b.Series[n-1].AlignmentBounds().Upper)
 	}
 }
 
-// raise moves the mark to end when end is in another stretch or after the mark.
-func (s *source) raise(end telem.Alignment) {
-	if end.DomainIndex() != s.mark.DomainIndex() || end > s.mark {
-		s.mark = end
+// marked reports whether the mark holds the start of ser, or, for a series of a bound
+// clock, whether its own stretch does.
+func (s *source) marked(ser telem.Series) bool {
+	lower := ser.Alignment
+	if ser.Clock == s.currKey {
+		return lower < s.stretches[lower.DomainIndex()]
+	}
+	return ser.Clock == s.markClock &&
+		lower.DomainIndex() == s.mark.DomainIndex() &&
+		lower < s.mark
+}
+
+// afterMark returns the samples of ser, a marked series, that can still fire. A writer
+// of other data can repeat stamps of a bound clock together with stamps that the clock
+// has not brought yet. A marked series on another clock has none.
+func (s *source) afterMark(ser telem.Series) telem.Series {
+	n := int(ser.Len())
+	if ser.Clock != s.currKey {
+		return tail(ser, n)
+	}
+	var (
+		held = uint64(s.stretches[ser.Alignment.DomainIndex()] - ser.Alignment)
+		step = uint64(ser.Multiple())
+	)
+	return tail(ser, int(min((held+step-1)/step, uint64(n))))
+}
+
+// raise moves the mark to end, the end of a series on clock, when the series is on
+// another clock, in another stretch, or ends after the mark.
+func (s *source) raise(clock uint32, end telem.Alignment) {
+	if clock == s.currKey {
+		if s.stretches == nil {
+			s.stretches = make(map[uint32]telem.Alignment)
+		}
+		stretch := end.DomainIndex()
+		held, ok := s.stretches[stretch]
+		if !ok && len(s.stretches) == maxStretches {
+			delete(s.stretches, slices.Min(slices.Collect(maps.Keys(s.stretches))))
+		}
+		s.stretches[stretch] = max(held, end)
+		return
+	}
+	if clock != s.markClock || end.DomainIndex() != s.mark.DomainIndex() ||
+		end > s.mark {
+		s.mark, s.markClock = end, clock
 	}
 }
 
-// take moves the cursor past the series of the given ingest number and raises the mark
-// to end.
-func (s *source) take(number uint64, end telem.Alignment) {
+// take moves the cursor past ser, whose ingest number is number and whose alignment
+// bounds are ab, and raises the mark to its end.
+func (s *source) take(number uint64, ser telem.Series, ab telem.AlignmentBounds) {
 	s.cursor = number + 1
-	s.raise(end)
+	s.raise(ser.Clock, ab.Upper)
 }
 
 // Reset moves the cursor past every buffered series and the entry stamp to the current
@@ -297,88 +388,123 @@ func (s *source) Reset(ctx node.Context) {
 	s.skipBuffered()
 }
 
+// gathered is what a source gives in one cycle.
+type gathered struct {
+	data, time telem.Series
+	// series counts the series that data holds the samples of.
+	series int
+}
+
+// add appends the samples of data and their time to g.
+func (g *gathered) add(data, time telem.Series) {
+	switch g.series {
+	case 0:
+		g.data, g.time = data, time
+	case 1:
+		// The first series can share its bytes with the read buffer.
+		g.data.Data, g.time.Data = slices.Clip(g.data.Data), slices.Clip(g.time.Data)
+		fallthrough
+	default:
+		g.data, g.time = appendSeries(g.data, data), appendSeries(g.time, time)
+	}
+	g.series++
+}
+
 func (s *source) Next(ctx node.Context) {
 	if key := boundKey(s.State, s.channelIdx, s.key); key != s.currKey {
 		s.rebindTo(key)
 		return
 	}
-	data, indexData, ok := s.state.readSeries(s.currKey)
-	if !ok {
+	data := s.state.reads[s.currKey]
+	if data == nil {
 		return
 	}
-	first := data.first()
-	for i, ser := range data.Series {
-		number := first + uint64(i)
+	var (
+		first = data.first()
+		// from is the index of the first series that can have its times.
+		from  int
+		given gathered
+	)
+	if !s.state.brought {
+		from = data.waits
+	}
+	for i := from; i < len(data.Series); i++ {
+		ser, number := data.Series[i], first+uint64(i)
 		if number < s.cursor {
 			continue
 		}
-		ab := ser.AlignmentBounds()
-		if ab.Lower.DomainIndex() == s.mark.DomainIndex() && ab.Lower < s.mark {
-			s.take(number, ab.Upper)
-			continue
+		if given.series > 0 && (!s.state.joins || ser.Clock == 0) {
+			break
 		}
-		var timeSeries telem.Series
-		if len(indexData.Series) == 0 {
-			n := int(ser.Len())
-			timeSeries = telem.Arrange(ctx.ReserveStamps(n), n, 1*telem.NanosecondTS)
-			timeSeries.Alignment = ser.Alignment
-		} else if ser, timeSeries, ok = s.alignToIndex(number, ser, indexData); !ok {
+		ab := ser.AlignmentBounds()
+		if s.marked(ser) {
+			rest := s.afterMark(ser)
+			if rest.Len() == 0 {
+				s.take(number, ser, ab)
+				continue
+			}
+			ser, ab = rest, rest.AlignmentBounds()
+		}
+		var (
+			out        = ser
+			timeSeries telem.Series
+			ok         bool
+		)
+		if ser.Clock == 0 {
+			timeSeries = s.state.arrivalStamps(data, i, ctx.ReserveStamps)
+		} else if out, timeSeries, ok = s.alignToClock(data, number, ser, ab); !ok {
 			continue
 		}
 		var err error
-		if ser, err = telem.Convert(ser, s.dataType); err != nil {
+		if s.times {
+			// A source of samples skips such a series, and a function that reads both
+			// must get each sample with its own stamp.
+			out, err = timeSeries, s.state.conversionError(s.currKey, out)
+		} else {
+			out, err = telem.Convert(out, s.dataType)
+		}
+		if err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
-			s.take(number, ab.Upper)
+			s.take(number, ser, ab)
 			continue
 		}
-		*s.Output(0) = ser
-		*s.OutputTime(0) = timeSeries
-		s.take(number, ab.Upper)
-		s.Emit(ctx, 0)
+		given.add(out, timeSeries)
+		s.take(number, ser, ab)
+	}
+	if given.series == 0 {
 		return
 	}
+	*s.Output(0) = given.data
+	*s.OutputTime(0) = given.time
+	s.Emit(ctx, 0)
 }
 
-// alignToIndex returns ser, whose ingest number is number, and its timestamps from the
-// index series that holds it, trimmed to the samples at or after the entry stamp. It
-// returns false when no index series holds ser. It also returns false, and takes ser,
-// when no sample is at or after the entry stamp.
-func (s *source) alignToIndex(
+// alignToClock returns ser, a series of data whose ingest number is number and whose
+// alignment bounds are ab, and its timestamps, trimmed to the samples at or after the
+// entry stamp. It returns false while ser waits for its timestamps, and the next series
+// of the channel may fire. It also returns false, and takes ser, when no sample is at
+// or after the entry stamp.
+func (s *source) alignToClock(
+	data *buffer,
 	number uint64,
 	ser telem.Series,
-	indexData telem.MultiSeries,
+	ab telem.AlignmentBounds,
 ) (telem.Series, telem.Series, bool) {
-	ab := ser.AlignmentBounds()
-	// Match by alignment, not position: a shared index also buffers other
-	// channels' series, so position i no longer pairs to the right timestamp.
-	// A data series can cover only part of the index series that holds it.
-	i := slices.IndexFunc(indexData.Series, func(idx telem.Series) bool {
-		b := idx.AlignmentBounds()
-		return b.Lower <= ab.Lower && ab.Upper <= b.Upper
-	})
-	if i == -1 {
+	timeSeries, ok := s.state.timesOf(data, ser, ab)
+	if !ok {
 		return telem.Series{}, telem.Series{}, false
-	}
-	timeSeries := indexData.Series[i]
-	if timeSeries.AlignmentBounds() != ab {
-		var (
-			density = int64(timeSeries.DataType.Density())
-			start   = int64(ser.Alignment-timeSeries.Alignment) * density
-		)
-		timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
-		timeSeries.Alignment = ser.Alignment
-		timeSeries.TimeRange = ser.TimeRange
 	}
 	first := firstAtOrAfter(timeSeries, s.entryStamp)
 	if first == int(ser.Len()) {
-		s.take(number, ab.Upper)
+		s.take(number, ser, ab)
 		return telem.Series{}, telem.Series{}, false
 	}
+	out := ser
 	if first > 0 {
-		ser = tail(ser, first)
+		out = tail(ser, first)
 		timeSeries = tail(timeSeries, first)
 	}
-	return ser, timeSeries, true
+	return out, timeSeries, true
 }
 
 type sink struct {
@@ -429,17 +555,6 @@ func (s *sink) Next(ctx node.Context) {
 	s.Emit(ctx, 0)
 }
 
-// last returns the last sample of series, the latest read of channel chID, as T. It
-// panics with the conversion error, which the node that called it reports, when the
-// sample has no value of T.
-func last[T telem.NumericSample](ps *ProgramState, chID uint32, series telem.Series) T {
-	v, err := telem.ValueAs[T](series, -1)
-	if err != nil {
-		panic(ps.readError(chID, err))
-	}
-	return v
-}
-
 // ReadError is the error of a read of a channel.
 type ReadError struct {
 	// Key is the key of the channel.
@@ -461,53 +576,43 @@ func (e ReadError) Error() string {
 // Unwrap returns the cause.
 func (e ReadError) Unwrap() error { return e.Err }
 
+// conversionError returns the error of the conversion of ser to the data type of the
+// channel with key, or nil when it converts.
+func (ps *ProgramState) conversionError(key uint32, ser telem.Series) error {
+	d, ok := ps.digests[key]
+	if !ok {
+		return nil
+	}
+	_, err := telem.Convert(ser, d.DataType)
+	return err
+}
+
 func (ps *ProgramState) readError(key uint32, err error) ReadError {
-	return ReadError{Key: key, Name: ps.names[key], Err: err}
+	return ReadError{Key: key, Name: ps.digests[key].Name, Err: err}
 }
 
-type i32Compatible interface {
-	uint8 | uint16 | uint32 | int8 | int16 | int32
-}
-
-func bindI32[T i32Compatible](
+// bindNumber registers the read and the write of a channel of T, which the guest holds
+// as a W. A read panics with the conversion error, which the node that called it
+// reports, when the last sample has no value of T.
+func bindNumber[T telem.NumericSample, W uint32 | uint64 | float32 | float64](
 	builder wazero.HostModuleBuilder,
 	ps *ProgramState,
 	suffix string,
 ) wazero.HostModuleBuilder {
 	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32) uint32 {
+		WithFunc(func(_ context.Context, chID uint32) W {
 			series, ok := ps.ReadValue(chID)
 			if !ok || series.Len() == 0 {
 				return 0
 			}
-			return uint32(last[T](ps, chID, series))
-		}).Export("read_" + suffix)
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID, val uint32) {
-			appendFixedWriteSample(ps, chID, T(val))
-		}).Export("write_" + suffix)
-	return builder
-}
-
-type i64Compatible interface {
-	uint64 | int64
-}
-
-func bindI64[T i64Compatible](
-	builder wazero.HostModuleBuilder,
-	ps *ProgramState,
-	suffix string,
-) wazero.HostModuleBuilder {
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32) uint64 {
-			series, ok := ps.ReadValue(chID)
-			if !ok || series.Len() == 0 {
-				return 0
+			v, err := telem.ValueAs[T](series, -1)
+			if err != nil {
+				panic(ps.readError(chID, err))
 			}
-			return uint64(last[T](ps, chID, series))
+			return W(v)
 		}).Export("read_" + suffix)
 	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32, val uint64) {
+		WithFunc(func(_ context.Context, chID uint32, val W) {
 			appendFixedWriteSample(ps, chID, T(val))
 		}).Export("write_" + suffix)
 	return builder
@@ -536,44 +641,6 @@ func bindBool(
 		WithFunc(func(_ context.Context, chID, val uint32) {
 			appendFixedWriteSample(ps, chID, val != 0)
 		}).Export("write_bool")
-	return builder
-}
-
-func bindF32(
-	builder wazero.HostModuleBuilder,
-	ps *ProgramState,
-) wazero.HostModuleBuilder {
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32) float32 {
-			series, ok := ps.ReadValue(chID)
-			if !ok || series.Len() == 0 {
-				return 0
-			}
-			return last[float32](ps, chID, series)
-		}).Export("read_f32")
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32, val float32) {
-			appendFixedWriteSample(ps, chID, val)
-		}).Export("write_f32")
-	return builder
-}
-
-func bindF64(
-	builder wazero.HostModuleBuilder,
-	ps *ProgramState,
-) wazero.HostModuleBuilder {
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32) float64 {
-			series, ok := ps.ReadValue(chID)
-			if !ok || series.Len() == 0 {
-				return 0
-			}
-			return last[float64](ps, chID, series)
-		}).Export("read_f64")
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32, val float64) {
-			appendFixedWriteSample(ps, chID, val)
-		}).Export("write_f64")
 	return builder
 }
 

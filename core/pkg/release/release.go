@@ -273,7 +273,10 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 			err = errors.Combine(err, os.Remove(dst))
 		}
 	}()
-	_, err = io.Copy(f, io.TeeReader(body, hash))
+	if _, err = io.Copy(f, io.TeeReader(body, hash)); err == nil {
+		// A rename can outlive a power loss that drops the content.
+		err = f.Sync()
+	}
 	if err = errors.Combine(err, f.Close()); err != nil {
 		return err
 	}

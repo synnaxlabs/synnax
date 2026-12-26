@@ -23,7 +23,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Case is a filter case: the records, by alias, that Where matches.
@@ -86,6 +88,37 @@ func DescribeCases[K gorp.Key, R gorp.Entry[K], W, F any, Q Retrieve[Q, F, R]](
 		},
 		v.Entries(),
 	)
+}
+
+// ItRejectsInvalidLines adds the specs that match rejects a filter with an invalid
+// regex and a line that sets no operator. field is the JSON name of a string field of
+// W.
+func ItRejectsInvalidLines[W, F any](match func(W) (F, error), field string) {
+	ginkgo.GinkgoHelper()
+	decode := func(raw string) W {
+		ginkgo.GinkgoHelper()
+		var w W
+		gomega.Expect(json.Unmarshal([]byte(raw), &w)).To(gomega.Succeed())
+		return w
+	}
+	ginkgo.It("Should return a path error for an invalid regex", func() {
+		w := decode(`{"or":[{"key":{"in":[]}},{"` + field + `":{"regex":"(a"}}]}`)
+		gomega.Expect(match(w)).Error().To(gomega.SatisfyAll(
+			gomega.BeAssignableToTypeOf(validate.PathError{}),
+			gomega.MatchError(
+				"or.1."+field+".regex: error parsing regexp: missing closing ): `(a`: "+
+					"validation error",
+			),
+		))
+	})
+	ginkgo.It("Should reject a line that sets no operator", func() {
+		gomega.Expect(match(decode(`{"` + field + `":{}}`))).
+			Error().
+			To(gomega.SatisfyAll(
+				gomega.BeAssignableToTypeOf(validate.PathError{}),
+				gomega.MatchError(filter.ErrNoOperator),
+			))
+	})
 }
 
 // Create creates each record of v in db, one transaction per record.

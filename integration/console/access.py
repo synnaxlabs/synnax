@@ -52,19 +52,15 @@ class AccessClient(ResourceClient):
         )
 
     def log_out_via_badge(self) -> None:
-        """Log out via the Core badge dropdown.
+        """Log out via the account menu.
 
-        Clicks the Core badge, then clicks "Log out" in the dropdown.
+        Clicks the avatar in the top bar, then clicks "Log out" in the menu.
         After logout, the login screen will be displayed.
         """
-        user_badge = self.layout.page.get_by_role(
-            "button", name="Core menu", exact=True
-        )
-        user_badge.click()
+        self.layout.page.get_by_role("button", name="Account menu", exact=True).click()
         sy.sleep(0.3)
 
-        # The Profile settings page has its own Log out button.
-        self.layout.dialog.get_by_role("button", name="Log out").click()
+        self.layout.page.get_by_role("menuitem", name="Log out", exact=True).click()
         sy.sleep(0.5)
 
         self.layout.page.get_by_label("Username", exact=True).wait_for(
@@ -141,30 +137,32 @@ class AccessClient(ResourceClient):
             ".console-palette button", state="visible", timeout=10000
         )
 
-    def get_current_user(self) -> str | None:
-        """Get the username of the currently logged in user.
+    def wait_for_current_user(self, name: str) -> None:
+        """Wait until the account menu names the logged-in user.
 
-        :returns: The username, or None if not logged in.
+        Opens the account menu, reads the name, and closes it again.
+
+        :param name: The name of the user, not the username.
         """
-        user_badge = self.layout.page.get_by_role(
-            "button", name="Core menu", exact=True
-        )
-        if user_badge.count() > 0 and user_badge.is_visible():
-            return user_badge.inner_text().strip()
-        return None
+        page = self.layout.page
+        page.get_by_role("button", name="Account menu", exact=True).click(timeout=10000)
+        # The line below the name can hold the same text, as the user's role.
+        current = page.locator(".console-core-badge__person > *").first
+        expect(current).to_have_text(name, timeout=10000)
+        self.layout.press_escape()
 
     def get_current_role(self) -> str | None:
-        """Get the role name shown in the Core badge dialog.
+        """Get the role name shown in the account menu.
 
-        Opens the badge dialog, reads the role, and closes it again.
+        Opens the account menu, reads the role, and closes it again.
 
-        :returns: The role name, or None if the badge shows none.
+        :returns: The role name, or None if the menu shows none.
         """
-        badge = self.layout.page.locator(".lyra-dialog__trigger:has(.lyra-icon--user)")
+        badge = self.layout.page.get_by_role("button", name="Account menu", exact=True)
         if badge.count() == 0 or not badge.is_visible():
             return None
         badge.click()
-        role = self.layout.page.locator(".console-user-info__role")
+        role = self.layout.page.locator(".console-core-badge__role")
         try:
             role.wait_for(state="visible", timeout=5000)
             return role.inner_text().strip()
@@ -284,6 +282,11 @@ class AccessClient(ResourceClient):
         self.layout.page.get_by_placeholder(
             self.USER_SEARCH_PLACEHOLDER, exact=True
         ).fill(name)
+        # The Core filters the list. A click before the result lands can miss the user.
+        others = self.layout.page.locator(self.USER_ITEM_SELECTOR).filter(
+            has_not_text=name
+        )
+        expect(others).to_have_count(0, timeout=5000)
         item = self._user_items(name).first
         try:
             item.wait_for(state="visible", timeout=5000)

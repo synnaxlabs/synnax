@@ -27,40 +27,6 @@ import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
 import { cdn } from "@/cdn";
 ---
 
-<!-- Dither SVG filter definition -->
-<svg class="dither-filters" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-        <filter
-            id="dither"
-            color-interpolation-filters="sRGB"
-            x="0"
-            y="0"
-            width="100%"
-            height="100%"
-        >
-            <feImage
-                width="2"
-                height="2"
-                href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAASElEQVR42gXBgQAAIAxFwW8QwhBCCCGEIYQQQgghhBBCCEMYwutOkphzYmbsvdG9l9YaEYG7o1or5xxKKay1UGYyxuC9R++dD7yGJkTj6F0HAAAAAElFTkSuQmCC"
-            ></feImage>
-            <feTile></feTile>
-            <feComposite
-                operator="arithmetic"
-                k1="0"
-                k2="1"
-                k3="1"
-                k4="-0.5"
-                in="SourceGraphic"
-            ></feComposite>
-            <feComponentTransfer>
-                <feFuncR type="discrete" tableValues="0 1"></feFuncR>
-                <feFuncG type="discrete" tableValues="0 1"></feFuncG>
-                <feFuncB type="discrete" tableValues="0 1"></feFuncB>
-            </feComponentTransfer>
-        </filter>
-    </defs>
-</svg>
-
 <SectionHero id="integrations" label="6 -> Device integrations">
     Plug in your hardware, start streaming
     <Fragment slot="description">
@@ -271,13 +237,6 @@ import { cdn } from "@/cdn";
 </FeatureSection>
 
 <style is:global>
-    .dither-filters {
-        position: absolute;
-        width: 0;
-        height: 0;
-        overflow: hidden;
-    }
-
     .integrations-hardware {
         display: grid;
         grid-template-columns: 2fr 3fr;
@@ -308,12 +267,20 @@ import { cdn } from "@/cdn";
         justify-content: center;
         padding: clamp(3rem, 2rem + 1.5vw, 5rem) clamp(1.5rem, 1rem + 1vw, 3rem);
         background: var(--pluto-gray-l1);
-        filter: url("#dither");
-        transition: filter 0.3s ease;
 
-        &:hover {
-            filter: none;
-            background: var(--pluto-gray-l1);
+        /* A checkerboard of 1px dots. A mask scales with the screen, where a filter on
+           device pixels drops logos at some pixel ratios. */
+        & svg,
+        & .integration-custom-label {
+            color: var(--pluto-gray-l10);
+            mask: conic-gradient(#000 25%, transparent 0 50%, #000 0 75%, transparent 0)
+                0 0 / 2px 2px;
+            transition: color 0.3s ease;
+        }
+
+        &:hover svg,
+        &:hover .integration-custom-label {
+            mask: none;
         }
 
         & svg {
@@ -321,25 +288,17 @@ import { cdn } from "@/cdn";
             height: var(--logo-h, 7rem);
             max-width: 80%;
             max-height: 80%;
-            color: var(--pluto-gray-l6);
             object-fit: contain;
-            transition: color 0.3s ease;
         }
 
         &:hover svg {
-            color: var(--brand-color, var(--pluto-gray-l9));
+            color: var(--brand-color, var(--pluto-gray-l10));
         }
     }
 
     .integration-custom-label {
         font-size: clamp(2.5rem, 1.5rem + 2vw, 5rem);
         font-weight: 500;
-        color: var(--pluto-gray-l5);
-        transition: color 0.3s ease;
-    }
-
-    .integration-cell--custom:hover .integration-custom-label {
-        color: var(--pluto-gray-l9);
     }
 
     .integrations-vendor {

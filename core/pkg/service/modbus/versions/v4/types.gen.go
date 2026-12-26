@@ -19,7 +19,7 @@ import (
 
 	server "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )

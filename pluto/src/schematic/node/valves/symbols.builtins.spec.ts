@@ -61,16 +61,22 @@ describe("Built-in valves whose enumeration entries have colors", () => {
     if (spec == null) throw new Error(`expected a spec for ${name}`);
     return renderHook(
       () =>
-        Custom.usePaints(spec, new Map(), { builtin: true, nodeColor: RED, defaulted }),
+        Custom.usePaints(spec, Custom.NO_READINGS, {
+          builtin: true,
+          nodeColor: RED,
+          defaulted,
+        }),
       { wrapper },
     ).result;
   };
 
   it.each(["solenoid_valve", "normally_open_solenoid_valve"])(
-    "should stroke %s with no source in its color, not its default entry's",
+    "should draw %s with no source in its color, not its default entry's",
     async (name) => {
       const result = paintsOf(name);
-      await waitFor(() => expect(result.current).toEqual([{ stroke: RED }]));
+      // The second paint is the medium at rest.
+      const paints = [{ stroke: RED }, { selectors: [".pluto--solid"], fill: RED }];
+      await waitFor(() => expect(result.current).toEqual(paints));
     },
   );
 

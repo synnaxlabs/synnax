@@ -39,8 +39,12 @@ var _ = Describe("Auth", func() {
 		Entry("bearer", v0.Auth{Variant: v0.BearerAuth{Token: uuid.New()}}),
 		Entry("basic", v0.Auth{Variant: v0.BasicAuth{
 			Username: "admin",
-			Password: uuid.New(),
+			Password: new(uuid.New()),
 		}}),
+		Entry(
+			"basic with no password",
+			v0.Auth{Variant: v0.BasicAuth{Username: "admin"}},
+		),
 		Entry("API key header", v0.Auth{Variant: v0.APIKeyHeaderAuth{
 			Key:    uuid.New(),
 			Header: "X-Key",
@@ -66,18 +70,22 @@ var _ = Describe("Auth", func() {
 			"token",
 		),
 		Entry(
-			"basic auth with no password secret",
-			v0.Auth{Variant: v0.BasicAuth{Username: "admin"}},
+			"basic auth with a nil password secret",
+			v0.Auth{
+				Variant: v0.BasicAuth{Username: "admin", Password: new(uuid.UUID{})},
+			},
 			"password",
 		),
 		Entry(
 			"basic auth with no user name",
-			v0.Auth{Variant: v0.BasicAuth{Password: uuid.New()}},
+			v0.Auth{Variant: v0.BasicAuth{Password: new(uuid.New())}},
 			"username",
 		),
 		Entry(
 			"basic auth with a colon in the user name",
-			v0.Auth{Variant: v0.BasicAuth{Username: "ad:min", Password: uuid.New()}},
+			v0.Auth{
+				Variant: v0.BasicAuth{Username: "ad:min", Password: new(uuid.New())},
+			},
 			"username",
 		),
 		Entry(

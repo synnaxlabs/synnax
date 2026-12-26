@@ -35,8 +35,6 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Key:         uint32(r.Key),
 		Name:        r.Name,
 		DataType:    string(r.DataType),
-		IsIndex:     r.IsIndex,
-		Index:       uint32(r.Index),
 		Virtual:     r.Virtual,
 		Builtin:     r.Builtin,
 		Description: r.Description,
@@ -80,8 +78,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Key = servicechannel.Key(pb.Key)
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
-	r.IsIndex = pb.IsIndex
-	r.Index = servicechannel.Key(pb.Index)
 	r.Virtual = pb.Virtual
 	r.Builtin = pb.Builtin
 	r.Description = pb.Description
@@ -273,6 +269,10 @@ func RetrieveRequestToPB(r channel.RetrieveRequest) (*RetrieveRequest, error) {
 	if r.Limit != nil {
 		pb.Limit = r.Limit
 	}
+	if r.Project != nil {
+		v := r.Project.String()
+		pb.Project = &v
+	}
 	return pb, nil
 }
 
@@ -312,6 +312,13 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (channel.RetrieveRequest, error)
 	}
 	if pb.Limit != nil {
 		r.Limit = pb.Limit
+	}
+	if pb.Project != nil {
+		v, err := uuid.Parse(*pb.Project)
+		if err != nil {
+			return channel.RetrieveRequest{}, err
+		}
+		r.Project = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

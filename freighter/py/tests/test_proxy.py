@@ -27,6 +27,8 @@ from .interface import (
     create_async_ws_client,
     create_http_client,
     create_ws_client,
+    echo,
+    open_stream,
 )
 
 _PROXY_VARIABLES = (
@@ -141,16 +143,6 @@ def client_ctx(tls: bool, trusted_ctx: ssl.SSLContext) -> ssl.SSLContext | None:
     return trusted_ctx if tls else None
 
 
-def _send(url: URL, ctx: ssl.SSLContext | None) -> Message:
-    client = create_http_client(url, ssl_context=ctx)
-    return client.send("/echo", Message(id=1, message="hi"), Message)
-
-
-def _stream(url: URL, ctx: ssl.SSLContext | None) -> None:
-    client = create_ws_client(url, ssl_context=ctx)
-    client.stream("/stream", Message, Message).close_send()
-
-
 async def _stream_async(url: URL, ctx: ssl.SSLContext | None) -> None:
     client = create_async_ws_client(url, ssl_context=ctx)
     stream = await client.stream("/stream", Message, Message)
@@ -172,14 +164,14 @@ class TestProxy:
         self, proxy: _Proxy, http_url: URL, client_ctx: ssl.SSLContext | None
     ) -> None:
         """Should send a unary request through the proxy."""
-        assert _send(http_url, client_ctx) == Message(id=1, message="hi")
+        assert echo(http_url, client_ctx) == Message(id=1, message="hi")
         assert proxy.requests == [(_target(http_url), None)]
 
     def test_stream(
         self, proxy: _Proxy, ws_url: URL, client_ctx: ssl.SSLContext | None
     ) -> None:
         """Should open a stream through the proxy."""
-        _stream(ws_url, client_ctx)
+        open_stream(ws_url, client_ctx)
         assert proxy.requests == [(_target(ws_url), None)]
 
     @pytest.mark.asyncio
@@ -202,8 +194,8 @@ class TestProxy:
     ) -> None:
         """Should bypass the proxy for a host that NO_PROXY names."""
         monkeypatch.setenv("NO_PROXY", host)
-        assert _send(http_url, client_ctx) == Message(id=1, message="hi")
-        _stream(ws_url, client_ctx)
+        assert echo(http_url, client_ctx) == Message(id=1, message="hi")
+        open_stream(ws_url, client_ctx)
         await _stream_async(ws_url, client_ctx)
         assert proxy.requests == []
 
@@ -219,8 +211,8 @@ class TestProxy:
         """Should send the decoded credentials in the proxy URL to the proxy."""
         name = "HTTPS_PROXY" if tls else "HTTP_PROXY"
         monkeypatch.setenv(name, f"http://user:p%40ss@{proxy.address}")
-        _send(http_url, client_ctx)
-        _stream(ws_url, client_ctx)
+        echo(http_url, client_ctx)
+        open_stream(ws_url, client_ctx)
         auth = f"Basic {base64.b64encode(b'user:p@ss').decode()}"
         assert proxy.requests == [(_target(http_url), auth), (_target(ws_url), auth)]
 
@@ -236,8 +228,8 @@ class TestProxy:
         """Should treat a proxy with no scheme as an http proxy."""
         name = "HTTPS_PROXY" if tls else "HTTP_PROXY"
         monkeypatch.setenv(name, proxy.address)
-        _send(http_url, client_ctx)
-        _stream(ws_url, client_ctx)
+        echo(http_url, client_ctx)
+        open_stream(ws_url, client_ctx)
         assert proxy.requests == [(_target(http_url), None), (_target(ws_url), None)]
 
     def test_unsupported_scheme(

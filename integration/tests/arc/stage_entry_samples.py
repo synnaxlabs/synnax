@@ -8,9 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels
+from framework.utils import create_channel, create_virtual_channels
 from tests.arc.arc import ArcCase
 from x import random_name
+from x.telem import to_int
 
 START_CMD = "start_entry_samples_cmd"
 SEQUENCES = ["drop", "straddle", "milli", "nano", "counter"]
@@ -129,17 +130,17 @@ class StageEntrySamples(ArcCase):
                 for p in SEQUENCES
                 for n in ("log", "pt_seen", "probe_seen")
             ]
-            + [self._entered_time(p) for p in SEQUENCES]
+            + [self._ch(p, "entered") for p in SEQUENCES]
             + [self._ch("counter", "abort_idx"), self._ch("counter", "abort_reason")]
         )
         for p in SEQUENCES:
-            create_indexed_pair(
+            create_channel(
                 self.client, self._ch(p, "pt"), data_type=sy.DataType.FLOAT64
             )
-            create_indexed_pair(
+            create_channel(
                 self.client, self._ch(p, "pt_seen"), data_type=sy.DataType.FLOAT64
             )
-            create_indexed_pair(
+            create_channel(
                 self.client, self._ch(p, "entered"), data_type=sy.DataType.UINT8
             )
             create_virtual_channels(
@@ -163,15 +164,22 @@ class StageEntrySamples(ArcCase):
     def _ch(self, p: str, name: str) -> str:
         return _ch(p, name, self.tag)
 
-    def _entered_time(self, p: str) -> str:
-        return f"{self._ch(p, 'entered')}_time"
-
     def _enter_b(self, p: str) -> sy.Timestamp:
         """Move the sequence into stage B and return its entry cycle stamp."""
         self.wait_for_eq(self._ch(p, "log"), "a")
         self.writer.write(self._ch(p, "go_cmd"), 1)
-        self.wait_for_gt(self._entered_time(p), 0)
-        return sy.Timestamp(int(self.read_tlm(self._entered_time(p), 0)))
+        entered = self._ch(p, "entered")
+        self.wait_for_eq(entered, 1)
+
+        def stamp() -> sy.Timestamp | None:
+            times = self.client.read(sy.TimeRange.MAX, [entered]).time(entered)
+            return sy.Timestamp(to_int(times[0])) if len(times) > 0 else None
+
+        # The sample can stream before the Core stores it.
+        at = sy.poll(stamp, timeout=5, interval=0.05)
+        if at is None:
+            self.fail(f"The Core stored no sample of {entered}")
+        return at
 
     def _write_pt(
         self, p: str, stamps: list[sy.Timestamp], values: list[float]
@@ -179,10 +187,10 @@ class StageEntrySamples(ArcCase):
         pt = self._ch(p, "pt")
         with self.client.open_writer(
             start=stamps[0],
-            channels=[f"{pt}_time", pt],
+            channels=pt,
             enable_auto_commit=True,
         ) as w:
-            w.write({f"{pt}_time": stamps, pt: values})
+            w.write({"time": stamps, pt: values})
 
     def _expect_not_leaked(self, p: str) -> None:
         self.writer.write(self._ch(p, "probe"), 1)

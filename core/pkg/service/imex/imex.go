@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding"
@@ -286,8 +287,8 @@ type BodyExporter interface {
 //
 // data may be a map[string]any, which is merged flat; any other value must be a struct.
 // A BodyExporter is reduced through ExportBody instead of directly. references names
-// the top-level fields that hold Gorp references. Encode leaves them out, since they
-// hold keys local to this Core.
+// the top-level fields that hold where the record sits, such as its group. Encode
+// leaves them out, since an import places the record anew.
 func (e *Envelope) Encode[T any](data T, references ...string) error {
 	value := any(data)
 	if b, ok := value.(BodyExporter); ok {
@@ -434,7 +435,8 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 }
 
 // ImportOptions carries the per-request settings for an import that arrive out-of-band
-// from the envelope body: the source file's name, the parent resource, and the group.
+// from the envelope body: the source file's name, the parent resource, the group, and
+// what the importer may do.
 type ImportOptions struct {
 	// Filename is the name of the file the envelope was read from, possibly carrying
 	// directory segments. When the envelope body has no `name` field, the file's base
@@ -453,6 +455,14 @@ type ImportOptions struct {
 	// reuses only such records. Nil means none: a bundle import leaves it nil, so its
 	// members reuse no stored record.
 	Retrievable func(resource.ID) bool
+	// Allows reports whether the importer can do action to the record with id. An
+	// import makes a record that the file does not hold only when Allows accepts it.
+	// Nil accepts nothing.
+	Allows func(action access.Action, id resource.ID) bool
+	// Move takes the channel links of a v0.62 file off the index channels that the
+	// upgrade removed. It is nil for a file of a later version. Service sets it, so a
+	// caller leaves it nil.
+	Move gorp.MoveFunc
 }
 
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the

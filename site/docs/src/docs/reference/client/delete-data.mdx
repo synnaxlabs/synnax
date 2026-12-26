@@ -1,12 +1,11 @@
 ---
 title: "Delete data"
 description:
-  "Delete the samples of channels in a time range with the Console or the Python and
-  TypeScript clients, and learn when the Core rejects a delete."
+  "Find what uses the disk, preview a delete, and delete the samples of channels in a
+  time range, with the Console or the Python and TypeScript clients."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { mdxOverrides } from "@/components/mdxOverrides";
@@ -74,40 +73,44 @@ await client.delete(["temperature", "pressure"], tr);
 
 </Client.Tabs>
 
-A delete cannot be undone. After the delete, reads do not return the samples. The Core
-frees the disk space only after a file holds a large amount of deleted data, so a small
-delete can leave the disk use the same.
+A delete cannot be undone, so [preview it](#preview-a-delete) first. After the delete,
+reads do not return the samples or their times. Channels that you wrote together with
+the deleted channel keep their samples and their times. The Core frees the disk space
+only after a file holds a large amount of deleted data, so a small delete can leave the
+disk use the same.
 
 A delete of a time range with no data does nothing and raises no error.
 
+You can delete the old data of a channel while a writer records it. The writer goes on.
+The Core keeps the newest saved sample of the channel, even when the time range covers
+it. It also keeps the samples that it has not saved to disk yet. The disk space comes
+back while the recording goes on.
+
+A writer with <Client.Var py="time_of" ts="timeOf" /> uses the times of another channel.
+A delete of that channel also takes the samples that the writer has not reached yet, and
+the Core then refuses the writes at those times. While the writer is open, a delete of
+the index of that channel keeps the times from the start of the writer on.
+
+In a `video` channel, each frame needs the frames before it, back to a keyframe. When
+the first frame after the time range is not a keyframe, the delete ends early, at the
+keyframe that this frame needs.
+
 <Divider.Divider x />
 
-## When the Core rejects a delete
+## Keep the data in ranges
 
-The Core rejects a delete in these cases:
+To delete old data but keep your tests, set <Client.Var py="keep_ranges" ts="keepRanges"
+/>. The Core then keeps the samples inside every [range](/reference/ranges) that exists
+when the delete starts, and deletes the samples between them. It also keeps the samples
+in ranges that your user cannot see. A range with no end yet keeps everything after its
+start.
 
-- **An index channel with data that depends on it** -> you cannot delete samples of an
-  index channel while a data channel that it indexes has samples in the time range.
-  Delete the data channels first, or in the same call as the index channel.
-- **An open writer** -> you cannot delete a time range that an open writer holds. Close
-  the writer first. A writer that opened with no `start` holds no time until its first
-  write.
-- **A channel key or name that does not exist** -> the Core deletes nothing and raises a
-  not found error. When the name matches a channel in a folder, the error names the path
-  of that channel.
-- **No permission** -> your user needs permission to delete the data of each channel.
-  Users with the Viewer role cannot delete data.
-
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console cannot keep the data in ranges." }}>
 
   <Fragment slot="python">
 
 ```python
-# temperature has samples in the range, so this delete fails.
-client.delete(["time"], tr)
-
-# This delete works, because the data channels are in the same call.
-client.delete(["temperature", "pressure", "time"], tr)
+client.delete(["temperature", "pressure"], tr, keep_ranges=True)
 ```
 
   </Fragment>
@@ -115,19 +118,135 @@ client.delete(["temperature", "pressure", "time"], tr)
   <Fragment slot="typescript">
 
 ```typescript
-// temperature has samples in the range, so this delete fails.
-await client.delete(["time"], tr);
-
-// This delete works, because the data channels are in the same call.
-await client.delete(["temperature", "pressure", "time"], tr);
+await client.delete(["temperature", "pressure"], tr, { keepRanges: true });
 ```
 
   </Fragment>
 
 </Client.Tabs>
 
-In this example, `time` indexes `temperature` and `pressure`. In one call, the Core
-deletes the data channels before the index channels, whatever their order in the list.
+The Core deletes the newest data first. When it fails, the older data stays, and you can
+send the same delete again. A delete that keeps hundreds of ranges can take longer than
+the client waits for an answer. The client then raises a timeout, the Core stops, and
+the same delete goes on where it stopped.
+
+<Divider.Divider x />
+
+## Preview a delete
+
+A preview takes the same arguments as a delete and deletes nothing. You need the
+permission to delete the data.
+
+<Client.Tabs unavailable={{ console: "The Console cannot preview a delete." }}>
+
+  <Fragment slot="python">
+
+```python
+preview = client.preview_delete(["temperature", "pressure"], tr)
+print(f"{preview.size} of data, {preview.freed} of disk space comes back")
+for r in preview.ranges:
+    print(f"{r.name} loses {r.size}")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const preview = await client.previewDelete(["temperature", "pressure"], tr);
+console.log(`${preview.size} of data, ${preview.freed} of disk space comes back`);
+preview.ranges.forEach(({ name, size }) => console.log(`${name} loses ${size}`));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+- `size` is the disk space of the samples that the delete takes, with their times.
+- `freed` is the disk space that comes back. It can be less than `size`, because a file
+  with samples that stay gives back space only once enough of it is deleted. It can be
+  more than `size`, because it counts what earlier deletes left in the same files.
+- <Client.Var py="in_ranges" ts="inRanges" /> is the part of `size` that lies in ranges.
+- `ranges` lists each range that loses samples. <Client.Var py="hidden_ranges"
+  ts="hiddenRanges" /> counts the ranges that lose samples and that your user cannot
+  see.
+
+The sizes are estimates, because the Core reads no samples for them.
+
+<Divider.Divider x />
+
+## Find what uses the disk
+
+Read how much disk space the samples of each channel use. With no channels, the Core
+measures every channel whose data your user can read.
+
+<Client.Tabs unavailable={{ console: "The Console does not show the size of channels." }}>
+
+  <Fragment slot="python">
+
+```python
+usage = client.disk_usage()
+largest = sorted(usage.channels, key=lambda ch: ch.size, reverse=True)[:10]
+for ch in largest:
+    print(ch.key, ch.size, ch.stored)
+```
+
+To measure only some channels, or some time ranges, give them.
+
+```python
+usage = client.disk_usage(["temperature", "pressure"], [tr])
+print(usage.time_ranges[0])
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const usage = await client.diskUsage();
+const largest = usage.channels
+  .toSorted((a, b) => b.size.valueOf() - a.size.valueOf())
+  .slice(0, 10);
+largest.forEach(({ key, size }) => console.log(key, size.toString()));
+```
+
+To measure only some channels, or some time ranges, give them.
+
+```typescript
+const usage = await client.diskUsage(["temperature", "pressure"], [tr]);
+console.log(usage.timeRanges[0].toString());
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+- `channels` holds, for each channel, the `size` of its samples, the time from the first
+  to the last sample in `stored`, and the space in `deleted` that deleted samples still
+  use in files that hold other samples.
+- `clocks` is the space of the times that the Core stores for channels with no index.
+- <Client.Var py="time_ranges" ts="timeRanges" /> holds the size of the samples and
+  their times in each time range that you give.
+- `unread` lists the channels whose size can be too low, because the Core could not read
+  all the records of their files.
+
+<Divider.Divider x />
+
+## When the Core rejects a delete
+
+The Core rejects a delete in these cases:
+
+- **An open writer that only saves** -> you cannot delete a time range that a writer in
+  the `persist` mode holds. Close the writer first. A writer that opened with no `start`
+  holds no time until its first write.
+- **Newer data on a channel that a writer records** -> you cannot delete, in one call,
+  the samples of the writer and data that is newer than them. The error gives the time
+  where the newer data starts. Delete the time before it, then the time from there on.
+- **A channel key or name that does not exist** -> the Core deletes nothing and raises a
+  not found error. When the name matches a channel in a folder, the error names the path
+  of that channel.
+- **No permission** -> your user needs permission to delete the data of each channel.
+  Users with the Viewer role cannot delete data.
 
 A delete is not atomic. When one channel fails, the Core can already have deleted the
 data of other channels in the call.

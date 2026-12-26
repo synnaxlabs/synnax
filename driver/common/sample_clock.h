@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <utility>
 
 #include "client/cpp/channel/channel.h"
@@ -25,7 +26,9 @@ namespace driver::common {
 struct SampleClock {
     virtual ~SampleClock() = default;
 
-    /// @brief resets the sample clock, making it ready for task startup.
+    /// @brief resets the sample clock, making it ready for task startup. Call it just
+    /// after the hardware starts to sample: a hardware-timed clock times the first
+    /// sample at the call, not at the first wait.
     virtual void reset() {}
 
     /// @brief waits for the next acquisition loop to begin, returning the timestamp
@@ -108,6 +111,10 @@ struct HardwareTimedSampleClockConfig {
     /// Expressed as a fraction of the stream period i.e.
     /// (stream_rate.period() * max_back_correction_factor);
     double max_back_correction_factor = 0.5;
+    /// @brief the age of the oldest sample that the hardware keeps unread. Hardware
+    /// that overwrites unread samples gives a late first read the samples of the last
+    /// buffer span, so the clock times that read from then on. Zero sets no bound.
+    x::telem::TimeSpan buffer = x::telem::TimeSpan(0);
 
     [[nodiscard]] x::telem::TimeSpan max_back_correction() const {
         return this->stream_rate.period() * this->max_back_correction_factor;
@@ -122,7 +129,7 @@ struct HardwareTimedSampleClockConfig {
         const x::telem::Rate &stream_rate,
         const bool enable_skew_correction = true
     ) {
-        common::HardwareTimedSampleClockConfig cfg{
+        HardwareTimedSampleClockConfig cfg{
             .sample_rate = sample_rate,
             .stream_rate = stream_rate,
         };
@@ -157,6 +164,8 @@ class HardwareTimedSampleClock final : public SampleClock {
     /// @brief the number of samples per channel acquired during each acquisition
     /// loop.
     size_t samples_per_chan = 0;
+    /// @brief true from a reset until the first wait.
+    bool started = false;
 
 public:
     explicit HardwareTimedSampleClock(HardwareTimedSampleClockConfig cfg):
@@ -166,13 +175,25 @@ public:
     }
 
     void reset() override {
-        this->prev_system_end = x::telem::Timestamp(0);
-        this->curr_start_sample_time = x::telem::Timestamp(0);
+        // The hardware samples from now on, even when the first read comes later, such
+        // as after a slow writer open. The first wait would time the samples late.
+        const auto now = this->cfg.now();
+        this->prev_system_end = now;
+        this->curr_start_sample_time = now;
         this->integral = 0.0;
         this->prev_error = 0.0;
+        this->started = true;
     }
 
     x::telem::Timestamp wait(x::breaker::Breaker &_) override {
+        if (std::exchange(this->started, false) &&
+            this->cfg.buffer > x::telem::TimeSpan(0)) {
+            const auto oldest = this->cfg.now() - this->cfg.buffer;
+            if (this->curr_start_sample_time < oldest) {
+                this->curr_start_sample_time = oldest;
+                this->prev_system_end = oldest;
+            }
+        }
         if (this->curr_start_sample_time == 0) {
             const auto now = this->cfg.now();
             this->curr_start_sample_time = now;
@@ -217,27 +238,54 @@ public:
     }
 };
 
-inline void generate_index_data(
-    const x::telem::Frame &f,
-    const std::set<synnax::channel::Key> &index_keys,
+/// @brief writes n timestamps spaced evenly from start to end as the time of the
+/// group at the given position of f. Reuses the buffer of the time that f holds for
+/// the group when it has room.
+/// @param f the frame to write the time to.
+/// @param group the position of the group in the time groups of the writer.
+/// @param start the timestamp of the first sample.
+/// @param end the timestamp after the last sample.
+/// @param n the number of samples.
+inline void emplace_group_time(
+    x::telem::Frame &f,
+    const std::uint32_t group,
     const x::telem::Timestamp &start,
     const x::telem::Timestamp &end,
-    const size_t n_read,
-    const size_t offset
+    const size_t n
 ) {
-    if (index_keys.empty()) return;
-    // One index is the usual case, and it needs no deep copy.
-    if (index_keys.size() == 1) {
-        auto &s = f.series->at(offset);
-        s.clear();
-        s.write_linspace(start, end, n_read);
+    auto *t = f.time(group);
+    if (t == nullptr) {
+        f.emplace_time(group, x::telem::Series::linspace(start, end, n));
         return;
     }
-    const auto index_data = x::telem::Series::linspace(start, end, n_read);
-    for (size_t i = offset; i < index_keys.size() + offset; i++) {
-        auto &s = f.series->at(i);
-        s.clear();
-        s.write(index_data);
+    if (t->cap() < n) {
+        *t = x::telem::Series::linspace(start, end, n);
+        return;
     }
+    t->clear();
+    t->write_linspace(start, end, n);
+}
+
+/// @brief makes fr hold a series for each of channels and a time for each of the
+/// given number of time groups, by position, each with room for samples_per_chan
+/// samples. Does nothing when fr already holds them, so a read reuses the buffers.
+template<typename ChannelContainer>
+void initialize_frame(
+    x::telem::Frame &fr,
+    const ChannelContainer &channels,
+    const size_t groups,
+    const size_t samples_per_chan
+) {
+    const auto timed = fr.times != nullptr ? fr.times->size() : 0;
+    if (fr.size() == channels.size() && timed == groups) return;
+    fr.clear();
+    fr.reserve(channels.size());
+    for (const auto &ch: channels)
+        fr.emplace(
+            ch->synnax_key,
+            x::telem::Series(ch->ch.data_type, samples_per_chan)
+        );
+    for (std::uint32_t g = 0; g < groups; g++)
+        fr.emplace_time(g, x::telem::Series(x::telem::TIMESTAMP_T, samples_per_chan));
 }
 }

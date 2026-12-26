@@ -91,11 +91,7 @@ func String(name string) string {
 
 	lower := strings.ToLower(name)
 
-	if uncountable.Contains(lower) {
-		return name
-	}
-
-	if irregularPlurals.Contains(lower) {
+	if uncountable.Contains(lower) || irregularPlurals.Contains(lower) {
 		return name
 	}
 
@@ -178,16 +174,12 @@ func isAlreadyPlural(lower string) bool {
 		stem := lower[:n-1]
 		stemEnd := stem[len(stem)-1]
 		// If the stem doesn't end in a sibilant, this looks like a regular plural.
-		if stemEnd != 's' && stemEnd != 'x' && stemEnd != 'z' &&
+		if stemEnd != 'x' && stemEnd != 'z' &&
 			!strings.HasSuffix(stem, "ch") && !strings.HasSuffix(stem, "sh") {
 			// Singular words such as "status", "alias", and "bus" end in 's' too. A
 			// stem that ends in 'u', 'i', or 'a' leaves a singular suffix such as "us",
 			// "is", or "as".
-			if strings.HasSuffix(stem, "u") || strings.HasSuffix(stem, "i") ||
-				strings.HasSuffix(stem, "a") {
-				return false
-			}
-			return true
+			return stemEnd != 'u' && stemEnd != 'i' && stemEnd != 'a'
 		}
 	}
 
@@ -204,9 +196,6 @@ func isVowel(b byte) bool {
 
 // matchCase transforms replacement to match the overall case pattern of original.
 func matchCase(original, replacement string) string {
-	if len(original) == 0 || len(replacement) == 0 {
-		return replacement
-	}
 	if isAllUpper(original) {
 		return strings.ToUpper(replacement)
 	}
@@ -218,9 +207,6 @@ func matchCase(original, replacement string) string {
 
 // matchSuffixCase transforms a suffix to match the case pattern of the end of the word.
 func matchSuffixCase(word, suffix string) string {
-	if len(word) == 0 {
-		return suffix
-	}
 	if isAllUpper(word) {
 		return strings.ToUpper(suffix)
 	}

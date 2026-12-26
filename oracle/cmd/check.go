@@ -187,13 +187,14 @@ func loadGateResources(
 	var formatters *format.Registry
 	if wantedGates.has("generated") {
 		var err error
-		if formatters, err = buildCheckFormatters(repoRoot); err != nil {
+		formatters, err = format.Default(repoRoot, time.Now().Year(), nil)
+		if err != nil {
 			return nil, nil, errors.Wrap(err, "build formatter registry")
 		}
 	}
 	var cache *format.Cache
 	if wantedGates.has("cache") {
-		cache = loadCheckCache(repoRoot)
+		cache = format.LoadCache(repoRoot)
 	}
 	return formatters, cache, nil
 }
@@ -249,14 +250,6 @@ func buildCheckers(
 		check.NewPersistenceGate(warningsAsErrors),
 		check.NewVersionsGate(),
 	}
-}
-
-func buildCheckFormatters(repoRoot string) (*format.Registry, error) {
-	return format.Default(repoRoot, time.Now().Year(), nil)
-}
-
-func loadCheckCache(repoRoot string) *format.Cache {
-	return format.LoadCache(repoRoot)
 }
 
 // exitCodeError carries a specific exit code back through cobra's error path. Execute

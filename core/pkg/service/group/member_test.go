@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // rack stands in for a rack: a group can sit under one, and one can sit in a group.
@@ -80,6 +81,7 @@ var _ = Describe("Member", func() {
 		db  *gorp.DB
 		svc *group.Service
 	)
+	p1 := resource.ID{Type: resource.TypeProject, Key: "p1"}
 
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
@@ -138,6 +140,20 @@ var _ = Describe("Member", func() {
 			Entry(&rack{Key: key, Group: &g.Key}).
 			Exec(ctx, db)).To(Succeed())
 	}
+
+	Describe("Tiered", func() {
+		DescribeTable(
+			"Should report a type whose groups sit at the top or under a project",
+			func(t resource.Type, tiered bool) {
+				Expect(group.Tiered(t)).To(Equal(tiered))
+			},
+			Entry("a color", resource.TypeColor, true),
+			Entry("a symbol", resource.TypeSchematicSymbol, true),
+			Entry("a schematic", resource.TypeSchematic, false),
+			Entry("a rack", resource.TypeRack, false),
+			Entry("a type that sits in no group", resource.TypeProject, false),
+		)
+	})
 
 	Describe("KeptOnMove", func() {
 		a := resource.ID{Type: resource.TypeRack, Key: "1"}
@@ -281,9 +297,54 @@ var _ = Describe("Member", func() {
 				Expect(g.Scope).To(Equal(resource.TypeProject))
 			},
 		)
+
+		DescribeTable(
+			"Should keep the scope of a tiered group under a project",
+			func(ctx SpecContext, scope resource.Type) {
+				g := create(ctx, scope, &p1)
+				Expect(g.Scope).To(Equal(scope))
+				Expect(create(ctx, "", new(g.ResourceID())).Scope).To(Equal(scope))
+			},
+			Entry("a palette", resource.TypeColor),
+			Entry("a symbol group", resource.TypeSchematicSymbol),
+		)
+
+		It("Should refuse a rack group under a project", func(ctx SpecContext) {
+			g := group.Group{Name: "Bench", Scope: resource.TypeDevice, Parent: &p1}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &g)
+			})).To(MatchError(validate.ErrValidation))
+		})
 	})
 
 	Describe("SetParent", func() {
+		It(
+			"Should move a tiered group under a project and back to the top",
+			func(ctx SpecContext) {
+				g := create(ctx, resource.TypeColor, nil)
+				move := func(parent *resource.ID) group.Group {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).SetParent(ctx, parent, g.Key)
+					})).To(Succeed())
+					var moved group.Group
+					Expect(svc.NewRetrieve().
+						Where(group.MatchKeys(g.Key)).
+						Entry(&moved).
+						Exec(ctx, db)).To(Succeed())
+					return moved
+				}
+				Expect(move(&p1)).To(SatisfyAll(
+					HaveField("Parent", &p1),
+					HaveField("Scope", resource.TypeColor),
+				))
+				Expect(move(nil)).To(SatisfyAll(
+					HaveField("Parent", BeNil()),
+					HaveField("Scope", resource.TypeColor),
+				))
+			},
+		)
+
 		It(
 			"Should refuse to move a group that holds a rack under a new top parent",
 			func(ctx SpecContext) {
@@ -321,24 +382,5 @@ var _ = Describe("Member", func() {
 				})).To(Succeed())
 			},
 		)
-	})
-
-	Describe("CreateObjects", func() {
-		It("Should add each distinct group that new records join", func() {
-			kept, a, b := uuid.New(), uuid.New(), uuid.New()
-			stored := []rack{{Key: "kept", Group: &kept}}
-			records := []rack{
-				{Key: "kept", Group: &b},
-				{Key: "r1", Group: &a},
-				{Key: "r2"},
-				{Key: "r3", Group: &a},
-				{Key: "r4", Group: &b},
-			}
-			Expect(group.CreateObjects(
-				records,
-				stored,
-				func(r rack) *group.Key { return r.Group },
-			)).To(Equal([]resource.ID{group.ResourceID(a), group.ResourceID(b)}))
-		})
 	})
 })

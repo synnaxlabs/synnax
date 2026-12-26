@@ -29,7 +29,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Dashed names keep -> intact", func() {
+var _ = Describe("Arrow spacing", func() {
 	root := func() *symbol.Symbol {
 		r := symbol.NewRoot(nil, stl.NewSymbols())
 		syms := []symbol.Symbol{
@@ -45,18 +45,6 @@ var _ = Describe("Dashed names keep -> intact", func() {
 				Type: types.Chan(types.F32()),
 				ID:   2,
 			},
-			{
-				Name: "ox-pt-1",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F32()),
-				ID:   3,
-			},
-			{
-				Name: "ox-pt-doubled",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F32()),
-				ID:   4,
-			},
 		}
 		for i := range syms {
 			r.Parent.AddChild(&syms[i])
@@ -65,13 +53,11 @@ var _ = Describe("Dashed names keep -> intact", func() {
 	}
 	It("resolves routing whether or not -> is spaced", func(ctx SpecContext) {
 		fn := "func calc() {val f32} f32 { return val * 2 }\n"
-		opt := arc.WithAllowDashedNames(true)
 		MustSucceed(
 			arc.CompileText(
 				ctx,
 				arc.Text{Raw: fn + "ox_pt_1 -> calc() -> ox_pt_doubled"},
 				root(),
-				opt,
 			),
 		)
 		MustSucceed(
@@ -79,42 +65,8 @@ var _ = Describe("Dashed names keep -> intact", func() {
 				ctx,
 				arc.Text{Raw: fn + "ox_pt_1->calc()->ox_pt_doubled"},
 				root(),
-				opt,
 			),
 		)
-	})
-
-	It("resolves channel names containing dashes", func(ctx SpecContext) {
-		fn := "func calc() {val f32} f32 { return val * 2 }\n"
-		MustSucceed(arc.CompileText(
-			ctx,
-			arc.Text{Raw: fn + "ox-pt-1 -> calc() -> ox-pt-doubled"},
-			root(),
-			arc.WithAllowDashedNames(true),
-		))
-	})
-
-	It(
-		"keeps spaced subtraction working alongside dashed names",
-		func(ctx SpecContext) {
-			fn := "func calc() {val f32} f32 { return val - 1.0 }\n"
-			MustSucceed(arc.CompileText(
-				ctx,
-				arc.Text{Raw: fn + "ox-pt-1 -> calc() -> ox-pt-doubled"},
-				root(),
-				arc.WithAllowDashedNames(true),
-			))
-		},
-	)
-
-	It("keeps subtract-assign working alongside dashed names", func(ctx SpecContext) {
-		fn := "func calc() {val f32} f32 {\n\tx f32 := val\n\tx -= 1.0\n\treturn x\n}\n"
-		MustSucceed(arc.CompileText(
-			ctx,
-			arc.Text{Raw: fn + "ox-pt-1 -> calc() -> ox-pt-doubled"},
-			root(),
-			arc.WithAllowDashedNames(true),
-		))
 	})
 })
 
@@ -272,13 +224,13 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 			})
 
 		Expect(mod.Functions).To(HaveLen(1))
-		calcFunc := MustBeOk(mod.Functions.Find("calc"))
+		calcFunc := MustBeOK(mod.Functions.Find("calc"))
 		Expect(calcFunc.Key).To(Equal("calc"))
 		Expect(calcFunc.Inputs).To(HaveLen(1))
-		valParam := MustBeOk(calcFunc.Inputs.Get("val"))
+		valParam := MustBeOK(calcFunc.Inputs.Get("val"))
 		Expect(valParam.Type.Kind).To(Equal(types.KindF32))
 		Expect(calcFunc.Outputs).To(HaveLen(1))
-		outputParam := MustBeOk(calcFunc.Outputs.Get("output"))
+		outputParam := MustBeOK(calcFunc.Outputs.Get("output"))
 		Expect(outputParam.Type.Kind).To(Equal(types.KindF32))
 
 		Expect(mod.Nodes).To(HaveLen(3))
@@ -300,14 +252,14 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 
 		Expect(mod.Edges).To(HaveLen(2))
 
-		edge1 := MustBeOk(
+		edge1 := MustBeOK(
 			mod.Edges.FindByTarget(ir.Handle{Node: calcNode.Key, Param: "val"}),
 		)
 		Expect(edge1.Source.Node).To(Equal(onNode.Key))
 		Expect(edge1.Source.Param).To(Equal("output"))
 		Expect(edge1.Kind).To(Equal(ir.EdgeKindContinuous))
 
-		edge2 := MustBeOk(lo.Find(mod.Edges, func(e ir.Edge) bool {
+		edge2 := MustBeOK(lo.Find(mod.Edges, func(e ir.Edge) bool {
 			return e.Source == ir.Handle{Node: calcNode.Key, Param: "output"}
 		}))
 		Expect(edge2.Target.Node).To(Equal(writeNode.Key))
@@ -334,8 +286,8 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
         1 -> output
     }
 }
-inline stage {
-    inline seg()
+stage {
+    seg()
 }`,
 			symbol.Symbol{
 				Name: "output",
@@ -363,7 +315,7 @@ inline stage {
 		Expect(writeNode.Channels.Write).To(HaveKey(uint32(1)))
 
 		Expect(mod.Edges).To(HaveLen(1))
-		edge := MustBeOk(
+		edge := MustBeOK(
 			mod.Edges.FindByTarget(ir.Handle{Node: writeNode.Key, Param: "input"}),
 		)
 		Expect(edge.Source.Node).To(Equal(constNode.Key))
@@ -496,11 +448,10 @@ sequence main() {
 		Expect(stop.Scope).ToNot(BeNil())
 		Expect(scopeNodeRefs(*stop.Scope)).ToNot(BeEmpty())
 
-		nextAfterPress, ok := nextMember(main, "press")
-		Expect(ok).To(BeTrue())
+		nextAfterPress := MustBeOK(nextMember(main, "press"))
 		Expect(nextAfterPress.Key()).To(Equal("stop"))
 
-		_, ok = nextMember(main, "stop")
+		_, ok := nextMember(main, "stop")
 		Expect(ok).To(BeFalse())
 
 		// press → stop transition comes from `press_pt > 50 => next`.
@@ -561,8 +512,8 @@ sequence main() {
 			})
 
 		Expect(mod.Functions).To(HaveLen(2))
-		MustBeOk(mod.Functions.Find("expr"))
-		MustBeOk(mod.Functions.Find("expr2"))
+		MustBeOK(mod.Functions.Find("expr"))
+		MustBeOK(mod.Functions.Find("expr2"))
 
 		main := findTopLevelScope(mod, "main")
 		Expect(main.Steps).To(HaveLen(2))
@@ -575,11 +526,10 @@ sequence main() {
 		Expect(vent.Scope).ToNot(BeNil())
 		Expect(vent.Scope.Strata).ToNot(BeEmpty())
 
-		nextAfterPress, ok := nextMember(main, "press")
-		Expect(ok).To(BeTrue())
+		nextAfterPress := MustBeOK(nextMember(main, "press"))
 		Expect(nextAfterPress.Key()).To(Equal("vent"))
 
-		_, ok = nextMember(main, "vent")
+		_, ok := nextMember(main, "vent")
 		Expect(ok).To(BeFalse())
 
 		// Two => transitions: press→next and vent→press.
@@ -594,8 +544,8 @@ sequence main() {
 			    }
 			    stage end {}
 			}
-			inline stage {
-			    inline main()
+			stage {
+			    main()
 			}`)
 		// The wait node is the only IR node. Stages and entries are not nodes.
 		Expect(mod.Nodes).To(HaveLen(1))
@@ -869,61 +819,7 @@ stage abort() {
 		)
 
 		It(
-			"Should run an inline copy of a top-level stage inside the stage that holds it",
-			func(ctx SpecContext) {
-				mod := compile(
-					ctx,
-					`
-start_cmd => main()
-
-sequence main() {
-    stage fire {
-        1 -> engine_cmd
-        abort_btn => inline abort()
-    }
-}
-
-stage abort() {
-    0 -> engine_cmd
-    1 -> vent_cmd
-}
-`,
-					symbol.Symbol{
-						Name: "start_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   1,
-					},
-					symbol.Symbol{
-						Name: "engine_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F64()),
-						ID:   2,
-					},
-					symbol.Symbol{
-						Name: "abort_btn",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   3,
-					},
-					symbol.Symbol{
-						Name: "vent_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F64()),
-						ID:   4,
-					},
-				)
-
-				main := findTopLevelScope(mod, "main")
-				Expect(main.Transitions).To(BeEmpty())
-				abort := findMember(*findMember(main, "fire").Scope, "$abort_0").Scope
-				Expect(abort.Mode).To(Equal(ir.ScopeModeParallel))
-				Expect(abort.Activations).To(HaveLen(1))
-			},
-		)
-
-		It(
-			"Should leave a sequence for a copy of the top-level stage that a line names",
+			"Should run a copy of a top-level stage inside the stage that holds it",
 			func(ctx SpecContext) {
 				mod := compile(
 					ctx,
@@ -968,17 +864,11 @@ stage abort() {
 					},
 				)
 
-				run := findTopLevelScope(mod, "run")
-				Expect(run.Mode).To(Equal(ir.ScopeModeSequential))
-				Expect(run.Activations).To(HaveLen(1))
-				Expect(run.Steps).To(HaveLen(2))
-				Expect(run.Steps[0].Key()).To(Equal("$main_0"))
-				Expect(run.Steps[1].Key()).To(Equal("$abort_0"))
-				Expect(run.Transitions).To(ConsistOf(
-					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$abort_0"})),
-					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$main_0"})),
-				))
-				Expect(run.Steps[0].Scope.Transitions).To(BeEmpty())
+				main := findTopLevelScope(mod, "main")
+				Expect(main.Transitions).To(BeEmpty())
+				abort := findMember(*findMember(main, "fire").Scope, "$abort_0").Scope
+				Expect(abort.Mode).To(Equal(ir.ScopeModeParallel))
+				Expect(abort.Activations).To(HaveLen(1))
 			},
 		)
 	})
@@ -1246,6 +1136,19 @@ var _ = DescribeTable(
 	),
 )
 
+var _ = It("accepts a doubly negated timer span", func(ctx SpecContext) {
+	root := symbol.NewRoot(nil, stl.NewSymbols())
+	root.Parent.AddChild(&symbol.Symbol{
+		Name: "out",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.U8()),
+		ID:   1,
+	})
+	source := "import time\n\ntime.interval(period=--1s) -> out"
+	Expect(arc.CompileText(ctx, arc.Text{Raw: source}, root)).Error().
+		ToNot(HaveOccurred())
+})
+
 var _ = DescribeTable(
 	"a rate for a time span input",
 	func(ctx SpecContext, source string) {
@@ -1419,7 +1322,7 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 
 var _ = Describe("Cycle stamps end-to-end runtime", func() {
 	It(
-		"Should resume the clock above stamps forwarded into an index",
+		"Should resume the clock above stamps forwarded into a channel",
 		func(ctx SpecContext) {
 			resolver := channelSymbols(map[string]channelDef{
 				"x":   {types.F32(), 100},
@@ -1427,9 +1330,9 @@ var _ = Describe("Cycle stamps end-to-end runtime", func() {
 			})
 			h := newRuntimeHarness(ctx, `x -> out`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Float32T},
-				channels.Digest{Key: 199, DataType: telem.TimestampT},
-				channels.Digest{Key: 200, DataType: telem.Float32T, Index: 199},
+				channels.Digest{Key: 200, DataType: telem.Float32T},
 			)
+			h.channelState.SetClock(200, 199)
 			defer h.Close(ctx)
 			stepped := 10 * telem.SecondTS
 			h.clock.Source = func() telem.TimeStamp { return stepped }

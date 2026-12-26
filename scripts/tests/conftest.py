@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH, write_stubs
+from scripts_common import FakeGH, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "dispatch_agent_task.sh"
 
@@ -26,10 +25,7 @@ class FakeGitHub:
         self.gh.serve("api */dispatches")
         self.gh.serve("run list", [])
         write_stubs(self.gh.bin_dir, {"sleep": "#!/bin/bash\n"})
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-        }
+        self.env = stub_env(self.gh.bin_dir)
 
     def runs(self, *runs: tuple[str, str, str]) -> None:
         self.gh.serve(

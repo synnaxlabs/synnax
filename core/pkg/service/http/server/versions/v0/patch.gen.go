@@ -57,8 +57,6 @@ func (r *Read) Patch(c patch.Cursor) error {
 		return r.Request.Patch(c)
 	case "pointer":
 		return patch.Value(&r.Pointer, c.Next())
-	case "index":
-		return patch.Value(&r.Index, c.Next())
 	case "channel":
 		return patch.Value(&r.Channel, c.Next())
 	default:
@@ -150,6 +148,8 @@ func (s *Server) Patch(c patch.Cursor) error {
 		return patch.List(&s.Writes, c.Next())
 	case "group":
 		return patch.OptionalValue(&s.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&s.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

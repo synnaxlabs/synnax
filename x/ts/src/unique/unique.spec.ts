@@ -44,15 +44,19 @@ describe("by", () => {
     id: number;
   }
 
+  const IDS = [
+    { id: 1, name: "A" },
+    { id: 2, name: "B" },
+    { id: 1, name: "C" },
+  ];
+
+  const READONLY: readonly { id: number; name: string }[] = [
+    { id: 1, name: "A" },
+    { id: 1, name: "B" },
+  ];
+
   it("removes duplicates based on a key function and keeps the first instance by default", () => {
-    const result = unique.by(
-      [
-        { id: 1, name: "A" },
-        { id: 2, name: "B" },
-        { id: 1, name: "C" },
-      ],
-      (value: IDTestCase) => value.id,
-    );
+    const result = unique.by(IDS, (value: IDTestCase) => value.id);
     expect(result).toEqual([
       { id: 1, name: "A" },
       { id: 2, name: "B" },
@@ -60,15 +64,7 @@ describe("by", () => {
   });
 
   it("removes duplicates based on a key function and keeps the first instance when keepFirst is true", () => {
-    const result = unique.by(
-      [
-        { id: 1, name: "A" },
-        { id: 2, name: "B" },
-        { id: 1, name: "C" },
-      ],
-      (value: IDTestCase) => value.id,
-      true,
-    );
+    const result = unique.by(IDS, (value: IDTestCase) => value.id, true);
     expect(result).toEqual([
       { id: 1, name: "A" },
       { id: 2, name: "B" },
@@ -76,15 +72,7 @@ describe("by", () => {
   });
 
   it("removes duplicates based on a key function and keeps the last instance when keepFirst is false", () => {
-    const result = unique.by(
-      [
-        { id: 1, name: "A" },
-        { id: 2, name: "B" },
-        { id: 1, name: "C" },
-      ],
-      (value: IDTestCase) => value.id,
-      false,
-    );
+    const result = unique.by(IDS, (value: IDTestCase) => value.id, false);
     expect(result).toEqual([
       { id: 2, name: "B" },
       { id: 1, name: "C" },
@@ -109,20 +97,12 @@ describe("by", () => {
   });
 
   it("works with readonly arrays and keeps the first instance by default", () => {
-    const values: readonly { id: number; name: string }[] = [
-      { id: 1, name: "A" },
-      { id: 1, name: "B" },
-    ];
-    const result = unique.by(values, (v: IDTestCase) => v.id);
+    const result = unique.by(READONLY, (v: IDTestCase) => v.id);
     expect(result).toEqual([{ id: 1, name: "A" }]);
   });
 
   it("works with readonly arrays and keeps the last instance when keepFirst is false", () => {
-    const values: readonly { id: number; name: string }[] = [
-      { id: 1, name: "A" },
-      { id: 1, name: "B" },
-    ];
-    const result = unique.by(values, (v: IDTestCase) => v.id, false);
+    const result = unique.by(READONLY, (v: IDTestCase) => v.id, false);
     expect(result).toEqual([{ id: 1, name: "B" }]);
   });
 
@@ -131,13 +111,15 @@ describe("by", () => {
     nested: { value: string };
   }
 
+  const NESTED = [
+    { id: 1, nested: { value: "A" } },
+    { id: 1, nested: { value: "B" } },
+    { id: 1, nested: { value: "A", otherKey: "4" } },
+  ];
+
   it("works with complex keys and keeps the first instance by default", () => {
     const result = unique.by(
-      [
-        { id: 1, nested: { value: "A" } },
-        { id: 1, nested: { value: "B" } },
-        { id: 1, nested: { value: "A", otherKey: "4" } },
-      ],
+      NESTED,
       (v: ComplexTestCase) => `${v.id}-${v.nested.value}`,
     );
     expect(result).toEqual([
@@ -148,11 +130,7 @@ describe("by", () => {
 
   it("works with complex keys and keeps the last instance when keepFirst is false", () => {
     const result = unique.by(
-      [
-        { id: 1, nested: { value: "A" } },
-        { id: 1, nested: { value: "B" } },
-        { id: 1, nested: { value: "A", otherKey: "4" } },
-      ],
+      NESTED,
       (v: ComplexTestCase) => `${v.id}-${v.nested.value}`,
       false,
     );

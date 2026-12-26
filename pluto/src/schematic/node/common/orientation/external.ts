@@ -8,4 +8,3 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/schematic/node/common/orientation/Field";
-export * from "@/schematic/node/common/orientation/select";

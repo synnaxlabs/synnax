@@ -19,7 +19,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Channel } from "@/feature/channel";
 import { LinePlot } from "@/feature/lineplot";
 import { Panel } from "@/feature/panel";
 import { Search } from "@/feature/search";
@@ -40,16 +39,25 @@ const BINDINGS = Command.createBindings([
   ...Search.COMMANDS,
 ]);
 
+const NoPart = (): null => null;
+
+// The pane of a channel draws a plot, which needs a browser.
+const ITEMS: PlatformSearch.ListItems = {
+  channel: PlatformSearch.createListItem({
+    icon: <Icon.Channel />,
+    useOnSelect: () => () => {},
+    Pane: NoPart,
+    ContextMenu: NoPart,
+  }),
+};
+
 interface HarnessProps {
   items?: PlatformSearch.ListItems;
   /** What the workspace under the palette mounts. */
   children?: ReactNode;
 }
 
-const Harness = ({
-  items = Channel.SEARCH_LIST_ITEMS,
-  children,
-}: HarnessProps): ReactElement => {
+const Harness = ({ items = ITEMS, children }: HarnessProps): ReactElement => {
   const [value, setValue] = useState("");
   // The select cursor listens only while its dialog is visible, as in the palette.
   return (
@@ -74,8 +82,6 @@ const renderSearch = async (
   const { wrapper } = await createConsoleWrapper({ client, bindings: BINDINGS });
   render(<Harness items={items}>{workspace}</Harness>, { wrapper });
 };
-
-const NoPart = (): null => null;
 
 // The key a browser sends with each code the specs press.
 const keyOf = (code: string): string => {
@@ -174,11 +180,11 @@ describe("Search.List", () => {
   it("shows the new name of a result renamed while the palette is open", async () => {
     const token = uniqueName("plot").replace(/_/g, "");
     const proj = await client.projects.create({ name: uniqueName("proj") });
-    const plot = await client.lineplots.create({ project: proj.key, name: token });
+    const plot = await client.linePlots.create({ project: proj.key, name: token });
     await renderSearch(LinePlot.SEARCH_LIST_ITEMS);
     fireEvent.change(searchInput(), { target: { value: token } });
     await findListed(token);
-    await client.lineplots.rename(plot.key, `${token} renamed`);
+    await client.linePlots.rename(plot.key, `${token} renamed`);
     await findListed(`${token} renamed`);
   });
 

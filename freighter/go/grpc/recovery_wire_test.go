@@ -41,7 +41,7 @@ var _ = Describe("Recovery (wire)", Ordered, Serial, func() {
 		ShouldNotLeakGoroutines()
 		ins := alamos.Instrumentation{}
 		addr = StartServer(
-			func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
+			func(reg grpc.ServiceRegistrar, pool *Pool) {
 				uServer := newUnaryServer()
 				uServer.BindHandler(
 					func(_ context.Context, req testutil.Request) (testutil.Response, error) {

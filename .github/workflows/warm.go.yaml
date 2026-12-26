@@ -49,7 +49,7 @@ jobs:
       coverage_flag: core
       directory: core
       # Each lint shard saves its own cache, so this matches the count in ci.yaml.
-      shards: 4
+      shards: 6
       warm: true
 
   # Saves the Go cache that the Core image builds of pull requests and merge groups

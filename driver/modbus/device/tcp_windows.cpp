@@ -102,4 +102,18 @@ int connect_tcp(
     freeaddrinfo(addrs);
     return errnum;
 }
+
+void abort_tcp(modbus_t *ctx) {
+    const auto s = static_cast<SOCKET>(modbus_get_socket(ctx));
+    const linger discard{1, 0};
+    setsockopt(
+        s,
+        SOL_SOCKET,
+        SO_LINGER,
+        reinterpret_cast<const char *>(&discard),
+        sizeof(discard)
+    );
+    closesocket(s);
+    modbus_set_socket(ctx, -1);
+}
 }

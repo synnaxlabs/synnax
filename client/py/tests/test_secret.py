@@ -84,7 +84,7 @@ class TestSecret:
     def test_create_existing_key(self, client: sy.Synnax) -> None:
         """Should refuse a key that exists."""
         first = client.secrets.create(secret.NewStored(name="API key", value="one"))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="already exists"):
             client.secrets.create(
                 secret.NewStored(key=first.key, name="API key v2", value="two")
             )
@@ -174,7 +174,7 @@ class TestSecret:
     def test_replace_value_empty(self, client: sy.Synnax) -> None:
         """Should reject an empty value."""
         s = client.secrets.create(secret.NewStored(name="Token", value="abc"))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="value: required"):
             client.secrets.replace_value(s.key, "")
 
     def test_rename_empty(self, client: sy.Synnax) -> None:

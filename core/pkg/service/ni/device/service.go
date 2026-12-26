@@ -16,63 +16,21 @@ import (
 	"context"
 	"slices"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
-	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
-	"github.com/synnaxlabs/x/validate"
 )
-
-// ServiceConfig is the configuration for opening a Service.
-type ServiceConfig struct {
-	// DB is the database devices are stored in.
-	//
-	// [REQUIRED]
-	DB *gorp.DB
-	// Status stores each device's status.
-	//
-	// [REQUIRED]
-	Status *status.Service
-	// Signals publishes sy_ni_device_set, sy_ni_device_delete, and
-	// sy_ni_device_action_set.
-	//
-	// [OPTIONAL]
-	Signals *signals.Provider
-	// Instrumentation is used for logging, tracing, and metrics.
-	//
-	// [OPTIONAL]
-	alamos.Instrumentation
-}
-
-var _ config.Config[ServiceConfig] = ServiceConfig{}
-
-// Override implements config.Config.
-func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.DB = override.Nil(c.DB, other.DB)
-	c.Status = override.Nil(c.Status, other.Status)
-	c.Signals = override.Nil(c.Signals, other.Signals)
-	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	return c
-}
-
-// Validate implements config.Config.
-func (c ServiceConfig) Validate() error {
-	v := validate.New()
-	v.NotNil("db", c.DB)
-	v.NotNil("status", c.Status)
-	return v.Error()
-}
 
 // Service stores NI devices.
 type Service struct {
-	cfg     ServiceConfig
+	cfg     hardware.Config
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, *Device]
 	indexes indexes
@@ -80,8 +38,8 @@ type Service struct {
 }
 
 // OpenService opens a Service. The service must be closed by calling Close.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err error) {
+	cfg, err := config.New(hardware.Config{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -102,11 +60,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		),
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Device]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Migrations:      migrations,
-		Indexes:         s.indexes.all(),
-		References:      s.indexes.references(),
+		DB:         cfg.DB,
+		Name:       tableName,
+		Migrations: migrations,
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
+		// A channel delete rewrites the device outside any device write, so the service
+		// sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, d *Device) error {
+			s.state.Dispatcher().
+				Attach(tx, d.Key, NewCreateAction(CreatePayload{Device: *d}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -135,6 +100,33 @@ func (s *Service) DropDangling(
 	d *Device,
 ) (bool, error) {
 	return s.table.DropDangling(ctx, tx, d)
+}
+
+// FollowChassis moves each device in the chassis with key into the project proj in tx.
+// Give it to the OnProjectSet of the chassis service. It returns a validation error
+// when the chassis is in another project.
+func (s *Service) FollowChassis(
+	ctx context.Context,
+	tx gorp.Tx,
+	key chassis.Key,
+	proj project.Key,
+) error {
+	var devices []Device
+	if err := s.NewRetrieve().
+		Where(And(MatchChassisList(key), Not(MatchProjects(proj)))).
+		Entries(&devices).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	return gorp.Derive(tx, func() error {
+		for _, d := range devices {
+			if err := w.Apply(ctx, d.Key, newSetAction("project", proj)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // NewWriter opens a writer that runs its operations in tx.

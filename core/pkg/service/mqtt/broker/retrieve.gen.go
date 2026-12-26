@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -43,7 +44,7 @@ type indexes struct {
 	name                *gorp.SortedIndex[Key, *Broker, string]
 	rack                *gorp.KeyReference[Key, *Broker, rack.Key]
 	group               *gorp.KeyReference[Key, *Broker, group.Key]
-	readsIndex          *gorp.KeyReference[Key, *Broker, channel.Key]
+	project             *gorp.KeyReference[Key, *Broker, project.Key]
 	readsChannel        *gorp.KeyReference[Key, *Broker, channel.Key]
 	writesChannel       *gorp.KeyReference[Key, *Broker, channel.Key]
 	edgeCommandsChannel *gorp.KeyReference[Key, *Broker, channel.Key]
@@ -105,93 +106,26 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
-			Name:     "reads.index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Broker) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					switch v2 := v1.Variant.(type) {
-					case PlainRead:
-						if targets == nil {
-							targets = make([]channel.Key, 0, len(e.Reads))
-						}
-						targets = append(targets, v2.Index)
-					case SparkplugRead:
-						if targets == nil {
-							targets = make([]channel.Key, 0, len(e.Reads))
-						}
-						targets = append(targets, v2.Index)
-					}
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Broker) []project.Key {
+				if e.Project == nil {
+					return nil
 				}
-				return targets
-			},
-			Locate: func(e *Broker, t channel.Key) []string {
-				for i7, v8 := range e.Reads {
-					switch v9 := v8.Variant.(type) {
-					case PlainRead:
-						if v9.Index == t {
-							return []string{"reads", strconv.Itoa(i7), "index"}
-						}
-					case SparkplugRead:
-						if v9.Index == t {
-							return []string{"reads", strconv.Itoa(i7), "index"}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Broker, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v3 Read) bool {
-					switch v4 := v3.Variant.(type) {
-					case PlainRead:
-						if v4.Index == t {
-							return true
-						}
-					case SparkplugRead:
-						if v4.Index == t {
-							return true
-						}
-					}
-					return false
-				})
-			},
-			Drop: func(e *Broker, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v10 Read) bool {
-					switch v11 := v10.Variant.(type) {
-					case PlainRead:
-						if v11.Index == t {
-							return true
-						}
-					case SparkplugRead:
-						if v11.Index == t {
-							return true
-						}
-					}
-					return false
-				})
+				return []project.Key{*e.Project}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Broker,
-				to map[channel.Key]channel.Key,
+				to map[project.Key]project.Key,
 			) error {
-				for i5 := range e.Reads {
-					switch v6 := e.Reads[i5].Variant.(type) {
-					case PlainRead:
-						if t, ok := to[v6.Index]; ok {
-							v6.Index = t
-						}
-						e.Reads[i5].Variant = v6
-					case SparkplugRead:
-						if t, ok := to[v6.Index]; ok {
-							v6.Index = t
-						}
-						e.Reads[i5].Variant = v6
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
 					}
 				}
 				return nil
@@ -200,7 +134,7 @@ func newIndexes() indexes {
 		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
 			Name:     "reads.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Broker) []channel.Key {
@@ -245,21 +179,6 @@ func newIndexes() indexes {
 						}
 					case SparkplugRead:
 						if v4.Channel == t {
-							return true
-						}
-					}
-					return false
-				})
-			},
-			Drop: func(e *Broker, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v10 Read) bool {
-					switch v11 := v10.Variant.(type) {
-					case PlainRead:
-						if v11.Channel == t {
-							return true
-						}
-					case SparkplugRead:
-						if v11.Channel == t {
 							return true
 						}
 					}
@@ -292,7 +211,7 @@ func newIndexes() indexes {
 		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
 			Name:     "writes.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      1, // direction read
 			Targets: func(e *Broker) []channel.Key {
@@ -300,6 +219,11 @@ func newIndexes() indexes {
 				for _, v1 := range e.Writes {
 					switch v2 := v1.Variant.(type) {
 					case PlainWrite:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Writes))
+						}
+						targets = append(targets, v2.Channel)
+					case MessageWrite:
 						if targets == nil {
 							targets = make([]channel.Key, 0, len(e.Writes))
 						}
@@ -320,6 +244,10 @@ func newIndexes() indexes {
 						if v9.Channel == t {
 							return []string{"writes", strconv.Itoa(i7), "channel"}
 						}
+					case MessageWrite:
+						if v9.Channel == t {
+							return []string{"writes", strconv.Itoa(i7), "channel"}
+						}
 					case SparkplugWrite:
 						if v9.Channel == t {
 							return []string{"writes", strconv.Itoa(i7), "channel"}
@@ -335,23 +263,12 @@ func newIndexes() indexes {
 						if v4.Channel == t {
 							return true
 						}
-					case SparkplugWrite:
+					case MessageWrite:
 						if v4.Channel == t {
 							return true
 						}
-					}
-					return false
-				})
-			},
-			Drop: func(e *Broker, t channel.Key) {
-				e.Writes = slices.DeleteFunc(e.Writes, func(v10 Write) bool {
-					switch v11 := v10.Variant.(type) {
-					case PlainWrite:
-						if v11.Channel == t {
-							return true
-						}
 					case SparkplugWrite:
-						if v11.Channel == t {
+						if v4.Channel == t {
 							return true
 						}
 					}
@@ -371,6 +288,11 @@ func newIndexes() indexes {
 							v6.Channel = t
 						}
 						e.Writes[i5].Variant = v6
+					case MessageWrite:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Writes[i5].Variant = v6
 					case SparkplugWrite:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
@@ -384,7 +306,7 @@ func newIndexes() indexes {
 		edgeCommandsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
 			Name:     "edge_commands.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Broker) []channel.Key {
@@ -408,14 +330,6 @@ func newIndexes() indexes {
 			Detach: func(e *Broker, t channel.Key) {
 				e.EdgeCommands = slices.DeleteFunc(e.EdgeCommands, func(v2 EdgeCommand) bool {
 					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Drop: func(e *Broker, t channel.Key) {
-				e.EdgeCommands = slices.DeleteFunc(e.EdgeCommands, func(v6 EdgeCommand) bool {
-					if v6.Channel == t {
 						return true
 					}
 					return false
@@ -459,7 +373,7 @@ func (i indexes) references() []gorp.Reference[Key, *Broker] {
 	return []gorp.Reference[Key, *Broker]{
 		i.rack,
 		i.group,
-		i.readsIndex,
+		i.project,
 		i.readsChannel,
 		i.writesChannel,
 		i.edgeCommandsChannel,
@@ -615,6 +529,23 @@ func setGroup(
 			e.Group = v
 			return e
 		})
+}
+
+// MatchProjects returns a filter for brokers
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Broker] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for brokers whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Broker] {
+		return r.indexes.project.FilterHolding(has)
+	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

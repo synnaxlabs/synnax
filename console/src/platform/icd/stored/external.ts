@@ -8,5 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/icd/stored/channels";
-export * from "@/platform/icd/stored/useDataTypes";
+export * from "@/platform/icd/stored/useChannels";
 export * from "@/platform/icd/stored/useHolders";

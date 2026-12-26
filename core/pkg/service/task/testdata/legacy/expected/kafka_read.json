@@ -17,15 +17,11 @@
             {
               "bindings": [
                 {
-                  "channel": 1048583,
-                  "field": "kafka_timed_time"
-                },
-                {
                   "channel": 1048584,
                   "field": "kafka_timed_value"
                 }
               ],
-              "index": "kafka_timed_time",
+              "time": "kafka_timed_time",
               "message": "Any key"
             }
           ],

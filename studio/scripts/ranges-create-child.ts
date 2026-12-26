@@ -41,10 +41,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const parent = explorer.getByRole("listitem", { name: PARENT, exact: true }).first();
   await session.waitFor(parent);
   await session.settle(500);
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   await capture.contextMenu(session, parent, "Start child range");
   const modal = page.locator(capture.MODAL).first();

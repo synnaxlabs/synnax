@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log } from "@synnaxlabs/client";
+import { DataType, log } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
@@ -38,6 +38,9 @@ export interface LogProps extends Omit<
   editable?: boolean;
 }
 
+/** The data types of the channels that a log cannot show. */
+export const UNLOGGABLE_DATA_TYPES = [DataType.VIDEO];
+
 // Log is the connected log visualization. It reads the full log document from the
 // Pluto flux store keyed by the surrounding Log scope, builds the streaming telemetry
 // source internally, and renders the Base primitive with undo and redo for the log. The
@@ -55,8 +58,9 @@ export const Log = ({ editable = true, ...props }: LogProps): ReactElement | nul
   const undoRedo = useUndoRedo(key);
   const telem = streamMultiChannelLog({ channels: [] });
   const dispatch = useSingleDispatch();
+  const filterLoggable = Channel.useHaulFilter(UNLOGGABLE_DATA_TYPES);
   const additionsOf = (items: Haul.Item[]): Channel.HaulItem[] => {
-    const dropped = Channel.filterHaulItems(items);
+    const dropped = filterLoggable(items);
     const added = filterNewChannels(
       channels.map((e) => e.channel),
       dropped.map(({ key }) => key),

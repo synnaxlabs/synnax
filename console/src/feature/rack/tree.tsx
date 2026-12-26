@@ -196,11 +196,13 @@ const DROPPABLE_TYPES = new Set<resource.Type>([
   "http_server",
   "ethercat_master",
   "labjack_device",
+  "logix_controller",
   "modbus_server",
   "tcp_server",
   "serial_port",
   "udp_socket",
   "websocket_server",
+  "rtsp_camera",
 ]);
 
 const TreeItem = Tree.createItem({
@@ -255,6 +257,11 @@ const TreeItem = Tree.createItem({
       Tree.toResource("labjack_device"),
     ),
     Tree.createSource(
+      client.logix.controllers,
+      { where: { rack: { eq: Number(id.key) }, grouped: false } },
+      Tree.toResource("logix_controller"),
+    ),
+    Tree.createSource(
       client.modbus.servers,
       { where: { rack: { eq: Number(id.key) }, grouped: false } },
       Tree.toResource("modbus_server"),
@@ -278,6 +285,11 @@ const TreeItem = Tree.createItem({
       client.websocket.servers,
       { where: { rack: { eq: Number(id.key) }, grouped: false } },
       Tree.toResource("websocket_server"),
+    ),
+    Tree.createSource(
+      client.rtsp.cameras,
+      { where: { rack: { eq: Number(id.key) }, grouped: false } },
+      Tree.toResource("rtsp_camera"),
     ),
     Tree.createSource(
       client.can.buses,

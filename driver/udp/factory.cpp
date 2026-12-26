@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 
+#include "client/cpp/synnax.h"
 #include "client/cpp/udp/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
@@ -76,10 +77,11 @@ std::unique_ptr<task::Factory> create_factory() {
             .read_type = READ_TASK_TYPE,
             .write_type = WRITE_TASK_TYPE,
             .kind = "UDP",
-            .connect =
-                [devices](const Device &dev, const transport::Report &report) {
-                    return devices->acquire(dev, report);
-                },
+            .connect = [devices](
+                           const std::shared_ptr<task::Context> &,
+                           const Device &dev,
+                           const transport::Report &report
+                       ) { return devices->acquire(dev, report); },
             .retrieve = retrieve,
             .datagram = true,
             .connectionless = true,

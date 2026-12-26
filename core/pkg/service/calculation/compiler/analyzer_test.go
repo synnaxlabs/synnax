@@ -16,12 +16,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -51,18 +50,16 @@ func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error)
 
 // formula is a calculation to analyze, with the channel fields of its output.
 type formula struct {
-	Name        string
-	Leaseholder node.Key
-	LocalKey    channel.LocalKey
-	Expression  string
-	Operations  []calculation.Operation
+	Name       string
+	RawKey     channel.Key
+	Expression string
+	Operations []calculation.Operation
 }
 
 func (f formula) output() channel.Channel {
 	return channel.Channel{
-		Name:        f.Name,
-		Leaseholder: f.Leaseholder,
-		LocalKey:    f.LocalKey,
+		Name:   f.Name,
+		RawKey: f.RawKey,
 	}
 }
 
@@ -125,7 +122,7 @@ var _ = Describe("Kept channels", func() {
 		expression string,
 		kept ...channel.Key,
 	) (compiler.AnalysisResult, error) {
-		out := formula{Name: "doubled", Leaseholder: 1, LocalKey: 9}
+		out := formula{Name: "doubled", RawKey: distchannel.NewKey(1, 9)}
 		return a.AnalyzeExpression(ctx, out.output(), expression, false, kept...)
 	}
 
@@ -134,16 +131,11 @@ var _ = Describe("Kept channels", func() {
 		func(
 			ctx SpecContext,
 			place string,
-			readsKept bool,
 			expected func(name string) string,
 		) {
 			name := channeltestutil.UniqueChannelName()
 			top := create(ctx, "", name)
 			kept := create(ctx, place, name)
-			read := top
-			if readsKept {
-				read = kept
-			}
 			a := newAnalyzer().WithChannels(channelSvc, nil)
 			res, err := keep(ctx, a, "return "+name+" * 2", kept)
 			Expect(err).To(MatchError(SatisfyAll(
@@ -152,22 +144,19 @@ var _ = Describe("Kept channels", func() {
 					"to fix it"),
 				Not(ContainSubstring(place)),
 			)))
-			Expect(res.Deps).To(ConsistOf(read))
+			Expect(res.Deps).To(ConsistOf(top))
 		},
 		Entry(
-			"whose path Arc cannot read",
+			"in a folder with a space, that the name read before it moved",
 			"Stand A",
-			true,
 			func(name string) string {
-				return `"` + name + `" read a channel in a folder that Arc cannot ` +
-					`read by its path, but a bare name now reads only a channel that ` +
-					`is not in a folder`
+				return `"` + name + `" now reads a channel that is not in a folder, ` +
+					`but it read a channel in a folder before`
 			},
 		),
 		Entry(
 			"that the name read before it moved",
 			"plant",
-			false,
 			func(name string) string {
 				return `"` + name + `" now reads a channel that is not in a folder, ` +
 					`but it read a channel in a folder before`
@@ -179,7 +168,6 @@ var _ = Describe("Kept channels", func() {
 		func(
 			ctx SpecContext,
 			place string,
-			readsKept bool,
 			expected func(name string) string,
 		) {
 			name := channeltestutil.UniqueChannelName()
@@ -193,17 +181,15 @@ var _ = Describe("Kept channels", func() {
 			Expect(res.Deps).To(HaveLen(1))
 		},
 		Entry(
-			"whose path Arc cannot read",
+			"in a folder with a space, that the name read before it moved",
 			"Stand A",
-			true,
 			func(name string) string {
-				return `"` + name + `" reads channel "Stand A.` + name + `"`
+				return `write 'Stand A.` + name + `' to read that channel`
 			},
 		),
 		Entry(
 			"that the name read before it moved",
 			"plant",
-			false,
 			func(name string) string {
 				return `"` + name + `" now reads a channel that is not in a folder, ` +
 					`but it read channel "plant.` + name + `" before`
@@ -214,18 +200,18 @@ var _ = Describe("Kept channels", func() {
 	It("Should name no path of a kept channel in a folder that the reader may not "+
 		"see", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		create(ctx, "", name)
+		top := create(ctx, "", name)
 		kept := create(ctx, "Stand A", name)
 		a := newAnalyzer().
 			WithChannels(channelSvc, nil).
 			WithAllowed(func(id resource.ID) bool { return id.Type != resource.TypeGroup })
 		res, err := keep(ctx, a, "return "+name+" * 2", kept)
 		Expect(err).To(MatchError(SatisfyAll(
-			ContainSubstring(`"`+name+`" read a channel in a folder that Arc cannot `+
-				`read by its path`),
+			ContainSubstring(`"`+name+`" now reads a channel that is not in a `+
+				`folder, but it read a channel in a folder before`),
 			Not(ContainSubstring("Stand A")),
 		)))
-		Expect(res.Deps).To(ConsistOf(kept))
+		Expect(res.Deps).To(ConsistOf(top))
 	})
 
 	It("Should read a kept channel by its path", func(ctx SpecContext) {
@@ -410,28 +396,6 @@ var _ = Describe("Analyze", func() {
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
 			},
 		)
-
-		It(
-			"resolves a channel name containing dashes when enabled",
-			func(ctx SpecContext) {
-				r := StaticResolver{
-					{
-						Name: "ox-pt-1",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-						ID:   10,
-					},
-				}
-				a := compiler.NewAnalyzer(
-					r,
-					nil,
-					parser.Config{AllowDashedNames: true},
-				)
-				ch := formula{Name: "calc", Expression: "return ox-pt-1 * 2.0"}
-				res := MustSucceed(analyze(ctx, a, ch))
-				Expect(res.ChanDataType).To(Equal(telem.Float32T))
-			},
-		)
 	})
 
 	DescribeTable(
@@ -545,10 +509,9 @@ var _ = Describe("Analyze", func() {
 			"Should resolve deps of a previously analyzed stored channel",
 			func(ctx SpecContext) {
 				first := formula{
-					Name:        "first",
-					Expression:  "return 1.0",
-					Leaseholder: 1,
-					LocalKey:    5,
+					Name:       "first",
+					Expression: "return 1.0",
+					RawKey:     distchannel.NewKey(1, 5),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{{
 					Name: "first",
@@ -590,10 +553,9 @@ var _ = Describe("Analyze", func() {
 			"Should resolve an analyzed stored channel with its analyzed type",
 			func(ctx SpecContext) {
 				sensor := formula{
-					Name:        "sensor",
-					Expression:  "return 1.0",
-					Leaseholder: 1,
-					LocalKey:    1,
+					Name:       "sensor",
+					Expression: "return 1.0",
+					RawKey:     distchannel.NewKey(1, 1),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{{
 					Name: "sensor",
@@ -603,10 +565,9 @@ var _ = Describe("Analyze", func() {
 				}}, nil)
 				MustSucceed(analyze(ctx, a, sensor))
 				calc := formula{
-					Name:        "calc",
-					Expression:  "return sensor + 1.0",
-					Leaseholder: 1,
-					LocalKey:    2,
+					Name:       "calc",
+					Expression: "return sensor + 1.0",
+					RawKey:     distchannel.NewKey(1, 2),
 				}
 				res := MustSucceed(analyze(ctx, a, calc))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
@@ -617,16 +578,14 @@ var _ = Describe("Analyze", func() {
 			"Should cache multiple channels and resolve a chain of dependencies",
 			func(ctx SpecContext) {
 				first := formula{
-					Name:        "first",
-					Expression:  "return 1.0",
-					Leaseholder: 1,
-					LocalKey:    5,
+					Name:       "first",
+					Expression: "return 1.0",
+					RawKey:     distchannel.NewKey(1, 5),
 				}
 				second := formula{
-					Name:        "second",
-					Expression:  "return first + 1.0",
-					Leaseholder: 1,
-					LocalKey:    6,
+					Name:       "second",
+					Expression: "return first + 1.0",
+					RawKey:     distchannel.NewKey(1, 6),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{
 					{
@@ -645,10 +604,9 @@ var _ = Describe("Analyze", func() {
 				MustSucceed(analyze(ctx, a, first))
 				MustSucceed(analyze(ctx, a, second))
 				third := formula{
-					Name:        "third",
-					Expression:  "return first + second",
-					Leaseholder: 1,
-					LocalKey:    7,
+					Name:       "third",
+					Expression: "return first + second",
+					RawKey:     distchannel.NewKey(1, 7),
 				}
 				res := MustSucceed(analyze(ctx, a, third))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))

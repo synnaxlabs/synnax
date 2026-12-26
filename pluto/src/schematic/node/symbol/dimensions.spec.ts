@@ -11,8 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
-import { Agitators } from "@/schematic/node/agitators";
-import { mountOf } from "@/schematic/node/builtins";
+import { DEFINITIONS, mountOf } from "@/schematic/node/builtins";
 import { Region } from "@/schematic/node/common/region";
 import { resolveBuiltin } from "@/schematic/node/symbol/resolve";
 
@@ -26,53 +25,52 @@ const createConfig = (
     ...fields,
   });
 
+const MOUNTED = [...DEFINITIONS].filter(([, d]) => d.mounted).map(([name]) => name);
+
 describe("Schematic.Node.dimensionsOf", () => {
-  it.each([...Agitators.MOUNTED])(
-    "should draw %s from its dimensions at a fixed mount",
-    (name) => {
-      const original = createConfig(name);
-      const base = Node.BUILTINS.get(name);
-      expect(resolveBuiltin(name, undefined, 1, original).spec).toBe(base);
-      const config = createConfig(name, { shaftLength: 110, impellerDiameter: 80 });
-      const [shaft, diameter] = Node.dimensionsOf(config);
-      const side = name === "side_entry_agitator";
-      const mount = mountOf(name)!;
-      expect(shaft).toMatchObject({
-        key: "shaftLength",
-        value: 110,
-        axis: side ? "x" : "y",
-        at: { x: mount.x + (side ? 110 : 0), y: mount.y + (side ? 0 : 110) },
-      });
-      expect(diameter).toMatchObject({
-        key: "impellerDiameter",
-        value: 80,
-        axis: side ? "y" : "x",
-        multiplier: 2,
-        at: { x: shaft.at.x + (side ? 0 : 40), y: shaft.at.y + (side ? 40 : 0) },
-      });
-      const tubes = new Map([["4", 20]]);
-      const resized = resolveBuiltin(name, tubes, 2, config);
-      const spec = resized.spec!;
-      expect(spec.drawing.markup).not.toEqual(base?.drawing.markup);
-      const drawn = Region.measure(spec.drawing.markup)!;
-      const { inset } = Node.Custom.placeInFrame({
-        spec,
-        frame: resized.frame,
-        scale: 2,
-      })!;
-      const { position } = spec.handles[0];
-      expect(inset.left + position.x * drawn.width * 2).toBeCloseTo(mount.x * 2);
-      expect(inset.top + position.y * drawn.height * 2).toBeCloseTo(mount.y * 2);
-      expect(resolveBuiltin(name, tubes, 2, config).spec).toBe(spec);
-      expect(
-        resolveBuiltin(name, tubes, 2, { ...config, shaftLength: 100 }).spec,
-      ).not.toBe(spec);
-      expect(
-        resolveBuiltin(name, tubes, 2, { ...config, impellerDiameter: 40 }).spec,
-      ).not.toBe(spec);
-      expect(resolveBuiltin(name, undefined, 1, original).spec).toBe(base);
-    },
-  );
+  it.each(MOUNTED)("should draw %s from its dimensions at a fixed mount", (name) => {
+    const original = createConfig(name);
+    const base = Node.BUILTINS.get(name);
+    expect(resolveBuiltin(name, undefined, 1, original).spec).toBe(base);
+    const config = createConfig(name, { shaftLength: 110, impellerDiameter: 80 });
+    const [shaft, diameter] = Node.dimensionsOf(config);
+    const side = name === "side_entry_agitator";
+    const mount = mountOf(original.spec)!;
+    expect(shaft).toMatchObject({
+      key: "shaftLength",
+      value: 110,
+      axis: side ? "x" : "y",
+      at: { x: mount.x + (side ? 110 : 0), y: mount.y + (side ? 0 : 110) },
+    });
+    expect(diameter).toMatchObject({
+      key: "impellerDiameter",
+      value: 80,
+      axis: side ? "y" : "x",
+      multiplier: 2,
+      at: { x: shaft.at.x + (side ? 0 : 40), y: shaft.at.y + (side ? 40 : 0) },
+    });
+    const tubes = new Map([["4", 20]]);
+    const resized = resolveBuiltin(name, tubes, 2, config);
+    const spec = resized.spec!;
+    expect(spec.drawing.markup).not.toEqual(base?.drawing.markup);
+    const drawn = Region.measure(spec.drawing.markup)!;
+    const { inset } = Node.Custom.placeInFrame({
+      spec,
+      frame: resized.frame,
+      scale: 2,
+    })!;
+    const { position } = spec.handles[0];
+    expect(inset.left + position.x * drawn.width * 2).toBeCloseTo(mount.x * 2);
+    expect(inset.top + position.y * drawn.height * 2).toBeCloseTo(mount.y * 2);
+    expect(resolveBuiltin(name, tubes, 2, config).spec).toBe(spec);
+    expect(
+      resolveBuiltin(name, tubes, 2, { ...config, shaftLength: 100 }).spec,
+    ).not.toBe(spec);
+    expect(
+      resolveBuiltin(name, tubes, 2, { ...config, impellerDiameter: 40 }).spec,
+    ).not.toBe(spec);
+    expect(resolveBuiltin(name, undefined, 1, original).spec).toBe(base);
+  });
 
   it("should move only the upper impeller when spacing changes", () => {
     const name = "two_impeller_agitator";
@@ -190,7 +188,7 @@ describe("Schematic.Node.dimensionsOf", () => {
     "should omit mount dimensions for %s",
     (name) => {
       expect(Node.dimensionsOf(createConfig(name))).toEqual([]);
-      expect(mountOf(name)).toBeUndefined();
+      expect(mountOf({ type: "builtin", name })).toBeUndefined();
     },
   );
 });

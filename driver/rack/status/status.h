@@ -195,8 +195,9 @@ public:
         if (this->hold.client == nullptr) this->hold.client = ctx->client;
     }
 
-    /// @brief writes the started status, then starts the heartbeat. The status is in
-    /// place when this returns, so a status that the last run left is never kept.
+    /// @brief sets the started status, then starts the heartbeat. It is the latest
+    /// status of the task when this returns, so the task manager never keeps a status
+    /// that the last run left.
     bool start() override {
         auto stat = this->task_status("Started", true);
         this->ctx->set_status(stat);
@@ -340,8 +341,17 @@ public:
         std::vector<std::shared_ptr<Alert>> notices = {},
         Hold hold = {}
     ) {
-        auto rack_key = task.rack;
-        auto [rack, rack_err] = ctx->client->racks.retrieve(rack_key);
+        if (!task.rack.has_value()) {
+            synnax::task::Status stat{
+                .name = TASK_NAME,
+                .variant = ::synnax::status::VARIANT_ERROR,
+                .message = "Status task is not on a rack",
+                .owner = synnax::task::resource_id(task.key),
+            };
+            ctx->set_status(stat);
+            return nullptr;
+        }
+        auto [rack, rack_err] = ctx->client->racks.retrieve(*task.rack);
         if (rack_err) {
             synnax::task::Status stat{
                 .name = TASK_NAME,

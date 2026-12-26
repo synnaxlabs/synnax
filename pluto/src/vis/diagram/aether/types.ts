@@ -134,11 +134,6 @@ export const translateViewportBackward = (viewport: rf.Viewport): Viewport => ({
   zoom: viewport.zoom,
 });
 
-export const nodeConverter = (
-  nodes: Node[],
-  f: (nodes: rf.Node[]) => rf.Node[],
-): Node[] => translateNodesBackward(f(translateNodesForward(nodes, new Set())));
-
 export type NodeChange =
   | { type: "position"; key: string; position: xy.XY; dragging: boolean }
   | { type: "remove"; key: string }

@@ -12,8 +12,7 @@ import { array, type destructor, record, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { sizeChecked } from "@/errors";
-import { group } from "@/group";
+import { MultipleFoundError, NotFoundError, sizeChecked } from "@/errors";
 import { imex } from "@/imex";
 import { createOf, reduceAll } from "@/project/actions";
 import {
@@ -40,6 +39,7 @@ import {
   matches,
   retrieveInputZ,
   serverComputed,
+  shortcutZ,
 } from "@/project/where.gen";
 import { query } from "@/query";
 import { util } from "@/util";
@@ -52,6 +52,16 @@ const retrieveMultiParamsZ = z.union([
   util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
+
+/** Zod schema for {@link Lookup}. */
+export const lookupZ = z.union([z.string(), projectZ]);
+
+/**
+ * A project as a caller names it: its key, its name, or the project. A string in the
+ * format of a key is a key, and any other string is a name.
+ */
+export type Lookup = z.input<typeof lookupZ>;
+
 const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
@@ -63,7 +73,7 @@ const importParamsZ = z
     fileName: z.string().min(1).optional(),
   })
   .refine(({ filename, fileName }) => filename != null || fileName != null, {
-    message: "required",
+    error: "required",
     path: ["filename"],
   })
   .transform(({ filename, fileName }) => ({ filename: filename ?? fileName }));
@@ -98,10 +108,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Project>;
   private readonly dispatcher: actions.Controller<Key, Project, Action>;
-  /** Builds requests that move projects between groups. */
-  readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
-  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -123,21 +129,18 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     super(cache, {
       name: "project",
       table: store,
+      shortcut: shortcutZ,
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.execRetrieve(req),
-        matches: (project, req) => matches(group.MEMBER_LINES, project, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (project, req) => matches(project, req.where),
+        serverComputed: (req) => serverComputed(req.where),
       },
     });
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
-    this.setGroupRequest = group.createMoveRequest((key, acts) =>
-      dispatcher.request("/project/dispatch", key, acts, dispatchResZ),
-    );
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async create(project: New, opts?: query.WriteOptions<Project[]>): Promise<Project>;
@@ -173,6 +176,33 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     );
     this.store.set(res.projects);
     return isMany ? res.projects : res.projects[0];
+  }
+
+  /**
+   * @returns the key of the project that lookup names. A key returns as it is, with no
+   * check that a project has it.
+   * @throws {NotFoundError} if no project has the name.
+   * @throws {MultipleFoundError} if several projects have the name. The error gives the
+   * key of each.
+   */
+  async lookUpKey(lookup: Lookup): Promise<Key> {
+    if (typeof lookup === "object") return zod.parse(projectZ, lookup).key;
+    if (keyZ.safeParse(lookup).success) return lookup;
+    const found = await this.retrieve({ where: { name: { eq: lookup } } });
+    if (found.length === 0) throw new NotFoundError(`project ${lookup} not found`);
+    if (found.length > 1)
+      throw new MultipleFoundError(
+        `multiple projects named ${lookup}: ${found.map(({ key }) => key).join(", ")}. Use a key to get one of them.`,
+      );
+    return found[0].key;
+  }
+
+  /**
+   * @returns whether the client holds the project with the key. False does not mean
+   * that the Core has no such project.
+   */
+  isCached(key: Key): boolean {
+    return this.store.has(key);
   }
 
   async rename(key: Key, name: string): Promise<void> {

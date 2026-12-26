@@ -122,11 +122,17 @@ func compilePower(
 		return baseType, nil
 	}
 
-	_, err = compileUnary(
-		ctx.Child(ctx.AST.UnaryExpression()).WithHint(baseType.Unwrap()),
-	)
+	hint := baseType.Unwrap()
+	expType, err := compileUnary(ctx.Child(ctx.AST.UnaryExpression()).WithHint(hint))
 	if err != nil {
 		return types.Type{}, err
+	}
+	// The pow functions take the exponent in the type of the base.
+	if expType.Kind != hint.Kind {
+		hint.Unit = expType.Unit
+		if err = emitKindCast(ctx, expType, hint); err != nil {
+			return types.Type{}, err
+		}
 	}
 
 	ctx.Resolver.EmitMathPow(ctx.Writer, ctx.WriterID, baseType)
@@ -184,11 +190,13 @@ func CompileCall[T antlr.ParserRuleContext](
 	if tail != "" {
 		funcName = head + "." + tail
 	}
-	// len() dispatches on its argument type, so it bypasses symbol resolution.
-	if funcName == "len" || funcName == "series.len" || funcName == "string.len" {
+	scope, err := ctx.Scope.ResolveCallee(ctx, head, tail)
+	// The builtin len dispatches on its argument type and needs no symbol. A declared
+	// function can take its name.
+	if (err != nil || scope.AST == nil) &&
+		(funcName == "len" || funcName == "series.len" || funcName == "string.len") {
 		return compileBuiltinLen(ctx, args, funcName)
 	}
-	scope, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 	if err != nil {
 		return types.Type{}, err
 	}

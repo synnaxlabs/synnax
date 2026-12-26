@@ -8,13 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 from rerun_merge_group import flaky, main, rerun
 
@@ -218,7 +217,7 @@ class TestMain:
     """Tests the entry point and its calls of gh_api.sh."""
 
     def env(self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(gh.bin_dir)["PATH"])
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         monkeypatch.setenv("GH_API_RETRY_DELAY", "0")
 

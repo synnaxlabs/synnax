@@ -16,6 +16,7 @@ import type { Spec } from "@/schematic/node/spec";
 export const spec: Spec<"line", schematic.LineNodeConfig> = {
   key: "line",
   name: "Line",
+  defaultName: "",
   Form: LineForm,
   Node: Symbol,
   Preview,

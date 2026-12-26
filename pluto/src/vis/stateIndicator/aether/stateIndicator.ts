@@ -20,7 +20,10 @@ const stateMappingZ = z.object({
 });
 
 export const stateZ = staleness.stateZ.extend({
+  /** The option that the value matches, or null when none does. */
   key: z.string().nullable().default(null),
+  /** Set when the source has a value that matches none of one or more options. */
+  unmatched: z.boolean().default(false),
   options: z.array(stateMappingZ).default([]),
   source: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
 });
@@ -39,7 +42,7 @@ export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    this.internal.source = telem.useSource(ctx, this.state.source, i.source);
+    i.source = telem.useSource(ctx, this.state.source, i.source);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source);
     this.updateMatchedOption();
     i.stopListening?.();
@@ -52,9 +55,10 @@ export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
   private updateMatchedOption(): void {
     const nextValue = this.internal.source.value().data;
     const matched = this.state.options.find((o) => o.value === nextValue);
-    const nextKey = matched?.key ?? null;
-    if (nextKey === this.state.key) return;
-    this.setState((p) => ({ ...p, key: nextKey }));
+    const key = matched?.key ?? null;
+    const unmatched = this.state.options.length > 0 && key == null && !isNaN(nextValue);
+    if (key === this.state.key && unmatched === this.state.unmatched) return;
+    this.setState((p) => ({ ...p, key, unmatched }));
   }
 
   override afterDelete(): void {

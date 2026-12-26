@@ -20,13 +20,17 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -94,9 +98,8 @@ func (s *Service) move(
 		return err
 	}
 	var props legacyProperties
-	if err = d.Properties.Unmarshal(&props); err != nil {
-		device.Drop(ins, d, errors.Wrap(err, "properties do not decode").Error())
-		return nil
+	if err = device.Decode(d, &props); err != nil {
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
 	next := environment.Environment{Key: key, Rack: d.Rack, Name: d.Name}
 	next.SetDefaults()
@@ -104,8 +107,7 @@ func (s *Service) move(
 		return err
 	}
 	if next.Address, err = parseURI(props.URI); err != nil {
-		device.Drop(ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
 	if isLocal(next.Address.Host) {
 		next.Transport.Variant = environment.PlaintextTransport{}
@@ -119,8 +121,7 @@ func (s *Service) move(
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		device.Drop(ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
 	// Create gave an environment with no API key an error status that says to set one.
 	if next.APIKey == nil {
@@ -152,23 +153,27 @@ func (s *Service) keptAPIKey(
 
 // parseURI splits a legacy Sift URI into an address, after it drops an http or https
 // scheme and a trailing slash. A URI with another scheme, a path, a query, or user info
-// is not host:port.
+// is not host:port. Its errors hold no text of uri, which can hold credentials.
 func parseURI(uri string) (xnet.Address, error) {
 	t := target(uri)
 	u, err := url.Parse("//" + t)
 	if err != nil {
-		return xnet.Address{}, errors.Wrapf(err, "uri %q", uri)
+		return xnet.Address{}, errors.New("uri is not valid")
 	}
 	if strings.ContainsAny(t, "/?#") || u.User != nil {
-		return xnet.Address{}, errors.Newf("uri %q is not host:port", uri)
+		return xnet.Address{}, errors.New("uri is not host:port")
 	}
-	addr := xnet.Address{Host: u.Hostname()}
+	host, err := device.NormalHost(u.Hostname())
+	if err != nil {
+		return xnet.Address{}, err
+	}
+	addr := xnet.Address{Host: host}
 	if u.Port() == "" {
 		return addr, nil
 	}
 	p, err := strconv.ParseUint(u.Port(), 10, 16)
 	if err != nil || p == 0 {
-		return xnet.Address{}, errors.Newf("uri %q has a bad port", uri)
+		return xnet.Address{}, errors.New("uri has a bad port")
 	}
 	addr.Port = new(uint16(p))
 	return addr, nil
@@ -242,4 +247,143 @@ func (s *Service) rekeyUploads(ctx context.Context, tx gorp.Tx) error {
 		}
 	}
 	return s.cfg.Status.NewWriter(tx).SetMany(ctx, &uploads)
+}
+
+// PositionMigration returns the migration that keeps the progress of each stream and
+// each upload by data channel. v0.62 kept one position for each index, and in Behind an
+// earlier one for each channel whose values lagged its index. A channel that had
+// neither keeps no position. The migration also drops the index channels from the
+// channels of each upload, as v0.62 sent nothing for them. It reads the indexes of the
+// channels, so it must run before the migration that removes them.
+func (s *Service) PositionMigration() gorp.Migration {
+	return migrate.New(
+		"v63_sift_channel_positions",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			if err := s.moveStreamPositions(ctx, tx); err != nil {
+				return err
+			}
+			return s.moveUploadPositions(ctx, tx)
+		},
+	)
+}
+
+func (s *Service) moveStreamPositions(ctx context.Context, tx gorp.Tx) error {
+	var cfgs []StreamConfig
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *StreamConfig](), &cfgs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, c := range cfgs {
+		var old status.Status[v0.StreamDetails]
+		err := s.cfg.Status.NewRetrieve[v0.StreamDetails]().
+			Where(status.MatchKeys[v0.StreamDetails](ProgressKey(c.Key))).
+			Entry(&old).
+			Exec(ctx, tx)
+		if errors.Is(err, query.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		from := make(ingest.Positions)
+		for _, p := range old.Details.Behind {
+			from[p.Channel] = p.Time
+		}
+		_, positions, err := ownPositions(
+			ctx, tx, c.Channels, old.Details.Positions, from,
+		)
+		if err != nil {
+			return err
+		}
+		next := withDetails(old, StreamDetails{
+			Start:       old.Details.Start,
+			Positions:   positions,
+			RunsThrough: old.Details.RunsThrough,
+			Fills:       []Fill{},
+		})
+		if err = s.cfg.Status.NewWriter(tx).Set(ctx, &next); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) moveUploadPositions(ctx context.Context, tx gorp.Tx) error {
+	var old []status.Status[v0.UploadDetails]
+	if err := s.cfg.Status.NewRetrieve[v0.UploadDetails]().
+		WherePrefix(uploadKeyPrefix).
+		Entries(&old).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	next := make([]UploadStatus, len(old))
+	for i, u := range old {
+		d := u.Details
+		// The device step gave each upload the key of an environment.
+		env, err := uuid.Parse(d.Device)
+		if err != nil {
+			return errors.Wrapf(err, "environment of upload %s", u.Key)
+		}
+		keys, positions, err := ownPositions(ctx, tx, d.Channels, d.Positions, nil)
+		if err != nil {
+			return err
+		}
+		next[i] = withDetails(u, UploadDetails{
+			Device:    env,
+			Range:     d.Range,
+			TimeRange: d.TimeRange,
+			Channels:  keys,
+			Asset:     d.Asset,
+			Positions: positions,
+			Samples:   uint64(d.Samples),
+		})
+	}
+	return s.cfg.Status.NewWriter(tx).SetMany(ctx, &next)
+}
+
+// ownPositions returns the data channels of keys, and the position of each of them: the
+// one in behind, else the one in byIndex of its index. tx must hold the indexes of the
+// channels.
+func ownPositions(
+	ctx context.Context,
+	tx gorp.Tx,
+	keys channel.Keys,
+	byIndex []v0.Position,
+	behind ingest.Positions,
+) (channel.Keys, []Position, error) {
+	facts, err := channel.IndexFactsOf(ctx, tx, keys)
+	if err != nil {
+		return nil, nil, err
+	}
+	indexes := make(ingest.Positions, len(byIndex))
+	for _, p := range byIndex {
+		indexes[p.Index] = p.Time
+	}
+	data := lo.Reject(keys, func(key channel.Key, _ int) bool {
+		return facts[key].IsIndex
+	})
+	own := make(ingest.Positions, len(data))
+	for _, key := range data {
+		if pos, ok := behind[key]; ok {
+			own[key] = pos
+		} else if pos, ok = indexes[facts[key].Index]; ok {
+			own[key] = pos
+		}
+	}
+	return data, toPositions(own), nil
+}
+
+// withDetails returns s with details in place of its own.
+func withDetails[From, To any](s status.Status[From], details To) status.Status[To] {
+	return status.Status[To]{
+		Key:         s.Key,
+		Name:        s.Name,
+		Variant:     s.Variant,
+		Message:     s.Message,
+		Description: s.Description,
+		Time:        s.Time,
+		Labels:      s.Labels,
+		Owner:       s.Owner,
+		Details:     details,
+	}
 }

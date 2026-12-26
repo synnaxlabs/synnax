@@ -12,6 +12,7 @@ import "@/feature/embedded/Guard.css";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 import { errors, timer, TimeSpan, TimeStamp } from "@synnaxlabs/x";
@@ -31,7 +32,6 @@ import { useRestart } from "@/feature/embedded/useRestart";
 import { Shell } from "@/feature/shell";
 import { Access } from "@/platform/access";
 import { CSS } from "@/platform/css";
-import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
 export interface GuardProps extends PropsWithChildren {
@@ -184,7 +184,7 @@ const Body = ({ delayed = false, children }: BodyProps): ReactElement => (
       gap={8}
       className={CSS.cls(CSS.BE("embedded", "body"), delayed && CSS.M("delayed"))}
     >
-      <Status.Orbital core={<PlatformShell.Mark />} />
+      <Status.Orbital core={<Logo.Mark />} />
       {children}
     </Flex.Box>
   </Shell.Frame>

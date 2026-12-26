@@ -188,11 +188,11 @@ func (p *Plugin) addVariantBody(
 	// The variant translates against its payload message: a synthetic one for an inline
 	// body, the referenced struct's own message otherwise.
 	if hasProto {
-		ns, header := cppnaming.VariantPBNamespace(entry, v, message)
-		data.AddInternal(header)
+		ns, _ := cppnaming.VariantPBNamespace(entry, v, message)
 		sd.HasProto = true
 		sd.ProtoNamespace = ns
 		sd.ProtoClass = cppnaming.PBName(message)
+		data.addProtoDecl(ns, sd.ProtoClass)
 		sd.ProtoType = fmt.Sprintf("%s::%s", ns, sd.ProtoClass)
 	}
 	if !v.Inline {

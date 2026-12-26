@@ -11,14 +11,16 @@ package symbol
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -39,10 +41,11 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Create creates the given symbol in s.Group, assigning a new key when s.Key is zero.
-// The commit carries a create action that holds the stored symbol. Create returns an
-// error wrapping validate.ErrValidation when a symbol with s.Key exists or s breaks a
-// rule of the symbol model.
+// Create creates the given symbol in s.Group, assigning a new key when s.Key is zero. A
+// symbol in a group takes the project of the group, or none when the group is
+// Core-wide. The commit carries a create action that holds the stored symbol. Create
+// returns an error wrapping validate.ErrValidation when a symbol with s.Key exists, the
+// group cannot hold a symbol, or s breaks a rule of the symbol model.
 func (w Writer) Create(ctx context.Context, s *Symbol) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -56,14 +59,12 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := group.CheckMember(
-		ctx,
-		w.tx,
-		s.Group,
-		resource.TypeSchematicSymbol,
-		nil,
-	); err != nil {
-		return err
+	if s.Group != nil {
+		p, err := project.GroupProject(ctx, w.tx, s.Group, resource.TypeSchematicSymbol)
+		if err != nil {
+			return err
+		}
+		s.Project = p
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
@@ -73,14 +74,20 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 }
 
 // Apply applies the actions to the symbol with the given key and attaches them to the
-// transaction of w, so its commit broadcasts them with the dispatch key of w. In the
-// same transaction, it removes the node bindings and overrides that the result
+// transaction of w, so its commit broadcasts them with the dispatch key of w. A move
+// into a group also moves the symbol into the project of the group, or out of its
+// project when the group is Core-wide. A move into another project moves it out of its
+// group. Apply attaches the actions of each such move after acts and returns them. In
+// the same transaction, it removes the node bindings and overrides that the result
 // orphans. Apply returns an error wrapping validate.ErrValidation when an action is a
 // create, the result fails to decode or validate or breaks a rule of the symbol model,
 // or the new group cannot hold a symbol, and an error wrapping query.ErrNotFound when
 // no symbol has the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	var saved Symbol
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	var (
+		saved Symbol
+		added []Action
+	)
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Symbol](key)).
 		ChangeErr(func(_ gorp.Context, s *Symbol) (*Symbol, error) {
@@ -88,37 +95,66 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			saved = next
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
-			if err = validateScale(s, next); err != nil {
+			if err := validateScale(s, next); err != nil {
 				return nil, err
 			}
-			if err = checkSpec(next.Data); err != nil {
+			if err := checkSpec(next.Data); err != nil {
 				return nil, err
 			}
-			if lo.FromPtr(next.Group) == lo.FromPtr(s.Group) {
-				return &next, nil
-			}
-			if err = group.CheckMember(
+			var placed project.Placement
+			if placed, added, err = project.Place(
 				ctx,
 				w.tx,
-				next.Group,
 				resource.TypeSchematicSymbol,
-				nil,
+				project.Placement{Group: s.Group, Project: s.Project},
+				project.Placement{Group: next.Group, Project: next.Project},
+				newSetAction,
+				newRemoveAction,
 			); err != nil {
 				return nil, err
 			}
+			next.Group, next.Project = placed.Group, placed.Project
+			saved = next
 			return &next, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return nil, err
+	}
+	if err := w.removeOrphans(ctx, w.tx, saved); err != nil {
+		return nil, err
+	}
+	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	return added, nil
+}
+
+// setProject moves the symbols with keys into p, or makes them Core-wide when p is nil.
+func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) error {
+	act := newRemoveAction(patch.Remove{Key: "project"})
+	if p != nil {
+		act = newSetAction(patch.Set{Path: []string{"project"}, Value: *p})
+	}
+	var moved []Key
+	if err := w.table.NewUpdate().
+		Where(gorp.And(
+			gorp.MatchKeys[Key, *Symbol](keys...),
+			gorp.Match(func(_ gorp.Context, s *Symbol) (bool, error) {
+				return lo.FromPtr(s.Project) != lo.FromPtr(p), nil
+			}),
+		)).
+		Change(func(_ gorp.Context, s *Symbol) *Symbol {
+			moved = append(moved, s.Key)
+			s.Project = p
+			return s
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err := w.removeOrphans(ctx, w.tx, saved); err != nil {
-		return err
+	for _, k := range moved {
+		w.dispatcher.Attach(w.tx, k, act)
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil
 }
 
@@ -146,27 +182,6 @@ func (w Writer) CreateMany(ctx context.Context, symbols *[]Symbol) error {
 		}
 	}
 	return nil
-}
-
-// SetGroup moves the symbols with keys into g, or out of their group when g is nil.
-// Each move applies a set of the group.
-func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
-	set := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
-	for _, k := range keys {
-		if err := w.Apply(ctx, k, set); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Rename renames the symbol with the given key by applying a set of the name.
-func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.Apply(
-		ctx,
-		key,
-		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
-	)
 }
 
 // Delete deletes the symbols with the given keys.

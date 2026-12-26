@@ -529,6 +529,18 @@ describe("Input.Numeric", () => {
       expect(input.value).toEqual("5");
     });
 
+    it.each([
+      { typed: "1 / 0" },
+      { typed: "-1 / 0" },
+      { typed: "Infinity" },
+      { typed: "1 / 0 kHz", unit: "Hz" },
+    ])("should revert $typed, which is not finite", async ({ typed, unit }) => {
+      const { onChange, input } = commit(typed, unit);
+      await settleMath();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+
     it("should revert a value with a unit when the input has no unit", async () => {
       const { onChange, input } = commit("1 kHz");
       await settleMath();

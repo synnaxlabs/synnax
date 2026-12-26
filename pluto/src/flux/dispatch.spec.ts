@@ -527,8 +527,8 @@ describe("Flux.createDispatch", () => {
         dispatch: td.useDispatch(),
         undo: td.useUndo({ key: k }),
       }));
-      const tank = (label: string): schematic.NodeConfig =>
-        schematic.nodeConfigZ.parse({ variant: "tank", label: { label } });
+      const tank = (text: string): schematic.NodeConfig =>
+        schematic.nodeConfigZ.parse({ variant: "tank", label: { text } });
       // setNode is not a config edit, so it does not coalesce with the edits below.
       await act(async () => {
         await result.current.dispatch.dispatchAsync({

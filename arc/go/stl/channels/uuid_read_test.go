@@ -25,7 +25,7 @@ var _ = Describe("Body reads of a uuid series", func() {
 	It("Should not invent text from the bytes of a uuid series", func(ctx SpecContext) {
 		rt := testutil.NewRuntime(ctx)
 		defer func() { Expect(rt.Close(ctx)).To(Succeed()) }()
-		cs := channels.NewProgramState([]channels.Digest{
+		cs := newState([]channels.Digest{
 			{Key: 3, Name: "label", DataType: telem.StringT},
 		})
 		ss := strings.NewProgramState()

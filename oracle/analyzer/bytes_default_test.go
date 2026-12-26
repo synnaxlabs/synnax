@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("Bytes defaults", func() {
@@ -22,7 +23,7 @@ var _ = Describe("Bytes defaults", func() {
 	DescribeTable("Should accept the empty bytes",
 		func(source string) {
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		},
 		Entry("on a bytes field", `
 			Cfg struct { data bytes = "" }

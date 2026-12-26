@@ -15,6 +15,9 @@
 #include "client/cpp/http/server/proto.gen.h"
 #include "client/cpp/http/server/server.h"
 
+#include "core/pkg/api/http/server/pb/http_server.pb.h"
+#include "core/pkg/transport/grpc/http/server/server.pb.h"
+
 namespace synnax::http::server {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,

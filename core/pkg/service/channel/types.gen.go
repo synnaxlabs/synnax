@@ -13,27 +13,24 @@ package channel
 
 import "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 
-// Key is a unique identifier for a channel in the Synnax database. Composed of a node
-// key (first 12 bits) and a local key (last 20 bits), enabling distributed assignment
-// while maintaining global uniqueness.
+// Key is a unique identifier for a channel in the Synnax database. Only a free key, or
+// a key of v0.62, holds a node in its first 12 bits.
 type Key = versions.Key
 
-// LocalKey is a 20-bit unsigned integer representing the locally-unique portion of a
-// channel key within a node. Combined with a node.Key to form the global channel Key.
+// LocalKey is the last 20 bits of a channel key. In a free key, and in a key of v0.62,
+// it is the number of the channel on the node in the first 12 bits.
 type LocalKey = versions.LocalKey
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = versions.Name
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = versions.Tombstone
 
-// Channel is an internal representation of a channel containing all storage and
-// cluster-routing metadata. This type is used internally by the server; clients should
-// use APIChannel instead.
+// Channel is a channel as the Core stores it. This type is used internally by the
+// server; clients should use APIChannel instead.
 type Channel = versions.Channel
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -47,6 +44,14 @@ type Where = versions.Where
 // storage is gone. Each start drops the storage of every pending drop left, then clears
 // it.
 type PendingDrop = versions.PendingDrop
+
+// RetiredClock is an index channel of v0.62 that no longer times its channels. The
+// upgrade removed its record, unless something else still needs the channel. Its
+// samples stay as the clock of the channels that it timed. An import of a v0.62 file
+// finds the channel that its path or key named here. A start deletes the entry once
+// storage holds no sample of the key, no copy to extra is left to do, and no channel of
+// users has a record.
+type RetiredClock = versions.RetiredClock
 
 // Direction is how a record uses a channel.
 type Direction string

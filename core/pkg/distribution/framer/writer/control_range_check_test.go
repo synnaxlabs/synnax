@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
@@ -35,23 +34,31 @@ import (
 var _ = Describe("Check: refusals name their time range as core/v0.62.0", func() {
 	var (
 		svc *writer.Service
-		idx = channel.NewKey(1, 1)
+		key = channel.NewKey(1, 1)
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db := MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
+		db := MustOpenContext(cesium.Open(
+			ctx,
+			"db",
+			cesium.WithFS(xfs.NewMem()),
+			cesium.WithClockKeys(newClockKeys),
+		))
 		StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
+		db.SetRecordedClocks(nil)
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
 			Writes:       confluence.NewStream[relay.Response](100),
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(ctx, storedChannel(key))).To(Succeed())
+		svc.SetChannelResolver(tdb)
 	})
 	config := func(name string, start telem.TimeStamp, mode writer.Mode) writer.Config {
 		return writer.Config{
 			ControlSubject:   control.Subject{Key: name, Name: name},
-			Keys:             channel.Keys{idx},
+			Keys:             channel.Keys{key},
 			Start:            start,
 			Mode:             mode,
 			Authorities:      []control.Authority{5},
@@ -59,11 +66,10 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 			Sync:             new(true),
 		}
 	}
-	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
+	open := func(ctx SpecContext, cfg writer.Config) {
 		GinkgoHelper()
 		w := MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-		return w
 	}
 
 	It("Should refuse a persist only open in the time range of a live writer, "+
@@ -73,7 +79,9 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 		Expect(svc.Open(context.WithoutCancel(ctx), cfg)).Error().To(SatisfyAll(
 			MatchError(control.ErrUnauthorized),
 			MatchError(ContainSubstring(fmt.Sprintf(
-				"cannot access time range %v because writer [l]<l> holds it",
+				"channel <%d>: cannot access time range %v because writer [l]<l> "+
+					"holds it",
+				uint32(key),
 				cfg.Start.SpanRange(telem.Nanosecond),
 			))),
 		))
@@ -89,7 +97,7 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 			Expect(p.Close()).To(MatchError(validate.ErrValidation))
 		})
 		open(ctx, config("l", 20*telem.SecondTS, writer.ModePersistStream))
-		Expect(p.Write(frame.NewUnary(idx, telem.NewSeriesSecondsTSV(10, 21)))).
+		Expect(p.Write(clockedFrame(p, channel.Keys{key}, 10, 21))).
 			To(BeTrue())
 		reached := telem.TimeRange{
 			Start: 20 * telem.SecondTS,

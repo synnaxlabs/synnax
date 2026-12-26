@@ -14,7 +14,6 @@ import (
 	"hash/crc32"
 	"io"
 	"os"
-	"sync"
 
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -36,16 +35,11 @@ const (
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
-// intents holds the keys that a delete intends to drop, and the file that makes them
-// durable. It is safe for concurrent use.
+// intents holds the live delete intents of the old layout in a root, and their file. It
+// is not safe for concurrent use.
 type intents struct {
 	file xfs.File
 	keys set.Set[ChannelKey]
-	// err is the error of a failed append. The state of the file is then unknown, so
-	// every later append fails until a restart.
-	err  error
-	size int64
-	mu   sync.Mutex
 }
 
 // replay is the state that the batches of an intents file hold.
@@ -60,12 +54,11 @@ type replay struct {
 // openIntents opens the intents file in fs, creating it if it is missing, and replays
 // its batches. A batch whose checksum fails holds nothing. The bytes after the last
 // good batch are the torn tail of an append that never returned, and openIntents cuts
-// them. When no intent is live, it empties the file. It also returns the number of bad
-// batches before the last good one, which a torn append cannot leave.
-func openIntents(fs xfs.FS) (_ *intents, corrupt int, err error) {
+// them. When no intent is live, it empties the file.
+func openIntents(fs xfs.FS) (_ *intents, err error) {
 	file, err := fs.Open(intentsFile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer func() {
 		if err != nil {
@@ -74,38 +67,59 @@ func openIntents(fs xfs.FS) (_ *intents, corrupt int, err error) {
 	}()
 	// A created file is durable only once its entry in the root is.
 	if err = fs.SyncDir(""); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	data, err := readAll(file)
+	r, n, err := readIntents(file)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
+	}
+	if len(r.keys) == 0 {
+		r.size = 0
+	}
+	if r.size < n {
+		if err = file.Truncate(r.size); err == nil {
+			err = file.Sync()
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &intents{file: file, keys: r.keys}, nil
+}
+
+// damagedIntentsError returns the error of corrupt damaged batches of the intents file
+// before an intact one.
+func damagedIntentsError(corrupt int) error {
+	return errors.Wrapf(
+		ErrDeletesDamaged,
+		"%d damaged batches of the delete intents come before an intact one, so the "+
+			"channels that they deleted keep their data",
+		corrupt,
+	)
+}
+
+// readIntents replays the batches of the intents file f, and returns the length of the
+// read that it replayed.
+func readIntents(f xfs.File) (replay, int64, error) {
+	data, err := readAll(f)
+	if err != nil {
+		return replay{}, 0, err
 	}
 	r := replayIntents(data)
 	if r.size < int64(len(data)) || r.corrupt > 0 {
 		// One bad read must not cost an intent, so a second read comes before the
 		// verdict. A failed checksum never passes by chance, so the read that keeps
 		// more is the right one.
-		var again []byte
-		if again, err = readAll(file); err != nil {
-			return nil, 0, err
+		again, err := readAll(f)
+		if err != nil {
+			return replay{}, 0, err
 		}
 		if r2 := replayIntents(again); r2.size > r.size ||
 			(r2.size == r.size && r2.corrupt < r.corrupt) {
 			r, data = r2, again
 		}
 	}
-	if len(r.keys) == 0 {
-		r.size = 0
-	}
-	if r.size < int64(len(data)) {
-		if err = file.Truncate(r.size); err == nil {
-			err = file.Sync()
-		}
-		if err != nil {
-			return nil, 0, err
-		}
-	}
-	return &intents{file: file, keys: r.keys, size: r.size}, r.corrupt, nil
+	return r, int64(len(data)), nil
 }
 
 func readAll(f xfs.File) ([]byte, error) {
@@ -188,94 +202,21 @@ func batchCRC(off int64, records []byte) uint32 {
 	return crc32.Update(crc32.Update(0, castagnoli, b[:]), castagnoli, records)
 }
 
-// encodeBatch returns the batch of keys with flags at off.
-func encodeBatch(off int64, keys []ChannelKey, flags uint32) []byte {
-	buf := make([]byte, batchHeaderSize+len(keys)*intentRecordSize)
-	records := buf[batchHeaderSize:]
-	for i, k := range keys {
-		binary.LittleEndian.PutUint32(records[i*intentRecordSize:], k)
-		binary.LittleEndian.PutUint32(records[i*intentRecordSize+4:], flags)
-	}
-	binary.LittleEndian.PutUint32(buf, uint32(len(keys)))
-	binary.LittleEndian.PutUint32(buf[4:], batchCRC(off, records))
-	return buf
-}
-
-// add makes the intents of keys durable with one append and one sync.
-func (in *intents) add(keys []ChannelKey) error {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	if err := in.append(keys, 0); err != nil {
-		return err
-	}
-	in.keys.Add(keys...)
-	return nil
-}
-
-// clear clears the live intent of key with one append and one sync.
-func (in *intents) clear(key ChannelKey) error {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	if err := in.append([]ChannelKey{key}, flagClear); err != nil {
-		return err
-	}
-	in.keys.Remove(key)
-	return nil
-}
-
-// append appends one batch of the records of keys with flags, then syncs the file. The
-// caller must hold in.mu.
-func (in *intents) append(keys []ChannelKey, flags uint32) error {
-	if in.err != nil {
-		return in.err
-	}
-	_, err := in.file.WriteAt(encodeBatch(in.size, keys, flags), in.size)
-	if err == nil {
-		err = in.file.Sync()
-	}
-	if err != nil {
-		in.err = errors.Wrap(
-			err,
-			"failed to append to the delete intents, so no delete can run until a restart",
-		)
-		return errors.Join(in.err, in.file.Close())
-	}
-	in.size += int64(batchHeaderSize + len(keys)*intentRecordSize)
-	return nil
-}
-
 // reset empties the intents file and syncs it, which clears every intent.
 func (in *intents) reset() error {
-	in.mu.Lock()
-	defer in.mu.Unlock()
 	if err := in.file.Truncate(0); err != nil {
 		return err
 	}
 	if err := in.file.Sync(); err != nil {
 		return err
 	}
-	in.keys, in.size = set.New[ChannelKey](), 0
+	in.keys = set.New[ChannelKey]()
 	return nil
 }
 
-func (in *intents) has(key ChannelKey) bool {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return in.keys.Contains(key)
-}
+func (in *intents) has(key ChannelKey) bool { return in.keys.Contains(key) }
 
-func (in *intents) live() []ChannelKey {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return in.keys.Slice()
-}
+func (in *intents) live() []ChannelKey { return in.keys.Slice() }
 
-// Close closes the intents file, unless a failed append closed it.
-func (in *intents) Close() error {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	if in.err != nil {
-		return nil
-	}
-	return in.file.Close()
-}
+// Close closes the intents file.
+func (in *intents) Close() error { return in.file.Close() }

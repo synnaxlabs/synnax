@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/ni_chassis/v0"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/spatial/v0"
@@ -18,9 +19,6 @@ import "schemas/x/versions/telem/v0"
 Key = v0.Key
 
 AnalogInputPorts struct {
-    index       channel.Key?             {
-        @doc value "is the index channel of the analog input channels."
-    }
     temperature channel.Key?             {
         @doc value "is the channel that holds the built-in temperature of the device."
     }
@@ -33,13 +31,10 @@ AnalogInputPorts struct {
 }
 
 AnalogOutputChannels struct {
-    state_index channel.Key? {
-        @doc value "is the index channel of the state channel."
-    }
-    command     channel.Key? {
+    command channel.Key? {
         @doc value "is the channel that commands the port."
     }
-    state       channel.Key? {
+    state   channel.Key? {
         @doc value "is the channel that holds the state of the port."
     }
 
@@ -48,9 +43,6 @@ AnalogOutputChannels struct {
 }
 
 CounterInputChannels struct {
-    index   channel.Key? {
-        @doc value "is the index channel of the counter."
-    }
     channel channel.Key? {
         @doc value "is the channel that holds the samples of the counter."
     }
@@ -60,9 +52,6 @@ CounterInputChannels struct {
 }
 
 DigitalInputChannels struct {
-    index channel.Key?            {
-        @doc value "is the index channel of the port."
-    }
     lines map<uint8, channel.Key> = {} {
         @doc value "maps a line number to the channel that holds its samples."
     }
@@ -72,10 +61,7 @@ DigitalInputChannels struct {
 }
 
 DigitalOutputChannels struct {
-    state_index channel.Key?                         {
-        @doc value "is the index channel of the state channels."
-    }
-    lines       map<uint8, channel.CommandStatePair> = {} {
+    lines map<uint8, channel.CommandStatePair> = {} {
         @doc value "maps a line number to the channels that write to it."
     }
 
@@ -396,6 +382,12 @@ Device struct {
     }
     group          group.Key?                         {
         @doc value "is the group the device sits in, if any."
+    }
+    project        project.Key?                       {
+        @doc value """
+            is the project that holds the device. Absent when the device is global. A
+            device in a chassis of a project is always in that project.
+        """
     }
 
     @doc value     "is an NI module in a chassis, or a standalone USB or PCIe device."

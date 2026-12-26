@@ -70,12 +70,9 @@ def plan_and_apply(
     assert client.impact.apply(change, token=planned.token) == planned
 
 
-def create_index(client: sy.Synnax, group: sy.group.Key | None = None) -> sy.Channel:
+def create_stored(client: sy.Synnax, group: sy.group.Key | None = None) -> sy.Channel:
     return client.channels.create(
-        name=f"test_{random_name()}",
-        data_type=sy.DataType.TIMESTAMP,
-        is_index=True,
-        group=group,
+        name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, group=group
     )
 
 
@@ -169,7 +166,7 @@ class TestImpact:
     def test_folder_ungroup(self, client: sy.Synnax) -> None:
         """Should ungroup a channel folder, moving its channel out of any folder"""
         g = client.groups.create(str(uuid4()), scope="channel")
-        ch = create_index(client, g.key)
+        ch = create_stored(client, g.key)
         change = sy.impact.ungroup_groups([g.key])
         plan_and_apply(client, change, [sy.group.resource_id(g.key)])
         assert client.channels.retrieve(ch.key).group is None
@@ -179,17 +176,39 @@ class TestImpact:
     def test_move_channels(self, client: sy.Synnax) -> None:
         """Should move a channel into a channel folder"""
         g = client.groups.create(str(uuid4()), scope="channel")
-        ch = create_index(client)
+        ch = create_stored(client)
         change = sy.impact.move_channels([ch.key], g.key)
         plan_and_apply(client, change, [ch.resource_id, sy.group.resource_id(g.key)])
         assert client.channels.retrieve(ch.key).group == g.key
 
     def test_rename_channel(self, client: sy.Synnax) -> None:
         """Should rename a channel"""
-        ch = create_index(client)
+        ch = create_stored(client)
         name = f"test_{random_name()}"
         plan_and_apply(client, sy.impact.rename_channel(ch.key, name), [ch.resource_id])
         assert client.channels.retrieve(ch.key).name == name
+
+    def test_rename_channel_with_edits(self, client: sy.Synnax) -> None:
+        """Should set the description and the data type in the write of a rename"""
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.FLOAT32,
+            description="Inlet",
+            virtual=True,
+        )
+        name = f"test_{random_name()}"
+        change = sy.impact.rename_channel(ch.key, name, data_type="float64")
+        plan_and_apply(client, change, [ch.resource_id])
+        edited = client.channels.retrieve(ch.key)
+        assert (edited.name, edited.description, edited.data_type) == (
+            name,
+            "Inlet",
+            sy.DataType.FLOAT64,
+        )
+        change = sy.impact.rename_channel(ch.key, f"{name}_2", description="")
+        plan_and_apply(client, change, [ch.resource_id])
+        cleared = client.channels.retrieve(ch.key)
+        assert (cleared.description, cleared.data_type) == ("", sy.DataType.FLOAT64)
 
     def test_rename_channel_edits_a_calculation(self, client: sy.Synnax) -> None:
         """Should edit the expression of a calculation that names the renamed channel"""
@@ -219,7 +238,7 @@ class TestImpact:
 
     def test_rename_channel_stale_name(self, client: sy.Synnax) -> None:
         """Should refuse the token of a channel rename to another name"""
-        ch = create_index(client)
+        ch = create_stored(client)
         planned = client.impact.plan(
             sy.impact.rename_channel(ch.key, f"test_{random_name()}")
         )
@@ -261,7 +280,9 @@ class TestImpact:
     def test_folder_delete_pick(self, client: sy.Synnax) -> None:
         """Should refuse a pick on a folder delete"""
         g = client.groups.create(str(uuid4()), scope="channel")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="a folder delete or ungroup takes no picks"
+        ):
             client.impact.plan(
                 sy.impact.delete_groups([g.key]),
                 picks=[
@@ -425,7 +446,7 @@ class TestImpact:
 
     def test_import_file_no_filename(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should refuse an import with no filename"""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="filename: required"):
             client.impact.plan(sy.impact.import_file(self._log_file(tmp_path), ""))
 
 
@@ -439,10 +460,10 @@ class TestEntry:
                 "record": record,
                 "effect": "keep",
                 "choices": [],
-                "notes": ["bare_rebind", "unreadable_path"],
+                "notes": ["format_split", "unparsed"],
             }
         )
-        assert noted.notes == ["bare_rebind", "unreadable_path"]
+        assert noted.notes == ["format_split", "unparsed"]
         bare = sy.impact.Entry.model_validate(
             {"record": record, "effect": "keep", "choices": []}
         )

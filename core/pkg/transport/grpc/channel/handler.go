@@ -41,15 +41,9 @@ type (
 )
 
 var (
-	_ grpc.Translator[channel.CreateRequest, *CreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[channel.CreateResponse, *CreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[channel.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
+	_ grpc.Translator[channel.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[channel.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[channel.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(

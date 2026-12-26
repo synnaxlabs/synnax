@@ -83,7 +83,7 @@ type Layer struct {
 	Identity cluster.Identity
 	// Host is the host node of the Core.
 	Host node.Node
-	// Channel is the distribution-layer channel allocator: it assigns local keys.
+	// Channel is the distribution-layer channel allocator: it assigns channel keys.
 	Channel *channel.Service
 	// Framer is for reading, writing, and streaming frames of telemetry.
 	Framer *framer.Service
@@ -131,9 +131,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	if l.Framer, err = framer.OpenService(framer.ServiceConfig{
-		Instrumentation:   cfg.Child("framer"),
-		TS:                cfg.Storage.TS,
-		PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
+		Instrumentation: cfg.Child("framer"),
+		TS:              cfg.Storage.TS,
+		DiskFull:        cfg.Storage.DiskFull,
 	}); !ok(err, l.Framer) {
 		return nil, err
 	}

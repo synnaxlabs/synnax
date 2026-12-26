@@ -25,7 +25,6 @@ import (
 	apiopcuaserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -48,6 +47,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
@@ -112,62 +112,73 @@ var _ = Describe("Layer", func() {
 		Entry("channel delete", "/channel/delete"),
 	)
 
+	// createSchematic creates a project and a schematic in it.
+	createSchematic := func(ctx SpecContext, name string) schematic.Schematic {
+		GinkgoHelper()
+		proj := project.Project{Name: name}
+		sch := schematic.Schematic{Name: name, Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			return svc.Schematic.NewWriter(tx).Create(ctx, &sch)
+		})).To(Succeed())
+		return sch
+	}
+	// folderBody returns a batch that creates a folder with key under the project of
+	// sch and moves sch into the group with key into.
+	folderBody := func(key uuid.UUID, sch schematic.Schematic, into uuid.UUID) string {
+		return fmt.Sprintf(`{"requests": [
+			{
+				"endpoint": "/group/create",
+				"payload": {"groups": [{"key": %[1]q, "name": "Batched", "parent": {"type": "project", "key": %[2]q}}]}
+			},
+			{
+				"endpoint": "/schematic/dispatch",
+				"payload": {"key": %[3]q, "actions": [
+					{"type": "set", "set": {"path": ["group"], "value": %[4]q}}
+				]}
+			}
+		]}`, key, *sch.Project, sch.Key, into)
+	}
+	retrieveSchematic := func(ctx SpecContext, key schematic.Key) schematic.Schematic {
+		GinkgoHelper()
+		var stored schematic.Schematic
+		Expect(svc.Schematic.NewRetrieve().
+			Where(schematic.MatchKeys(key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		return stored
+	}
+
 	It(
-		"Should create a group and move a project into it in one transaction",
+		"Should create a folder and move a schematic into it in one transaction",
 		func(ctx SpecContext) {
-			u := newUser(ctx, resource.TypeGroup, resource.TypeProject)
-			proj := project.Project{Name: "batched"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Project.NewWriter(tx).Create(ctx, &proj)
-			})).To(Succeed())
+			u := newUser(
+				ctx,
+				resource.TypeGroup,
+				resource.TypeProject,
+				resource.TypeSchematic,
+			)
+			sch := createSchematic(ctx, "batched")
 			key := uuid.New()
-			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
-				{
-					"endpoint": "/group/create",
-					"payload": {"groups": [{"key": %[1]q, "name": "Batched", "scope": "project"}]}
-				},
-				{
-					"endpoint": "/project/dispatch",
-					"payload": {"key": %[2]q, "actions": [
-						{"type": "set", "set": {"path": ["group"], "value": %[1]q}}
-					]}
-				}
-			]}`, key, proj.Key)))
-			var stored project.Project
-			Expect(svc.Project.NewRetrieve().
-				Where(project.MatchKeys(proj.Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Group).To(Equal(&key))
+			MustSucceed(execBatch(ctx, u, folderBody(key, sch, key)))
+			Expect(retrieveSchematic(ctx, sch.Key).Group).To(Equal(&key))
 		},
 	)
 
 	It(
 		"Should commit nothing when the subject cannot make every change",
 		func(ctx SpecContext) {
-			u := newUser(ctx, resource.TypeGroup)
-			proj := project.Project{Name: "denied"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Project.NewWriter(tx).Create(ctx, &proj)
-			})).To(Succeed())
+			u := newUser(ctx, resource.TypeGroup, resource.TypeProject)
+			sch := createSchematic(ctx, "denied")
 			key := uuid.New()
-			Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
-				{
-					"endpoint": "/group/create",
-					"payload": {"groups": [{"key": %[1]q, "name": "Denied", "scope": "project"}]}
-				},
-				{
-					"endpoint": "/project/dispatch",
-					"payload": {"key": %[2]q, "actions": [
-						{"type": "set", "set": {"path": ["group"], "value": %[1]q}}
-					]}
-				}
-			]}`, key, proj.Key))).Error().To(SatisfyAll(
+			Expect(execBatch(ctx, u, folderBody(key, sch, key))).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
 					"%s cannot update %s",
 					u.ResourceID(),
-					proj.ResourceID(),
+					sch.ResourceID(),
 				)),
 			))
 			Expect(svc.Group.NewRetrieve().
@@ -218,24 +229,15 @@ var _ = Describe("Layer", func() {
 	)
 
 	It("Should commit nothing when a later request fails", func(ctx SpecContext) {
-		u := newUser(ctx, resource.TypeGroup, resource.TypeProject)
-		proj := project.Project{Name: "unbatched"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		u := newUser(
+			ctx,
+			resource.TypeGroup,
+			resource.TypeProject,
+			resource.TypeSchematic,
+		)
+		sch := createSchematic(ctx, "unbatched")
 		key, missing := uuid.New(), uuid.New()
-		Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
-			{
-				"endpoint": "/group/create",
-				"payload": {"groups": [{"key": %[1]q, "name": "Discarded", "scope": "project"}]}
-			},
-			{
-				"endpoint": "/project/dispatch",
-				"payload": {"key": %[2]q, "actions": [
-					{"type": "set", "set": {"path": ["group"], "value": %[3]q}}
-				]}
-			}
-		]}`, key, proj.Key, missing))).Error().To(MatchError(
+		Expect(execBatch(ctx, u, folderBody(key, sch, missing))).Error().To(MatchError(
 			"requests.1.group: group " + missing.String() + " does not exist: " +
 				"validation error",
 		))
@@ -411,13 +413,17 @@ var _ = Describe("Layer", func() {
 
 	Describe("Dispatch entries", func() {
 		var (
-			proj                           project.Project
-			sym                            symbol.Symbol
-			rck                            rack.Rack
-			projGroup, symGroup, rackGroup group.Group
+			sch                           schematic.Schematic
+			sym                           symbol.Symbol
+			rck                           rack.Rack
+			schGroup, symGroup, rackGroup group.Group
 		)
 		BeforeEach(func(ctx SpecContext) {
-			proj = project.Project{Name: "moved"}
+			sch = createSchematic(ctx, "moved")
+			schGroup = group.Group{
+				Name:   "Plots",
+				Parent: new(project.ResourceID(*sch.Project)),
+			}
 			sym = defaults.Fill(symbol.Symbol{
 				Name: "moved",
 				Data: symbol.Spec{
@@ -427,18 +433,14 @@ var _ = Describe("Layer", func() {
 				},
 			})
 			rck = rack.Rack{Name: "moved"}
-			projGroup = group.Group{Name: "Projects", Scope: resource.TypeProject}
 			symGroup = group.Group{Name: "Symbols", Scope: resource.TypeSchematicSymbol}
 			rackGroup = group.Group{Name: "Racks", Scope: resource.TypeDevice}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				gw := svc.Group.NewWriter(tx)
-				for _, g := range []*group.Group{&projGroup, &symGroup, &rackGroup} {
+				for _, g := range []*group.Group{&schGroup, &symGroup, &rackGroup} {
 					if err := gw.Create(ctx, g); err != nil {
 						return err
 					}
-				}
-				if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-					return err
 				}
 				if err := svc.Schematic.Symbol.NewWriter(tx).
 					Create(ctx, &sym); err != nil {
@@ -447,11 +449,11 @@ var _ = Describe("Layer", func() {
 				return svc.Rack.NewWriter(tx).Create(ctx, &rck)
 			})).To(Succeed())
 		})
-		// moveBody returns a batch that moves the project, symbol, and rack into their
-		// groups with a set of the group on each.
+		// moveBody returns a batch that moves the schematic, symbol, and rack into
+		// their groups with a set of the group on each.
 		moveBody := func() string {
 			return fmt.Sprintf(`{"requests": [
-				{"endpoint": "/project/dispatch", "payload": {"key": %[1]q, "actions": [
+				{"endpoint": "/schematic/dispatch", "payload": {"key": %[1]q, "actions": [
 					{"type": "set", "set": {"path": ["group"], "value": %[2]q}}
 				]}},
 				{"endpoint": "/schematic/symbol/dispatch", "payload": {
@@ -463,7 +465,7 @@ var _ = Describe("Layer", func() {
 				{"endpoint": "/rack/dispatch", "payload": {"key": %[5]d, "actions": [
 					{"type": "set", "set": {"path": ["group"], "value": %[6]q}}
 				]}}
-			]}`, proj.Key, projGroup.Key, sym.Key, symGroup.Key, rck.Key, rackGroup.Key)
+			]}`, sch.Key, schGroup.Key, sym.Key, symGroup.Key, rck.Key, rackGroup.Key)
 		}
 
 		It("Should move records of several types in one transaction", func(
@@ -472,21 +474,16 @@ var _ = Describe("Layer", func() {
 			u := newUser(
 				ctx,
 				resource.TypeGroup,
-				resource.TypeProject,
+				resource.TypeSchematic,
 				resource.TypeSchematicSymbol,
 				resource.TypeRack,
 			)
 			MustSucceed(execBatch(ctx, u, moveBody()))
 			var (
-				storedProj project.Project
 				storedSym  symbol.Symbol
 				storedRack rack.Rack
 			)
-			Expect(svc.Project.NewRetrieve().
-				Where(project.MatchKeys(proj.Key)).
-				Entry(&storedProj).
-				Exec(ctx, db)).To(Succeed())
-			Expect(storedProj.Group).To(Equal(&projGroup.Key))
+			Expect(retrieveSchematic(ctx, sch.Key).Group).To(Equal(&schGroup.Key))
 			Expect(svc.Schematic.Symbol.NewRetrieve().
 				Where(symbol.MatchKeys(sym.Key)).
 				Entry(&storedSym).
@@ -505,7 +502,7 @@ var _ = Describe("Layer", func() {
 			u := newUser(
 				ctx,
 				resource.TypeGroup,
-				resource.TypeProject,
+				resource.TypeSchematic,
 				resource.TypeSchematicSymbol,
 			)
 			Expect(execBatch(ctx, u, moveBody())).Error().To(SatisfyAll(
@@ -516,12 +513,7 @@ var _ = Describe("Layer", func() {
 					rck.ResourceID(),
 				)),
 			))
-			var storedProj project.Project
-			Expect(svc.Project.NewRetrieve().
-				Where(project.MatchKeys(proj.Key)).
-				Entry(&storedProj).
-				Exec(ctx, db)).To(Succeed())
-			Expect(storedProj.Group).To(BeNil())
+			Expect(retrieveSchematic(ctx, sch.Key).Group).To(BeNil())
 		})
 	})
 
@@ -774,32 +766,25 @@ var _ = Describe("BindTo", func() {
 	It("Should delete the data of channels through the frame delete route", func(
 		ctx SpecContext,
 	) {
-		index := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+		channels := []channel.Channel{
+			{Name: UniqueChannelName(), DataType: telem.Float32T},
+			{Name: UniqueChannelName(), DataType: telem.Float32T},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+			return svc.Channel.NewWriter(tx).CreateMany(ctx, &channels)
 		})).To(Succeed())
-		data := channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		keys := channel.Keys{index.Key(), data.Key()}
+		keys := channel.KeysFromChannels(channels)
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Start:          telem.SecondTS,
 			Keys:           keys,
 			ControlSubject: testSubject,
 		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-			telem.NewSeriesV[float32](1, 2, 3),
-		}))).To(BeTrue())
+		values := telem.NewSeriesV[float32](1, 2, 3)
+		Expect(w.Write(
+			frame.NewUnary(w.Clocks()[keys[0]], telem.NewSeriesSecondsTSV(1, 2, 3)).
+				Append(keys[0], values).
+				Append(keys[1], values),
+		)).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		hasData := func() bool {
 			GinkgoHelper()
@@ -813,7 +798,7 @@ var _ = Describe("BindTo", func() {
 		}
 		Expect(hasData()).To(BeTrue())
 		Expect(post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
-			Names:  []string{index.Name, data.Name},
+			Names:  []string{channels[0].Name, channels[1].Name},
 			Bounds: telem.TimeRangeMax,
 		}, nil)).To(Succeed())
 		Expect(hasData()).To(BeFalse())
@@ -836,85 +821,10 @@ var _ = Describe("BindTo", func() {
 		}, nil)).To(Succeed())
 	})
 
-	It("Should name the channels of a Cesium error that a gated route returns", func(
-		ctx SpecContext,
-	) {
-		index := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &index)
-		})).To(Succeed())
-		data := channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		keys := channel.Keys{index.Key(), data.Key()}
-		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
-			ControlSubject: testSubject,
-			Start:          telem.SecondTS,
-			Keys:           keys,
-		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-			telem.NewSeriesV[float32](1, 2, 3),
-		}))).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
-		bounds := telem.SecondTS.Range(3 * telem.SecondTS)
-		Expect(post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
-			Keys:   channel.Keys{index.Key()},
-			Bounds: bounds,
-		}, nil)).To(MatchError(fmt.Sprintf(
-			"channel %q: cannot delete the index on the time range %s: channel %q: "+
-				"depends on the index",
-			index.Name,
-			bounds,
-			data.Name,
-		)))
-	})
-
-	It("Should name the channel of a create whose index is not an index", func(
-		ctx SpecContext,
-	) {
-		index := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &index)
-		})).To(Succeed())
-		data := channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		Expect(post(rootToken, "/api/v1/channel/create", apichannel.CreateRequest{
-			Channels: []apichannel.Channel{{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Index:    data.Key(),
-			}},
-		}, nil)).To(MatchError(fmt.Sprintf(
-			"index: channel %q: not an index",
-			data.Name,
-		)))
-	})
-
 	It("Should delete a channel whose storage the Core holds", func(ctx SpecContext) {
 		ch := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
@@ -925,20 +835,6 @@ var _ = Describe("BindTo", func() {
 		Expect(svc.Channel.NewRetrieve().
 			Where(channel.MatchKeys(ch.Key())).
 			Exists(ctx, db)).To(BeFalse())
-	})
-
-	It("Should name the key of a create whose index does not exist", func() {
-		missing := distchannel.NewKey(node.Identity.HostKey, 1<<19)
-		Expect(post(rootToken, "/api/v1/channel/create", apichannel.CreateRequest{
-			Channels: []apichannel.Channel{{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Index:    missing,
-			}},
-		}, nil)).To(MatchError(fmt.Sprintf(
-			"index: channel %d does not exist",
-			missing,
-		)))
 	})
 
 	It("Should name the channel of an error that a frame read returns", func(
@@ -973,33 +869,32 @@ var _ = Describe("BindTo", func() {
 	It("Should name the channel of a storage error that stops a frame read", func(
 		ctx SpecContext,
 	) {
-		index := channel.Channel{
+		data := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+			return svc.Channel.NewWriter(tx).Create(ctx, &data)
 		})).To(Succeed())
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Start:          telem.SecondTS,
-			Keys:           channel.Keys{index.Key()},
+			Keys:           channel.Keys{data.Key()},
 			ControlSubject: testSubject,
 		}))
-		Expect(w.Write(frame.NewUnary(
-			index.Key(),
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-		))).To(BeTrue())
+		Expect(w.Write(
+			frame.NewUnary(w.Clocks()[data.Key()], telem.NewSeriesSecondsTSV(1, 2, 3)).
+				Append(data.Key(), telem.NewSeriesV[float32](1, 2, 3)),
+		)).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		faultyFS.SetOptions(fstestutil.WithFailReadAt())
 		DeferCleanup(func() { faultyFS.SetOptions() })
-		status, body := readFrames(index.Key())
+		status, body := readFrames(data.Key())
 		Expect(status).To(Equal(http.StatusOK))
 		// The read fails before its first frame, so the body is only the terminator: a
 		// kind byte and a length, then the error payload.
 		Expect(len(body)).To(BeNumerically(">", 5))
 		Expect(decodeError(body[5:])).To(MatchError(SatisfyAll(
-			ContainSubstring(fmt.Sprintf("channel %q", index.Name)),
+			ContainSubstring(fmt.Sprintf("channel %q", data.Name)),
 			ContainSubstring(fstestutil.ErrFault.Error()),
 		)))
 	})
@@ -1012,7 +907,7 @@ var _ = Describe("BindTo", func() {
 		rk := svc.Rack.EmbeddedKey
 		t := task.Task{
 			Type:   sift.ScanTaskType,
-			Rack:   rk,
+			Rack:   new(rk),
 			Name:   "Scanner",
 			Config: msgpack.EncodedJSON{"rate": 1},
 		}

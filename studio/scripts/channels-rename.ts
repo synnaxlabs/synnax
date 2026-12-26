@@ -24,10 +24,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.resizeToolbar(session, 400);
   const item = capture.treeItem(page, "channel:", "tank_pressure");
   await session.waitFor(item);
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   await capture.contextMenu(session, item, "Rename");
   // The name turns into a contenteditable with its text selected, so typing

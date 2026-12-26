@@ -62,7 +62,7 @@ const windowOf = (local: Local): ranger.Ref => ({
 
 const createPlot = async (ranges: ranger.Ref[]): Promise<lineplot.LinePlot> => {
   const project = await client.projects.create({ name: uniqueName("project") });
-  return await client.lineplots.create({
+  return await client.linePlots.create({
     project: project.key,
     name: uniqueName("plot"),
     ranges,
@@ -115,7 +115,7 @@ describe("Range.SYNCHRONIZERS", () => {
       const mixed = await createPlot([savedRef, localRef, rolling]);
       const shown = await createPlot([windowOf(local), localRef]);
       const untouched = await createPlot([savedRef]);
-      const send = vi.spyOn(client.lineplots, "send");
+      const send = vi.spyOn(client.linePlots, "send");
       const { wrapper, store } = await createConsoleWrapper({
         client,
         preloadedState: {
@@ -131,19 +131,19 @@ describe("Range.SYNCHRONIZERS", () => {
         expect(store.getState()[Session.Range.SLICE_NAME].staticWindows).toEqual({}),
       );
       const reader = createTestClient();
-      expect((await reader.lineplots.retrieve(mixed.key)).ranges).toEqual([
+      expect((await reader.linePlots.retrieve(mixed.key)).ranges).toEqual([
         expect.objectContaining(savedRef),
         expect.objectContaining(rolling),
         expect.objectContaining(windowOf(local)),
       ]);
-      expect((await reader.lineplots.retrieve(shown.key)).ranges).toEqual([
+      expect((await reader.linePlots.retrieve(shown.key)).ranges).toEqual([
         expect.objectContaining(windowOf(local)),
       ]);
-      expect((await reader.lineplots.retrieve(untouched.key)).ranges).toEqual([
+      expect((await reader.linePlots.retrieve(untouched.key)).ranges).toEqual([
         expect.objectContaining(savedRef),
       ]);
       expect(send).not.toHaveBeenCalledWith(untouched.key, expect.anything());
-      expect(client.lineplots.hasUndo(mixed.key)).toBe(false);
+      expect(client.linePlots.hasUndo(mixed.key)).toBe(false);
       send.mockRestore();
     });
 
@@ -164,7 +164,7 @@ describe("Range.SYNCHRONIZERS", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current).toBe(true));
-      const { ranges } = await createTestClient().lineplots.retrieve(plot.key);
+      const { ranges } = await createTestClient().linePlots.retrieve(plot.key);
       expect(ranges).toEqual([
         expect.objectContaining({ variant: "key", key: local.key }),
       ]);
@@ -201,7 +201,7 @@ describe("Range.SYNCHRONIZERS", () => {
     it("should report a failed send and try the rewrite again", async () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       const send = vi
-        .spyOn(client.lineplots, "send")
+        .spyOn(client.linePlots, "send")
         .mockRejectedValue(new Error("send failed"));
       try {
         const local = createLocal();
@@ -231,7 +231,7 @@ describe("Range.SYNCHRONIZERS", () => {
       await waitFor(() => expect(result.current.verified).toBe(true));
       expect(rewritten()).toBe(false);
       expect(result.current.statuses).toEqual([]);
-      const { ranges } = await createTestClient().lineplots.retrieve(plot.key);
+      const { ranges } = await createTestClient().linePlots.retrieve(plot.key);
       expect(ranges).toEqual([
         expect.objectContaining({ variant: "key", key: local.key }),
       ]);
@@ -240,12 +240,12 @@ describe("Range.SYNCHRONIZERS", () => {
     it("should mark the rewrite done when a line plot is deleted first", async () => {
       const local = createLocal();
       const plot = await createPlot([{ variant: "key", key: local.key }]);
-      const retrieve = client.lineplots.retrieve.bind(client.lineplots);
+      const retrieve = client.linePlots.retrieve.bind(client.linePlots);
       const spy = vi
-        .spyOn(client.lineplots, "retrieve")
+        .spyOn(client.linePlots, "retrieve")
         .mockImplementationOnce(async (params) => {
           const plots = await retrieve(params);
-          await createTestClient().lineplots.delete(plot.key);
+          await createTestClient().linePlots.delete(plot.key);
           return plots;
         });
       try {
@@ -259,7 +259,7 @@ describe("Range.SYNCHRONIZERS", () => {
 
     it("should not mark the rewrite done when its pass ends", async () => {
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-      const send = vi.spyOn(client.lineplots, "send").mockReturnValue(gate);
+      const send = vi.spyOn(client.linePlots, "send").mockReturnValue(gate);
       try {
         const { unmount, rewritten } = await mountWithLocal();
         await waitFor(() => expect(send).toHaveBeenCalled());

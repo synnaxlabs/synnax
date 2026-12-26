@@ -95,11 +95,9 @@ class TestMultiprocessing:
             with pytest.raises(TypeError, match="Pass its key or name"):
                 pickle.dumps(record)
 
-    def test_open_streams(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
+    def test_open_streams(self, client: sy.Synnax, stored_channel: sy.Channel) -> None:
         """Should refuse to pickle a writer, streamer, iterator, or controller."""
-        keys = [c.key for c in indexed_pair]
+        keys = [stored_channel.key]
         with (
             client.open_writer(sy.Timestamp.now(), keys) as writer,
             client.open_streamer(keys) as streamer,
@@ -388,8 +386,11 @@ class TestPickle:
             core.shutdown()
             core.server_close()
         ctx = multiprocessing.get_context("spawn")
+        # Not apply_async: its result wakes get() before the result thread writes to
+        # the pool's notifier, and on Windows that write can overlap the write of
+        # Pool.__exit__. map_async writes first.
         with ctx.Pool(1) as pool, pytest.raises(error):
-            pool.apply_async(_check_client, (client,)).get(_TIMEOUT)
+            pool.map_async(_check_client, [client]).get(_TIMEOUT)
         with (
             ProcessPoolExecutor(1, mp_context=ctx) as executor,
             pytest.raises(error),

@@ -179,11 +179,10 @@ func (t *textBench) rename(b *testing.B, name string, pass *tree.TextPass) {
 	b.Helper()
 	ctx := b.Context()
 	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {
-		_, err := t.layer.Tree.ApplyRename(
+		_, err := t.layer.Tree.Apply(
 			ctx,
 			tx,
-			t.ch,
-			name,
+			t.layer.Tree.Rename(t.ch, name),
 			pass,
 			impact.ApplyOptions{},
 		)
@@ -206,10 +205,9 @@ func BenchmarkTextPass(b *testing.B) {
 				b.ReportAllocs()
 				name := channeltestutil.UniqueChannelName()
 				for b.Loop() {
-					if _, err := t.layer.Tree.PrepareRename(
+					if _, err := t.layer.Tree.Prepare(
 						b.Context(),
-						t.ch,
-						name,
+						t.layer.Tree.Rename(t.ch, name),
 					); err != nil {
 						b.Fatalf("failed to prepare: %v", err)
 					}
@@ -220,7 +218,9 @@ func BenchmarkTextPass(b *testing.B) {
 				for b.Loop() {
 					b.StopTimer()
 					name := channeltestutil.UniqueChannelName()
-					pass, err := t.layer.Tree.PrepareRename(b.Context(), t.ch, name)
+					pass, err := t.layer.Tree.Prepare(
+						b.Context(), t.layer.Tree.Rename(t.ch, name),
+					)
 					if err != nil {
 						b.Fatalf("failed to prepare: %v", err)
 					}
@@ -266,9 +266,7 @@ func BenchmarkTextPassAfterEdits(b *testing.B) {
 
 // BenchmarkFolderRename measures a folder rename with no prepared pass among 500
 // text-mode Arcs, 10 of which name a channel in the folder, by the count of channels in
-// the folder. A folder name that Arc cannot read in a path makes the rename record each
-// channel. The first rename to such a name cannot edit the 10 Arcs, so they keep the
-// old path, and the measured renames plan no text.
+// the folder. A spaced folder name makes each edit write the path in quotes.
 func BenchmarkFolderRename(b *testing.B) {
 	spaced := func() string { return "f " + channeltestutil.UniqueChannelName() }
 	for _, bc := range []struct {

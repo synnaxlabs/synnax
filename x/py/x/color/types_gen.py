@@ -24,12 +24,15 @@ class Band(BaseModel):
         threshold: Is the lowest value, in the value's units, that the band paints.
         color: Is the fill painted while the value is in the band.
         flashing: Is true when the fill blinks while the value is in the band.
+        normal: Is true when a value in the band is as it should be. Any other band with
+            a color marks a value that is off nominal.
     """
 
     key: str
     threshold: float
     color: Color
     flashing: bool = False
+    normal: bool = False
 
 
 class Scale(BaseModel):

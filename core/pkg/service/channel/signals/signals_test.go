@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -27,7 +28,8 @@ import (
 )
 
 type channelPayload struct {
-	Name string `json:"name"`
+	Name        string   `json:"name"`
+	Leaseholder node.Key `json:"leaseholder"`
 }
 
 // openStreamer opens a streamer on the signal channel with the given name and returns
@@ -77,14 +79,15 @@ var _ = Describe("Signals", func() {
 	It("Should propagate a channel creation to the set channel", func(ctx SpecContext) {
 		responses := openStreamer(ctx, "sy_channel_set")
 		ch := channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+			Name: UniqueChannelName(), DataType: telem.Float64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		receiveSeries(responses, func(g Gomega, s telem.Series) {
-			g.Expect(s.DecodeJSON[channelPayload]()).
-				To(ContainElement(HaveField("Name", ch.Name)))
+			g.Expect(s.DecodeJSON[channelPayload]()).To(ContainElement(
+				channelPayload{Name: ch.Name, Leaseholder: node.KeyBootstrapper},
+			))
 		})
 	})
 
@@ -93,7 +96,7 @@ var _ = Describe("Signals", func() {
 		func(ctx SpecContext) {
 			responses := openStreamer(ctx, "sy_channel_set")
 			ch := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+				Name: UniqueChannelName(), DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -118,7 +121,7 @@ var _ = Describe("Signals", func() {
 		) {
 			responses := openStreamer(ctx, "sy_channel_set")
 			ch := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+				Name: UniqueChannelName(), DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return write(ctx, channelSvc.NewWriter(tx), &ch)
@@ -150,7 +153,7 @@ var _ = Describe("Signals", func() {
 		"Should propagate a channel deletion to the delete channel",
 		func(ctx SpecContext) {
 			ch := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+				Name: UniqueChannelName(), DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)

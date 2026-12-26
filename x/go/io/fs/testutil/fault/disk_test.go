@@ -14,6 +14,7 @@ import (
 	"io"
 	"math/bits"
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -335,6 +336,37 @@ var _ = Describe("Read corruption", func() {
 		Entry("low", -0.1),
 		Entry("high", 1.1),
 	)
+})
+
+var _ = Describe("Zeros", func() {
+	It("Should hold no memory for zeros written over the zeros of a file", func() {
+		const size = 64 << 20
+		fs := MustSucceed(fault.New(fault.Config{}))
+		f := MustOpen(fs.Open("f.log", os.O_CREATE|os.O_RDWR))
+		zeros := make([]byte, 1<<20)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for off := int64(0); off < size; off += int64(len(zeros)) {
+			MustSucceed(f.WriteAt(zeros, off))
+		}
+		runtime.ReadMemStats(&after)
+		Expect(after.TotalAlloc - before.TotalAlloc).To(BeNumerically("<", 4<<20))
+		Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(size))
+	})
+
+	It("Should keep bytes written among zeros through a crash", func() {
+		fs := MustSucceed(fault.New(fault.Config{}))
+		f := MustOpen(fs.Open("f.log", os.O_CREATE|os.O_RDWR))
+		MustSucceed(f.WriteAt(make([]byte, 3*4096), 0))
+		MustSucceed(f.WriteAt([]byte("tacocat"), 4096+10))
+		MustSucceed(f.WriteAt(make([]byte, 4), 4096+12))
+		Expect(f.Sync()).To(Succeed())
+		Expect(fs.SyncDir("")).To(Succeed())
+		image := MustSucceed(fs.Crash(fault.CrashConfig{}))
+		want := make([]byte, 3*4096)
+		copy(want[4096+10:], "ta\x00\x00\x00\x00t")
+		Expect(xfs.ReadFile(image, "f.log")).To(Equal(want))
+	})
 })
 
 var _ = Describe("File ID", func() {

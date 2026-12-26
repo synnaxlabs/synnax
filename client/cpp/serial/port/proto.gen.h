@@ -261,7 +261,11 @@ inline std::pair<Line, x::errors::Error>
 Line::from_proto(const ::service::serial_port::pb::Line &pb) {
     Line cpp;
     cpp.baud_rate = pb.baud_rate();
-    cpp.data_bits = pb.data_bits();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.data_bits());
+        if (err) return {{}, err};
+        cpp.data_bits = v;
+    }
     {
         auto [v, err] = parity_from_pb(pb.parity());
         if (err) return {{}, err};

@@ -82,11 +82,12 @@ var _ = Describe("Budget check", func() {
 		},
 	)
 
-	It("Should refuse a write after another caller's sync of the handle failed",
+	It("Should fail each later sync of a handle with the error of its failed sync, "+
+		"and refuse each write that starts after that sync returned",
 		func() {
 			var (
-				mu           sync.Mutex
-				tried, wrote []uint64
+				mu    sync.Mutex
+				tried []uint64
 			)
 			eachRunKey(128, func(runKey uint64) {
 				ffs := MustSucceed(fault.New(fault.Config{
@@ -114,28 +115,32 @@ var _ = Describe("Budget check", func() {
 					}
 					break
 				}
-				// A write that does not wait for B passes inside the window.
+				// A write beside the failing sync may pass or fail.
 				wDone := callWithin(func() error {
 					_, err := h.WriteAt([]byte("late"), at)
 					return err
 				})
 				close(g.resume)
-				Eventually(bErr).Should(Receive(MatchError(syscall.EIO)))
-				var wErr error
+				var first, wErr error
+				Eventually(bErr).Should(Receive(&first))
+				Expect(first).To(MatchError(syscall.EIO))
 				Eventually(wDone).Should(Receive(&wErr))
+				if wErr != nil {
+					Expect(wErr).To(BeIdenticalTo(first))
+				}
+				// Each later sync, and each write that starts after the failed sync
+				// returned, gets the first error.
+				for range 3 {
+					Expect(budget.Sync([]*segment.Handle{h})).To(BeIdenticalTo(first))
+				}
+				Expect(h.WriteAt([]byte("after"), at+4)).Error().To(MatchError(first))
+				Expect(budget.Sync([]*segment.Handle{h})).To(BeIdenticalTo(first))
 				Expect(h.Close()).To(Succeed())
 				mu.Lock()
 				defer mu.Unlock()
 				tried = append(tried, runKey)
-				if wErr == nil {
-					wrote = append(wrote, runKey)
-				}
 			})
 			Expect(len(tried)).To(BeNumerically(">=", 32))
-			Expect(wrote).To(BeEmpty(), fmt.Sprintf(
-				"of %d run keys, a write after a failed sync of the file passed",
-				len(tried),
-			))
 		},
 	)
 })

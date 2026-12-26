@@ -16,6 +16,7 @@ import { graph } from "@/arc/graph";
 import { program } from "@/arc/program";
 import { text } from "@/arc/text";
 import { channel } from "@/channel";
+import { project } from "@/project";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
@@ -64,8 +65,20 @@ export interface Change extends z.infer<typeof changeZ> {}
 const calculationZSchema = z.object({
   /** channel is the key of the calculated channel. */
   channel: channel.keyZ,
+  /**
+   * primary is the key of the input whose stamps time the channel: each output takes
+   * the clock of the series of primary that it came from. It is zero when the channel
+   * has a clock of its own, and when the inputs pair by arrival, so the outputs have no
+   * clock.
+   */
+  primary: channel.keyZ,
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
+  /**
+   * cumulative is true when a value of the channel depends on every sample since the
+   * calculation started, so a read of stored samples cannot give a live value.
+   */
+  cumulative: z.boolean().default(false),
 });
 type CalculationZSchema = typeof calculationZSchema;
 export interface CalculationZ extends CalculationZSchema {}
@@ -131,6 +144,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
   directories?: string[];
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -140,6 +154,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     name: filter.stringZ.optional(),
     /** directories matches the Arcs in any of the given directories. */
     directories: zod.nullToUndefined(z.uuid().array()),
+    /** projects matches the Arcs in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -175,6 +191,8 @@ const baseZSchema = z.object({
    * each node config holds its own.
    */
   writes: channel.keyZ.array().default(() => []),
+  /** project is the project that holds the Arc. Absent when the Arc is global. */
+  project: project.keyZ.optional(),
 });
 type BaseZSchema = typeof baseZSchema;
 export interface BaseZ extends BaseZSchema {}

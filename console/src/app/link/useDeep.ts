@@ -20,16 +20,19 @@ import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Link } from "@/feature/link";
 import { Log } from "@/feature/log";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
+import { RTSP } from "@/feature/rtsp";
 import { Schematic } from "@/feature/schematic";
 import { Serial } from "@/feature/serial";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { Video } from "@/feature/video";
 import { WebSocket } from "@/feature/websocket";
 import { Session } from "@/session";
 
@@ -50,16 +53,19 @@ const useLinks = (): void => {
       labjack_device: LabJack.Device.useLink(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
+      logix_controller: Logix.Controller.useLink(),
       modbus_server: Modbus.Server.useLink(),
       ni_device: NI.Device.useLink(),
       project: Project.useLink(),
       range: Range.useLink(),
+      rtsp_camera: RTSP.Camera.useLink(),
       schematic: Schematic.useLink(),
       serial_port: Serial.Port.useLink(),
       table: Table.useLink(),
       task: Task.useLink(),
       tcp_server: TCP.Server.useLink(),
       udp_socket: UDP.Socket.useLink(),
+      video: Video.useLink(),
       websocket_server: WebSocket.Server.useLink(),
       can_bus: CAN.Bus.useLink(),
     },

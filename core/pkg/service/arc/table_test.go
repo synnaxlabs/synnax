@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -47,7 +46,7 @@ var _ = Describe("OpenTable", func() {
 	It("Should migrate stored v3 Arcs with its parser config", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		chain := versions.NewMigrations(uuid.New(), parser.Config{})
+		chain := versions.NewMigrations(uuid.New())
 		swap := slices.IndexFunc(chain, func(m gorp.Migration) bool {
 			return m.Key() == "v61_swap_brackets"
 		})
@@ -64,10 +63,7 @@ var _ = Describe("OpenTable", func() {
 		}
 		Expect(gorp.NewCreate[v3.Key, *v3.Arc]().Entry(&seed).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{
-			DB:     db,
-			Parser: parser.Config{AllowDashedNames: true},
-		}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 		var stored arc.Arc
 		Expect(gorp.BindValue(gorp.NewRetrieve[arc.Key, *arc.Arc]().
 			Where(gorp.MatchKeys[arc.Key, *arc.Arc](seed.Key)), &stored).
@@ -81,19 +77,5 @@ var _ = Describe("OpenTable", func() {
 	It("Should reject a config with no DB", func(ctx SpecContext) {
 		Expect(arc.OpenTable(ctx, arc.TableConfig{})).Error().
 			To(MatchError(ContainSubstring("db: must be non-nil")))
-	})
-})
-
-var _ = Describe("TableConfig", func() {
-	dashed := parser.Config{AllowDashedNames: true}
-
-	It("Should take a non-zero parser config", func() {
-		Expect(arc.TableConfig{}.Override(arc.TableConfig{Parser: dashed}).Parser).
-			To(Equal(dashed))
-	})
-
-	It("Should keep its parser config over a zero one", func() {
-		Expect(arc.TableConfig{Parser: dashed}.Override(arc.TableConfig{}).Parser).
-			To(Equal(dashed))
 	})
 })

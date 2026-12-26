@@ -13,3 +13,8 @@
     position: fixed;
     inset: 0;
 }
+
+.console-vis__inline-canvas {
+    width: 100%;
+    height: 100%;
+}

@@ -1,0 +1,10 @@
+2026-12-18T14:08:12.7555041Z ##[group]Run .github/scripts/auto_merge.sh "$PR"
+2026-12-18T14:08:12.7569998Z shell: /usr/bin/bash -e {0}
+2026-12-18T14:08:12.7571374Z env:
+2026-12-18T14:08:12.7581377Z   PR: 12542
+2026-12-18T14:08:12.7582446Z ##[endgroup]
+2026-12-18T14:08:13.3650076Z gh-rest: job=1 remaining=14980 used=20
+2026-12-18T14:08:15.0355416Z ! The merge strategy for main is set by the merge queue
+2026-12-18T14:08:15.0356423Z GraphQL: Auto-merge is not supported for stacked pull requests. (enablePullRequestAutoMerge)
+2026-12-18T14:08:15.0389348Z ##[error]Process completed with exit code 1.
+2026-12-18T14:08:15.1000000Z Post job cleanup.

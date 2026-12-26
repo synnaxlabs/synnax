@@ -14,6 +14,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -23,10 +24,9 @@ import (
 // becomes `name(...)`. An expression call `name(...)` that starts a flow node or stage
 // item becomes `(name(...))`, since the current grammar reads it as a flow call.
 // Comments, strings and layout are kept. A bracket with no match leaves its construct
-// unchanged. Text already in the current grammar is not valid input. cfgs sets how
-// names lex, as in parser.Parse.
-func SwapBrackets(src string, cfgs ...parser.Config) string {
-	s := newStream(src, parser.ConfigOf(cfgs...))
+// unchanged. Text already in the current grammar is not valid input.
+func SwapBrackets(src string) string {
+	s := newStream(src, channelv1.StoredConfig(src))
 	e := editor{
 		src:     []rune(src),
 		replace: map[int]rune{},

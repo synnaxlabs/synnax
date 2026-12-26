@@ -1054,19 +1054,14 @@ type Device struct {
 	// identifier is the prefix of the device's channel names. The device is unconfigured
 	// while it is empty.
 	Identifier string `protobuf:"bytes,6,opt,name=identifier,proto3" json:"identifier,omitempty"`
-	// read_index is the index channel of the channels that the device reads into.
-	ReadIndex *uint32 `protobuf:"varint,7,opt,name=read_index,json=readIndex,proto3,oneof" json:"read_index,omitempty"`
-	// write_state_index is the index channel of the state channels of the device's
-	// outputs.
-	WriteStateIndex *uint32 `protobuf:"varint,8,opt,name=write_state_index,json=writeStateIndex,proto3,oneof" json:"write_state_index,omitempty"`
 	// status is the current operational status of the device.
-	Status *pb.Status `protobuf:"bytes,9,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// model is the model of the device. It selects the ports the device has.
-	Model Model `protobuf:"varint,10,opt,name=model,proto3,enum=service.labjack_device.pb.Model" json:"model,omitempty"`
+	Model Model `protobuf:"varint,8,opt,name=model,proto3,enum=service.labjack_device.pb.Model" json:"model,omitempty"`
 	// ports holds the channel maps and the accessories of the device's model.
-	Ports *Ports `protobuf:"bytes,11,opt,name=ports,proto3" json:"ports,omitempty"`
+	Ports *Ports `protobuf:"bytes,9,opt,name=ports,proto3" json:"ports,omitempty"`
 	// group is the group the device sits in, if any.
-	Group         *string `protobuf:"bytes,12,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,10,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1141,20 +1136,6 @@ func (x *Device) GetIdentifier() string {
 		return x.Identifier
 	}
 	return ""
-}
-
-func (x *Device) GetReadIndex() uint32 {
-	if x != nil && x.ReadIndex != nil {
-		return *x.ReadIndex
-	}
-	return 0
-}
-
-func (x *Device) GetWriteStateIndex() uint32 {
-	if x != nil && x.WriteStateIndex != nil {
-		return *x.WriteStateIndex
-	}
-	return 0
 }
 
 func (x *Device) GetStatus() *pb.Status {
@@ -2170,7 +2151,7 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x93\x04\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x9f\x03\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -2181,19 +2162,14 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"connection\x12\x1e\n" +
 	"\n" +
 	"identifier\x18\x06 \x01(\tR\n" +
-	"identifier\x12\"\n" +
-	"\n" +
-	"read_index\x18\a \x01(\rH\x00R\treadIndex\x88\x01\x01\x12/\n" +
-	"\x11write_state_index\x18\b \x01(\rH\x01R\x0fwriteStateIndex\x88\x01\x01\x126\n" +
-	"\x06status\x18\t \x01(\v2\x19.service.status.pb.StatusH\x02R\x06status\x88\x01\x01\x126\n" +
-	"\x05model\x18\n" +
-	" \x01(\x0e2 .service.labjack_device.pb.ModelR\x05model\x126\n" +
-	"\x05ports\x18\v \x01(\v2 .service.labjack_device.pb.PortsR\x05ports\x12\x19\n" +
-	"\x05group\x18\f \x01(\tH\x03R\x05group\x88\x01\x01B\r\n" +
-	"\v_read_indexB\x14\n" +
-	"\x12_write_state_indexB\t\n" +
+	"identifier\x126\n" +
+	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x126\n" +
+	"\x05model\x18\b \x01(\x0e2 .service.labjack_device.pb.ModelR\x05model\x126\n" +
+	"\x05ports\x18\t \x01(\v2 .service.labjack_device.pb.PortsR\x05ports\x12\x19\n" +
+	"\x05group\x18\n" +
+	" \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"E\n" +
+	"\x06_groupJ\x04\b\v\x10\f\"E\n" +
 	"\tWhereList\x128\n" +
 	"\x06values\x18\x01 \x03(\v2 .service.labjack_device.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -2231,7 +2207,7 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\x02in\x18\x02 \x01(\v2&.service.labjack_device.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\x81\x05\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x87\x05\n" +
 	"\x05Where\x126\n" +
 	"\x03and\x18\x01 \x01(\v2$.service.labjack_device.pb.WhereListR\x03and\x124\n" +
 	"\x02or\x18\x02 \x01(\v2$.service.labjack_device.pb.WhereListR\x02or\x127\n" +
@@ -2251,7 +2227,7 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\x06_modelB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_grouped\"\xe8\x05\n" +
+	"\b_groupedJ\x04\b\v\x10\f\"\xe8\x05\n" +
 	"\x0ePortsT4Payload\x12]\n" +
 	"\fanalog_input\x18\x01 \x03(\v2:.service.labjack_device.pb.PortsT4Payload.AnalogInputEntryR\vanalogInput\x12`\n" +
 	"\ranalog_output\x18\x02 \x03(\v2;.service.labjack_device.pb.PortsT4Payload.AnalogOutputEntryR\fanalogOutput\x12`\n" +

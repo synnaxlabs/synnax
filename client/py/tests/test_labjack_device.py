@@ -87,7 +87,9 @@ class TestDeviceClient:
     def test_dispatch_other_model(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should refuse an action that changes the model."""
         created = client.labjack.devices.create(new_device(rack))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="model: cannot change from t7 to t4"
+        ):
             client.labjack.devices.dispatch(
                 created.key,
                 labjack.device.set(
@@ -114,7 +116,7 @@ class TestDeviceClient:
     def test_rename_empty(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should refuse an empty name and keep the stored name."""
         created = client.labjack.devices.create(new_device(rack))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="name: required"):
             client.labjack.devices.rename(created.key, "")
         assert client.labjack.devices.retrieve(created.key).name == created.name
 
@@ -190,7 +192,7 @@ class TestDeviceClient:
     def test_retrieve_none_key(self, client: sy.Synnax) -> None:
         """Should raise a ValidationError for a None key."""
         missing: Any = None
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="key is None"):
             client.labjack.devices.retrieve(key=missing)
 
     def test_create_existing_key(self, client: sy.Synnax, rack: sy.Rack) -> None:

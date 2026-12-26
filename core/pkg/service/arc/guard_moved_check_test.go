@@ -16,12 +16,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/crdt"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -42,25 +40,8 @@ var _ = Describe(
 		// overwrite replaces the text of the Arc with key by raw.
 		overwrite := func(ctx SpecContext, key arc.Key, raw string) {
 			GinkgoHelper()
-			doc := textOf(retrieve(ctx, key)).Doc
 			editor++
-			client := crdt.New(editor)
-			client.Load(doc.Inserts, doc.Deletes)
-			deletes := client.Delete(0, client.Len())
-			inserts := client.Insert(0, raw)
-			acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-			for _, op := range deletes {
-				acts = append(
-					acts,
-					arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}),
-				)
-			}
-			for _, op := range inserts {
-				acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-					ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-				}))
-			}
-			Expect(dispatch(ctx, key, "guard_moved", acts)).To(Succeed())
+			replaceText(ctx, retrieve(ctx, key), editor, "guard_moved", raw)
 		}
 
 		// refused stores an Arc that reads the path of a channel in a folder, waits for
@@ -83,15 +64,7 @@ var _ = Describe(
 					Text: text.Text{Raw: "func f() f32 { return " + path + " }"},
 				}},
 			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			key := a.Base().Key
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, key)
-				})).To(Succeed())
-			})
+			key := createScoped(ctx, &a)
 			Eventually(reads(ctx, key)).Should(Equal([]channel.Key{nested.Key()}))
 			bare := "func f() f32 { return " + name + " }"
 			overwrite(ctx, key, bare)

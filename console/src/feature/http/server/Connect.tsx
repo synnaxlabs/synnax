@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, type tls } from "@synnaxlabs/client";
+import { TimeSpan } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
-import { Select } from "@synnaxlabs/lyra/select";
-import { deep } from "@synnaxlabs/x";
+import { Status } from "@synnaxlabs/lyra/status";
+import type { Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
@@ -23,16 +23,16 @@ import {
   formPath,
   type formSchema,
   INITIAL_VALUES,
+  type RetrieveQuery,
   useForm,
 } from "@/feature/http/server/queries";
+import { testConnection } from "@/feature/http/server/testConnection";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { HTTP as PlatformHTTP } from "@/platform/http";
 import { Rack } from "@/platform/rack";
 import { TLS } from "@/platform/tls";
-
-const tlsPath = deep.variant(formPath.transport, "type", "tls");
 
 /** The connect form of a typed HTTP server. Closes with the key of the server. */
 const Connect = ({
@@ -42,6 +42,30 @@ const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
   const { capture } = Analytics.use();
+  const addStatus = Status.useAdder();
+  // A failed test does not block the save: the server can be down, or not yet
+  // reachable from the Driver. A warning shows the failure after the form closes.
+  const warnOnFailedTest = async ({
+    client,
+    value,
+  }: Flux.FormBeforeSaveParams<RetrieveQuery, typeof formSchema>): Promise<boolean> => {
+    const { key: _, status: __, ...server } = value();
+    let failure: string;
+    try {
+      const res = await testConnection(client, server);
+      if (res.variant !== "error") return true;
+      failure = [res.message, res.description].filter(Boolean).join(": ");
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    }
+    addStatus({
+      variant: "warning",
+      name: server.name,
+      message: "Failed to connect to server",
+      description: failure,
+    });
+    return true;
+  };
   const {
     form,
     save,
@@ -50,6 +74,7 @@ const Connect = ({
   } = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
+    beforeSave: warnOnFailedTest,
     afterSave: ({ get }) => {
       if (deviceKey == null)
         capture("device_connected", { integration: Device.INTEGRATION_KEY });
@@ -89,28 +114,11 @@ const Connect = ({
                 padHelpText={false}
                 inputProps={BASE_PATH_INPUT_PROPS}
               />
-              <Form.Field
-                path={formPath.transport.type}
-                label="Transport"
-                padHelpText={false}
-              >
-                {({ value }) => (
-                  <SelectTransport
-                    value={value}
-                    onChange={(type: tls.TransportType) =>
-                      form.set(
-                        formPath.transport,
-                        type === "tls"
-                          ? { type, serverTrust: { type: "system_roots" } }
-                          : { type },
-                      )
-                    }
-                  />
-                )}
-              </Form.Field>
-              {transportType === "tls" && (
-                <TLS.Field path={tlsPath} rack={rack} name={name} />
-              )}
+              <TLS.TransportButtonsField
+                path={formPath.transport}
+                rack={rack}
+                name={name}
+              />
               <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Authentication">
@@ -128,14 +136,12 @@ const Connect = ({
                   label="Timeout"
                   padHelpText={false}
                 >
-                  {({ value, onChange, ...p }) => (
+                  {(p) => (
                     <Input.TimeSpan
                       {...p}
                       inline
                       unit={TimeSpan.SECOND}
                       precision={TimeSpan.NANOSECOND}
-                      value={value}
-                      onChange={onChange}
                       check={checkTimeout}
                     />
                   )}
@@ -205,10 +211,3 @@ const checkTimeout = (span: TimeSpan): string | null => {
   if (span.greaterThan(TimeSpan.HOUR)) return "Timeout must be 1h or less";
   return null;
 };
-
-const SelectTransport = (props: Select.ButtonsProps<tls.TransportType>) => (
-  <Select.Buttons<tls.TransportType> {...props}>
-    <Select.Item<tls.TransportType> itemKey="tls">TLS</Select.Item>
-    <Select.Item<tls.TransportType> itemKey="plaintext">Plain text</Select.Item>
-  </Select.Buttons>
-);

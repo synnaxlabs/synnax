@@ -9,6 +9,7 @@
 
 import type { aether } from "@/aether/aether";
 import { canvas } from "@/vis/canvas/aether";
+import { render } from "@/vis/render";
 
 import type { RendererInfo } from "./protocol";
 
@@ -43,6 +44,7 @@ export const createCanvas = (
       super.afterUpdate(ctx);
       if (this.posted || !this.state.bootstrapped) return;
       this.posted = true;
-      post(readRenderer(this.renderCtx?.gl ?? null));
+      const { renderCtx } = this;
+      post(readRenderer(renderCtx instanceof render.GLContext ? renderCtx.gl : null));
     }
   };

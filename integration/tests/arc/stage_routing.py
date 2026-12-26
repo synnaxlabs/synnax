@@ -9,7 +9,7 @@
 
 import synnax as sy
 from framework.utils import (
-    create_indexed_pair,
+    create_channel,
     create_virtual_channel,
     create_virtual_channels,
 )
@@ -173,10 +173,8 @@ class StageRouting(ArcCase):
     ]
 
     def setup(self) -> None:
-        create_indexed_pair(self.client, "routing_flag", data_type=sy.DataType.BOOLEAN)
-        create_indexed_pair(
-            self.client, "routing_sensor", data_type=sy.DataType.FLOAT64
-        )
+        create_channel(self.client, "routing_flag", data_type=sy.DataType.BOOLEAN)
+        create_channel(self.client, "routing_sensor", data_type=sy.DataType.FLOAT64)
         create_virtual_channel(
             self.client, "routing_stage_log", data_type=sy.DataType.STRING
         )
@@ -191,14 +189,10 @@ class StageRouting(ArcCase):
         super().setup()
 
     def _write_flag(self, value: int) -> None:
-        self.writer.write(
-            {"routing_flag_time": sy.Timestamp.now(), "routing_flag": value}
-        )
+        self.writer.write({"time": sy.Timestamp.now(), "routing_flag": value})
 
     def _write_sensor(self, value: float) -> None:
-        self.writer.write(
-            {"routing_sensor_time": sy.Timestamp.now(), "routing_sensor": value}
-        )
+        self.writer.write({"time": sy.Timestamp.now(), "routing_sensor": value})
 
     def _advance(self) -> None:
         self.writer.write("next_cmd", 1)

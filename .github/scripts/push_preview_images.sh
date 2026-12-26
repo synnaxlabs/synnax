@@ -48,17 +48,28 @@ if [[ -n ${COMMIT:-} ]]; then
     note="This pull request changes no Go code, so the Core comes from main at $COMMIT."
 fi
 
+# The registry sometimes does not answer, so a push gets three tries.
+push() {
+    local attempt
+    for attempt in 1 2 3; do
+        docker push --quiet "$1" && return
+        [[ $attempt == 3 ]] || sleep $((attempt * 10))
+    done
+    echo "Could not push $1 after 3 attempts" >&2
+    return 1
+}
+
 docker load --quiet --input "$IMAGES/core.tar"
 docker tag synnax-preview:core "$image"
 docker load --quiet --input "$IMAGES/sample.tar"
 docker tag synnax-preview:sample "$image-sample"
-docker push --quiet "$image"
-docker push --quiet "$image-sample"
+push "$image"
+push "$image-sample"
 
 if [[ ${DRIVER_FOUND:-} == true ]]; then
     docker load --quiet --input "$IMAGES/devices.tar"
     docker tag synnax-preview:devices "$image-devices"
-    docker push --quiet "$image-devices"
+    push "$image-devices"
     devices=true
 fi
 

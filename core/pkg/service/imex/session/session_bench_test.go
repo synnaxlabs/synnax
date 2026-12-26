@@ -209,7 +209,7 @@ func createBenchSchematic(
 			return err
 		}
 		for i := range n {
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = keys[i%sharedKeys]
 			sch.Nodes = append(sch.Nodes, schematic.Node{

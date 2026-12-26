@@ -695,6 +695,10 @@ inline const x::errors::Error STREAM_IS_ACTIVE = CRITICAL_ERROR.sub("STREAM_IS_A
 inline const x::errors::Error STREAM_NOT_RUNNING = CRITICAL_ERROR.sub(
     "STREAM_NOT_RUNNING"
 );
+/// @brief the firmware of the device is older than the register.
+inline const x::errors::Error OLD_FIRMWARE = CRITICAL_ERROR.sub("LJME_OLD_FIRMWARE");
+/// @brief the constants file of the installed LJM has no register with the name.
+inline const x::errors::Error INVALID_NAME = CRITICAL_ERROR.sub("LJME_INVALID_NAME");
 inline const x::errors::Error LJME_AUTO_IPS_FILE_NOT_FOUND = CRITICAL_ERROR.sub(
     "LJME_AUTO_IPS_FILE_NOT_FOUND"
 );

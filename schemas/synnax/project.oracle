@@ -7,34 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/group"
 import "schemas/x/filter"
 import "schemas/x/patch"
 
-@go output "core/pkg/service/project"
-@py output "client/py/synnax/project"
-@ts output "client/ts/src/project"
+@cpp output "client/cpp/project"
+@go output  "core/pkg/service/project"
+@py output  "client/py/synnax/project"
+@ts output  "client/ts/src/project"
 
 Key = uuid {
     @doc value "is a unique identifier for a project, represented as a UUID."
 }
 
 Project struct {
-    key   Key = create {
+    key  Key = create {
         @doc value "is the unique identifier for this project."
         @key
     }
-    name  string     {
+    name string {
         @doc value    "is a human-readable name for the project."
         @index sorted
         @search
-    }
-    group group.Key? {
-        @doc value     "is the group the project sits in, if any."
-        @group pinned
-        @group scope   project
-        @ref kind      place
-        @ref on_delete detach
     }
 
     action Create {
@@ -54,6 +47,7 @@ Project struct {
 
     action Move = patch.Move
 
+    @cpp omit
     @create
     @doc value     """
         is a named, persistable container that groups the panels of the Console
@@ -68,13 +62,9 @@ Project struct {
 
 Where filter Project {
     key
-    groups  group.Key[] {
-        @doc value "matches the projects in any of the given groups."
-    }
-    grouped bool        {
-        @doc value "matches the projects in a group, or in no group when false."
-    }
+    name
 
+    @cpp omit
     @doc value         "is a filter that selects projects."
     @go request_output "core/pkg/api/project"
 }

@@ -15,6 +15,9 @@
 #include "client/cpp/websocket/server/proto.gen.h"
 #include "client/cpp/websocket/server/server.h"
 
+#include "core/pkg/api/websocket/server/pb/websocket_server.pb.h"
+#include "core/pkg/transport/grpc/websocket/server/server.pb.h"
+
 namespace synnax::websocket::server {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,

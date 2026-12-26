@@ -37,6 +37,22 @@ type segment struct {
 	dest uint8
 }
 
+// PayloadLength returns the number of bytes of each payload of p: its length, or else
+// the end of its last field, as the encoder sizes it. It skips a field whose bits are
+// not valid, which Check reports.
+func PayloadLength(p BinaryPayload) int {
+	if p.Length != nil {
+		return int(*p.Length)
+	}
+	n := 0
+	for _, f := range p.Fields {
+		if r, err := NewBitRange(f.Base()); err == nil {
+			n = max(n, r.End())
+		}
+	}
+	return n
+}
+
 // NewBitRange returns the bit range of f, whose start bit is numbered as in a DBC file.
 // It returns an error wrapping validate.ErrValidation when the bit length is not from 1
 // to 64, or the byte order is unknown.
@@ -123,7 +139,8 @@ func (r *BitRange) CheckLength(p BinaryPayload) error {
 // matches, as many bits wide as the range. Two field identifiers match the same
 // payloads when both results are equal. It returns an error wrapping
 // validate.ErrValidation when the field does not exist, is a float field, has an
-// invalid layout, ends past the payload length, or cannot hold the identifier value.
+// invalid layout, or ends past the payload length, or when the identifier has no value
+// or a value the field cannot hold.
 func IdentifierBits(id FieldIdentifier, p BinaryPayload) (BitRange, uint64, error) {
 	i := slices.IndexFunc(p.Fields, func(f BinaryField) bool {
 		return f.Base().Key == id.Field
@@ -146,6 +163,11 @@ func IdentifierBits(id FieldIdentifier, p BinaryPayload) (BitRange, uint64, erro
 	}
 	if err != nil {
 		return BitRange{}, 0, errors.Wrapf(err, "field %s", b.Name)
+	}
+	if id.Value.Variant == nil {
+		return BitRange{}, 0, errors.Wrapf(
+			validate.ErrValidation, "field %s: the identifier has no value", b.Name,
+		)
 	}
 	raw, fits := RawBits(f, id.Value)
 	if !fits {

@@ -10,6 +10,7 @@
 package group
 
 import (
+	"context"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -18,12 +19,24 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Sibling is the name of a record or a group in the group with key Parent, or at the
-// top when Parent is the zero key. A namespaced scope keeps each Sibling unique among
-// its records and its groups.
+// Sibling is the place of a record or a group: its name in the group with key Parent,
+// or at the top of a tree when Parent is the zero key. A namespaced scope has one
+// Core-wide tree and one for each project. It keeps each Sibling unique among its
+// records and its groups, and a name at the top of the Core-wide tree is at the top of
+// no project.
 type Sibling struct {
-	Parent Key
-	Name   string
+	// Project is the project whose tree has Name at its top, and the zero key in a
+	// group and at the top of the Core-wide tree.
+	Project uuid.UUID
+	Parent  Key
+	Name    string
+}
+
+// Unowned implements gorp.Owned. The owner of a Sibling is its project.
+func (s Sibling) Unowned() (Sibling, bool) {
+	owned := s.Project != uuid.Nil()
+	s.Project = uuid.Nil()
+	return s, owned
 }
 
 // SiblingSpace returns the name of the unique space of the siblings of scope.
@@ -37,7 +50,7 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 	scope resource.Type,
 	sibling func(E) Sibling,
 ) *gorp.UniqueIndex[K, E, Sibling] {
-	return gorp.NewUniqueIndex(
+	return gorp.NewOwnedUniqueIndex(
 		"sibling",
 		SiblingSpace(scope),
 		func(e E) (Sibling, bool) { return sibling(e), true },
@@ -45,8 +58,10 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 }
 
 // SiblingError returns err as a validation error that names the kind of the holder of
-// the name when err is a clash of sibling names, and returns err unchanged otherwise.
-// errors.As finds the gorp.UniqueError of the clash in the error.
+// the name, and its tier when the clash is between a project and the Core-wide tree,
+// when err is a clash of sibling names. It returns err unchanged otherwise. errors.As
+// finds the gorp.UniqueError of the clash in the error, whose Held is the Sibling of
+// the holder, with its project.
 func SiblingError(err error) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {
@@ -56,13 +71,19 @@ func SiblingError(err error) error {
 	if !ok {
 		return err
 	}
-	where := "in the same group"
-	if s.Parent == uuid.Nil() {
-		where = "at the top level"
+	held, _ := clash.Held.(Sibling)
+	var where string
+	switch {
+	case s.Parent != uuid.Nil():
+		where = " in the same group"
+	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
+		where = " in a project"
+	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
+		where = " in the Core-wide part"
 	}
 	return validate.PathedError(validate.WithCause(
 		err,
-		"a %s named '%s' already exists %s",
+		"a %s named %s already exists%s",
 		clash.Holder.Table,
 		s.Name,
 		where,
@@ -87,31 +108,99 @@ func newSiblingIndexes() map[resource.Type]siblingIndex {
 // newSiblingIndex returns the index that keeps the names of the groups of the
 // namespaced scope unique among siblings, compared as stored: the rule of the scope
 // (ServiceConfig.NameRules) puts each name in its stored form. A group of that scope
-// sits at the top or in a group, since only a pinned scope takes another parent. The
-// index exempts a group whose parent is not a group, as it has no place among siblings.
+// sits at the top of the Core-wide tree or of a project, or in a group. The index
+// exempts a group with any other parent, as it has no place among siblings.
 func newSiblingIndex(scope resource.Type) siblingIndex {
-	return gorp.NewUniqueIndex(
+	return gorp.NewOwnedUniqueIndex(
 		"sibling_"+string(scope),
 		SiblingSpace(scope),
 		func(g *Group) (Sibling, bool) {
 			if g.Scope != scope {
 				return Sibling{}, false
 			}
-			s := Sibling{Name: g.Name}
-			if g.Parent == nil {
-				return s, true
-			}
-			if g.Parent.Type != resource.TypeGroup {
-				return Sibling{}, false
-			}
-			parent, err := KeyFromResourceID(*g.Parent)
-			if err != nil {
-				// A raw write can store a malformed key. The group stays out of the
-				// index, so the Core still opens over it.
-				return Sibling{}, false
-			}
-			s.Parent = parent
-			return s, true
+			return siblingOf(*g)
 		},
+	)
+}
+
+// siblingOf returns the place of g among the siblings of its scope, and false when the
+// parent of g is neither a group nor a project. A raw write can store a malformed
+// parent key. That group has no place either, so the Core still opens over it.
+func siblingOf(g Group) (Sibling, bool) {
+	s := Sibling{Name: g.Name}
+	if g.Parent == nil {
+		return s, true
+	}
+	var err error
+	if g.Parent.Type == resource.TypeGroup {
+		s.Parent, err = KeyFromResourceID(*g.Parent)
+		return s, err == nil
+	}
+	if g.Parent.Type == resource.TypeProject {
+		s.Project, err = uuid.Parse(g.Parent.Key)
+		return s, err == nil
+	}
+	return Sibling{}, false
+}
+
+// CheckRename returns the error that Writer.Rename of the group key to name returns for
+// a name that the rule of its scope refuses, or a name that a member or a group beside
+// the group holds, as seen by snap. It returns nil for a name whose holder allowed
+// refuses, so that its answer names no record that the caller cannot see. A nil allowed
+// accepts each record.
+func (s *Service) CheckRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	name string,
+	allowed func(resource.ID) (bool, error),
+) error {
+	var g Group
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&g).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	if name == g.Name {
+		return nil
+	}
+	stored := g.Name
+	g.Name = name
+	if err := checkName(s.cfg.NameRules, &g); err != nil {
+		return err
+	}
+	if g.Name == stored {
+		return nil
+	}
+	return SiblingError(s.CheckArrivals(ctx, snap, ArrivalsOf(g), nil, allowed))
+}
+
+// CheckMove returns the error that Writer.SetParent of the groups keys to the group
+// parent, or to the top for nil, returns for a name that a member or a group in parent
+// holds, or that two of the groups share, as seen by snap. It passes over a name whose
+// holder allowed refuses, as CheckRename does. A nil allowed accepts each record.
+func (s *Service) CheckMove(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []Key,
+	parent *Key,
+	allowed func(resource.ID) (bool, error),
+) error {
+	var moving []Group
+	if err := s.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&moving).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	for i := range moving {
+		moving[i].Parent = nil
+		if parent != nil {
+			moving[i].Parent = new(ResourceID(*parent))
+		}
+	}
+	return SiblingError(
+		s.CheckArrivals(ctx, snap, ArrivalsOf(moving...), nil, allowed),
 	)
 }

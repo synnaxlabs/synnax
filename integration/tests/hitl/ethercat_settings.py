@@ -12,8 +12,8 @@ station. The Driver reads the settings of a slave again when its bus stops, so e
 checks the values that the card holds after its tasks stop."""
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax.ethercat.slave import CatalogInput, Setting
-from tests.driver.task import create_channel, create_index
 from tests.hitl.ethercat import START_TIMEOUT, STGS, TasksCase, position, prepare_bus
 
 CHANGED = ("Range", "Low-pass filter")
@@ -157,9 +157,8 @@ class EtherCATSettings(TasksCase):
             if p.index == entry.index and p.sub_index == entry.sub_index
         )
         data_type = sy.DataType(pdo.data_type)
-        # Two tasks that run at once cannot write one index.
+        # Two tasks that run at once cannot write one channel.
         name = f"hitl_ethercat_settings_input_{n + 1}"
-        index = create_index(self.client, f"{name}_time")
         tsk = sy.ethercat.ReadTask(
             name=f"HITL EtherCAT Settings {label}",
             sample_rate=100 * sy.Rate.HZ,
@@ -174,8 +173,7 @@ class EtherCATSettings(TasksCase):
                         self.client,
                         name=name,
                         data_type=data_type,
-                        index=index.key,
-                    ),
+                    ).key,
                 )
             ],
             startup_parameters=(

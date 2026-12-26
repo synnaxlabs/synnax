@@ -132,7 +132,26 @@ describe("lookups", () => {
   });
 });
 
-describe("lookupOf", () => {
+describe("paramsZ", () => {
+  it("should hold keys and paths in one list", () => {
+    expect(channel.paramsZ.parse([12, "stand.pt", "12"])).toEqual([
+      12,
+      "stand.pt",
+      "12",
+    ]);
+  });
+
+  it("should hold lookups and payloads in one list", () => {
+    const payload = channel.payloadZ.parse({
+      key: 7,
+      name: "pressure",
+      dataType: DataType.FLOAT32,
+    });
+    expect(channel.paramsZ.parse(["time", payload, 12])).toEqual(["time", 7, 12]);
+  });
+});
+
+describe("recordLookup", () => {
   it.each([
     ["12", 12],
     ["0012", 12],
@@ -142,6 +161,6 @@ describe("lookupOf", () => {
     [" 12", " 12"],
     ["stand.pt", "stand.pt"],
   ])("should read %j as %j", (text, lookup) => {
-    expect(channel.lookupOf(text)).toEqual(lookup);
+    expect(channel.recordLookup(text)).toEqual(lookup);
   });
 });

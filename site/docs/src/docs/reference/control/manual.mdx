@@ -1,21 +1,24 @@
 ---
-title: "Control hardware from a schematic"
+title: "Control hardware by hand"
 description:
-  "Take control, command valves and buttons, and release control from a schematic."
+  "Take control, command valves and buttons, and release control from a schematic or a
+  table."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Video } from "@/components/media/Media";
 import { Edition } from "@/components/edition";
-import ControlChip from "@/components/console/ControlChip.astro";
+import ControlIcon from "@/components/console/ControlIcon.astro";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 An operator commands hardware by clicking symbols on a
-[schematic](/reference/visualize/schematics). The schematic writes to the command
-channel of each symbol, and a write task sends the command to the device. Schematics are
-the only place in the Console where you control hardware by hand.
+[schematic](/reference/visualize/schematics), or cells in a
+[table](/reference/visualize/tables#command-hardware-from-a-cell). The schematic or the
+table writes to the command channel, and a write task sends the command to the device.
+This page describes a schematic. [Tables](#control-hardware-from-a-table) work the same
+way, with fewer options.
 
 Before you start:
 
@@ -47,10 +50,12 @@ See [users and roles](/reference/enterprise/users#roles).
 ## Take control and command a valve
 
 1. Move the pointer over the schematic, then click the control button (<Icon.Circle />)
-   in the top-right corner. Its tooltip is **Acquire control**.
+   in the top-right corner. Its tooltip is **Acquire control**. The button shows only
+   when a symbol on the schematic has a command channel.
 
    Editing turns off, and the schematic takes control of the command channel of each
-   symbol. The [control chip](#control-chips) next to each symbol turns blue.
+   symbol that no other writer controls. A blue person icon, its
+   [control icon](#control-icons), shows next to each of these symbols.
 
 2. Click a valve. The schematic writes to the command channel of the valve. When the
    state channel reports the new value, the valve shows as open.
@@ -63,29 +68,47 @@ See [users and roles](/reference/enterprise/users#roles).
 />
 
 When editing is off and the schematic does not have control, a click on a symbol takes
-control first, then sends the command. You can also right-click the schematic and select
-**Take control** or **Release control**. Closing the schematic also releases control. To
-release control and edit at the same time, click **Release control and enable editing**
-in the component toolbar.
+control first, then sends the command. You can also right-click an empty part of the
+schematic and select **Take control** or **Return control**. Closing the schematic also
+releases control. To release control and edit at the same time, click **Release control
+and enable editing** in the component toolbar.
 
-If the chip next to a symbol is a red square, a different writer controls the channel,
-and Synnax drops your commands. See [control authority](/reference/control/authority).
+When a different writer controls a symbol, a click on the symbol sends nothing. Its icon
+flashes, and a tooltip shows who has control. To command the symbol, take control of it
+first.
 
 <Divider.Divider x />
 
-## Take absolute control of one channel
+## Take control of one symbol
 
-1. Click the control chip next to the symbol. The schematic writes to that channel at
-   authority 255, and the chip turns green.
-2. To give the channel back, click the green chip. The schematic goes back to its own
-   authority on that channel.
+1. Click the [control icon](#control-icons) next to the symbol. The schematic takes
+   control of only that symbol, and the icon turns into a blue person.
+2. To return control, click the icon again. The writer with the next highest authority
+   gets control.
 
-A chip click takes control at 255 even when the chip is blue. A different writer that
-opened on the channel first at 255 keeps control.
+The click takes control at one authority above the writer that has it, or at the
+schematic authority if that is higher, but never above 254. If that writer raises its
+authority later, it takes control back.
+
+While the schematic has control of any symbol, the tooltip of its control button is
+**Release control**. To take the rest of the symbols too, click the button twice.
+
+### Take absolute control
+
+Absolute control is authority 255, the highest. No other writer can take control from a
+writer that has absolute control, and neither can you.
+
+- To take it, right-click the symbol and select **Take absolute control**. The icon
+  turns solid.
+- To return it, click the icon, or right-click the symbol and select **Return control**.
+
+An automation or a script that does not set an authority has absolute control. Give it a
+lower authority on each channel that an operator must be able to take. See
+[control authority](/reference/control/authority#set-authority).
 
 <Video
   id="control/manual/absolute-control"
-  label="Take absolute control of one channel with a control chip"
+  label="Take absolute control of one symbol from its context menu"
 />
 
 <Divider.Divider x />
@@ -129,15 +152,15 @@ option that matches the value. When no new sample arrives within the staleness
 
 ## What each symbol writes
 
-| Symbol                         | Writes                                                       | When                   |
-| ------------------------------ | ------------------------------------------------------------ | ---------------------- |
-| Valve, pump, and other toggles | `1` when the symbol shows inactive, `0` when it shows active | On click               |
-| Button, Fire mode              | `1`                                                          | On release             |
-| Button, Momentary mode         | `1` on press, then `0` on release                            | On press and release   |
-| Button, Pulse mode             | `1`, then `0` at once                                        | On press               |
-| Setpoint                       | The number you type                                          | When you click **Set** |
-| Select                         | The number mapped to the option you choose, not its label    | When you click **Set** |
-| Text input                     | The text you type                                            | When you click **Set** |
+| Symbol                                       | Writes                                                       | When                   |
+| -------------------------------------------- | ------------------------------------------------------------ | ---------------------- |
+| Valve, pump, other toggles, and switch cells | `1` when the symbol shows inactive, `0` when it shows active | On click               |
+| Button, Fire mode                            | `1`                                                          | On release             |
+| Button, Momentary mode                       | `1` on press, then `0` on release                            | On press and release   |
+| Button, Pulse mode                           | `1`, then `0` at once                                        | On press               |
+| Setpoint                                     | The number you type                                          | When you click **Set** |
+| Select                                       | The number mapped to the option you choose, not its label    | When you click **Set** |
+| Text input                                   | The text you type                                            | When you click **Set** |
 
 A toggle shows as active when its state channel has a value of at least 0.9 and less
 than 1.1. When the toggle cannot tell its state, a click opens a menu of its two
@@ -152,36 +175,60 @@ the fields in the [control tab](/reference/visualize/schematics#control-tab).
 
 <Divider.Divider x />
 
-## Control chips
+## Control icons
 
-The chip next to an actuator symbol shows which writer controls its channel. Move the
-pointer over the chip to see its tooltip.
+The icon next to an actuator symbol shows who has control of it: a person, or an
+automation such as an Arc sequence or a script. The icon is also a button.
 
-| Chip                                     | Tooltip                                                      | Click does                            |
-| ---------------------------------------- | ------------------------------------------------------------ | ------------------------------------- |
-| Gray circle                              | Uncontrolled. Click to take control.                         | Takes absolute control (255).         |
-| Faded circle                             | No channel connected                                         | Nothing.                              |
-| <ControlChip variant="control" /> Blue   | You're in control. Release the schematic to give up control. | Takes absolute control (255).         |
-| <ControlChip variant="absolute" /> Green | You have absolute control. Click to release.                 | Goes back to the schematic authority. |
-| <ControlChip variant="other" /> Red      | Not controlled by you. Click to take absolute control.       | Takes absolute control (255).         |
+| Icon                                                                     | Who has control                                             | A click                |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------- | ---------------------- |
+| <ControlIcon variant="yours" /> <ControlIcon variant="yours-absolute" /> | You. A solid icon is absolute control.                      | Returns control.       |
+| <ControlIcon variant="automation" /> <ControlIcon variant="person" />    | An automation, or a different person, in the color of each. | Takes control.         |
+| <ControlIcon variant="automation-absolute" />                            | Someone else, with absolute control.                        | Shows who has control. |
+| <ControlIcon variant="free" />                                           | Nobody. Shows only in the **Controls** lens.                | Takes control.         |
 
-To hide the chip and the colored bar of a symbol, turn off the **Control chip** switch
-in the control tab of the symbol.
+Move the pointer over an icon to see who has control and what a click does. When someone
+takes control of a symbol from you, a ring stays around its icon until you point at it.
+
+To hide the icon of a symbol, turn off the **Control icon** switch in the control tab of
+the symbol. A hidden icon still shows in the **Controls** lens, and for 3 seconds after
+you click a symbol that a different writer controls.
+
+<Divider.Divider x />
+
+## Control hardware from a table
+
+Button, switch, setpoint, and select cells of a
+[table](/reference/visualize/tables#command-hardware-from-a-cell) take control, send
+commands, and show who has control as symbols do. These parts differ:
+
+- A table always writes at authority 1. A click on the icon of a cell takes control of
+  that cell above the writer that has it, as on a schematic.
+- A table has no lenses and no control legend, and you cannot hide the icon of a cell.
+- A switch cell writes what a toggle writes. It shows on only at exactly `1` and off
+  only at exactly `0`. With any other value, no data, or no state channel, its knob
+  rests in the middle, and a click opens a menu of **Off** and **On**.
+- The state of a setpoint or a select shows beside the field, not under it.
+- **Set** shows only after you type a value or select an option. To send the last value
+  again, type it or select it again.
 
 <Divider.Divider x />
 
 ## Control legend
 
-A colored bar next to each actuator symbol shows the color of the writer that controls
-its channel. The control legend lists each writer that controls a channel on the
-schematic, with its color:
+The control legend lists each writer that has control of a symbol on the schematic, with
+its icon and the number of symbols it controls. Absolute control has a line of its own:
 
-- **A schematic** shows as the username, with a user icon, and the schematic name.
+- **You** is this schematic.
+- **A different schematic** shows as the name of the person who uses it.
 - **An Arc automation** shows as its Arc name when it runs on the Core, and as its task
   name when it runs on a Driver.
 - **A Python script** shows as the `name` of its
   [controller](/reference/control/python/controller).
 
-To change the color of a writer, click its swatch. To move the legend, drag it. To show
-or hide the legend, use the **Show control state legend** switch in the **Control** tab
-of the component toolbar.
+Point at a line to highlight its symbols and fade the rest. Click its icon to take or
+return control of all of them. To change the color of a writer, click its name. To move
+the legend, drag it.
+
+The legend hides while you edit the schematic. To hide it all the time, turn off the
+**Show control state legend** switch in the **Control** tab of the component toolbar.

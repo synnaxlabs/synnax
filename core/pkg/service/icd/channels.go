@@ -12,37 +12,66 @@ package icd
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // ReadChannels returns the v0.Channels that reads channels from svc.
 func ReadChannels(svc *channel.Service) v0.Channels {
+	return readChannels(svc, channel.IndexFactsOf)
+}
+
+// ImportChannels returns the v0.Channels to convert the inline reads of a v0.62 config
+// with. Unlike ReadChannels, it knows which index channel timed each channel until the
+// upgrade, and returns each index channel that the upgrade removed. It is not for a
+// check of a config, since a removed channel can take no samples.
+func ImportChannels(svc *channel.Service) v0.Channels {
+	return readChannels(svc, channel.ImportFactsOf)
+}
+
+// readChannels returns the v0.Channels of the records of svc and of factsOf. A channel
+// that has a fact and no record is a removed one.
+func readChannels(
+	svc *channel.Service,
+	factsOf func(
+		context.Context, gorp.Snapshot, channel.Keys,
+	) (map[channel.Key]channel.IndexFact, error),
+) v0.Channels {
 	return func(
 		ctx context.Context,
 		snap gorp.Snapshot,
 		keys []channel.Key,
 	) (map[channel.Key]v0.Channel, error) {
-		var found []channel.Channel
+		var records []channel.Channel
 		if err := svc.NewRetrieve().
 			Where(channel.MatchKeys(keys...)).
 			SkipMissingKeys().
-			Entries(&found).
+			Entries(&records).
 			Exec(ctx, snap); err != nil {
 			return nil, err
 		}
-		return lo.SliceToMap(
-			found,
-			func(c channel.Channel) (channel.Key, v0.Channel) {
-				return c.Key(), v0.Channel{
-					Name:     c.Name,
-					DataType: c.DataType,
-					Index:    c.IsIndex,
-					IndexKey: c.Index(),
-				}
-			},
-		), nil
+		facts, err := factsOf(ctx, snap, keys)
+		if err != nil {
+			return nil, err
+		}
+		found := make(map[channel.Key]v0.Channel, len(facts))
+		for key, fact := range facts {
+			found[key] = v0.Channel{
+				Name:     fact.Name,
+				DataType: telem.TimestampT,
+				Index:    fact.IsIndex,
+				IndexKey: fact.Index,
+				Removed:  true,
+			}
+		}
+		for _, c := range records {
+			ch := found[c.Key()]
+			ch.Name, ch.DataType, ch.Virtual = c.Name, c.DataType, c.Virtual
+			ch.Removed = false
+			found[c.Key()] = ch
+		}
+		return found, nil
 	}
 }

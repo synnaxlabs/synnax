@@ -28,10 +28,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const stand = await createStand(session);
   try {
     const { page } = session;
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
 
     await zoomSelector(session);
     await session.click(addPanel(session), { zoom: false });

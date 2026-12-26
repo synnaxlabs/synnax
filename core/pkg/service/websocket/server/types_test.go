@@ -40,7 +40,7 @@ var _ = Describe("Server", func() {
 		Headers:        []http.Header{{Name: "Sec-WebSocket-Protocol", Value: "v1"}},
 		MaxMessageSize: 16777216,
 		Reads: map[string]server.ReadChannels{
-			"a#m": {Index: 1, Channels: map[string]channel.Key{"/x": 2}},
+			"a#m": {Channels: map[string]channel.Key{"/x": 2}},
 		},
 		Writes: map[string]server.WriteChannel{"t#f": {Channel: 3}},
 	}

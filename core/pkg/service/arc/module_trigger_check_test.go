@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -49,25 +48,8 @@ var _ = Describe("Module trigger", func() {
 			Where(arc.MatchKeys(key)).
 			Entry(&a).
 			Exec(ctx, db)).To(Succeed())
-		doc := textOf(a.Base()).Doc
 		editor++
-		client := crdt.New(editor)
-		client.Load(doc.Inserts, doc.Deletes)
-		deletes := client.Delete(0, client.Len())
-		inserts := client.Insert(0, raw)
-		acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-		for _, op := range deletes {
-			acts = append(
-				acts,
-				arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}),
-			)
-		}
-		for _, op := range inserts {
-			acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-				ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-			}))
-		}
-		Expect(dispatch(ctx, key, "e6", acts)).To(Succeed())
+		replaceText(ctx, a.Base(), editor, "e6", raw)
 	}
 	// The module reads the channel of the kept name that is not in a folder, and the
 	// text of the automation never writes that name.

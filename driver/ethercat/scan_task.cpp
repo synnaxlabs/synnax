@@ -368,12 +368,12 @@ Scanner::Scanner(
     disable_filter(std::move(disable_filter)),
     masters(
         std::make_unique<MasterStore>(this->ctx->client),
-        this->task.rack,
+        this->task.rack.value(),
         SCAN_LOG_PREFIX
     ),
     slaves(
         std::make_unique<SlaveStore>(this->ctx->client),
-        this->task.rack,
+        this->task.rack.value(),
         SCAN_LOG_PREFIX
     ),
     master_store(this->ctx->client),
@@ -400,7 +400,7 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
         this->filtered.clear();
         return err;
     };
-    const auto rack = this->task.rack;
+    const auto rack = this->task.rack.value();
     const auto &client = this->ctx->client->ethercat;
     const auto [stored_masters, masters_err] = client.masters.retrieve(
         synnax::ethercat::master::Where{.rack = rack}

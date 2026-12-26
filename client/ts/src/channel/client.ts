@@ -15,7 +15,6 @@ import {
   type CrudeTimeStamp,
   DataType,
   deep,
-  filter,
   type MultiSeries,
   scheduler,
   TimeSpan,
@@ -37,11 +36,11 @@ import {
 import { Paths } from "@/channel/paths";
 import {
   type Lookup,
-  lookupOf,
   lookups,
   type New,
   type Params,
   type PrimitiveParams,
+  type ProjectOptions,
 } from "@/channel/payload";
 import { createOf, reduceAll } from "@/channel/reduce";
 import {
@@ -73,6 +72,8 @@ import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { binding } from "@/inspector/binding";
+import type { node } from "@/node";
+import type { project } from "@/project";
 import { query, selection } from "@/query";
 import type { resource } from "@/resource";
 import { util } from "@/util";
@@ -112,13 +113,6 @@ export class Channel {
    * This property is mostly for internal use.
    */
   readonly leaseholder: number;
-  /**
-   * The key of the index channel that this channel is associated with i.e. the channel
-   * that stores its timestamps.
-   */
-  readonly index: Key;
-  /** This is set to true if the channel is an index channel, and false otherwise. */
-  readonly isIndex: boolean;
   /** This is set to true if the channel is built-in, and false otherwise. */
   readonly builtin: boolean;
   /**
@@ -153,18 +147,11 @@ export class Channel {
   /** Free text that says what the channel holds. */
   readonly description: string;
 
-  constructor(
-    args: New & { frameClient?: framer.Client; channelClient?: Client; uses?: Use[] },
-  );
-
-  // Only the Core sets builtin, so New leaves it out. A payload from the Core holds it.
   constructor({
     dataType,
     name,
     leaseholder = 0,
     key = 0,
-    isIndex = false,
-    index = 0,
     builtin = false,
     virtual = false,
     frameClient,
@@ -176,18 +163,15 @@ export class Channel {
     uses,
     path,
     description = "",
-  }: New & {
+  }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
     uses?: Use[];
-    builtin?: boolean;
   }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
     this.dataType = new DataType(dataType);
     this.leaseholder = leaseholder;
-    this.index = zod.parse(keyZ, index, { label: "channel index" });
-    this.isIndex = isIndex;
     this.builtin = builtin;
     this.virtual = virtual;
     this.calculated = calculated;
@@ -220,8 +204,6 @@ export class Channel {
         name: this.name,
         dataType: this.dataType.valueOf(),
         leaseholder: this.leaseholder,
-        index: this.index,
-        isIndex: this.isIndex,
         builtin: this.builtin,
         virtual: this.virtual,
         calculated: this.calculated,
@@ -249,11 +231,17 @@ export class Channel {
   }
 
   /**
-   * Writes telemetry to the channel starting at the given timestamp.
+   * Writes telemetry to the channel starting at the given timestamp. A Uint8Array for a
+   * bytes channel is one sample.
    * @param start - The starting timestamp of the first sample in data.
+   * @param opts - see {@link framer.WriteChannelOptions}.
    */
-  async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
-    return await this.framer.write(start, this.key, data);
+  async write(
+    start: CrudeTimeStamp,
+    data: TypedArray,
+    opts?: framer.WriteChannelOptions,
+  ): Promise<void> {
+    return await this.framer.write(start, this.key, data, opts);
   }
 
   /**
@@ -268,13 +256,22 @@ export class Channel {
   }
 }
 
+/** Options for {@link Client.retrieve}. */
+export interface RetrieveOptions extends ProjectOptions, query.FetchOptions {}
+
+/** Options for {@link Client.lookUp}. */
+export interface LookUpOptions extends ProjectOptions {
+  /** Asks for the path of each channel. */
+  includePath?: boolean;
+}
+
+/** Options for {@link Client.delete}. */
+export interface DeleteOptions extends ProjectOptions, query.WriteOptions {}
+
 /** Selects the channels to retrieve. */
 export type RetrieveMultipleParams = RetrieveRequest;
 
-const retrieveParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),
@@ -325,21 +322,35 @@ const listWhere = (lookups: Lookup[]): Where => {
 
 /**
  * @returns the payload that each of lookups finds, each payload once, at the first
- * lookup that finds it. A lookup finds a key as {@link lookupOf} reads it, or else a
- * path in NFC.
+ * lookup that finds it. A string finds a path in NFC, and prefers a payload that no key
+ * of lookups names, since a key can name a channel of another project at that path.
  */
 const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   const byKey = new Map(payloads.map((p) => [p.key, p]));
-  const byPath = new Map(payloads.map((p) => [p.path, p]));
+  const byPath = new Map<string | undefined, Payload>();
+  const named = new Set(lookups);
+  payloads.forEach((p) => {
+    if (!byPath.has(p.path) || !named.has(p.key)) byPath.set(p.path, p);
+  });
   const found = lookups.flatMap((l) => {
-    const lookup = typeof l === "number" ? l : lookupOf(l);
-    const p =
-      typeof lookup === "number"
-        ? byKey.get(lookup)
-        : byPath.get(lookup.normalize("NFC"));
+    const p = typeof l === "number" ? byKey.get(l) : byPath.get(l.normalize("NFC"));
     return p == null ? [] : [p];
   });
   return unique.by(found, ({ key }) => key);
+};
+
+/** @returns the first string of lookups whose path more than one of payloads has. */
+const sharedPath = (lookups: Lookup[], payloads: Payload[]): Name | undefined => {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  payloads.forEach(({ path }) => {
+    if (path == null) return;
+    if (seen.has(path)) shared.add(path);
+    seen.add(path);
+  });
+  return lookups.find(
+    (l): l is Name => typeof l === "string" && shared.has(l.normalize("NFC")),
+  );
 };
 
 /** The dependencies of the channel {@link Client}. */
@@ -351,6 +362,10 @@ export interface ClientConfig {
   batch: batch.Client;
   /** The groups, whose folders the path of each channel passes. */
   groups: group.Client;
+  /** The projects, which a caller names to read a path in one. */
+  projects: project.Client;
+  /** Returns the node that the client is connected to, or undefined until it knows. */
+  node: () => node.Key | undefined;
 }
 
 /**
@@ -403,7 +418,9 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Channel, Action>({
       store,
       listed: (action) =>
-        action.type === "rename" || actions.changesField(action, LIST_ACTION_FIELDS),
+        action.type === "create" ||
+        action.type === "rename" ||
+        actions.changesField(action, LIST_ACTION_FIELDS),
       ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/channel/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (ch, acts) => {
@@ -416,7 +433,7 @@ export class Client extends query.Retriever<
         };
       },
       createOf: (action) => {
-        const created = createOf(action);
+        const created = createOf(action, cfg.node());
         return created == null ? undefined : sugar(created);
       },
     });
@@ -525,30 +542,21 @@ export class Client extends query.Retriever<
 
   /**
    * Creates a single channel with the given properties.
-   * @param name - A human-readable name for the channel.
-   * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that stores the timestamps of this
-   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
-   * channel first. Leave it out for an index channel or a virtual channel.
-   * @param isIndex - Set to true if the channel is an index channel, and false
-   * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
+   * @param channel - The properties of the channel. `name` is a human-readable name.
+   * `dataType` is the data type of its samples. The Core keeps the time of each sample:
+   * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
+   * @param options - Set `retrieveIfNameExists` to true to return the channel of the
+   * same name in the same group, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
+   * @throws {zod.ParseError} if channel holds a field that {@link New} does not have.
    *
    * @example
    * ```typescript
-   * const indexChannel = await client.channels.create({
-   *    name: "time",
-   *    dataType: DataType.TIMESTAMP,
-   *    isIndex: true,
-   * })
-   *
-   *
-   * const dataChannel = await client.channels.create({
+   * const channel = await client.channels.create({
    *    name: "temperature",
    *    dataType: DataType.FLOAT32,
-   *    index: indexChannel.key,
    * });
    * ```
    */
@@ -557,15 +565,9 @@ export class Client extends query.Retriever<
   /**
    * Creates multiple channels with the given properties. The order of the channels
    * returned is guaranteed to match the order of the channels passed in.
-   * @param channels - An array of channel properties to create. For each channel, the
-   * following properties should be considered:
-   * @param name - A human-readable name for the channel.
-   * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that stores the timestamps of this
-   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
-   * channel first. Leave it out for an index channel or a virtual channel.
-   * @param isIndex - Set to true if the channel is an index channel, and false
-   * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
+   * @param channels - The properties of each channel, as for a single channel.
+   * @param options - Set `retrieveIfNameExists` to true to return each channel of the
+   * same name in the same group, when one exists, in place of an error.
    */
   async create(channels: New[], options?: CreateOptions): Promise<Channel[]>;
 
@@ -585,23 +587,33 @@ export class Client extends query.Retriever<
   /**
    * Retrieves a channel from the database using the given key, name, or query.
    * @param params - The key, the path, or a query that selects one channel. The Core
-   * reads a string: one with no '.' is the channel of that name at the top level, and
-   * one that holds only digits is a key.
+   * reads a string as a path: one with no '.' is the channel of that name at the top
+   * level, digits included. Pass a key as a number.
+   * @param options - Set `project` to read the path in one project. A query takes the
+   * key of a project as its own `project`.
    * @returns The retrieved channel.
-   * @throws {NotFoundError} if the channel does not exist in the cluster. For a path,
-   * the error names the paths of the channels of its name that the caller can see.
+   * @throws {NotFoundError} if the channel does not exist in the cluster, or if the
+   * project does not exist. For a path, the error names the paths of the channels of
+   * its name that the caller can see.
+   * @throws {MultipleFoundError} if params is a path at which several projects hold a
+   * channel, and no project is given.
    * @throws {AccessDeniedError} if params is a path to a channel that the caller cannot
    * retrieve.
+   * @throws {ValidationError} if options set a project beside a query with no key.
    *
    * @example
    *
    * ```typescript
    * const channel = await client.channels.retrieve("temperature");
    * const channel = await client.channels.retrieve(1);
+   * const channel = await client.channels.retrieve("pressure.pt_01", {
+   *   project: "Stand 3",
+   * });
    * ```
    */
   override async retrieve(
     params: Key | Name | RetrieveSingleParams | OneParams,
+    options?: RetrieveOptions,
   ): Promise<Channel>;
 
   /**
@@ -612,11 +624,17 @@ export class Client extends query.Retriever<
    * matches exactly, never as a pattern. A key or a path that no channel holds returns
    * no channel. To match a pattern, pass `{ where: { name: { regex } } }`. An empty
    * array retrieves no channels. To retrieve every channel, pass `{}`.
+   * @param options - Set `project` to read each path in one project. A request takes
+   * the key of a project as its own `project`.
    * @returns For a list of strings, each channel once, at the first string that finds
-   * it.
+   * it. A request that selects by path returns the channels of every project at it.
+   * @throws {MultipleFoundError} if a list holds a path at which several projects hold
+   * a channel, and no project is given.
+   * @throws {ValidationError} if options set a project beside a request with no key.
    */
   override async retrieve(
     params: PrimitiveParams | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
+    options?: RetrieveOptions,
   ): Promise<Channel[]>;
 
   override async retrieve(
@@ -626,24 +644,53 @@ export class Client extends query.Retriever<
       | RetrieveSingleParams
       | OneParams
       | query.RequestInput<typeof retrieveParamsZ>,
+    { project, ...options }: RetrieveOptions = {},
   ): Promise<Channel | Channel[]> {
     if (typeof params === "object" && !Array.isArray(params)) {
+      // A key needs no project.
+      if (project != null && !("key" in params))
+        throw new ValidationError(
+          "a query takes the key of a project as its own field, not as an option",
+        );
       // The branches narrow params onto different base overloads.
-      if (isOneParams(params)) return await super.retrieve(params);
-      return await super.retrieve(params);
+      if (isOneParams(params)) return await super.retrieve(params, options);
+      return await super.retrieve(params, options);
     }
-    if (typeof params === "number") return await super.retrieve({ key: params });
-    if (typeof params === "string") return (await this.lookUp([params]))[0];
+    if (typeof params === "number")
+      return await super.retrieve({ key: params }, options);
+    if (typeof params === "string") {
+      const [found] = await this.lookUp([params], { project });
+      options.signal?.throwIfAborted();
+      return found;
+    }
     const refs = lookups(params);
     if (refs.some((l) => typeof l === "string")) {
-      const cached = this.lookUpCached(refs, false);
-      if (cached != null) return unique.by(cached, ({ key }) => key);
-      const payloads = await this.fetchWithPaths({ where: listWhere(refs) });
-      return inLookupOrder(refs, payloads).map((p) => this.sugar(stripComposed(p)));
+      const found = await this.listAtPaths(refs, project);
+      options.signal?.throwIfAborted();
+      return found;
     }
     const keys = (refs as Key[]).filter((k) => k !== 0);
     if (keys.length === 0) return [];
-    return await super.retrieve({ where: { key: { in: keys } } });
+    return await super.retrieve({ where: { key: { in: keys } } }, options);
+  }
+
+  /** @returns the channels of a list of keys and paths, each once, in list order. */
+  private async listAtPaths(
+    refs: Lookup[],
+    project?: project.Lookup,
+  ): Promise<Channel[]> {
+    const unit = await this.projectKey(project);
+    const cached = this.lookUpCached(refs, false, unit);
+    if (cached != null) return unique.by(cached, ({ key }) => key);
+    const payloads = await this.fetchWithPaths({
+      where: listWhere(refs),
+      project: unit,
+    });
+    // In one project, a path finds at most one channel.
+    const shared = unit == null ? sharedPath(refs, payloads) : undefined;
+    // The Core writes the error, since it names the project of each channel.
+    if (shared != null) await this.lookUp([shared]);
+    return inLookupOrder(refs, payloads).map((p) => this.sugar(stripComposed(p)));
   }
 
   /**
@@ -651,20 +698,22 @@ export class Client extends query.Retriever<
    * read as {@link retrieve} reads them, from the cache first. Otherwise, while the
    * change stream is live and a reconcile succeeded after the stream last went live or
    * missed changes, the cache answers when each lookup finds exactly one cached
-   * channel: a string that holds only digits is a key, and any other string is a path,
-   * compared in NFC. If not, the Core reads each string: one with no '.' is the channel
-   * of that name at the top level.
+   * channel, a string by its path in NFC. If not, the Core reads each string: one with
+   * no '.' is the channel of that name at the top level.
    * @param lookups - The keys and the paths of the channels.
-   * @param options.includePath - Asks for the path of each channel.
+   * @param options - see {@link LookUpOptions}.
    * @returns One channel for each lookup, at its index.
-   * @throws {NotFoundError} if a lookup finds no channel. For a path, the error names
-   * the paths of the channels of its name that the caller can see.
+   * @throws {NotFoundError} if a lookup finds no channel, or if the project does not
+   * exist. For a path, the error names the paths of the channels of its name that the
+   * caller can see.
+   * @throws {MultipleFoundError} if several projects hold a channel at a path, and no
+   * project is given.
    * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel
    * that the caller cannot retrieve.
    */
   async lookUp(
     lookups: Lookup[],
-    { includePath = false }: { includePath?: boolean } = {},
+    { includePath = false, project }: LookUpOptions = {},
   ): Promise<Channel[]> {
     if (lookups.length === 0) return [];
     const keys = lookups.filter((l): l is Key => typeof l === "number");
@@ -686,11 +735,13 @@ export class Client extends query.Retriever<
         );
       return found;
     }
-    const cached = this.lookUpCached(lookups, includePath);
+    const unit = await this.projectKey(project);
+    const cached = this.lookUpCached(lookups, includePath, unit);
     if (cached != null) return cached;
     const payloads = await this.fetchWithPaths({
       where: lookupWhere(lookups),
       strict: true,
+      project: unit,
     });
     return payloads.map(({ path, ...p }) =>
       this.sugar({ ...stripComposed(p), path: includePath ? path : undefined }),
@@ -699,24 +750,34 @@ export class Client extends query.Retriever<
 
   /**
    * @returns the cached channel of each lookup, or null when the cache is not current,
-   * when a lookup finds no cached channel or more than one, or when includePath asks
-   * for the path of a key whose path the client does not know.
+   * when a lookup finds no cached channel or more than one, when a path starts in a
+   * project other than the given one, when the client does not hold the given project,
+   * or when includePath asks for the path of a key whose path the client does not know.
    */
-  private lookUpCached(lookups: Lookup[], includePath: boolean): Channel[] | null {
+  private lookUpCached(
+    lookups: Lookup[],
+    includePath: boolean,
+    project?: project.Key,
+  ): Channel[] | null {
     // A change made while the stream is down, or that the Core drops, reaches the cache
     // only through the reconcile that follows, so a path can name another channel.
     if (!this.cfg.cache.current) return null;
+    // The Core fails a lookup in a project that does not exist.
+    if (project != null && !this.cfg.projects.isCached(project)) return null;
     const found: Channel[] = [];
-    for (const l of lookups) {
-      const lookup = typeof l === "number" ? l : lookupOf(l);
+    for (const lookup of lookups) {
       const byKey = typeof lookup === "number";
-      const ch = byKey ? this.store.get(lookup) : this.paths.at(lookup);
+      const ch = byKey ? this.store.get(lookup) : this.paths.at(lookup, project);
       if (ch == null || (includePath && byKey && !this.paths.known(ch))) return null;
       found.push(
         includePath ? this.sugar({ ...ch.payload, path: this.paths.get(ch) }) : ch,
       );
     }
     return found;
+  }
+
+  private async projectKey(lookup?: project.Lookup): Promise<project.Key | undefined> {
+    return lookup == null ? undefined : await this.cfg.projects.lookUpKey(lookup);
   }
 
   /**
@@ -743,13 +804,16 @@ export class Client extends query.Retriever<
   /**
    * Deletes channels from the database using the given keys or paths. The Core reads
    * each path, and looks up and deletes the channels in one transaction.
+   * @throws {MultipleFoundError} if several projects hold a channel at a path, and no
+   * project is given.
    */
-  async delete(params: Params, opts: query.WriteOptions = {}): Promise<void> {
+  async delete(params: Params, opts: DeleteOptions = {}): Promise<void> {
     const refs = lookups(params);
     const keys = refs.filter((l): l is Key => typeof l === "number");
     const names = refs.filter((l): l is Name => typeof l === "string");
     if (names.length > 0) {
-      this.store.delete(await this.writer.delete({ keys, names }));
+      const project = await this.projectKey(opts.project);
+      this.store.delete(await this.writer.delete({ keys, names, project }));
       return;
     }
     const drop = () => [this.store.delete(keys)];

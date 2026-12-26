@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -19,7 +18,7 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 
-const EMPTY: NI.Device.ReadChannels = { index: 0, channels: {} };
+const EMPTY: NI.Device.ReadChannels = { channels: {} };
 
 const createDevice = async (configured = true) => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
@@ -33,93 +32,66 @@ const createDevice = async (configured = true) => {
   });
 };
 
-const createIndex = async (): Promise<number> =>
-  (
-    await client.channels.create({
-      name: uniqueName("ni_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    })
-  ).key;
-
-const createData = async (index: number): Promise<number> =>
-  (
-    await client.channels.create({
-      name: uniqueName("ni_data"),
-      dataType: "float32",
-      index,
-    })
-  ).key;
+const createData = async (): Promise<number> => (await newStoredChannel(client)).key;
 
 describe("NI.Device read channels with typed devices", () => {
   it("should store analog input channels and the built-in sensor on the device", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [ai0, ai3, temp] = await Promise.all([1, 2, 3].map(() => createData(index)));
+    const [ai0, ai3, temp] = await Promise.all([1, 2, 3].map(() => createData()));
     const channels = { "0": ai0, "3": ai3, [NI.Device.BUILTIN_TEMP_KEY]: temp };
     await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, {
-      index,
       channels,
     });
     const stored = await client.ni.devices.retrieve({ key: dev.key });
     expect(stored.analogInput).toEqual({
-      index,
       temperature: temp,
       channels: { 0: ai0, 3: ai3 },
     });
     const [target] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
     expect(target.configured).toBe(true);
-    expect(target.channels).toEqual({ index, channels });
+    expect(target.channels).toEqual({ channels });
   });
 
-  it("should store each counter's channel with the shared index", async () => {
+  it("should store each counter's channel", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const ctr1 = await createData(index);
+    const ctr1 = await createData();
     await NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, {
-      index,
       channels: { "1": ctr1 },
     });
     const stored = await client.ni.devices.retrieve({ key: dev.key });
-    expect(stored.counterInput).toEqual({ 1: { index, channel: ctr1 } });
+    expect(stored.counterInput).toEqual({ 1: { channel: ctr1 } });
     const [target] = await NI.Device.retrieveTargets(client, [dev.key], "counterInput");
-    expect(target.channels).toEqual({ index, channels: { "1": ctr1 } });
+    expect(target.channels).toEqual({ channels: { "1": ctr1 } });
   });
 
   it("should keep the other configuration fields of the device", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData(index)));
+    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData()));
     await NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, {
-      index,
       channels: { "0": ctr0 },
     });
     await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, {
-      index,
       channels: { "0": ai0 },
     });
     const stored = await client.ni.devices.retrieve({ key: dev.key });
     expect(stored.name).toBe(dev.name);
     expect(stored.identifier).toBe("dev1");
-    expect(stored.counterInput).toEqual({ 0: { index, channel: ctr0 } });
+    expect(stored.counterInput).toEqual({ 0: { channel: ctr0 } });
   });
 
   it("should keep both kinds when two kinds are written at once", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData(index)));
+    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData()));
     await Promise.all([
       NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, {
-        index,
         channels: { "0": ctr0 },
       }),
       NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, {
-        index,
         channels: { "0": ai0 },
       }),
     ]);
     const stored = await client.ni.devices.retrieve({ key: dev.key });
-    expect(stored.counterInput).toEqual({ 0: { index, channel: ctr0 } });
+    expect(stored.counterInput).toEqual({ 0: { channel: ctr0 } });
     expect(stored.analogInput.channels).toEqual({ 0: ai0 });
   });
 
@@ -137,147 +109,125 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should keep the channels another write stored since the snapshot", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [ai0, ai1] = await Promise.all([1, 2].map(() => createData(index)));
+    const [ai0, ai1] = await Promise.all([1, 2].map(() => createData()));
     await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, {
-      index,
       channels: { "0": ai0 },
     });
     await NI.Device.writeChannels(
       client,
       dev.key,
       "analogInput",
-      { index, channels: {} },
-      { index, channels: { "1": ai1 } },
+      { channels: {} },
+      { channels: { "1": ai1 } },
     );
     const { analogInput } = await client.ni.devices.retrieve({ key: dev.key });
     expect(analogInput.channels).toEqual({ 0: ai0, 1: ai1 });
   });
 
-  it("should delete a counter index that has no counters to hold it", async () => {
+  it("should store digital input lines by port", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    await NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, {
-      index,
-      channels: {},
-    });
-    await expect(client.channels.retrieve(index)).rejects.toThrow(NotFoundError);
-  });
-
-  it("should store digital input lines by port with the shared index", async () => {
-    const dev = await createDevice();
-    const index = await createIndex();
-    const [p0l1, p1l2] = await Promise.all([1, 2].map(() => createData(index)));
+    const [p0l1, p1l2] = await Promise.all([1, 2].map(() => createData()));
     const channels = { "0l1": p0l1, "1l2": p1l2 };
     await NI.Device.writeChannels(client, dev.key, "digitalInput", EMPTY, {
-      index,
       channels,
     });
     const stored = await client.ni.devices.retrieve({ key: dev.key });
     expect(stored.digitalInput).toEqual({
-      0: { index, lines: { 1: p0l1 } },
-      1: { index, lines: { 2: p1l2 } },
+      0: { lines: { 1: p0l1 } },
+      1: { lines: { 2: p1l2 } },
     });
     const [target] = await NI.Device.retrieveTargets(client, [dev.key], "digitalInput");
-    expect(target.channels).toEqual({ index, channels });
+    expect(target.channels).toEqual({ channels });
   });
 
-  it("should store analog output commands and states with the state index", async () => {
+  it("should store analog output commands and states", async () => {
     const dev = await createDevice();
-    const stateIndex = await createIndex();
     const [command, state] = await Promise.all(
-      [1, 2].map(async () => await createData(await createIndex())),
+      [1, 2].map(async () => await createData()),
     );
     const channels = { "2": { command, state } };
     await NI.Device.writeChannels(
       client,
       dev.key,
       "analogOutput",
-      { stateIndex: 0, channels: {} },
-      { stateIndex, channels },
+      { channels: {} },
+      { channels },
     );
     const stored = await client.ni.devices.retrieve({ key: dev.key });
-    expect(stored.analogOutput).toEqual({ 2: { stateIndex, command, state } });
+    expect(stored.analogOutput).toEqual({ 2: { command, state } });
     const [target] = await NI.Device.retrieveTargets(client, [dev.key], "analogOutput");
-    expect(target.channels).toEqual({ stateIndex, channels });
+    expect(target.channels).toEqual({ channels });
   });
 
   it("should keep a command and state pair another write stored since the snapshot", async () => {
     const dev = await createDevice();
-    const stateIndex = await createIndex();
     const [a, b, c] = await Promise.all(
       [1, 2, 3].map(async () => ({
-        command: await createData(await createIndex()),
-        state: await createData(stateIndex),
+        command: await createData(),
+        state: await createData(),
       })),
     );
-    const empty: NI.Device.WriteChannels = { stateIndex: 0, channels: {} };
-    const snapshot = { stateIndex, channels: { "0": a } };
+    const empty: NI.Device.WriteChannels = { channels: {} };
+    const snapshot = { channels: { "0": a } };
     await NI.Device.writeChannels(client, dev.key, "analogOutput", empty, snapshot);
     await NI.Device.writeChannels(client, dev.key, "analogOutput", snapshot, {
-      stateIndex,
       channels: { "0": b },
     });
     await NI.Device.writeChannels(client, dev.key, "analogOutput", snapshot, {
-      stateIndex,
       channels: { "0": { ...a }, "1": c },
     });
     const { analogOutput } = await client.ni.devices.retrieve({ key: dev.key });
-    expect(analogOutput).toEqual({
-      0: { stateIndex, ...b },
-      1: { stateIndex, ...c },
-    });
+    expect(analogOutput).toEqual({ 0: b, 1: c });
   });
 
-  it("should delete a state index that has no lines to hold it", async () => {
+  it("should store a digital output line with a command and no state", async () => {
     const dev = await createDevice();
-    const stateIndex = await createIndex();
+    const command = await createData();
     await NI.Device.writeChannels(
       client,
       dev.key,
       "digitalOutput",
-      { stateIndex: 0, channels: {} },
-      { stateIndex, channels: {} },
+      { channels: {} },
+      { channels: { "0l3": { command, state: 0 } } },
     );
-    await expect(client.channels.retrieve(stateIndex)).rejects.toThrow(NotFoundError);
+    const stored = await client.ni.devices.retrieve({ key: dev.key });
+    expect(stored.digitalOutput).toEqual({ 0: { lines: { 3: { command } } } });
   });
 
-  it("should store digital output lines by port with the state index", async () => {
+  it("should store digital output lines by port", async () => {
     const dev = await createDevice();
-    const stateIndex = await createIndex();
     const [command, state] = await Promise.all(
-      [1, 2].map(async () => await createData(await createIndex())),
+      [1, 2].map(async () => await createData()),
     );
     const channels = { "0l3": { command, state } };
     await NI.Device.writeChannels(
       client,
       dev.key,
       "digitalOutput",
-      { stateIndex: 0, channels: {} },
-      { stateIndex, channels },
+      { channels: {} },
+      { channels },
     );
     const stored = await client.ni.devices.retrieve({ key: dev.key });
     expect(stored.digitalOutput).toEqual({
-      0: { stateIndex, lines: { 3: { command, state } } },
+      0: { lines: { 3: { command, state } } },
     });
     const [target] = await NI.Device.retrieveTargets(
       client,
       [dev.key],
       "digitalOutput",
     );
-    expect(target.channels).toEqual({ stateIndex, channels });
+    expect(target.channels).toEqual({ channels });
   });
 
   it("should drop a digital output line with no command channel", async () => {
     const dev = await createDevice();
-    const stateIndex = await createIndex();
-    const state = await createData(await createIndex());
+    const state = await createData();
     await NI.Device.writeChannels(
       client,
       dev.key,
       "digitalOutput",
-      { stateIndex: 0, channels: {} },
-      { stateIndex, channels: { "0l3": { command: 0, state } } },
+      { channels: {} },
+      { channels: { "0l3": { command: 0, state } } },
     );
     const stored = await client.ni.devices.retrieve({ key: dev.key });
     expect(stored.digitalOutput[0]?.lines ?? {}).toEqual({});
@@ -295,9 +245,8 @@ describe("NI.Device.useTargets with typed devices", () => {
 
   it("should map the analog input channels of each typed device", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const ai2 = await createData(index);
-    const after = { index, channels: { "2": ai2 } };
+    const ai2 = await createData();
+    const after = { channels: { "2": ai2 } };
     await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, after);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(
@@ -310,9 +259,8 @@ describe("NI.Device.useTargets with typed devices", () => {
 
   it("should map the counter input channels of each typed device", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const ctr0 = await createData(index);
-    const after = { index, channels: { "0": ctr0 } };
+    const ctr0 = await createData();
+    const after = { channels: { "0": ctr0 } };
     await NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, after);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(

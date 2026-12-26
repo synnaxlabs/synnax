@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type color as clientColor,
   type Synnax as Client,
   table as clientTable,
   type table,
@@ -15,23 +16,21 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
-import type { aether } from "@synnaxlabs/pluto/ether";
-import { id } from "@synnaxlabs/x";
-import { act, render, within } from "@testing-library/react";
-import {
-  type ComponentType,
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
-import type { z } from "zod";
+import { aether } from "@synnaxlabs/pluto/ether";
+import { color, id } from "@synnaxlabs/x";
+import { act, render } from "@testing-library/react";
+import type { ComponentType } from "react";
+import * as z from "zod";
 
 import { Table } from "@/feature/table";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
-import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  createConsoleWrapper,
+  renderEnsured,
+} from "@/testutil";
 
 export const client = createTestClient();
 
@@ -61,8 +60,14 @@ export const ROW_KEY = "r0";
 // configs, keyed by the entry key, and a column per cell.
 export const createCellRow = (
   configs: Record<string, CellInput>,
+  fills: Record<string, clientColor.Ref> = {},
 ): Pick<table.New, "rows" | "columns"> => {
-  const cells = Object.entries(configs).map(([key, config]) => ({ key, config }));
+  const cells = Object.entries(configs).map(([key, config]) => ({
+    key,
+    config,
+    fillColor: fills[key],
+    borders: {},
+  }));
   return {
     rows: [{ key: ROW_KEY, size: 36, cells }],
     columns: cells.map(() => ({ size: 72 })),
@@ -71,59 +76,66 @@ export const createCellRow = (
 
 // createCellGrid builds a two-cell text table body: cells "a" and "b" in one row.
 export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
-  createCellRow({
-    a: {
-      variant: "text",
-      value: "Cell A",
-      level: "h5",
-      fillColor: { type: "fixed", value: "#ff0000ff" },
+  createCellRow(
+    {
+      a: { variant: "text", value: "Cell A", level: "h5" },
+      b: { variant: "text", value: "Cell B", level: "h5" },
     },
-    b: {
-      variant: "text",
-      value: "Cell B",
-      level: "h5",
-      fillColor: { type: "fixed", value: "#00ff00ff" },
+    {
+      a: { type: "fixed", value: color.construct("#ff0000") },
+      b: { type: "fixed", value: color.construct("#00ff00") },
     },
-  });
+  );
+
+/** @returns the cell with the key, or undefined when no row holds it. */
+export const cellOf = (t: table.Table, key: string): table.Cell | undefined =>
+  t.rows.flatMap((r) => r.cells).find((c) => c.key === key);
 
 /** @returns the config of the cell with the key, or undefined when no row holds it. */
 export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
-  t.rows.flatMap((r) => r.cells).find((c) => c.key === key)?.config;
+  cellOf(t, key)?.config;
 
-// loadTable primes key's Flux cache through the production retrieve path. The
-// single-hook bootstrap keeps the suspending useEnsure from being followed by
-// other hooks, a shape that trips a React 19 concurrent-replay error.
-const loadTable = async (
-  Wrapper: FC<PropsWithChildren>,
-  key: string,
-): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    PTable.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Suspense fallback={null}>
-        <Bootstrap />
-      </Suspense>,
-      { wrapper: Wrapper },
-    );
-  });
-  await within(utils.container).findByTestId("loaded");
-};
-
+/** @returns the state of a table. As in the Console, a selection opens Properties. */
 export const createPreloadedState = (
   key: string,
   tableState: Partial<Session.Table.State> = {},
-): ConsolePreloadedState => ({
-  [Session.Table.SLICE_NAME]: {
-    ...Session.Table.ZERO_SLICE_STATE,
-    windows: {
-      [MAIN_WINDOW]: { [key]: { ...Session.Table.ZERO_STATE, ...tableState } },
+): ConsolePreloadedState => {
+  const toolbarTab: Session.Table.ToolbarTab =
+    (tableState.selectedCells ?? []).length === 0 ? "cells" : "properties";
+  const state = { ...Session.Table.ZERO_STATE, toolbarTab, ...tableState };
+  return {
+    [Session.Table.SLICE_NAME]: {
+      ...Session.Table.ZERO_SLICE_STATE,
+      windows: { [MAIN_WINDOW]: { [key]: state } },
     },
-  },
-});
+  };
+};
+
+const stubStateZ = z.looseObject({});
+
+class CompositeStub extends aether.Composite<typeof stubStateZ> {
+  override schema = stubStateZ;
+}
+
+class LeafStub extends aether.Leaf<typeof stubStateZ> {
+  override schema = stubStateZ;
+}
+
+// The published ether entry exports no worker that the content of a cell draws through.
+const CONTENT_WORKERS = [
+  "value",
+  "StringValue",
+  "StateIndicator",
+  "Button",
+  "Setpoint",
+];
+
+/** Stands in for the workers of a table and its cells, which draw nothing in a spec. */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  Table: CompositeStub,
+  TableCell: CompositeStub,
+  ...Object.fromEntries(CONTENT_WORKERS.map((type) => [type, LeafStub])),
+};
 
 export interface RenderTableOptions {
   table?: Partial<table.New>;
@@ -157,7 +169,7 @@ export const renderTable = async (
     preloadedState: preloadedState?.(created.key),
     additionalRegistry,
   });
-  await loadTable(Wrapper, created.key);
+  await renderEnsured(Wrapper, PTable.useEnsure, { key: created.key });
   const { panelKey, tabKey } = await createResourceTab(
     client,
     clientTable.resourceID(created.key),

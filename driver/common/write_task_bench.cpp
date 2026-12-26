@@ -9,13 +9,17 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <random>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "benchmark/benchmark.h"
 
 #include "x/cpp/bench/latency.h"
 
+#include "driver/common/command_log.h"
 #include "driver/common/write_task.h"
 
 namespace {
@@ -108,3 +112,37 @@ BENCHMARK(BM_CommandToState)
     ->Args({100, 50})
     ->Iterations(200)
     ->Repetitions(5);
+
+/// Measures what the command log adds to a write that the rate limit skips: the check
+/// of the limit. Each iteration after the first MAX_LINES_PER_SECOND of a second is
+/// skipped.
+static void BM_CommandLogSkipped(benchmark::State &state) {
+    driver::common::CommandLog log("bench (1)", {{1, "valve"}});
+    x::telem::Frame frame(1);
+    frame.emplace(1, x::telem::Series(static_cast<std::int64_t>(1)));
+    for (auto _: state)
+        if (const auto skipped = log.take())
+            benchmark::DoNotOptimize(log.describe(frame));
+}
+BENCHMARK(BM_CommandLogSkipped);
+
+/// Measures the line that the command log builds for a write it logs, without the
+/// write of the line to the log.
+static void BM_CommandLogLine(benchmark::State &state) {
+    const driver::common::CommandLog log("bench (1)", {{1, "valve"}, {2, "setpoint"}});
+    x::telem::Frame frame(2);
+    frame.emplace(1, x::telem::Series(static_cast<std::int64_t>(1)));
+    frame.emplace(2, x::telem::Series(20.5));
+    const std::vector<std::string> answers{"POST http://device/api 200 {\"ok\":true}"};
+    for (auto _: state)
+        benchmark::DoNotOptimize(
+            driver::common::CommandLog::write_line(
+                log.describe(frame),
+                true,
+                x::errors::NIL,
+                {},
+                answers
+            )
+        );
+}
+BENCHMARK(BM_CommandLogLine);

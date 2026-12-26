@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/ni/chassis/actions.gen.h"
 #include "client/cpp/ni/chassis/json.gen.h"
 #include "client/cpp/ni/chassis/types.gen.h"
@@ -25,8 +23,21 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/ni/chassis/pb/ni_chassis.pb.h"
-#include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
+namespace api::ni_chassis::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::ni_chassis {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+}
 
 namespace synnax::ni::chassis {
 /// @brief the channel on which the Core publishes each NI chassis that a write sets.

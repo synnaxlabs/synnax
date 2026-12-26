@@ -66,7 +66,7 @@ var Migration = migrate.New(
 				return errors.Wrapf(err, "config %s", old.Key)
 			}
 			if cfg.PlainRoutingKey != nil {
-				if err = tx.Set(
+				if err := tx.Set(
 					ctx,
 					PlainRoutingKeyKVKey(cfg.Key),
 					[]byte(*cfg.PlainRoutingKey),

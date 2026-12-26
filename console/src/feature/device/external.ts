@@ -11,9 +11,11 @@ import { CAN } from "@/feature/can";
 import { CONNECT_COMMANDS, CREATE_RACK_COMMAND } from "@/feature/device/commands";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
@@ -31,9 +33,11 @@ export const COMMANDS: Command.Command[] = [
   CREATE_RACK_COMMAND,
   ...HTTP.Server.COMMANDS,
   Kafka.Cluster.CONNECT_COMMAND,
+  ...Logix.Controller.COMMANDS,
   ...Modbus.Server.COMMANDS,
   MQTT.Broker.CONNECT_COMMAND,
   ...OPCUA.Server.COMMANDS,
+  ...RTSP.Camera.COMMANDS,
   Sift.Environment.CONNECT_COMMAND,
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,

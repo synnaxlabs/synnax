@@ -8,15 +8,24 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id, TimeSpan, uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { calculation } from "@/calculation";
-import type { channel } from "@/channel";
-import { NotFoundError, PathError, type Synnax } from "@/index";
+import { channel } from "@/channel";
+import { framer } from "@/framer";
+import {
+  AccessDeniedError,
+  NotFoundError,
+  PathError,
+  type Synnax,
+  ValidationError,
+} from "@/index";
 import { query } from "@/query";
+import type { resource } from "@/resource";
 import {
   createChannelGroup,
   createTestClient,
+  createTestClientWithPolicy,
   expectLive,
   failRequests,
   holdChanges,
@@ -77,6 +86,19 @@ const createFailingReader = async (output: channel.Key): Promise<Synnax> => {
   await waitForCacheCurrent(reader);
   await reader.channels.retrieve(output);
   failRequests(reader, (target, req) => isRetrieveOf(target, req, [output]), failed);
+  return reader;
+};
+
+// Retrieve on the framer type lets the reader stream, so its cache follows the Core.
+const FRAMER = framer.TYPE_RESOURCE_ID;
+
+const createReader = async (objects: resource.ID[], live = true): Promise<Synnax> => {
+  const reader = await createTestClientWithPolicy(client, {
+    name: "calculation reader",
+    objects: live ? [...objects, FRAMER] : objects,
+    actions: ["retrieve"],
+  });
+  if (live) await waitForStreamLive(reader.connection);
   return reader;
 };
 
@@ -166,6 +188,50 @@ describe("calculation", () => {
         client.calculations.create({ expression: "return 2" }),
       ).rejects.toThrow(PathError);
     });
+
+    it("should refuse an input that names an output and a description", async () => {
+      const output = await client.channels.create({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.INT32,
+      });
+      const made = id.create();
+      const create = client.calculations.create([
+        { name: made, expression: "return i32(1)", description: "Made" },
+        { output: output.key, expression: "return i32(1)", description: "Two" },
+      ]);
+      const err = await create.then(() => null).catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        "calculations.1.description: only a calculation that names no output makes one",
+      );
+      // The refused create makes no output, though its first input made one.
+      expect(await createTestClient().channels.retrieve([made])).toHaveLength(0);
+      expect((await createTestClient().channels.retrieve(output.key)).description).toBe(
+        "",
+      );
+    });
+
+    it("should leave no calculation in the cache when the Core refuses it", async () => {
+      const key = uuid.create();
+      const watched = client.calculations.watch({ key });
+      const answers: unknown[] = [];
+      onTestFinished(watched.onChange((r) => answers.push(r)));
+      let optimistic = false;
+      await expect(
+        client.calculations.create(
+          { key, name: id.create(), expression: "return nope" },
+          {
+            onOptimistic: () => void (optimistic = query.isLive(watched.getCached())),
+          },
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(optimistic).toBe(true);
+      expect(query.isLive(watched.getCached())).toBe(false);
+      expect(answers.some((a) => query.isLive(a as query.Cached<object>))).toBe(true);
+      expect(query.isLive(answers.at(-1) as query.Cached<object>)).toBe(false);
+    });
   });
 
   describe("retrieve", () => {
@@ -207,6 +273,34 @@ describe("calculation", () => {
           return query.isLive(cached) ? cached.status?.message : undefined;
         })
         .toEqual(FAILED);
+    });
+
+    it("should show the status to a watcher that never retrieves the output channel", async () => {
+      const { calc: up } = await createReading();
+      const upName = (await client.channels.retrieve(up.output)).name;
+      const down = await createCalculation(`return ${upName} + 1`);
+      const watcher = createTestClient();
+      await waitForStreamLive(watcher.connection);
+      const send = spyOnSend(watcher);
+      const first = await watcher.calculations.retrieve({
+        key: down.key,
+        includeStatus: true,
+      });
+      expect(first.status?.variant).not.toEqual("error");
+      const live = watcher.calculations.watch({ key: down.key, includeStatus: true });
+      onTestFinished(live.onChange(() => {}));
+      await client.calculations.setExpression(up.key, `return "a"`);
+      await expect
+        .poll(() => expectLive(live.getCached()).status?.variant)
+        .toEqual("error");
+      const { status } = expectLive(live.getCached());
+      expect(status?.message).toEqual(FAILED);
+      expect(status?.description).toContain("type mismatch");
+      // The upstream output changed its data type, so the channel cache may fetch
+      // it. The watched output is never fetched.
+      expect(JSON.stringify(requestsTo(send, "/channel/retrieve"))).not.toContain(
+        String(down.output),
+      );
     });
   });
 
@@ -289,7 +383,7 @@ describe("calculation", () => {
     });
 
     it.each([undefined, null])(
-      "should show the primary that the Core picks in both sessions after a set to %s",
+      "should show no primary in both sessions after a set to %s",
       async (value) => {
         const first = await newVirtualChannel(client);
         const second = await newVirtualChannel(client);
@@ -305,7 +399,7 @@ describe("calculation", () => {
         const remote = watcher.calculations.watch({ key: c.key });
         const setPrimary = async (
           primary: channel.Key | null | undefined,
-          expected: channel.Key,
+          expected: channel.Key | undefined,
         ): Promise<void> => {
           await client.calculations.dispatch(
             c.key,
@@ -317,7 +411,7 @@ describe("calculation", () => {
             .toBe(expected);
         };
         await setPrimary(second.key, second.key);
-        await setPrimary(value, first.key);
+        await setPrimary(value, undefined);
       },
     );
 
@@ -340,6 +434,26 @@ describe("calculation", () => {
         .poll(() => live.getCached())
         .toMatchObject({ expression, reads: [next.key] });
       expect(requestsTo(send, "/calculation/retrieve")).toEqual([]);
+    });
+
+    it("should cache the expression and output data type that another client sets", async () => {
+      const { calc, source } = await createReading();
+      const reader = createTestClient();
+      await waitForStreamLive(reader.connection);
+      await reader.calculations.retrieve({ key: calc.key });
+      await reader.channels.retrieve(calc.output);
+      const calcs = reader.calculations.watch({ key: calc.key });
+      const chans = reader.channels.watch({ key: calc.output });
+      [calcs, chans].forEach((w) => onTestFinished(w.onChange(() => {})));
+      const next = `return ${source.name} > 1`;
+      await client.calculations.setExpression(calc.key, next);
+      await expect.poll(() => expectLive(calcs.getCached()).expression).toEqual(next);
+      await expect
+        .poll(() => expectLive(chans.getCached()).dataType.toString())
+        .toEqual(DataType.BOOLEAN.toString());
+      expect(
+        (await reader.calculations.retrieve({ key: calc.key })).expression,
+      ).toEqual(next);
     });
   });
 
@@ -389,39 +503,6 @@ describe("calculation", () => {
       expect((await storedOf(c)).expression).toEqual("return 2");
     });
 
-    it("should cache the calculation and data type of an existing output before the echo of a create", async () => {
-      const streamed = createTestClient();
-      const changes = holdChanges(streamed);
-      await streamed.connect();
-      await waitForCacheCurrent(streamed);
-      const output = await newVirtualChannel(client);
-      await streamed.channels.retrieve(output.key);
-      changes.engage();
-      const c = await streamed.calculations.create({
-        output: output.key,
-        expression: "return 1",
-      });
-      const cached = await streamed.channels.retrieve(output.key);
-      const stored = await createTestClient().channels.retrieve(output.key);
-      expect(cached.calculated).toBe(true);
-      expect(cached.payload.calculation).toEqual(c.key);
-      expect(cached.dataType).toEqual(DataType.INT64);
-      expect(cached.dataType).toEqual(stored.dataType);
-      expect(stored.calculated).toBe(true);
-    });
-
-    it("should read no channel when the client does not cache the output of a create", async () => {
-      const fresh = createTestClient();
-      const output = await newVirtualChannel(client);
-      const send = spyOnSend(fresh);
-      await fresh.calculations.create({ output: output.key, expression: "return 1" });
-      expect(
-        send.mock.calls.filter(([target, req]) =>
-          isRetrieveOf(target, req, [output.key]),
-        ),
-      ).toEqual([]);
-    });
-
     it("should throw the error of the read of the output after the Core creates the calculation", async () => {
       const output = await newVirtualChannel(client);
       const reader = await createFailingReader(output.key);
@@ -435,23 +516,6 @@ describe("calculation", () => {
       );
     });
 
-    it("should cache the output with no calculation before the echo of a delete", async () => {
-      const streamed = createTestClient();
-      const changes = holdChanges(streamed);
-      await streamed.connect();
-      await waitForCacheCurrent(streamed);
-      const c = await createCalculation();
-      expect((await streamed.channels.retrieve(c.output)).calculated).toBe(true);
-      changes.engage();
-      await streamed.calculations.delete(c.key);
-      const cached = await streamed.channels.retrieve(c.output);
-      const stored = await createTestClient().channels.retrieve(c.output);
-      expect(cached.calculated).toBe(false);
-      expect(cached.payload.calculation).toBeUndefined();
-      expect(cached.dataType).toEqual(stored.dataType);
-      expect(stored.calculated).toBe(false);
-    });
-
     it("should throw the error of the read of the output after the Core deletes the calculation", async () => {
       const c = await createCalculation();
       const reader = await createFailingReader(c.output);
@@ -463,5 +527,62 @@ describe("calculation", () => {
         createTestClient().calculations.delete(c.key),
       ).resolves.toBeUndefined();
     });
+  });
+
+  describe("read by a reader that cannot retrieve it", () => {
+    it("should show the output as calculated, with no calculation key", async () => {
+      const { calc } = await createReading();
+      const reader = await createReader([channel.TYPE_RESOURCE_ID]);
+      const ch = await reader.channels.retrieve(calc.output);
+      expect(ch.calculated).toBe(true);
+      expect(ch.payload.calculation).toBeUndefined();
+      await expect(reader.calculations.retrieve({ key: calc.key })).rejects.toSatisfy(
+        AccessDeniedError.matches,
+      );
+    });
+
+    it("should get no calculation key from the stream when it changes", async () => {
+      const { calc, source } = await createReading();
+      const reader = await createReader([channel.TYPE_RESOURCE_ID]);
+      await reader.channels.retrieve(calc.output);
+      const watched = reader.channels.watch({ key: calc.output });
+      onTestFinished(watched.onChange(() => {}));
+      await client.calculations.setExpression(calc.key, `return i64(${source.name})`);
+      await expect
+        .poll(() => expectLive(watched.getCached()).dataType.toString())
+        .toEqual(DataType.INT64.toString());
+      const ch = expectLive(watched.getCached());
+      expect(ch.calculated).toBe(true);
+      expect(ch.payload.calculation).toBeUndefined();
+    });
+
+    it("should get no key without access to a channel that it reads", async () => {
+      const { calc } = await createReading();
+      const reader = await createReader(
+        [channel.resourceID(calc.output), { type: "calculation", key: "" }],
+        false,
+      );
+      const ch = await reader.channels.retrieve(calc.output);
+      expect(ch.calculated).toBe(true);
+      expect(ch.payload.calculation).toBeUndefined();
+      await expect(reader.calculations.retrieve({ key: calc.key })).rejects.toSatisfy(
+        AccessDeniedError.matches,
+      );
+    });
+  });
+});
+
+describe("windowZ", () => {
+  it("should keep no duration when none is given", () => {
+    expect(calculation.windowZ.parse({}).duration).toBeUndefined();
+  });
+
+  it.each([0, -1])("should refuse a duration of %d", (duration) => {
+    expect(calculation.windowZ.safeParse({ duration }).success).toBe(false);
+  });
+
+  it("should keep a positive duration", () => {
+    const { duration } = calculation.windowZ.parse({ duration: TimeSpan.seconds(5) });
+    expect(duration?.equals(TimeSpan.seconds(5))).toBe(true);
   });
 });

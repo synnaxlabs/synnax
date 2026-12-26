@@ -44,8 +44,8 @@ Grant struct {
     }
 
     @doc value  """
-        lets a subject read secrets once, such as for a rack to test a connection before
-        the device that uses them is saved.
+        lets a subject run one command once with secrets and certificates, such as for a
+        rack to test a connection before the device that uses them is saved.
     """
     @go entry
     @go marshal

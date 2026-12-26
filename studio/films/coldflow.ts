@@ -88,7 +88,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.hold(150);
     await session.mark("pressing", tank);
     // The hand comes off the button and rests beside it.
-    await session.moveTo({ x: rest.x, y: rest.y });
+    await session.moveTo(rest);
     await session.mark("pressurizing");
     await logged("OX Press Iso closed");
     await session.hold(1400);

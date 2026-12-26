@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// OrderNames returns the four names that CreateNameOrder creates, each with prefix.
-func OrderNames(prefix string) []string {
+// orderNames returns the four names that createNameOrder creates, each with prefix.
+func orderNames(prefix string) []string {
 	return []string{
 		prefix + "beta",
 		prefix + "Alpha",
@@ -30,11 +30,11 @@ func OrderNames(prefix string) []string {
 	}
 }
 
-// CreateNameOrder calls create with each of OrderNames(prefix) and returns the keys in
+// createNameOrder calls create with each of orderNames(prefix) and returns the keys in
 // the order a retrieve sorts them by name. The order ignores case, and Gorp orders the
 // two equal names by the trailing bytes of the key.
-func CreateNameOrder[K ~[16]byte](prefix string, create func(name string) K) []K {
-	names := OrderNames(prefix)
+func createNameOrder[K ~[16]byte](prefix string, create func(name string) K) []K {
+	names := orderNames(prefix)
 	beta := create(names[0])
 	upper := create(names[1])
 	gamma := create(names[2])
@@ -91,7 +91,7 @@ func DescribeNameOrder[K ~[16]byte](order func() NameOrder[K]) {
 		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
 			o := order()
 			prefix = uuid.New().String()
-			byName = CreateNameOrder(prefix, func(name string) K {
+			byName = createNameOrder(prefix, func(name string) K {
 				return o.Create(ctx, name)
 			})
 			o.Grant(ctx)
@@ -135,11 +135,76 @@ func DescribeNameOrder[K ~[16]byte](order func() NameOrder[K]) {
 	})
 }
 
+// DescribeRetrieve adds the specs of a retrieve route that filters by name, limits,
+// and resumes after a key, and the specs of DescribeNameOrder. route runs in each
+// spec, after the suite setup.
+func DescribeRetrieve[K ~[16]byte](route func() NameOrder[K]) {
+	ginkgo.GinkgoHelper()
+	// create creates n entries with unique names and returns their names.
+	create := func(ctx ginkgo.SpecContext, n int) []string {
+		names := make([]string, n)
+		for i := range names {
+			names[i] = uuid.New().String()
+			route().Create(ctx, names[i])
+		}
+		return names
+	}
+	retrieve := func(ctx ginkgo.SpecContext, q OrderQuery[K]) []Named[K] {
+		ginkgo.GinkgoHelper()
+		return testutil.MustSucceed(route().Retrieve(ctx, q))
+	}
+	ginkgo.It("Should leave out the entries the subject cannot retrieve", func(
+		ctx ginkgo.SpecContext,
+	) {
+		names := create(ctx, 1)
+		gomega.Expect(retrieve(ctx, OrderQuery[K]{Names: names})).To(gomega.BeEmpty())
+	})
+	ginkgo.It("Should cap the results at the limit", func(ctx ginkgo.SpecContext) {
+		names := create(ctx, 2)
+		route().Grant(ctx)
+		gomega.Expect(retrieve(ctx, OrderQuery[K]{
+			Names: names,
+			Limit: new(uint32(1)),
+		})).To(gomega.HaveLen(1))
+	})
+	ginkgo.It("Should page past the after key", func(ctx ginkgo.SpecContext) {
+		q := OrderQuery[K]{Names: create(ctx, 2), Limit: new(uint32(1))}
+		route().Grant(ctx)
+		first := retrieve(ctx, q)
+		gomega.Expect(first).To(gomega.HaveLen(1))
+		q.After = &first[0].Key
+		second := retrieve(ctx, q)
+		gomega.Expect(second).To(gomega.HaveLen(1))
+		gomega.Expect(second[0].Key).ToNot(gomega.Equal(first[0].Key))
+	})
+	ginkgo.It("Should reject a search that resumes after a key", func(
+		ctx ginkgo.SpecContext,
+	) {
+		name := uuid.New().String()
+		key := route().Create(ctx, name)
+		route().Grant(ctx)
+		gomega.Expect(route().Retrieve(ctx, OrderQuery[K]{
+			SearchTerm: name,
+			After:      &key,
+		})).Error().To(gomega.MatchError(validate.ErrValidation))
+	})
+	ginkgo.It(
+		"Should return no entries for a zero limit",
+		func(ctx ginkgo.SpecContext) {
+			create(ctx, 1)
+			route().Grant(ctx)
+			gomega.Expect(retrieve(ctx, OrderQuery[K]{Limit: new(uint32(0))})).
+				To(gomega.BeEmpty())
+		},
+	)
+	DescribeNameOrder(route)
+}
+
 // page returns the keys of the entries named with prefix, one retrieve per entry.
 func (o NameOrder[K]) page(ctx ginkgo.SpecContext, prefix string, descending bool) []K {
 	ginkgo.GinkgoHelper()
 	q := OrderQuery[K]{
-		Names:      OrderNames(prefix),
+		Names:      orderNames(prefix),
 		Field:      "name",
 		Descending: descending,
 		Limit:      new(uint32(1)),

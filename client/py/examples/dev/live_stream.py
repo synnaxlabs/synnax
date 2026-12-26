@@ -24,30 +24,26 @@ client = sy.Synnax()
 
 # We can just specify the names of the channels we'd like to stream from.
 read_from = [
-    "stream_write_example_time",
-    "stream_write_example_data_1",
-    "stream_write_example_data_2",
+    "stream_write_data_1",
+    "stream_write_data_2",
 ]
 
 # Open the streamer as a context manager. This will make sure the streamer is properly
-# closed when we're done reading. We'll read from both the time and data channels. In
+# closed when we're done reading.
 with client.open_streamer(read_from) as s:
     # Loop through the frames in the streamer. Each iteration will block until a new
     # frame is available, then we'll just print it out.
     over_threshold = False
     start = sy.Timestamp(0)
     for frame in s:
-        if (
-            frame["stream_write_example_data_1"].to_numpy()[0] > 0
-            and not over_threshold
-        ):
+        if frame["stream_write_data_1"].to_numpy()[0] > 0 and not over_threshold:
             print("Exceeds Threshold")
             over_threshold = True
-            start = sy.Timestamp(int(frame["stream_write_example_time"].to_numpy()[0]))
+            start = sy.Timestamp(int(frame.time("stream_write_data_1").to_numpy()[0]))
             print(over_threshold)
-        elif over_threshold and frame["stream_write_example_data_1"].to_numpy()[0] < 0:
+        elif over_threshold and frame["stream_write_data_1"].to_numpy()[0] < 0:
             print("Data Exceeds Threshold")
-            end = sy.Timestamp(int(frame["stream_write_example_time"].to_numpy()[0]))
+            end = sy.Timestamp(int(frame.time("stream_write_data_1").to_numpy()[0]))
             tr = sy.TimeRange(start, end)
             client.ranges.create(
                 name="Data Exceeds Threshold",

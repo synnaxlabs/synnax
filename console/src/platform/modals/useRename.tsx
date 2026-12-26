@@ -18,6 +18,14 @@ import { useState } from "react";
 import { createPrompt } from "@/platform/modals/factory";
 import type { Session } from "@/session";
 
+/** An action offered in place of a name, such as an import from a file. */
+export interface RenameAlternative {
+  label: string;
+  icon?: Icon.ReactElement;
+  /** Runs after the prompt closes with no name. */
+  onClick: () => void;
+}
+
 export interface RenameParams {
   /** Labels the button that commits the name. Defaults to "Save". */
   action?: string;
@@ -26,6 +34,10 @@ export interface RenameParams {
   label?: string;
   title?: string;
   icon?: Icon.ReactElement;
+  alternative?: RenameAlternative;
+  /** Returns why the prompt cannot save a name, or undefined when it can. The prompt
+   * shows the reason and stays open. */
+  validate?: (name: string) => string | undefined;
 }
 
 const Rename = ({
@@ -35,14 +47,20 @@ const Rename = ({
   title = "Name",
   initialValue = "",
   icon,
+  alternative,
+  validate,
   close,
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const [error, setError] = useState<string | undefined>(undefined);
   const handleClick = () => {
-    if (allowEmpty && name.length === 0) return close();
-    if (!allowEmpty && name.length === 0) return setError(`${label} is required`);
-    return close(name);
+    if (name.length > 0) {
+      const reason = validate?.(name);
+      if (reason == null) return close(name);
+      return setError(reason);
+    }
+    if (allowEmpty) return close();
+    setError(`${label} is required`);
   };
   return (
     <Modal.Frame>
@@ -61,12 +79,29 @@ const Rename = ({
             level="h2"
             variant="text"
             value={name}
-            onChange={setName}
+            onChange={(next) => {
+              setName(next);
+              setError(undefined);
+            }}
             selectOnFocus
           />
         </Input.Item>
       </Modal.Body>
       <Modal.Footer>
+        {alternative != null && (
+          <Nav.Bar.Start>
+            <Button.Button
+              variant="text"
+              onClick={() => {
+                close();
+                alternative.onClick();
+              }}
+            >
+              {alternative.icon}
+              {alternative.label}
+            </Button.Button>
+          </Nav.Bar.Start>
+        )}
         <Nav.Bar.End x align="center">
           <Button.Button
             status="success"

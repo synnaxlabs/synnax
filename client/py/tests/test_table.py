@@ -38,7 +38,7 @@ class TestTable:
                             {
                                 "key": "b",
                                 "config": {
-                                    "variant": "value",
+                                    "variant": "readout",
                                     "channel": 1,
                                     "units": "psi",
                                 },
@@ -51,15 +51,15 @@ class TestTable:
         )
         a, b = t.rows[0].cells
         assert isinstance(a.config, table.TextCellConfig)
-        assert isinstance(b.config, table.ValueCellConfig)
+        assert isinstance(b.config, table.ReadoutCellConfig)
         assert t.rows[0].size == 36
         assert t.columns[0].size == 72
         assert table.Table.model_validate_json(t.model_dump_json()) == t
 
     def test_cell(self) -> None:
         """Should select the cell config variant of a keyed cell."""
-        cell = table.Cell.model_validate({"key": "a", "config": {"variant": "value"}})
-        assert isinstance(cell.config, table.ValueCellConfig)
+        cell = table.Cell.model_validate({"key": "a", "config": {"variant": "readout"}})
+        assert isinstance(cell.config, table.ReadoutCellConfig)
         assert cell.config.redline.bands == []
 
     def test_row_size(self) -> None:
@@ -90,7 +90,7 @@ class TestClient:
         row = table.Row(
             cells=[
                 table.Cell(key="a", config=table.TextCellConfig(value="Pressure")),
-                table.Cell(key="b", config=table.ValueCellConfig(units="psi")),
+                table.Cell(key="b", config=table.ReadoutCellConfig(units="psi")),
             ]
         )
         t = client.tables.create(
@@ -117,14 +117,28 @@ class TestClient:
 
     def test_dispatch(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should add a row to a table, then replace the config of a cell."""
-        t = client.tables.create(name="Edit", project=project.key)
+        t = client.tables.create(
+            table.Table(
+                name="Edit",
+                project=project.key,
+                columns=[table.Column(key="c", size=80)],
+            )
+        )
         cell = table.Cell(key="a", config=table.TextCellConfig(value="Before"))
         replaced = table.Cell(key="a", config=table.TextCellConfig(value="After"))
         client.tables.dispatch(
             t.key,
             [
                 table.add_row(
-                    table.AddRowPayload(index=0, key="r", size=40, cells=[cell])
+                    table.AddRowPayload(
+                        index=0,
+                        key="r",
+                        size=40,
+                        cells={"c": cell},
+                        cell_template=table.Cell(
+                            key="t", config=table.TextCellConfig()
+                        ),
+                    )
                 ),
                 table.set_cell(table.SetCellPayload(cell=replaced)),
             ],

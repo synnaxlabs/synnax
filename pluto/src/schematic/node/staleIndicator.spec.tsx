@@ -14,15 +14,13 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Gauge } from "@/schematic/node/general/gauge";
+import { Readout } from "@/schematic/node/general/readout";
 import { Scale } from "@/schematic/node/general/scale";
-import { StringDisplay } from "@/schematic/node/general/stringDisplay";
-import { Value } from "@/schematic/node/general/value";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createSynnaxWrapper } from "@/testutil";
 import { gauge } from "@/vis/gauge/aether";
 import { scale } from "@/vis/scale/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
 const Wrapper = createSynnaxWrapper({
@@ -31,23 +29,25 @@ const Wrapper = createSynnaxWrapper({
     ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
     ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
     ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z),
-    ...stalenessTest.createRegistry(
-      stringValue.StringValue.TYPE,
-      stringValue.StringValue.z,
-    ),
   },
   telemFactories: [],
 });
 
-const NODE = { nodeKey: "n1", selected: false, onConfigChange: () => {} };
+const NODE = {
+  nodeKey: "n1",
+  name: "",
+  selected: false,
+  onNameChange: () => {},
+  onConfigChange: () => {},
+};
 
 const READOUTS: Array<[string, () => ReactElement]> = [
   [
-    "value",
+    "readout",
     () => (
-      <Value.spec.Node
+      <Readout.spec.Node
         {...NODE}
-        config={schematic.valueNodeConfigZ.parse({ variant: "value", channel: 1 })}
+        config={schematic.readoutNodeConfigZ.parse({ variant: "readout", channel: 1 })}
       />
     ),
   ],
@@ -78,30 +78,18 @@ const READOUTS: Array<[string, () => ReactElement]> = [
       />
     ),
   ],
-  [
-    "string display",
-    () => (
-      <StringDisplay.spec.Node
-        {...NODE}
-        config={schematic.stringDisplayNodeConfigZ.parse({
-          variant: "string_display",
-          channel: 1,
-        })}
-      />
-    ),
-  ],
 ];
 
-describe.each(READOUTS)("Indicator.Slot on a %s", (_, node) => {
-  it("should show the indicator below the readout", async () => {
+describe.each(READOUTS)("Indicator.Corner on a %s", (_, node) => {
+  it("should show the indicator on the corner of the body", async () => {
     const { findByRole } = render(
       <Wrapper>
         <ReactFlowProvider>{node()}</ReactFlowProvider>
       </Wrapper>,
     );
     const indicator = await findByRole("img", { name: "Stale" });
-    expect(indicator.closest(".pluto-grid__item")?.classList).toContain(
-      "lyra--location-bottom",
-    );
+    expect(
+      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+    ).not.toBeNull();
   });
 });

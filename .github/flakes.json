@@ -1,10 +1,5 @@
 [
   {
-    "path": "cesium/internal/domain/index_persist_test.go",
-    "fixes": [4322, 10226],
-    "last_fixed": "2026-12-08"
-  },
-  {
     "path": "client/ts/src/framer/streamer.spec.ts",
     "fixes": [8150, 8225],
     "last_fixed": "2026-11-28"

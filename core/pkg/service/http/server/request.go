@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/set"
@@ -88,45 +87,14 @@ type requestKey struct {
 	method, path, query string
 }
 
-// prepare validates s, then normalizes it. It refuses a read of the same request,
-// pointer, and index as another read, and a write of the same request and field as
-// another write.
+// prepare validates s, then normalizes it. It refuses a write of the same request and
+// field as another write.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
 	normalize(s)
-	type readKey struct {
-		request requestKey
-		pointer string
-		index   channel.Key
-	}
 	v := validate.New()
-	reads := make(set.Set[readKey], len(s.Reads))
-	for i, r := range s.Reads {
-		query := make(url.Values, len(r.Request.Query))
-		for _, q := range r.Request.Query {
-			query.Add(q.Parameter, q.Value)
-		}
-		k := readKey{
-			request: requestKey{
-				method: string(r.Request.Method),
-				path:   r.Request.Path,
-				query:  query.Encode(),
-			},
-			pointer: r.Pointer,
-			index:   r.Index,
-		}
-		v.Ternaryf(
-			fmt.Sprintf("reads.%d", i),
-			reads.Contains(k),
-			"duplicates the read of %q from %s %s",
-			r.Pointer,
-			r.Request.Method,
-			r.Request.Path,
-		)
-		reads.Add(k)
-	}
 	type writeKey struct {
 		request requestKey
 		field   icd.FieldKey

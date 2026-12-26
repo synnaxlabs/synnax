@@ -52,7 +52,7 @@ const BINDINGS = Command.createBindings(Modals.COMMANDS);
 // stack needs a Redux Provider even though modals themselves live in a separate store.
 const store = createMinimalStore({
   reducer: Session.reducer,
-  preloadedState: deep.freeze(deep.copy(Session.ZERO_STATE)),
+  preloadedState: deep.copy(Session.ZERO_STATE),
 });
 
 export interface ModalWrapperOptions {
@@ -348,6 +348,22 @@ export const findSurface = (): HTMLElement => {
   if (surface == null) throw new Error("modal surface not found");
   return surface;
 };
+
+/**
+ * Waits for an open modal to hold the text, and returns its native dialog. It does not
+ * wait for the modal to draw, which can come frames after the text, so a page that
+ * stalls in between does not fail the wait. The dialog can still be unseen, and a role
+ * query skips an unseen element, so query its content by text.
+ */
+export const findModalWithText = async (text: string): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const dialog = screen
+      .queryAllByText(text)
+      .map((el) => el.closest<HTMLElement>("dialog[open]"))
+      .find((d) => d != null);
+    if (dialog == null) throw new Error(`no open modal holds the text ${text}`);
+    return dialog;
+  });
 
 /**
  * Whether the top open modal draws. A pending modal holds the page but draws nothing. A

@@ -117,6 +117,26 @@ describe("queries", () => {
         expect(Ranger.getStage(expected[stage].timeRange, now)).toEqual(stage);
       }
     });
+
+    it("should list an unscheduled range only as to do", async () => {
+      const lbl = await client.labels.create({
+        name: "stage",
+        color: { type: "fixed", value: color.construct("#000000") },
+      });
+      const now = TimeStamp.now();
+      const planned = await createIn(lbl, TimeStamp.MAX, TimeStamp.MAX);
+      expect(Ranger.getStage(planned.timeRange, now)).toEqual("to_do");
+      for (const stage of ranger.STAGES) {
+        const where = { and: [{ labels: [lbl.key] }, Ranger.stageWhere(stage, now)] };
+        const { result } = renderHook(
+          () => Flux.useList((c) => c.ranges, { name: "ranges", query: { where } }),
+          { wrapper },
+        );
+        act(() => result.current.more());
+        await waitFor(() => expect(result.current.status.variant).toEqual("success"));
+        expect(result.current.data).toEqual(stage === "to_do" ? [planned.key] : []);
+      }
+    });
   });
 
   describe("useResultMetaData", () => {

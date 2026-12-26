@@ -138,16 +138,17 @@ interface TreePlainEntry extends PlainEntry {
 
 interface TreeSparkplugEntry extends SparkplugEntry {
   disabled: boolean;
-  channel: channel.Key;
 }
 
 export interface EntryItemProps extends Tree.ItemRenderProps<string> {
   /** The form path of a read entry or a write target. */
   path: deep.Target<TreePlainEntry | TreeSparkplugEntry>;
+  /** The form path of the channel of a Sparkplug B tag. */
+  channel: deep.Target<channel.Key>;
 }
 
 /** An entry in the tree of a task, with its channel when it is a Sparkplug B tag. */
-export const EntryItem = ({ path, ...props }: EntryItemProps) => {
+export const EntryItem = ({ path, channel, ...props }: EntryItemProps) => {
   const wide = deep.widen(path);
   const type = PForm.useFieldValue(wide.type, { optional: true });
   const disabled = PForm.useFieldValue(wide.disabled, { optional: true }) === true;
@@ -156,11 +157,7 @@ export const EntryItem = ({ path, ...props }: EntryItemProps) => {
     <Task.Views.TreeGroupItem
       {...props}
       label={<EntryLabel path={path} />}
-      channel={
-        type === "sparkplug"
-          ? deep.variant(path, "type", "sparkplug").channel
-          : undefined
-      }
+      channel={type === "sparkplug" ? channel : undefined}
       off={disabled}
     >
       {type === "plain" && <PlainMark path={deep.variant(path, "type", "plain")} />}

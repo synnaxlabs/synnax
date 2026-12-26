@@ -60,24 +60,12 @@ type (
 )
 
 var (
-	_ grpc.Translator[status.SetRequest, *SetRequest] = (*setRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.SetResponse, *SetResponse] = (*setResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.SetByKeyOrNameRequest, *SetByKeyOrNameRequest] = (*setByKeyOrNameRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.SetByKeyOrNameResponse, *SetByKeyOrNameResponse] = (*setByKeyOrNameResponseTranslator)(
-		nil,
-	)
+	_ grpc.Translator[status.SetRequest, *SetRequest]                         = setRequestTranslator{}
+	_ grpc.Translator[status.SetResponse, *SetResponse]                       = setResponseTranslator{}
+	_ grpc.Translator[status.RetrieveRequest, *RetrieveRequest]               = retrieveRequestTranslator{}
+	_ grpc.Translator[status.DeleteRequest, *DeleteRequest]                   = deleteRequestTranslator{}
+	_ grpc.Translator[status.SetByKeyOrNameRequest, *SetByKeyOrNameRequest]   = setByKeyOrNameRequestTranslator{}
+	_ grpc.Translator[status.SetByKeyOrNameResponse, *SetByKeyOrNameResponse] = setByKeyOrNameResponseTranslator{}
 )
 
 func (setRequestTranslator) Forward(

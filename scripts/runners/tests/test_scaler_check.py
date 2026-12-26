@@ -11,7 +11,7 @@ import pytest
 import synnax as sy
 
 import scaler_check
-from scaler import BEAT_WINDOW, SCALER_ENABLED, SCALER_ENABLED_INDEX
+from scaler import BEAT_WINDOW, SCALER_ENABLED, SCALER_ENABLED_TIME
 from scaler_check import LIMIT, LOOKBACK, check
 
 NOW = sy.TimeStamp(1_800_000_000 * sy.TimeSpan.SECOND)
@@ -30,7 +30,7 @@ class Core:
     ) -> dict[str | int, list[object]]:
         found = [(t, on) for t, on in self.beats if tr.start <= t <= tr.end]
         return {
-            SCALER_ENABLED_INDEX: [t for t, _ in found],
+            SCALER_ENABLED_TIME: [t for t, _ in found],
             SCALER_ENABLED: [on for _, on in found],
         }
 

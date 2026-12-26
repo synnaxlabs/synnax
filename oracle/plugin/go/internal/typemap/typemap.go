@@ -156,8 +156,8 @@ func wrappedTypeRef(
 }
 
 // GoTypeRefName renders ref as a Go type, with goTypeNameFn naming each declared type.
-// A generic struct or alias takes the type arguments ref passes, except those bound to
-// a defaulted type parameter, which Go declarations drop.
+// A generic struct, alias, or distinct type takes the type arguments ref passes, except
+// those bound to a defaulted type parameter, which Go declarations drop.
 func GoTypeRefName(
 	ref resolution.TypeRef, table *resolution.Table,
 	goTypeNameFn func(resolution.Type) (string, error),
@@ -198,7 +198,7 @@ func GoTypeRefName(
 		return "", err
 	}
 	switch resolved.Form.(type) {
-	case resolution.StructForm, resolution.AliasForm:
+	case resolution.StructForm, resolution.AliasForm, resolution.DistinctForm:
 	default:
 		return name, nil
 	}

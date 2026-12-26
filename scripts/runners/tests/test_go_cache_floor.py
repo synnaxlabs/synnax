@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import write_df
+
 SCRIPT = Path(__file__).resolve().parents[1] / "go-cache-floor.sh"
 MIB = 1 << 20
 
@@ -37,17 +39,7 @@ def run(
 ) -> subprocess.CompletedProcess[str]:
     """Runs the script with a df that reports free_mb free on every disk, or fails
     when free_mb is None."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    df = bin_dir / "df"
-    df.write_text(
-        "#!/bin/sh\nexit 1\n"
-        if free_mb is None
-        else "#!/bin/sh\n"
-        "echo 'Filesystem 1048576-blocks Used Available Capacity Mounted'\n"
-        f"echo '/dev/root 100 0 {free_mb} 0% /'\n"
-    )
-    df.chmod(0o755)
+    bin_dir = write_df(tmp_path / "bin", free_mb)
     env = {
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "XDG_CACHE_HOME": str(tmp_path / "cache"),

@@ -19,8 +19,6 @@ import { Tube } from "@/schematic/tube";
 type Point = Sketch.Point;
 
 const TAU = 2 * Math.PI;
-/** FILLET is the radius where a pipe wall turns into a casing wall. */
-const FILLET = 3;
 const { WALL } = Tube;
 /** SIZE is how much larger than its lines a pump draws, so it reads as a machine. */
 const SIZE = 1.1;
@@ -31,19 +29,6 @@ const UNIT = SIZE / Primitive.BASE_SCALE;
 const VOLUTE = 18;
 /** CASE is the radius of a round casing. */
 const CASE = 17;
-/**
- * LAP is how far a pump's walls and casing run on past each port, in pixels on the
- * screen at any width and scale. A pipe ends half a pixel out of the port, so the pump
- * draws over the end of its pipe with no seam.
- */
-const LAP = 1;
-/** CASING_FILL is how strong a running pump's casing fills: 1.35 times the tint of a
- * liquid's bore, so a driven part stands out from the line it sits on. */
-const CASING_FILL = 0.4;
-/** LIQUID_FILL is how strong a liquid ring fills, the tint of a liquid's bore. */
-const LIQUID_FILL = 0.3;
-/** KEPT is how many drawings each pump keeps. */
-const KEPT = 32;
 /** TOLERANCE is how far a drawn outline may stray from its geometry. */
 const TOLERANCE = 0.02;
 /** TIE is how much farther from a line one point must be than another to win over it.
@@ -54,7 +39,7 @@ const CASING = "pluto-pump__casing";
 const ROTOR = "pluto-pump__rotor";
 const WALL_CLASS = "pluto-pump__wall";
 
-const { round: n } = Sketch;
+const { round: n, FILLET } = Sketch;
 const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 const dist = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -283,17 +268,16 @@ const shell = (m: Mouths, above: Point[], below = above): Shell => {
   };
 };
 
-/** casing paints the inside of a shell with the ground, then the medium while the pump
- * runs, and strokes its walls. */
+/** filled paints the inside d of a casing with the medium, and fills it over that while
+ * the pump runs. */
+const filled = (d: string): string =>
+  `${Sketch.inside(d)}<path class="${CASING}" d="${d}" ` +
+  `fill-opacity="${Sketch.overTint(Sketch.ACTIVE_FILL)}" stroke="none" />`;
+
+/** casing fills the inside of a shell and strokes its walls. */
 const casing = ({ walls, outline }: Pick<Shell, "walls" | "outline">): string => {
-  const d = `${path(outline)}Z`;
-  return (
-    `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
-    `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
-    `stroke="none" />${walls
-      .map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`))
-      .join("")}`
-  );
+  const strokes = walls.map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`));
+  return filled(`${path(outline)}Z`) + strokes.join("");
 };
 
 /** clip trims the segment from a to b to where each bound is zero or more. */
@@ -504,7 +488,7 @@ const liquidRing = (m: Mouths): Pump => {
   return {
     markup:
       `${casing(sh)}<path class="${CASING}" d="${liquid}" fill-rule="evenodd" ` +
-      `fill-opacity="${LIQUID_FILL}" stroke="none" />${ring(
+      `fill-opacity="${Flow.TINT.rest}" stroke="none" />${ring(
         surface,
         1,
       )}<g class="${ROTOR}" transform="translate(0 ${pivot[1]})">` +
@@ -739,9 +723,7 @@ const axial = (m: Mouths): Pump => {
       // The drum's fills sit between its rotor's two groups, so the running look
       // strokes only the blades and the drum's outline.
       `${casing(sh)}<g class="${ROTOR}">${stroke(blades(0), width(1.2))}</g>` +
-      `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
-      `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
-      `stroke="none" /><g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
+      `${filled(d)}<g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
     ports: { ...sh.ports, top: [0, -11.75], bottom: [0, 11.75] },
     points: sh.outline,
   };
@@ -764,7 +746,6 @@ const KINDS = {
 /** KindName names a kind of pump. */
 export type KindName = keyof typeof KINDS;
 
-const ACTIVE = "active";
 const NOMINAL = 0.25;
 
 const measured = (spec: schematic.symbol.Spec, value?: number): number => {
@@ -776,8 +757,8 @@ const measured = (spec: schematic.symbol.Spec, value?: number): number => {
 const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   ease: 0.6,
   speed: (spec, readings) => {
-    const active = readings[ACTIVE];
-    const rate = readings[Flow.RATE.key];
+    const active = readings.get(Custom.ACTIVE);
+    const rate = readings.get(Flow.RATE.key);
     if (
       active?.stale ||
       rate?.stale ||
@@ -786,7 +767,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
     )
       return undefined;
     if (active == null) return 0;
-    const state = spec.states.find((s) => s.key === ACTIVE);
+    const state = spec.states.find((s) => s.key === Custom.ACTIVE);
     if (state == null || Custom.matched(state, active.value) !== 1) return 0;
     return measured(spec, rate?.value);
   },
@@ -805,17 +786,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   },
 });
 
-const RUNNING: schematic.symbol.Condition = {
-  type: "equals",
-  state: ACTIVE,
-  values: [1],
-};
-
-const CASING_PART: schematic.symbol.Part = {
-  key: "casing",
-  name: "Casing",
-  selectors: [`.${CASING}`],
-};
+const CASING_PART = Sketch.part("casing", "Casing", CASING);
 
 /** MARGIN is the room around a pump's geometry for half its stroke, in pixels. */
 const MARGIN = 1;
@@ -843,43 +814,34 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
   }
   const hx = Math.max(-x0, x1) + MARGIN;
   const hy = Math.max(-y0, y1) + MARGIN;
-  const at = ([x, y]: Point): { x: number; y: number } => ({
-    x: n(((x + hx) / (2 * hx)) * 1e6) / 1e6,
-    y: n(((y + hy) / (2 * hy)) * 1e6) / 1e6,
-  });
-  const [w, h] = [n(2 * hx * UNIT), n(2 * hy * UNIT)];
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">` +
-    `<g transform="translate(${n(w / 2)} ${n(h / 2)}) scale(${n(UNIT * 1e4) / 1e4})">` +
-    `${pump.markup}</g></svg>`;
+  const box: Sketch.Box = { x0: -hx, x1: hx, y0: -hy, y1: hy };
+  // The recorded origin is half of the rounded size.
+  const [X, Y] = [n(2 * hx * UNIT) / 2, n(2 * hy * UNIT) / 2];
   const rotor: schematic.symbol.Part = {
-    key: "rotor",
-    name: kind.rotor,
-    selectors: [`.${ROTOR}`],
-    ...(pump.pivot == null ? {} : { pivot: at(pump.pivot) }),
+    ...Sketch.part("rotor", kind.rotor, ROTOR),
+    ...(pump.pivot == null ? {} : { pivot: Sketch.shareOf(box, pump.pivot) }),
   };
   const jet = pump.jet === true;
   return Custom.createBuiltin({
-    svg,
+    svg: Sketch.svgOf({ x0: -X, x1: X, y0: -Y, y1: Y }, pump.markup, UNIT),
     padding: Sketch.paddingOf({ x0, x1, y0, y1 }, UNIT),
     family: "pump",
     states: [Custom.createFamilyState("pump"), Flow.RATE],
-    cycle: cycle(pump.motion),
     handles: SIDES.map((side) => ({
       key: HANDLE_KEYS[side],
-      position: at(pump.ports[side]),
+      position: Sketch.shareOf(box, pump.ports[side]),
       orientation: side,
     })),
-    parts: [CASING_PART, rotor],
+    parts: [Custom.SOLID_PART, CASING_PART, rotor],
     looks: [
       Custom.STROKE_LOOK,
+      Custom.createSolidLook(Custom.ENTRY),
       Custom.createFillLook(1, CASING_PART.key),
       ...(jet ? [{ key: "still", part: rotor.key, hidden: true }] : []),
       {
         key: "running",
         part: rotor.key,
-        when: RUNNING,
-        stroke: Custom.LIT,
+        ...Sketch.LIT_WHILE_ON,
         ...(jet ? { hidden: false } : {}),
       },
     ],
@@ -894,40 +856,37 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
  */
 export const sized = (name: KindName, frame: number): Custom.Sized => {
   const kind: Kind = KINDS[name];
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const mouthsOf = (tubes?: Custom.Tubes, scale?: number): Mouths => {
+    const px = SIZE * Primitive.resolveScale(scale);
+    const widest = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
+    const half = (side: location.Outer): number => {
+      const tube = tubes?.get(HANDLE_KEYS[side]) ?? widest;
+      return n((tube - WALL) / (2 * px));
+    };
+    const pipe = {
+      left: half("left"),
+      right: half("right"),
+      bottom: kind.stub === true ? half("bottom") : 0,
+    };
+    return {
+      left: Math.min(kind.room, pipe.left),
+      right: Math.min(kind.room, pipe.right),
+      bottom: Math.min(kind.room, pipe.bottom),
+      pipe,
+      lap: n(Sketch.LAP / px),
+    };
+  };
+  const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale) => {
+    const m = mouthsOf(tubes, scale);
+    const key = `${m.pipe.left} ${m.pipe.right} ${m.pipe.bottom} ${m.lap}`;
+    return cached(key, () => layout(kind, m));
+  };
   return {
+    spec: draw(),
     frame: { dimensions: { width: frame, height: frame } },
-    draw: (tubes, scale = 1) => {
-      const px = SIZE * Primitive.resolveScale(scale);
-      const widest = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
-      const half = (side: location.Outer): number => {
-        const tube = tubes?.get(HANDLE_KEYS[side]) ?? widest;
-        return n((tube - WALL) / (2 * px));
-      };
-      const pipe = {
-        left: half("left"),
-        right: half("right"),
-        bottom: kind.stub === true ? half("bottom") : 0,
-      };
-      const lap = n(LAP / px);
-      const key = `${pipe.left} ${pipe.right} ${pipe.bottom} ${lap}`;
-      let spec = drawn.get(key);
-      if (spec == null) {
-        spec = layout(kind, {
-          left: Math.min(kind.room, pipe.left),
-          right: Math.min(kind.room, pipe.right),
-          bottom: Math.min(kind.room, pipe.bottom),
-          pipe,
-          lap,
-        });
-        // A resize draws at each scale it passes, so the oldest drawings give way.
-        for (const old of drawn.keys()) {
-          if (drawn.size < KEPT) break;
-          drawn.delete(old);
-        }
-        drawn.set(key, spec);
-      }
-      return spec;
-    },
+    draw,
+    // The widths of the pipes never change how a kind moves.
+    cycle: cycle(kind.draw(mouthsOf()).motion),
   };
 };

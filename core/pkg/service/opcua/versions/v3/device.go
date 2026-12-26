@@ -21,9 +21,46 @@ import (
 )
 
 // MigrateReadConfig lifts a v2 read config to v3. It keys the server by the key that
-// the device cutover gives it.
+// the device cutover gives it. When the task reads another enabled channel, the first
+// enabled channel marked as the index becomes the time node of the task and leaves the
+// channels. A task that reads only its index keeps it as a channel. A disabled channel
+// marked as the index stays, with no Synnax channel, so its node is kept.
 func MigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, error) {
-	return autoMigrateReadConfig(ctx, old)
+	cfg, err := autoMigrateReadConfig(ctx, old)
+	if err != nil {
+		return ReadConfig{}, err
+	}
+	migrated := cfg.Channels
+	cfg.Channels = nil
+	enabled := 0
+	for _, ch := range old.Channels {
+		if !ch.Disabled {
+			enabled++
+		}
+	}
+	for i, ch := range old.Channels {
+		next := migrated[i]
+		switch {
+		case !ch.IsIndex:
+		case ch.Disabled:
+			next.Channel = 0
+		case cfg.Time == nil && enabled > 1:
+			cfg.Time = &TimeNode{
+				NodeID:   ch.NodeID,
+				NodeName: ch.NodeName,
+				Field:    ch.Field,
+			}
+			continue
+		}
+		cfg.Channels = append(cfg.Channels, next)
+	}
+	return cfg, nil
+}
+
+// MigrateReadChannel lifts a v2 read channel to v3. It drops the index flag, which
+// MigrateReadConfig reads.
+func MigrateReadChannel(ctx context.Context, old v2.ReadChannel) (ReadChannel, error) {
+	return autoMigrateReadChannel(ctx, old)
 }
 
 // MigrateWriteConfig lifts a v2 write config to v3. It keys the server by the key that

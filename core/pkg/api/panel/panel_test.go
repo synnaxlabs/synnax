@@ -21,7 +21,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -517,16 +516,6 @@ var _ = Describe("Service", func() {
 	})
 })
 
-// createGroup creates a group in the suite project.
-func createGroup(ctx SpecContext, name string) group.Group {
-	GinkgoHelper()
-	g := group.Group{Name: name, Parent: new(project.ResourceID(proj.Key))}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return groupSvc.NewWriter(tx).Create(ctx, &g)
-	})).To(Succeed())
-	return g
-}
-
 func retrievePanel(ctx SpecContext, key panel.Key) panel.Panel {
 	GinkgoHelper()
 	var p panel.Panel
@@ -537,141 +526,24 @@ func retrievePanel(ctx SpecContext, key panel.Key) panel.Panel {
 	return p
 }
 
-var _ = Describe("Create in a group", func() {
-	newPanel := func(name string, g group.Group) panel.Panel {
-		return panel.Panel{
-			Key:     uuid.New(),
-			Name:    name,
-			Project: &proj.Key,
-			Group:   &g.Key,
-		}
-	}
-	It(
-		"Should refuse the create without update on the group",
-		func(ctx SpecContext) {
-			u := newUser(ctx)
-			g := createGroup(ctx, "Create denied")
-			grantCreate(ctx, u.ResourceID())
-			Expect(create(AuthedCtx(ctx, u), apipanel.CreateRequest{
-				Panels: []panel.Panel{newPanel("Denied", g)},
-			})).Error().To(MatchError(access.ErrDenied))
-		},
-	)
-	It("Should create the panel with update on the group", func(ctx SpecContext) {
-		u := newUser(ctx)
-		g := createGroup(ctx, "Create granted")
-		grantCreate(ctx, u.ResourceID())
-		grant(ctx, u.ResourceID(), access.ActionUpdate, g.ResourceID())
-		p := newPanel("Granted", g)
-		Expect(create(AuthedCtx(ctx, u), apipanel.CreateRequest{
-			Panels: []panel.Panel{p},
-		})).Error().ToNot(HaveOccurred())
-		Expect(retrievePanel(ctx, p.Key).Group).To(Equal(&g.Key))
-	})
-	Context("Under another project", func() {
-		var (
-			u    user.User
-			dest project.Project
-			g    group.Group
-		)
-		BeforeEach(func(ctx SpecContext) {
-			u = newUser(ctx)
-			grantCreate(ctx, u.ResourceID())
-			dest = project.Project{Name: "Create destination"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return projectSvc.NewWriter(tx).Create(ctx, &dest)
-			})).To(Succeed())
-			g = group.Group{Name: "Create destination", Parent: new(dest.ResourceID())}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-		})
-		createIn := func(
-			ctx SpecContext,
-			carried *project.Key,
-		) (apipanel.CreateResponse, error) {
-			return create(AuthedCtx(ctx, u), apipanel.CreateRequest{
-				Panels: []panel.Panel{
-					{
-						Key:     uuid.New(),
-						Project: carried,
-						Name:    "Elsewhere",
-						Group:   &g.Key,
-					},
-				},
-			})
-		}
-		DescribeTable(
-			"Should refuse a create in a group without update on the group's project",
-			func(ctx SpecContext, carried func() *project.Key) {
-				grant(ctx, u.ResourceID(), access.ActionUpdate, g.ResourceID())
-				Expect(
-					createIn(ctx, carried()),
-				).Error().
-					To(MatchError(access.ErrDenied))
-			},
-			Entry(
-				"with the project it carries",
-				func() *project.Key { return &proj.Key },
-			),
-			Entry("with no project", func() *project.Key { return nil }),
-		)
-		It(
-			"Should create the panel with update on the group's project",
-			func(ctx SpecContext) {
-				grant(
-					ctx,
-					u.ResourceID(),
-					access.ActionUpdate,
-					g.ResourceID(),
-					dest.ResourceID(),
-				)
-				res := MustSucceed(createIn(ctx, nil))
-				Expect(
-					retrievePanel(ctx, res.Panels[0].Key).Project,
-				).To(Equal(&dest.Key))
-			},
-		)
-	})
-})
-
 var _ = Describe("Dispatch of a move", func() {
 	var (
 		u      user.User
 		target panel.Panel
-		g      group.Group
 		dest   project.Project
-		destG  group.Group
 		rec    *Recorder[panel.Key, panel.Action]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = newUser(ctx)
 		target = createPanel(ctx, "Moved")
-		g = createGroup(ctx, "Source")
 		dest = project.Project{Name: "Destination"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projectSvc.NewWriter(tx).Create(ctx, &dest)
 		})).To(Succeed())
-		destG = group.Group{Name: "Destination", Parent: new(dest.ResourceID())}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &destG)
-		})).To(Succeed())
 		rec = &Recorder[panel.Key, panel.Action]{}
 	})
-	setGroup := func(k group.Key) panel.Action {
-		return panel.NewSetAction(panel.SetPayload{Path: []string{"group"}, Value: k})
-	}
 	setProject := func(k project.Key) panel.Action {
 		return panel.NewSetAction(panel.SetPayload{Path: []string{"project"}, Value: k})
-	}
-	removeGroup := panel.NewRemoveAction(panel.RemovePayload{Key: "group"})
-	// inGroup moves the panel into g.
-	inGroup := func(ctx SpecContext) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := panelSvc.NewWriter(tx).Apply(ctx, target.Key, setGroup(g.Key))
-			return err
-		})).To(Succeed())
 	}
 	// moveAs grants u update on the panel and on objects, records the broadcasts that
 	// follow, and dispatches acts as u.
@@ -694,41 +566,6 @@ var _ = Describe("Dispatch of a move", func() {
 			Actions:     acts,
 		})
 	}
-	It("Should move the panel into a group", func(ctx SpecContext) {
-		Expect(moveAs(ctx, []panel.Action{setGroup(g.Key)}, g.ResourceID())).
-			To(HaveField("Actions", BeEmpty()))
-		Expect(retrievePanel(ctx, target.Key).Group).To(Equal(&g.Key))
-		Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
-			HaveField("DispatchKey", "dk-move"),
-			HaveField("Actions", []panel.Action{setGroup(g.Key)}),
-		)))
-	})
-	It(
-		"Should move the panel into the project of a group in another project",
-		func(ctx SpecContext) {
-			res := MustSucceed(moveAs(
-				ctx,
-				[]panel.Action{setGroup(destG.Key)},
-				destG.ResourceID(),
-				project.ResourceID(proj.Key),
-				dest.ResourceID(),
-			))
-			Expect(res.Actions).To(Equal([]panel.Action{setProject(dest.Key)}))
-			moved := retrievePanel(ctx, target.Key)
-			Expect(moved.Group).To(Equal(&destG.Key))
-			Expect(moved.Project).To(Equal(&dest.Key))
-			Expect(rec.Snapshot()).To(HaveExactElements(HaveField(
-				"Actions",
-				[]panel.Action{setGroup(destG.Key), setProject(dest.Key)},
-			)))
-		},
-	)
-	It("Should move the panel out of its group", func(ctx SpecContext) {
-		inGroup(ctx)
-		Expect(moveAs(ctx, []panel.Action{removeGroup}, g.ResourceID())).
-			To(HaveField("Actions", BeEmpty()))
-		Expect(retrievePanel(ctx, target.Key).Group).To(BeNil())
-	})
 	It("Should move the panel into another project", func(ctx SpecContext) {
 		Expect(moveAs(
 			ctx,
@@ -737,101 +574,38 @@ var _ = Describe("Dispatch of a move", func() {
 			dest.ResourceID(),
 		)).To(HaveField("Actions", BeEmpty()))
 		Expect(retrievePanel(ctx, target.Key).Project).To(Equal(&dest.Key))
+		Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
+			HaveField("DispatchKey", "dk-move"),
+			HaveField("Actions", []panel.Action{setProject(dest.Key)}),
+		)))
 	})
-	It(
-		"Should move the panel out of its group when it moves into another project",
-		func(ctx SpecContext) {
-			inGroup(ctx)
-			res := MustSucceed(moveAs(
-				ctx,
-				[]panel.Action{setProject(dest.Key)},
-				g.ResourceID(),
-				project.ResourceID(proj.Key),
-				dest.ResourceID(),
-			))
-			Expect(res.Actions).To(Equal([]panel.Action{removeGroup}))
-			moved := retrievePanel(ctx, target.Key)
-			Expect(moved.Group).To(BeNil())
-			Expect(moved.Project).To(Equal(&dest.Key))
-		},
-	)
-	It("Should refuse a move into a group that does not exist", func(ctx SpecContext) {
-		missing := uuid.New()
-		Expect(moveAs(ctx, []panel.Action{setGroup(missing)})).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("group: group %s does not exist", missing)),
-		))
-		Expect(retrievePanel(ctx, target.Key).Group).To(BeNil())
+	It("Should refuse a move into a group", func(ctx SpecContext) {
+		set := panel.NewSetAction(
+			panel.SetPayload{Path: []string{"group"}, Value: uuid.New()},
+		)
+		Expect(moveAs(ctx, []panel.Action{set})).Error().
+			To(MatchError(validate.ErrValidation))
+		Expect(retrievePanel(ctx, target.Key).Project).To(Equal(&proj.Key))
 		Expect(rec.Snapshot()).To(BeEmpty())
 	})
 	DescribeTable(
-		"Should refuse a move without update on a record it changes",
-		func(
-			ctx SpecContext,
-			grouped bool,
-			move func() ([]panel.Action, []resource.ID, resource.ID),
-		) {
-			if grouped {
-				inGroup(ctx)
-			}
+		"Should refuse a move without update on a project it changes",
+		func(ctx SpecContext, granted func() []resource.ID, refused func() resource.ID) {
 			before := retrievePanel(ctx, target.Key)
-			acts, granted, refused := move()
-			Expect(moveAs(ctx, acts, granted...)).Error().
-				To(Denied(u, access.ActionUpdate, refused))
+			Expect(moveAs(ctx, []panel.Action{setProject(dest.Key)}, granted()...)).
+				Error().To(Denied(u, access.ActionUpdate, refused()))
 			Expect(retrievePanel(ctx, target.Key)).To(Equal(before))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},
 		Entry(
-			"into a group without the group",
-			false,
-			func() ([]panel.Action, []resource.ID, resource.ID) {
-				return []panel.Action{setGroup(g.Key)}, nil, g.ResourceID()
-			},
+			"the destination project",
+			func() []resource.ID { return []resource.ID{project.ResourceID(proj.Key)} },
+			func() resource.ID { return dest.ResourceID() },
 		),
 		Entry(
-			"into a group of another project without that project",
-			false,
-			func() ([]panel.Action, []resource.ID, resource.ID) {
-				return []panel.Action{setGroup(destG.Key)},
-					[]resource.ID{destG.ResourceID(), project.ResourceID(proj.Key)},
-					dest.ResourceID()
-			},
-		),
-		Entry(
-			"into a group of another project without the source project",
-			false,
-			func() ([]panel.Action, []resource.ID, resource.ID) {
-				return []panel.Action{setGroup(destG.Key)},
-					[]resource.ID{destG.ResourceID(), dest.ResourceID()},
-					project.ResourceID(proj.Key)
-			},
-		),
-		Entry(
-			"into another project without that project",
-			false,
-			func() ([]panel.Action, []resource.ID, resource.ID) {
-				return []panel.Action{setProject(dest.Key)},
-					[]resource.ID{project.ResourceID(proj.Key)},
-					dest.ResourceID()
-			},
-		),
-		Entry(
-			"into another project without the source project",
-			false,
-			func() ([]panel.Action, []resource.ID, resource.ID) {
-				return []panel.Action{setProject(dest.Key)},
-					[]resource.ID{dest.ResourceID()},
-					project.ResourceID(proj.Key)
-			},
-		),
-		Entry(
-			"out of a group without the group",
-			true,
-			func() ([]panel.Action, []resource.ID, resource.ID) {
-				return []panel.Action{setProject(dest.Key)},
-					[]resource.ID{project.ResourceID(proj.Key), dest.ResourceID()},
-					g.ResourceID()
-			},
+			"the source project",
+			func() []resource.ID { return []resource.ID{dest.ResourceID()} },
+			func() resource.ID { return project.ResourceID(proj.Key) },
 		),
 	)
 })

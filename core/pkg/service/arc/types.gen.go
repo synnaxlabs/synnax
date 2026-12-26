@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
 	"uuid"
@@ -98,14 +99,24 @@ type Where struct {
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Directories matches the Arcs in any of the given directories.
 	Directories []uuid.UUID `json:"directories,omitzero" msgpack:"directories,omitempty"`
+	// Projects matches the Arcs in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }
 
 // Calculation is a calculated channel that an automation reads, compiled to a module.
 type Calculation struct {
 	// Channel is the key of the calculated channel.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Primary is the key of the input whose stamps time the channel: each output takes
+	// the clock of the series of primary that it came from. It is zero when the channel
+	// has a clock of its own, and when the inputs pair by arrival, so the outputs have
+	// no clock.
+	Primary channel.Key `json:"primary" msgpack:"primary"`
 	// Program is the compiled module that computes the channel.
 	Program program.Program `json:"program" msgpack:"program"`
+	// Cumulative is true when a value of the channel depends on every sample since the
+	// calculation started, so a read of stored samples cannot give a live value.
+	Cumulative bool `json:"cumulative" msgpack:"cumulative"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

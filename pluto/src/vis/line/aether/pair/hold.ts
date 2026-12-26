@@ -23,11 +23,8 @@ import { grow } from "@/vis/line/aether/grow";
 import { clocksMatch } from "@/vis/line/aether/pair/pair";
 import { render } from "@/vis/render";
 
-// The number of x's last intervals that set its hold limit.
-const LAST_INTERVALS = 16;
-
 /** The count of x's samples before its first sample that a hold reads as look-back. */
-export const LOOK_BACK = LAST_INTERVALS + 1;
+export const LOOK_BACK = 1;
 
 // Cursor walks the samples of x in time order, across the stamps of its series. A
 // sample index of -1 is before the first sample of the series.
@@ -38,16 +35,8 @@ class Cursor {
     public sample: number,
   ) {}
 
-  static copy(c: Cursor): Cursor {
-    return new Cursor(c.times, c.series, c.sample);
-  }
-
   get valid(): boolean {
     return this.sample >= 0;
-  }
-
-  get stamp(): bigint {
-    return this.times[this.series][this.sample];
   }
 
   // Returns the stamp of the next sample, or undefined at the last.
@@ -59,35 +48,19 @@ class Cursor {
     return undefined;
   }
 
-  // Moves to the next sample and returns true, or returns false at the last.
-  next(): boolean {
+  // Moves to the next sample, if there is one.
+  next(): void {
     const { times } = this;
     if (this.sample + 1 < times[this.series].length) {
       this.sample++;
-      return true;
+      return;
     }
     for (let s = this.series + 1; s < times.length; s++)
       if (times[s].length > 0) {
         this.series = s;
         this.sample = 0;
-        return true;
+        return;
       }
-    return false;
-  }
-
-  // Moves to the sample before and returns true, or returns false at the first.
-  prev(): boolean {
-    if (this.sample > 0) {
-      this.sample--;
-      return true;
-    }
-    for (let s = this.series - 1; s >= 0; s--)
-      if (this.times[s].length > 0) {
-        this.series = s;
-        this.sample = this.times[s].length - 1;
-        return true;
-      }
-    return false;
   }
 }
 
@@ -118,10 +91,6 @@ const lastStamp = (times: Series[]): bigint | null => {
 // Returns the stamp of x's first sample. x has a sample.
 const firstOf = (times: BigInt64Array[]): bigint => times.find((t) => t.length > 0)![0];
 
-// Returns true when x's first series with a sample is at full resolution.
-const firstAtFullResolution = (xs: Series[], times: BigInt64Array[]): boolean =>
-  xs[times.findIndex((t) => t.length > 0)].alignmentMultiple === 1n;
-
 // Returns a reader of the samples of x as numbers relative to offset.
 const reader = (x: Series, offset: number): ((i: number) => number) => {
   if (x.dataType.usesBigInt) {
@@ -134,104 +103,34 @@ const reader = (x: Series, offset: number): ((i: number) => number) => {
   return (i) => data[i] + base;
 };
 
-// Intervals holds x's last intervals in a ring and in a sorted copy, so a new interval
-// costs O(LAST_INTERVALS) and the limit needs no sort.
-class Intervals {
-  private readonly ring = new Float64Array(LAST_INTERVALS);
-  private readonly sorted = new Float64Array(LAST_INTERVALS);
-  private n = 0;
-  private next = 0;
-  private limitSpan = 0;
-  private fresh = true;
-
-  add(span: number): void {
-    const { sorted } = this;
-    if (this.n === LAST_INTERVALS) {
-      for (let i = sorted.indexOf(this.ring[this.next]); i < this.n - 1; i++)
-        sorted[i] = sorted[i + 1];
-      this.n--;
-    }
-    this.ring[this.next] = span;
-    this.next = (this.next + 1) % LAST_INTERVALS;
-    let i = this.n;
-    for (; i > 0 && sorted[i - 1] > span; i--) sorted[i] = sorted[i - 1];
-    sorted[i] = span;
-    this.n++;
-    this.fresh = false;
-  }
-
-  // Returns 3 times the median of the intervals as arc/go/join computes it, or 0 for no
-  // limit: no interval, or no steady rate.
-  limit(): number {
-    if (this.fresh) return this.limitSpan;
-    this.fresh = true;
-    const { n, sorted } = this;
-    this.limitSpan = 0;
-    if (n === 0) return 0;
-    const lo = sorted[(n - 1) >> 1];
-    const hi = sorted[n >> 1];
-    const twiceMedian = lo + hi;
-    let near = 0;
-    for (let i = 0; i < n; i++)
-      if (sorted[i] <= twiceMedian && twiceMedian <= 4 * sorted[i]) near++;
-    if (4 * near >= 3 * n) this.limitSpan = 3 * lo + Math.trunc((3 * (hi - lo)) / 2);
-    return this.limitSpan;
-  }
-}
-
-// The samples of x's look-back before x's first sample, oldest first, as values
-// relative to the GL offset, with the hold limit at each from the intervals up to it.
-// spans holds the intervals of the look-back, then the interval from its last sample to
-// the earlier of end and x's first sample.
+// The samples of x's look-back, oldest first, as values relative to the GL offset, and
+// the stamp they were read up to.
 interface Back {
   stamps: bigint[];
   values: number[];
-  limits: number[];
-  spans: number[];
   end: bigint;
 }
 
-const backOf = (
-  lookBack: telem.LookBack | undefined,
-  first: bigint,
-  offset: number,
-): Back | null => {
+const backOf = (lookBack: telem.LookBack | undefined, offset: number): Back | null => {
   if (lookBack == null) return null;
-  const end = lookBack.end.valueOf();
-  const back: Back = { stamps: [], values: [], limits: [], spans: [], end };
-  const intervals = new Intervals();
+  const back: Back = { stamps: [], values: [], end: lookBack.end.valueOf() };
   lookBack.data.series.forEach((s, i) => {
     const times = lookBack.time.series[i].data as BigInt64Array;
     const read = reader(s, offset);
-    // A look-back read before x's first sample moved left can hold samples that x now
-    // holds itself.
-    for (let j = 0; j < s.length && times[j] < first; j++) {
-      const prev = back.stamps.at(-1);
-      if (prev != null) {
-        const span = Number(times[j] - prev);
-        intervals.add(span);
-        back.spans.push(span);
-      }
+    for (let j = 0; j < s.length; j++) {
       back.stamps.push(times[j]);
       back.values.push(read(j));
-      back.limits.push(intervals.limit());
     }
   });
-  const last = back.stamps.at(-1);
-  if (last == null) return null;
-  back.spans.push(Number((first < end ? first : end) - last));
-  return back;
+  return back.stamps.length === 0 ? null : back;
 };
 
 // Returns the held value of the look-back at stamp: its last sample at or before stamp,
-// or NaN when there is none, the stamp is at or past the look-back's end, or past that
-// sample's limit.
-const backAt = ({ stamps, values, limits, end }: Back, stamp: bigint): number => {
+// or NaN when there is none, or the stamp is at or past the look-back's end.
+const backAt = ({ stamps, values, end }: Back, stamp: bigint): number => {
   if (stamp >= end) return NaN;
   const k = array.partitionPoint(stamps.length, (i) => stamps[i] > stamp) - 1;
-  if (k < 0) return NaN;
-  const limit = limits[k];
-  return limit === 0 || Number(stamp - stamps[k]) <= limit ? values[k] : NaN;
+  return k < 0 ? NaN : values[k];
 };
 
 // Returns true when y takes held samples of x: y has a clock, and no series of x pairs
@@ -277,7 +176,7 @@ class Held {
   private lengths: number[] = [];
   // The length of y at the build.
   private length = 0;
-  // The look-back at the build, and its samples before x's first held sample.
+  // The look-back at the build, and its samples.
   private lookBack: telem.LookBack | undefined = undefined;
   private back: Back | null = null;
   // The stamp of x's first sample at the build.
@@ -329,7 +228,7 @@ class Held {
       this.offset = offsetOf(xs, times, stamps[0]);
       this.lookBack = lookBack;
       this.first = firstOf(times);
-      this.back = backOf(lookBack, this.first, this.offset);
+      this.back = backOf(lookBack, this.offset);
       this.backLower = Infinity;
       this.backUpper = -Infinity;
     }
@@ -461,14 +360,9 @@ const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number 
 /**
  * Hold pairs the samples of y with the samples of x by time when no series of x is on
  * the clock of a series of y. Each y sample takes x's last value at or before its
- * stamp, for at most x's hold limit: 3 times the median of x's last 16 intervals, as
- * the calculation join holds an input. Those intervals count x's look-back, the samples
- * before its first, when x's first series with a sample is at full resolution, as the
- * look-back is. With no interval, or no steady rate, where fewer than 3 in 4 of the
- * intervals lie within a factor of 2 of their median, x holds with no limit. A y sample
- * before x's first sample and before the look-back's end holds the look-back, at the
- * look-back's own limit. A y sample with no sample of x at or before it, or past the
- * limit, takes NaN, so it draws no point.
+ * stamp, however old it is, as the calculation join holds an input. A y sample before
+ * x's first sample and before the look-back's end holds the look-back. A y sample with
+ * no sample of x at or before it takes NaN, so it draws no point.
  *
  * Hold keeps each series it builds until its y series leaves the line's data, and owns
  * their GPU buffers. Call release when the line stops drawing.
@@ -492,8 +386,7 @@ export class Hold {
    * @param y - the y series of the line.
    * @param yTime - the time of each series of y, or undefined when unknown.
    * @param lookBack - x's samples before its first sample. A y sample before x's first
-   * sample and the look-back's end holds them. Their intervals count in x's hold limit
-   * when x's first series with a sample is at full resolution.
+   * sample and the look-back's end holds them.
    * @returns the x series that pair with the series of y by alignment: those of x on a
    * clock of y, and held series for each y series that no x series pairs with. It
    * returns x when every y series has a series of x to pair with, or a time is unknown.
@@ -653,43 +546,17 @@ const compute = (
 ): Float64Array<ArrayBuffer> => {
   const data = new Float64Array(end - start);
   const cur = lastAtOrBefore(xTimes, stamps[start])!;
-  // As the join does, the limit counts the intervals of the look-back, then of x. The
-  // look-back is at full resolution, so a reduced x counts only its own.
-  const intervals = new Intervals();
-  if (back != null && firstAtFullResolution(xs, xTimes))
-    for (const span of back.spans) intervals.add(span);
-  let curStamp = 0n;
-  if (cur.valid) {
-    const p = Cursor.copy(cur);
-    for (let k = 0; k < LAST_INTERVALS && p.prev(); k++);
-    let prevStamp = p.stamp;
-    while (p.series !== cur.series || p.sample !== cur.sample) {
-      p.next();
-      const s = p.stamp;
-      intervals.add(Number(s - prevStamp));
-      prevStamp = s;
-    }
-    curStamp = cur.stamp;
-  }
   let read = reader(xs[cur.series], offset);
   for (let i = start; i < end; i++) {
     const stamp = stamps[i];
     for (let next = cur.nextStamp(); next !== undefined && next <= stamp;) {
       const prevSeries = cur.series;
-      const wasValid = cur.valid;
       cur.next();
-      if (wasValid) intervals.add(Number(next - curStamp));
       if (cur.series !== prevSeries) read = reader(xs[cur.series], offset);
-      curStamp = next;
       next = cur.nextStamp();
     }
-    if (!cur.valid) {
-      data[i - start] = back == null ? NaN : backAt(back, stamp);
-      continue;
-    }
-    const limit = intervals.limit();
-    data[i - start] =
-      limit === 0 || Number(stamp - curStamp) <= limit ? read(cur.sample) : NaN;
+    if (cur.valid) data[i - start] = read(cur.sample);
+    else data[i - start] = back == null ? NaN : backAt(back, stamp);
   }
   return data;
 };

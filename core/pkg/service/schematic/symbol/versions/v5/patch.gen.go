@@ -59,7 +59,10 @@ func (em *ExactMatcher) Patch(c patch.Cursor) error {
 func (wm *WithinMatcher) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "bounds":
-		return patch.Value(&wm.Bounds, c.Next())
+		if c = c.Next(); c.Done() {
+			return patch.Value(&wm.Bounds, c)
+		}
+		return wm.Bounds.Patch(c)
 	default:
 		return c.UnknownField()
 	}

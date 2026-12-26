@@ -28,6 +28,7 @@ import { assert, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -69,13 +70,20 @@ const renderSymbol = async ({ name, handle, orientation, scale }: RenderProps) =
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name },
-    label: { label: "" },
+    label: { text: "" },
     orientation,
     scale,
   });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      <SymbolNode
+        nodeKey={id}
+        selected={false}
+        config={config}
+        name=""
+        onNameChange={NOOP}
+        onConfigChange={NOOP}
+      />
     ),
     target: Target,
   };
@@ -308,6 +316,8 @@ describe("Valve symbols", () => {
               nodeKey="v"
               selected={false}
               config={config}
+              name=""
+              onNameChange={NOOP}
               onConfigChange={NOOP}
             />
           </ReactFlowProvider>
@@ -325,7 +335,7 @@ describe("Valve symbols", () => {
     };
 
     it.each(["solenoid_valve", "normally_open_solenoid_valve"])(
-      "should draw %s hollow in its color",
+      "should draw %s in its color with no state fill",
       async (name) => {
         const { body, actuator } = await parts(name);
         for (const part of [body, actuator]) {
@@ -344,7 +354,8 @@ describe("Valve symbols", () => {
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name },
-        label: { label: "XV-101", orientation: side },
+        label: { text: "XV-101" },
+        places: { items: [{ item: "label", side }] },
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (
@@ -352,6 +363,8 @@ describe("Valve symbols", () => {
             nodeKey={id}
             selected={selected}
             config={config}
+            name=""
+            onNameChange={NOOP}
             onConfigChange={NOOP}
           />
         ),
@@ -478,6 +491,8 @@ describe("Valve symbols", () => {
             nodeKey={id}
             selected={false}
             config={config}
+            name=""
+            onNameChange={NOOP}
             onConfigChange={NOOP}
           />
         ),
@@ -615,8 +630,8 @@ interface PistonProps {
 const Piston = ({ open }: PistonProps): ReactElement => {
   const spec = Node.BUILTINS.get("globe_valve_piston");
   if (spec == null) throw new Error("expected the piston valve");
-  const value = new Map(open == null ? [] : [["active", open]]);
-  const paints = Node.Custom.usePaints(spec, value, { builtin: true });
+  const readings = open == null ? Node.Custom.NO_READINGS : createReadings(spec, open);
+  const paints = Node.Custom.usePaints(spec, readings, { builtin: true });
   return (
     <Node.Primitive.Div>
       <Node.Custom.Drawing spec={spec} builtin paints={paints} />

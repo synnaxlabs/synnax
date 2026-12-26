@@ -57,7 +57,10 @@ interface PlatformLimit {
 
 /** The integrations that a Driver on some platforms is built without. */
 const PLATFORM_LIMITS: Partial<Record<rack.Integration, PlatformLimit>> = {
-  can: { sentence: "Only a Driver on Linux can run CAN.", fits: "runs on Linux" },
+  can: {
+    sentence: "Only a Driver on Linux or Windows can run CAN.",
+    fits: "runs on Linux or Windows",
+  },
   ni: { sentence: "A Driver on macOS cannot run NI.", fits: "does not run on macOS" },
   labjack: {
     sentence: "A Driver on NI Linux Real-Time cannot run LabJack.",
@@ -74,7 +77,7 @@ export const getBlockedReason = (
   racks: rack.Payload[],
   { integration, name, rack: key }: BlockedReasonArgs,
 ): BlockedReason | null => {
-  const limit: PlatformLimit | undefined = PLATFORM_LIMITS[integration];
+  const limit = PLATFORM_LIMITS[integration];
   if (key == null) {
     if (racks.some((r) => canConnect(r, integration))) return null;
     const start = `Start a Driver with ${name} enabled.`;

@@ -24,6 +24,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// nameRule is the part of a name error that states the name rule.
+const nameRule = "must hold a visible character, and no '.' or invisible character"
+
 var _ = Describe("Name rule", Ordered, func() {
 	var (
 		db       *gorp.DB
@@ -37,8 +40,6 @@ var _ = Describe("Name rule", Ordered, func() {
 		db = node.DB
 		cfg, gs := serviceConfig(ctx, node, node.DB)
 		groupSvc = gs
-		// The rule and the index apply whatever the old name validation flag says.
-		cfg.ValidateNames = new(false)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		folder = MustSucceed(
 			groupSvc.CreateOrRetrieve(ctx, "Names", resource.TypeChannel),
@@ -60,19 +61,6 @@ var _ = Describe("Name rule", Ordered, func() {
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 		return ch.Name
-	}
-	// storeName writes name to the channel with key k past the writer, as a Core that
-	// ran with the old flag stored it.
-	storeName := func(ctx SpecContext, k channel.Key, name string) {
-		GinkgoHelper()
-		var ch channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(k)).
-			Entry(&ch).
-			Exec(ctx, db)).To(Succeed())
-		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
-			To(Succeed())
 	}
 	rename := func(ctx SpecContext, k channel.Key, name string) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -125,8 +113,7 @@ var _ = Describe("Name rule", Ordered, func() {
 
 	It("Should refuse a name that breaks the rule", func(ctx SpecContext) {
 		ch := virtual("stand.pt")
-		Expect(create(ctx, &ch)).
-			To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
+		Expect(create(ctx, &ch)).To(MatchError(ContainSubstring(nameRule)))
 	})
 
 	It("Should name the position of a rename that breaks the rule", func(
@@ -143,10 +130,8 @@ var _ = Describe("Name rule", Ordered, func() {
 				false,
 			)
 		})
-		Expect(
-			err,
-		).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
-		pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+		Expect(err).To(MatchError(ContainSubstring(nameRule)))
+		pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 		Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 	})
 
@@ -166,7 +151,7 @@ var _ = Describe("Name rule", Ordered, func() {
 	) {
 		ch := virtual(UniqueChannelName())
 		Expect(create(ctx, &ch)).To(Succeed())
-		storeName(ctx, ch.Key(), "stand.pt.flag")
+		storeName(ctx, db, svc, ch.Key(), "stand.pt.flag")
 		Expect(move(ctx, ch.Key(), &folder.Key)).To(Succeed())
 		Expect(stored(ctx, ch.Key())).To(Equal("stand.pt.flag"))
 		Expect(rename(ctx, ch.Key(), "stand_pt_flag")).To(Succeed())

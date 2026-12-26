@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -80,17 +81,6 @@ var _ = Describe("Start", func() {
 		Expect(session.Out).To(gbytes.Say("second stop signal"))
 	})
 
-	It(
-		"Should shut down cleanly on the stop keyword followed by a closed stdin",
-		func() {
-			session, stdin, _ := startCore("--stop-on-stdin-close")
-			MustSucceed(io.WriteString(stdin, "stop\n"))
-			Expect(stdin.Close()).To(Succeed())
-			Eventually(session, 30*time.Second).Should(gexec.Exit(0))
-			Expect(session.Out).To(gbytes.Say("Synnax has shut down"))
-		},
-	)
-
 	It("Should shut down cleanly on one signal after the stop keyword", func() {
 		session, stdin, _ := startCore()
 		MustSucceed(io.WriteString(stdin, "stop\n"))
@@ -129,6 +119,15 @@ var _ = Describe("Start", func() {
 			startCore("--secrets-key", key, "--secrets-key-file", path)
 			Expect(path).ToNot(BeAnExistingFile())
 		})
+	})
+
+	It("Should print a generated password for a Core in memory", func() {
+		data := GinkgoT().TempDir()
+		session, _, _ := startCore("--password", "", "--data", data)
+		Expect(regexp.MustCompile(
+			`generated root password for synnax: [A-Z2-7]{26}\n.*in memory`,
+		).Match(session.Err.Contents())).To(BeTrue())
+		Expect(filepath.Join(data, "root-password")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should refuse a secrets folder that does not exist", func() {

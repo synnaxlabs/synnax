@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -111,7 +112,7 @@ func compile(ctx SpecContext, sym *symbol.Symbol, inputs []types.Type) program {
 		joinGraph(inputs),
 		NewGraphRoot(nil, *sym),
 	)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return program{state: MustSucceed(node.New(analyzed)), ir: analyzed}
 }
 
@@ -154,15 +155,21 @@ type pass struct {
 	errs     []error
 }
 
-func next(ctx context.Context, n node.Node) pass {
+func next(ctx context.Context, n node.Node) pass { return nextAt(ctx, n, elapsed) }
+
+func nextAt(ctx context.Context, n node.Node, elapsed telem.TimeSpan) pass {
 	var p pass
 	n.Next(node.Context{
 		Context:         ctx,
 		Elapsed:         elapsed,
 		MarkChanged:     func(i int) { p.changed = append(p.changed, i) },
 		MarkSelfChanged: func() { p.woke = true },
-		SetDeadline:     func(d telem.TimeSpan) { p.timed, p.deadline = true, d },
-		ReportError:     func(err error) { p.errs = append(p.errs, err) },
+		SetDeadline: func(d telem.TimeSpan) {
+			if !p.timed || d < p.deadline {
+				p.timed, p.deadline = true, d
+			}
+		},
+		ReportError: func(err error) { p.errs = append(p.errs, err) },
 	})
 	return p
 }
@@ -177,25 +184,23 @@ func floats(n int) []types.Type {
 
 var _ = Describe("Join", func() {
 	var (
-		now   telem.TimeStamp
-		until telem.TimeStamp
-		stale [][]arcjoin.Stale
+		until   telem.TimeStamp
+		missing [][]int
 	)
 	BeforeEach(func() {
-		now, until, stale = 0, telem.TimeStampMax, nil
+		until, missing = telem.TimeStampMax, nil
 	})
-	record := func(s []arcjoin.Stale) { stale = append(stale, slices.Clone(s)) }
+	record := func(m []int) { missing = append(missing, slices.Clone(m)) }
 	live := func() join.Config {
 		return join.Config{
-			Live:  true,
-			Now:   func() telem.TimeStamp { return now },
-			Stale: record,
+			Live:    true,
+			Missing: record,
 		}
 	}
 	history := func() join.Config {
 		return join.Config{
-			Until: func() telem.TimeStamp { return until },
-			Stale: record,
+			Until:   func() telem.TimeStamp { return until },
+			Missing: record,
 		}
 	}
 	build := func(ctx SpecContext, cfg join.Config, arrival []bool, primary int) (
@@ -247,8 +252,13 @@ var _ = Describe("Join", func() {
 					MatchError(ContainSubstring(field)),
 				))
 			},
-			Entry("live with no Now", join.Config{Live: true}, "now"),
 			Entry("history with no Until", join.Config{}, "until"),
+			Entry("Give with no Given", join.Config{
+				Live: true,
+				Give: func(telem.Alignments, []arcjoin.Domain) telem.Alignment {
+					return 0
+				},
+			}, "given"),
 		)
 
 		It("Should take a complete live or history config", func() {
@@ -271,10 +281,7 @@ var _ = Describe("Join", func() {
 			func(ctx SpecContext, live bool, arrival []bool, primary int, msg string) {
 				cfg := history()
 				if live {
-					cfg = join.Config{
-						Live: true,
-						Now:  func() telem.TimeStamp { return 0 },
-					}
+					cfg = join.Config{Live: true}
 				}
 				p := compile(ctx, join.Symbol(floats(2), arrival, primary), floats(2))
 				Expect(p.create(MustSucceed(join.NewHost(cfg)))).Error().To(SatisfyAll(
@@ -289,6 +296,204 @@ var _ = Describe("Join", func() {
 			Entry("an arrival-timed input in history", false, []bool{false, true}, 0,
 				"only a live join pairs by arrival"),
 		)
+	})
+
+	Describe("Next with no primary", func() {
+		const own uint32 = 3
+		// on returns a float64 series on clock.
+		on := func(clock uint32, vs ...float64) telem.Series {
+			series := telem.NewSeriesV(vs...)
+			series.Clock = clock
+			return series
+		}
+		// every returns the seconds from first to last, half a second apart.
+		every := func(first, last float64) []float64 {
+			var out []float64
+			for s := first; s <= last; s += 0.5 {
+				out = append(out, s)
+			}
+			return out
+		}
+		// drain runs passes at the given time until no run waits. It returns the
+		// seconds of the outputs, their clocks, and the last pass.
+		drain := func(ctx SpecContext, p program, n node.Node, at telem.TimeSpan) (
+			seconds []float64,
+			clocks []uint32,
+			last pass,
+		) {
+			GinkgoHelper()
+			for {
+				last = nextAt(ctx, n, at)
+				Expect(last.errs).To(BeEmpty())
+				if len(last.changed) > 0 {
+					data, t := p.output(0)
+					clocks = append(clocks, data.Clock, t.Clock)
+					for _, s := range t.Unmarshal[telem.TimeStamp]() {
+						seconds = append(seconds, float64(s)/float64(telem.Second))
+					}
+				}
+				if !last.timed || last.deadline > at {
+					return seconds, clocks, last
+				}
+			}
+		}
+
+		It("Should refuse a config with no clock for the outputs", func(
+			ctx SpecContext,
+		) {
+			p := compile(
+				ctx,
+				join.Symbol(floats(2), []bool{false, false}, arcjoin.Automatic),
+				floats(2),
+			)
+			Expect(p.create(MustSucceed(join.NewHost(live())))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("needs a clock for its outputs")),
+			))
+		})
+
+		It("Should load each input with a clock at the first stamp of any of them",
+			func(ctx SpecContext) {
+				type load struct {
+					input      int
+					at, before telem.TimeStamp
+					count      int64
+				}
+				var loads []load
+				cfg := live()
+				cfg.Clock = own
+				cfg.Load = func(
+					_ context.Context,
+					i int,
+					at, before telem.TimeStamp,
+					count int64,
+				) ([]join.Part, error) {
+					loads = append(loads, load{i, at, before, count})
+					if i == 0 {
+						return nil, nil
+					}
+					return []join.Part{
+						{Data: on(9, 1), Time: stamps(0, 1)},
+						{Data: on(9, 2), Time: stamps(telem.NewAlignment(1, 0), 2)},
+					}, nil
+				}
+				p, n := build(ctx, cfg, []bool{false, false, true}, arcjoin.Automatic)
+				p.push(2, on(0, 7), telem.Series{DataType: telem.TimestampT})
+				Expect(next(ctx, n).changed).To(BeEmpty())
+				Expect(loads).To(BeEmpty())
+				p.push(0, on(8, 10), stamps(0, 4))
+				Expect(next(ctx, n).errs).To(BeEmpty())
+				Expect(loads).To(Equal([]load{
+					{0, secs(4), secs(4), arcjoin.LookBack},
+					{1, secs(4), telem.TimeStampMax, arcjoin.LookBack},
+				}))
+				Expect(p.data(0)).To(MatchSeriesDataV(10.0))
+				Expect(p.data(1)).To(MatchSeriesDataV(2.0))
+				Expect(p.data(2)).To(MatchSeriesDataV(7.0))
+			},
+		)
+
+		It("Should give the outputs that wait for an input once the timer finds that "+
+			"it stopped", func(ctx SpecContext) {
+			cfg := live()
+			cfg.Clock = own
+			p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+			first, second := every(0, 3), every(0.25, 5.25)
+			p.push(0, on(8, first...), stamps(0, first...))
+			p.push(1, on(9, second...), stamps(0, second...))
+			seconds, _, waiting := drain(ctx, p, n, elapsed)
+			Expect(seconds[len(seconds)-1]).To(Equal(3.0))
+			Expect(waiting.woke).To(BeTrue())
+			// An input has stopped once it is quiet for longer than Stop.
+			Expect(waiting.deadline).To(Equal(elapsed + arcjoin.Stop + 1))
+			seconds, clocks, last := drain(ctx, p, n, waiting.deadline)
+			Expect(seconds).To(Equal(every(3.25, 5.25)))
+			Expect(clocks).To(HaveEach(own))
+			Expect(last.timed).To(BeFalse())
+		})
+
+		It("Should number the outputs by the clocks that ClockOf returns", func(
+			ctx SpecContext,
+		) {
+			numbers := func(cfg join.Config, a, b uint32) []telem.Alignment {
+				GinkgoHelper()
+				cfg.Clock = own
+				p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+				p.push(0, on(a, 1), stamps(5, 1))
+				p.push(1, on(b, 2), stamps(6, 1))
+				Expect(next(ctx, n).errs).To(BeEmpty())
+				_, t := p.output(0)
+				Expect(t.Len()).To(BeEquivalentTo(1))
+				return []telem.Alignment{t.Alignment}
+			}
+			private := live()
+			private.ClockOf = func(clock uint32) uint32 { return clock - 100 }
+			Expect(numbers(private, 108, 109)).To(Equal(numbers(live(), 8, 9)))
+			Expect(numbers(live(), 108, 109)).ToNot(Equal(numbers(live(), 8, 9)))
+		})
+
+		It("Should give the outputs of a pass as one series that Give numbers, and "+
+			"take the alignments of an input from Given", func(ctx SpecContext) {
+			numbers := func(cfg join.Config) ([]telem.Series, []telem.Alignment) {
+				GinkgoHelper()
+				cfg.Clock = own
+				p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+				p.push(0, on(8, 1, 2, 3), stamps(5, 1, 2, 3))
+				p.push(1, on(9, 1, 2, 3), stamps(6, 1, 2, 3))
+				var (
+					runs []telem.Series
+					all  []telem.Alignment
+				)
+				for {
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					_, t := p.output(0)
+					if len(runs) > 0 && t.Alignment == runs[len(runs)-1].Alignment {
+						return runs, all
+					}
+					runs = append(runs, t)
+					all = append(all, t.Alignment)
+				}
+			}
+			cut, want := numbers(history())
+			Expect(cut).To(HaveLen(3))
+			var (
+				cfg  = history()
+				gave []telem.Alignment
+			)
+			cfg.Give = func(
+				all telem.Alignments,
+				domains []arcjoin.Domain,
+			) telem.Alignment {
+				gave = slices.AppendSeq(gave, all.All())
+				Expect(domains).To(HaveLen(1))
+				Expect(domains[0].Index).To(Equal(all[0].First.DomainIndex()))
+				return telem.NewAlignment(7, 0)
+			}
+			cfg.Given = func(t telem.Series) telem.Alignments {
+				if t.Clock != 9 {
+					return nil
+				}
+				return telem.Alignments{
+					{First: 6, Count: 1},
+					{First: 16, Step: 1, Count: 2},
+				}
+			}
+			whole, _ := numbers(cfg)
+			Expect(whole).To(HaveLen(1))
+			Expect(whole[0].Alignment).To(Equal(telem.NewAlignment(7, 0)))
+			Expect(whole[0].Len()).To(BeEquivalentTo(3))
+			Expect(gave).To(Equal([]telem.Alignment{want[0], want[1] + 9, want[2] + 9}))
+		})
+
+		It("Should give no output from To on in a history read", func(ctx SpecContext) {
+			cfg := history()
+			cfg.Clock, cfg.To = own, secs(3)
+			p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+			p.push(0, on(8, 0, 1, 2, 3, 4), stamps(0, 0, 1, 2, 3, 4))
+			p.push(1, on(8, 0, 1, 2, 3, 4), stamps(0, 0, 1, 2, 3, 4))
+			seconds, _, _ := drain(ctx, p, n, elapsed)
+			Expect(seconds).To(Equal([]float64{0, 1, 2}))
+		})
 	})
 
 	Describe("Next", func() {
@@ -356,17 +561,17 @@ var _ = Describe("Join", func() {
 			Entry("in history", history),
 		)
 
-		// gapped pushes samples that give a history join two runs, with a gap after 16
-		// s, passes the join once, and returns that pass.
-		gapped := func(ctx SpecContext, p program, n node.Node) pass {
+		// jumped pushes primary samples at 16 s and 22 s whose alignments do not touch,
+		// so a history join gives two runs. It passes the join once with both, and
+		// returns that pass.
+		jumped := func(ctx SpecContext, p program, n node.Node) pass {
 			GinkgoHelper()
-			held := make([]float64, 0, 19)
-			for s := range 17 {
-				held = append(held, float64(s))
-			}
-			held = append(held, 21, 22)
-			p.push(1, values(held...), stamps(0, held...))
-			p.push(0, values(1, 2, 3), stamps(0, 16, 20, 22))
+			until = 0
+			p.push(1, values(15, 16, 22), stamps(0, 15, 16, 22))
+			p.push(0, values(1), stamps(0, 16))
+			Expect(next(ctx, n).changed).To(BeEmpty())
+			until = telem.TimeStampMax
+			p.push(0, values(3), stamps(2, 22))
 			first := next(ctx, n)
 			Expect(first.changed).To(Equal([]int{0, 1}))
 			Expect(first.woke).To(BeTrue())
@@ -375,10 +580,10 @@ var _ = Describe("Join", func() {
 			return first
 		}
 
-		It("Should emit one run per pass, and start a new output series after a gap "+
-			"past the hold limit", func(ctx SpecContext) {
+		It("Should emit one run per pass, and start a new output series after a jump "+
+			"of the primary's alignments", func(ctx SpecContext) {
 			p, n := build(ctx, history(), []bool{false, false}, 0)
-			gapped(ctx, p, n)
+			jumped(ctx, p, n)
 			second := next(ctx, n)
 			Expect(second.changed).To(Equal([]int{0, 1}))
 			Expect(second.woke).To(BeFalse())
@@ -389,37 +594,57 @@ var _ = Describe("Join", func() {
 			Expect(next(ctx, n).changed).To(BeEmpty())
 		})
 
-		It("Should give the stale hook each input past its hold limit, with the "+
-			"limit", func(ctx SpecContext) {
-			p, n := build(ctx, history(), []bool{false, false}, 0)
-			held := make([]float64, 17)
-			for s := range held {
-				held[s] = float64(s)
-			}
-			p.push(1, values(held...), stamps(0, held...))
-			p.push(0, values(1, 2, 3), stamps(0, 16, 18, 20))
-			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			Expect(
-				stale,
-			).To(Equal([][]arcjoin.Stale{{{Input: 1, Limit: 3 * telem.Second}}}))
-			Expect(p.data(0)).To(MatchSeriesDataV(1.0, 2))
-		})
-
-		It("Should give the stale hook nothing before a live join settles",
+		It(
+			"Should give the missing hook each input with no sample at a stamp, in each "+
+				"pass that finds it",
 			func(ctx SpecContext) {
 				p, n := build(ctx, live(), []bool{false, false}, 0)
-				for s := range 4 {
-					now = secs(float64(s))
+				for s := range 2 {
 					p.push(0, values(1), stamps(telem.Alignment(s), float64(s)))
 					Expect(next(ctx, n).changed).To(BeEmpty())
-					if s < 3 {
-						Expect(stale).To(BeEmpty())
-					}
 				}
-				// Three frame gaps of 1 s settle the join at 3 s.
-				Expect(stale).To(Equal([][]arcjoin.Stale{{{Input: 1, Limit: 0}}}))
+				Expect(missing).To(Equal([][]int{{1}, {1}}))
+				p.push(1, values(20), stamps(0, 2))
+				p.push(0, values(1), stamps(2, 2))
+				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+				Expect(missing).To(HaveLen(2))
 			},
 		)
+
+		It("Should give the missing hook an input once while earlier runs wait",
+			func(ctx SpecContext) {
+				p, n := build(ctx, history(), []bool{false, false}, 0)
+				until = 0
+				p.push(1, values(16, 22), stamps(0, 16, 22))
+				p.push(0, values(0, 1), stamps(0, 10, 16))
+				Expect(next(ctx, n).changed).To(BeEmpty())
+				until = telem.TimeStampMax
+				p.push(0, values(3), stamps(3, 22))
+				Expect(next(ctx, n).woke).To(BeTrue())
+				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+				Expect(missing).To(Equal([][]int{{1}}))
+			},
+		)
+
+		It("Should give no output while More reports true, and wake itself", func(
+			ctx SpecContext,
+		) {
+			more, cfg := true, live()
+			cfg.More = func() bool { return more }
+			p, n := build(ctx, cfg, []bool{false, false}, 0)
+			p.push(0, values(1, 2, 3), stamps(0, 1, 2, 3))
+			p.push(1, values(10), stamps(0, 1))
+			held := next(ctx, n)
+			Expect(held.changed).To(BeEmpty())
+			Expect(held.woke).To(BeTrue())
+			p.push(1, values(20, 30), stamps(1, 2, 3))
+			Expect(next(ctx, n).changed).To(BeEmpty())
+			// The last pass brings no samples and gives the outputs of all of them.
+			more = false
+			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+			Expect(p.data(0)).To(MatchSeriesDataV[float64](1, 2, 3))
+			Expect(p.data(1)).To(MatchSeriesDataV[float64](10, 20, 30))
+		})
 
 		It("Should give no output after Until, and give it once Until moves",
 			func(ctx SpecContext) {
@@ -446,7 +671,7 @@ var _ = Describe("Join", func() {
 		It("Should wake on a timer that fires at once while runs remain, and emit "+
 			"each with no new input", func(ctx SpecContext) {
 			p, n := build(ctx, history(), []bool{false, false}, 0)
-			first := gapped(ctx, p, n)
+			first := jumped(ctx, p, n)
 			Expect(first.timed).To(BeTrue())
 			Expect(first.deadline).To(BeNumerically("<=", elapsed))
 			second := next(ctx, n)
@@ -460,7 +685,7 @@ var _ = Describe("Join", func() {
 		It("Should join the pushes of a pass that emits an earlier run",
 			func(ctx SpecContext) {
 				p, n := build(ctx, history(), []bool{false, false}, 0)
-				gapped(ctx, p, n)
+				jumped(ctx, p, n)
 				p.push(1, values(23), stamps(19, 23))
 				p.push(0, values(4), stamps(3, 23))
 				second := next(ctx, n)
@@ -471,52 +696,10 @@ var _ = Describe("Join", func() {
 			},
 		)
 
-		It("Should give the stale hook each input once while earlier runs wait",
-			func(ctx SpecContext) {
-				p, n := build(ctx, history(), []bool{false, false}, 0)
-				gapped(ctx, p, n)
-				first := []arcjoin.Stale{{Input: 1, Limit: 3 * telem.Second}}
-				Expect(stale).To(Equal([][]arcjoin.Stale{first}))
-				p.push(0, values(4), stamps(3, 30))
-				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-				Expect(stale).To(Equal([][]arcjoin.Stale{first}))
-				p.push(0, values(5), stamps(4, 40))
-				Expect(next(ctx, n).changed).To(BeEmpty())
-				Expect(stale).To(Equal([][]arcjoin.Stale{first, first}))
-			},
-		)
-
-		It("Should give the stale hook nothing that a live join found before it "+
-			"settled, while earlier runs wait", func(ctx SpecContext) {
-			p, n := build(ctx, live(), []bool{false, false}, 0)
-			// Input 1 has four gaps of 5 s, past its hold limit of 3 s, so one pass of
-			// the primary gives five runs.
-			held := make([]float64, 0, 26)
-			for s := range 17 {
-				held = append(held, float64(s))
-			}
-			held = append(held, 21, 22, 27, 28, 33, 34, 39, 40, 41)
-			p.push(1, values(held...), stamps(0, held...))
-			p.push(
-				0,
-				values(1, 2, 3, 4, 5, 6, 7, 8, 9),
-				stamps(0, 16, 20, 22, 26, 28, 32, 34, 38, 40),
-			)
-			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			// Three frame gaps of 1 s settle the join at 3 s, while one run waits.
-			for s := 1; s <= 3; s++ {
-				now = secs(float64(s))
-				p.push(1, values(1), stamps(telem.Alignment(25+s), float64(41+s)))
-				p.push(0, values(1), stamps(telem.Alignment(8+s), float64(41+s)))
-				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			}
-			Expect(stale).To(BeEmpty())
-		})
-
 		It("Should pass the pushes of each pass while earlier runs wait, so a fast "+
-			"input stays under the join's limit", func(ctx SpecContext) {
+			"input stays under the join's cap", func(ctx SpecContext) {
 			p, n := build(ctx, history(), []bool{false, false}, 0)
-			gapped(ctx, p, n)
+			jumped(ctx, p, n)
 			// fast returns count samples of an input at 1 kHz, from the stamp from.
 			fast := func(alignment telem.Alignment, from telem.TimeStamp, count int) (
 				telem.Series,
@@ -570,21 +753,28 @@ var _ = Describe("Join", func() {
 			var loads []int
 			BeforeEach(func() { loads = nil })
 			loading := func(
-				load func(int) (telem.Series, telem.Series, error),
+				load func(int, telem.TimeStamp) (telem.Series, telem.Series, error),
 			) join.Config {
 				cfg := live()
 				cfg.Load = func(
 					_ context.Context,
 					i int,
-				) (telem.Series, telem.Series, error) {
+					at, _ telem.TimeStamp,
+					count int64,
+				) ([]join.Part, error) {
+					Expect(count).To(BeEquivalentTo(1))
 					loads = append(loads, i)
-					return load(i)
+					data, time, err := load(i, at)
+					if err != nil || time.Len() == 0 {
+						return nil, err
+					}
+					return []join.Part{{Data: data, Time: time}}, nil
 				}
 				return cfg
 			}
 
 			It("Should load each input other than the primary that has a clock once, "+
-				"and hold its newest stored sample within one hold limit",
+				"and hold its newest stored sample",
 				func(ctx SpecContext) {
 					stored := make([]float64, 17)
 					for s := range stored {
@@ -592,9 +782,11 @@ var _ = Describe("Join", func() {
 					}
 					p, n := build(
 						ctx,
-						loading(func(int) (telem.Series, telem.Series, error) {
-							return values(stored...), stamps(0, stored...), nil
-						}),
+						loading(
+							func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+								return values(stored...), stamps(0, stored...), nil
+							},
+						),
 						[]bool{false, false, true},
 						0,
 					)
@@ -603,7 +795,7 @@ var _ = Describe("Join", func() {
 					ps := next(ctx, n)
 					Expect(ps.errs).To(BeEmpty())
 					Expect(loads).To(Equal([]int{1}))
-					Expect(p.data(1)).To(MatchSeriesDataV(16.0, 16, 16))
+					Expect(p.data(1)).To(MatchSeriesDataV(16.0, 16, 16, 16))
 					p.push(0, values(5), stamps(4, 21))
 					next(ctx, n)
 					Expect(loads).To(Equal([]int{1}))
@@ -617,9 +809,17 @@ var _ = Describe("Join", func() {
 					cfg.Load = func(
 						_ context.Context,
 						i int,
-					) (telem.Series, telem.Series, error) {
+						at, before telem.TimeStamp,
+						count int64,
+					) ([]join.Part, error) {
+						Expect(at).To(Equal(secs(17)))
+						Expect(before).To(Equal(secs(17)))
+						Expect(count).To(BeEquivalentTo(1))
 						loads = append(loads, i)
-						return values(15, 16), stamps(0, 15, 16), nil
+						return []join.Part{
+							{Data: values(15), Time: stamps(0, 15)},
+							{Data: values(16), Time: stamps(1, 16)},
+						}, nil
 					}
 					p, n := build(ctx, cfg, []bool{false, false}, 0)
 					p.push(0, values(1, 2), stamps(0, 17, 18))
@@ -630,13 +830,77 @@ var _ = Describe("Join", func() {
 				},
 			)
 
+			It("Should convert loaded samples to the data type of the input", func(
+				ctx SpecContext,
+			) {
+				p, n := build(
+					ctx,
+					loading(
+						func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+							return telem.NewSeriesV[int64](16), stamps(0, 1), nil
+						},
+					),
+					[]bool{false, false},
+					0,
+				)
+				p.push(0, values(1), stamps(0, 2))
+				Expect(next(ctx, n).errs).To(BeEmpty())
+				Expect(p.data(1)).To(MatchSeriesDataV(16.0))
+			})
+
+			It("Should give an output for each stamp of a first frame that the store "+
+				"already holds", func(ctx SpecContext) {
+				p, n := build(
+					ctx,
+					loading(
+						func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+							return values(30), stamps(0, 3), nil
+						},
+					),
+					[]bool{false, false},
+					0,
+				)
+				p.push(0, values(1, 2, 3), stamps(0, 1, 2, 3))
+				p.push(1, values(10, 20, 30), stamps(0, 1, 2, 3))
+				Expect(next(ctx, n).errs).To(BeEmpty())
+				Expect(p.data(1)).To(MatchSeriesDataV(10.0, 20, 30))
+			})
+
+			It("Should load at the first stamp of the primary, after a pass without it",
+				func(ctx SpecContext) {
+					var at telem.TimeStamp
+					p, n := build(
+						ctx,
+						loading(func(
+							_ int,
+							first telem.TimeStamp,
+						) (telem.Series, telem.Series, error) {
+							at = first
+							return values(10, 50), stamps(0, 1, 5), nil
+						}),
+						[]bool{false, false},
+						0,
+					)
+					p.push(1, values(40, 50), stamps(0, 4, 5))
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					Expect(loads).To(BeEmpty())
+					p.push(0, values(1, 2, 3), stamps(0, 3, 4, 5))
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					Expect(loads).To(Equal([]int{1}))
+					Expect(at).To(Equal(secs(3)))
+					Expect(p.data(1)).To(MatchSeriesDataV(10.0, 40, 50))
+				},
+			)
+
 			It("Should load nothing for an input with no stored samples",
 				func(ctx SpecContext) {
 					p, n := build(
 						ctx,
-						loading(func(int) (telem.Series, telem.Series, error) {
-							return telem.Series{}, telem.Series{}, nil
-						}),
+						loading(
+							func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+								return telem.Series{}, telem.Series{}, nil
+							},
+						),
 						[]bool{false, false},
 						0,
 					)
@@ -655,9 +919,11 @@ var _ = Describe("Join", func() {
 					failed := errors.New("stored read failed")
 					p, n := build(
 						ctx,
-						loading(func(int) (telem.Series, telem.Series, error) {
-							return telem.Series{}, telem.Series{}, failed
-						}),
+						loading(
+							func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+								return telem.Series{}, telem.Series{}, failed
+							},
+						),
 						[]bool{false, false},
 						0,
 					)

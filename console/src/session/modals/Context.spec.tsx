@@ -87,26 +87,26 @@ describe("Store", () => {
   });
 
   describe("dismiss", () => {
-    it("should remove the entry and resolve null", () => {
+    it("should remove the entry and resolve null", async () => {
       const store = new Modals.Store();
       const resolve = vi.fn();
       store.push(Noop, undefined, resolve);
-      store.getState()[0].dismiss();
+      expect(await store.getState()[0].dismiss()).toBe(true);
       expect(store.isAnyOpen()).toBe(false);
       expect(resolve).toHaveBeenCalledWith(null);
     });
 
-    it("should do nothing while the modal is busy", () => {
+    it("should do nothing while the modal is busy", async () => {
       const store = new Modals.Store();
       const resolve = vi.fn();
       store.push(Noop, undefined, resolve);
       const [entry] = store.getState();
       entry.setBusy(true);
-      entry.dismiss();
+      expect(await entry.dismiss()).toBe(false);
       expect(store.isAnyOpen()).toBe(true);
       expect(resolve).not.toHaveBeenCalled();
       entry.setBusy(false);
-      entry.dismiss();
+      expect(await entry.dismiss()).toBe(true);
       expect(resolve).toHaveBeenCalledWith(null);
     });
 
@@ -117,12 +117,12 @@ describe("Store", () => {
       const [entry] = store.getState();
       const guard = vi.fn(async () => false);
       entry.setGuard(guard);
-      entry.dismiss();
-      await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+      expect(await entry.dismiss()).toBe(false);
+      expect(guard).toHaveBeenCalledOnce();
       expect(store.isAnyOpen()).toBe(true);
       guard.mockResolvedValue(true);
-      entry.dismiss();
-      await vi.waitFor(() => expect(resolve).toHaveBeenCalledWith(null));
+      expect(await entry.dismiss()).toBe(true);
+      expect(resolve).toHaveBeenCalledWith(null);
       expect(store.isAnyOpen()).toBe(false);
     });
 
@@ -133,7 +133,7 @@ describe("Store", () => {
       const [entry] = store.getState();
       entry.setGuard(async () => false);
       entry.setGuard(undefined);
-      entry.dismiss();
+      void entry.dismiss();
       expect(resolve).toHaveBeenCalledWith(null);
     });
   });
@@ -200,7 +200,7 @@ describe("Store", () => {
       const listener = vi.fn();
       const unsubscribe = store.subscribe(listener);
       store.push(Noop, undefined, () => {});
-      store.getState()[0].dismiss();
+      void store.getState()[0].dismiss();
       expect(listener).toHaveBeenCalledTimes(2);
       unsubscribe();
       store.push(Noop, undefined, () => {});

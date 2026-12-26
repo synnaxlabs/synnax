@@ -21,6 +21,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -82,11 +83,11 @@ var _ = Describe("Codec", func() {
 						RecordKey: new(string("test_11")),
 						Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 						Pointer:   "test_13",
-						Index:     channel.Key(15),
-						Channel:   channel.Key(16),
+						Channel:   channel.Key(15),
 					},
 				},
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 			}),
 			Entry("zero values", v0.Cluster{
 				Key:       uuid.Nil(),
@@ -97,6 +98,7 @@ var _ = Describe("Codec", func() {
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				Reads:     []v0.Read{},
 				Group:     nil,
+				Project:   nil,
 			}),
 			Entry("empty collections", v0.Cluster{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -107,6 +109,7 @@ var _ = Describe("Codec", func() {
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				Reads:     []v0.Read{},
 				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -145,15 +148,13 @@ var _ = Describe("Codec", func() {
 				RecordKey: new(string("test_2")),
 				Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 				Pointer:   "test_4",
-				Index:     channel.Key(6),
-				Channel:   channel.Key(7),
+				Channel:   channel.Key(6),
 			}),
 			Entry("zero values", v0.Read{
 				Topic:     "",
 				RecordKey: nil,
 				Message:   uuid.Nil(),
 				Pointer:   "",
-				Index:     channel.Key(0),
 				Channel:   channel.Key(0),
 			}),
 		)
@@ -206,11 +207,11 @@ func BenchmarkEncodeDecodeCluster(b *testing.B) {
 				RecordKey: new(string("test_11")),
 				Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 				Pointer:   "test_13",
-				Index:     channel.Key(15),
-				Channel:   channel.Key(16),
+				Channel:   channel.Key(15),
 			},
 		},
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -250,8 +251,7 @@ func BenchmarkEncodeDecodeRead(b *testing.B) {
 		RecordKey: new(string("test_2")),
 		Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 		Pointer:   "test_4",
-		Index:     channel.Key(6),
-		Channel:   channel.Key(7),
+		Channel:   channel.Key(6),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -355,11 +355,11 @@ func FuzzDecodeCluster(f *testing.F) {
 					RecordKey: new(string("test_11")),
 					Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 					Pointer:   "test_13",
-					Index:     channel.Key(15),
-					Channel:   channel.Key(16),
+					Channel:   channel.Key(15),
 				},
 			},
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -377,6 +377,7 @@ func FuzzDecodeCluster(f *testing.F) {
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			Reads:     []v0.Read{},
 			Group:     nil,
+			Project:   nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -394,6 +395,7 @@ func FuzzDecodeCluster(f *testing.F) {
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			Reads:     []v0.Read{},
 			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -469,8 +471,7 @@ func FuzzDecodeRead(f *testing.F) {
 			RecordKey: new(string("test_2")),
 			Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 			Pointer:   "test_4",
-			Index:     channel.Key(6),
-			Channel:   channel.Key(7),
+			Channel:   channel.Key(6),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -484,7 +485,6 @@ func FuzzDecodeRead(f *testing.F) {
 			RecordKey: nil,
 			Message:   uuid.Nil(),
 			Pointer:   "",
-			Index:     channel.Key(0),
 			Channel:   channel.Key(0),
 		}
 		w := orc.NewWriter(0)

@@ -2,7 +2,7 @@ import control
 import time
 
 // The sequence outranks the schematic, so a Start click does not take the valves. An
-// operator takes a valve with its control chip.
+// operator takes a valve with its control icon.
 authority 100
 
 sequence press() {
@@ -28,8 +28,8 @@ sequence press() {
         1 -> sample_vent_vlv_cmd
         sample_tank_pt < 5 => idle
     }
-    // Abort raises the sequence to the authority of a control chip, so its commands
-    // reach a valve an operator holds.
+    // Abort raises the sequence to absolute control, so its commands reach a valve an
+    // operator holds.
     stage abort {
         control.set_authority(value=255)
         0 -> sample_press_vlv_cmd

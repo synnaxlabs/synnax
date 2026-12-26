@@ -30,7 +30,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import framer, rack as rack_
+from synnax import framer, project as project_, rack as rack_
 from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
@@ -49,7 +49,7 @@ from synnax.task.types_gen import (
     resource_id,
 )
 from synnax.telem import CrudeTimeSpan, TimeSpan
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter, timer as timer_
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -60,16 +60,6 @@ class _CreateRequest(BaseModel):
 
 
 _CreateResponse = _CreateRequest
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 _RETRIEVE_ENDPOINT = "/task/retrieve"
@@ -98,7 +88,8 @@ def assign_keys(records: Iterable[_Keyed]) -> None:
 
 class Task:
     key: Key
-    rack: rack_.Key
+    rack: rack_.Key | None
+    project: project_.Key | None
     name: str
     type: str
     config: Mapping[str, object]
@@ -110,7 +101,8 @@ class Task:
         self,
         *,
         key: Key | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
+        project: project_.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -121,6 +113,7 @@ class Task:
     ):
         self.key = uuid4() if key is None else key
         self.rack = rack
+        self.project = project
         self.name = name
         self.type = type
         self.config = config if config is not None else {}
@@ -142,6 +135,7 @@ class Task:
         return Payload(
             key=self.key,
             rack=self.rack,
+            project=self.project,
             name=self.name,
             type=self.type,
             config=to_jsonable_python(self.config),
@@ -151,6 +145,7 @@ class Task:
     def set_internal(self, task: Task) -> None:
         self.key = task.key
         self.rack = task.rack
+        self.project = task.project
         self.name = task.name
         self.type = task.type
         self.config = task.config
@@ -209,7 +204,7 @@ class Task:
         :raises RuntimeError: If the rack of the task reports that its Driver is down
         while the command waits.
         """
-        rack_ids = [rack_.resource_id(self.rack)] if self.rack != 0 else []
+        rack_ids = [rack_.resource_id(self.rack)] if self.rack is not None else []
         [status] = _execute_commands_sync(
             self._frame_client,
             [self._command(type_, args)],
@@ -512,7 +507,8 @@ class Client:
         name: str,
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
+        project: project_.Key | None = None,
     ) -> Task: ...
 
     @overload
@@ -529,7 +525,8 @@ class Client:
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
+        project: project_.Key | None = None,
     ) -> Task | list[Task]:
         is_single = True
         json_config: dict[str, JsonValue] = (
@@ -541,7 +538,14 @@ class Client:
             if key is None:
                 key = uuid4()
             payloads = [
-                Payload(key=key, rack=rack, name=name, type=type, config=json_config)
+                Payload(
+                    key=key,
+                    rack=rack,
+                    project=project,
+                    name=name,
+                    type=type,
+                    config=json_config,
+                )
             ]
         elif isinstance(tasks, Task):
             payloads = [tasks.to_payload()]
@@ -560,10 +564,12 @@ class Client:
         return res.tasks
 
     @deprecate_positional("rack")
-    def maybe_assign_def_rack(self, pld: Payload, *, rack: rack_.Key = 0) -> Payload:
-        if pld.rack != 0:
+    def maybe_assign_def_rack(
+        self, pld: Payload, *, rack: rack_.Key | None = None
+    ) -> Payload:
+        if pld.rack is not None:
             return pld
-        if rack == 0:
+        if rack is None:
             prefix = pld.type.split("_", 1)[0]
             if not _is_integration(prefix):
                 raise NotFoundError(f"No embedded rack runs the {prefix} integration")
@@ -597,12 +603,17 @@ class Client:
             created = self._exec_create(_CreateRequest(tasks=[pld]))
             task.set_internal(self.sugar(created)[0])
             return task
+        rack_action = (
+            actions_gen.remove(actions_gen.RemovePayload(path=[], key="rack"))
+            if pld.rack is None
+            else actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack))
+        )
         actions: list[actions_gen.Action] = [
             actions_gen.set(actions_gen.SetPayload(path=["name"], value=pld.name)),
-            actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack)),
+            rack_action,
             actions_gen.set(actions_gen.SetPayload(path=["config"], value=pld.config)),
         ]
-        req = _DispatchRequest(key=pld.key, actions=actions)
+        req = DispatchRequest[Key, actions_gen.Action](key=pld.key, actions=actions)
         self._client.send("/task/dispatch", req, Empty)
         task.set_internal(self.retrieve(key=pld.key))
         return task
@@ -660,7 +671,7 @@ class Client:
                 raise NotFoundError(
                     f"no tasks with keys {', '.join(str(k) for k in missing)}"
                 )
-            racks = dict.fromkeys(t.rack for t in stored if t.rack != 0)
+            racks = dict.fromkeys(t.rack for t in stored if t.rack is not None)
             rack_ids = [rack_.resource_id(r) for r in racks]
         return _execute_commands_sync(
             self._frame_client,
@@ -680,7 +691,7 @@ class Client:
             return None
 
     def delete(self, keys: Key | Sequence[Key]) -> None:
-        req = _DeleteRequest(keys=[keys] if isinstance(keys, UUID) else list(keys))
+        req = DeleteRequest[Key](keys=[keys] if isinstance(keys, UUID) else list(keys))
         self._client.send("/task/delete", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -703,7 +714,9 @@ class Client:
         :raises NotFoundError: If no task has the key.
         :raises ValidationError: If an action is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/task/dispatch", req, Empty)
 
     @overload
@@ -717,6 +730,8 @@ class Client:
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -737,6 +752,8 @@ class Client:
         name: str,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -757,6 +774,8 @@ class Client:
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -780,6 +799,8 @@ class Client:
         name: list[str] | filter.StringDict | filter.String = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -824,6 +845,9 @@ class Client:
         :param name: Keeps tasks with this name.
         :param type: Keeps tasks of this type.
         :param rack: Keeps tasks on this rack.
+        :param on_rack: Keeps only tasks on a rack when true, or only drafts on no rack
+            when false.
+        :param projects: Keeps the tasks in any of these projects.
         :param internal: Keeps only internal tasks when true, or only user tasks when
             false.
         :param arcs: Keeps the tasks that run any of these Arcs.
@@ -875,6 +899,7 @@ class Client:
             Task(
                 key=t.key,
                 rack=t.rack,
+                project=t.project,
                 name=t.name,
                 type=t.type,
                 config=t.config,

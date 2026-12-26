@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location } from "@synnaxlabs/x";
 
 import { COIL_HEIGHT, COIL_MIN_SCALE, COIL_WIDTH } from "@/schematic/assembly/geometry";
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -20,22 +21,9 @@ import { Tube } from "@/schematic/tube";
 type Point = Sketch.Point;
 
 const { WALL } = Tube;
-/** LIQUID and GAS are how strongly a liquid and a gas tint the vessel that holds
- * them. */
-const LIQUID = 0.3;
-const GAS = 0.1;
-/** BORE is how strongly a liquid tints a passage, as strongly as it tints the bore of a
- * pipe, so a passage runs on from its pipe with no seam. */
-const BORE = 0.28;
-/** FROST is how strongly ice whitens a cold surface. */
-const FROST = 0.2;
+const { LIQUID, GAS, FROST, LAP, TAPER } = Sketch;
 /** BEND is the radius of the bends of a pipe as wide as the default. */
 const BEND = 10;
-/**
- * LAP is how far a passage that continues a pipe runs past its port. A pipe ends half a
- * pixel out of the port, so the passage draws over the end of its pipe with no seam.
- */
-const LAP = 1;
 /** HALF is half the length of a flange pair, from its seam to an outer face. */
 const HALF = Part.FLANGE / 2;
 
@@ -48,7 +36,7 @@ const WALL_CLASS = "pluto-exchanger__wall";
 /** ROTOR marks the blades of a fan, which are lit while it runs. */
 const ROTOR = "pluto-exchanger__rotor";
 
-const { round: n, polyline, xy, part, front: F } = Sketch;
+const { round: n, polyline, xy, front: F, tint, inside, surfaceOf } = Sketch;
 const Q = Math.PI / 2;
 
 const closed = (pts: Point[]): string => (pts.length === 0 ? "" : `${polyline(pts)}Z`);
@@ -67,23 +55,11 @@ const walls = (
 
 const ground = (d: string): string => (d === "" ? "" : Sketch.fill(d, Sketch.GROUND));
 
-/** tint fills d in the node's color at opacity, as a medium fills what holds it. */
-const tint = (d: string, opacity: number): string =>
-  d === ""
-    ? ""
-    : Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${opacity}"`);
-
-/** passage draws a passage w wide along d that a medium fills: its walls, the ground,
- * and the medium's tint at opacity. */
-const passage = (
-  d: string,
-  w: number,
-  opacity: number = BORE,
-  cap: "round" | "butt" = "butt",
-): string =>
-  walls(d, w, cap) +
-  Sketch.stroke(d, Sketch.GROUND, w - 2 * WALL, { cap }) +
-  walls(d, w - 2 * WALL, cap, ` stroke-opacity="${opacity}"`);
+/** passage draws a passage w wide along d that a liquid fills: its walls, the ground,
+ * and the liquid's tint, as strong as in the bore of a pipe at rest, so a passage runs
+ * on from its pipe with no seam. */
+const passage = (d: string, w: number, cap: "round" | "butt" = "butt"): string =>
+  walls(d, w, cap) + Sketch.bore(d, w - 2 * WALL, WALL_CLASS, Flow.TINT.rest, cap);
 
 /** flanges returns the rings and the seam of a flange pair centered at x, on a pipe
  * along x of half width a centered on y. */
@@ -118,11 +94,6 @@ const vessel = (pts: Point[], nozzles: Nozzle[] = []): Sketch.Opened =>
 /** below is the closed path of the part of v under the surface of its liquid at y. */
 const below = (v: Sketch.Opened, y: number): string =>
   closed(Sketch.cut(v.points, "y", y));
-
-/** surfaceOf is the height of the surface of a liquid that fills the share level of
- * a vessel from y0 to y1. */
-const surfaceOf = (y0: number, y1: number, level: number): number =>
-  y1 - level * (y1 - y0);
 
 /** Exchanger is an exchanger drawn in pixels around its center, with its handles. */
 interface Exchanger extends Sketch.Sketch {
@@ -284,7 +255,7 @@ const shellTube = (
   return {
     shapes:
       ground(heads + shell.outline + floating) +
-      tint(surface == null ? "" : shell.outline, GAS) +
+      (surface == null ? "" : tint(shell.outline, GAS)) +
       tint(
         heads + (surface == null ? shell.outline : below(shell, surface)) + floating,
         LIQUID,
@@ -458,8 +429,7 @@ const kettle = (sizing: Sizing): Exchanger => {
   const partition = `M${x0 + 1} 0H${xt - 3}`;
   return {
     shapes:
-      ground(head.outline + shell.outline) +
-      tint(head.outline + shell.outline, GAS) +
+      inside(head.outline + shell.outline, GAS) +
       tint(liquid, LIQUID) +
       walls(
         head.walls +
@@ -540,7 +510,6 @@ const plates = (sizing: Sizing): Exchanger => {
       passage(
         pack(p0 + PLATE.w / 2, count, -48 - extra, 48 + extra),
         PLATE.w,
-        BORE,
         "round",
       ) +
       flanged(ys.map((y, i) => flanges(port, radii[i], y))),
@@ -582,12 +551,7 @@ const plateFin = (sizing: Sizing): Exchanger => {
   return {
     shapes:
       ground(core + outlines) +
-      passage(
-        pack(x0 + 3 + PLATE.w / 2, count, y0 + 4, y1 - 4),
-        PLATE.w,
-        BORE,
-        "round",
-      ) +
+      passage(pack(x0 + 3 + PLATE.w / 2, count, y0 + 4, y1 - 4), PLATE.w, "round") +
       Sketch.stroke(core, LINE, WALL) +
       tint(outlines, LIQUID) +
       walls(headers.map((v) => v.walls).join("")),
@@ -612,8 +576,6 @@ const plateFin = (sizing: Sizing): Exchanger => {
 
 /** GAP is how far a line that passes under another stops short of each side of it. */
 const GAP = 3;
-/** TAPER is the length over which a passage widens to the width of its pipe. */
-const TAPER = 6;
 
 /** Sizing holds the widths of the pipes at a node's handles, in pixels on the canvas,
  * and how many of those pixels a unit of the drawing takes. */
@@ -638,18 +600,17 @@ const tapers = (
   w: number,
   axis: "x" | "y",
   { widths, px }: Sizing,
-  opacity = BORE,
+  opacity?: number,
 ): string => {
   const paths = ports.map((at, i) => {
     const side =
       axis === "x" ? (at[0] < 0 ? "left" : "right") : at[1] < 0 ? "top" : "bottom";
-    return Sketch.taper(at, side, TAPER, w, widths[i], px);
+    return Sketch.taper(at, side, w, widths[i], px);
   });
   const inner = paths.map((path) => path.inner).join("");
   return (
     Sketch.fill(paths.map((path) => path.outer).join(""), Sketch.COLOR, Custom.SOLID) +
-    ground(inner) +
-    tint(inner, opacity)
+    inside(inner, opacity)
   );
 };
 
@@ -828,8 +789,7 @@ const bath = (sizing: Sizing): Exchanger => {
   const turns = Math.min(4, Math.max(1, Math.floor(fit)));
   return {
     shapes:
-      ground(v.outline) +
-      tint(v.outline, GAS) +
+      inside(v.outline, GAS) +
       tint(below(v, surface), LIQUID) +
       walls(v.walls + Sketch.chord(v.points, surface)) +
       winding(v.ports.slice(0, 2), w / 2 - 18, size, turns, sizing),
@@ -882,11 +842,9 @@ const jacketed = (sizing: Sizing): Exchanger => {
   const surface = surfaceOf(-h / 2, h / 2, 0.62);
   return {
     shapes:
-      ground(jacket.outline) +
-      tint(jacket.outline, LIQUID) +
+      inside(jacket.outline, LIQUID) +
       walls(jacket.walls) +
-      ground(v.outline) +
-      tint(v.outline, GAS) +
+      inside(v.outline, GAS) +
       tint(below(v, surface), LIQUID) +
       walls(v.walls + Sketch.chord(v.points, surface)),
     x0: jacket.ports[0][0],
@@ -929,8 +887,7 @@ const pipeInPipe = (sizing: Sizing): Exchanger => {
   ];
   return {
     shapes:
-      ground(jacket.outline) +
-      tint(jacket.outline, LIQUID) +
+      inside(jacket.outline, LIQUID) +
       walls(jacket.walls) +
       passage(`M${-end} 0H${end}`, size) +
       (straight ? "" : tapers(ports, size, "x", sizing)),
@@ -1060,7 +1017,7 @@ const vaporizer = (sizing: Sizing): Exchanger => {
       Sketch.fill(frost, Sketch.KEY, undefined, ` fill-opacity="${FROST}"`) +
       walls(liquid + gas, size, "butt") +
       Sketch.stroke(liquid + gas, Sketch.GROUND, bore, { cap: "butt" }) +
-      walls(liquid, bore, "butt", ` stroke-opacity="${BORE}"`) +
+      walls(liquid, bore, "butt", ` stroke-opacity="${Flow.TINT.rest}"`) +
       walls(gas, bore, "butt", ` stroke-opacity="${GAS}"`) +
       (straight
         ? ""
@@ -1111,8 +1068,7 @@ const general = (sizing: Sizing): Exchanger => {
   );
   return {
     shapes:
-      ground(shell.outline) +
-      tint(shell.outline, LIQUID) +
+      inside(shell.outline, LIQUID) +
       walls(shell.walls) +
       passage(zig, size) +
       tapers(shell.ports.slice(0, 2), size, "x", sizing),
@@ -1148,63 +1104,26 @@ const KINDS = {
 /** KindName names a kind of heat exchanger. */
 type KindName = keyof typeof KINDS;
 
-/** Behavior names what an exchanger shows: a fan that runs, or nothing. */
-type Behavior = "machine" | "still";
-
-const ACTIVE = "active";
-
-/**
- * looksOf returns the parts and looks of an exchanger whose drawing is shapes. Its
- * media and the walls that hold them take the node's color, and a fan's blades are lit
- * while it runs.
- */
-const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  if (shapes.includes(Custom.SOLID)) {
-    parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  parts.push(part("wall", "Walls", WALL_CLASS));
-  looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
-  if (shapes.includes(ROTOR)) {
-    parts.push(part("rotor", "Rotor", ROTOR));
-    looks.push({
-      key: "rotor",
-      part: "rotor",
-      when: { type: "equals", state: ACTIVE, values: [1] },
-      stroke: Custom.LIT,
-    });
-  }
-  return { parts, looks };
-};
-
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<
-  Behavior,
-  Pick<Sketch.BuiltinParams, "family" | "states" | "interactions">
-> = {
-  machine: { family: "pump" },
-  still: {},
-};
+/** ROLES holds an exchanger's media and the walls that hold them, in the node's color,
+ * and the blades of its fan, lit while it runs. */
+const ROLES: readonly Sketch.Role[] = [
+  [Custom.SOLID, "solid", "Medium", { fill: Custom.NODE }],
+  [WALL_CLASS, "wall", "Walls", { stroke: Custom.NODE }],
+  [ROTOR, "rotor", "Rotor", Sketch.LIT_WHILE_ON],
+];
 
 const specOf = (
   e: Exchanger,
-  behavior: Behavior,
+  behavior: Sketch.Behavior,
   centered: boolean,
 ): schematic.symbol.Spec => {
   const [X, Y] = [n(Math.max(-e.x0, e.x1)), n(Math.max(-e.y0, e.y1))];
-  // The box and the handles round alike, so a handle on the edge stays on it.
-  const handles = e.handles.map(([key, side, p]): Sketch.Handle => [
-    key,
-    side,
-    [n(p[0]), n(p[1])],
-  ]);
-  const box = centered
-    ? { x0: -X, x1: X, y0: -Y, y1: Y }
-    : { x0: n(e.x0), x1: n(e.x1), y0: n(e.y0), y1: n(e.y1) };
-  const laid = Sketch.layout({ shapes: e.shapes, handles, padding: e.padding, ...box });
-  return Sketch.createBuiltin(laid, { ...BEHAVIORS[behavior], ...looksOf(e.shapes) });
+  const box = centered ? { x0: -X, x1: X, y0: -Y, y1: Y } : {};
+  const laid = Sketch.layout(Sketch.snap({ ...e, ...box }));
+  return Sketch.createBuiltin(laid, {
+    ...Sketch.BEHAVIORS[behavior],
+    ...Sketch.looksOf(laid.svg, ROLES),
+  });
 };
 
 type CoilConfig = Partial<
@@ -1263,10 +1182,10 @@ const fitWinding = (config: CoilConfig, scale = config.scale) => {
 };
 
 /** The turns and tubing that fit the winding at the current scale. */
-export const coilLimits = (config: CoilConfig) => fitWinding(config).limits;
+const coilLimits = (config: CoilConfig): Custom.Winding => fitWinding(config).limits;
 
 /** The winding expands about the center of its frame without moving the ports. */
-export const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
+const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
   const { width, minSpan, maxSpan, depth, minDepth, maxDepth, radius, limits } =
     fitWinding(config);
   const x = COIL_WIDTH / 2;
@@ -1300,7 +1219,7 @@ export const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
 
 /** Draws the coil independently of the bath. Each end takes the width of the
  * attached pipe. The gap between neighboring passes is at least one wall. */
-export const coil = (
+const coil = (
   config: CoilConfig = {},
   tubes?: Custom.Tubes,
   scale = config.scale,
@@ -1342,6 +1261,28 @@ export const coil = (
   );
 };
 
+const NATURAL_COIL = coil();
+const cachedCoil = Custom.createSpecCache();
+
+/** IMMERSION_COIL is how an immersion coil draws. */
+export const IMMERSION_COIL = {
+  spec: NATURAL_COIL,
+  draw: (tubes, scale, config) => {
+    if (config == null) return NATURAL_COIL;
+    const { turns, tubeSize, coilDepth, coilSpan } = config;
+    const widths = [tubes?.get("1"), tubes?.get("2")];
+    return cachedCoil(
+      [scale, turns, tubeSize, coilDepth, coilSpan, ...widths].join(),
+      () => coil(config, tubes, scale),
+    );
+  },
+  settings: ["coilDepth", "coilSpan", "turns", "tubeSize"],
+  dimensions: coilDimensions,
+  winding: coilLimits,
+  // The scale editor writes whole percentages. Round up to keep one full turn.
+  minScale: Math.ceil(COIL_MIN_SCALE * 100) / 100,
+} satisfies Omit<Custom.Definition, "name">;
+
 // Keep one wall of clearance between adjacent ports. The plate frame already
 // spaces its flanges individually.
 const fit = (kind: KindName, initial: Exchanger, sizing: Sizing): Exchanger => {
@@ -1356,8 +1297,6 @@ const fit = (kind: KindName, initial: Exchanger, sizing: Sizing): Exchanger => {
   return scale === px ? e : Sketch.expand(e, scale / px);
 };
 
-const KEPT = 32;
-
 /** sized draws the passages of an exchanger to meet the pipes on its handles. */
 export const sized = (
   kind: KindName,
@@ -1370,8 +1309,9 @@ export const sized = (
     widths: Array.from({ length: 6 }, () => Tube.DEFAULT_WIDTH),
   });
   const base = specOf(initial, behavior, dimensions != null);
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   return {
+    spec: base,
     frame: {
       dimensions: dimensions ?? {
         width: n(n(initial.x1) - n(initial.x0)),
@@ -1388,16 +1328,9 @@ export const sized = (
       if (px === 1 && widths.every((width) => width === Tube.DEFAULT_WIDTH))
         return base;
       const key = `${px} ${widths.join(" ")}`;
-      let spec = drawn.get(key);
-      if (spec == null) {
-        spec = specOf(fit(kind, initial, { widths, px }), behavior, dimensions != null);
-        for (const old of drawn.keys()) {
-          if (drawn.size < KEPT) break;
-          drawn.delete(old);
-        }
-        drawn.set(key, spec);
-      }
-      return spec;
+      return cached(key, () =>
+        specOf(fit(kind, initial, { widths, px }), behavior, dimensions != null),
+      );
     },
   };
 };

@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/errors"
 	"go.uber.org/zap"
 )
@@ -59,6 +60,13 @@ func (s *Service) UntypedDeleteMigration() gorp.Migration {
 					continue
 				}
 				if err != nil {
+					return err
+				}
+				if err = channelv1.UnstageRename(
+					ctx,
+					tx,
+					ResourceID(ch.Key()),
+				); err != nil {
 					return err
 				}
 				ins.L.Warn(

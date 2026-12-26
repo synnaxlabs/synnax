@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -96,9 +98,59 @@ var _ = Describe("Write task with targets", func() {
 		Expect(w.Close()).To(Succeed())
 	}
 
-	It("Should produce the payload of each command with the time of its index",
+	// writeCalculated writes each of values to ch, a free channel, in one frame, as a
+	// calculation does. times[i] holds the times of values[i].
+	writeCalculated := func(
+		ctx context.Context,
+		ch channel.Channel,
+		times, values []telem.Series,
+	) {
+		GinkgoHelper()
+		// The clock of the stored channel that the calculation reads.
+		input := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{createChannel(ctx, telem.Float64T).Key()},
+			ControlSubject: testSubject,
+		}))
+		clock := lo.Values(input.Clocks())[0]
+		Expect(input.Close()).To(Succeed())
+		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.SecondTS,
+			ControlSubject: testSubject,
+			Aligned:        new(true),
+		}))
+		var (
+			fr frame.Frame
+			at = telem.NewAlignment(1, 0)
+		)
+		for i := range values {
+			times[i].Clock, values[i].Clock = uint32(clock), uint32(clock)
+			times[i].Alignment, values[i].Alignment = at, at
+			at = at.AddSamples(uint32(values[i].Len()))
+			fr = fr.Append(clock, times[i]).Append(ch.Key(), values[i])
+		}
+		Expect(MustSucceed(w.Write(fr))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+	}
+
+	// createFree creates a free float64 channel, as a calculation writes it.
+	createFree := func(ctx context.Context) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:     "free_" + uuid.New().String()[:8],
+			DataType: telem.Float64T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+
+	It("Should produce the payload of each command with its time",
 		func(ctx SpecContext) {
-			index, data := createIndexed(ctx, telem.Float64T)
+			data := createChannel(ctx, telem.Float64T)
 			dev := createCluster(ctx, clusterProperties())
 			topic := uniqueTopic()
 			wt := writeTarget(topic, ic, setpoint, command(setpoint, 0, data))
@@ -108,7 +160,7 @@ var _ = Describe("Write task with targets", func() {
 				Targets: []kafka.WriteTarget{wt},
 			})
 			stamp := telem.TimeStamp(10 * telem.Second)
-			writeFrame(ctx, index, data,
+			writeFrame(ctx, data,
 				[]telem.TimeStamp{stamp, stamp + telem.SecondTS},
 				telem.NewSeriesV(1.5, 2.5),
 			)
@@ -139,6 +191,36 @@ var _ = Describe("Write task with targets", func() {
 			recs := consume(ctx, topic, 1)
 			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 3.0}))
 			Expect(recs[0].Key).To(BeNil())
+			Expect(recs[0].Timestamp).To(BeTemporally(">=", before))
+			Expect(recs[0].Timestamp).To(BeTemporally("<=", time.Now()))
+		},
+	)
+
+	It("Should give the record of a virtual timestamp command the time it was produced",
+		func(ctx SpecContext) {
+			ch := channel.Channel{
+				Name:     "cmd_" + uuid.New().String()[:8],
+				DataType: telem.TimestampT,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			at := jsonMessage("At", nil, jsonField("at", "/at",
+				icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
+			))
+			atICD := createICD(ctx, at)
+			dev := createCluster(ctx, clusterProperties())
+			topic := uniqueTopic()
+			start(ctx, kafka.WriteConfig{
+				Device: new(dev.Key),
+				Targets: []kafka.WriteTarget{
+					writeTarget(topic, atICD, at, command(at, 0, ch)),
+				},
+			})
+			before := time.Now().Truncate(time.Millisecond)
+			write(ctx, ch.Key(), telem.Now(), telem.NewSeriesSecondsTSV(5))
+			recs := consume(ctx, topic, 1)
 			Expect(recs[0].Timestamp).To(BeTemporally(">=", before))
 			Expect(recs[0].Timestamp).To(BeTemporally("<=", time.Now()))
 		},
@@ -278,28 +360,109 @@ var _ = Describe("Write task with targets", func() {
 		},
 	)
 
-	It("Should drop a command that arrives without its index", func(ctx SpecContext) {
-		index, data := createIndexed(ctx, telem.Float64T)
-		dev := createCluster(ctx, clusterProperties())
-		topic := uniqueTopic()
-		t := start(ctx, kafka.WriteConfig{
-			Device: new(dev.Key),
-			Targets: []kafka.WriteTarget{
-				writeTarget(topic, ic, setpoint, command(setpoint, 0, data)),
-			},
-		})
-		stamp := telem.TimeStamp(20 * telem.Second)
-		write(ctx, index.Key(), stamp, telem.NewSeries([]telem.TimeStamp{stamp}))
-		write(ctx, data.Key(), stamp, telem.NewSeriesV(1.5))
-		Eventually(func(g Gomega) {
-			stat := taskStatus(ctx, t)
-			g.Expect(stat.Variant).To(Equal(status.VariantWarning))
-			g.Expect(stat.Message).To(Equal("Skipped 1 of 1 command"))
-			g.Expect(stat.Description).To(Equal(
-				"Command for target " + topic + ": the command arrived without its index",
-			))
-		}).Should(Succeed())
-	})
+	It("Should give each of two series of commands in one frame its own time",
+		func(ctx SpecContext) {
+			data := createFree(ctx)
+			dev := createCluster(ctx, clusterProperties())
+			topic := uniqueTopic()
+			start(ctx, kafka.WriteConfig{
+				Device: new(dev.Key),
+				Targets: []kafka.WriteTarget{
+					writeTarget(topic, ic, setpoint, command(setpoint, 0, data)),
+				},
+			})
+			writeCalculated(ctx, data,
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(30), telem.NewSeriesSecondsTSV(40),
+				},
+				[]telem.Series{telem.NewSeriesV(1.5), telem.NewSeriesV(2.5)},
+			)
+			recs := consume(ctx, topic, 2)
+			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
+			Expect(decode(recs[1])).To(Equal(map[string]any{"value": 2.5}))
+			Expect(recs[0].Timestamp.UnixMilli()).To(Equal(int64(30_000)))
+			Expect(recs[1].Timestamp.UnixMilli()).To(Equal(int64(40_000)))
+		},
+	)
+
+	It("Should send the commands that have a time and skip the rest",
+		func(ctx SpecContext) {
+			data := createFree(ctx)
+			dev := createCluster(ctx, clusterProperties())
+			topic := uniqueTopic()
+			t := start(ctx, kafka.WriteConfig{
+				Device: new(dev.Key),
+				Targets: []kafka.WriteTarget{
+					writeTarget(topic, ic, setpoint, command(setpoint, 0, data)),
+				},
+			})
+			writeCalculated(ctx, data,
+				[]telem.Series{telem.NewSeriesSecondsTSV(50, 51)},
+				[]telem.Series{telem.NewSeriesV(1.5, 2.5, 3.5)},
+			)
+			recs := consume(ctx, topic, 2)
+			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
+			Expect(decode(recs[1])).To(Equal(map[string]any{"value": 2.5}))
+			Expect(recs[0].Timestamp.UnixMilli()).To(Equal(int64(50_000)))
+			Expect(recs[1].Timestamp.UnixMilli()).To(Equal(int64(51_000)))
+			Eventually(func(g Gomega) {
+				stat := taskStatus(ctx, t)
+				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+				g.Expect(stat.Message).To(Equal("Skipped 1 of 3 commands"))
+				g.Expect(stat.Description).To(Equal(
+					"Command for target " + topic +
+						": the command arrived without its time",
+				))
+			}).Should(Succeed())
+		},
+	)
+
+	It("Should send each command in the type it had at the start after a type change",
+		func(ctx SpecContext) {
+			ch := channel.Channel{
+				Name:     "cmd_" + uuid.New().String()[:8],
+				DataType: telem.Int32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			dev := createCluster(ctx, clusterProperties())
+			topic := uniqueTopic()
+			t := start(ctx, kafka.WriteConfig{
+				Device: new(dev.Key),
+				Targets: []kafka.WriteTarget{
+					writeTarget(topic, ic, setpoint, command(setpoint, 0, ch)),
+				},
+			})
+			old := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, ch.Key(), telem.Float64T)
+			})).To(Succeed())
+			Expect(MustSucceed(old.Write(
+				frame.NewUnary(ch.Key(), telem.NewSeriesV[int32](5)),
+			))).To(BeTrue())
+			Expect(old.Close()).To(Succeed())
+			write(ctx, ch.Key(), telem.Now(), telem.NewSeriesV(7.0, 2.5))
+			recs := consume(ctx, topic, 2)
+			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 5.0}))
+			Expect(decode(recs[1])).To(Equal(map[string]any{"value": 7.0}))
+			Eventually(func(g Gomega) {
+				stat := taskStatus(ctx, t)
+				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+				g.Expect(stat.Message).To(Equal("Skipped 1 of 3 commands"))
+				g.Expect(stat.Description).To(HavePrefix(
+					"Command for target " + topic + ": channel " + ch.Name + ": ",
+				))
+				g.Expect(stat.Details.Running).To(BeTrue())
+			}).Should(Succeed())
+		},
+	)
 
 	It("Should warn and keep running when the cluster does not take a record",
 		func(ctx SpecContext) {

@@ -1,0 +1,31 @@
+{
+  "frames": [
+    {
+      "name": "an H.264 keyframe",
+      "codec": 1,
+      "keyframe": true,
+      "data": "0000000167640028",
+      "sample": "01010000000167640028"
+    },
+    {
+      "name": "an H.264 frame that is not a keyframe",
+      "codec": 1,
+      "keyframe": false,
+      "data": "00000001419a24",
+      "sample": "000100000001419a24"
+    },
+    {
+      "name": "an H.265 keyframe",
+      "codec": 2,
+      "keyframe": true,
+      "data": "0000000140010c01",
+      "sample": "01020000000140010c01"
+    }
+  ],
+  "invalid": [
+    { "name": "no header", "sample": "", "error": "has 0 bytes" },
+    { "name": "half a header", "sample": "01", "error": "has 1 bytes" },
+    { "name": "no codec", "sample": "010000", "error": "codec 0" },
+    { "name": "an unknown codec", "sample": "010300", "error": "codec 3" }
+  ]
+}

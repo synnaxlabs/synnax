@@ -36,12 +36,8 @@ type (
 )
 
 var (
-	_ grpc.BackwardTranslator[control.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.ForwardTranslator[control.RetrieveResponse, *RetrieveResponse] = (*retrieveResponseTranslator)(
-		nil,
-	)
+	_ grpc.BackwardTranslator[control.RetrieveRequest, *RetrieveRequest]  = retrieveRequestTranslator{}
+	_ grpc.ForwardTranslator[control.RetrieveResponse, *RetrieveResponse] = retrieveResponseTranslator{}
 )
 
 func (retrieveRequestTranslator) Backward(

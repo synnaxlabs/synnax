@@ -33,7 +33,7 @@ var _ = Describe("Server", func() {
 			Name:       "PLC",
 			Connection: c,
 			Reads: []v0.Read{
-				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
 			},
 			Writes: []v0.Write{{Key: "3", Node: "nsu=urn:plc;s=Valve", Channel: 3}},
 		}
@@ -160,7 +160,7 @@ var _ = Describe("Server", func() {
 			func(s *v0.Server) {
 				s.Reads = append(
 					s.Reads,
-					v0.Read{Key: "2", Node: "nsu=urn:plc;s=Flow", Index: 1, Channel: 2},
+					v0.Read{Key: "2", Node: "nsu=urn:plc;s=Flow", Channel: 2},
 				)
 			},
 			"reads.1.channel: must be unique",
@@ -237,11 +237,6 @@ var _ = Describe("Server", func() {
 			"a read without a node",
 			func(s *v0.Server) { s.Reads[0].Node = "" },
 			"node",
-		),
-		Entry(
-			"a read without an index",
-			func(s *v0.Server) { s.Reads[0].Index = 0 },
-			"index",
 		),
 		Entry(
 			"a write without a channel",

@@ -53,7 +53,7 @@ describe("entryZ", () => {
   const record = { type: "arc", key: "8c1b8c4e-6c1e-4a5e-9a39-4f1a3e0c2b11" };
 
   it("should parse the notes of an entry", () => {
-    const notes: impact.Note[] = ["bare_rebind", "unreadable_path"];
+    const notes: impact.Note[] = ["format_split", "unparsed"];
     expect(
       impact.entryZ.parse({ record, effect: "keep", choices: [], notes }).notes,
     ).toEqual(notes);

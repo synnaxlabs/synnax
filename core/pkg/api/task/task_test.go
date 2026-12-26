@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -101,7 +102,7 @@ func createTask(ctx SpecContext) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: svc.Rack.EmbeddedKey,
+		Rack: new(svc.Rack.EmbeddedKey),
 		Name: "Before",
 	}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -125,7 +126,7 @@ func createSecret(ctx SpecContext) secret.Key {
 func alertsNaming(routingKey secret.Key) task.Task {
 	return task.Task{
 		Type:   pagerduty.AlertTaskType,
-		Rack:   svc.Rack.EmbeddedKey,
+		Rack:   new(svc.Rack.EmbeddedKey),
 		Name:   "Alerts",
 		Config: msgpack.EncodedJSON{"routing_key": routingKey.String()},
 	}
@@ -219,7 +220,7 @@ var _ = Describe("Dispatch", func() {
 		GinkgoHelper()
 		t := task.Task{
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
+			Rack: new(svc.Rack.EmbeddedKey),
 			Name: "Alerts",
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -319,6 +320,76 @@ var _ = Describe("Dispatch", func() {
 			Expect(retrieveTask(ctx, t.Key).Config["auto_start"]).To(BeTrue())
 		},
 	)
+	Describe("A move between a project and the Core-wide tasks", func() {
+		var (
+			u    user.User
+			t    task.Task
+			proj project.Project
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u, t = createUser(ctx), createDraft(ctx)
+			proj = project.Project{Name: "stand_3"}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Project.NewWriter(tx).Create(ctx, &proj)
+			})).To(Succeed())
+		})
+		setProject := func() task.Action {
+			return task.NewSetAction(task.SetPayload{
+				Path:  []string{"project"},
+				Value: proj.Key,
+			})
+		}
+		clearProject := func() task.Action {
+			return task.NewRemoveAction(task.RemovePayload{Key: "project"})
+		}
+		move := func(ctx SpecContext, a task.Action) error {
+			_, err := dispatch(AuthedCtx(ctx, u), apitask.DispatchRequest{
+				Key:     t.Key,
+				Actions: []task.Action{a},
+			})
+			return err
+		}
+		// place moves the task into the project as the Core, with no access check.
+		place := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Task.NewWriter(tx).Apply(ctx, t.Key, setProject())
+				return err
+			})).To(Succeed())
+		}
+		It("Should move the task with update on it and on the project", func(
+			ctx SpecContext,
+		) {
+			grant(
+				ctx,
+				access.ActionUpdate,
+				u.ResourceID(),
+				t.ResourceID(),
+				proj.ResourceID(),
+			)
+			Expect(move(ctx, setProject())).To(Succeed())
+			Expect(retrieveTask(ctx, t.Key).Project).To(Equal(&proj.Key))
+			Expect(move(ctx, clearProject())).To(Succeed())
+			Expect(retrieveTask(ctx, t.Key).Project).To(BeNil())
+		})
+		It("Should refuse a move into a project without update on it", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
+			Expect(move(ctx, setProject())).
+				To(denied(u, access.ActionUpdate, proj.ResourceID()))
+			Expect(retrieveTask(ctx, t.Key).Project).To(BeNil())
+		})
+		It("Should refuse a move out of a project without update on it", func(
+			ctx SpecContext,
+		) {
+			place(ctx)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
+			Expect(move(ctx, clearProject())).
+				To(denied(u, access.ActionUpdate, proj.ResourceID()))
+			Expect(retrieveTask(ctx, t.Key).Project).To(Equal(&proj.Key))
+		})
+	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
 		u := createUser(ctx)
 		key := uuid.New()
@@ -339,7 +410,7 @@ var _ = Describe("Create", func() {
 		return task.Task{
 			Key:  uuid.New(),
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
+			Rack: new(svc.Rack.EmbeddedKey),
 			Name: "Created",
 		}
 	}
@@ -596,7 +667,7 @@ var _ = Describe("Retrieve", func() {
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
 			Type: resource.TypeTask,
 		})
-		createUsing := func(ic icd.ICD, r rack.Key) task.Task {
+		createUsing := func(ic icd.ICD, r *rack.Key) task.Task {
 			GinkgoHelper()
 			t := task.Task{
 				Type: kafka.WriteTaskType,
@@ -627,9 +698,9 @@ var _ = Describe("Retrieve", func() {
 			return ic
 		}
 		used := createICD()
-		saved := createUsing(used, svc.Rack.EmbeddedKey)
-		draft := createUsing(used, 0)
-		createUsing(createICD(), svc.Rack.EmbeddedKey)
+		saved := createUsing(used, new(svc.Rack.EmbeddedKey))
+		draft := createUsing(used, nil)
+		createUsing(createICD(), new(svc.Rack.EmbeddedKey))
 		createTask(ctx)
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
 			Where: &task.Where{ICDs: []uuid.UUID{used.Key}},
@@ -666,7 +737,7 @@ var _ = Describe("Retrieve", func() {
 		u := createUser(ctx)
 		match := task.Task{
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
+			Rack: new(svc.Rack.EmbeddedKey),
 			Name: "Cryostat pressure",
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -716,7 +787,7 @@ func createRunningTask(ctx SpecContext, running bool) task.Task {
 	})).To(Succeed())
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: r.Key,
+		Rack: new(r.Key),
 		Name: "Running",
 		Status: &task.Status{
 			Variant: status.VariantSuccess,
@@ -828,10 +899,8 @@ var _ = Describe("Delete", func() {
 		t := createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(t)...)
 		ch := channel.Channel{
-			Name:        "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: 1,
+			Name:     "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+			DataType: telem.TimestampT,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)

@@ -396,8 +396,15 @@ private:
                     armed ? -1 : timing::HYBRID_BLOCK_TIMEOUT.milliseconds()
                 );
             if (n > 0) {
-                const auto reason = this->consume_events(events, n);
-                if (reason != WakeReason::Timer) return reason;
+                // The block timer fires ahead of the deadline, so it is not a Timer
+                // wake.
+                int others = 0;
+                for (int i = 0; i < n; i++)
+                    if (events[i].data.fd == this->timer_fd)
+                        this->drain_events(&events[i], 1);
+                    else
+                        events[others++] = events[i];
+                if (others > 0) return this->consume_events(events, others);
             } else if (n == -1) {
                 if (errno != EINTR)
                     LOG(ERROR) << "[arc.loop] epoll_wait error: " << strerror(errno);

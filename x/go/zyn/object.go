@@ -202,13 +202,9 @@ func (o ObjectZ) Parse(data, dest any) error {
 	if ok, err := validateNilData(destVal, data, o.baseZ); !ok || err != nil {
 		return err
 	}
-	dataVal := reflect.ValueOf(data)
-	if dataVal.Kind() != reflect.Map {
-		return NewInvalidDestinationTypeError("map[string]any", dataVal)
-	}
 	dataMap, ok := data.(map[string]any)
 	if !ok {
-		return NewInvalidDestinationTypeError("map[string]any", dataVal)
+		return NewInvalidDestinationTypeError("map[string]any", reflect.ValueOf(data))
 	}
 	destVal = destVal.Elem()
 	if destVal.Kind() == reflect.Pointer {

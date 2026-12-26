@@ -14,16 +14,16 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	grpcconnectivity "github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
 	. "github.com/synnaxlabs/x/testutil"
+	"google.golang.org/grpc"
 )
 
 var (
 	transport api.Transport
-	conn      *fgrpc.ClientConn
+	conn      *grpc.ClientConn
 )
 
 func TestConnectivity(t *testing.T) {

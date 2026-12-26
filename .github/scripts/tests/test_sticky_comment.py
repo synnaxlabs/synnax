@@ -8,12 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "sticky_comment.sh"
 LIST = "api *comments[?]per_page=100"
@@ -36,16 +35,15 @@ def comment(id: int, body: str, login: str = BOT) -> dict[str, object]:
 
 
 def run(gh: FakeGH, **extra: str) -> subprocess.CompletedProcess[str]:
-    env = {
-        **os.environ,
-        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
-        "GH_API_RETRY_DELAY": "0",
-        "GITHUB_REPOSITORY": "a/b",
-        "PR": "7",
-        "HEADER": "preview/docs",
-        "MESSAGE": "### Docs preview\n\nhttps://x.test\n",
+    env = stub_env(
+        gh.bin_dir,
+        GH_API_RETRY_DELAY="0",
+        GITHUB_REPOSITORY="a/b",
+        PR="7",
+        HEADER="preview/docs",
+        MESSAGE="### Docs preview\n\nhttps://x.test\n",
         **extra,
-    }
+    )
     return subprocess.run([str(SCRIPT)], env=env, capture_output=True, text=True)
 
 

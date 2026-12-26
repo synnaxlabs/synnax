@@ -167,7 +167,9 @@ class TestStatusClient:
         created = client.statuses.set(
             sy.Status(variant=sy.status.VARIANT_INFO, message="Kept")
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match=r"\[message\]: the path names no editable field"
+        ):
             client.statuses.dispatch(
                 created.key,
                 sy.status.set(sy.status.SetPayload(path=["message"], value="New")),
@@ -216,6 +218,25 @@ class TestStatusClient:
         keys = [s.key for s in created]
 
         assert len(client.statuses.retrieve(keys=keys, limit=2)) == 2
+
+    def test_order_by_time(self, client: sy.Synnax) -> None:
+        """Should page through the statuses in order of time from a cursor."""
+        statuses: list[sy.Status[None]] = [
+            sy.Status(
+                variant=sy.status.VARIANT_INFO,
+                message=f"Status {seconds}",
+                time=sy.Timestamp(seconds * sy.TimeSpan.SECOND),
+            )
+            for seconds in (2, 3, 1)
+        ]
+        client.statuses.set(statuses)
+        keys = [s.key for s in statuses]
+        order = sy.status.Order(field="time", descending=True)
+        first = client.statuses.retrieve(key=keys, order=order, limit=2)
+        assert [s.message for s in first] == ["Status 3", "Status 2"]
+        after = sy.status.Cursor(key=first[-1].key, time=first[-1].time)
+        rest = client.statuses.retrieve(key=keys, order=order, after=after)
+        assert [s.message for s in rest] == ["Status 1"]
 
     def test_delete_single_status(self, client: sy.Synnax) -> None:
         """Should delete a status by key."""

@@ -10,14 +10,14 @@
 import type { access } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-const BUILTIN: Record<string, Icon.ReactElement> = {
-  Owner: <Icon.Settings />,
-  Engineer: <Icon.Safety />,
-  Operator: <Icon.Control />,
-  Viewer: <Icon.Visible />,
-  Driver: <Icon.Rack />,
-};
+const BUILTIN = new Map<string, Icon.ReactElement>([
+  ["Owner", <Icon.Settings key="owner" />],
+  ["Engineer", <Icon.Safety key="engineer" />],
+  ["Operator", <Icon.Control key="operator" />],
+  ["Viewer", <Icon.Visible key="viewer" />],
+  ["Driver", <Icon.Rack key="driver" />],
+]);
 
 /** Returns the icon of a built-in role, or a generic role icon for any other role. */
 export const icon = ({ name }: Pick<access.role.Role, "name">): Icon.ReactElement =>
-  BUILTIN[name] ?? <Icon.Role />;
+  BUILTIN.get(name) ?? <Icon.Role />;

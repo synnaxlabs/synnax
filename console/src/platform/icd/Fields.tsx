@@ -467,6 +467,17 @@ const createJSONField = (fields: icd.JSONField[]): icd.JSONField => {
   return createJSON(name, pointer);
 };
 
+/** @returns the bit after the highest bit of the payload that field reads. */
+const endBit = ({ startBit, bitLength, byteOrder }: icd.BinaryField): number => {
+  if (byteOrder !== "big_endian") return startBit + bitLength;
+  // A big-endian field reads from its start bit down to bit 0, then on from bit 7 of
+  // the next byte.
+  const inFirst = (startBit % 8) + 1;
+  if (bitLength <= inFirst) return startBit + 1;
+  const bytes = Math.floor(startBit / 8) + 1 + Math.ceil((bitLength - inFirst) / 8);
+  return 8 * bytes;
+};
+
 /**
  * @returns a field to add to a message with a free name. A text field reads the next
  * free position. A binary field reads 8 unsigned bits after the last bit read.
@@ -478,10 +489,7 @@ export const createMessageField = (value: icd.Message["payload"]): Field => {
     [],
   );
   if (value.format === "binary")
-    return createBinary(
-      name,
-      Math.max(0, ...value.fields.map((f) => f.startBit + f.bitLength)),
-    );
+    return createBinary(name, Math.max(0, ...value.fields.map(endBit)));
   const after = value.fields.flatMap((f) =>
     f.encoding === "delimited" ? [f.position + 1] : [],
   );

@@ -46,11 +46,21 @@ const trim = (text: string): string => text.replace(TRIMMED, "");
 
 /**
  * @returns the tag that each part shows: the longest tag that starts it, on the first
- * part that the tag claims. A tagged field reads only that part.
+ * part that the tag claims. A part that ends inside the prefix shows no tag. A tagged
+ * field reads only that part.
  */
-const tagsOf = (parts: string[], tags: string[]): (string | undefined)[] => {
+const tagsOf = (
+  parts: string[],
+  tags: string[],
+  delimiter: string,
+  prefix: number,
+): (string | undefined)[] => {
   const claimed = new Set<string>();
+  let at = 0;
   return parts.map((part) => {
+    const end = at + part.length;
+    at = end + delimiter.length;
+    if (end <= prefix) return undefined;
     const text = trim(part);
     const tag = tags
       .filter((t) => text.startsWith(t))
@@ -89,6 +99,8 @@ const Parts = ({ line, truncated, payload, field }: PartsProps) => {
     payload.fields.flatMap((f) =>
       f.encoding === "tagged" && f.tag !== "" ? [f.tag] : [],
     ),
+    payload.delimiter,
+    line.startsWith(payload.prefix) ? payload.prefix.length : 0,
   );
   const marked = payload.fields.find(({ key }) => key === field);
   let position = -1;

@@ -63,6 +63,7 @@ func bytesCheckRoot() *symbol.Symbol {
 }
 
 func analyzeBytesCheck(ctx SpecContext, raw string) (ir.IR, *diagnostics.Diagnostics) {
+	GinkgoHelper()
 	return text.Analyze(
 		ctx,
 		MustSucceed(text.Parse(text.Text{Raw: raw})),

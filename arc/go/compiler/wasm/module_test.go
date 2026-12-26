@@ -310,7 +310,7 @@ var _ = Describe("WASM Module", func() {
 			mod.AddExport("memory", wasm.ExportKindMemory, 0)
 			mem := Compile(ctx, mod).ExportedMemories()["memory"]
 			Expect(mem.Min()).To(Equal(uint32(1)))
-			Expect(MustBeOk(mem.Max())).To(Equal(uint32(wasm.MaxMemoryPages)))
+			Expect(MustBeOK(mem.Max())).To(Equal(uint32(wasm.MaxMemoryPages)))
 		})
 
 		It("Should hold data segments past the first page", func(ctx SpecContext) {
@@ -323,7 +323,7 @@ var _ = Describe("WASM Module", func() {
 			rt := wazero.NewRuntime(ctx)
 			DeferCleanup(rt.Close)
 			guest := MustSucceed(rt.Instantiate(ctx, mod.Generate()))
-			stored := MustBeOk(guest.Memory().Read(offset, uint32(len(data))))
+			stored := MustBeOK(guest.Memory().Read(offset, uint32(len(data))))
 			Expect(stored).To(Equal(data))
 		})
 

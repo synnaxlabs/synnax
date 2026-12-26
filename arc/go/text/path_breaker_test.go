@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -119,7 +120,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 			HaveField("Message", "stand.for does not exist"),
 		)), diagnostics.String())
 		Expect(diagnostics.String()).To(ContainSubstring(
-			`channel name "for" cannot be read in Arc yet. rename the channel`,
+			"to name a channel, write 'stand.for'",
 		))
 	})
 
@@ -145,7 +146,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		)...)
 		parsed := MustSucceed(text.Parse(text.Text{Raw: source}, cfg))
 		_, diagnostics := text.Analyze(ctx, parsed, root, cfg)
-		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 	})
 
 	It("B6 rejects an assignment to a module constant through a bare path", func(
@@ -158,7 +159,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		Expect(diagnostics.Ok()).To(BeFalse())
 	})
 
-	It("P1 keeps a bare authority entry that names a function, as v0.62 did", func(
+	It("P1 rejects a bare authority entry that names a function", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(
@@ -166,6 +167,9 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 			"authority (g 200)\nfunc g() f64 {\n    return 1.0\n}\n"+
 				"stand.sensors.pt_01 -> stand.valve_cmd",
 		)
-		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+		Expect(*diagnostics).To(ConsistOf(And(
+			HaveField("Code", codes.ChannelExpected.Code),
+			HaveField("Message", "channel expected: g is not a channel"),
+		)), diagnostics.String())
 	})
 })

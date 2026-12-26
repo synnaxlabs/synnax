@@ -108,7 +108,7 @@ func (i *IR) stringWithPrefix(prefix string) string {
 	}
 
 	if hasRoot {
-		i.writeRoot(&b, prefix, true)
+		i.writeRoot(&b, prefix)
 	}
 
 	return b.String()
@@ -154,10 +154,10 @@ func (i *IR) writeEdges(b *strings.Builder, prefix string, last bool) {
 	}
 }
 
-func (i *IR) writeRoot(b *strings.Builder, prefix string, last bool) {
+func (i *IR) writeRoot(b *strings.Builder, prefix string) {
 	b.WriteString(prefix)
-	b.WriteString(tree.Prefix(last))
+	b.WriteString(tree.Prefix(true))
 	b.WriteString("Root\n")
-	childPrefix := prefix + tree.Indent(last)
+	childPrefix := prefix + tree.Indent(true)
 	b.WriteString(i.Root.stringWithPrefix(childPrefix))
 }

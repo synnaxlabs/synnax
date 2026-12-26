@@ -55,8 +55,7 @@ const findIn = (
 
 describe("Line on two clocks", () => {
   describe("findByXValue", () => {
-    it("should find a point after a gap past the hold limit of x", () => {
-      // y at 6.5 s lies past the hold limit of x, so its held x is NaN.
+    it("should find a point after a pause of x", () => {
       expect(
         find(
           [[10, 20, 30, 80, 90], [1, 2, 3, 8, 9], 1],
@@ -73,7 +72,7 @@ describe("Line on two clocks", () => {
       });
     });
 
-    it("should find a point after a gap past the hold limit of an index x", () => {
+    it("should find a point after a pause of an index x", () => {
       const s = (t: number) => Number(TimeStamp.seconds(t).valueOf());
       expect(
         findIn(

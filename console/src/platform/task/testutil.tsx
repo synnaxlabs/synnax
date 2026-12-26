@@ -9,7 +9,7 @@
 
 import {
   channel,
-  type framer,
+  framer,
   group,
   mqtt,
   panel,
@@ -112,13 +112,19 @@ export const createChannelReadOnlyClient = async (
  * Creates a client that may read but not update tasks, so a task form stays in
  * preview mode.
  * @param reads - Further types the client may read, such as the servers of the task.
+ * @param commands - The tasks that the client may update and send commands to.
  */
 export const createTaskReadOnlyClient = async (
   client: Client,
   reads: resource.ID[] = [],
+  commands: resource.ID[] = [],
 ): Promise<Client> =>
   await createTestClientWithGrants(client, {
     retrieve: [...TASK_FORM_READS, ...reads],
+    ...(commands.length > 0 && {
+      create: [framer.TYPE_RESOURCE_ID],
+      update: commands,
+    }),
   });
 
 export type TaskFormValues = Record<string, unknown>;
@@ -224,7 +230,6 @@ export const createTaskStatus = (
       running: false,
       cmd: "",
       configHash: "",
-      rack: 0,
       ...details,
     },
   };
@@ -239,7 +244,6 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
   key: undefined,
   name: "Test Task",
   type: "test",
-  rack: 0,
   configHash: "",
   status: createTaskStatus({
     variant: "disabled",
@@ -606,7 +610,7 @@ export const preloadForms = async (forms: Forms): Promise<void> => {
  * it from the render helper of any spec that queries form fields.
  */
 export const awaitEditableForm = async (): Promise<void> => {
-  await screen.findByRole("textbox", { name: /^Name/u });
+  await screen.findByRole("textbox", { name: "Name" });
 };
 
 /**

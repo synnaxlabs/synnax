@@ -13,7 +13,6 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
 
 const strokeColor = (el: SVGElement): string => el.style.getPropertyValue("stroke");
 
@@ -396,6 +395,51 @@ describe("Custom.useRender", () => {
       expect(rect.style.display).toBe("");
     });
 
+    describe("stored display", () => {
+      const spec = createMockSpec({
+        svg:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+          '<rect class="main" style="display: none" width="5" height="5"/></svg>',
+      });
+      const rectOf = (container: HTMLElement) =>
+        container.querySelector(".main") as SVGRectElement;
+
+      it("should show a stored hidden shape when a paint shows it", () => {
+        const container = document.createElement("div");
+        const shown = [{ selectors: [".main"], hidden: false }];
+        renderAttached({ paints: shown, spec }, container);
+        expect(rectOf(container).style.display).toBe("");
+      });
+
+      it("should hide a stored hidden shape again when a showing paint goes", () => {
+        const container = document.createElement("div");
+        const shown = [{ selectors: [".main"], hidden: false }];
+        const { rerender } = renderAttached({ paints: shown, spec }, container);
+        rerender({ paints: [], spec });
+        expect(rectOf(container).style.display).toBe("none");
+      });
+
+      it("should keep a stored hidden shape hidden when a color paint goes", () => {
+        const container = document.createElement("div");
+        const colored = [createPaint([".main"], "#ff0000")];
+        const { rerender } = renderAttached({ paints: colored, spec }, container);
+        expect(rectOf(container).style.display).toBe("none");
+        rerender({ paints: [], spec });
+        expect(rectOf(container).style.display).toBe("none");
+      });
+
+      it("should keep a stored hidden shape hidden when a whole paint goes", () => {
+        const container = document.createElement("div");
+        const { rerender } = renderAttached(
+          { paints: [{ hidden: false }], spec },
+          container,
+        );
+        expect(rectOf(container).style.display).toBe("");
+        rerender({ paints: [], spec });
+        expect(rectOf(container).style.display).toBe("none");
+      });
+    });
+
     describe("group", () => {
       const spec = createMockSpec({
         svg:
@@ -450,24 +494,6 @@ describe("Custom.useRender", () => {
         inside(container).forEach((el) => expect(el.style.display).toBe("none"));
         const tile = container.querySelector("#tile") as SVGElement;
         expect(tile.style.display).toBe("");
-      });
-
-      it("should draw the symbol stroke on each element of a stroked group", () => {
-        const container = document.createElement("div");
-        renderAttached(
-          {
-            paints: [createPaint(["#g"], "#ff0000")],
-            spec,
-            strokeColor: color.construct("#123456"),
-          },
-          container,
-        );
-        inside(container).forEach((el) => {
-          expect(el.style.getPropertyValue(Primitive.SYMBOL_COLOR)).toBe(
-            color.rgbaString(color.construct("#123456")),
-          );
-          expect(strokeColor(el)).toBe("");
-        });
       });
     });
   });

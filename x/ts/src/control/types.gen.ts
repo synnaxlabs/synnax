@@ -21,8 +21,22 @@ export enum Concurrency {
   shared = 1,
 }
 export const concurrencyZ = z.enum(Concurrency);
+const referenceZSchema = z.object({
+  /** type is the type of the record, such as task or user. */
+  type: z.string().min(1, "Type is required"),
+  /** key is the key of the record. */
+  key: z.string().min(1, "Key is required"),
+});
+type ReferenceZSchema = typeof referenceZSchema;
+export interface ReferenceZ extends ReferenceZSchema {}
+/** Reference names a record that a subject points at, by its type and key. */
+export const referenceZ: ReferenceZ = referenceZSchema;
+export interface Reference extends z.infer<typeof referenceZ> {}
 const subjectZSchema = z.object({
-  /** key is a unique identifier for the subject. */
+  /**
+   * key identifies the subject. The Core makes it when a writer opens, and it only
+   * tells subjects apart.
+   */
   key: z.string().min(1, "Key is required"),
   /** name is a human-readable name for the subject. */
   name: z.string().min(1, "Name is required"),
@@ -31,15 +45,47 @@ const subjectZSchema = z.object({
    * (e.g., all writers from the same Driver rack).
    */
   group: z.uint32().default(0),
+  /**
+   * source is what opened the writer, such as a schematic or a task, as the writer
+   * tells it. A script has none.
+   */
+  source: referenceZ.optional(),
+  /**
+   * owner is the user or rack that logged in to open the writer. The Core fills it in,
+   * and leaves it out for a writer of its own.
+   */
+  owner: referenceZ.optional(),
 });
 type SubjectZSchema = typeof subjectZSchema;
 export interface SubjectZ extends SubjectZSchema {}
-/**
- * Subject is an entity that can hold control authority over a resource. Typically
- * represents a user, process, or service.
- */
+/** Subject is an entity that can hold control authority over a resource. */
 export const subjectZ: SubjectZ = subjectZSchema;
 export interface Subject extends z.infer<typeof subjectZ> {}
+const writerSubjectZSchema = z.object({
+  /**
+   * name is a human-readable name for the subject. When it is empty, the Core names the
+   * subject after the login that opens the writer.
+   */
+  name: z.string().default(""),
+  /**
+   * group is an optional identifier shared by subjects from the same logical group
+   * (e.g., all writers from the same Driver rack).
+   */
+  group: z.uint32().default(0),
+  /**
+   * source is what opens the writer, such as a schematic or a task. A script has none.
+   * The Core lets one writer of a task control a channel at a time.
+   */
+  source: referenceZ.optional(),
+});
+type WriterSubjectZSchema = typeof writerSubjectZSchema;
+export interface WriterSubjectZ extends WriterSubjectZSchema {}
+/**
+ * WriterSubject is what a writer tells about its control subject when it opens. The
+ * Core adds the key and the owner.
+ */
+export const writerSubjectZ: WriterSubjectZ = writerSubjectZSchema;
+export interface WriterSubject extends z.infer<typeof writerSubjectZ> {}
 
 export const stateZ = <R extends z.ZodType>(r: R) =>
   z.object({

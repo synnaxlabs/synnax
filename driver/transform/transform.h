@@ -10,12 +10,12 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <unordered_set>
@@ -64,21 +64,27 @@ class Tare final : public Transform {
     std::unordered_set<synnax::channel::Key> channels_to_tare;
     std::mutex mutex;
 
-    /// @brief whether a series of type dt supports the average a tare takes.
-    static bool numeric(const x::telem::DataType &dt) {
-        static const std::array types = {
-            x::telem::FLOAT64_T,
-            x::telem::FLOAT32_T,
-            x::telem::INT64_T,
-            x::telem::INT32_T,
-            x::telem::INT16_T,
-            x::telem::INT8_T,
-            x::telem::UINT64_T,
-            x::telem::UINT32_T,
-            x::telem::UINT16_T,
-            x::telem::UINT8_T,
-        };
-        return std::ranges::find(types, dt) != types.end();
+    /// @returns the average of the finite samples of series, or nullopt when it has
+    /// none.
+    static std::optional<double> finite_avg(const x::telem::Series &series) {
+        if (series.empty()) return std::nullopt;
+        const auto &dt = series.data_type();
+        if (dt == x::telem::FLOAT64_T) return finite_avg(series.values<double>());
+        if (dt == x::telem::FLOAT32_T) return finite_avg(series.values<float>());
+        return series.avg<double>();
+    }
+
+    template<typename T>
+    static std::optional<double> finite_avg(const std::vector<T> &values) {
+        double sum = 0;
+        size_t count = 0;
+        for (const T v: values) {
+            if (!std::isfinite(v)) continue;
+            sum += v;
+            count++;
+        }
+        if (count == 0) return std::nullopt;
+        return sum / static_cast<double>(count);
     }
 
 public:
@@ -86,7 +92,7 @@ public:
     /// that names any other channel fails validation.
     explicit Tare(const std::vector<synnax::channel::Channel> &channels) {
         for (const auto &ch: channels)
-            if (numeric(ch.data_type)) this->tare_channels.emplace(ch.key, ch);
+            if (ch.data_type.is_number()) this->tare_channels.emplace(ch.key, ch);
     }
 
     x::errors::Error tare(x::json::json::object_t &arg) {
@@ -121,9 +127,11 @@ public:
         std::lock_guard lock(mutex);
         if (!channels_to_tare.empty())
             for (const auto &[ch_key, series]: frame) {
-                if (series.empty()) continue;
-                if (channels_to_tare.erase(ch_key) == 0) continue;
-                tare_values[ch_key] = series.avg<double>();
+                if (!channels_to_tare.contains(ch_key)) continue;
+                const auto avg = finite_avg(series);
+                if (!avg.has_value()) continue;
+                channels_to_tare.erase(ch_key);
+                tare_values[ch_key] = *avg;
             }
 
         for (const auto &[ch_key, series]: frame) {

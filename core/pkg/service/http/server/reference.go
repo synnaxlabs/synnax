@@ -28,14 +28,17 @@ func authReference(secrets *secret.Service) gorp.Reference[Key, *Server] {
 
 func certificateReference(certs *certificate.Service) gorp.Reference[Key, *Server] {
 	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, *Server]{
-		Name: "transport.certificates",
-		Targets: func(s *Server) []certificate.Key {
-			t, ok := s.Transport.Variant.(tls.TLSTransport)
-			if !ok {
-				return nil
-			}
-			return tls.Certificates(t.TLS)
-		},
-		Rack: func(s *Server) rack.Key { return s.Rack },
+		Name:    "transport.certificates",
+		Targets: certificatesOf,
+		Rack:    func(s *Server) rack.Key { return s.Rack },
 	})
+}
+
+// certificatesOf returns the keys of the certificates that s connects with.
+func certificatesOf(s *Server) []certificate.Key {
+	t, ok := s.Transport.Variant.(tls.TLSTransport)
+	if !ok {
+		return nil
+	}
+	return tls.Certificates(t.TLS)
 }

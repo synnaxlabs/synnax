@@ -86,6 +86,19 @@ TEST(ConvertTest, Float64ToInt32Truncates) {
     expect_converts<std::int32_t>(series_of<double>({1.9, -1.9}), INT32_T, {1, -1});
 }
 
+/// @brief it should report the pairs of types that drop the fraction of a sample.
+TEST(ConvertTest, Truncates) {
+    EXPECT_TRUE(truncates(FLOAT32_T, INT64_T));
+    EXPECT_TRUE(truncates(FLOAT64_T, UINT8_T));
+    EXPECT_TRUE(truncates(FLOAT64_T, TIMESTAMP_T));
+    EXPECT_FALSE(truncates(FLOAT64_T, FLOAT32_T));
+    EXPECT_FALSE(truncates(FLOAT64_T, BOOLEAN_T));
+    EXPECT_FALSE(truncates(FLOAT64_T, STRING_T));
+    EXPECT_FALSE(truncates(INT64_T, UINT8_T));
+    EXPECT_FALSE(truncates(STRING_T, INT64_T));
+    EXPECT_FALSE(truncates(FLOAT64_T, DataType()));
+}
+
 /// @brief it should lose the integers above 2^53 from int64 to float64.
 TEST(ConvertTest, Int64ToFloat64LosesPrecision) {
     expect_converts<double>(
@@ -356,6 +369,7 @@ TEST(ConvertTest, OutOfRange) {
              {std::ldexp(1.0, 64), UINT64_T},
              {-std::ldexp(1.0, 64), INT64_T},
              {1e39, FLOAT32_T},
+             {0x1.ffffffp127, FLOAT32_T},
          }) {
         auto [converted, err] = convert(series_of<double>({v}), dt);
         EXPECT_TRUE(err.matches(OUT_OF_RANGE)) << err;
@@ -363,6 +377,15 @@ TEST(ConvertTest, OutOfRange) {
             err.data().ends_with(" of a float64 series is out of range of " + dt.name())
         ) << err;
     }
+}
+
+/// @brief it should round a float64 past the largest float32 to it.
+TEST(ConvertTest, RoundsToFloat32Max) {
+    constexpr auto max = std::numeric_limits<float>::max();
+    const auto converted = ASSERT_NIL_P(
+        convert(series_of<double>({3.4028235e38, -3.4028235e38}), FLOAT32_T)
+    );
+    EXPECT_EQ(converted.values<float>(), (std::vector{max, -max}));
 }
 
 /// @brief it should keep a NaN and an infinity from float64 to float32.
@@ -376,6 +399,47 @@ TEST(ConvertTest, Float32KeepsNaNAndInfinity) {
     ));
     EXPECT_TRUE(std::isnan(converted.at<float>(0)));
     EXPECT_TRUE(std::isinf(converted.at<float>(1)));
+}
+
+/// @brief it should convert one number to the type of the target.
+TEST(ConvertSampleTest, Converts) {
+    EXPECT_EQ(
+        ASSERT_NIL_P(convert(SampleValue(std::int16_t{-7}), FLOAT64_T)),
+        SampleValue(-7.0)
+    );
+    EXPECT_EQ(
+        ASSERT_NIL_P(convert(SampleValue(2.9F), INT32_T)),
+        SampleValue(std::int32_t{2})
+    );
+    EXPECT_EQ(
+        ASSERT_NIL_P(convert(SampleValue(0.5), BOOLEAN_T)),
+        SampleValue(std::uint8_t{1})
+    );
+    EXPECT_EQ(
+        ASSERT_NIL_P(convert(SampleValue(std::uint8_t{0}), BOOLEAN_T)),
+        SampleValue(std::uint8_t{0})
+    );
+}
+
+/// @brief it should fail on a number that the target does not hold.
+TEST(ConvertSampleTest, OutOfRange) {
+    const auto err = convert(SampleValue(std::int32_t{300}), UINT8_T).second;
+    ASSERT_MATCHES(err, OUT_OF_RANGE);
+    EXPECT_EQ(err.data(), "value 300 is out of range of uint8");
+    ASSERT_OCCURRED_AS_P(
+        convert(SampleValue(std::numeric_limits<double>::quiet_NaN()), INT64_T),
+        OUT_OF_RANGE
+    );
+}
+
+/// @brief it should fail on text, on a timestamp, and on a target that is not a number.
+TEST(ConvertSampleTest, NotNumbers) {
+    const auto err = convert(SampleValue(std::string("a")), FLOAT32_T).second;
+    ASSERT_OCCURRED_AS(err, CONVERSION_ERROR);
+    EXPECT_EQ(err.data(), "cannot convert the sample to float32");
+    ASSERT_OCCURRED_AS_P(convert(SampleValue(Timestamp(1)), INT64_T), CONVERSION_ERROR);
+    ASSERT_OCCURRED_AS_P(convert(SampleValue(1.0), STRING_T), CONVERSION_ERROR);
+    ASSERT_OCCURRED_AS_P(convert(SampleValue(1.0), TIMESTAMP_T), CONVERSION_ERROR);
 }
 
 /// @brief it should return a sample converted to the type.

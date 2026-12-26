@@ -42,11 +42,11 @@ func newUnaryServer() *fgrpc.UnaryServer[
 	}
 }
 
-func newUnaryClient(pool *fgrpc.Pool) *fgrpc.UnaryClient[
+func newUnaryClient(pool *Pool) *UnaryClient[
 	testutil.Request, *v1.Request,
 	testutil.Response, *v1.Response,
 ] {
-	return &fgrpc.UnaryClient[
+	return &UnaryClient[
 		testutil.Request, *v1.Request,
 		testutil.Response, *v1.Response,
 	]{
@@ -74,7 +74,7 @@ var _ = Describe("Unary", Ordered, Serial, func() {
 
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
-		addr = StartServer(func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
+		addr = StartServer(func(reg grpc.ServiceRegistrar, pool *Pool) {
 			uServer := newUnaryServer()
 			uServer.BindTo(reg)
 			server = uServer

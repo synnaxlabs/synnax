@@ -37,8 +37,9 @@ func (*Service) RequiresLinks() bool { return false }
 
 // Decode decodes env into a Log that its Write creates under opts.Parent, which must be
 // a project. A group must be in the parent project. The key on the wire is discarded so
-// every import mints a new resource. The log drops each channel and named color the
-// Core does not hold. An unknown envelope version is a path-scoped validation error.
+// every import mints a new resource. The log drops each channel that the Core
+// never issued and each named color that it does not hold. An unknown envelope version
+// is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	l, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -53,17 +54,20 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, validate.PathedError(err, "parent")
 		}
-		if err = project.ValidateGroup(
+		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeLog,
 		); err != nil {
 			return resource.ID{}, err
 		}
 		l.Group, l.Project = nil, nil
+		if err := s.table.MoveTargets(ctx, tx, &l, opts.Move); err != nil {
+			return resource.ID{}, err
+		}
 		if _, err = s.table.DropDangling(ctx, tx, &l); err != nil {
 			return resource.ID{}, err
 		}
 		l.Group, l.Project = opts.Group, &proj
-		if err = s.NewWriter(tx).Create(ctx, &l); err != nil {
+		if err := s.NewWriter(tx).Create(ctx, &l); err != nil {
 			return resource.ID{}, err
 		}
 		return l.ResourceID(), nil

@@ -75,6 +75,18 @@ describe("task.reduceAll", () => {
       expect(next.name).toBe("Renamed");
     });
 
+    it("should move the task into a project and back", () => {
+      const project = "7c9f5a3e-4b6d-4e8f-a0b1-2c3d4e5f6a7b";
+      const moved = task.reduceAll(createTask(), [
+        task.set({ path: ["project"], value: project }),
+      ]);
+      expect(moved.next.project).toBe(project);
+      const back = task.reduceAll(moved.next, [
+        task.remove({ path: [], key: "project" }),
+      ]);
+      expect(back.next.project).toBeUndefined();
+    });
+
     it("should set the config hash that the Core broadcasts", () => {
       const { next } = task.reduceAll(createTask(), [
         task.set({ path: ["config_hash"], value: "h2" }),
@@ -112,7 +124,7 @@ describe("task.reduceAll", () => {
           guards: [{ path: ["type"], value: "ni_digital_read" }],
         }),
       ]);
-      expect(res).toEqual({ next: prev, inverse: [], targets: [] });
+      expect(res).toEqual({ next: prev, inverse: [], targets: [], touches: [] });
       expect(res.next).toBe(prev);
     });
 

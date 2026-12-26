@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -164,14 +165,14 @@ func (w Writer) prepareStored(
 	if len(privateKey) == 0 {
 		return c, nil
 	}
-	privateKey = trimBOM(privateKey)
-	if err = checkPrivateKey(leaf, privateKey); err != nil {
+	privateKey = encoding.TrimBOM(privateKey)
+	if err := checkPrivateKey(leaf, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
 	key := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: keyName(c.Name)},
 	}}
-	if err = w.secrets.Create(ctx, &key, privateKey); err != nil {
+	if err := w.secrets.Create(ctx, &key, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
 	c.PrivateKey = new(key.Base().Key)
@@ -226,7 +227,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					added = append(added, broadcast[i])
 				}
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			return &next, nil

@@ -63,15 +63,6 @@ class TestProject:
         projects = client.projects.retrieve(keys=[p1.key, p2.key])
         assert len(projects) == 2
 
-    def test_retrieve_by_group(self, client: sy.Synnax) -> None:
-        """Should filter the projects by group."""
-        p = client.projects.create(name="Ungrouped")
-        g = client.groups.create("Empty", scope="project")
-        assert client.projects.retrieve(groups=g.key) == []
-        ungrouped = client.projects.retrieve(key=[p.key], grouped=False)
-        assert [r.key for r in ungrouped] == [p.key]
-        assert client.projects.retrieve(key=[p.key], grouped=True) == []
-
     def test_retrieve_where(self, client: sy.Synnax) -> None:
         """Should keep projects that match a filter tree and the given keys."""
         p1 = client.projects.create(name="Where A")
@@ -276,5 +267,5 @@ class TestProjectExportImport:
         bundle = tmp_path / "empty.zip"
         with zipfile.ZipFile(bundle, "w") as archive:
             archive.writestr("notes.txt", "not a project")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match=r"bundle holds no manifest\.json"):
             client.projects.import_(bundle)

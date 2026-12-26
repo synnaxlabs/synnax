@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/testutil"
@@ -62,6 +64,33 @@ func Grant(
 	testutil.MustSucceed(
 		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, u.Key, actions, objects...),
 	)
+}
+
+// GrantRetrieve grants u the retrieve of the objects.
+func GrantRetrieve(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *service.Layer,
+	u user.User,
+	objects ...resource.ID,
+) {
+	ginkgo.GinkgoHelper()
+	Grant(ctx, db, svc, u, []access.Action{access.ActionRetrieve}, objects...)
+}
+
+// GrantWrites grants u the writes of each object of the type typ and of each status,
+// and the update of each of parents, such as the rack that the object sits on.
+func GrantWrites(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *service.Layer,
+	u user.User,
+	typ resource.ID,
+	parents ...resource.ID,
+) {
+	ginkgo.GinkgoHelper()
+	Grant(ctx, db, svc, u, Writes(), typ, resource.ID{Type: resource.TypeStatus})
+	Grant(ctx, db, svc, u, []access.Action{access.ActionUpdate}, parents...)
 }
 
 // Writes returns the actions that create, update, and delete a resource.
@@ -109,4 +138,23 @@ func NewGrant(db *gorp.DB, svc *service.Layer) GrantFunc {
 			rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, key, actions, objects...),
 		)
 	}
+}
+
+// CreateProjectGroup creates a project named name and a group of the same name in it.
+func CreateProjectGroup(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *service.Layer,
+	name string,
+) (project.Project, group.Group) {
+	ginkgo.GinkgoHelper()
+	p := project.Project{Name: name}
+	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Project.NewWriter(tx).Create(ctx, &p)
+	})).To(gomega.Succeed())
+	g := group.Group{Name: name, Parent: new(p.ResourceID())}
+	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Group.NewWriter(tx).Create(ctx, &g)
+	})).To(gomega.Succeed())
+	return p, g
 }

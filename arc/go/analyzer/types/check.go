@@ -45,10 +45,9 @@ func Check(
 		return nil
 	}
 
-	if t1.Kind != types.KindVariable && t2.Kind != types.KindVariable {
-		if !types.StructuralMatch(t1, t2) {
-			return newTypeMismatchError(t1, t2, reason)
-		}
+	if t1.Kind != types.KindVariable && t2.Kind != types.KindVariable &&
+		!types.StructuralMatch(t1, t2) {
+		return newTypeMismatchError(t1, t2, reason)
 	}
 
 	if t1.Kind == types.KindVariable && t2.Kind == types.KindVariable &&

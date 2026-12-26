@@ -20,3 +20,6 @@ type ReadConfig = v0.ReadConfig
 // WriteConfig configures a serial write task, which sends ICD messages on a serial port
 // from the commands of channels.
 type WriteConfig = v0.WriteConfig
+
+// ScanConfig configures the serial scan task, which carries no settings.
+type ScanConfig = v0.ScanConfig

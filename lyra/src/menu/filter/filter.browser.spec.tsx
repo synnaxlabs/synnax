@@ -92,6 +92,11 @@ const openContextMenu = async (
   return menu;
 };
 
+// A context menu takes its place before it shows, and WebKit can draw no frame for
+// seconds after a pointer move, so a click on its item does not wait for a frame.
+const clickMenuItem = (name: string): Promise<void> =>
+  userEvent.click(page.getByRole("menuitem", { name }), { force: true });
+
 const displays = (selector: string): string[] =>
   Array.from(document.querySelectorAll(selector)).map((el) => computed(el, "display"));
 
@@ -268,7 +273,7 @@ describe("menu filter", () => {
 
     it("should leave the keys typed into a picker's search to the picker", async () => {
       await openContextMenu();
-      await userEvent.click(page.getByRole("menuitem", { name: "Labels" }));
+      await clickMenuItem("Labels");
       const search = page.getByPlaceholder("Search labels...");
       await userEvent.click(search);
       await userEvent.keyboard("alp");

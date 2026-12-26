@@ -16,9 +16,14 @@ import type { Diagram } from "@/vis/diagram";
 
 export interface EdgeProps extends Diagram.EdgeProps {
   onChange: (p: Partial<schematic.EdgeConfig>) => void;
+  /** name is the name of the line, which its label draws unless it has its own text. */
+  name: string;
+  onNameChange: (name: string) => void;
   config: schematic.EdgeConfig;
   /** Whether the schematic outlines the line, as for a hover on its layer. */
   highlighted?: boolean;
+  /** Whether the line shows its grips while it is selected. */
+  grips?: boolean;
 }
 
 export type Edge = FC<EdgeProps>;
@@ -55,8 +60,8 @@ export interface Spec<
   Edge: Edge;
   draw: Draw;
   defaultConfig: () => P;
-  /** Returns the full width the edge draws at a stroke width, extra lines included. */
-  renderedWidth: (strokeWidth: number) => number;
+  /** The states a line can read, in the order its properties show them. */
+  states: schematic.symbol.State[];
   /** Overrides the default fallback of each color field it lists. */
   colorFallbacks?: Node.ColorFallbacks;
   /** wire is true for a line that carries a signal on a conductor, such as an electric

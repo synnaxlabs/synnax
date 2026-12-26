@@ -101,7 +101,7 @@ describe("getBlockedReason", () => {
       expect(Rack.getBlockedReason(racks, CAN)).toEqual({
         message: "No running Driver has CAN enabled",
         description:
-          "Only a Driver on Linux can run CAN. Start a Driver with CAN enabled.",
+          "Only a Driver on Linux or Windows can run CAN. Start a Driver with CAN enabled.",
       });
     });
 
@@ -110,8 +110,8 @@ describe("getBlockedReason", () => {
       expect(Rack.getBlockedReason(racks, { ...CAN, rack: 1 })).toEqual({
         message: "Rack 1 does not have CAN enabled",
         description:
-          "Only a Driver on Linux can run CAN. If Rack 1 runs on Linux, enable CAN in " +
-          "its Driver config, then restart the Driver.",
+          "Only a Driver on Linux or Windows can run CAN. If Rack 1 runs on Linux or " +
+          "Windows, enable CAN in its Driver config, then restart the Driver.",
       });
     });
 

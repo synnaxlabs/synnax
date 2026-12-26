@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/filter"
@@ -28,9 +29,9 @@ type Named interface {
 	Named() []resource.ID
 }
 
-// Held is a retrieve request that reads the API keys or sessions of users or racks.
+// Held is a retrieve request that reads records that users or racks hold.
 type Held interface {
-	// Holders returns the users and racks whose API keys or sessions the request reads.
+	// Holders returns the users and racks whose records the request reads.
 	Holders() []resource.ID
 }
 
@@ -56,8 +57,12 @@ type Snapshot struct {
 	gorp.Snapshot
 	subject resource.ID
 	allowed func(resource.ID) bool
+	rights  rbac.Rights
 	holders *taskconfig.Holders
 }
+
+// Rights returns the rights of the subject of the request.
+func (s Snapshot) Rights() rbac.Rights { return s.rights }
 
 // Allowed reports whether the subject of the request can retrieve the record with id.
 func (s Snapshot) Allowed(id resource.ID) bool { return s.allowed(id) }
@@ -115,7 +120,7 @@ func Filter[R any, E interface{ ResourceID() resource.ID }, F any](
 // write commits while retrieve runs, so retrieve must not write or open a transaction.
 // The subject needs retrieve on each record that a Named request names, and on each
 // holder of a Held request other than itself: as with Write, a subject needs no policy
-// for its own API keys and sessions. Else the handler returns an error that wraps
+// for the records it holds. Else the handler returns an error that wraps
 // access.ErrDenied and names the record. retrieve leaves out the other records that the
 // subject cannot retrieve, through Filter or Snapshot.Allowed. Policies are read once,
 // from the snapshot. An error returns a zero response.
@@ -127,15 +132,15 @@ func Read[RQ, RS freighter.Payload](
 		var res, zero RS
 		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 			subject := auth.GetSubject(ctx)
-			allowed, err := s.cfg.RBAC.NewEnforcer(snap).
-				Allowed(ctx, subject, access.ActionRetrieve)
+			rights, err := s.cfg.RBAC.NewEnforcer(snap).Rights(ctx, subject)
 			if err != nil {
 				return err
 			}
 			rs := Snapshot{
 				Snapshot: snap,
 				subject:  subject,
-				allowed:  allowed,
+				allowed:  rights.Allowed(access.ActionRetrieve),
+				rights:   rights,
 				holders:  s.cfg.Holders,
 			}
 			if n, ok := any(req).(Named); ok {

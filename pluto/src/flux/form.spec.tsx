@@ -14,7 +14,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { color, deep, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
@@ -357,8 +357,9 @@ describe("useForm", () => {
           c === client ? { key: "1", name: "Apple Cat", age: 3 } : undefined,
         update: vi.fn(),
       });
+      let form: Form.UseReturn<typeof formSchema> | undefined;
       const Display = (): ReactElement => {
-        useForm({ query: { key: "1" } });
+        form = useForm({ query: { key: "1" } }).form;
         return <div data-testid="loaded" />;
       };
       const tree = (c: typeof client): ReactElement => (
@@ -388,7 +389,7 @@ describe("useForm", () => {
           expect.objectContaining({ client: next, query: { key: "1" } }),
         ),
       );
-      await waitFor(() => expect(utils.queryByTestId("loaded")).not.toBeNull());
+      await waitFor(() => expect(form?.value().name).toBe("Banana Cat"));
       expect(utils.queryByTestId("error")).toBeNull();
     });
   });
@@ -774,6 +775,34 @@ describe("useForm", () => {
       expect(result.current.notifications).toEqual([]);
     });
 
+    it("should put the error of a create in a list of one on the field", async () => {
+      const { result, focused, save } = await renderRefused(
+        new PathError(
+          ["0", "config", "display_name"],
+          new ValidationError("a record named Kiln already exists"),
+        ),
+      );
+      expect(await save().settled()).toBe(false);
+      expect(result.current.form.get(refused.config.displayName).status).toMatchObject({
+        variant: "error",
+        message: "A record named Kiln already exists",
+      });
+      expect(focused).toHaveBeenCalledWith("config.displayName");
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should show the error of another record of a create in a toast", async () => {
+      const { result, focused, save } = await renderRefused(
+        new PathError(
+          ["1", "config", "display_name"],
+          new ValidationError("must be unique"),
+        ),
+      );
+      expect(await save().settled()).toBe(false);
+      await expectToast(result, "1.config.display_name: must be unique");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
     it("should show the error in a toast when only a part above the value takes focus", async () => {
       const { result, save } = await renderRefused(
         new PathError(["config", "owner"], new ValidationError("must exist")),
@@ -1095,6 +1124,131 @@ describe("useForm", () => {
     expect(await first).toBe(true);
     expect(await second).toBe(false);
     expect(saved).toEqual(["Apple Cat"]);
+  });
+
+  describe("client change", () => {
+    const next = createTestClient();
+    const records = new Map([
+      [client, { key: "1", name: "Apple Cat", age: 30 }],
+      [next, { key: "1", name: "Banana Cat", age: 12 }],
+    ]);
+    const renderSwapping = async (
+      params: Omit<Flux.CreateFormParams<Params, typeof formSchema>, "retrieve">,
+      opts: Partial<Flux.UseFormParams<Params, typeof formSchema>> = {},
+    ) => {
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        ...params,
+        retrieve: async ({ client: c }) => records.get(c) as z.infer<typeof formSchema>,
+      });
+      let active = client;
+      const Swapping = ({ children }: PropsWithChildren): ReactElement => (
+        <Wrapper>
+          <Synnax.TestProvider client={active}>{children}</Synnax.TestProvider>
+        </Wrapper>
+      );
+      const rendered = await renderHookSuspended(
+        () => useForm({ query: { key: "1" }, ...opts }),
+        { wrapper: Swapping },
+      );
+      const swap = async () => {
+        active = next;
+        await act(async () => rendered.rerender());
+        await waitFor(() =>
+          expect(rendered.result.current.form.value().name).toBe("Banana Cat"),
+        );
+      };
+      return { ...rendered, swap };
+    };
+
+    it("should drop a queued save when the client changes", async () => {
+      const entered = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      const saved: [typeof client, string][] = [];
+      const { result, swap } = await renderSwapping({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        update: async ({ client: c, value }) => {
+          saved.push([c, value().name]);
+          if (saved.length > 1) return;
+          entered.resolve();
+          await held.promise;
+        },
+      });
+      const first = result.current.saveAsync({ signal: controller.signal });
+      await entered.promise;
+      const second = result.current.saveAsync({ signal: controller.signal });
+      await swap();
+      await act(async () => held.resolve());
+      expect(await first).toBe(true);
+      expect(await second).toBe(false);
+      expect(saved).toEqual([[client, "Apple Cat"]]);
+    });
+
+    it("should not write an edit made before the client changed", async () => {
+      const update = vi.fn();
+      const { result, swap } = await renderSwapping({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        update: ({ client: c, value, stored }) => update(c, value().name, stored?.name),
+      });
+      act(() => result.current.form.set(path.age, 99));
+      await swap();
+      expect(result.current.form.value().age).toBe(12);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      expect(update).toHaveBeenCalledExactlyOnceWith(next, "Banana Cat", "Banana Cat");
+    });
+
+    it("should not send the new client's record with a save begun before the change", async () => {
+      const entered = Promise.withResolvers<void>();
+      const confirmed = Promise.withResolvers<boolean>();
+      const update = vi.fn();
+      const { result, swap } = await renderSwapping(
+        {
+          initialValues: { key: "", name: "", age: 0 },
+          schema: formSchema,
+          name: "test",
+          update,
+        },
+        {
+          beforeSave: async () => {
+            entered.resolve();
+            return await confirmed.promise;
+          },
+        },
+      );
+      const saving = result.current.saveAsync();
+      await entered.promise;
+      await swap();
+      await act(async () => confirmed.resolve(true));
+      expect(await saving).toBe(false);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("should not write back into the form a save the old client finished late", async () => {
+      const entered = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      const { result, swap } = await renderSwapping({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        update: async ({ set, reset }) => {
+          entered.resolve();
+          await held.promise;
+          set(path.name, "Old Core Name");
+          reset({ key: "1", name: "Old Core Record", age: 1 });
+        },
+      });
+      const saving = result.current.saveAsync();
+      await entered.promise;
+      await swap();
+      await act(async () => held.resolve());
+      expect(await saving).toBe(true);
+      expect(result.current.form.value()).toEqual(records.get(next));
+    });
   });
 
   describe("autoSave = true", () => {

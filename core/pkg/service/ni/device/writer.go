@@ -13,14 +13,19 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer creates, updates, and deletes NI devices in the transaction given to
@@ -56,19 +61,43 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 	return w.status.Set(ctx, &s)
 }
 
+// validateDevice rejects an invalid device, and one in which two ports write into one
+// channel: the channel of an input or the state channel of an output. A command channel
+// may serve several outputs, since no port writes into it.
+func validateDevice(d Device) error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	v := validate.New()
+	holders := make(map[channel.Key]string)
+	for _, pc := range v2.PortChannels(&d) {
+		if first, ok := holders[pc.Channel]; ok {
+			v.Ternaryf(pc.Field, true, "%s holds the channel of %s", pc.Port, first)
+			continue
+		}
+		holders[pc.Channel] = pc.Port
+	}
+	return v.Error()
+}
+
 // Create stores d and writes a pending status when it has none. An existing status
-// takes the name and rack of d. A device with a nil key gets a new one. It returns a
-// validation error when d is invalid, its key exists, or its rack does not exist.
-// After the transaction commits, Create broadcasts a create action that carries the
-// stored device.
+// takes the name and rack of d. A device with a nil key gets a new one, and a device in
+// a chassis takes the project of the chassis, if any. It returns a validation error
+// when d is invalid, two of its ports write into one channel, its key exists, its rack
+// does not exist, or it is in another project than its chassis. After the transaction
+// commits, Create broadcasts a create action that carries the stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
 	}
-	if err := d.Validate(); err != nil {
+	if err := validateDevice(*d); err != nil {
 		return err
 	}
 	if err := w.checkGroup(ctx, *d); err != nil {
+		return err
+	}
+	var err error
+	if d.Project, err = w.follow(ctx, *d, nil); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
@@ -86,31 +115,52 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 // action edits only its path, so concurrent edits to different fields both survive. The
 // scanner writes only the identity paths (rack, serial, resource_name, model, and
 // chassis), and users write the rest. Apply returns an error wrapping
-// validate.ErrValidation when an action is a create or the result is invalid, and an
-// error wrapping query.ErrNotFound when no device is stored under key.
+// validate.ErrValidation when an action is a create or Update refuses the result, and
+// an error wrapping query.ErrNotFound when no device is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.Update(ctx, key, func(d Device) (Device, error) {
+	added, err := w.update(ctx, key, func(d Device) (Device, error) {
 		return Reduce(d, acts...)
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
+	w.attachAdded(key, added)
 	return nil
 }
 
 // Update applies change to the device stored under key and stores the result, so a
 // caller changes one field group and keeps the other as stored. A rename or rack move
-// updates the status, or writes it as unknown when it is missing. It returns an error
-// wrapping query.ErrNotFound when no device is stored under key and a validation error
-// when the result is invalid. Gorp runs one transaction at a time, so no other write
-// lands between the read and the write.
+// updates the status, or writes a pending one when it is missing. A device that joins a
+// chassis takes the project of the chassis, if any. Update returns an error wrapping
+// query.ErrNotFound when no device is stored under key. It returns a validation error
+// when the result is invalid, two of its ports write into one channel, or change moves
+// the device out of the project of its chassis. Gorp runs one transaction at a time, so
+// no other write lands between the read and the write.
 func (w Writer) Update(
 	ctx context.Context,
 	key Key,
 	change func(Device) (Device, error),
 ) error {
-	var prev, next Device
-	var left bool
+	added, err := w.update(ctx, key, change)
+	if err != nil {
+		return err
+	}
+	w.attachAdded(key, added)
+	return nil
+}
+
+// update does what Update does, but returns the actions of the changes that change did
+// not make instead of broadcasting them.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Device) (Device, error),
+) ([]Action, error) {
+	var (
+		prev, next Device
+		added      []Action
+	)
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Device](key)).
 		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
@@ -120,28 +170,36 @@ func (w Writer) Update(
 				return nil, err
 			}
 			if group.KeptOnMove(holder(*d), holder(updated), d.Group, updated.Group) {
-				updated.Group, left = nil, true
+				updated.Group = nil
+				added = append(added, newSetAction("group", nil))
+			}
+			proj, err := w.follow(ctx, updated, d.Project)
+			if err != nil {
+				return nil, err
+			}
+			if lo.FromPtr(proj) != lo.FromPtr(updated.Project) {
+				updated.Project = proj
+				added = append(added, newSetAction("project", *proj))
 			}
 			updated.Key = key
-			if err = updated.Validate(); err != nil {
+			if err := validateDevice(updated); err != nil {
 				return nil, err
 			}
 			next = updated
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	if left {
-		w.leaveGroup(key)
+		return nil, err
 	}
 	if err := w.checkGroup(ctx, next); err != nil {
-		return err
+		return nil, err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
-		return w.setStatus(ctx, next)
+		if err := w.setStatus(ctx, next); err != nil {
+			return nil, err
+		}
 	}
-	return nil
+	return added, nil
 }
 
 // Delete removes the devices stored under keys with their statuses. Delete is
@@ -152,13 +210,30 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx)
 }
 
-// leaveGroup broadcasts that the record with key left its group. It carries no
-// dispatch key, so the client that moved the record applies it too.
-func (w Writer) leaveGroup(key Key) {
-	w.dispatcher.WithDispatchKey("").Attach(
-		w.tx,
-		key,
-		NewSetAction(SetPayload{Path: []string{"group"}}),
+// attachAdded broadcasts the actions that the Core added to a write of the device with
+// key. They carry no dispatch key, so the client that sent the write applies them too.
+func (w Writer) attachAdded(key Key, added []Action) {
+	if len(added) > 0 {
+		w.dispatcher.WithDispatchKey("").Attach(w.tx, key, added...)
+	}
+}
+
+func newSetAction(field string, value any) Action {
+	return NewSetAction(SetPayload{Path: []string{field}, Value: value})
+}
+
+// follow returns the project of d, whose stored project is prev: the project of its
+// chassis, or its own when it has no chassis or the chassis is Core-wide.
+func (w Writer) follow(
+	ctx context.Context,
+	d Device,
+	prev *project.Key,
+) (*project.Key, error) {
+	if d.Chassis == nil {
+		return d.Project, nil
+	}
+	return project.Follow(
+		ctx, w.tx, chassis.ResourceID(*d.Chassis), prev, d.Project,
 	)
 }
 

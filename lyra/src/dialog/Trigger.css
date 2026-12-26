@@ -20,6 +20,11 @@
     }
 }
 
+/* A pack rounds the frame, which the trigger fills. */
+.lyra--pack > .lyra-dialog__frame > .lyra-dialog__trigger {
+    border-radius: inherit;
+}
+
 .lyra-dialog__frame {
     .lyra-dialog__trigger .lyra-caret-animated {
         transform: rotate(270deg) scale(0.8);

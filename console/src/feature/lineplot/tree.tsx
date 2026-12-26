@@ -23,10 +23,10 @@ const tree = Group.createPanelTree({
   resourceID: lineplot.resourceID,
   useUpdate: Base.useRename,
   ContextMenu,
-  retriever: (client) => client.lineplots,
+  retriever: (client) => client.linePlots,
   delete: async ({ client, store, keys }) => {
     store.dispatch(Session.LinePlot.remove({ keys }));
-    await client.lineplots.delete(keys);
+    await client.linePlots.delete(keys);
   },
 });
 

@@ -20,11 +20,14 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -52,12 +55,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
@@ -72,7 +78,10 @@ var (
 	// hookedKV stores the node, so a spec can intercept the commits of db.
 	hookedKV *hookkv.DB
 	// faultyFS holds the time-series data, so a spec can hold a write in progress.
-	faultyFS       *FaultyFS
+	faultyFS *FaultyFS
+	// disk holds layer, so a spec can take its free space.
+	disk           *spaceFS
+	layer          *storage.Layer
 	db             *gorp.DB
 	groupSvc       *group.Service
 	statusSvc      *status.Service
@@ -84,10 +93,25 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	kafkaSvc       *kafka.Service
+	controlSvc     *distcontrol.Service
 	secretSvc      *secret.Service
 	certSvc        *certificate.Service
 	cluster        *kfake.Cluster
 )
+
+// spaceFS is a vfs.FS on a disk of 1 TB, which is empty until a spec sets full.
+type spaceFS struct {
+	vfs.FS
+	full atomic.Bool
+}
+
+func (f *spaceFS) GetDiskUsage(string) (vfs.DiskUsage, error) {
+	usage := vfs.DiskUsage{TotalBytes: uint64(telem.Terabyte)}
+	if !f.full.Load() {
+		usage.AvailBytes = usage.TotalBytes
+	}
+	return usage, nil
+}
 
 func TestKafka(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -99,16 +123,28 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	hookedKV = DeferClose(hookkv.New())
 	faultyFS = WrapFaultyFS(xfs.NewMem())
-	tsDB := DeferCloseContext(
-		MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
-	)
-	StartRun(tsDB.Run)
-	hookedDB := gorp.Wrap(hookedKV)
-	StartRun(hookedDB.Run)
-	node := testutil.NewNode(ctx, distribution.LayerConfig{
-		Storage: &storage.Layer{KV: hookedKV, TS: tsDB, Gorp: hookedDB},
-	})
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	clockKeys := func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys, err := clocks.Take(ctx, n)
+		return keys.Uint32(), err
+	}
+	disk = &spaceFS{FS: vfs.NewMem()}
+	layer = MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname:   "data",
+		Version:   "0.0.0",
+		KVFS:      disk,
+		TSFS:      faultyFS,
+		ClockKeys: clockKeys,
+	}))
+	layer.KV = hookedKV
+	layer.Gorp = gorp.Wrap(hookedKV)
+	StartRun(layer.Run)
+	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
+	clocks.Bind(node.Channel)
 	db = node.DB
+	controlSvc = node.Control
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
@@ -332,30 +368,14 @@ func createCluster(ctx context.Context, props kafka.Properties) kcluster.Cluster
 	return c
 }
 
-// createIndexed creates an index channel and one data channel of dt on it.
-func createIndexed(
-	ctx context.Context,
-	dt telem.DataType,
-) (index, data channel.Channel) {
+// createChannel creates a stored channel of dt.
+func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	suffix := uuid.New().String()[:8]
-	index = channel.Channel{
-		Name:     "idx_" + suffix,
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
+	ch := channel.Channel{Name: "data_" + uuid.New().String()[:8], DataType: dt}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &index)
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
-	data = channel.Channel{
-		Name:       "data_" + suffix,
-		DataType:   dt,
-		LocalIndex: index.LocalKey,
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &data)
-	})).To(Succeed())
-	return index, data
+	return ch
 }
 
 // newTask stores and returns a task of typ holding cfg. It leaves out each zero struct
@@ -366,7 +386,7 @@ func newTask(ctx context.Context, typ string, cfg any) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Key:    uuid.New(),
-		Rack:   rackSvc.EmbeddedKey,
+		Rack:   new(rackSvc.EmbeddedKey),
 		Name:   "test-" + typ,
 		Type:   typ,
 		Config: toJSON(cfg, json.OmitZeroStructFields(true)),
@@ -538,6 +558,30 @@ func consume(ctx context.Context, topic string, n int) []*kgo.Record {
 	return recs
 }
 
+// openStreamer streams keys until the spec ends. It returns the responses, and a
+// function that closes the requests.
+func openStreamer(
+	ctx context.Context,
+	keys ...channel.Key,
+) (<-chan framer.StreamerResponse, func()) {
+	GinkgoHelper()
+	streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+		Keys:        keys,
+		SendOpenAck: true,
+	}))
+	sCtx, cancel := signal.Isolated()
+	requests, responses := confluencetestutil.Attach(streamer, 1000)
+	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	// A streamer left open blocks the relay's close at suite teardown.
+	DeferCleanup(func() {
+		requests.Close()
+		cancel()
+		Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
+	})
+	Eventually(responses.Outlet()).Should(Receive())
+	return responses.Outlet(), requests.Close
+}
+
 // stored returns every sample persisted in key.
 func stored(ctx context.Context, key channel.Key) telem.Series {
 	GinkgoHelper()
@@ -560,6 +604,29 @@ func stored(ctx context.Context, key channel.Key) telem.Series {
 	return s
 }
 
+// storedTimes returns the time of every sample persisted in key.
+func storedTimes(ctx context.Context, key channel.Key) []telem.TimeStamp {
+	GinkgoHelper()
+	it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{key},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	var times []telem.TimeStamp
+	for ok := it.SeekFirst() && it.Next(iterator.AutoSpan); ok; {
+		fr := it.Value()
+		for i, k := range fr.RawKeys() {
+			if k == key && !fr.ShouldExcludeRaw(i) {
+				s := MustBeOK(fr.Time(i))
+				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+		ok = it.Next(iterator.AutoSpan)
+	}
+	Expect(it.Error()).To(Succeed())
+	return times
+}
+
 // decode returns the JSON value of rec.
 func decode(rec *kgo.Record) map[string]any {
 	GinkgoHelper()
@@ -568,24 +635,36 @@ func decode(rec *kgo.Record) map[string]any {
 	return doc
 }
 
-// writeFrame writes values to data and stamps to its index in one frame.
+// writeFrame writes values to ch in one frame, with stamps as their times.
 func writeFrame(
 	ctx context.Context,
-	index, data channel.Channel,
+	ch channel.Channel,
 	stamps []telem.TimeStamp,
 	values telem.Series,
 ) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:           channel.Keys{index.Key(), data.Key()},
+		Keys:           channel.Keys{ch.Key()},
 		Start:          stamps[0],
 		ControlSubject: testSubject,
 	}))
-	Expect(MustSucceed(w.Write(frame.NewMulti(
-		[]channel.Key{index.Key(), data.Key()},
-		[]telem.Series{telem.NewSeries(stamps), values},
-	)))).To(BeTrue())
+	Expect(MustSucceed(w.Write(timed(w, ch, stamps, values)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
+}
+
+// timed returns a frame of values for ch, a channel of w, with stamps as their times.
+func timed(
+	w *framer.Writer,
+	ch channel.Channel,
+	stamps []telem.TimeStamp,
+	values telem.Series,
+) frame.Frame {
+	GinkgoHelper()
+	Expect(w.Clocks()).To(HaveKey(ch.Key()))
+	return frame.NewMulti(
+		[]channel.Key{w.Clocks()[ch.Key()], ch.Key()},
+		[]telem.Series{telem.NewSeries(stamps), values},
+	)
 }
 
 // uniqueTopic returns a topic name no other spec uses.

@@ -57,10 +57,13 @@ doc-comment rules in the root AGENTS.md apply.
 ## Linting
 
 clang-tidy (repo-root `.clang-tidy`) runs as a Bazel aspect. Each source and header is
-one cached action, and any finding fails the build. CI lints each component on Ubuntu.
-Bazel fetches the clang-tidy that `MODULE.bazel` pins, so linting needs no install. Pin
-clang-tidy and clang-format (`scripts/install_clang_format.sh`) to one LLVM version, and
-change both in one pull request that fixes the new findings.
+one cached action, and any finding fails the build. CI lints on Ubuntu. A pull request
+lints the targets that own its changed files, or every target when it changes a lint
+input such as `.clang-tidy`. Nightly lints every target, so a finding that a header
+causes in an unchanged file shows there. Bazel fetches the clang-tidy that
+`MODULE.bazel` pins, so linting needs no install. Pin clang-tidy and clang-format
+(`scripts/install_clang_format.sh`) to one LLVM version, and change both in one pull
+request that fixes the new findings.
 
 ```bash
 bazel build --config=clang-tidy //driver/... # lint

@@ -28,6 +28,7 @@ import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
+import { render } from "@/vis/render";
 
 const WIDTH = 200;
 const HEIGHT = 100;
@@ -139,7 +140,8 @@ const draw = ({
   });
   lineTest.frame(stack.driver.find<line.Line>(linePath), props);
   const { renderCtx } = stack.driver.find<canvas.Canvas>(canvasPath);
-  if (renderCtx == null) throw new Error("the canvas has no WebGL2 context");
+  if (!(renderCtx instanceof render.GLContext))
+    throw new Error("the canvas has no WebGL2 context");
   const { gl } = renderCtx;
   const width = gl.drawingBufferWidth;
   const height = gl.drawingBufferHeight;

@@ -44,6 +44,19 @@
     }
 }
 
+/* Between the canvas that draws text (2) and the legend (4). Its children stack only
+   with each other, so none of them covers the legend or a drop target of the mosaic. */
+.pluto-diagram__overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+
+    & > * {
+        pointer-events: auto;
+    }
+}
+
 /* A guide is one screen pixel wide at every zoom. */
 .pluto-diagram__snap-guide {
     position: absolute;

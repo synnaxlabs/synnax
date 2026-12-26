@@ -26,24 +26,17 @@ import synnax as sy
 # credentials here. See https://docs.synnaxlabs.com/reference/client/quick-start.
 client = sy.Synnax()
 
-# We create a separate index channel to store the timestamps for the calculated values.
-# These will store the same timestamps as the raw time channel, but will be used to
-# index the calculated values.
-time_channel = client.channels.create(
-    name="interpolation_time", is_index=True, retrieve_if_name_exists=True
-)
-
 # We'll store the average in this channel
 data_channel = client.channels.create(
     name="interpolation_data",
-    index=time_channel.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
-current_values: dict[int | str, sy.MultiSeries] = {}
+# The latest times and values of each channel.
+current_values: dict[int | str, tuple[sy.MultiSeries, sy.MultiSeries]] = {}
 
-TO_READ = ["time_ch_1", "time_ch_2", "data_ch_1", "data_ch_2"]
+TO_READ = ["data_ch_1", "data_ch_2"]
 
 
 def interpolate(
@@ -80,27 +73,29 @@ def interpolate(
 
 with client.open_writer(
     start=sy.Timestamp.now(),
-    channels=["interpolation_time", "interpolation_data"],
+    channels=["interpolation_data"],
 ) as writer:
     with client.open_streamer(TO_READ) as streamer:
         for frame in streamer:
             for k in frame.channels:
-                current_values[k] = frame[k]
-            # If we still don't have data yet from all four channels, skip and wait for
+                current_values[k] = (frame.time(k), frame[k])
+            # If we still don't have data yet from both channels, skip and wait for
             # the next frame.
-            if len(current_values.items()) < 4:
+            if len(current_values) < 2:
                 continue
             # Interpolate the values for each channel, and get the timestamps for the
             # average channel.
+            time_1, data_1 = current_values["data_ch_1"]
+            time_2, data_2 = current_values["data_ch_2"]
             sensor_1, sensor_2, time = interpolate(
-                data_ch_1_time_series=current_values["time_ch_1"],
-                data_ch_1_series=current_values["data_ch_1"],
-                data_ch_2_time_series=current_values["time_ch_2"],
-                data_ch_2_series=current_values["data_ch_2"],
+                data_ch_1_time_series=time_1,
+                data_ch_1_series=data_1,
+                data_ch_2_time_series=time_2,
+                data_ch_2_series=data_2,
             )
             # This means we have no samples to write
             if len(sensor_1) == 0:
                 continue
             # Calculate the average of the two sensors
             avg = (sensor_1 + sensor_2) / 2
-            writer.write({"interpolation_time": time, "interpolation_data": avg})
+            writer.write({"time": time, "interpolation_data": avg})

@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"strconv"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -54,7 +55,7 @@ var _ = Describe("Files", func() {
 						b := fileBytes(fs, name)
 						Expect(fs.Ops()).To(Equal([]string{
 							"truncate " + name + " " + itoa(len(b)),
-							"write " + name + " 4096 " + itoa(len(b)-4096),
+							"write " + name + " 512 " + itoa(len(b)-512),
 							"sync " + name,
 							`syncdir ""`,
 							"write " + name + " 0 512",
@@ -178,6 +179,55 @@ var _ = Describe("Files", func() {
 					},
 					Entry("header sector", int64(30), "header sector fails"),
 					Entry("first chunk", int64(4096), "chunk at 4096 fails"),
+				)
+
+				// failFirst fails the first n reads of the head with failure, and
+				// returns the number of reads of the head.
+				failFirst := func(n int, failure error) func() int {
+					var (
+						readsMu sync.Mutex
+						reads   int
+					)
+					fs.mu.Lock()
+					defer fs.mu.Unlock()
+					fs.onRead = func(file string, _ int64, _ int, err error) error {
+						if file != name {
+							return err
+						}
+						readsMu.Lock()
+						defer readsMu.Unlock()
+						if reads++; reads <= n {
+							return failure
+						}
+						return err
+					}
+					return func() int {
+						readsMu.Lock()
+						defer readsMu.Unlock()
+						return reads
+					}
+				}
+
+				It("Should pass when the first read of the head fails", func() {
+					reads := failFirst(1, errRead)
+					_, s := MustSucceed2(checkpoint.Read(fs, generation))
+					Expect(s.Channels).To(HaveLen(3))
+					Expect(reads()).To(Equal(2))
+				})
+
+				DescribeTable(
+					"Should return the read error when both reads of the head fail",
+					func(failure error) {
+						reads := failFirst(2, failure)
+						Expect(checkpoint.Read(fs, generation)).Error().To(SatisfyAll(
+							MatchError(failure),
+							Not(MatchError(place.ErrCorrupt)),
+						))
+						Expect(reads()).To(Equal(2))
+					},
+					Entry("a disk fault", errRead),
+					Entry("a head gone after the open", os.ErrNotExist),
+					Entry("a canceled read", context.Canceled),
 				)
 
 				It(

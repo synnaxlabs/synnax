@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group } from "@/group";
 import { statused } from "@/statused";
 import { createOf, reduceAll } from "@/tcp/server/actions";
 import {
@@ -56,7 +55,7 @@ export interface ClientConfig extends statused.Config {}
  * create gives each new server a pending status. It throws a ValidationError if a
  * server is invalid, its rack does not exist, or another server holds its key.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -64,16 +63,6 @@ export class Client extends statused.Client<
   New,
   "servers"
 > {
-  /**
-   * Builds requests that move servers between groups. The group must sit under the rack
-   * of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-  /** Moves records into a group, or out of their group when the group is null. */
-  readonly setGroup: group.SetGroup<Key>;
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "tcp_server",
@@ -92,6 +81,5 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 }

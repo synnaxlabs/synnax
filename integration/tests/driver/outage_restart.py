@@ -20,8 +20,8 @@ from tests.driver.outage_counter import (
     STATUS_TIMEOUT,
     CounterCase,
     check_run,
-    running,
 )
+from tests.driver.task import is_running, is_stopped
 
 AUTO = "outage_restart_auto"
 MANUAL = "outage_restart_manual"
@@ -34,18 +34,10 @@ AFTER_SAMPLES = 500
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def _stopped(status: sy.task.Status) -> bool:
-    return status.details is not None and not status.details.running
-
-
 class _OutageRestart(CounterCase):
     """The Driver restarts during an outage. The counts that two Arcs took before the
     restart reach the Core. Only the Arc with auto start runs again, once the Core is
     back."""
-
-    def setup(self) -> None:
-        self.set_manual_timeout(300)
-        super().setup()
 
     def _restart(self) -> None:
         hold(SPOOLED, reason="the outage data that the Driver takes before its restart")
@@ -70,12 +62,16 @@ class _OutageRestart(CounterCase):
         # Driver may reconnect before outage.end, so the runs split at its restart.
         back = max(outage.start + length, self._without_core)
         wait.task(
-            self.core, auto.key, running, since=self._restarted, timeout=STATUS_TIMEOUT
+            self.core,
+            auto.key,
+            is_running,
+            since=self._restarted,
+            timeout=STATUS_TIMEOUT,
         )
         wait.task(
             self.core,
             manual.key,
-            _stopped,
+            is_stopped,
             since=self._restarted,
             timeout=STATUS_TIMEOUT,
         )
@@ -116,6 +112,7 @@ class _OutageRestart(CounterCase):
         times, _ = self.read_counts(MANUAL, after)
         if len(times) > 0:
             self.fail(f"{MANUAL} has {len(times)} samples after the restart")
+        self.check_spool_delivered()
 
 
 class OutageRestartKill(_OutageRestart):

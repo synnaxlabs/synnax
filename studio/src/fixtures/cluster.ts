@@ -286,12 +286,8 @@ export const createStaticTelemetry = async ({
 }: StaticTelemetryOptions = {}): Promise<string[]> => {
   const client = connect(opts);
   try {
-    const time = await client.channels.create(
-      { name: "demo_time", isIndex: true, dataType: "timestamp" },
-      { retrieveIfNameExists: true },
-    );
     const data = await client.channels.create(
-      channels.map((name) => ({ name, dataType: "float32", index: time.key })),
+      channels.map((name) => ({ name, dataType: "float32" })),
       { retrieveIfNameExists: true },
     );
 
@@ -305,13 +301,13 @@ export const createStaticTelemetry = async ({
     const frame: Record<
       string,
       BigInt64Array<ArrayBuffer> | Float32Array<ArrayBuffer>
-    > = { [time.key]: times };
-    data.forEach((ch, c) => {
+    > = { time: times };
+    for (const [c, ch] of data.entries()) {
       const wave = new Float32Array(samples);
       for (let i = 0; i < samples; i++)
         wave[i] = 60 + 25 * Math.sin(i / (25 + 10 * c) + c) + 2 * Math.sin(i / (3 + c));
       frame[ch.key] = wave;
-    });
+    }
     await client.write(start, frame);
     return data.map((ch) => ch.name);
   } finally {

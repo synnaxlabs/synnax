@@ -39,8 +39,5 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.contextMenu(session, item, "Delete");
   session.endZoom();
   await session.waitFor(page.locator(capture.MODAL).first());
-  await session.moveTo(capture.NAV_PARK);
-  await session.settleWall(800);
-  await session.settle(1000);
-  await session.still("window");
+  await capture.stillWindow(session, { wall: 800, settle: 1000 });
 };

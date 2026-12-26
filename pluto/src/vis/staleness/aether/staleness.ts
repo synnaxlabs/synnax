@@ -7,18 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Synnax } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { color, type destructor, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, type destructor, TimeSpan } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { synnax } from "@/synnax/aether";
 import type { telem } from "@/telem/aether";
 
-const CONTEXT_KEY = "pluto-vis-staleness";
+const CONTEXT_KEY = aether.createContextKey<Provider>("pluto-vis-staleness");
 
 /** Nanoseconds without a sample before a source is considered stale. */
 export const DEFAULT_TIMEOUT = TimeSpan.seconds(5).nanoseconds;
+
+/** The opacity of stale data that keeps its own color. */
+export const OPACITY = 0.4;
 
 /**
  * stateZ is the staleness config and reported staleness that every source-backed
@@ -29,6 +33,9 @@ export const stateZ = z.object({
   stalenessTimeout: z.number().positive().default(DEFAULT_TIMEOUT),
   // stale reports that no sample has arrived within stalenessTimeout.
   stale: z.boolean().default(false),
+  // received reports that a sample has arrived, so a source with no data yet differs
+  // from one with fresh data.
+  received: z.boolean().default(false),
 });
 
 export interface EntryProps {
@@ -38,6 +45,8 @@ export interface EntryProps {
   stale: () => boolean;
   /** Receives each staleness transition. */
   onChange: (stale: boolean) => void;
+  /** Runs when the first sample of the source arrives. */
+  onFirstSample?: () => void;
 }
 
 export interface Registration {
@@ -103,13 +112,10 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   private interval?: ReturnType<typeof setInterval>;
   // The interval the running timer was started with. Null until the first sweep starts.
   private sweepInterval: TimeSpan | null = null;
-  // Ages samples with the measured clock skew removed.
-  private now: () => TimeStamp = () => TimeStamp.now();
+  private client: Synnax | null = null;
 
   override afterUpdate(ctx: aether.Context): void {
-    const connection = synnax.use(ctx)?.connection;
-    this.now = () =>
-      TimeStamp.now().sub(connection?.status.details.clockSkew ?? TimeSpan.ZERO);
+    this.client = synnax.use(ctx);
     this.updateSweepInterval();
     ctx.set(CONTEXT_KEY, this, false);
   }
@@ -135,9 +141,12 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
           if (entry.appended != null && appended <= entry.appended) return;
           entry.appended = appended;
         }
-        const elapsed = end == null ? 0n : this.now().valueOf() - end.valueOf();
+        const elapsed =
+          end == null ? 0n : synnax.now(this.client).valueOf() - end.valueOf();
         const age = Math.max(0, new TimeSpan(elapsed).milliseconds);
+        const first = entry.lastReceived == null;
         entry.lastReceived = performance.now() - age;
+        if (first) props.onFirstSample?.();
         setStale(entry, age >= new TimeSpan(props.timeout()).milliseconds);
       },
       cleanup: () => this.release(entry),
@@ -181,7 +190,7 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   }
 }
 
-const use = (ctx: aether.Context): Provider => ctx.get<Provider>(CONTEXT_KEY);
+const use = (ctx: aether.Context): Provider => ctx.get(CONTEXT_KEY);
 
 /**
  * Registers `source` with the nearest {@link Provider}, reusing `prev` when it already
@@ -224,8 +233,8 @@ export const useStateRegistration = <S extends z.infer<typeof stateZ>>(
   leaf: StatefulLeaf<S>,
   source: telem.Source<unknown>,
   onTransition?: () => void,
-): Registration =>
-  useRegistration(
+): Registration => {
+  const next = useRegistration(
     ctx,
     prev,
     {
@@ -235,9 +244,14 @@ export const useStateRegistration = <S extends z.infer<typeof stateZ>>(
         leaf.setState((p) => ({ ...p, stale }));
         onTransition?.();
       },
+      onFirstSample: () => leaf.setState((p) => ({ ...p, received: true })),
     },
     source,
   );
+  if (next !== prev && leaf.state.received)
+    leaf.setState((p) => ({ ...p, received: false }));
+  return next;
+};
 
 /**
  * Resolves the color that stale content renders in.

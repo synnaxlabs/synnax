@@ -137,7 +137,7 @@ func Codec[
 				key,
 				PE(e),
 				func() { *e = *new(E) },
-				func(context.Context) (PE, error) { return PE(e), nil },
+				func(context.Context) (PE, error) { return e, nil },
 			)
 		},
 	)

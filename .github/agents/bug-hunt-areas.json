@@ -19,6 +19,7 @@
   "ts-client": ["client/ts"],
   "ts-x": ["x/ts", "drift", "freighter/ts", "alamos/ts", "arc/ts"],
   "ts-lyra": ["lyra"],
+  "ts-manager": ["manager"],
   "ts-site": ["site"],
   "cpp-driver-ni": [
     "driver/ni",

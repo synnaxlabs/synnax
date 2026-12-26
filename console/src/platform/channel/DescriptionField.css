@@ -18,7 +18,7 @@
     width: 100%;
     height: auto;
     min-height: 12rem;
-    max-height: min(40rem, 40vh);
+    max-height: min(40rem, var(--pluto-description-window-cap, 40vh));
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     field-sizing: content;

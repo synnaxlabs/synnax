@@ -19,6 +19,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 )
 
 // Migrations is the ordered migration chain for stored projects.
@@ -30,5 +31,6 @@ var Migrations = slices.Concat(
 		v3.Migration,
 		v3.MembersMigration,
 		v3.NameMigration,
+		v4.Migration,
 	},
 )

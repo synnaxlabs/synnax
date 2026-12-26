@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Group } from "@/platform/group";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findLastButton, findModalWithText } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createScopeTree,
@@ -377,8 +377,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     await act(async () => {
       commitTextEdit(editable, name);
     });
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText(
+    const dialog = await findModalWithText(
       "Failed to list the records that this move touches",
     );
     within(dialog).getByText("the plan failed");

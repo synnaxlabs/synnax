@@ -17,7 +17,12 @@
       "project": ["src/**/*.ts!"]
     },
     "client/ts": {
-      "entry": ["src/index.ts!", "src/testutil/index.ts", "smoke/browser.mjs"],
+      "entry": [
+        "src/index.ts!",
+        "src/installation/internal/index.ts!",
+        "src/testutil/index.ts",
+        "smoke/browser.mjs"
+      ],
       "project": ["src/**/*.ts!"],
       "ignoreIssues": { "src/**/where.gen.ts": ["exports"] },
       "ignoreBinaries": ["openssl"]
@@ -69,6 +74,9 @@
         "src/platform/task/{fields,payload,port,views}/*.tsx": ["exports"]
       }
     },
+    "manager": {
+      "project": ["src/**/*.{ts,tsx}!"]
+    },
     "oracle/lsp/extensions/vscode": {
       "project": ["src/**/*.ts!"]
     },
@@ -116,7 +124,7 @@
     },
     "configs/ts": {},
     "configs/vite": {
-      "entry": ["src/index.ts!", "src/parallel.ts!"],
+      "entry": ["src/index.ts!", "src/preset.ts!"],
       "project": ["src/**/*.ts!"]
     },
     "configs/stylelint": {

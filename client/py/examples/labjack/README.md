@@ -47,7 +47,7 @@ uv run python examples/labjack/read_task.py
 
 This example:
 
-- Creates channels for timestamps and two analog inputs (AIN0, AIN1)
+- Creates channels for two analog inputs (AIN0, AIN1)
 - Configures a read task sampling at 100 Hz, streaming at 25 Hz
 - Displays live voltage readings
 - Press Ctrl+C to stop

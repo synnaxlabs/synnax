@@ -18,8 +18,11 @@ description = "Test TLS keys for localhost; only test servers and specs use them
 paths = [
     '''^driver/http/(mock|testutil)/test_key\.pem$''',
     '''^freighter/cpp/grpc/(mock|testutil)/test_(leaf_)?key\.pem$''',
+    '''^freighter/cpp/grpc/testutil/test_ml_dsa_(signed_rsa_)?leaf_key\.pem$''',
+    '''^freighter/cpp/grpc/testutil/test_rsa_signed_ml_dsa_leaf_key\.pem$''',
     '''^core/pkg/service/driver/testdata/critical_extension_key\.pem$''',
     '''^console/src-tauri/testdata/test_key\.pem$''',
+    '''^core/pkg/service/certificate/testdata/rsa1024_key\.pem$''',
 ]
 
 [[allowlists]]
@@ -71,6 +74,23 @@ regexes = [
     '''MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXsLANwJSgnKYh56a''',
     '''MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg160R6M902UlqFdVs''',
     '''MIHsMFcGCSqGSIb3DQEFDTBKMCkGCSqGSIb3DQEFDDAcBAh6l9s/jp0Z5gICCAAw''',
+]
+
+[[allowlists]]
+description = "Throwaway keys in the C++ source of the X.509 and WebSocket specs."
+targetRules = ["private-key"]
+paths = [
+    '''^driver/websocket/testutil/testutil\.h$''',
+    '''^x/cpp/x509/x509_test\.cpp$''',
+]
+
+[[allowlists]]
+description = "Made-up logins in the curl commands that the parser specs read."
+targetRules = ["curl-auth-user"]
+paths = [
+    '''^console/src/feature/http/curl/(command|curl)\.spec\.ts$''',
+    '''^console/src/feature/http/task/Read\.browser\.spec\.ts$''',
+    '''^x/ts/src/http/curl\.spec\.ts$''',
 ]
 
 [[allowlists]]

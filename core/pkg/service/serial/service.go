@@ -18,17 +18,23 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// scanTaskType is the type of the task that lists the serial ports of the host of a
+// Driver.
+const scanTaskType = "serial_scan"
 
 // ServiceConfig is the configuration for opening the serial service.
 type ServiceConfig struct {
@@ -84,7 +90,9 @@ type Service struct {
 	// Service stores serial_read and serial_write task configuration records.
 	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Ports stores serial ports.
-	Ports  *port.Service
+	Ports *port.Service
+	// Scan stores serial_scan task configuration records.
+	Scan   *config.Service[ScanConfig, *ScanConfig]
 	closer xio.MultiCloser
 }
 
@@ -99,7 +107,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Ports, err = port.OpenService(ctx, port.ServiceConfig{
+	if s.Ports, err = port.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -120,6 +128,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			WriteReferences: writeConfigReferences(),
 			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
 			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+			ReadDevice:      func(c *ReadConfig) *port.Key { return c.Device },
+			WriteDevice:     func(c *WriteConfig) *port.Key { return c.Device },
+			HashDevice:      s.Ports.Hash,
+			DeviceTables:    port.HashedTables(),
 			Instrumentation: cfg.Instrumentation,
 		},
 	); !ok(
@@ -128,7 +140,25 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	) {
 		return nil, err
 	}
+	if s.Scan, err = config.OpenService(
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+			Type:            scanTaskType,
+			Ladder:          versions.ScanConfigLadder,
+			SetEntryKey:     (*ScanConfig).SetKey,
+			PatchEntry:      (*ScanConfig).Patch,
+			HashEntry:       (*ScanConfig).HashContent,
+		},
+	); !ok(err, s.Scan) {
+		return nil, err
+	}
 	return s, nil
+}
+
+// Stores returns the config stores the service owns, for registry assembly.
+func (s *Service) Stores() []config.Store {
+	return append(s.Service.Stores(), s.Scan)
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

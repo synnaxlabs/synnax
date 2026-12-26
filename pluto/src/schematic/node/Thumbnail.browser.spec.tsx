@@ -24,12 +24,10 @@ const WIDGETS = [
   "gauge",
   "input",
   "off_page_reference",
+  "readout",
   "select",
   "setpoint",
-  "state_indicator",
-  "string_display",
   "text_box",
-  "value",
 ] as const;
 
 type Variant = "box" | "line" | "scale" | (typeof WIDGETS)[number];

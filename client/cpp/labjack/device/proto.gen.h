@@ -1193,9 +1193,6 @@ Device::to_proto() const {
         pb.set_connection(v);
     }
     pb.set_identifier(this->identifier);
-    if (this->read_index.has_value()) pb.set_read_index(*this->read_index);
-    if (this->write_state_index.has_value())
-        pb.set_write_state_index(*this->write_state_index);
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
         if (err) return {{}, err};
@@ -1231,8 +1228,6 @@ Device::from_proto(const ::service::labjack_device::pb::Device &pb) {
         cpp.connection = v;
     }
     cpp.identifier = pb.identifier();
-    if (pb.has_read_index()) cpp.read_index = pb.read_index();
-    if (pb.has_write_state_index()) cpp.write_state_index = pb.write_state_index();
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};

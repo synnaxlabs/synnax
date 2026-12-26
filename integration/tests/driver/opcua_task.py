@@ -9,16 +9,59 @@
 
 """OPC UA-specific task test cases."""
 
-import ssl
 from abc import abstractmethod
 from typing import override
 
 from examples.opcua import OPCUASim
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import certificate
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import ReadTaskCase, WriteTaskCase
+
+# The first node of each kind in the namespace 2 of the simulator. The nodes of one
+# kind have consecutive IDs.
+ARRAY_NODE = 2
+FLOAT_NODE = 8
+BOOL_NODE = 13
+COMMAND_NODE = 18
+
+
+def read_channels(
+    client: sy.Synnax,
+    name: str,
+    node: int,
+    data_type: sy.DataType = sy.DataType.FLOAT32,
+) -> list[sy.opcua.ReadChannel]:
+    """Returns channels that read two simulator nodes, from the node with the given
+    ID, into the channels <name>_0 and <name>_1. A boolean node reads into a UINT8
+    channel."""
+    channel_type = sy.DataType.UINT8 if data_type == sy.DataType.BOOLEAN else data_type
+    return [
+        sy.opcua.ReadChannel(
+            channel=create_channel(
+                client, name=f"{name}_{i}", data_type=channel_type
+            ).key,
+            node_id=f"NS=2;I={node + i}",
+            data_type=data_type,
+        )
+        for i in range(2)
+    ]
+
+
+def write_channels(client: sy.Synnax, name: str) -> list[sy.opcua.WriteChannel]:
+    """Returns channels that write the float command channels <name>_0 to <name>_2
+    to the three command nodes of the simulator."""
+    return [
+        sy.opcua.WriteChannel(
+            cmd_channel=create_channel(
+                client, name=f"{name}_{i}", data_type=sy.DataType.FLOAT32
+            ).key,
+            node_id=f"NS=2;I={COMMAND_NODE + i}",
+        )
+        for i in range(3)
+    ]
 
 
 class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
@@ -27,6 +70,7 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
     sim_classes = [OPCUASim]
     SAMPLE_RATE = 50 * sy.Rate.HZ
     sampling: sy.opcua.Sampling = sy.opcua.UnarySampling()
+    time_node: sy.opcua.TimeNode | None = None
 
     @staticmethod
     @abstractmethod
@@ -48,6 +92,7 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
             stream_rate=self.STREAM_RATE,
             sampling=self.sampling,
             channels=self.create_channels(self.client),
+            time=self.time_node,
         )
 
 
@@ -95,8 +140,8 @@ class OPCUASecuredWriteTaskCase(OPCUAWriteTaskCase):
 
 def pinned_certificate(
     client: sy.Synnax, server: sy.opcua.server.Server
-) -> bytes | None:
-    """Return the DER bytes of the server certificate that the server trusts, if any."""
+) -> certificate.StoredCertificate | None:
+    """Return the server certificate that the server trusts, if any."""
     security = server.connection.security
     if isinstance(security, sy.opcua.server.NoneSecurity) or not isinstance(
         security.server_trust, sy.opcua.server.PinnedTrust
@@ -104,5 +149,4 @@ def pinned_certificate(
         return None
     trusted = client.certificates.retrieve(key=security.server_trust.certificate)
     assert isinstance(trusted, certificate.StoredCertificate)
-    assert trusted.name == f"{server.name} server certificate"
-    return ssl.PEM_cert_to_DER_cert(trusted.pem)
+    return trusted

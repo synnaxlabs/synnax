@@ -42,7 +42,7 @@ class TestHTTPServerClient:
     def test_create_existing_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise a validation error when the key exists."""
         created = _create(client, rack)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="already exists"):
             client.http.servers.create(created)
 
     def test_retrieve_by_filter(self, client: sy.Synnax) -> None:
@@ -87,7 +87,7 @@ class TestHTTPServerClient:
     def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise a validation error and keep the server unchanged."""
         created = _create(client, rack)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="name: required"):
             client.http.servers.dispatch(
                 created.key, server.set(server.SetPayload(path=["name"], value=""))
             )

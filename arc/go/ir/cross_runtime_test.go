@@ -28,10 +28,10 @@ import (
 const cppIRHeaderPath = "../../cpp/ir/ir.h"
 
 var cppStringConstRe = regexp.MustCompile(
-	`inline const std::string (\w+)\s*=\s*"([^"]*)";`,
+	`const std::string (\w+)\s*=\s*"([^"]*)";`,
 )
 
-// parseCppStringConstants maps each `inline const std::string NAME = "VALUE";`
+// parseCppStringConstants maps each `const std::string NAME = "VALUE";`
 // declaration in src to NAME->VALUE.
 func parseCppStringConstants(src []byte) map[string]string {
 	out := map[string]string{}

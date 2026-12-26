@@ -9,12 +9,15 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
@@ -56,13 +59,29 @@ extern std::mt19937 random_generator(const std::string &suite_name);
 /// @return a unique channel name.
 extern std::string make_unique_channel_name(const std::string &base_name);
 
+/// @brief creates a virtual channel with a unique name that starts with name.
 synnax::channel::Channel create_virtual_channel(
+    const synnax::Synnax &client,
+    const x::telem::DataType &data_type = x::telem::FLOAT32_T,
+    const std::string &name = "virtual"
+);
+
+/// @brief creates a channel that the Core stores. A writer gives its time by group.
+synnax::channel::Channel create_stored_channel(
     const synnax::Synnax &client,
     const x::telem::DataType &data_type = x::telem::FLOAT32_T
 );
 
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(synnax::Synnax &client);
+/// @brief a channel transport that answers from a list of responses.
+using ChannelRetrieve = freighter::testutil::
+    UnaryClient<grpc::channel::RetrieveRequest, ::api::channel::pb::RetrieveResponse>;
+
+/// @returns a transport that answers as many retrieves as calls says, each with
+/// channels, and throws on the next one.
+std::shared_ptr<ChannelRetrieve> channel_retrieve(
+    const std::vector<synnax::channel::Channel> &channels,
+    std::size_t calls = 1
+);
 
 /// @brief sends body to the Core's HTTP API at path as the test user, for a route that
 /// the C++ client does not have.
@@ -87,8 +106,15 @@ synnax::framer::WriterConfig absolute_writer_config(
     const std::string &subject = "test_writer"
 );
 
-/// @brief asserts that actual holds the same channels and series as expected, in any
-/// channel order.
+/// @brief returns the config of absolute_writer_config with keys in one time group.
+synnax::framer::WriterConfig timed_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    x::telem::Timestamp start,
+    const std::string &subject = "test_writer"
+);
+
+/// @brief asserts that actual holds the same channels, series, and times as expected,
+/// in any channel or time group order.
 /// @param expected the frame to compare against.
 /// @param actual the frame being checked.
 void assert_frames_equal(

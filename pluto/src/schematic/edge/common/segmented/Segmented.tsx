@@ -36,13 +36,8 @@ import { Lines } from "@/schematic/edge/common/lines";
 import { Path } from "@/schematic/edge/common/path";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
-import {
-  type Config,
-  createConfigZ,
-  createDefaultConfig,
-} from "@/schematic/edge/common/segmented/config";
-import { Form } from "@/schematic/edge/common/segmented/Form";
-import type { Draw, Edge, Spec } from "@/schematic/edge/spec";
+import type { EdgeProps } from "@/schematic/edge/spec";
+import { Label } from "@/schematic/node/common/label";
 import { Diagram } from "@/vis/diagram";
 
 /** ZONE is the press zone of a line, from its width. Segmented.css keeps the zone at
@@ -56,6 +51,9 @@ const SET_BACK = 16;
 
 /** PULL is how far, in screen pixels, a dragged part snaps onto a target. */
 const PULL = 8;
+
+/** SPECK is the widest step, in diagram units, that a drag never leaves in a line. */
+const SPECK = 1;
 
 /** SHORT is the length, in screen pixels, under which a part gets no handle. */
 const SHORT = 6;
@@ -160,15 +158,18 @@ const LabelField = ({
  * Edge selects a line and edits its shape: its parts, corners, end grips, and label
  * copies. The line layer draws the line itself.
  */
-const Edge: Edge = ({
+export const Edge = ({
   edgeKey,
   config,
   selected = false,
   highlighted = false,
+  grips = true,
   sourceNode,
   targetNode,
   onChange,
-}): ReactElement | null => {
+  name,
+  onNameChange,
+}: EdgeProps): ReactElement | null => {
   const lines = Lines.useStore("Segmented.Edge");
   const line = Lines.useLine(edgeKey);
   const flow = useReactFlow();
@@ -260,7 +261,10 @@ const Edge: Edge = ({
               ),
               PULL / zoom,
             );
-      const next = Pen.clean(Pen.corner(points, index, xy.sub(snapped.at, a), stub));
+      const next = Pen.straighten(
+        Pen.corner(points, index, xy.sub(snapped.at, a), stub),
+        { reach: SPECK, stub },
+      );
       return { bends: next.slice(1, -1), guides: snapped.guides };
     }
     const n = xy.normal(xy.sub(points[index + 1], a));
@@ -285,7 +289,10 @@ const Edge: Edge = ({
       guides = snapped.guides;
       // A 45° part has no targets, so it snaps only to close a part beside it.
     } else by = Pen.close(points, index, by, PULL / zoom);
-    const next = Pen.clean(Pen.slide(points, index, by, stub));
+    const next = Pen.straighten(Pen.slide(points, index, by, stub), {
+      reach: SPECK,
+      stub,
+    });
     return { bends: next.slice(1, -1), guides };
   };
 
@@ -390,26 +397,28 @@ const Edge: Edge = ({
         <EdgeLabelRenderer>
           <LabelField
             copy={line.labels[editing]}
-            text={label.text}
-            onChange={(text) => onChange({ label: { ...label, text } })}
+            text={Label.drawnText(label, name)}
+            onChange={(text) =>
+              Label.writeText(label, text, { onChange, onNameChange })
+            }
             onDone={() => setEditing(null)}
           />
         </EdgeLabelRenderer>
       )}
-      {selected && (
-        <Grips
-          points={points}
-          onDragStart={dragStart}
-          onCornerDoubleClick={handleCornerDoubleClick}
-        />
-      )}
-      {selected && (
-        <Ends
-          edgeKey={edgeKey}
-          points={points}
-          sourceNode={sourceNode}
-          targetNode={targetNode}
-        />
+      {selected && grips && (
+        <>
+          <Grips
+            points={points}
+            onDragStart={dragStart}
+            onCornerDoubleClick={handleCornerDoubleClick}
+          />
+          <Ends
+            edgeKey={edgeKey}
+            points={points}
+            sourceNode={sourceNode}
+            targetNode={targetNode}
+          />
+        </>
       )}
     </>
   );
@@ -444,7 +453,7 @@ const Ends = ({ edgeKey, points, sourceNode, targetNode }: EndsProps): ReactElem
         return (
           <div
             key={end}
-            className={CSS.BE("diagram-edge", "end")}
+            className={CSS.cls(CSS.BE("diagram-edge", "end"), Diagram.LIVE_ZOOM_CLASS)}
             {...{ [END_ATTRIBUTE]: end, [PIPE_ATTRIBUTE]: edgeKey }}
             style={{ left: at.x, top: at.y }}
           />
@@ -547,21 +556,3 @@ const Grips = ({
     </>
   );
 };
-
-const strokeOnly = (strokeWidth: number): number => strokeWidth;
-
-export const createSpec = <V extends schematic.EdgeConfigType>(
-  variant: V,
-  name: string,
-  draw: Draw,
-  renderedWidth: (strokeWidth: number) => number = strokeOnly,
-): Spec<V, Config<V>> => ({
-  key: variant,
-  name,
-  configZ: createConfigZ(variant),
-  Edge,
-  draw,
-  Form,
-  defaultConfig: () => createDefaultConfig(variant),
-  renderedWidth,
-});

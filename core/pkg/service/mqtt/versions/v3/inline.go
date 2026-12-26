@@ -73,7 +73,7 @@ func ResolveReadConfig(
 		)
 		msg.Name = icdv0.UniqueName(names, lo.CoalesceOrEmpty(e.Topic, "Untitled"))
 		old.Messages[i] = msg
-		lifted, err := icd.MigrateReadMessage(ctx, read)
+		lifted, err := icd.LiftReadMessage(ctx, read, found)
 		if err != nil {
 			return icd.ICD{}, false, err
 		}
@@ -94,7 +94,7 @@ func ResolveReadConfig(
 	if err != nil {
 		return icd.ICD{}, false, err
 	}
-	if err = icd.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
+	if err := icd.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
 		return icd.ICD{}, false, err
 	}
 	cfg.Inline = nil

@@ -40,6 +40,7 @@ describe("Project.ContextMenu", () => {
       "Create log",
       "Create table",
       "Create schematic",
+      "Create video",
       "Import components",
       "Copy",
       "Export",

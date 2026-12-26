@@ -15,6 +15,7 @@ import (
 	"strings"
 	"uuid"
 
+	xmath "github.com/synnaxlabs/x/math"
 	xslices "github.com/synnaxlabs/x/slices"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -128,7 +129,7 @@ func Convert(s Series, dt DataType) (Series, error) {
 		data, err = convertFrom[float32](s.Data, s.DataType, t)
 	case Float64T:
 		data, err = convertFrom[float64](s.Data, s.DataType, t)
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("telem: %s is not a number type", s.DataType))
@@ -138,6 +139,16 @@ func Convert(s Series, dt DataType) (Series, error) {
 	}
 	s.DataType, s.Data = dt, data
 	return s, nil
+}
+
+// Truncates reports whether Convert drops the fraction of a sample of from in to: from
+// is a float type and to is an integer type or a timestamp.
+func Truncates(from, to DataType) bool {
+	if from != Float32T && from != Float64T {
+		return false
+	}
+	t, ok := targetOf(to)
+	return ok && (t.kind == 'u' || t.kind == 'i')
 }
 
 // ValueAs returns sample i of s as T, converted as Convert converts it, with no
@@ -175,7 +186,7 @@ func ValueAs[T NumericSample](s Series, i int) (T, error) {
 		return valueAs[float32, T](s.ValueAt[float32](i), s.DataType, t)
 	case Float64T:
 		return valueAs[float64, T](s.ValueAt[float64](i), s.DataType, t)
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return 0, conversionError{From: s.DataType, To: dt}
@@ -214,7 +225,7 @@ func targetOf(dt DataType) (target, bool) {
 		return target{'f', 64, dt}, true
 	case BooleanT:
 		return target{'b', 8, dt}, true
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return target{}, false
@@ -230,7 +241,7 @@ func kindOf(dt DataType) byte {
 		return 'f'
 	case Uint8T, Uint16T, Uint32T, Uint64T, BooleanT:
 		return 'u'
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("telem: %s is not a number type", dt))
@@ -268,8 +279,7 @@ func (t target) holdsFloat(f float64) bool {
 		limit := math.Ldexp(1, t.bits-1)
 		return !math.IsNaN(f) && trunc >= -limit && trunc < limit
 	case 'f':
-		return t.bits == 64 || math.IsNaN(f) || math.IsInf(f, 0) ||
-			math.Abs(f) <= math.MaxFloat32
+		return t.bits == 64 || !xmath.OverflowsFloat32(f)
 	default:
 		return true
 	}
@@ -412,7 +422,7 @@ func convertFrom[S NumericSample](
 			}
 		}
 		return dst, nil
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return nil, conversionError{From: from, To: t.dataType}

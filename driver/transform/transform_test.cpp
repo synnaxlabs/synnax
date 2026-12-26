@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <cmath>
+#include <limits>
 
 #include "gtest/gtest.h"
 
@@ -176,6 +177,66 @@ TEST_F(TareTests, TareSkipsEmptySeries) {
     ASSERT_NIL(tare.transform(frame));
     ASSERT_EQ(frame.at<double>(1, 0), -5.0);
     ASSERT_EQ(frame.at<double>(1, 1), 5.0);
+}
+
+/// @brief it should tare from the finite samples of a series that holds NaN.
+TEST_F(TareTests, TareSkipsNaN) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args = {{"keys", {1}}};
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame first(1);
+    first.emplace(1, x::telem::Series(std::vector<double>{10.0, std::nan(""), 20.0}));
+    ASSERT_NIL(tare.transform(first));
+    ASSERT_EQ(first.at<double>(1, 0), -5.0);
+    ASSERT_TRUE(std::isnan(first.at<double>(1, 1)));
+    ASSERT_EQ(first.at<double>(1, 2), 5.0);
+
+    x::telem::Frame next(1);
+    next.emplace(1, x::telem::Series(std::vector<double>{25.0}));
+    ASSERT_NIL(tare.transform(next));
+    ASSERT_EQ(next.at<double>(1, 0), 10.0);
+}
+
+/// @brief it should tare from the finite samples of a float32 series that holds NaN.
+TEST_F(TareTests, TareSkipsNaNFloat32) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args = {{"keys", {2}}};
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame first(1);
+    first.emplace(2, x::telem::Series(std::vector<float>{10.0f, std::nanf(""), 20.0f}));
+    ASSERT_NIL(tare.transform(first));
+    ASSERT_EQ(first.at<float>(2, 0), -5.0f);
+    ASSERT_TRUE(std::isnan(first.at<float>(2, 1)));
+    ASSERT_EQ(first.at<float>(2, 2), 5.0f);
+
+    x::telem::Frame next(1);
+    next.emplace(2, x::telem::Series(std::vector<float>{25.0f}));
+    ASSERT_NIL(tare.transform(next));
+    ASSERT_EQ(next.at<float>(2, 0), 10.0f);
+}
+
+/// @brief it should keep a tare request while a series holds no finite sample.
+TEST_F(TareTests, TareWaitsForFiniteSample) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args = {{"keys", {1}}};
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame first(1);
+    first.emplace(
+        1,
+        x::telem::Series(
+            std::vector<double>{std::nan(""), std::numeric_limits<double>::infinity()}
+        )
+    );
+    ASSERT_NIL(tare.transform(first));
+
+    x::telem::Frame next(1);
+    next.emplace(1, x::telem::Series(std::vector<double>{10.0, 20.0}));
+    ASSERT_NIL(tare.transform(next));
+    ASSERT_EQ(next.at<double>(1, 0), -5.0);
+    ASSERT_EQ(next.at<double>(1, 1), 5.0);
 }
 
 /// @brief it should tare all channels without taring the index of the frame.

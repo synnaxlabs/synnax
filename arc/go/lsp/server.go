@@ -67,15 +67,11 @@ type Config struct {
 	NewRoot func() *symbol.Symbol
 	// NewDocumentRoot builds the root and the check of each analysis of the document at
 	// doc, in place of NewRoot. A nil Check checks nothing, and an error becomes one
-	// error diagnostic. Completion and hover never call it.
+	// error diagnostic. Completion of an import path takes the modules of the root and
+	// offers none on an error. Other completion and hover never call it.
 	//
 	// [OPTIONAL] - Defaults to NewRoot and no check.
 	NewDocumentRoot func(ctx context.Context, doc uri.URI) (*symbol.Symbol, Check, error)
-	// AllowDashedNames permits '-' inside channel-name identifiers, set when Core runs
-	// with channel-name validation disabled.
-	//
-	// [OPTIONAL]
-	AllowDashedNames bool
 	// OnRename is called on each channel rename, and on each other rename that has text
 	// edits. When nil, a rename changes only the source text.
 	//
@@ -127,11 +123,6 @@ func (c Config) Override(other Config) Config {
 	c.NewRoot = override.Nil(c.NewRoot, other.NewRoot)
 	c.NewDocumentRoot = override.Nil(c.NewDocumentRoot, other.NewDocumentRoot)
 	c.OnRename = override.Nil(c.OnRename, other.OnRename)
-	c.AllowDashedNames = override.If(
-		c.AllowDashedNames,
-		other.AllowDashedNames,
-		other.AllowDashedNames,
-	)
 	c.OnExternalChange = override.Nil(c.OnExternalChange, other.OnExternalChange)
 	c.RepublishTimeout = override.Numeric(c.RepublishTimeout, other.RepublishTimeout)
 	c.DebounceDelay = override.Numeric(c.DebounceDelay, other.DebounceDelay)
@@ -289,34 +280,6 @@ func (s *Server) analyzeChanged(ctx context.Context, docURI uri.URI) {
 	}
 }
 
-func (s *Server) parserConfig() parser.Config {
-	return parser.Config{AllowDashedNames: s.cfg.AllowDashedNames}
-}
-
-// wordChars marks the bytes of line that belong to a word. With dashed names on, a '-'
-// joins a name, as in the lexer, unless it starts "->" or "-=". A run of only digits
-// lexes as a number, so a '-' after it is a minus.
-func (s *Server) wordChars(line string) []bool {
-	marks := lsp.DefaultWordChars(line)
-	if !s.cfg.AllowDashedNames {
-		return marks
-	}
-	inName := false
-	for i := range len(line) {
-		c := line[i]
-		switch {
-		case marks[i]:
-			inName = inName || c < '0' || c > '9'
-		case c == '-' && inName &&
-			(i+1 == len(line) || (line[i+1] != '>' && line[i+1] != '=')):
-			marks[i] = true
-		default:
-			inName = false
-		}
-	}
-	return marks
-}
-
 // SetClient sets the LSP client for sending notifications.
 func (s *Server) SetClient(client protocol.Client) {
 	s.client = client
@@ -437,8 +400,8 @@ func (s *Server) DidOpen(
 		Version:   params.TextDocument.Version,
 		Content:   params.TextDocument.Text,
 		metadata:  metadata,
-		wordChars: s.wordChars,
-		tokens:    &tokenCache{cfg: s.parserConfig()},
+		wordChars: lsp.DefaultWordChars,
+		tokens:    &tokenCache{},
 	}
 	s.mu.Lock()
 	s.documents[docURI] = doc
@@ -643,7 +606,7 @@ func (s *Server) analyze(
 		pDiagnostics, docIR, docDiag = failedAnalysis(err)
 	})
 	s.cfg.L.Debug("analyzing program")
-	cfg := s.parserConfig()
+	cfg := parser.Config{}
 	if meta.isFunctionBlock {
 		return s.analyzeFunctionBlock(ctx, docURI, content, cfg, tokens)
 	}

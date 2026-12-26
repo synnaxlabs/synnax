@@ -51,7 +51,7 @@ describe("serverZ", () => {
   });
 
   it("should keep the keys of the reads and writes as they are", () => {
-    const reads = { "a#m": { index: 3, channels: { "/y": 4 } } };
+    const reads = { "a#m": { channels: { "/y": 4 } } };
     const writes = { "t#f": { channel: 9 } };
     expect(websocket.server.serverZ.parse({ ...SERVER, reads, writes })).toMatchObject({
       reads,
@@ -114,12 +114,25 @@ describe("readConfigZ", () => {
   });
 
   it("should keep the start request of an entry", () => {
-    const subscribe = new TextEncoder().encode('{"op":"subscribe","topic":"temps"}');
+    const subscribe = { message: SECRET, bindings: [] };
     const config = websocket.readConfigZ.parse({
       device: SERVER.key,
       entries: [{ icd: SECRET, startRequest: subscribe, messages: [] }],
     });
     expect(config.entries[0].startRequest).toEqual(subscribe);
+  });
+
+  it("should keep the requests of an entry", () => {
+    const request = {
+      key: "status",
+      message: { message: SECRET, bindings: [] },
+      rate: 5,
+    };
+    const config = websocket.readConfigZ.parse({
+      device: SERVER.key,
+      entries: [{ icd: SECRET, requests: [request], messages: [] }],
+    });
+    expect(config.entries[0].requests).toEqual([request]);
   });
 });
 

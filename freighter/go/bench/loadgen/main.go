@@ -67,14 +67,7 @@ func main() {
 	t := newTransport(*proto, *caFile, *clients)
 	t.MaxConnsPerHost = *conns
 	if *rtt > 0 {
-		dial := t.DialContext
-		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			conn, err := dial(ctx, network, addr)
-			if err != nil {
-				return nil, err
-			}
-			return newDelayConn(conn, *rtt), nil
-		}
+		delayDials(t, *rtt)
 	}
 	client := &http.Client{Transport: t}
 	run(client, *url, *clients, *warmup)
@@ -101,6 +94,18 @@ func main() {
 		float64(len(latencies))/elapsed.Seconds(),
 	); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// delayDials makes every connection that t dials add rtt of delay to each round trip.
+func delayDials(t *http.Transport, rtt time.Duration) {
+	dial := t.DialContext
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return newDelayConn(conn, rtt), nil
 	}
 }
 

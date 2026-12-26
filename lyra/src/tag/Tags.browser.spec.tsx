@@ -369,7 +369,50 @@ describe("Tags", () => {
     window.removeEventListener("error", handleError);
     expect(errors).toEqual([]);
   });
+
+  it("should fit its other parts when its last tag goes", async () => {
+    const { container } = await renderThemed(<Cleared width={1000} />);
+    const tags = container.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
+    await expect.poll(() => fitted(container)).toBe(true);
+    const full = tags.getBoundingClientRect().width;
+    container.querySelector("button")!.click();
+    await expect.poll(() => tags.textContent).toBe("None");
+    await fit();
+    expect(tags.getBoundingClientRect().width).toBeLessThan(full / 2);
+  });
+
+  it("should drop its count when its last tag goes", async () => {
+    const { container } = await renderThemed(<Cleared width={260} />);
+    await expect.poll(() => count(container)).not.toBeNull();
+    container.querySelector("button")!.click();
+    await fit();
+    expect(count(container)).toBeNull();
+  });
 });
+
+interface ClearedProps {
+  width: number;
+}
+
+// A lone group that sizes itself to its tags, with a button that removes them all.
+const Cleared = ({ width }: ClearedProps): ReactElement => {
+  const [labels, setLabels] = useState(LABELS);
+  return (
+    <>
+      <button onClick={() => setLabels([])}>Clear</button>
+      <div style={{ display: "inline-flex", maxWidth: `${width}px` }}>
+        <Tag.Tags>
+          {labels.length === 0 && <span>None</span>}
+          {labels.map((label) => (
+            <Tag.Tag key={label} color="#3774d0">
+              {label}
+            </Tag.Tag>
+          ))}
+        </Tag.Tags>
+      </div>
+    </>
+  );
+};
 
 // A lone group that sizes itself to its tags, with a button that renames them.
 const Relabeled = (): ReactElement => {
@@ -569,6 +612,25 @@ describe("Stepped tags", () => {
       true,
     );
     expect(getComputedStyle(tags).visibility).toBe("visible");
+  });
+
+  it("should drop the count of a group when its last tag goes", async () => {
+    const list = (groups: string[][]): ReactElement => (
+      <div style={{ width: "260px" }}>
+        <Tag.StepProvider>
+          {groups.map((labels, i) => (
+            <Fragment key={i}>{renderGroup(labels)}</Fragment>
+          ))}
+        </Tag.StepProvider>
+      </div>
+    );
+    const { container, rerender } = await renderThemed(list([LABELS, LABELS]));
+    await fit();
+    const [, second] = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    expect(count(second)).not.toBeNull();
+    await rerender(list([LABELS, []]));
+    await fit();
+    expect(count(second)).toBeNull();
   });
 
   it("should keep a pressed group on the shared step", async () => {

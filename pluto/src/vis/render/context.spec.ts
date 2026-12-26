@@ -24,7 +24,7 @@ const mount = (os: runtime.OS = "macOS") => {
     registry: { [aetherTest.Leaf.TYPE]: aetherTest.Leaf },
   });
   const { renderCtx } = m.canvas;
-  assert(renderCtx != null);
+  assert(renderCtx instanceof render.GLContext);
   const count = (op: string) => m.calls.filter((c) => c.op === op).length;
   const lose = (): Event => {
     const event = new Event("webglcontextlost", { cancelable: true });
@@ -38,14 +38,11 @@ const mount = (os: runtime.OS = "macOS") => {
 
 const teardowns: (() => void)[] = [];
 
-const mountBitmap = () => {
+const openBitmap = (webgl: boolean) => {
   const { gl, calls } = canvasTest.createGL();
   const recorder = canvasTest.record();
-  const ports = canvasTest.stubHandoff([
-    gl,
-    recorder.lower2d.raw,
-    recorder.upper2d.raw,
-  ]);
+  const surfaces2D = [recorder.lower2d.raw, recorder.upper2d.raw];
+  const ports = canvasTest.stubHandoff(webgl ? [gl, ...surfaces2D] : surfaces2D);
   const { port1, port2 } = new MessageChannel();
   const frames: render.Frame[] = [];
   let acking = true;
@@ -62,6 +59,7 @@ const mountBitmap = () => {
   const path = [...stack.basePath, "canvas"];
   stack.driver.update(path, canvas.Canvas.TYPE, {
     bootstrap: true,
+    webgl,
     framePort: port2,
     region: box.construct(0, 0, 100, 100),
     dpr: 1,
@@ -73,11 +71,17 @@ const mountBitmap = () => {
     vi.advanceTimersToNextFrame();
     return frames.map((f) => Object.keys(f).sort());
   };
-  const glCanvas = renderCtx.glCanvas;
+  const remove = () => stack.driver.delete(path);
+  return { renderCtx, calls, ports, posted, stall, ack, remove, frames };
+};
+
+const mountBitmap = () => {
+  const { renderCtx, ...rest } = openBitmap(true);
+  assert(renderCtx instanceof render.GLContext);
+  const { glCanvas } = renderCtx;
   const lose = () => glCanvas.dispatchEvent(new Event("webglcontextlost"));
   const restore = () => glCanvas.dispatchEvent(new Event("webglcontextrestored"));
-  const remove = () => stack.driver.delete(path);
-  return { renderCtx, calls, ports, posted, lose, restore, stall, ack, remove, frames };
+  return { ...rest, renderCtx, lose, restore };
 };
 
 const ALL = ["gl", "lower2d", "upper2d"];
@@ -216,6 +220,22 @@ describe("render.Context", () => {
       restore();
       expect(posted().at(-1)).toEqual(ALL);
       expect(calls.filter((c) => c.op === "createFramebuffer")).toHaveLength(2);
+    });
+
+    it("should post both canvases of a context with no WebGL", () => {
+      const { calls, posted } = openBitmap(false);
+      expect(posted()).toEqual([["lower2d", "upper2d"]]);
+      expect(calls).toEqual([]);
+    });
+
+    it("should post both canvases of a context with no WebGL after a restore", () => {
+      const { renderCtx, posted } = openBitmap(false);
+      posted();
+      renderCtx.restore2D();
+      expect(posted()).toEqual([
+        ["lower2d", "upper2d"],
+        ["lower2d", "upper2d"],
+      ]);
     });
   });
 

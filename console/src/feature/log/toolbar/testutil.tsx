@@ -12,43 +12,21 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Log, Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import type { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
-import { act, render, within } from "@testing-library/react";
-import {
-  type ComponentType,
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import { act, render } from "@testing-library/react";
+import type { ComponentType } from "react";
 
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
-import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  createConsoleWrapper,
+  renderEnsured,
+} from "@/testutil";
 
 export const client = createTestClient();
 
 let projectKey: string | undefined;
 const project = async (): Promise<string> =>
   (projectKey ??= (await client.projects.create({ name: id.create() })).key);
-
-// loadLog primes key's Flux cache through the production retrieve path. The single-hook
-// bootstrap keeps the suspending useEnsure from being followed by other hooks,
-// a shape that trips a React 19 concurrent-replay error.
-const loadLog = async (Wrapper: FC<PropsWithChildren>, key: string): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    Log.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Suspense fallback={null}>
-        <Bootstrap />
-      </Suspense>,
-      { wrapper: Wrapper },
-    );
-  });
-  await within(utils.container).findByTestId("loaded");
-};
 
 export interface RenderLogOptions {
   log?: Partial<log.New>;
@@ -80,7 +58,7 @@ export const renderLog = async (
     preloadedState: preloadedState?.(created.key),
     additionalRegistry,
   });
-  await loadLog(Wrapper, created.key);
+  await renderEnsured(Wrapper, Log.useEnsure, { key: created.key });
   const { panelKey, tabKey } = await createResourceTab(
     client,
     clientLog.resourceID(created.key),

@@ -79,6 +79,7 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
       </Nav.Bar.Start>
       <Nav.Bar.Content data-tauri-drag-region grow />
       <Nav.Bar.End justify="end" align="center" data-tauri-drag-region gap="small">
+        <Core.SavingIndicator />
         {secondary ? (
           os === "macOS" && <BottomToggleButton />
         ) : (
@@ -88,7 +89,14 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
             <Docs.OpenButton />
             <Library.Button />
             <Settings.Button />
-            {DESKTOP ? <Embedded.Indicator /> : <Core.Badge />}
+            {DESKTOP ? (
+              <Embedded.Indicator />
+            ) : (
+              <Core.Badge
+                accountItems={<Settings.AccountItems />}
+                coreItems={<Settings.CoreItems />}
+              />
+            )}
           </>
         )}
         <Window.Controls visibleIfOS="Windows" forceOS={os} />

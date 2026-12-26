@@ -10,14 +10,21 @@
 package icd_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/content"
+	xhttp "github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -160,5 +167,157 @@ var _ = Describe("HashFraming", func() {
 	It("Should mark an ICD with no framing", func() {
 		unwritten := content.NewHash()
 		Expect(sum(nil)).ToNot(Equal(unwritten.Sum()))
+	})
+})
+
+var _ = Describe("HashHTTP", func() {
+	var key icd.MessageKey
+	BeforeEach(func() { key = uuid.New() })
+	unit := uuid.New()
+	// sent returns an ICD whose message with key sends r.
+	sent := func(r *icd.HTTPRequest) icd.ICD {
+		m := jsonMessage()
+		m.Key = key
+		m.HTTP = r
+		return icd.ICD{Messages: []icd.Message{m}}
+	}
+	request := func(method xhttp.Method, path string, d *string) *icd.HTTPRequest {
+		return &icd.HTTPRequest{
+			Method: method,
+			Path:   path,
+			Parameters: []icd.HTTPParameter{{
+				Key:      unit,
+				Name:     "unit",
+				Location: icd.HTTPParameterLocationPath,
+				Default:  d,
+			}},
+		}
+	}
+	sum := func(ic icd.ICD) string {
+		GinkgoHelper()
+		h := content.NewHash()
+		Expect(icd.HashHTTP(&h, ic, key)).To(Succeed())
+		return h.Sum()
+	}
+	base := request(xhttp.MethodGet, "/units/{unit}", nil)
+
+	It("Should give the same sum for the same request", func() {
+		Expect(sum(sent(base))).
+			To(Equal(sum(sent(request(xhttp.MethodGet, "/units/{unit}", nil)))))
+	})
+
+	DescribeTable("Should change when the request changes",
+		func(r *icd.HTTPRequest) {
+			Expect(sum(sent(base))).ToNot(Equal(sum(sent(r))))
+		},
+		Entry("its method", request(xhttp.MethodPost, "/units/{unit}", nil)),
+		Entry("its path", request(xhttp.MethodGet, "/v2/units/{unit}", nil)),
+		Entry("a default", request(xhttp.MethodGet, "/units/{unit}", new("p1"))),
+		Entry("no request", nil),
+	)
+
+	It("Should mark a message that the ICD lacks", func() {
+		Expect(sum(icd.ICD{})).ToNot(Equal(sum(sent(nil))))
+	})
+})
+
+var _ = Describe("HashReplies", func() {
+	var (
+		key   icd.MessageKey
+		reply icd.MessageKey
+	)
+	BeforeEach(func() {
+		key = uuid.New()
+		reply = uuid.New()
+	})
+	// sent returns an ICD whose message with key names replies and waits replyTime.
+	sent := func(replyTime *telem.TimeSpan, replies ...icd.MessageKey) icd.ICD {
+		m := jsonMessage()
+		m.Key = key
+		m.Replies = replies
+		m.ReplyTime = replyTime
+		return icd.ICD{Messages: []icd.Message{m}}
+	}
+	sum := func(ic icd.ICD) string {
+		h := content.NewHash()
+		icd.HashReplies(&h, ic, key)
+		return h.Sum()
+	}
+
+	It("Should give the same sum for the same replies and reply time", func() {
+		ic := sent(new(50*telem.Millisecond), reply)
+		Expect(sum(ic)).To(Equal(sum(ic)))
+	})
+
+	It("Should change when the replies of the message change", func() {
+		Expect(sum(sent(nil))).ToNot(Equal(sum(sent(nil, reply))))
+	})
+
+	It("Should change when the reply time of the message changes", func() {
+		Expect(sum(sent(new(50 * telem.Millisecond)))).
+			ToNot(Equal(sum(sent(new(80 * telem.Millisecond)))))
+	})
+
+	It("Should change when the message gains a reply time", func() {
+		Expect(sum(sent(nil))).ToNot(Equal(sum(sent(new(50 * telem.Millisecond)))))
+	})
+
+	It("Should not change when the payload of the message changes", func() {
+		changed := sent(nil, reply)
+		changed.Messages[0] = jsonMessage(icd.JSONField{Variant: icd.FloatJSONField{
+			Name: "v", Scale: 1, Pointer: "/v",
+		}})
+		changed.Messages[0].Key = key
+		changed.Messages[0].Replies = []icd.MessageKey{reply}
+		Expect(sum(sent(nil, reply))).To(Equal(sum(changed)))
+	})
+
+	It("Should mark a message that the ICD lacks", func() {
+		unwritten := content.NewHash()
+		Expect(sum(icd.ICD{})).ToNot(Equal(unwritten.Sum()))
+	})
+})
+
+var _ = Describe("HashChannelTypes", func() {
+	const key channel.Key = 7
+	sum := func(ctx context.Context, found map[channel.Key]v0.Channel) string {
+		GinkgoHelper()
+		h := content.NewHash()
+		Expect(icd.HashChannelTypes(ctx, nil, &h, func(
+			context.Context,
+			gorp.Snapshot,
+			[]channel.Key,
+		) (map[channel.Key]v0.Channel, error) {
+			return found, nil
+		}, []channel.Key{key})).To(Succeed())
+		return h.Sum()
+	}
+	typed := func(name string, dt telem.DataType) map[channel.Key]v0.Channel {
+		return map[channel.Key]v0.Channel{key: {Name: name, DataType: dt}}
+	}
+
+	It("Should change when the data type of a channel changes", func(ctx SpecContext) {
+		Expect(sum(ctx, typed("value", telem.Float64T))).
+			ToNot(Equal(sum(ctx, typed("value", telem.Float32T))))
+	})
+
+	It("Should not change when the name of a channel changes", func(ctx SpecContext) {
+		Expect(sum(ctx, typed("value", telem.Float64T))).
+			To(Equal(sum(ctx, typed("renamed", telem.Float64T))))
+	})
+
+	It("Should mark a channel that does not exist", func(ctx SpecContext) {
+		Expect(sum(ctx, nil)).ToNot(Equal(sum(ctx, typed("value", telem.Float64T))))
+	})
+
+	It("Should return the error of the lookup", func(ctx SpecContext) {
+		h := content.NewHash()
+		Expect(icd.HashChannelTypes(ctx, nil, &h, func(
+			context.Context,
+			gorp.Snapshot,
+			[]channel.Key,
+		) (map[channel.Key]v0.Channel, error) {
+			return nil, query.ErrNotFound
+		}, []channel.Key{key})).To(MatchError(query.ErrNotFound))
 	})
 })

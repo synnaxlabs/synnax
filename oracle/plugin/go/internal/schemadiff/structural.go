@@ -14,15 +14,16 @@ import (
 
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/set"
 )
 
 // StructurallyEqual reports whether two declarations share a persisted shape, resolving
 // each side's references through its own table. It is schemadiff's persisted-shape
-// equality with three tightenings: enums must match member-for-member, the declared
-// field list — omitted fields and their marshal values included — must agree, and the
-// declared defaults must agree. A union's inline variant payloads get the same checks.
-// Wire-compatible enum additions need no migration, but they are still a shape change
-// the history must record.
+// equality with four tightenings: enums must match member-for-member, the declared
+// field list — omitted fields and their marshal values included — must agree, the
+// declared defaults must agree, and the type parameters must agree. A union's inline
+// variant payloads get the same checks. Wire-compatible enum additions need no
+// migration, but they are still a shape change the history must record.
 func StructurallyEqual(
 	old, next resolution.Type, oldTable, newTable *resolution.Table,
 ) bool {
@@ -43,6 +44,7 @@ func StructurallyEqual(
 		}
 	}
 	if !marshalEqual(old, next, oldTable, newTable) || !defaultsEqual(old, next) ||
+		!typeParamsEqual(old, next, oldTable, newTable) ||
 		!inlinePayloadsEqual(old, next, oldTable, newTable) {
 		return false
 	}
@@ -137,6 +139,37 @@ func defaultsEqual(old, next resolution.Type) bool {
 		}
 	}
 	return true
+}
+
+// typeParamsEqual compares the two declarations' type parameters. Go fills a defaulted
+// parameter with its default, so a changed default changes the stored shape.
+func typeParamsEqual(
+	old, next resolution.Type, oldTable, newTable *resolution.Table,
+) bool {
+	oldParams := resolution.TypeParams(old.Form)
+	newParams := resolution.TypeParams(next.Form)
+	if len(oldParams) != len(newParams) {
+		return false
+	}
+	for i, op := range oldParams {
+		np := newParams[i]
+		if op.Optional != np.Optional ||
+			!optionalRefsEqual(op.Constraint, np.Constraint, oldTable, newTable) ||
+			!optionalRefsEqual(op.Default, np.Default, oldTable, newTable) {
+			return false
+		}
+	}
+	return true
+}
+
+func optionalRefsEqual(
+	old, next *resolution.TypeRef, oldTable, newTable *resolution.Table,
+) bool {
+	if old == nil || next == nil {
+		return old == next
+	}
+	return sameDeclaration(*old, *next, oldTable, newTable) &&
+		refsEqual(*old, *next, oldTable, newTable, make(set.Set[string]))
 }
 
 // sameDeclaration reports whether two references name the same declaration of the

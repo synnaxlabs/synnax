@@ -28,27 +28,32 @@ const initialNodes: RFNode[] = [
   },
 ];
 
-const MEMBERS = new Map([["g1", ["m1", "m2"]]]);
+const PARENTS = new Map([
+  ["m1", "g1"],
+  ["m2", "g1"],
+]);
 
 const renderSymbol = (
   props: Partial<Node.NodeProps<GroupBox.Config>> = {},
-  members: ReadonlyMap<string, string[]> = MEMBERS,
+  parents: ReadonlyMap<string, string> = PARENTS,
 ): ReturnType<typeof render> =>
   render(
     <ReactFlowProvider initialNodes={initialNodes}>
       <Haul.Provider>
-        <GroupBox.MembersProvider value={members}>
+        <GroupBox.Parents.Context value={parents}>
           <div data-id="g1">
             <GroupBox.spec.Node
               nodeKey="g1"
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               onLockChange={vi.fn()}
               config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
               {...props}
             />
           </div>
-        </GroupBox.MembersProvider>
+        </GroupBox.Parents.Context>
       </Haul.Provider>
     </ReactFlowProvider>,
   );
@@ -96,16 +101,18 @@ describe("GroupBox.spec.Node", () => {
     const { container, getByText } = render(
       <ReactFlowProvider initialNodes={initialNodes}>
         <Haul.Provider>
-          <GroupBox.MembersProvider value={MEMBERS}>
+          <GroupBox.Parents.Context value={PARENTS}>
             <div data-id="g1">
               <GroupBox.spec.Node
                 nodeKey="g1"
                 selected={false}
+                name=""
+                onNameChange={vi.fn()}
                 onConfigChange={vi.fn()}
                 config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
               />
             </div>
-          </GroupBox.MembersProvider>
+          </GroupBox.Parents.Context>
           <Resize label="grow" nodes={resized({ width: 80, height: 90 })} />
           <Resize label="shrink" nodes={resized({ width: 10, height: 10 })} />
         </Haul.Provider>

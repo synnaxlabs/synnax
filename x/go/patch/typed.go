@@ -216,6 +216,16 @@ func (c Cursor) unchecked() int {
 // entryKey returns the key of the entry that an insert adds, from the JSON form of its
 // value.
 func (c Cursor) entryKey() (string, error) {
+	key, err := c.valueKey()
+	if err == nil && key == "" {
+		err = noKey(c.path)
+	}
+	return key, err
+}
+
+// valueKey returns the key that the JSON form of the action's value holds, or the empty
+// string when it holds none.
+func (c Cursor) valueKey() (string, error) {
 	if key := keyOf(c.value); key != "" {
 		return key, nil
 	}
@@ -223,10 +233,7 @@ func (c Cursor) entryKey() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if key := keyOf(v); key != "" {
-		return key, nil
-	}
-	return "", noKey(c.path)
+	return keyOf(v), nil
 }
 
 // missing returns the error of an action whose path goes through a missing entry. The

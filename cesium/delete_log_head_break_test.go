@@ -20,10 +20,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // headComplete reports whether the head of generation 2 has its header sector.
@@ -75,30 +75,27 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 		"segment of the head", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		db, closeDB := breakOpen(ctx, fs)
-		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11)
 		breakWrite(ctx, db, 20, 21, 22)
 		switchLog(ctx, db, fs, 1_000, minLogFileSize)
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{breakData},
+			nil,
 			(0 * telem.SecondTS).Range(15*telem.SecondTS),
 		)).To(Succeed())
 		closeDB()
 		db, closeDB = breakOpen(ctx, fs)
 		Expect(breakValues(ctx, db)).To(Equal([]int64{20, 21, 22}))
 		keys := []cesium.ChannelKey{breakIdx, breakData}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    breakIdx,
-			Start:    30 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(30, 31),
-			telem.NewSeriesV[int64](30, 31),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, breakIdx, 30*telem.SecondTS,
+			testutil.Types(withIndex(breakIdx, breakData, telem.Int64T)...),
+			telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(30, 31),
+				telem.NewSeriesV[int64](30, 31),
+			}),
+		)).To(Succeed())
 		Expect(breakValues(ctx, db)).To(Equal([]int64{20, 21, 22, 30, 31}))
 		closeDB()
 	})
@@ -107,16 +104,16 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
 			db, closeDB := breakOpen(ctx, fs)
-			createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 			breakWrite(ctx, db, 10, 11, 12, 13, 14, 15, 16)
 			breakWrite(ctx, db, 20, 21, 22)
 			keys := []cesium.ChannelKey{breakIdx, breakData}
 			Expect(db.DeleteTimeRange(
-				ctx, keys, (12 * telem.SecondTS).Range(15*telem.SecondTS),
+				ctx, keys, nil, (12 * telem.SecondTS).Range(15*telem.SecondTS),
 			)).To(Succeed())
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{breakData},
+				nil,
 				(21 * telem.SecondTS).Range(22*telem.SecondTS),
 			)).To(Succeed())
 			switchLog(ctx, db, fs, 1_000, minLogFileSize)
@@ -125,7 +122,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 			Expect(breakValues(ctx, db)).
 				To(Equal([]int64{10, 11, 15, 16, 20, 22}))
 			Expect(db.DeleteTimeRange(
-				ctx, keys, (11 * telem.SecondTS).Range(16*telem.SecondTS),
+				ctx, keys, nil, (11 * telem.SecondTS).Range(16*telem.SecondTS),
 			)).To(Succeed())
 			breakWrite(ctx, db, 12, 13)
 			Expect(breakValues(ctx, db)).

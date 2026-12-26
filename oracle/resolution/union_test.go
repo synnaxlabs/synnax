@@ -38,7 +38,7 @@ var _ = Describe("UnionForm", func() {
 
 	Describe("Variant", func() {
 		It("Should return the variant matching the discriminator value", func() {
-			v := MustBeOk(form.Variant("linear"))
+			v := MustBeOK(form.Variant("linear"))
 			Expect(v.Type.Name).To(Equal("LinearScaleFields"))
 		})
 
@@ -102,7 +102,7 @@ var _ = Describe("RecordFields", func() {
 	}
 
 	It("Should hold the tag of a union that borrows its enum", func() {
-		fields := MustBeOk(resolution.RecordFields(union("test.Type"), table))
+		fields := MustBeOK(resolution.RecordFields(union("test.Type"), table))
 		Expect(fields).To(Equal([]resolution.Field{
 			{Name: "name", Type: resolution.TypeRef{Name: "string"}},
 			{Name: "type", Type: resolution.TypeRef{Name: "test.Type"}},
@@ -123,7 +123,7 @@ var _ = Describe("RecordFields", func() {
 				},
 			},
 		}
-		fields := MustBeOk(resolution.RecordFields(thing, table))
+		fields := MustBeOK(resolution.RecordFields(thing, table))
 		Expect(fields).To(Equal([]resolution.Field{
 			{Name: "key", Type: resolution.TypeRef{Name: "uuid"}},
 			{Name: "value", Type: def},
@@ -165,14 +165,14 @@ var _ = Describe("RecordFields", func() {
 				}},
 			},
 		}
-		fields := MustBeOk(resolution.RecordFields(view, table))
+		fields := MustBeOK(resolution.RecordFields(view, table))
 		Expect(fields).To(Equal([]resolution.Field{
 			{Name: "value", Type: resolution.TypeRef{Name: "string"}},
 		}))
 	})
 
 	It("Should leave out the tag of an unnamed enum", func() {
-		fields := MustBeOk(resolution.RecordFields(union(""), table))
+		fields := MustBeOK(resolution.RecordFields(union(""), table))
 		Expect(fields).To(Equal([]resolution.Field{
 			{Name: "name", Type: resolution.TypeRef{Name: "string"}},
 		}))

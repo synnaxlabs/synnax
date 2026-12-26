@@ -40,36 +40,13 @@ const createSchematic = async (ch: channel.Channel) => {
       {
         key: "value",
         position: { x: 0, y: 0 },
-        config: { variant: "value", channel: ch.key },
+        config: { variant: "readout", channel: ch.key },
       },
     ],
   });
 };
 
 describe("Uses", () => {
-  it("should include each channel that reads an index", async () => {
-    const index = await client.channels.create({
-      name: id.create(),
-      isIndex: true,
-      dataType: "timestamp",
-    });
-    const channels = await client.channels.create(
-      [0, 1].map(() => ({
-        name: id.create(),
-        index: index.key,
-        dataType: "float32" as const,
-      })),
-    );
-    const [result] = await client.channels.retrieve({
-      where: { key: { eq: index.key }, used: { eq: true } },
-      includeUses: true,
-    });
-    const keys = channels.map(({ key }) => String(key)).sort();
-    expect(result.uses).toEqual(
-      keys.map((key) => ({ id: { type: "channel", key }, direction: "read" })),
-    );
-  });
-
   it("should keep only used or only unused channels", async () => {
     const used = await createChannel();
     const unused = await createChannel();
@@ -120,21 +97,32 @@ describe("Uses", () => {
         where: { key: { eq: ch.key }, used: { eq: true } },
         includeUses: true,
       };
-      const list = reader.channels.watch(q);
+      // Only the requests of the watch carry a limit.
+      const list = reader.channels.watch({ ...q, limit: 10 });
       const stop = list.onChange(() => {});
       onTestFinished(stop);
       expect((await list.retrieve()).records).toHaveLength(linked ? 1 : 0);
       const send = spyOnSend(reader);
-      const count = () =>
-        requestsTo(send, "/channel/retrieve").filter(
-          (r) => channel.retrieveRequestZ.parse(r).where?.key?.eq === ch.key,
-        ).length;
-      await list.retrieve();
-      expect(count()).toBe(0);
+      const count = (watched: boolean) =>
+        requestsTo(send, "/channel/retrieve")
+          .map((r) => channel.retrieveRequestZ.parse(r))
+          .filter(
+            ({ where, limit }) =>
+              where?.key?.eq === ch.key && (limit != null) === watched,
+          ).length;
+      // The watch fetches again when any session changes a channel, so poll for a read
+      // that the cache answers.
+      await expect
+        .poll(async () => {
+          const before = count(true);
+          await list.retrieve();
+          return count(true) - before;
+        })
+        .toBe(0);
       for (const n of [1, 2, 3]) {
         if (n === 3) stop();
         expect(await reader.channels.retrieve(q)).toHaveLength(linked ? 1 : 0);
-        expect(count()).toBe(n);
+        expect(count(false)).toBe(n);
       }
     },
   );

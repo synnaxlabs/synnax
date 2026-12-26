@@ -18,12 +18,20 @@ import {
   type Order,
   type Where,
 } from "@/can/bus/types.gen";
+import { project } from "@/project";
 import { rack } from "@/rack";
+
+/**
+ * Lines checks the typed lines of a Where against a record. A null entry marks a line
+ * that only the Core can check.
+ */
+export type Lines = filter.Lines<Bus, Where, "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Bus,
   Where,
-  "key" | "name" | "rack"
+  "key" | "name" | "rack",
+  keyof Lines
 >({
   key: filter.matchesSet,
   name: filter.matchesString,
@@ -32,16 +40,17 @@ const matcher = /* @__PURE__ */ filter.createMatcher<
 
 /**
  * @returns whether the record matches where. An absent where matches every record.
+ * @throws {Error} if where is server-computed, since only the Core can check it.
  */
-export const matches = (record: Bus, where?: Where): boolean =>
-  matcher.matches({}, record, where);
+export const matches: (lines: Lines, record: Bus, where?: Where) => boolean =
+  matcher.matches;
 
 /**
- * @returns whether only the Core can check where, because it holds a regex. An absent
- * where is not server-computed.
+ * @returns whether only the Core can check where, because it holds a regex or a line
+ * whose entry in lines is null. An absent where is not server-computed.
  */
-export const serverComputed = (where?: Where): boolean =>
-  matcher.serverComputed({}, where);
+export const serverComputed: (lines: Lines, where?: Where) => boolean =
+  matcher.serverComputed;
 
 const inputsShape = {
   /** key selects by key. */
@@ -50,6 +59,8 @@ const inputsShape = {
   name: filter.stringInputZ.exactOptional(),
   /** rack selects by rack. */
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
+  /** projects matches the buses in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -82,11 +93,11 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
       ...options,
     })
     .transform((input) =>
-      filter.split(input, ["and", "or", "not", "key", "name", "rack"]),
+      filter.split(input, ["and", "or", "not", "key", "name", "rack", "projects"]),
     );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "rack", "name"];
+export const LIST_FIELDS: readonly string[] = ["key", "rack", "name", "project"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Bus): Cursor => ({ key: record.key }),

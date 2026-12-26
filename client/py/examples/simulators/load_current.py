@@ -29,15 +29,8 @@ class LoadCurrentSimDAQ(SimDAQ):
         self.log("Creating channels...")
         client = self.client
 
-        self.daq_time = client.channels.create(
-            name="daq_time",
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-
         client.channels.create(
             name="load_current",
-            index=self.daq_time.key,
             data_type=sy.DataType.FLOAT32,
             retrieve_if_name_exists=True,
         )
@@ -57,13 +50,7 @@ class LoadCurrentSimDAQ(SimDAQ):
         )
 
         now = sy.Timestamp.now()
-        client.write(
-            now,
-            {
-                self.daq_time.name: [now],
-                "load_current": [0.0],
-            },
-        )
+        client.write(now, {"time": now, "load_current": 0.0})
         self.log("Channels created successfully")
 
     @override
@@ -76,7 +63,7 @@ class LoadCurrentSimDAQ(SimDAQ):
 
         with self.client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[self.daq_time.name, "load_current"],
+            channels=["load_current"],
             name="Load Current Sim DAQ",
         ) as writer:
             while self._running and loop.wait():
@@ -85,7 +72,7 @@ class LoadCurrentSimDAQ(SimDAQ):
 
                 writer.write(
                     {
-                        self.daq_time.name: sy.Timestamp.now(),
+                        "time": sy.Timestamp.now(),
                         "load_current": noisy_current,
                     }
                 )

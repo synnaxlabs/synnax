@@ -19,7 +19,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	symbolv4 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v4"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
@@ -44,11 +44,11 @@ type overrides struct {
 	named map[string]int
 }
 
-// apply makes each custom node of old with state overrides a symbol node in s, with the
-// look that its overrides drew: an enumeration with their entry colors, or a copy of
-// its symbol when an enumeration cannot carry them. A custom actuator whose symbol does
-// not actuate gets a copy that does. A node whose overrides equal its symbol, or whose
-// symbol is gone, gets neither.
+// apply gives each custom node of old with state overrides, in s, the look that its
+// overrides drew: an enumeration with their entry colors, or a copy of its symbol when
+// an enumeration cannot carry them. A custom actuator whose symbol does not actuate
+// gets a copy that does. A node whose overrides equal its symbol, or whose symbol is
+// gone, gets neither. s must be old lifted to v14.
 func (o *overrides) apply(ctx context.Context, s *Schematic, old v13.Schematic) error {
 	for i, n := range old.Nodes {
 		states := stateOverrides(n.Config)
@@ -56,10 +56,7 @@ func (o *overrides) apply(ctx context.Context, s *Schematic, old v13.Schematic) 
 		if len(states) == 0 && !actuator {
 			continue
 		}
-		cfg, _, err := SymbolNode(n.Config)
-		if err != nil {
-			return err
-		}
+		cfg := as[SymbolNodeConfig](s.Nodes[i].Config.Variant)
 		ref, ok := cfg.Spec.Variant.(symbol.CustomRef)
 		if ok && o.retrievable(symbol.Symbol{Key: ref.Key}.ResourceID()) {
 			src, found, err := retrieveSymbol(ctx, o.tx, ref.Key)
@@ -73,6 +70,7 @@ func (o *overrides) apply(ctx context.Context, s *Schematic, old v13.Schematic) 
 					src,
 					states,
 					actuator,
+					s.Nodes[i].Name,
 					s.Name,
 				); err != nil {
 					return errors.Wrapf(err, "node %s", n.Key)
@@ -94,6 +92,7 @@ func (o *overrides) node(
 	src symbol.Symbol,
 	states []symbolv4.State,
 	actuator bool,
+	name string,
 	schematic string,
 ) (SymbolNodeConfig, error) {
 	actuated := actuator && !actuates(src.Data)
@@ -145,8 +144,7 @@ func (o *overrides) node(
 	if recolored == nil {
 		return cfg, nil
 	}
-	name := src.Name + ": " + labelOr(cfg.Label.Label, schematic)
-	e, err := o.intern(ctx, name, recolored)
+	e, err := o.intern(ctx, src.Name+": "+nameOr(name, schematic), recolored)
 	if err != nil {
 		return SymbolNodeConfig{}, err
 	}
@@ -202,7 +200,7 @@ func (o *overrides) copy(
 	if !(c.Data.Scale > 0) {
 		c.Data.Scale = 1
 	}
-	if err = o.create(ctx, &c); err != nil {
+	if err := o.create(ctx, &c); err != nil {
 		return uuid.Nil(), err
 	}
 	o.copies[id] = c.Key

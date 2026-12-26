@@ -223,11 +223,7 @@ func (c *Contains[T]) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (o Ordered[T]) EncodeOrc(w *orc.Writer) error {
-	if m, ok := any(o.Eq).(orc.SelfEncoder); ok {
-		if err := m.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := json.Marshal(o.Eq)
 		if err != nil {
 			return err
@@ -253,44 +249,28 @@ func (o Ordered[T]) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if m, ok := any(o.Gt).(orc.SelfEncoder); ok {
-		if err := m.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := json.Marshal(o.Gt)
 		if err != nil {
 			return err
 		}
 		w.WriteWithLen(b)
 	}
-	if m, ok := any(o.Gte).(orc.SelfEncoder); ok {
-		if err := m.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := json.Marshal(o.Gte)
 		if err != nil {
 			return err
 		}
 		w.WriteWithLen(b)
 	}
-	if m, ok := any(o.Lt).(orc.SelfEncoder); ok {
-		if err := m.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := json.Marshal(o.Lt)
 		if err != nil {
 			return err
 		}
 		w.WriteWithLen(b)
 	}
-	if m, ok := any(o.Lte).(orc.SelfEncoder); ok {
-		if err := m.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := json.Marshal(o.Lte)
 		if err != nil {
 			return err
@@ -302,11 +282,7 @@ func (o Ordered[T]) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (o *Ordered[T]) DecodeOrc(r *orc.Reader) error {
-	if m, ok := any(&o.Eq).(orc.SelfDecoder); ok {
-		if err := m.DecodeOrc(r); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := r.ReadWithLen()
 		if err != nil {
 			return err
@@ -343,11 +319,7 @@ func (o *Ordered[T]) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
-	if m, ok := any(&o.Gt).(orc.SelfDecoder); ok {
-		if err := m.DecodeOrc(r); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := r.ReadWithLen()
 		if err != nil {
 			return err
@@ -356,11 +328,7 @@ func (o *Ordered[T]) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 	}
-	if m, ok := any(&o.Gte).(orc.SelfDecoder); ok {
-		if err := m.DecodeOrc(r); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := r.ReadWithLen()
 		if err != nil {
 			return err
@@ -369,11 +337,7 @@ func (o *Ordered[T]) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 	}
-	if m, ok := any(&o.Lt).(orc.SelfDecoder); ok {
-		if err := m.DecodeOrc(r); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := r.ReadWithLen()
 		if err != nil {
 			return err
@@ -382,11 +346,7 @@ func (o *Ordered[T]) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 	}
-	if m, ok := any(&o.Lte).(orc.SelfDecoder); ok {
-		if err := m.DecodeOrc(r); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := r.ReadWithLen()
 		if err != nil {
 			return err
@@ -400,11 +360,7 @@ func (o *Ordered[T]) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Set[T]) EncodeOrc(w *orc.Writer) error {
-	if m, ok := any(s.Eq).(orc.SelfEncoder); ok {
-		if err := m.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := json.Marshal(s.Eq)
 		if err != nil {
 			return err
@@ -435,11 +391,7 @@ func (s Set[T]) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (s *Set[T]) DecodeOrc(r *orc.Reader) error {
-	if m, ok := any(&s.Eq).(orc.SelfDecoder); ok {
-		if err := m.DecodeOrc(r); err != nil {
-			return err
-		}
-	} else {
+	{
 		b, err := r.ReadWithLen()
 		if err != nil {
 			return err

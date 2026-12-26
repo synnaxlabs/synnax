@@ -55,7 +55,7 @@ TEST(Server, RoundTrips) {
     security.server_trust = trust;
     server.connection.security = security;
     server.reads.push_back(
-        Read{.key = "4", .node = "nsu=urn:plc;s=Temp", .index = 3, .channel = 4}
+        Read{.key = "4", .node = "nsu=urn:plc;s=Temp", .channel = 4}
     );
     server.writes.push_back(
         Write{.key = "5", .node = "nsu=urn:plc;s=Valve", .channel = 5}
@@ -73,7 +73,7 @@ TEST(Server, RoundTrips) {
         std::get<PinnedTrust>(parsed_security.server_trust).certificate,
         trust.certificate
     );
-    ASSERT_EQ(parsed.reads.at(0).index, 3);
+    ASSERT_EQ(parsed.reads.at(0).node, "nsu=urn:plc;s=Temp");
     ASSERT_EQ(parsed.writes.at(0).node, "nsu=urn:plc;s=Valve");
 }
 
@@ -136,7 +136,7 @@ TEST(Server, RoundTripsProto) {
     security.client_certificate = x::uuid::create();
     server.connection.security = security;
     server.reads.push_back(
-        Read{.node = "nsu=urn:plc;s=Temp", .field = "a.b", .index = 3, .channel = 4}
+        Read{.node = "nsu=urn:plc;s=Temp", .field = "a.b", .channel = 4}
     );
     server.writes.push_back(Write{.node = "i=2258", .channel = 5});
     x::testutil::expect_proto_round_trip(server);

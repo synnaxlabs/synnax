@@ -16,6 +16,30 @@ import (
 	"github.com/synnaxlabs/x/patch"
 )
 
+// Patch applies the path action at c, which is not done, to the value.
+func (b *Bounds) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "lower":
+		return patch.Value(&b.Lower, c.Next())
+	case "upper":
+		return patch.Value(&b.Upper, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cb *ClosedBounds) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "lower":
+		return patch.Value(&cb.Lower, c.Next())
+	case "upper":
+		return patch.Value(&cb.Upper, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
 // HashContent writes the content of the value to h, without its keys.
 func (cb *ClosedBounds) HashContent(h *content.Hash) {
 	h.Float(cb.Lower)

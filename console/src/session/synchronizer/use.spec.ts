@@ -50,6 +50,14 @@ const createGatedEntries = (calls: string[], gate: Promise<void>) => [
   },
 ];
 
+// Waits for the first check to name the cluster. A hook that renders before it sees
+// an extra pass once the key arrives.
+const waitForClusterKey = async (client: Client): Promise<void> => {
+  await expect
+    .poll(() => client.connection.status.details.clusterKey !== "")
+    .toBe(true);
+};
+
 // Renders a synchronizer with one listener, and waits for it to listen. ended reads
 // whether the listener ended.
 const renderListener = async (client: Client) => {
@@ -95,11 +103,55 @@ const renderCounter = async (client: Client) => {
   return { result, reconciles: () => count };
 };
 
+// Creates a client whose stream went live before the first check named the cluster.
+// publish sends the status with the given cluster key to the hook.
+const createKeylessClient = async () => {
+  const local = createTestClient();
+  await local.connect();
+  const live = local.connection.status;
+  if (live.variant === "error") throw new Error(live.message);
+  const early = { ...live, details: { ...live.details, epoch: 1, clusterKey: "" } };
+  vi.spyOn(local.connection, "status", "get").mockReturnValue(early);
+  const listeners: Array<(status: connection.Status) => void> = [];
+  vi.spyOn(local.connection, "onChange").mockImplementation((listener) => {
+    listeners.push(listener);
+    return () => {};
+  });
+  const publish = (clusterKey: string): void =>
+    listeners.forEach((l) =>
+      l({ ...early, details: { ...early.details, clusterKey } }),
+    );
+  return { local, publish, clusterKey: live.details.clusterKey };
+};
+
+// Renders a synchronizer whose pass n waits on gates[n]. passes reads how many passes
+// started.
+const renderGated = async (client: Client, gates: PromiseWithResolvers<void>[]) => {
+  let count = 0;
+  const { wrapper } = await createConsoleWrapper({ client });
+  const { result } = renderHook(
+    () =>
+      Synchronizer.use([
+        {
+          name: "gated",
+          use: () => ({
+            reconcile: async () => {
+              await gates[count++].promise;
+            },
+          }),
+        },
+      ]),
+    { wrapper },
+  );
+  return { result, passes: () => count };
+};
+
 describe("Synchronizer.use", () => {
   it("should run reconciles sequentially in declaration order", async () => {
     const calls: string[] = [];
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
+    await waitForClusterKey(client);
     renderHook(() => Synchronizer.use(createGatedEntries(calls, gate)), { wrapper });
     await waitFor(() => expect(calls).toContain("first:start"));
     expect(calls).not.toContain("second");
@@ -112,6 +164,7 @@ describe("Synchronizer.use", () => {
     const calls: string[] = [];
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
+    await waitForClusterKey(client);
     const { unmount } = renderHook(
       () => Synchronizer.use(createGatedEntries(calls, gate)),
       { wrapper },
@@ -157,6 +210,7 @@ describe("Synchronizer.use", () => {
       const calls: string[] = [];
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       const { wrapper } = await createConsoleWrapper({ client: closing });
+      await waitForClusterKey(closing);
       renderHook(
         () =>
           Synchronizer.use([
@@ -312,12 +366,54 @@ describe("Synchronizer.use", () => {
     await waitFor(() => expect(result.current).toBe(true));
   });
 
+  it("should reconcile again when the first check names the cluster after contact", async () => {
+    const { local, publish, clusterKey } = await createKeylessClient();
+    const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    gates[0].resolve();
+    const { result, passes } = await renderGated(local, gates);
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(passes()).toEqual(1);
+    publish(clusterKey);
+    await waitFor(() => expect(result.current).toBe(false));
+    expect(passes()).toEqual(2);
+    gates[1].resolve();
+    await waitFor(() => expect(result.current).toBe(true));
+    publish(clusterKey);
+    await scheduler.nextTask();
+    expect(passes()).toEqual(2);
+    await local.close();
+  });
+
+  it("should not verify when a keyless pass ends after the key arrives", async () => {
+    const { local, publish, clusterKey } = await createKeylessClient();
+    const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const { result, passes } = await renderGated(local, gates);
+    await waitFor(() => expect(passes()).toEqual(1));
+    publish(clusterKey);
+    await waitFor(() => expect(passes()).toEqual(2));
+    gates[0].resolve();
+    await gates[0].promise;
+    await scheduler.nextTask();
+    expect(result.current).toBe(false);
+    gates[1].resolve();
+    await waitFor(() => expect(result.current).toBe(true));
+    await local.close();
+  });
+
   it("should verify when the Core denies the stream of changes", async () => {
     const denied = await createTestClientWithPolicy(client, {
       name: "test",
       objects: [label.resourceID("")],
       actions: ["retrieve"],
     });
+    // A denial before the first check would add a pass once the check names the
+    // cluster.
+    await expect
+      .poll(() => {
+        const { streamDenied, clusterKey } = denied.connection.status.details;
+        return streamDenied && clusterKey !== "";
+      })
+      .toBe(true);
     const { result, reconciles } = await renderCounter(denied);
     await waitFor(() => expect(result.current).toBe(true));
     expect(denied.connection.status.details.streamDenied).toBe(true);

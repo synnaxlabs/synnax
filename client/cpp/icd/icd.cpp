@@ -14,6 +14,9 @@
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/icd/proto.gen.h"
 
+#include "core/pkg/api/icd/pb/icd.pb.h"
+#include "core/pkg/transport/grpc/icd/icd.pb.h"
+
 namespace synnax::icd {
 std::pair<ICD, x::errors::Error> Client::retrieve(const Key &key) const {
     const Where where{.key = key};
@@ -45,7 +48,7 @@ x::errors::Error Client::create(ICD &ic) const {
     grpc::icd::CreateRequest req;
     auto [pb, pb_err] = ic.to_proto();
     if (pb_err) return pb_err;
-    *req.add_icds() = pb;
+    *req.add_icds() = std::move(pb);
     auto [res, err] = this->create_client->send("/icd/create", req);
     if (err) return err;
     if (res.icds_size() == 0) return errors::unexpected_missing_error("ICD");

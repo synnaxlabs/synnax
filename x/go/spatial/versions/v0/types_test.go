@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/patch"
 	v0 "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -66,7 +67,51 @@ var _ = Describe("StickyXY", func() {
 	})
 })
 
+var _ = Describe("Bounds", func() {
+	DescribeTable("Should change one end through a path",
+		func(end string, expected v0.Bounds) {
+			Expect(patch.Apply(v0.Bounds{Lower: 1, Upper: 5}, patch.Set{
+				Path:  []string{end},
+				Value: float64(3),
+			})).To(Equal(expected))
+		},
+		Entry("lower", "lower", v0.Bounds{Lower: 3, Upper: 5}),
+		Entry("upper", "upper", v0.Bounds{Lower: 1, Upper: 3}),
+	)
+
+	It("Should refuse a path to a field it lacks", func() {
+		Expect(patch.Apply(v0.Bounds{Lower: 1, Upper: 5}, patch.Set{
+			Path:  []string{"middle"},
+			Value: float64(3),
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("middle")),
+		))
+	})
+})
+
 var _ = Describe("ClosedBounds", func() {
+	DescribeTable("Should change one end through a path",
+		func(end string, expected v0.ClosedBounds) {
+			Expect(patch.Apply(v0.ClosedBounds{Lower: 1, Upper: 5}, patch.Set{
+				Path:  []string{end},
+				Value: float64(3),
+			})).To(Equal(expected))
+		},
+		Entry("lower", "lower", v0.ClosedBounds{Lower: 3, Upper: 5}),
+		Entry("upper", "upper", v0.ClosedBounds{Lower: 1, Upper: 3}),
+	)
+
+	It("Should refuse a path to a field it lacks", func() {
+		Expect(patch.Apply(v0.ClosedBounds{Lower: 1, Upper: 5}, patch.Set{
+			Path:  []string{"middle"},
+			Value: float64(3),
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("middle")),
+		))
+	})
+
 	It("Should accept a lower below the upper", func() {
 		Expect(v0.ClosedBounds{Lower: -10, Upper: 10}.Validate()).To(Succeed())
 	})

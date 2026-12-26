@@ -161,6 +161,7 @@ describe("Tank nozzles", () => {
       source: { node, param },
       target: { node: "v", param: "1" },
       zIndex: 0,
+      name: "",
       config: { variant: "pipe", strokeWidth: 2, segments: [], bends: [] } as never,
     });
 

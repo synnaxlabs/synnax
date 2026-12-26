@@ -289,12 +289,11 @@ def run(
     runner: str,
     control: Control | None,
     store: ParameterStore,
-    notices: Notices | None = None,
 ) -> None:
     """One connected session, sampling until something breaks. Returning hands control
     back to main(), which connects again; nothing here is fatal."""
     client = connect(args, names, control, store)
-    notices = notices or Notices()
+    notices = Notices()
     print(f"reporting {sorted(names.values())}", flush=True)
     psutil.cpu_percent(None)
     loop = sy.Loop(INTERVAL)

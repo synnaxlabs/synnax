@@ -25,6 +25,7 @@ import {
   createAsyncSynnaxWrapper,
   expectMultiple,
   expectMultipleRename,
+  expectRename,
   renderHookSuspended,
 } from "@/testutil";
 
@@ -67,12 +68,16 @@ describe("lineplot queries", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
+  // A client that did not create the line plots holds none of them in its cache.
+  const createColdWrapper = async () =>
+    await createAsyncSynnaxWrapper({ client: createTestClient() });
+
   describe("use", () => {
     it("should retrieve a line plot by key", async () => {
       const project = await client.projects.create({
         name: "test_project",
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "retrieve_test",
       });
@@ -90,11 +95,24 @@ describe("lineplot queries", () => {
       expect(result.current?.name).toEqual("retrieve_test");
     });
 
+    it("should fetch a line plot that the cache does not hold", async () => {
+      const project = await client.projects.create({ name: "test_project" });
+      const plot = await client.linePlots.create({
+        project: project.key,
+        name: "fetch_test",
+      });
+      const { result } = await renderHookSuspended(
+        () => LinePlot.use({ key: plot.key }),
+        { wrapper: await createColdWrapper() },
+      );
+      await waitFor(() => expect(result.current?.name).toEqual("fetch_test"));
+    });
+
     it("should cache retrieved line plots", async () => {
       const project = await client.projects.create({
         name: "cache_project",
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "cached_plot",
       });
@@ -117,7 +135,7 @@ describe("lineplot queries", () => {
   describe("useMultiple", () => {
     const createPlot = async () => {
       const project = await client.projects.create({ name: "test_project" });
-      return await client.lineplots.create({
+      return await client.linePlots.create({
         project: project.key,
         name: `plot_${uuid.create()}`,
       });
@@ -128,12 +146,18 @@ describe("lineplot queries", () => {
       await expectMultiple(LinePlot.useMultiple, [a.key, b.key], wrapper);
     });
 
+    it("should fetch line plots that the cache does not hold", async () => {
+      const [a, b] = await Promise.all([createPlot(), createPlot()]);
+      const cold = await createColdWrapper();
+      await expectMultiple(LinePlot.useMultiple, [a.key, b.key], cold);
+    });
+
     it("should update when one of the line plots is renamed", async () => {
       const [a, b] = await Promise.all([createPlot(), createPlot()]);
       await expectMultipleRename(
         LinePlot.useMultiple,
         [a.key, b.key],
-        async (key, name) => await client.lineplots.rename(key, name),
+        async (key, name) => await client.linePlots.rename(key, name),
         wrapper,
       );
     });
@@ -160,7 +184,7 @@ describe("lineplot queries", () => {
       expect(result.current.data?.name).toEqual("created_plot");
       expect(result.current.data?.project).toEqual(project.key);
 
-      const retrieved = await client.lineplots.retrieve(key);
+      const retrieved = await client.linePlots.retrieve(key);
       expect(retrieved.name).toEqual("created_plot");
     });
 
@@ -196,34 +220,13 @@ describe("lineplot queries", () => {
       const project = await client.projects.create({
         name: "rename_project",
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "original_name",
       });
 
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = LinePlot.use({ key: plot.key });
-          const rename = LinePlot.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
-      );
-
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_name");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: plot.key,
-          name: "renamed_plot",
-        });
-      });
-
-      await waitFor(() =>
-        expect(result.current.retrieve?.name).toEqual("renamed_plot"),
-      );
-      const retrieved = await client.lineplots.retrieve(plot.key);
+      await expectRename(LinePlot, wrapper, plot.key, "original_name", "renamed_plot");
+      const retrieved = await client.linePlots.retrieve(plot.key);
       expect(retrieved.name).toEqual("renamed_plot");
     });
 
@@ -231,7 +234,7 @@ describe("lineplot queries", () => {
       const project = await client.projects.create({
         name: "rename_cache_project",
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "cache_original",
       });
@@ -263,7 +266,7 @@ describe("lineplot queries", () => {
       const project = await client.projects.create({
         name: "delete_project",
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: project.key,
         name: "delete_single",
       });
@@ -274,18 +277,18 @@ describe("lineplot queries", () => {
         await result.current.updateAsync(plot.key);
       });
       expect(result.current.variant).toEqual("success");
-      await expect(client.lineplots.retrieve(plot.key)).rejects.toThrow(NotFoundError);
+      await expect(client.linePlots.retrieve(plot.key)).rejects.toThrow(NotFoundError);
     });
 
     it("should delete multiple line plots", async () => {
       const project = await client.projects.create({
         name: "delete_multi_project",
       });
-      const plot1 = await client.lineplots.create({
+      const plot1 = await client.linePlots.create({
         project: project.key,
         name: "delete_multi_1",
       });
-      const plot2 = await client.lineplots.create({
+      const plot2 = await client.linePlots.create({
         project: project.key,
         name: "delete_multi_2",
       });
@@ -298,8 +301,8 @@ describe("lineplot queries", () => {
 
       expect(result.current.variant).toEqual("success");
 
-      await expect(client.lineplots.retrieve(plot1.key)).rejects.toThrow(NotFoundError);
-      await expect(client.lineplots.retrieve(plot2.key)).rejects.toThrow(NotFoundError);
+      await expect(client.linePlots.retrieve(plot1.key)).rejects.toThrow(NotFoundError);
+      await expect(client.linePlots.retrieve(plot2.key)).rejects.toThrow(NotFoundError);
     });
   });
 
@@ -308,7 +311,7 @@ describe("lineplot queries", () => {
       const proj = await client.projects.create({
         name: `dispatch_ws_${uuid.create()}`,
       });
-      return await client.lineplots.create({
+      return await client.linePlots.create({
         project: proj.key,
         name: "dispatch_test",
       });
@@ -547,7 +550,7 @@ describe("lineplot queries", () => {
       const proj = await client.projects.create({
         name: `selector_ws_${uuid.create()}`,
       });
-      return await client.lineplots.create({
+      return await client.linePlots.create({
         project: proj.key,
         name: "selector_test",
       });
@@ -806,6 +809,43 @@ describe("lineplot queries", () => {
       });
     });
 
+    it("useLine labels a line whose y channel is deleted, unless the user named it", async () => {
+      const created = await createPlot();
+      const channel = await createChannel();
+      const line = {
+        yAxis: "y1" as const,
+        yChannel: channel,
+        strokeWidth: 2,
+        aggregation: "min_max" as const,
+        detail: "medium" as const,
+      };
+      const { result } = await loadAndUse(created.key, () => ({
+        keys: LinePlot.useLineKeys({ key: created.key }),
+        dispatch: LinePlot.useDispatch(),
+      }));
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: created.key,
+          actions: [
+            lineplotClient.setLine({ line: { ...line, key: "auto" } }),
+            lineplotClient.setLine({ line: { ...line, key: "own", label: "Feed" } }),
+          ],
+        });
+      });
+      await waitFor(() => expect(result.current.keys).toEqual(["auto", "own"]));
+      const { result: labels } = renderHook(
+        () =>
+          ["auto", "own"].map(
+            (lineKey) => LinePlot.useLine({ key: created.key, lineKey }).label,
+          ),
+        { wrapper },
+      );
+      const { name } = await client.channels.retrieve(channel);
+      await waitFor(() => expect(labels.current).toEqual([name, "Feed"]));
+      await act(async () => await client.channels.delete(channel));
+      await waitFor(() => expect(labels.current).toEqual(["Deleted channel", "Feed"]));
+    });
+
     it("useRules / useRule reflect setRule and removeRule", async () => {
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
@@ -1056,15 +1096,9 @@ describe("lineplot queries", () => {
 
     it("useXAxis returns the value kind of a non-timestamp channel", async () => {
       const suffix = uuid.create().replace(/-/g, "");
-      const index = await client.channels.create({
-        name: `lp_idx_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const data = await client.channels.create({
         name: `lp_data_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
@@ -1157,7 +1191,7 @@ describe("lineplot queries", () => {
       const proj = await client.projects.create({
         name: `stability_ws_${uuid.create()}`,
       });
-      return await client.lineplots.create({
+      return await client.linePlots.create({
         project: proj.key,
         name: "stability_test",
       });
@@ -1537,20 +1571,13 @@ describe("lineplot queries", () => {
 
     it("useLine keeps a stable reference when a different line changes", async () => {
       const suffix = uuid.create().replace(/-/g, "");
-      const index = await client.channels.create({
-        name: `lnstab_idx_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const chA = await client.channels.create({
         name: `lnstab_a_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const chB = await client.channels.create({
         name: `lnstab_b_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const created = await createPlot();
       const lineA = lineplotClient.lineKey(created.key, {
@@ -1764,7 +1791,7 @@ describe("lineplot queries", () => {
       const stored = { type: "named" as const, key: shown.key };
       const yChannel = await createChannel();
       const proj = await client.projects.create({ name: `color_ws_${uuid.create()}` });
-      const plot = await client.lineplots.create({ project: proj.key, name: "colors" });
+      const plot = await client.linePlots.create({ project: proj.key, name: "colors" });
       const lineKey = lineplotClient.lineKey(plot.key, {
         yAxis: "y1",
         yChannel,

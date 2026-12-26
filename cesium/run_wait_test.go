@@ -30,14 +30,10 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 				ctx,
 				"",
 				cesium.WithFS(xfs.NewMem()),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)
 		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 	})
 
 	It("Should return the error of the caller's context from a writer open at its "+
@@ -48,6 +44,7 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 			Channels: []cesium.ChannelKey{1},
 			Clock:    1,
 			Start:    telem.SecondTS,
+			Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
 		})).Error().To(MatchError(context.DeadlineExceeded))
 	})
 
@@ -59,8 +56,6 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 		Consistently(deleted).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		stop := GoRun(ctx, db.Run)
 		Eventually(deleted).Should(Receive(Succeed()))
-		Expect(db.RetrieveChannel(ctx, 1)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
 		Expect(stop()).To(Succeed())
 	})
 

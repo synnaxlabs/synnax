@@ -161,7 +161,6 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
   config,
   await configureRead(client, config.channels, {
     kind: "counterInput",
-    prefix: "ctr",
     dataType: "float64",
     keyOf: (c) => c.port.toString(),
     name: COUNTER_INPUT.name,
@@ -175,4 +174,5 @@ export const CounterRead = Task.wrapForm({
   deployConfigZ: deployCounterReadConfigZ,
   type: "ni_counter_read",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -19,7 +20,14 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "core/pkg/service/http/auth/pb/http_auth.pb.h"
+namespace service::http_auth::pb {
+class Auth;
+class AuthApiKeyHeaderPayload;
+class AuthApiKeyQueryParamPayload;
+class AuthBasicPayload;
+class AuthBearerPayload;
+class AuthNonePayload;
+}
 
 namespace synnax::http::auth {
 
@@ -59,8 +67,8 @@ struct BasicAuth {
     std::string type = "basic";
     /// @brief username is the user name to authenticate with.
     std::string username;
-    /// @brief password is the secret that holds the password.
-    ::synnax::secret::Key password;
+    /// @brief password is the secret that holds the password. Absent for no password.
+    std::optional<::synnax::secret::Key> password;
 
     static BasicAuth parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

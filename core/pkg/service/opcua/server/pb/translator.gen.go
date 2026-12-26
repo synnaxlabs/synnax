@@ -200,7 +200,6 @@ func ReadToPB(r server.Read) (*Read, error) {
 		Key:     r.Key,
 		Node:    r.Node,
 		Field:   r.Field,
-		Index:   uint32(r.Index),
 		Channel: uint32(r.Channel),
 	}
 	return pb, nil
@@ -219,7 +218,6 @@ func ReadFromPB(pb *Read) (server.Read, error) {
 	r.Key = pb.Key
 	r.Node = pb.Node
 	r.Field = pb.Field
-	r.Index = channel.Key(pb.Index)
 	r.Channel = channel.Key(pb.Channel)
 	defaults.FillGroups(&r)
 	return r, nil
@@ -1233,7 +1231,6 @@ func ReadUnresolvedToPB(r server.ReadUnresolved) (*UnresolvedReadPayload, error)
 		Key:     r.Key,
 		Node:    r.Node,
 		Field:   r.Field,
-		Index:   uint32(r.Index),
 		Channel: uint32(r.Channel),
 	}
 	return pb, nil
@@ -1252,7 +1249,6 @@ func ReadUnresolvedFromPB(pb *UnresolvedReadPayload) (server.ReadUnresolved, err
 	r.Key = pb.Key
 	r.Node = pb.Node
 	r.Field = pb.Field
-	r.Index = channel.Key(pb.Index)
 	r.Channel = channel.Key(pb.Channel)
 	defaults.FillGroups(&r)
 	return r, nil

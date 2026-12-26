@@ -11,7 +11,7 @@ import { errors, id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError, UploadRejectedError } from "@/index";
-import { createTestClient, newIndexedPair } from "@/testutil";
+import { createTestClient, newStoredChannel } from "@/testutil";
 
 const client = createTestClient();
 
@@ -34,7 +34,7 @@ describe("sift.upload", async () => {
     where: { embedded: { eq: true }, integrations: { any: ["sift"] } },
   });
   const env = await createEnvironment(embedded.key);
-  const [, data] = await newIndexedPair(client);
+  const data = await newStoredChannel(client);
 
   it("should return the key of the status that reports a range upload", async () => {
     const end = TimeStamp.now().sub(TimeSpan.SECOND);

@@ -11,7 +11,6 @@ import type { status } from "@synnaxlabs/client";
 import {
   type Aggregation,
   type bounds,
-  type color,
   type destructor,
   id,
   MultiSeries,
@@ -23,8 +22,6 @@ import {
 import * as z from "zod";
 
 import {
-  type BooleanSourceSpec,
-  type ColorSourceSpec,
   type Edge,
   type LookBack,
   type NumberSourceSpec,
@@ -101,13 +98,6 @@ export class TestSource<V> implements Source<V>, Telem {
 export const source = <V>(initialValue: V): TestSource<V> =>
   new TestSource(initialValue);
 
-export const booleanSourceSpec = (source: TestSource<boolean>): BooleanSourceSpec => ({
-  type: TestSource.TYPE,
-  props: { testId: source.id },
-  variant: "source",
-  valueType: "boolean",
-});
-
 export const numberSourceSpec = (source: TestSource<number>): NumberSourceSpec => ({
   type: TestSource.TYPE,
   props: { testId: source.id },
@@ -129,13 +119,6 @@ export const seriesSourceSpec = (
   props: { testId: source.id },
   variant: "source",
   valueType: "series",
-});
-
-export const colorSourceSpec = (source: TestSource<color.Color>): ColorSourceSpec => ({
-  type: TestSource.TYPE,
-  props: { testId: source.id },
-  variant: "source",
-  valueType: "color",
 });
 
 /** @returns the spec of a test source that holds one float64 series of data. */

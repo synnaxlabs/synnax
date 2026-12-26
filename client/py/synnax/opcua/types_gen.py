@@ -45,6 +45,21 @@ class BaseChannel(BaseModel):
         return hash(self.key)
 
 
+class TimeNode(BaseModel):
+    """Is the OPC UA node that gives the time of each read of a task.
+
+    Attributes:
+        node_id: Is the OPC UA node ID of the node that gives the time.
+        node_name: Is the browse name of the node.
+        field: Is the path to a member of the node's structure value. Names join with
+            '.', and '&' escapes the next character. Empty reads the whole value.
+    """
+
+    node_id: str = ""
+    node_name: str = ""
+    field: str = ""
+
+
 class ScanConfig(task.ScanConfig):
     """Configures an OPC UA scan task."""
 
@@ -78,13 +93,11 @@ class ReadChannel(BaseChannel):
 
     Attributes:
         channel: Is the Synnax channel that samples are written to.
-        is_index: Is true when the channel's Synnax channel is the task's index.
         field: Is the path to a member of the node's structure value. Names join with
             '.', and '&' escapes the next character. Empty reads the whole value.
     """
 
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    is_index: bool = False
     field: str = ""
 
     @_override
@@ -115,6 +128,8 @@ class ReadConfig(task.ReadConfig):
         device: Is the key of the OPC UA server the task reads from, if any.
         sampling: Is how the task samples each node.
         channels: Are the OPC UA nodes the task acquires.
+        time: Is the node that gives the time of each read. When absent, the Driver
+            stamps each read.
         nan_fill_enabled: Is true when a bad value of a float channel is written as NaN.
             When false, a bad value skips the read for every channel that shares its
             index.
@@ -129,6 +144,7 @@ class ReadConfig(task.ReadConfig):
     device: server.Key | None = None
     sampling: Sampling = Field(default_factory=lambda: UnarySampling(type="unary"))
     channels: list[ReadChannel] = Field(default_factory=list)
+    time: TimeNode | None = None
     nan_fill_enabled: bool = False
 
     @_override

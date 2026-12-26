@@ -98,14 +98,14 @@ Leave out `remote` when no task writes to the device or polls it.
 
 ## Local and remote addresses
 
-| Field         | Default | Notes                                                                                                        |
-| ------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
-| `local.host`  |         | The local IP address to listen on. Unset listens on all interfaces.                                          |
-| `local.port`  |         | The local port. Unset lets the operating system pick one, with a remote only. The Console shows this as `0`. |
-| `rack`        |         | **Connect from** in the Console. The Driver that opens the port.                                             |
-| `remote`      |         | Where the Driver sends datagrams.                                                                            |
-| `remote.host` |         | The IP address or hostname of the device.                                                                    |
-| `remote.port` |         | The UDP port of the device.                                                                                  |
+| Field         | Default | Notes                                                                                                    |
+| ------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `local.host`  |         | The local IP address to listen on. Unset listens on all interfaces.                                      |
+| `local.port`  |         | The local port. Unset lets the operating system pick one, with a remote only. The Console shows **Any**. |
+| `rack`        |         | **Connect from** in the Console. The Driver that opens the port.                                         |
+| `remote`      |         | Where the Driver sends datagrams.                                                                        |
+| `remote.host` |         | The IP address or hostname of the device.                                                                |
+| `remote.port` |         | The UDP port of the device.                                                                              |
 
 A device with a remote address takes datagrams only from the remote host, and sends
 datagrams to the remote host and port. A device with no remote address takes datagrams
@@ -119,7 +119,16 @@ bytes over IPv6.
 
 ## Find and delete sockets
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+  <Fragment slot="console">
+
+In the [devices toolbar](/reference/hardware/devices#devices-toolbar), each socket shows
+under the Driver that connects to it. Hover over its status dot to see its status.
+
+To delete sockets, select them, right-click one, and select **Delete**. Then click
+**Delete** to confirm.
+
+  </Fragment>
   <Fragment slot="python">
 
 ```python

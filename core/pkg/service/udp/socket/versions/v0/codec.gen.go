@@ -14,6 +14,7 @@ package v0
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
@@ -21,7 +22,6 @@ import (
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadChannels) EncodeOrc(w *orc.Writer) error {
-	w.Uint32(uint32(rc.Index))
 	w.Bool(rc.Channels != nil)
 	if rc.Channels != nil {
 		w.Uint32(uint32(len(rc.Channels)))
@@ -35,13 +35,6 @@ func (rc ReadChannels) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rc *ReadChannels) DecodeOrc(r *orc.Reader) error {
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rc.Index = channel.Key(rawV)
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -112,6 +105,12 @@ func (s Socket) EncodeOrc(w *orc.Writer) error {
 	if s.Group != nil {
 		w.Bool(true)
 		w.Write((*s.Group)[:])
+	} else {
+		w.Bool(false)
+	}
+	if s.Project != nil {
+		w.Bool(true)
+		w.Write((*s.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -209,6 +208,19 @@ func (s *Socket) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Project = &hv
 		}
 	}
 	return nil

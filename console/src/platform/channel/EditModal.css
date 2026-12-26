@@ -1,0 +1,18 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel__edit-modal {
+    /* The name and data type fields take height, so the text area scrolls sooner in a
+       short window, and an error under it stays in view. */
+    --pluto-description-window-cap: 24vh;
+
+    width: 110rem;
+}

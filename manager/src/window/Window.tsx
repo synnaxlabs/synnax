@@ -1,0 +1,40 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/window/Window.css";
+
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { type ReactElement, useEffect, useState } from "react";
+
+import { Core } from "@/core";
+import { CSS } from "@/css";
+import { Native } from "@/native";
+import { Home } from "@/window/Home";
+import { Question } from "@/window/Question";
+import { TitleBar } from "@/window/TitleBar";
+
+/** The window of the tool. */
+export const Window = (): ReactElement => {
+  const bridge = Native.useBridge();
+  const core = Native.useCore();
+  const [question, setQuestion] = useState<Core.Question | null>(null);
+  useEffect(() => bridge.watchQuestion(setQuestion), [bridge]);
+  // A question that lost its reason must not come back when the reason does.
+  if (question != null && !Core.canAsk(question, core)) setQuestion(null);
+  return (
+    <Flex.Box y empty className={CSS.B("window")}>
+      <TitleBar />
+      {question == null ? (
+        <Home onAsk={setQuestion} />
+      ) : (
+        <Question key={question} question={question} close={() => setQuestion(null)} />
+      )}
+    </Flex.Box>
+  );
+};

@@ -34,6 +34,26 @@ export interface DownloadParams {
   onDownloadStart?: () => void;
 }
 
+type Method = "picker" | "tauri" | "memory";
+
+const getMethod = (): Method => {
+  // The browser's file stream download is the fastest.
+  if (
+    "showSaveFilePicker" in window &&
+    typeof (window as WindowWithShowSaveFilePicker).showSaveFilePicker === "function"
+  )
+    return "picker";
+  // Tauri's stream writer does not load the file into memory.
+  if (Session.Runtime.ENGINE === "tauri") return "tauri";
+  return "memory";
+};
+
+/**
+ * @returns true if a download streams to the file system, and false if it loads the
+ * file into memory first.
+ */
+export const canStreamDownload = (): boolean => getMethod() !== "memory";
+
 /**
  * Returns a callback that downloads a stream to the file system, using the most
  * performant method the runtime offers and reporting progress through statuses.
@@ -63,11 +83,8 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         message: "Downloaded file",
         description: `Saved to ${location}.`,
       });
-    // The browser's file stream download is the fastest.
-    if (
-      "showSaveFilePicker" in window &&
-      typeof (window as WindowWithShowSaveFilePicker).showSaveFilePicker === "function"
-    )
+    const method = getMethod();
+    if (method === "picker")
       try {
         const fileHandle = await (
           window as WindowWithShowSaveFilePicker
@@ -85,8 +102,7 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         throw errors.fromUnknown(error);
       }
-    // Tauri's stream writer does not load the file into memory.
-    if (Session.Runtime.ENGINE === "tauri") {
+    if (method === "tauri") {
       const savePath = await save({
         title: `Download ${name}`,
         defaultPath: nameWithExtension,

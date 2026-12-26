@@ -17,13 +17,11 @@ import { POST as nameRoute } from "@/pages/api/activations/[key]/name";
 import { POST as releaseRoute } from "@/pages/api/activations/[key]/release";
 import { schema } from "@/server/db";
 import { useMemory } from "@/server/db/testutil";
-import type { Team } from "@/server/directory";
 import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
 import { PER_ACTOR } from "@/server/ratelimit";
 import {
   type ContextArgs,
   createActivation,
-  createAPIContext,
   createHarness,
   createLicense,
   createOrganization,
@@ -46,8 +44,8 @@ describe("activation routes", () => {
 
   beforeEach(async () => {
     h = createHarness(store);
-    addPerson(MEMBER, [{ clerkOrgID: ACME, name: "Acme", role: "org:member" }]);
-    addPerson(OUTSIDER);
+    h.addPerson(MEMBER, [{ clerkOrgID: ACME, name: "Acme", role: "org:member" }]);
+    h.addPerson(OUTSIDER);
     acme = await createOrganization(store, { kind: "team", clerkOrgID: ACME });
     lic = await createLicense(store, { organization: acme.key });
     act = await createActivation(store, {
@@ -58,14 +56,6 @@ describe("activation routes", () => {
       lastSeen: EARLIER,
     });
   });
-
-  const addPerson = (userID: string, teams: Team[] = []): void => {
-    h.directory.people[userID] = { email: `${userID}@example.com`, name: userID };
-    h.directory.members[userID] = teams;
-  };
-
-  const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
-    await route(createAPIContext(h.portal, args));
 
   const machine = async (): Promise<schema.Activation> => {
     const [row] = await store.query
@@ -83,7 +73,7 @@ describe("activation routes", () => {
   ): void => {
     it("should reject a visitor who is not logged in", async () => {
       await expectError(
-        await call(route, { ...args, params: { key: act.key } }),
+        await h.call(route, { ...args, params: { key: act.key } }),
         401,
         "Log in first",
       );
@@ -92,7 +82,7 @@ describe("activation routes", () => {
     it("should reject a user outside the owning organization", async () => {
       h.signIn(OUTSIDER);
       await expectError(
-        await call(route, { ...args, params: { key: act.key } }),
+        await h.call(route, { ...args, params: { key: act.key } }),
         404,
         "Activation not found",
       );
@@ -101,7 +91,7 @@ describe("activation routes", () => {
     it("should answer 404 for an unknown machine", async () => {
       h.signIn(MEMBER);
       await expectError(
-        await call(route, { ...args, params: { key: uuid.create() } }),
+        await h.call(route, { ...args, params: { key: uuid.create() } }),
         404,
         "Activation not found",
       );
@@ -110,7 +100,7 @@ describe("activation routes", () => {
 
   describe("POST /api/activations/[key]/download", () => {
     const post = async (): Promise<Response> =>
-      await call(downloadRoute, { params: { key: act.key } });
+      await h.call(downloadRoute, { params: { key: act.key } });
 
     describeAccess(downloadRoute);
 
@@ -179,7 +169,7 @@ describe("activation routes", () => {
 
   describe("POST /api/activations/[key]/name", () => {
     const post = async (name: string): Promise<Response> =>
-      await call(nameRoute, { params: { key: act.key }, body: { name } });
+      await h.call(nameRoute, { params: { key: act.key }, body: { name } });
 
     describeAccess(nameRoute, { body: { name: "New" } });
 
@@ -212,7 +202,7 @@ describe("activation routes", () => {
 
   describe("POST /api/activations/[key]/release", () => {
     const post = async (): Promise<Response> =>
-      await call(releaseRoute, { params: { key: act.key } });
+      await h.call(releaseRoute, { params: { key: act.key } });
 
     describeAccess(releaseRoute);
 

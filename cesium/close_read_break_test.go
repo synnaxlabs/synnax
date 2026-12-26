@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -49,6 +50,11 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			Channels: []cesium.ChannelKey{breakIdx},
 			Clock:    breakIdx,
 			Start:    s * telem.SecondTS,
+			Types: testutil.Types(testutil.Channel{
+				Key:      breakIdx,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}),
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{breakIdx},
@@ -58,21 +64,20 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		Expect(w.Close(ctx)).To(Succeed())
 	}
 
-	DescribeTable("Should remove no file of the key after Close returns, and leave "+
-		"the key for the next Open to remove", func(ctx SpecContext, covered bool) {
+	DescribeTable("Should remove the files of the key while an idle read of it stays "+
+		"open, so that no file goes after Close returns, and leave only the index for "+
+		"the next Open", func(ctx SpecContext, covered bool) {
 		fs := xfs.NewMem()
 		var work sync.WaitGroup
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(func(f func()) { work.Go(f) }),
 		))
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -88,21 +93,23 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			writeIdx(ctx, db, 20)
 			writeIdx(ctx, db, 21)
 		}
-		held := MustSucceed(files(fs))
-		Expect(held).ToNot(BeEmpty(), "the files of a segment a read holds")
+		Eventually(files).WithArguments(fs).Should(BeNil(), "the files of an idle read")
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(SatisfyAll(
+			MatchError(cesium.ErrChannelNotFound),
+			MatchError(ContainSubstring(dir)),
+		))
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		Expect(files(fs)).To(Equal(held), "a file went during Close")
-		Expect(iter.Close()).To(Succeed())
+		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 		done := make(chan struct{})
 		go func() { work.Wait(); close(done) }()
 		Eventually(done).Should(BeClosed())
-		Expect(files(fs)).To(Equal(held), "a file went after Close returned")
+		Expect(files(fs)).To(BeNil(), "a file came back after Close returned")
 		re := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -147,19 +154,12 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(exec),
 		))
 		stop := StartRun(db.Run)
-		ch := cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			ch,
-		)).To(Succeed())
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -175,8 +175,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		re := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -185,7 +184,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			stopRe()
 			Expect(re.Close(ctx)).To(Succeed())
 		})
-		Expect(re.CreateChannel(ctx, ch)).To(Succeed())
 		breakWrite(ctx, re, 30, 31, 32)
 		mu.Lock()
 		work := slices.Clone(late)

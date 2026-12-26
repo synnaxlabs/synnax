@@ -28,10 +28,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.resizeToolbar(session, 400);
   const rack = rackItem(page, DRIVER);
   await session.waitFor(rack);
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1800);
+  await capture.startShot(session, { hold: 1800 });
 
   const modal = await openCredentials(session, rack);
   await createKey(session, modal, "Test stand Driver");

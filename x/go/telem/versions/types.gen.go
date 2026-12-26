@@ -61,7 +61,7 @@ type Size = v0.Size
 
 // DataType is a string identifier specifying the format of telemetry samples. Supports
 // fixed-density types (float64, int32, timestamp, etc.) with known byte sizes and
-// variable-density types (String, JSON, Bytes) for flexible data storage.
+// variable-density types (String, JSON, Bytes, Video) for flexible data storage.
 type DataType = v0.DataType
 
 // DataTypeName names a data type.
@@ -100,6 +100,8 @@ const (
 	DataTypeNameJSON DataTypeName = v0.DataTypeNameJSON
 	// DataTypeNameBytes is a byte array of any length.
 	DataTypeNameBytes DataTypeName = v0.DataTypeNameBytes
+	// DataTypeNameVideo is one encoded video frame of any length.
+	DataTypeNameVideo DataTypeName = v0.DataTypeNameVideo
 )
 
 // FixedWidthDataType is a data type whose samples all have the same byte size.

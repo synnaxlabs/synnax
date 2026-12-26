@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { commands, userEvent } from "vitest/browser";
 
 import { Haul } from "@/haul";
 import { List } from "@/list";
@@ -80,6 +80,11 @@ describe("List", () => {
     expect(dropHighlight(row("1"))).toBe("none");
   });
 
+  it("should not outline the row under a drag", async () => {
+    const row = await renderList();
+    expect(computed(row(DRAGGED_OVER), "outline-style")).toBe("none");
+  });
+
   describe("Columns", () => {
     const COLUMNS: List.Column[] = [
       { name: "Type", width: "60rem" },
@@ -130,6 +135,43 @@ describe("List", () => {
         item.getBoundingClientRect().right,
       );
     });
+  });
+});
+
+describe("static", () => {
+  const DATA = Array.from({ length: 50 }, (_, i) => `item-${i}`);
+
+  it("should show the item that scrollToIndex jumps to", async () => {
+    // Under Reduce motion the jump lands at once.
+    await commands.emulateReducedMotion(true);
+    onTestFinished(() => commands.emulateReducedMotion(false));
+    let scrollToIndex: ((index: number) => void) | undefined;
+    const Capture = () => {
+      ({ scrollToIndex } = List.useScroller());
+      return null;
+    };
+    await renderThemed(
+      <div id="host" style={{ height: 200, display: "flex" }}>
+        <List.Frame data={DATA} itemHeight={30}>
+          <Capture />
+          <List.Scroll>
+            <List.Items>
+              {({ key, ...rest }: List.ItemProps<string>) => (
+                <List.Item key={key} {...rest} id={rest.itemKey}>
+                  {key}
+                </List.Item>
+              )}
+            </List.Items>
+          </List.Scroll>
+        </List.Frame>
+      </div>,
+    );
+    const scroll = document.querySelector(".lyra-list__scroll")!;
+    scrollToIndex?.(30);
+    const box = scroll.getBoundingClientRect();
+    const item = document.getElementById("item-30")!.getBoundingClientRect();
+    expect(item.bottom).toBeLessThanOrEqual(box.bottom);
+    expect(item.top).toBeGreaterThanOrEqual(box.top);
   });
 });
 

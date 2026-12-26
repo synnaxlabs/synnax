@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apitable "github.com/synnaxlabs/synnax/pkg/api/table"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -26,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -36,7 +36,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the tables that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createTable(ctx, "leave-out-granted")
 		createTable(ctx, "leave-out-denied")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -47,7 +47,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should reject the request when retrieve is not granted on a match", func(
 		ctx SpecContext,
 	) {
-		r := table.Table{Project: &proj.Key, Name: "unretrievable"}
+		r := defaults.Fill(table.Table{Project: &proj.Key, Name: "unretrievable"})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Table.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -72,7 +72,9 @@ var _ = Describe("Create", func() {
 		})
 		send := func(ctx context.Context, name string) (apitable.CreateResponse, error) {
 			return create(KeyedCtx(AuthedCtx(ctx, u), key), apitable.CreateRequest{
-				Tables: []table.Table{{Name: name, Project: &proj.Key}},
+				Tables: []table.Table{
+					defaults.Fill(table.Table{Name: name, Project: &proj.Key}),
+				},
 			})
 		}
 
@@ -84,20 +86,14 @@ var _ = Describe("Create", func() {
 			Expect(second.Tables[0].Name).To(Equal(key))
 		})
 
-		It("Should return a not found error for a deleted table", func(
-			ctx SpecContext,
-		) {
-			first := MustSucceed(send(ctx, key))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Table.NewWriter(tx).Delete(ctx, first.Tables[0].Key)
-			})).To(Succeed())
-			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
-		})
-
-		It("Should return a mismatch for another request", func(ctx SpecContext) {
-			MustSucceed(send(ctx, key))
-			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
-		})
+		ItFailsStaleReplay(
+			send,
+			func(ctx context.Context, res apitable.CreateResponse) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Table.NewWriter(tx).Delete(ctx, res.Tables[0].Key)
+				})).To(Succeed())
+			},
+		)
 	})
 
 	It("Should stamp the dispatch key onto the create broadcast", func(
@@ -107,7 +103,9 @@ var _ = Describe("Create", func() {
 		rec := &Recorder[table.Key, table.Action]{}
 		DeferCleanup(svc.Table.OnAction(rec.Record))
 		res := MustSucceed(create(AuthedCtx(ctx, u), apitable.CreateRequest{
-			Tables:      []table.Table{{Name: "broadcast", Project: &proj.Key}},
+			Tables: []table.Table{
+				defaults.Fill(table.Table{Name: "broadcast", Project: &proj.Key}),
+			},
 			DispatchKey: "dk-create",
 		}))
 		frames := rec.Snapshot()
@@ -116,9 +114,11 @@ var _ = Describe("Create", func() {
 		Expect(frames[0].DispatchKey).To(Equal("dk-create"))
 	})
 	It("Should refuse the create without create on the table", func(ctx SpecContext) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), project.ResourceID(proj.Key))
-		t := table.Table{Key: uuid.New(), Name: "Denied", Project: &proj.Key}
+		t := defaults.Fill(
+			table.Table{Key: uuid.New(), Name: "Denied", Project: &proj.Key},
+		)
 		Expect(create(AuthedCtx(ctx, u), apitable.CreateRequest{
 			Tables: []table.Table{t},
 		})).Error().To(Denied(u, access.ActionCreate, t.ResourceID()))
@@ -132,7 +132,13 @@ var _ = Describe("Create", func() {
 		stored := createTable(ctx, "Stored")
 		Expect(create(AuthedCtx(ctx, u), apitable.CreateRequest{
 			Tables: []table.Table{
-				{Key: stored.Key, Name: "Overwritten", Project: &proj.Key},
+				defaults.Fill(
+					table.Table{
+						Key:     stored.Key,
+						Name:    "Overwritten",
+						Project: &proj.Key,
+					},
+				),
 			},
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -148,7 +154,7 @@ var _ = Describe("Delete", func() {
 		t table.Table
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		t = createTable(ctx, "Deleted")
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
@@ -204,7 +210,7 @@ var _ = Describe("Dispatch", func() {
 		t table.Table
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		t = createTable(ctx, "Dispatched")
 	})
 	dispatchAs := func(ctx SpecContext) (apitable.DispatchResponse, error) {
@@ -244,7 +250,7 @@ func createGroup(ctx SpecContext, name string) group.Group {
 
 func createTable(ctx SpecContext, name string) table.Table {
 	GinkgoHelper()
-	t := table.Table{Project: &proj.Key, Name: name}
+	t := defaults.Fill(table.Table{Project: &proj.Key, Name: name})
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Table.NewWriter(tx).Create(ctx, &t)
 	})).To(Succeed())
@@ -269,7 +275,9 @@ var _ = Describe("Create in a group", func() {
 			g := createGroup(ctx, "Create denied")
 			Expect(create(AuthedCtx(ctx, u), apitable.CreateRequest{
 				Tables: []table.Table{
-					{Project: &proj.Key, Name: "Denied", Group: &g.Key},
+					defaults.Fill(
+						table.Table{Project: &proj.Key, Name: "Denied", Group: &g.Key},
+					),
 				},
 			})).Error().To(MatchError(access.ErrDenied))
 		},
@@ -279,7 +287,11 @@ var _ = Describe("Create in a group", func() {
 		g := createGroup(ctx, "Create granted")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), g.ResourceID())
 		res := MustSucceed(create(AuthedCtx(ctx, u), apitable.CreateRequest{
-			Tables: []table.Table{{Project: &proj.Key, Name: "Granted", Group: &g.Key}},
+			Tables: []table.Table{
+				defaults.Fill(
+					table.Table{Project: &proj.Key, Name: "Granted", Group: &g.Key},
+				),
+			},
 		}))
 		Expect(retrieveTable(ctx, res.Tables[0].Key).Group).To(Equal(&g.Key))
 	})
@@ -291,14 +303,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest = project.Project{Name: "Create destination"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Project.NewWriter(tx).Create(ctx, &dest)
-			})).To(Succeed())
-			g = group.Group{Name: "Create destination", Parent: new(dest.ResourceID())}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Group.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
+			dest, g = CreateProjectGroup(ctx, db, svc, "Create destination")
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -306,7 +311,9 @@ var _ = Describe("Create in a group", func() {
 		) (apitable.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apitable.CreateRequest{
 				Tables: []table.Table{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					defaults.Fill(
+						table.Table{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					),
 				},
 			})
 		}
@@ -346,7 +353,7 @@ var _ = Describe("Create in a group", func() {
 
 var _ = Describe("Create with an owner", func() {
 	It("Should refuse the create without update on the owner", func(ctx SpecContext) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(
 			ctx,
 			access.ActionCreate,
@@ -354,7 +361,9 @@ var _ = Describe("Create with an owner", func() {
 			resource.ID{Type: resource.TypeTable},
 		)
 		Expect(create(AuthedCtx(ctx, u), apitable.CreateRequest{
-			Tables: []table.Table{{Project: &proj.Key, Name: "Denied"}},
+			Tables: []table.Table{
+				defaults.Fill(table.Table{Project: &proj.Key, Name: "Denied"}),
+			},
 		})).Error().To(MatchError(access.ErrDenied))
 	})
 })
@@ -369,17 +378,10 @@ var _ = Describe("Dispatch of a move", func() {
 		rec    *Recorder[table.Key, table.Action]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		target = createTable(ctx, "Moved")
 		g = createGroup(ctx, "Source")
-		dest = project.Project{Name: "Destination"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Project.NewWriter(tx).Create(ctx, &dest)
-		})).To(Succeed())
-		destG = group.Group{Name: "Destination", Parent: new(dest.ResourceID())}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Group.NewWriter(tx).Create(ctx, &destG)
-		})).To(Succeed())
+		dest, destG = CreateProjectGroup(ctx, db, svc, "Destination")
 		rec = &Recorder[table.Key, table.Action]{}
 	})
 	setGroup := func(k group.Key) table.Action {

@@ -10,6 +10,7 @@
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/ni_chassis"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -131,6 +132,17 @@ Device struct {
         @ref kind      place
         @ref on_delete detach
     }
+    project        project.Key?                       {
+        @cpp omit
+        @doc value     """
+            is the project that holds the device. Absent when the device is global. A
+            device in a chassis of a project is always in that project.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+    }
 
     action Create {
         device Device
@@ -171,21 +183,26 @@ Where filter Device {
     model
     rack
     chassis
-    nested        bool        {
+    nested        bool          {
         @cpp omit
         @doc value """
             matches the devices in a chassis, or standalone devices when false.
         """
         @go match  MatchHasChassis
     }
-    groups        group.Key[] {
+    groups        group.Key[]   {
         @cpp omit
         @doc value "matches the devices in any of the given groups."
     }
-    grouped       bool        {
+    grouped       bool          {
         @cpp omit
         @doc value "matches the devices in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects      project.Key[] {
+        @cpp omit
+        @doc value "matches the devices in any of the given projects."
+        @pb omit
     }
 
     @doc value         "is a filter that selects NI devices."
@@ -193,104 +210,86 @@ Where filter Device {
 }
 
 AnalogInputPorts struct {
-    index       channel.Key?             {
-        @doc value     "is the index channel of the analog input channels."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
     temperature channel.Key?             {
         @doc value     """
             is the channel that holds the built-in temperature of the device.
         """
+        @pb number     2
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
     channels    map<uint16, channel.Key> = {} {
         @doc value     "maps a port number to the channel that holds its samples."
+        @pb number     3
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
 
-    @doc value  "holds the channels that a device reads analog input into."
+    @doc value   "holds the channels that a device reads analog input into."
     @go marshal
+    @pb reserved 1
 }
 
 AnalogOutputChannels struct {
-    state_index channel.Key? {
-        @doc value     "is the index channel of the state channel."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    command     channel.Key? {
+    command channel.Key? {
         @doc value     "is the channel that commands the port."
+        @pb number     2
         @ref direction read
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
-    state       channel.Key? {
+    state   channel.Key? {
         @doc value     "is the channel that holds the state of the port."
+        @pb number     3
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
 
-    @doc value  "holds the channels of one analog output port."
+    @doc value   "holds the channels of one analog output port."
     @go marshal
+    @pb reserved 1
 }
 
 CounterInputChannels struct {
-    index   channel.Key? {
-        @doc value     "is the index channel of the counter."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
     channel channel.Key? {
         @doc value     "is the channel that holds the samples of the counter."
+        @pb number     2
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
 
-    @doc value  "holds the channels of one counter input."
+    @doc value   "holds the channels of one counter input."
     @go marshal
+    @pb reserved 1
 }
 
 DigitalInputChannels struct {
-    index channel.Key?            {
-        @doc value     "is the index channel of the port."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
     lines map<uint8, channel.Key> = {} {
         @doc value     "maps a line number to the channel that holds its samples."
+        @pb number     2
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
 
-    @doc value  "holds the channels of one digital input port."
+    @doc value   "holds the channels of one digital input port."
     @go marshal
+    @pb reserved 1
 }
 
 DigitalOutputChannels struct {
-    state_index channel.Key?                         {
-        @doc value     "is the index channel of the state channels."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    lines       map<uint8, channel.CommandStatePair> = {} {
+    lines map<uint8, channel.CommandStatePair> = {} {
         @doc value "maps a line number to the channels that write to it."
+        @pb number 2
     }
 
-    @doc value  "holds the channels of one digital output port."
+    @doc value   "holds the channels of one digital output port."
     @go marshal
+    @pb reserved 1
 }
 
 StatusDetails struct {

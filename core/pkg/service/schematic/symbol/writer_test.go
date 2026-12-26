@@ -158,31 +158,6 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	Describe("SetGroup", func() {
-		It("Should move symbols into a group and back out", func(ctx SpecContext) {
-			g := group.Group{Name: "Moved", Scope: resource.TypeSchematicSymbol}
-			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-			sym := defaults.Fill(symbol.Symbol{
-				Name: "moved",
-				Data: symbol.Spec{Drawing: svg("<svg/>")},
-			})
-			w := svc.NewWriter(tx)
-			Expect(w.Create(ctx, &sym)).To(Succeed())
-			Expect(w.SetGroup(ctx, &g.Key, sym.Key)).To(Succeed())
-			retrieve := func() symbol.Symbol {
-				var res symbol.Symbol
-				Expect(svc.NewRetrieve().
-					Where(symbol.MatchKeys(sym.Key)).
-					Entry(&res).
-					Exec(ctx, tx)).To(Succeed())
-				return res
-			}
-			Expect(retrieve().Group).To(Equal(&g.Key))
-			Expect(w.SetGroup(ctx, nil, sym.Key)).To(Succeed())
-			Expect(retrieve().Group).To(BeNil())
-		})
-	})
-
 	Describe("CreateMany", func() {
 		It("Should create multiple Symbols", func(ctx SpecContext) {
 			symbols := defaults.Fill([]symbol.Symbol{
@@ -205,45 +180,6 @@ var _ = Describe("Writer", func() {
 				symbols[1].Key,
 			)).Entries(&retrieved).Exec(ctx, tx)).To(Succeed())
 			Expect(retrieved).To(HaveLen(2))
-		})
-	})
-
-	Describe("Rename", func() {
-		It("Should rename a Symbol", func(ctx SpecContext) {
-			sym := defaults.Fill(symbol.Symbol{
-				Name: "original-name",
-				Data: symbol.Spec{Drawing: svg("<svg>...</svg>")},
-			})
-			Expect(svc.NewWriter(tx).Create(ctx, &sym)).To(Succeed())
-			Expect(svc.NewWriter(tx).Rename(ctx, sym.Key, "new-name")).To(Succeed())
-
-			var res symbol.Symbol
-			Expect(svc.NewRetrieve().
-				Where(symbol.MatchKeys(sym.Key)).
-				Entry(&res).
-				Exec(ctx, tx)).To(Succeed())
-			Expect(res.Name).To(Equal("new-name"))
-		})
-
-		It("Should not affect data when renaming", func(ctx SpecContext) {
-			originalData := symbol.Spec{
-				Drawing: svg("<svg>complex</svg>"),
-			}
-			sym := defaults.Fill(symbol.Symbol{
-				Name: "data-preservation-test",
-				Data: originalData,
-			})
-			Expect(svc.NewWriter(tx).Create(ctx, &sym)).To(Succeed())
-			Expect(svc.NewWriter(tx).Rename(ctx, sym.Key, "renamed")).To(Succeed())
-
-			var res symbol.Symbol
-			Expect(
-				svc.NewRetrieve().
-					Where(symbol.MatchKeys(sym.Key)).
-					Entry(&res).
-					Exec(ctx, tx),
-			).To(Succeed())
-			Expect(res.Data.Drawing).To(Equal(originalData.Drawing))
 		})
 	})
 
@@ -321,7 +257,8 @@ var _ = Describe("Orphan removal", func() {
 	)
 	apply := func(ctx SpecContext, act symbol.Action) error {
 		return orphanDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return orphanSvc.NewWriter(tx).Apply(ctx, sym.Key, act)
+			_, err := orphanSvc.NewWriter(tx).Apply(ctx, sym.Key, act)
+			return err
 		})
 	}
 	rename := symbol.NewSetAction(symbol.SetPayload{

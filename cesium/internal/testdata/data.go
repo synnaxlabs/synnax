@@ -10,25 +10,26 @@
 package testdata
 
 import (
-	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/telem"
 )
 
 const (
-	Index1Key     cesium.ChannelKey = 1
-	Data1Uint8Key cesium.ChannelKey = 2
-	Data1Int64Key cesium.ChannelKey = 3
+	Index1Key     channel.Key = 1
+	Data1Uint8Key channel.Key = 2
+	Data1Int64Key channel.Key = 3
 
-	Index2Key      cesium.ChannelKey = 4
-	Data2Uint16Key cesium.ChannelKey = 5
-	Data2Int64Key  cesium.ChannelKey = 6
-	LegacyRateKey  cesium.ChannelKey = 7
+	Index2Key      channel.Key = 4
+	Data2Uint16Key channel.Key = 5
+	Data2Int64Key  channel.Key = 6
+	LegacyRateKey  channel.Key = 7
 
-	VirtualKey cesium.ChannelKey = 8
+	VirtualKey channel.Key = 8
 )
 
 var (
-	Channels = []cesium.Channel{
+	Channels = []testutil.Channel{
 		{Key: Index1Key, IsIndex: true, DataType: telem.TimestampT},
 		{Key: Data1Uint8Key, Index: Index1Key, DataType: telem.Uint8T},
 		{Key: Data1Int64Key, Index: Index1Key, DataType: telem.Int64T},
@@ -38,39 +39,43 @@ var (
 		{Key: LegacyRateKey, Index: Index2Key, DataType: telem.Uint32T},
 		{Key: VirtualKey, Virtual: true, DataType: telem.StringT},
 	}
-	Frames = []cesium.Frame{
-		telem.MultiFrame[cesium.ChannelKey](
-			[]cesium.ChannelKey{Index1Key, Data1Uint8Key, Data1Int64Key, Index2Key},
+	Frames = []channel.Frame{
+		telem.MultiFrame[channel.Key](
+			[]channel.Key{Index1Key, Data1Uint8Key, Data1Int64Key, Index2Key},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(0, 1, 2, 3, 5, 6, 7, 9),
 				telem.NewSeriesV[uint8](10, 11, 12, 13, 15, 16, 17, 19),
 				telem.NewSeriesV[int64](100, 101, 102, 103, 105, 106, 107, 109),
 				telem.NewSeriesSecondsTSV(0, 1, 2, 3, 6, 7, 8, 9),
-			}),
-		telem.MultiFrame[cesium.ChannelKey]([]cesium.ChannelKey{Data2Uint16Key, Data2Int64Key},
+			},
+		),
+		telem.MultiFrame[channel.Key]([]channel.Key{Data2Uint16Key, Data2Int64Key},
 			[]telem.Series{
 				telem.NewSeriesV[uint16](100, 101, 102, 103, 106),
 				telem.NewSeriesV[int64](1, 11, 21, 31, 61),
 			}),
-		telem.MultiFrame[cesium.ChannelKey](
-			[]cesium.ChannelKey{Index1Key, Data1Uint8Key, Data1Int64Key},
+		telem.MultiFrame[channel.Key](
+			[]channel.Key{Index1Key, Data1Uint8Key, Data1Int64Key},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 13, 17, 18, 19),
 				telem.NewSeriesV[uint8](100, 103, 107, 108, 109),
 				telem.NewSeriesV[int64](100, 103, 107, 108, 109),
-			}),
-		telem.MultiFrame[cesium.ChannelKey](
-			[]cesium.ChannelKey{Index2Key, Data2Uint16Key, Data2Int64Key},
+			},
+		),
+		telem.MultiFrame[channel.Key](
+			[]channel.Key{Index2Key, Data2Uint16Key, Data2Int64Key},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(13, 14, 15),
 				telem.NewSeriesV[uint16](130, 140, 150),
 				telem.NewSeriesV[int64](13, 14, 15),
-			}),
-		telem.MultiFrame[cesium.ChannelKey](
-			[]cesium.ChannelKey{Index2Key, Data2Int64Key},
+			},
+		),
+		telem.MultiFrame[channel.Key](
+			[]channel.Key{Index2Key, Data2Int64Key},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(20, 25, 30),
 				telem.NewSeriesV[int64](2, 2, 3),
-			}),
+			},
+		),
 	}
 )

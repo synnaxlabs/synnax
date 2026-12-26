@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -51,20 +52,24 @@ func gateSeconds(first, n int) (telem.Series, telem.Series) {
 type gateWriter struct{ synced atomic.Int64 }
 
 // write writes each batch of keys with w, commits it, and syncs each fifth one. It
-// commits once more after drained when it is not nil. It closes w, and returns the
-// first error.
+// sends to stamps after each commit of a batch with the clock. For each batch without
+// it, it first receives from stamps, and stops when stamps closes early. It closes w,
+// a writer without the clock once stamps closes, and returns the first error.
 func (g *gateWriter) write(
 	ctx context.Context,
 	w *cesium.Writer,
 	keys []cesium.ChannelKey,
-	drained <-chan struct{},
+	stamps chan struct{},
 ) (err error) {
 	defer func() { err = errors.Join(err, w.Close(ctx)) }()
+	stampsItself := keys[0] == gateIdx
 	for b := 1; b < gateBatches; b++ {
-		stamps, values := gateSeconds(gateLive+b*gateBatch, gateBatch)
+		times, values := gateSeconds(gateLive+b*gateBatch, gateBatch)
 		series := []telem.Series{values}
-		if len(keys) == 2 {
-			series = []telem.Series{stamps, values}
+		if stampsItself {
+			series = []telem.Series{times, values}
+		} else if _, ok := <-stamps; !ok {
+			return nil
 		}
 		if _, _, err = w.Write(ctx, telem.MultiFrame(keys, series), nil); err != nil {
 			return err
@@ -72,6 +77,9 @@ func (g *gateWriter) write(
 		end, _, err := w.Commit(ctx, nil)
 		if err != nil {
 			return err
+		}
+		if stampsItself {
+			stamps <- struct{}{}
 		}
 		if b%5 == 4 {
 			if err = w.Sync(ctx); err != nil {
@@ -81,11 +89,11 @@ func (g *gateWriter) write(
 			g.synced.Store(int64((end-1)/telem.SecondTS) - gateLive + 1)
 		}
 	}
-	if drained != nil {
-		<-drained
-		_, _, err = w.Commit(ctx, nil)
+	if !stampsItself {
+		for range stamps {
+		}
 	}
-	return err
+	return nil
 }
 
 var _ = Describe("Check: writers that fill a segment at each commit", func() {
@@ -97,8 +105,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(512<<10),
 				cesium.WithLogDeleteReserve(64<<10),
 				cesium.WithFileSizeCap(32*telem.Byte),
@@ -106,12 +113,11 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		}
 		db := open()
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: gateData, Index: gateIdx, DataType: telem.Int64T},
-			cesium.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: gateData, Index: gateIdx, DataType: telem.Int64T},
+			testutil.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
+		)
 		all := []cesium.ChannelKey{gateIdx, gateData, gateOther}
 		openWriter := func(second telem.TimeStamp, keys ...cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
@@ -119,6 +125,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 				Clock:    gateIdx,
 				Channels: keys,
 				Start:    second * telem.SecondTS,
+				Types:    types,
 			}))
 		}
 		old := openWriter(gateOld, all...)
@@ -134,7 +141,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		var (
 			clock, other gateWriter
 			deleted      atomic.Int64
-			drained      = make(chan struct{})
+			committed    = make(chan struct{}, gateBatches)
 			ends         = make(chan error, 3)
 			clockW       = openWriter(gateLive, gateIdx, gateData)
 			otherW       = openWriter(gateLive, gateOther)
@@ -150,11 +157,16 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		MustSucceed2(otherW.Write(ctx, telem.UnaryFrame(gateOther, values), nil))
 		MustSucceed2(otherW.Commit(ctx, nil))
 		go func() {
-			defer close(drained)
-			ends <- clock.write(ctx, clockW, []cesium.ChannelKey{gateIdx, gateData}, nil)
+			defer close(committed)
+			ends <- clock.write(
+				ctx,
+				clockW,
+				[]cesium.ChannelKey{gateIdx, gateData},
+				committed,
+			)
 		}()
 		go func() {
-			ends <- other.write(ctx, otherW, []cesium.ChannelKey{gateOther}, drained)
+			ends <- other.write(ctx, otherW, []cesium.ChannelKey{gateOther}, committed)
 		}()
 		// Each delete takes one even second out of the old samples.
 		go func() {
@@ -163,6 +175,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 				if err := db.DeleteTimeRange(
 					ctx,
 					all,
+					nil,
 					start.SpanRange(telem.Second),
 				); err != nil {
 					ends <- err
@@ -174,7 +187,10 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		}()
 		// The first log goes once the log switches files and a checkpoint covers it.
 		// Run removes it, so the stop waits for that.
-		firstLog := func() bool { return MustSucceed(fs.Exists(log.Name(1))) }
+		firstLog := func() bool {
+			GinkgoHelper()
+			return MustSucceed(fs.Exists(log.Name(1)))
+		}
 		end := BeNil()
 		if stops {
 			Eventually(clock.synced.Load).WithTimeout(30 * time.Second).
@@ -260,49 +276,48 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		Entry("until Run stops between two syncs", true),
 	)
 
-	It("Should store no sample of a commit that the close of the DB met at its stamp "+
+	It("Should store no sample of a write that the close of the DB met at its stamp "+
 		"read, and break the writer", func(ctx SpecContext) {
 		hold, fs := newSegReadHold(), xfs.NewMem()
 		db, closeDB := waitCheckOpen(ctx, segReadHoldFS{FS: fs, h: hold})
 		DeferCleanup(hold.unhold)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
+		)
 		open := func(key cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock:    gateIdx,
 				Channels: []cesium.ChannelKey{key},
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 		}
 		clock := open(gateIdx)
-		writeStamps(ctx, clock, gateIdx, 10)
+		writeStamps(ctx, clock, gateIdx, 10, 11, 12)
 		Expect(clock.Close(ctx)).To(Succeed())
 		w := open(gateOther)
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(gateOther, telem.NewSeriesV[int64](1, 2, 3)),
-			nil,
-		))
 		hold.arm()
-		committed := make(chan error, 1)
+		written := make(chan error, 1)
 		go func() {
-			_, _, err := w.Commit(ctx, nil)
-			committed <- err
+			_, _, err := w.Write(
+				ctx,
+				telem.UnaryFrame(gateOther, telem.NewSeriesV[int64](1, 2, 3)),
+				nil,
+			)
+			written <- err
 		}()
 		Eventually(hold.held).Should(BeClosed())
 		closeDB()
 		hold.unhold()
-		Eventually(committed).Should(Receive(MatchError(ContainSubstring("closed"))))
+		Eventually(written).Should(Receive(MatchError(ContainSubstring("closed"))))
 		Expect(w.Close(ctx)).To(MatchError(ContainSubstring("closed")))
 
 		db, closeDB = waitCheckOpen(ctx, fs)
 		Expect(waitCheckValues(ctx, db, gateOther)).To(BeEmpty())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, gateIdx)).
-			Get(gateIdx).Len()).To(BeEquivalentTo(1))
+			Get(gateIdx).Len()).To(BeEquivalentTo(3))
 		closeDB()
 	})
 })

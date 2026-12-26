@@ -15,6 +15,7 @@ import { actions } from "@/actions";
 import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { imex } from "@/imex";
+import { project } from "@/project";
 import { query } from "@/query";
 import { createOf, reduceAll } from "@/schematic/symbol/actions";
 import {
@@ -40,6 +41,7 @@ import {
 import {
   compareCursors,
   cursor,
+  type Lines,
   LIST_FIELDS,
   matches,
   retrieveInputZ,
@@ -49,6 +51,8 @@ import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_schematic_symbol_action_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
+
+const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 const createReqZ = z.object({ symbols: symbolZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -104,7 +108,6 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Symbol, Action>;
   /** Builds requests that move symbols between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
@@ -147,9 +150,8 @@ export class Client extends query.Retriever<
         fetch: async (req) => await uses.fetch(req),
         // A matching symbol whose uses the client does not hold fetches the query
         // again.
-        matches: (sym, req) =>
-          uses.match(sym, req, matches(group.MEMBER_LINES, sym, req.where)),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (sym, req) => uses.match(sym, req, matches(LINES, sym, req.where)),
+        serverComputed: (req) => serverComputed(LINES, req.where),
         triggers: [uses.trigger],
       },
       compose: (record, q) => uses.compose(record, q),

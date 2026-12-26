@@ -13,22 +13,24 @@ import numpy as np
 from examples.modbus import ModbusSim
 
 import synnax as sy
-from framework import resources, wait
-from framework.utils import create_time_index, create_virtual_channel
+from framework import wait
+from framework.utils import create_virtual_channel
 from tests.driver.modbus_task import assert_sim_coils
 from tests.driver.outage_case import (
     LEAD,
     Fault,
+    ModbusOutageCase,
     Outage,
-    OutageCase,
     check_gap,
     eventually,
     gap_bound,
 )
+from tests.driver.task import is_running
 
 COMMAND = "outage_coil_cmd"
 STATE = "outage_coil_state"
 TRIGGER = "outage_high_start"
+READY = "outage_high_ready"
 # Above the coils that the simulator overwrites.
 COIL = 30
 
@@ -50,6 +52,7 @@ import control
 import time
 authority 0
 
+1 -> {READY}
 {TRIGGER} == 1 => main()
 
 func high() {{
@@ -81,10 +84,6 @@ STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def _running(status: sy.task.Status) -> bool:
-    return status.details is not None and status.details.running
-
-
 def check_handoff(
     channel: str, times: np.ndarray, values: np.ndarray, *, outage: Outage
 ) -> None:
@@ -105,27 +104,15 @@ def check_handoff(
         )
 
 
-class _OutageControl(OutageCase):
+class _OutageControl(ModbusOutageCase):
     """Two Arcs on one Driver write one Modbus coil at authority 200 and 100. The
     first gives up control during an outage, and the coil follows the second. The
     Core gets the commands of both in order."""
 
-    @classmethod
-    def resources(cls) -> frozenset[str]:
-        return super().resources() | {resources.simulator(ModbusSim.device_name)}
-
-    _sim: ModbusSim | None = None
-
     def setup(self) -> None:
-        self.set_manual_timeout(300)
         super().setup()
-        self._sim = ModbusSim()
-        self._sim.start()
-        for name in (COMMAND, STATE):
-            index = create_time_index(self.core, f"{name}_time")
-            self.core.channels.create(
-                name=name, data_type=sy.DataType.UINT8, index=index.key
-            )
+        for name in (COMMAND, STATE, READY):
+            self.core.channels.create(name=name, data_type=sy.DataType.UINT8)
         create_virtual_channel(self.core, TRIGGER, data_type=sy.DataType.UINT8)
 
     def _arc(self, name: str, source: str) -> sy.Task:
@@ -134,7 +121,7 @@ class _OutageControl(OutageCase):
         assert task is not None
         start = sy.Timestamp.now()
         task.execute_command("start")
-        wait.task(self.core, task.key, _running, since=start, timeout=STATUS_TIMEOUT)
+        wait.task(self.core, task.key, is_running, since=start, timeout=STATUS_TIMEOUT)
         return task
 
     def run(self) -> None:
@@ -175,10 +162,15 @@ class _OutageControl(OutageCase):
         )
 
         bound = gap_bound(self.fault)
+        high_start = sy.Timestamp.now()
         self._arc(
             "outage_control_high",
             _high_source(TAKE_TIMEOUT + bound + RELEASE_MARGIN),
         )
+        # A running Arc can still wait for its Core writer to open. A command from that
+        # time takes control late, but keeps its time, which can be before the last 0 of
+        # the low Arc.
+        wait.samples(self.core, READY, 1, since=high_start, timeout=STATUS_TIMEOUT)
         with self.core.open_writer(sy.Timestamp.now(), TRIGGER) as writer:
             writer.write({TRIGGER: 1})
         assert_sim_coils(COIL, [True], timeout=TAKE_TIMEOUT)
@@ -192,20 +184,12 @@ class _OutageControl(OutageCase):
 
         def check() -> None:
             for channel in (COMMAND, STATE):
-                frame = self.core.read(window, [f"{channel}_time", channel])
-                times = frame[f"{channel}_time"].to_numpy()
+                frame = self.core.read(window, [channel])
+                times = frame.time(channel).to_numpy()
                 check_gap(channel, times, outage=outage, spacing=SPACING)
                 check_handoff(channel, times, frame[channel].to_numpy(), outage=outage)
 
         eventually(check, DRAIN_TIMEOUT)
-
-    def teardown(self) -> None:
-        try:
-            if self._sim is not None:
-                with self._try_to("stop the Modbus simulator"):
-                    self._sim.stop()
-        finally:
-            super().teardown()
 
 
 class OutageControlRestart(_OutageControl):

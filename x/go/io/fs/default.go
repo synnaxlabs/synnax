@@ -26,9 +26,18 @@ func NewDefault(dirPerm, filePerm os.FileMode) FS {
 	return &defaultFS{dirPerm: dirPerm, filePerm: filePerm}
 }
 
+type osFile struct{ *os.File }
+
+// Sync implements File.
+func (f osFile) Sync() error { return syncFile(f.File) }
+
 // Open implements FS.
 func (d *defaultFS) Open(name string, flag int) (File, error) {
-	return os.OpenFile(filepath.Clean(name), flag, d.filePerm)
+	f, err := os.OpenFile(filepath.Clean(name), flag, d.filePerm)
+	if err != nil {
+		return nil, err
+	}
+	return osFile{f}, nil
 }
 
 // Sub implements FS.

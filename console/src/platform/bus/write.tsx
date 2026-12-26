@@ -39,7 +39,10 @@ const TARGETS = deep.path<{ config: { targets: bus.WriteTarget[] } }>().config.t
 
 const useRedeployTooltip = () => {
   const targets = PForm.useFieldValue(TARGETS);
-  return ICD.useRedeployTooltip(targets.map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    targets.map(({ icd }) => icd),
+    { deploysDevice: true },
+  );
 };
 
 export interface CreateWriteParams<

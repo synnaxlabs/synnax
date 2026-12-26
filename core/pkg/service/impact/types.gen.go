@@ -53,13 +53,12 @@ func (e Effect) IsValid() bool {
 type Note string
 
 const (
-	// NoteUnreadablePath is a site whose edit Arc cannot read, so the plan does not
-	// edit it.
-	NoteUnreadablePath Note = "unreadable_path"
-	// NoteBareRebind is a bare name of a channel at a path Arc cannot read, which can
-	// bind another channel at the next compile.
+	// NoteBareRebind is a name without its folder, bare or in quotes, of a channel in a
+	// folder that the change deletes or renames, which can bind another channel at the
+	// next compile.
 	NoteBareRebind Note = "bare_rebind"
-	// NoteFormatSplit is a site whose edit would break the split of its format string.
+	// NoteFormatSplit is a site in a raw format string that cannot hold the new text,
+	// so the plan does not edit it.
 	NoteFormatSplit Note = "format_split"
 	// NoteUnparsed is text that does not parse, which the plan edits by lexer tokens.
 	NoteUnparsed Note = "unparsed"
@@ -69,7 +68,7 @@ const (
 // values.
 func (n Note) IsValid() bool {
 	switch n {
-	case NoteUnreadablePath, NoteBareRebind, NoteFormatSplit, NoteUnparsed:
+	case NoteBareRebind, NoteFormatSplit, NoteUnparsed:
 		return true
 	default:
 		return false
@@ -87,8 +86,9 @@ type Entry struct {
 	// Default is the pick that applies when the caller makes none.
 	Default *Effect `json:"default,omitzero" msgpack:"default,omitempty"`
 	// Path is the path of the channel that a tombstone entry or an import entry names,
-	// with its segments joined by a dot. Absent on other entries, and on an import
-	// entry whose path passes a group that the caller cannot retrieve.
+	// with its segments joined by a dot. Absent on other entries, on an import entry of
+	// a key of no live channel, and on one whose channel, or a group above it, the
+	// caller cannot retrieve.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Notes are what the plan notes about the record, empty when none.
 	Notes []Note `json:"notes" msgpack:"notes"`

@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -101,11 +102,22 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 	if err != nil {
 		return EncryptionKey{}, err
 	}
-	k, err := ParseEncryptionKey(string(b))
+	k, err := ParseEncryptionKey(string(encoding.TrimBOM(b)))
 	if err != nil {
 		return EncryptionKey{}, errors.Wrapf(err, "invalid secrets key in %s", path)
 	}
 	return k, nil
+}
+
+// WriteFile replaces the file at path with a file that holds data and that only its
+// owner can read. The new file appears with all of data, and it is on disk when
+// WriteFile returns.
+func WriteFile(path, data string) error {
+	path = filepath.Clean(path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return createExclusive(path, data)
 }
 
 // createExclusive creates a file at path that holds data and that only its owner can
@@ -121,10 +133,10 @@ func createExclusive(path, data string) (err error) {
 	defer func() { err = errors.Combine(err, os.Remove(tmp.Name())) }()
 	_, err = tmp.WriteString(data)
 	err = errors.Combine(err, tmp.Sync())
-	if err = errors.Combine(err, tmp.Close()); err != nil {
+	if err := errors.Combine(err, tmp.Close()); err != nil {
 		return err
 	}
-	if err = os.Link(tmp.Name(), path); err != nil {
+	if err := os.Link(tmp.Name(), path); err != nil {
 		return err
 	}
 	return syncDir(dir)
@@ -184,7 +196,7 @@ func loadDataKey(
 	if errors.Is(err, query.ErrNotFound) {
 		dataKey := NewEncryptionKey()
 		sealed = outer.Seal(nil, nil, dataKey[:], dataKeyKey)
-		if err = db.Set(ctx, dataKeyKey, sealed); err != nil {
+		if err := db.Set(ctx, dataKeyKey, sealed); err != nil {
 			return EncryptionKey{}, err
 		}
 		return dataKey, nil
@@ -193,7 +205,7 @@ func loadDataKey(
 		return EncryptionKey{}, err
 	}
 	plain, openErr := outer.Open(nil, nil, sealed, dataKeyKey)
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return EncryptionKey{}, err
 	}
 	if openErr != nil {

@@ -10,6 +10,7 @@
 package lsp_test
 
 import (
+	"context"
 	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,11 +21,20 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
+
+// failedKeys is a StaticResolver that fails each lookup by key.
+type failedKeys struct{ StaticResolver }
+
+// ResolveKey implements symbol.Resolver.
+func (failedKeys) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, errors.New("lookup failed")
+}
 
 var _ = Describe("Completion", func() {
 	var (
@@ -33,10 +43,9 @@ var _ = Describe("Completion", func() {
 	)
 
 	BeforeEach(func() {
-		server = MustSucceed(
-			lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }}),
+		server, _ = SetupTestServer(
+			lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 		)
-		server.SetClient(&MockClient{})
 		docURI = "file:///test.arc"
 	})
 
@@ -260,8 +269,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, docURI, "seq")
 				completions := Completion(server, ctx, docURI, 0, 3)
-				item, found := FindCompletion(completions.Items, "sequence")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "sequence"))
 				Expect(ItemInsertText(item)).ToNot(ContainSubstring("stage"),
 					"the sequence snippet should not pre-populate a nested stage block")
 				Expect(
@@ -275,8 +283,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext, content string, line, char uint32, label, insert string) {
 				OpenArcDocument(server, ctx, docURI, content)
 				completions := Completion(server, ctx, docURI, line, char)
-				item, found := FindCompletion(completions.Items, label)
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, label))
 				Expect(ItemInsertText(item)).To(Equal(insert))
 			},
 			Entry("a sequence at the top level",
@@ -357,10 +364,9 @@ var _ = Describe("Completion", func() {
 						Type: types.Chan(types.F64()),
 					},
 				}
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, channels...)
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 
 				content := "sequence main() {\n    \n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -419,10 +425,9 @@ var _ = Describe("Completion", func() {
 						Type: types.Chan(types.F64()),
 					},
 				}
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, channels...)
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 
 				OpenArcDocument(server, ctx, docURI, "import ")
 				completions := Completion(server, ctx, docURI, 0, 7)
@@ -458,10 +463,9 @@ var _ = Describe("Completion", func() {
 					"lib.sub.n": "export func g() {}",
 					"other":     "func h() {}",
 				}
-				server = MustSucceed(lsp.New(lsp.Config{
+				server, _ = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
-				}))
-				server.SetClient(&MockClient{})
+				})
 			})
 
 			It("should suggest the path of each user module", func(ctx SpecContext) {
@@ -480,7 +484,7 @@ var _ = Describe("Completion", func() {
 					completions := Completion(server, ctx, docURI, 0, 12)
 					Expect(HasCompletion(completions.Items, "lib.m")).To(BeFalse())
 					Expect(HasCompletion(completions.Items, "other")).To(BeFalse())
-					item := MustBeOk(FindCompletion(completions.Items, "lib.sub.n"))
+					item := MustBeOK(FindCompletion(completions.Items, "lib.sub.n"))
 					Expect(item.TextEdit).To(Equal(&protocol.TextEdit{
 						Range: protocol.Range{
 							Start: protocol.Position{Line: 0, Character: 7},
@@ -497,10 +501,9 @@ var _ = Describe("Completion", func() {
 					sources := map[string]string{
 						"lib": "export func fa() {}\nfunc fb() {}",
 					}
-					server = MustSucceed(lsp.New(lsp.Config{
+					server, _ = SetupTestServer(lsp.Config{
 						NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
-					}))
-					server.SetClient(&MockClient{})
+					})
 					content := "import (lib)\nfunc g() {\n    x := f\n}"
 					OpenArcDocument(server, ctx, docURI, content)
 					completions := Completion(server, ctx, docURI, 2, 10)
@@ -519,7 +522,7 @@ var _ = Describe("Completion", func() {
 						"import (lib.sub.n)\n\nfunc test() {\n    g\n}",
 					)
 					completions := Completion(server, ctx, docURI, 3, 5)
-					item := MustBeOk(FindCompletion(completions.Items, "n.g"))
+					item := MustBeOK(FindCompletion(completions.Items, "n.g"))
 					Expect(ItemTextEdit(item).NewText).To(Equal("n.g($0)"))
 					Expect(item.AdditionalTextEdits).To(BeEmpty())
 					Expect(
@@ -557,10 +560,9 @@ var _ = Describe("Completion", func() {
 						Type: types.Chan(types.F64()),
 					},
 				}
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, channels...)
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 
 				OpenArcDocument(server, ctx, docURI, "import math\nte")
 				completions := Completion(server, ctx, docURI, 1, 2)
@@ -685,14 +687,9 @@ var _ = Describe("Completion", func() {
 				}}
 
 				// Create server with GlobalResolver
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+				})
 
 				// Use the same pattern as hover test - valid Arc code
 				content := "func test() i32 {\n    return myGlobal\n}"
@@ -728,14 +725,9 @@ var _ = Describe("Completion", func() {
 					Kind: symbol.KindVariable,
 				}}
 
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+				})
 
 				content := "func test() i32 {\n    return xyz\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -761,14 +753,9 @@ var _ = Describe("Completion", func() {
 					ID:   1,
 				}}
 
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+				})
 
 				content := "func test() f64 {\n    return (o\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -799,14 +786,9 @@ var _ = Describe("Completion", func() {
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F64()),
 			}}
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{
-						NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-					},
-				),
-			)
-			server.SetClient(&MockClient{})
+			server, _ = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+			})
 		})
 
 		It(
@@ -864,7 +846,7 @@ var _ = Describe("Completion", func() {
 			"should suggest the parameters of a built-in func that a channel shares a "+
 				"name with",
 			func(ctx SpecContext) {
-				server = MustSucceed(lsp.New(lsp.Config{
+				server, _ = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol {
 						return NewRoot(StaticResolver{{
 							Name: "stable_for",
@@ -873,8 +855,7 @@ var _ = Describe("Completion", func() {
 							ID:   44,
 						}})
 					},
-				}))
-				server.SetClient(&MockClient{})
+				})
 				OpenArcDocument(server, ctx, docURI, "stable_for()")
 				completions := Completion(server, ctx, docURI, 0, 11)
 				Expect(completions).ToNot(BeNil())
@@ -889,8 +870,7 @@ var _ = Describe("Completion", func() {
 			completions := Completion(server, ctx, docURI, 0, 7)
 			Expect(completions).ToNot(BeNil())
 
-			thresholdItem, found := FindCompletion(completions.Items, "threshold")
-			Expect(found).To(BeTrue())
+			thresholdItem := MustBeOK(FindCompletion(completions.Items, "threshold"))
 			Expect(ItemDetail(thresholdItem)).To(Equal("f64"))
 			Expect(thresholdItem.Kind).To(Equal(protocol.CompletionItemKindProperty))
 		})
@@ -938,25 +918,20 @@ var _ = Describe("Completion", func() {
 				Name: "vent_vlv_cmd",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.U8()),
-				ID:   1,
+				ID:   100,
 			}, {
 				Name: "press_vlv_cmd",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.U8()),
-				ID:   2,
+				ID:   200,
 			}, {
 				Name: "myGlobal",
 				Kind: symbol.KindVariable,
 				Type: types.I32(),
 			}}
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{
-						NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-					},
-				),
-			)
-			server.SetClient(&MockClient{})
+			server, _ = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+			})
 		})
 
 		It("should suggest authority keyword at top level", func(ctx SpecContext) {
@@ -980,6 +955,20 @@ var _ = Describe("Completion", func() {
 		})
 
 		It(
+			"should suggest each channel once inside authority block",
+			func(ctx SpecContext) {
+				content := "authority (\n    200\n    \n)"
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, 2, 4)
+				labels := make([]string, 0, len(completions.Items))
+				for _, item := range completions.Items {
+					labels = append(labels, item.Label)
+				}
+				Expect(labels).To(ConsistOf("vent_vlv_cmd", "press_vlv_cmd"))
+			},
+		)
+
+		It(
 			"should not suggest non-channel symbols inside authority block",
 			func(ctx SpecContext) {
 				content := "authority (\n    200\n    \n)"
@@ -991,6 +980,45 @@ var _ = Describe("Completion", func() {
 				Expect(HasCompletion(completions.Items, "myGlobal")).To(BeFalse())
 			},
 		)
+
+		It("should suggest an alias of a channel but not a calculation", func(
+			ctx SpecContext,
+		) {
+			content := "authority (\n    200\n    \n)\n" +
+				"vent := vent_vlv_cmd\n" +
+				"double := press_vlv_cmd * 2\nsame := double"
+			OpenArcDocument(server, ctx, docURI, content)
+
+			completions := Completion(server, ctx, docURI, 2, 4)
+			Expect(HasCompletion(completions.Items, "vent")).To(BeTrue())
+			Expect(HasCompletion(completions.Items, "double")).To(BeFalse())
+			Expect(HasCompletion(completions.Items, "same")).To(BeFalse())
+		})
+
+		It("should leave out an alias whose channel lookup fails", func(
+			ctx SpecContext,
+		) {
+			failing, _ := SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewRoot(failedKeys{StaticResolver{{
+						Name: "valve_cmd",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.U8()),
+						ID:   100,
+					}}})
+				},
+			})
+			OpenArcDocument(
+				failing,
+				ctx,
+				docURI,
+				"authority (\n    200\n    \n)\nvent := valve_cmd",
+			)
+
+			completions := Completion(failing, ctx, docURI, 2, 4)
+			Expect(HasCompletion(completions.Items, "valve_cmd")).To(BeTrue())
+			Expect(HasCompletion(completions.Items, "vent")).To(BeFalse())
+		})
 
 		It("should filter out already-listed channels", func(ctx SpecContext) {
 			content := "authority (\n    200\n    vent_vlv_cmd 100\n    \n)"
@@ -1013,53 +1041,6 @@ var _ = Describe("Completion", func() {
 			Expect(HasCompletion(completions.Items, "vent_vlv_cmd")).To(BeTrue())
 			Expect(HasCompletion(completions.Items, "press_vlv_cmd")).To(BeFalse())
 		})
-	})
-
-	It("should filter out an already-listed dashed channel", func(ctx SpecContext) {
-		channels := []symbol.Symbol{{
-			Name: "vent-1",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.U8()),
-			ID:   1,
-		}, {
-			Name: "press-1",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.U8()),
-			ID:   2,
-		}}
-		server = MustSucceed(lsp.New(lsp.Config{
-			NewRoot:          func() *symbol.Symbol { return NewRoot(nil, channels...) },
-			AllowDashedNames: true,
-		}))
-		server.SetClient(&MockClient{})
-		content := "authority (\n    200\n    vent-1 100\n    \n)"
-		OpenArcDocument(server, ctx, docURI, content)
-		completions := Completion(server, ctx, docURI, 3, 4)
-		Expect(HasCompletion(completions.Items, "vent-1")).To(BeFalse())
-		Expect(HasCompletion(completions.Items, "press-1")).To(BeTrue())
-	})
-
-	It("should complete a partly typed dashed name", func(ctx SpecContext) {
-		channels := []symbol.Symbol{{
-			Name: "ox-pt-1",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.F64()),
-			ID:   1,
-		}, {
-			Name: "pt-2",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.F64()),
-			ID:   2,
-		}}
-		server = MustSucceed(lsp.New(lsp.Config{
-			NewRoot:          func() *symbol.Symbol { return NewRoot(nil, channels...) },
-			AllowDashedNames: true,
-		}))
-		server.SetClient(&MockClient{})
-		OpenArcDocument(server, ctx, docURI, "func f() {\n    x := ox-p\n}")
-		completions := Completion(server, ctx, docURI, 1, 13)
-		Expect(HasCompletion(completions.Items, "ox-pt-1")).To(BeTrue())
-		Expect(HasCompletion(completions.Items, "pt-2")).To(BeFalse())
 	})
 
 	Describe("Loop Keyword Completion", func() {
@@ -1148,8 +1129,7 @@ var _ = Describe("Completion", func() {
 			completions := Completion(server, ctx, docURI, 1, 6)
 			Expect(completions).ToNot(BeNil())
 
-			item, found := FindCompletion(completions.Items, "for")
-			Expect(found).To(BeTrue())
+			item := MustBeOK(FindCompletion(completions.Items, "for"))
 			Expect(ItemInsertText(item)).To(ContainSubstring("range"))
 			Expect(item.InsertTextFormat).To(Equal(protocol.InsertTextFormatSnippet))
 		})
@@ -1185,14 +1165,9 @@ var _ = Describe("Completion", func() {
 				Type: types.Chan(types.F64()),
 				ID:   3,
 			}}
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{
-						NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-					},
-				),
-			)
-			server.SetClient(&MockClient{})
+			server, _ = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+			})
 		})
 
 		It("should suggest channels inside stage body", func(ctx SpecContext) {
@@ -1285,12 +1260,9 @@ var _ = Describe("Completion", func() {
 		_ = channelsWithChannels
 
 		It("Should return module members for 'math.a' prefix", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "math.a"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1307,7 +1279,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, docURI, `"°" + math.a`)
 				completions := Completion(server, ctx, docURI, 0, 12)
-				item := MustBeOk(FindCompletion(completions.Items, "avg"))
+				item := MustBeOK(FindCompletion(completions.Items, "avg"))
 				edit, ok := item.TextEdit.(*protocol.TextEdit)
 				Expect(ok).To(BeTrue())
 				Expect(edit.Range.Start).To(Equal(protocol.Position{Character: 6}))
@@ -1317,14 +1289,9 @@ var _ = Describe("Completion", func() {
 		DescribeTable(
 			"Should complete float checks and constants",
 			func(ctx SpecContext, content string, line, col int) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(
@@ -1334,11 +1301,9 @@ var _ = Describe("Completion", func() {
 					uint32(line),
 					uint32(col),
 				)
-				check, found := FindCompletion(completions.Items, "is_nan")
-				Expect(found).To(BeTrue())
+				check := MustBeOK(FindCompletion(completions.Items, "is_nan"))
 				Expect(ItemTextEdit(check).NewText).To(Equal("math.is_nan($0)"))
-				constant, found := FindCompletion(completions.Items, "nan")
-				Expect(found).To(BeTrue())
+				constant := MustBeOK(FindCompletion(completions.Items, "nan"))
 				Expect(constant.Kind).To(Equal(protocol.CompletionItemKindConstant))
 				Expect(ItemTextEdit(constant).NewText).To(Equal("math.nan"))
 				Expect(HasCompletion(completions.Items, "inf")).To(BeTrue())
@@ -1356,14 +1321,9 @@ var _ = Describe("Completion", func() {
 		DescribeTable(
 			"Should complete math.abs as a call",
 			func(ctx SpecContext, content string, line, col int) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(
@@ -1373,7 +1333,7 @@ var _ = Describe("Completion", func() {
 					uint32(line),
 					uint32(col),
 				)
-				item := MustBeOk(FindCompletion(completions.Items, "abs"))
+				item := MustBeOK(FindCompletion(completions.Items, "abs"))
 				Expect(ItemTextEdit(item).NewText).To(Equal("math.abs($0)"))
 			},
 			Entry("in a flow", "math.", 0, 5),
@@ -1381,12 +1341,9 @@ var _ = Describe("Completion", func() {
 		)
 
 		It("Should return all members for bare 'math.' prefix", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "math."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1403,14 +1360,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should return only WASM time members for 'time.' prefix in func block",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "func test() {\n    time.\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1429,14 +1381,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should return control.set_authority for 'control.' prefix",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "control."
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1450,22 +1397,16 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should return control.set_authority for 'control.set_a' prefix",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "control.set_a"
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(server, ctx, docURI, 0, 13)
 				Expect(completions).ToNot(BeNil())
-				item, found := FindCompletion(completions.Items, "set_authority")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "set_authority"))
 				Expect(
 					item.FilterText,
 				).To(Equal(protocol.NewOptional("control.set_authority")))
@@ -1479,14 +1420,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should suggest module names at top-level when typing a partial module name",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				OpenArcDocument(server, ctx, docURI, "trig => contr")
 				completionsControl := Completion(server, ctx, docURI, 0, 13)
@@ -1511,14 +1447,9 @@ var _ = Describe("Completion", func() {
 				// because panic is emitted by lowering passes (out-of-bounds
 				// checks, etc.), not called from user source. Completion must
 				// not surface either to user code.
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "func test() {\n    error.\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1531,12 +1462,9 @@ var _ = Describe("Completion", func() {
 		)
 
 		It("Should set FilterText with qualified name", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "math."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1544,22 +1472,16 @@ var _ = Describe("Completion", func() {
 			completions := Completion(server, ctx, docURI, 0, 5)
 			Expect(completions).ToNot(BeNil())
 
-			item, found := FindCompletion(completions.Items, "avg")
-			Expect(found).To(BeTrue())
+			item := MustBeOK(FindCompletion(completions.Items, "avg"))
 			Expect(item.FilterText).To(Equal(protocol.NewOptional("math.avg")))
 		})
 
 		It(
 			"Should set TextEdit that replaces the full module prefix",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "math."
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1567,8 +1489,7 @@ var _ = Describe("Completion", func() {
 				completions := Completion(server, ctx, docURI, 0, 5)
 				Expect(completions).ToNot(BeNil())
 
-				item, found := FindCompletion(completions.Items, "avg")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "avg"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("math.avg($0)"))
 				Expect(
@@ -1582,14 +1503,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should exclude channel symbols from module-qualified results",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
+				})
 
 				content := "func test() {\n    time.\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1607,14 +1523,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should exclude channels even with partial member prefix",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
+				})
 
 				content := "func test() {\n    time.n\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1632,12 +1543,9 @@ var _ = Describe("Completion", func() {
 		)
 
 		It("Should return nothing for unknown module prefix", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "func test() {\n    fake.\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1648,14 +1556,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("Should not affect unqualified completions", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{
-						NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
-					},
-				),
-			)
-			server.SetClient(&MockClient{})
+			server, _ = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
+			})
 
 			content := "func test() {\n    t\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1669,12 +1572,9 @@ var _ = Describe("Completion", func() {
 
 	Describe("ExecContext Filtering", func() {
 		It("should not show internal symbols inside func block", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "func test() {\n    math.\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1686,12 +1586,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should not show flow functions inside func block", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "func test() {\n    time.\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1707,12 +1604,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should show flow functions at top level", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "time."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1726,12 +1620,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should show ExecBoth functions at top level", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "time."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1743,12 +1634,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should not show WASM-only functions at top level", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "math."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1762,14 +1650,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"should not show unqualified flow-only functions in func block",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "func test() {\n    \n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1843,8 +1726,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, docURI, "func test() {\n    mat\n}")
 				completions := Completion(server, ctx, docURI, 1, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(1))
 				edit := item.AdditionalTextEdits[0]
 				Expect(edit.NewText).To(Equal("import math\n\n"),
@@ -1866,8 +1748,7 @@ var _ = Describe("Completion", func() {
 					"import (\n    time\n)\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 5, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(1))
 				edit := item.AdditionalTextEdits[0]
 				Expect(edit.NewText).To(Equal("import (\n    time\n    math\n)\n"))
@@ -1888,8 +1769,7 @@ var _ = Describe("Completion", func() {
 					"import time\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(1))
 				edit := item.AdditionalTextEdits[0]
 				Expect(edit.NewText).To(Equal("import (\n    time\n    math\n)\n"))
@@ -1910,8 +1790,7 @@ var _ = Describe("Completion", func() {
 					"import time\nimport control\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 4, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(2))
 				replace := item.AdditionalTextEdits[0]
 				Expect(
@@ -1944,8 +1823,7 @@ var _ = Describe("Completion", func() {
 					"import time\n// keep this\nimport control\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 5, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(2))
 				replace := item.AdditionalTextEdits[0]
 				Expect(
@@ -1978,8 +1856,7 @@ var _ = Describe("Completion", func() {
 					"import math\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty(),
 					"an already-imported module must not produce a duplicate import edit")
 			},
@@ -2017,8 +1894,7 @@ var _ = Describe("Completion", func() {
 					"import time\n\nfunc test() {\n    time.no\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 11)
-				item, found := FindCompletion(completions.Items, "now")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "now"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
 			},
 		)
@@ -2032,8 +1908,7 @@ var _ = Describe("Completion", func() {
 				// import edit — the module is already in scope.
 				OpenArcDocument(server, ctx, docURI, "import math\n\nmath.")
 				completions := Completion(server, ctx, docURI, 2, 5)
-				item, found := FindCompletion(completions.Items, "avg")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "avg"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty(),
 					"the module is already imported in the source; the dot completion must not re-add the import")
 			},
@@ -2067,8 +1942,7 @@ var _ = Describe("Completion", func() {
 					"import time\n\nfunc test() {\n    no\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 6)
-				item, found := FindCompletion(completions.Items, "time.now")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "time.now"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("time.now($0)"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
@@ -2085,7 +1959,7 @@ var _ = Describe("Completion", func() {
 					"import (time as t)\n\nfunc test() {\n    no\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 6)
-				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				item := MustBeOK(FindCompletion(completions.Items, "t.now"))
 				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
 				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
@@ -2102,7 +1976,7 @@ var _ = Describe("Completion", func() {
 					"import (time as t)\n\nfunc test() {\n    no\n",
 				)
 				completions := Completion(server, ctx, docURI, 3, 6)
-				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				item := MustBeOK(FindCompletion(completions.Items, "t.now"))
 				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
 				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
@@ -2133,7 +2007,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext, content string, line, char uint32) {
 				OpenArcDocument(server, ctx, docURI, content)
 				completions := Completion(server, ctx, docURI, line, char)
-				item := MustBeOk(FindCompletion(completions.Items, "now"))
+				item := MustBeOK(FindCompletion(completions.Items, "now"))
 				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
 			},
@@ -2159,8 +2033,7 @@ var _ = Describe("Completion", func() {
 					"import math\n\nsequence main() {\n    math.av\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 11)
-				item, found := FindCompletion(completions.Items, "avg")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "avg"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("math.avg($0)"))
 				Expect(
@@ -2181,8 +2054,7 @@ var _ = Describe("Completion", func() {
 					"import time\n\nfunc test() {\n    time.no\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 11)
-				item, found := FindCompletion(completions.Items, "now")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "now"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("time.now($0)"))
 				Expect(
@@ -2196,8 +2068,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, docURI, "sequence main() {\n    wai\n}")
 				completions := Completion(server, ctx, docURI, 1, 7)
-				item, found := FindCompletion(completions.Items, "time.wait")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "time.wait"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("time.wait($0)"))
 				Expect(
@@ -2218,14 +2089,14 @@ var _ = Describe("Completion", func() {
 						Type: types.Chan(types.F64()),
 					},
 				}
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, channels...)
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 				OpenArcDocument(server, ctx, docURI, "sequence main() {\n    temp\n}")
 				completions := Completion(server, ctx, docURI, 1, 8)
-				item, found := FindCompletion(completions.Items, "temperature_sensor")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(
+					FindCompletion(completions.Items, "temperature_sensor"),
+				)
 				Expect(ItemInsertText(item)).To(BeEmpty(),
 					"a channel symbol must not carry a snippet invocation suffix")
 				Expect(
@@ -2297,15 +2168,6 @@ var _ = Describe("Completion", func() {
 				uint32(8),
 				"next",
 			),
-			Entry("sequence body offers inline",
-				"sequence main() {\n    \n}", uint32(1), uint32(4), "inline"),
-			Entry(
-				"stage body offers inline",
-				"sequence main() {\n    stage cat {\n        \n    }\n}",
-				uint32(2),
-				uint32(8),
-				"inline",
-			),
 		)
 	})
 
@@ -2330,10 +2192,9 @@ var _ = Describe("Completion", func() {
 					ID:   2,
 				},
 			}
-			server = MustSucceed(lsp.New(lsp.Config{
+			server, _ = SetupTestServer(lsp.Config{
 				NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
-			}))
-			server.SetClient(&MockClient{})
+			})
 		})
 
 		DescribeTable("should offer",
@@ -2380,9 +2241,9 @@ var _ = Describe("Completion", func() {
 		) {
 			OpenArcDocument(server, ctx, docURI, declarations+"trig => ma")
 			items := Completion(server, ctx, docURI, 11, 10).Items
-			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "main")))).
+			Expect(ItemInsertText(MustBeOK(FindCompletion(items, "main")))).
 				To(Equal("main($0)"))
-			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "manual")))).
+			Expect(ItemInsertText(MustBeOK(FindCompletion(items, "manual")))).
 				To(Equal("manual($0)"))
 		})
 
@@ -2393,7 +2254,7 @@ var _ = Describe("Completion", func() {
 				"sequence main() {\n    stage first {\n        trig => sec\n    }\n"+
 					"    stage second {}\n}\n")
 			items := Completion(server, ctx, docURI, 2, 19).Items
-			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "second")))).
+			Expect(ItemInsertText(MustBeOK(FindCompletion(items, "second")))).
 				To(BeEmpty())
 		})
 	})

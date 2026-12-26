@@ -23,6 +23,7 @@ namespace synnax::can {
 
 struct ReadConfig;
 struct WriteConfig;
+struct ScanConfig;
 
 /// @brief ReadConfig configures a CAN read task, which reads the frames of a CAN bus as
 /// ICD messages and writes their fields to channels.
@@ -45,6 +46,13 @@ struct WriteConfig : public ::synnax::task::StartConfig {
     std::vector<::synnax::bus::WriteTarget> targets;
 
     static WriteConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief ScanConfig configures the CAN scan task, which carries no settings.
+struct ScanConfig : public ::synnax::task::KeyedConfig {
+
+    static ScanConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

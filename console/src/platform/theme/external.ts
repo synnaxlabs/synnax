@@ -8,3 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/theme/Toggle";
+export * from "@/platform/theme/useToggle";

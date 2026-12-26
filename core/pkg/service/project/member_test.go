@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -61,6 +62,76 @@ var _ = Describe("CheckMember", func() {
 	})
 })
 
+var _ = Describe("Follow", func() {
+	// A schematic is a holder in a project, and a group with no parent is Core-wide.
+	hold := func(ctx SpecContext) (resource.ID, project.Key) {
+		GinkgoHelper()
+		p := createProject(ctx)
+		s := schematic.Schematic{Name: "Holder", Project: &p.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return schematicSvc.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		return s.ResourceID(), p.Key
+	}
+	other, prev := uuid.New(), uuid.New()
+
+	DescribeTable("Should return the project of the holder",
+		func(ctx SpecContext, prev, next *project.Key) {
+			holder, held := hold(ctx)
+			Expect(project.Follow(ctx, db, holder, prev, next)).To(Equal(&held))
+		},
+		Entry("for a new record with no project", nil, nil),
+		Entry("for a write that leaves the project", &prev, &prev),
+	)
+
+	It("Should accept a write that names the project of the holder", func(
+		ctx SpecContext,
+	) {
+		holder, held := hold(ctx)
+		Expect(project.Follow(ctx, db, holder, &prev, &held)).To(Equal(&held))
+	})
+
+	DescribeTable("Should refuse a write that leaves the project of the holder",
+		func(ctx SpecContext, prev, next *project.Key) {
+			holder, _ := hold(ctx)
+			Expect(project.Follow(ctx, db, holder, prev, next)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"project: must be the project of schematic %s, which holds it",
+					holder.Key,
+				)),
+			))
+		},
+		Entry("for a new record in another project", nil, &other),
+		Entry("for a move to another project", &prev, &other),
+		Entry("for a move out of every project", &prev, nil),
+	)
+
+	DescribeTable("Should return the project of the write with a Core-wide holder",
+		func(ctx SpecContext, next *project.Key) {
+			holder := createGroup(ctx, nil, resource.TypeRack).ResourceID()
+			Expect(project.Follow(ctx, db, holder, &prev, next)).To(Equal(next))
+		},
+		Entry("in a project", &other),
+		Entry("in no project", nil),
+	)
+
+	It("Should return the project of the write when the holder does not exist", func(
+		ctx SpecContext,
+	) {
+		holder := resource.ID{Type: resource.TypeSchematic, Key: uuid.New().String()}
+		Expect(project.Follow(ctx, db, holder, nil, &other)).To(Equal(&other))
+	})
+
+	It("Should return no project with the error of a failed read", func(
+		ctx SpecContext,
+	) {
+		holder := resource.ID{Type: "unknown", Key: "1"}
+		Expect(project.Follow(ctx, db, holder, nil, &other)).Error().
+			To(MatchError(ContainSubstring(`no open table is named "unknown"`)))
+	})
+})
+
 var _ = Describe("GroupProject", func() {
 	It("Should return nil for a nil key", func(ctx SpecContext) {
 		Expect(project.GroupProject(ctx, db, nil, resource.TypeSchematic)).To(BeNil())
@@ -81,8 +152,26 @@ var _ = Describe("GroupProject", func() {
 			To(Equal(&p.Key))
 	})
 
+	It(
+		"Should return the project of a palette under a project",
+		func(ctx SpecContext) {
+			p := createProject(ctx)
+			g := createGroup(ctx, new(p.ResourceID()), resource.TypeColor)
+			Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeColor)).
+				To(Equal(&p.Key))
+		},
+	)
+
+	It("Should return nil for a Core-wide palette", func(ctx SpecContext) {
+		g := createGroup(ctx, nil, resource.TypeColor)
+		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeColor)).To(BeNil())
+	})
+
 	It("Should refuse a group under no project", func(ctx SpecContext) {
-		g := createGroup(ctx, nil, resource.TypeProject)
+		// The writer refuses such a group, so the spec stores it as a v0.62 Core did.
+		g := group.Group{Key: uuid.New(), Name: "Folder", Scope: resource.TypeProject}
+		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).
+			To(Succeed())
 		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeSchematic)).Error().
 			To(MatchError(ContainSubstring(
 				"group: a schematic sits only in a group under a project",
@@ -123,6 +212,17 @@ var _ = Describe("ValidateGroup", func() {
 				p.Key,
 			))))
 	})
+
+	It("Should refuse a Core-wide palette", func(ctx SpecContext) {
+		p := createProject(ctx)
+		g := createGroup(ctx, nil, resource.TypeColor)
+		Expect(project.ValidateGroup(ctx, db, p.Key, &g.Key, resource.TypeColor)).
+			To(MatchError(ContainSubstring(fmt.Sprintf(
+				"group: group %s is not in project %s",
+				g.Key,
+				p.Key,
+			))))
+	})
 })
 
 var _ = Describe("TopParentProject", func() {
@@ -146,6 +246,19 @@ var _ = Describe("TopParentProject", func() {
 		Entry("a range", new(ranger.ResourceID(uuid.New()))),
 	)
 
+	It("Should return nil for a color with no top parent", func() {
+		Expect(project.TopParentProject(nil, resource.TypeColor)).To(BeNil())
+	})
+
+	It("Should refuse a color whose top parent is not a project", func() {
+		Expect(project.TopParentProject(
+			new(ranger.ResourceID(uuid.New())),
+			resource.TypeColor,
+		)).Error().To(MatchError(ContainSubstring(
+			"group: a color sits only in a group under a project",
+		)))
+	})
+
 	It("Should refuse a project key that is not a UUID", func() {
 		Expect(project.TopParentProject(
 			&resource.ID{Type: resource.TypeProject, Key: "bad"},
@@ -156,21 +269,28 @@ var _ = Describe("TopParentProject", func() {
 
 var _ = Describe("Place", func() {
 	var (
-		p, other   project.Project
-		g, otherG  group.Group
-		placements = func(
+		p, other  project.Project
+		g, otherG group.Group
+		placeType = func(
 			ctx SpecContext,
+			t resource.Type,
 			prev, next project.Placement,
 		) (project.Placement, []patch.Action, error) {
 			return project.Place(
 				ctx,
 				db,
-				resource.TypeLineplot,
+				t,
 				prev,
 				next,
 				func(s patch.Set) patch.Action { return s },
 				func(r patch.Remove) patch.Action { return r },
 			)
+		}
+		placements = func(
+			ctx SpecContext,
+			prev, next project.Placement,
+		) (project.Placement, []patch.Action, error) {
+			return placeType(ctx, resource.TypeLineplot, prev, next)
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -262,6 +382,69 @@ var _ = Describe("Place", func() {
 			Expect(added).To(BeEmpty())
 		},
 	)
+
+	Context("a record that can be Core-wide", func() {
+		var projectPalette, corePalette group.Group
+		BeforeEach(func(ctx SpecContext) {
+			projectPalette = createGroup(ctx, new(p.ResourceID()), resource.TypeColor)
+			corePalette = createGroup(ctx, nil, resource.TypeColor)
+		})
+		DescribeTable(
+			"Should follow its group between the project and the Core-wide part",
+			func(
+				ctx SpecContext,
+				move func() (prev, next, want project.Placement, added []patch.Action),
+			) {
+				prev, next, want, wantAdded := move()
+				placed, added := MustSucceed2(
+					placeType(ctx, resource.TypeColor, prev, next),
+				)
+				Expect(placed).To(Equal(want))
+				Expect(added).To(Equal(wantAdded))
+			},
+			Entry("into a palette of a project", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				at := project.Placement{Group: &projectPalette.Key, Project: &p.Key}
+				return project.Placement{Group: &corePalette.Key},
+					project.Placement{Group: &projectPalette.Key},
+					at,
+					[]patch.Action{
+						patch.Set{Path: []string{"project"}, Value: p.Key},
+					}
+			}),
+			Entry("into a Core-wide palette", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				return project.Placement{Group: &projectPalette.Key, Project: &p.Key},
+					project.Placement{Group: &corePalette.Key, Project: &p.Key},
+					project.Placement{Group: &corePalette.Key},
+					[]patch.Action{patch.Remove{Key: "project"}}
+			}),
+			Entry("between Core-wide palettes", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				at := project.Placement{Group: &corePalette.Key}
+				return project.Placement{}, at, at, nil
+			}),
+			Entry("out of its project", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				return project.Placement{Group: &projectPalette.Key, Project: &p.Key},
+					project.Placement{Group: &projectPalette.Key},
+					project.Placement{},
+					[]patch.Action{patch.Remove{Key: "group"}}
+			}),
+			Entry("into a project from a Core-wide palette", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				return project.Placement{Group: &corePalette.Key},
+					project.Placement{Group: &corePalette.Key, Project: &p.Key},
+					project.Placement{Project: &p.Key},
+					[]patch.Action{patch.Remove{Key: "group"}}
+			}),
+		)
+	})
 
 	It("Should refuse a group that does not exist", func(ctx SpecContext) {
 		missing := uuid.New()

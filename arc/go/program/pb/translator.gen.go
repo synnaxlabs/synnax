@@ -14,6 +14,7 @@ package pb
 import (
 	irpb "github.com/synnaxlabs/arc/ir/pb"
 	"github.com/synnaxlabs/arc/program"
+	xpb "github.com/synnaxlabs/x/pb"
 )
 
 // ProgramToPB converts Program to Program.
@@ -47,6 +48,13 @@ func ProgramToPB(r program.Program) (*Program, error) {
 		Authorities:       authoritiesVal,
 		Root:              rootVal,
 	}
+	if r.TimeGroups != nil {
+		vals, err := irpb.TimeGroupsToPB(r.TimeGroups)
+		if err != nil {
+			return nil, err
+		}
+		pb.TimeGroups = &IrTimeGroupList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -79,6 +87,13 @@ func ProgramFromPB(pb *Program) (program.Program, error) {
 	}
 	r.WASM = pb.Wasm
 	r.OutputMemoryBases = pb.OutputMemoryBases
+	if pb.TimeGroups != nil {
+		vals, err := irpb.TimeGroupsFromPB(pb.TimeGroups.Values)
+		if err != nil {
+			return program.Program{}, err
+		}
+		r.TimeGroups = xpb.ListValues(vals)
+	}
 	return r, nil
 }
 

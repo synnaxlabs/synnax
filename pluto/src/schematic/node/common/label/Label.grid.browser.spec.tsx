@@ -10,19 +10,26 @@
 import { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { location } from "@synnaxlabs/x";
-import { fireEvent, render } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement, ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
 
-const DRAG = { dataTransfer: new DataTransfer() };
-
 /** cfg fills a partial label config with the schema defaults the spec does not pin. */
 const cfg = (overrides: Partial<schematic.LabelConfig> = {}): schematic.LabelConfig =>
   schematic.labelConfigZ.parse(overrides);
+
+/** props fills the props of a label that a spec does not pin. */
+const props = (overrides: Partial<Label.LabelProps> = {}): Label.LabelProps => ({
+  config: cfg(),
+  name: "",
+  onChange: () => {},
+  onNameChange: () => {},
+  ...overrides,
+});
 
 const NODE_KEY = "n1";
 
@@ -45,38 +52,59 @@ const labelEl = (container: HTMLElement): HTMLElement | null =>
   container.querySelector(".pluto-symbol__label");
 
 describe("Label.Label as GridItem", () => {
+  it("should keep its own class and take the drag classes of the grid", () => {
+    const { container } = render(
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div data-id={NODE_KEY}>
+            <Grid.Grid editable nodeKey={NODE_KEY} onPlacesChange={() => {}}>
+              <Label.Label {...props({ name: "OX-PT-01" })} />
+            </Grid.Grid>
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>,
+    );
+    const el = labelEl(container);
+    expect(el?.classList).toContain("pluto-grid__movable");
+    expect(el?.classList).toContain("nodrag");
+  });
+
   describe("conditional rendering", () => {
-    it("should render nothing when config is undefined", () => {
+    it("should draw the name of the node when the label has no text", () => {
       const { container } = render(
         <Wrap>
-          <Label.Label />
+          <Label.Label {...props({ name: "OX-PT-01" })} />
+        </Wrap>,
+      );
+      expect(labelEl(container)?.textContent).toBe("OX-PT-01");
+    });
+
+    it("should draw nothing when neither the node nor the label has text", () => {
+      const { container } = render(
+        <Wrap>
+          <Label.Label {...props()} />
         </Wrap>,
       );
       expect(labelEl(container)).toBeNull();
     });
 
-    it("should render nothing when label is undefined", () => {
+    it("should draw nothing when the label is hidden", () => {
       const { container } = render(
         <Wrap>
-          <Label.Label config={cfg({ orientation: "top" })} />
+          <Label.Label
+            {...props({ name: "OX-PT-01", config: cfg({ text: "PT", hidden: true }) })}
+          />
         </Wrap>,
       );
       expect(labelEl(container)).toBeNull();
     });
 
-    it("should render nothing when label is the empty string", () => {
+    it("should draw its own text in place of the name", () => {
       const { container } = render(
         <Wrap>
-          <Label.Label config={cfg({ label: "" })} />
-        </Wrap>,
-      );
-      expect(labelEl(container)).toBeNull();
-    });
-
-    it("should render the label text when a non-empty label is provided", () => {
-      const { container } = render(
-        <Wrap>
-          <Label.Label config={cfg({ label: "Hello", orientation: "top" })} />
+          <Label.Label
+            {...props({ name: "OX-PT-01", config: cfg({ text: "Hello" }) })}
+          />
         </Wrap>,
       );
       const el = labelEl(container);
@@ -86,24 +114,24 @@ describe("Label.Label as GridItem", () => {
   });
 
   describe("placement", () => {
-    it("should default to the top slot when orientation is unset", () => {
+    it("should start in the top slot", () => {
       const { container } = render(
         <Wrap>
-          <Label.Label config={cfg({ label: "X" })} />
+          <Label.Label {...props({ config: cfg({ text: "X" }) })} />
         </Wrap>,
       );
       expect(slot(container, "top")?.contains(labelEl(container))).toBe(true);
     });
 
     it.each<location.Outer>(["top", "right", "bottom", "left"])(
-      "should sit in the %s slot when orientation is %s",
-      (orientation) => {
+      "should start in the %s slot when it is given",
+      (location) => {
         const { container } = render(
           <Wrap>
-            <Label.Label config={cfg({ label: "X", orientation })} />
+            <Label.Label {...props({ config: cfg({ text: "X" }), location })} />
           </Wrap>,
         );
-        expect(slot(container, orientation)?.contains(labelEl(container))).toBe(true);
+        expect(slot(container, location)?.contains(labelEl(container))).toBe(true);
       },
     );
   });
@@ -113,7 +141,9 @@ describe("Label.Label as GridItem", () => {
       const { container } = render(
         <Wrap>
           <Label.Label
-            config={cfg({ label: "X", align: "start", maxInlineSize: 200 })}
+            {...props({
+              config: cfg({ text: "X", align: "start", maxInlineSize: 200 }),
+            })}
           />
         </Wrap>,
       );
@@ -125,7 +155,7 @@ describe("Label.Label as GridItem", () => {
     it("should wrap at the default width of a parsed config", () => {
       const { container } = render(
         <Wrap>
-          <Label.Label config={cfg({ label: "X" })} />
+          <Label.Label {...props({ config: cfg({ text: "X" }) })} />
         </Wrap>,
       );
       expect((labelEl(container) as HTMLElement).style.maxInlineSize).toBe("150px");
@@ -134,34 +164,10 @@ describe("Label.Label as GridItem", () => {
     it("should apply the direction modifier class when direction is set", () => {
       const { container } = render(
         <Wrap>
-          <Label.Label config={cfg({ label: "X", direction: "y" })} />
+          <Label.Label {...props({ config: cfg({ text: "X", direction: "y" }) })} />
         </Wrap>,
       );
       expect(labelEl(container)?.className).toContain("lyra--direction-y");
-    });
-  });
-
-  describe("location change wiring", () => {
-    it("should propagate a location change as a label config update", () => {
-      const onChange = vi.fn();
-      const { container } = render(
-        <Wrap>
-          <Label.Label
-            config={cfg({ label: "X", orientation: "top" })}
-            onChange={onChange}
-          />
-        </Wrap>,
-      );
-      const labelDiv = labelEl(container) as HTMLElement;
-      fireEvent.dragStart(labelDiv, DRAG);
-      fireEvent.dragOver(slot(container, "right") as HTMLElement, {
-        screenX: 1,
-        screenY: 1,
-      });
-      expect(onChange).toHaveBeenCalledTimes(1);
-      expect(onChange).toHaveBeenCalledWith({
-        label: cfg({ label: "X", orientation: "right" }),
-      });
     });
   });
 });

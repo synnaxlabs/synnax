@@ -9,6 +9,8 @@
 
 from pathlib import Path
 
+from scripts_common import write_files
+
 from check_exports_py import Finding, Package, Pending, StalePending, check
 
 PACKAGES = (
@@ -18,10 +20,7 @@ PACKAGES = (
 
 
 def write(root: Path, files: dict[str, str]) -> None:
-    for name, source in files.items():
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(source)
+    write_files(root, files)
     for pkg in PACKAGES:
         toml = root / pkg.root / "pyproject.toml"
         if not toml.exists():

@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -387,6 +388,7 @@ export type Where = {
   rack?: filter.Set<typeof rack.keyZ>;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -404,6 +406,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the devices in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the devices in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -454,12 +458,6 @@ const deviceZSchema = z.object({
    * while it is empty.
    */
   identifier: z.string().default(""),
-  /** readIndex is the index channel of the channels that the device reads into. */
-  readIndex: zod.nullToUndefined(channel.keyZ),
-  /**
-   * writeStateIndex is the index channel of the state channels of the device's outputs.
-   */
-  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   /** status is the current operational status of the device. */
   status: statusZ.optional(),
   /** model is the model of the device. It selects the ports the device has. */
@@ -468,6 +466,8 @@ const deviceZSchema = z.object({
   ports: portsZ,
   /** group is the group the device sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
+  /** project is the project that holds the device. Absent when the device is global. */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type DeviceZSchema = typeof deviceZSchema;
 export interface DeviceZ extends DeviceZSchema {}

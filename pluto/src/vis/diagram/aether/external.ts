@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/vis/diagram/aether/Diagram";
+export * from "@/vis/diagram/aether/grid";
 export * from "@/vis/diagram/aether/types";

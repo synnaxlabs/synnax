@@ -21,6 +21,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -76,18 +77,12 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v2.AnalogInputPorts{
-				Index:       new(channel.Key(2)),
-				Temperature: new(channel.Key(3)),
-				Channels:    map[uint16]channel.Key{4: channel.Key(4)},
+				Temperature: new(channel.Key(2)),
+				Channels:    map[uint16]channel.Key{3: channel.Key(3)},
 			}),
-			Entry("zero values", v2.AnalogInputPorts{
-				Index:       nil,
-				Temperature: nil,
-				Channels:    map[uint16]channel.Key{},
-			}),
+			Entry("zero values", v2.AnalogInputPorts{Temperature: nil, Channels: map[uint16]channel.Key{}}),
 			Entry("empty collections", v2.AnalogInputPorts{
-				Index:       new(channel.Key(2)),
-				Temperature: new(channel.Key(3)),
+				Temperature: new(channel.Key(2)),
 				Channels:    map[uint16]channel.Key{},
 			}),
 		)
@@ -104,15 +99,10 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v2.AnalogOutputChannels{
-				StateIndex: new(channel.Key(2)),
-				Command:    new(channel.Key(3)),
-				State:      new(channel.Key(4)),
+				Command: new(channel.Key(2)),
+				State:   new(channel.Key(3)),
 			}),
-			Entry("zero values", v2.AnalogOutputChannels{
-				StateIndex: nil,
-				Command:    nil,
-				State:      nil,
-			}),
+			Entry("zero values", v2.AnalogOutputChannels{Command: nil, State: nil}),
 		)
 	})
 	Describe("AnalogOutputPort", func() {
@@ -154,11 +144,8 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v2.CounterInputChannels{
-				Index:   new(channel.Key(2)),
-				Channel: new(channel.Key(3)),
-			}),
-			Entry("zero values", v2.CounterInputChannels{Index: nil, Channel: nil}),
+			Entry("fully populated", v2.CounterInputChannels{Channel: new(channel.Key(2))}),
+			Entry("zero values", v2.CounterInputChannels{Channel: nil}),
 		)
 	})
 	Describe("CounterPort", func() {
@@ -249,58 +236,43 @@ var _ = Describe("Codec", func() {
 				}),
 				Identifier: new(string("test_48")),
 				AnalogInput: v2.AnalogInputPorts{
-					Index:       new(channel.Key(51)),
-					Temperature: new(channel.Key(52)),
-					Channels:    map[uint16]channel.Key{53: channel.Key(53)},
+					Temperature: new(channel.Key(51)),
+					Channels:    map[uint16]channel.Key{52: channel.Key(52)},
 				},
 				AnalogOutput: map[uint16]v2.AnalogOutputChannels{
-					54: {
-						StateIndex: new(channel.Key(55)),
-						Command:    new(channel.Key(56)),
-						State:      new(channel.Key(57)),
+					53: {
+						Command: new(channel.Key(54)),
+						State:   new(channel.Key(55)),
 					},
 				},
-				CounterInput: map[uint16]v2.CounterInputChannels{
-					58: {
-						Index:   new(channel.Key(59)),
-						Channel: new(channel.Key(60)),
-					},
-				},
-				DigitalInput: map[uint16]v2.DigitalInputChannels{
-					61: {
-						Index: new(channel.Key(62)),
-						Lines: map[uint8]channel.Key{63: channel.Key(63)},
-					},
-				},
+				CounterInput: map[uint16]v2.CounterInputChannels{56: {Channel: new(channel.Key(57))}},
+				DigitalInput: map[uint16]v2.DigitalInputChannels{58: {Lines: map[uint8]channel.Key{59: channel.Key(59)}}},
 				DigitalOutput: map[uint16]v2.DigitalOutputChannels{
-					64: {
-						StateIndex: new(channel.Key(65)),
-						Lines:      map[uint8]channel.CommandStatePair{66: {Command: channel.Key(67), State: new(channel.Key(68))}},
+					60: {
+						Lines: map[uint8]channel.CommandStatePair{61: {Command: channel.Key(62), State: new(channel.Key(63))}},
 					},
 				},
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567844"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840"))),
 			}),
 			Entry("zero values", v2.Device{
-				Key:          uuid.Nil(),
-				Rack:         rack.Key(0),
-				Name:         "",
-				Serial:       nil,
-				ResourceName: "",
-				Alias:        "",
-				Model:        "",
-				Chassis:      nil,
-				Hardware:     nil,
-				Identifier:   nil,
-				AnalogInput: v2.AnalogInputPorts{
-					Index:       nil,
-					Temperature: nil,
-					Channels:    map[uint16]channel.Key{},
-				},
+				Key:           uuid.Nil(),
+				Rack:          rack.Key(0),
+				Name:          "",
+				Serial:        nil,
+				ResourceName:  "",
+				Alias:         "",
+				Model:         "",
+				Chassis:       nil,
+				Hardware:      nil,
+				Identifier:    nil,
+				AnalogInput:   v2.AnalogInputPorts{Temperature: nil, Channels: map[uint16]channel.Key{}},
 				AnalogOutput:  map[uint16]v2.AnalogOutputChannels{},
 				CounterInput:  map[uint16]v2.CounterInputChannels{},
 				DigitalInput:  map[uint16]v2.DigitalInputChannels{},
 				DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
 				Group:         nil,
+				Project:       nil,
 			}),
 			Entry("empty collections", v2.Device{
 				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -329,15 +301,15 @@ var _ = Describe("Codec", func() {
 				}),
 				Identifier: new(string("test_24")),
 				AnalogInput: v2.AnalogInputPorts{
-					Index:       new(channel.Key(27)),
-					Temperature: new(channel.Key(28)),
+					Temperature: new(channel.Key(27)),
 					Channels:    map[uint16]channel.Key{},
 				},
 				AnalogOutput:  map[uint16]v2.AnalogOutputChannels{},
 				CounterInput:  map[uint16]v2.CounterInputChannels{},
 				DigitalInput:  map[uint16]v2.DigitalInputChannels{},
 				DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
-				Group:         new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
+				Group:         new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+				Project:       new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -356,15 +328,9 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v2.DigitalInputChannels{
-				Index: new(channel.Key(2)),
-				Lines: map[uint8]channel.Key{3: channel.Key(3)},
-			}),
-			Entry("zero values", v2.DigitalInputChannels{Index: nil, Lines: map[uint8]channel.Key{}}),
-			Entry("empty collections", v2.DigitalInputChannels{
-				Index: new(channel.Key(2)),
-				Lines: map[uint8]channel.Key{},
-			}),
+			Entry("fully populated", v2.DigitalInputChannels{Lines: map[uint8]channel.Key{2: channel.Key(2)}}),
+			Entry("zero values", v2.DigitalInputChannels{Lines: map[uint8]channel.Key{}}),
+			Entry("empty collections", v2.DigitalInputChannels{Lines: map[uint8]channel.Key{}}),
 		)
 	})
 	Describe("DigitalOutputChannels", func() {
@@ -379,17 +345,10 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v2.DigitalOutputChannels{
-				StateIndex: new(channel.Key(2)),
-				Lines:      map[uint8]channel.CommandStatePair{3: {Command: channel.Key(4), State: new(channel.Key(5))}},
+				Lines: map[uint8]channel.CommandStatePair{2: {Command: channel.Key(3), State: new(channel.Key(4))}},
 			}),
-			Entry("zero values", v2.DigitalOutputChannels{
-				StateIndex: nil,
-				Lines:      map[uint8]channel.CommandStatePair{},
-			}),
-			Entry("empty collections", v2.DigitalOutputChannels{
-				StateIndex: new(channel.Key(2)),
-				Lines:      map[uint8]channel.CommandStatePair{},
-			}),
+			Entry("zero values", v2.DigitalOutputChannels{Lines: map[uint8]channel.CommandStatePair{}}),
+			Entry("empty collections", v2.DigitalOutputChannels{Lines: map[uint8]channel.CommandStatePair{}}),
 		)
 	})
 	Describe("DigitalPort", func() {
@@ -536,9 +495,8 @@ func BenchmarkEncodeDecodeAnalogInputPort(b *testing.B) {
 
 func BenchmarkEncodeDecodeAnalogInputPorts(b *testing.B) {
 	seed := v2.AnalogInputPorts{
-		Index:       new(channel.Key(2)),
-		Temperature: new(channel.Key(3)),
-		Channels:    map[uint16]channel.Key{4: channel.Key(4)},
+		Temperature: new(channel.Key(2)),
+		Channels:    map[uint16]channel.Key{3: channel.Key(3)},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -557,9 +515,8 @@ func BenchmarkEncodeDecodeAnalogInputPorts(b *testing.B) {
 
 func BenchmarkEncodeDecodeAnalogOutputChannels(b *testing.B) {
 	seed := v2.AnalogOutputChannels{
-		StateIndex: new(channel.Key(2)),
-		Command:    new(channel.Key(3)),
-		State:      new(channel.Key(4)),
+		Command: new(channel.Key(2)),
+		State:   new(channel.Key(3)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -598,10 +555,7 @@ func BenchmarkEncodeDecodeAnalogOutputPort(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeCounterInputChannels(b *testing.B) {
-	seed := v2.CounterInputChannels{
-		Index:   new(channel.Key(2)),
-		Channel: new(channel.Key(3)),
-	}
+	seed := v2.CounterInputChannels{Channel: new(channel.Key(2))}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -696,36 +650,24 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 		}),
 		Identifier: new(string("test_48")),
 		AnalogInput: v2.AnalogInputPorts{
-			Index:       new(channel.Key(51)),
-			Temperature: new(channel.Key(52)),
-			Channels:    map[uint16]channel.Key{53: channel.Key(53)},
+			Temperature: new(channel.Key(51)),
+			Channels:    map[uint16]channel.Key{52: channel.Key(52)},
 		},
 		AnalogOutput: map[uint16]v2.AnalogOutputChannels{
-			54: {
-				StateIndex: new(channel.Key(55)),
-				Command:    new(channel.Key(56)),
-				State:      new(channel.Key(57)),
+			53: {
+				Command: new(channel.Key(54)),
+				State:   new(channel.Key(55)),
 			},
 		},
-		CounterInput: map[uint16]v2.CounterInputChannels{
-			58: {
-				Index:   new(channel.Key(59)),
-				Channel: new(channel.Key(60)),
-			},
-		},
-		DigitalInput: map[uint16]v2.DigitalInputChannels{
-			61: {
-				Index: new(channel.Key(62)),
-				Lines: map[uint8]channel.Key{63: channel.Key(63)},
-			},
-		},
+		CounterInput: map[uint16]v2.CounterInputChannels{56: {Channel: new(channel.Key(57))}},
+		DigitalInput: map[uint16]v2.DigitalInputChannels{58: {Lines: map[uint8]channel.Key{59: channel.Key(59)}}},
 		DigitalOutput: map[uint16]v2.DigitalOutputChannels{
-			64: {
-				StateIndex: new(channel.Key(65)),
-				Lines:      map[uint8]channel.CommandStatePair{66: {Command: channel.Key(67), State: new(channel.Key(68))}},
+			60: {
+				Lines: map[uint8]channel.CommandStatePair{61: {Command: channel.Key(62), State: new(channel.Key(63))}},
 			},
 		},
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567844"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -743,10 +685,7 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeDigitalInputChannels(b *testing.B) {
-	seed := v2.DigitalInputChannels{
-		Index: new(channel.Key(2)),
-		Lines: map[uint8]channel.Key{3: channel.Key(3)},
-	}
+	seed := v2.DigitalInputChannels{Lines: map[uint8]channel.Key{2: channel.Key(2)}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -764,8 +703,7 @@ func BenchmarkEncodeDecodeDigitalInputChannels(b *testing.B) {
 
 func BenchmarkEncodeDecodeDigitalOutputChannels(b *testing.B) {
 	seed := v2.DigitalOutputChannels{
-		StateIndex: new(channel.Key(2)),
-		Lines:      map[uint8]channel.CommandStatePair{3: {Command: channel.Key(4), State: new(channel.Key(5))}},
+		Lines: map[uint8]channel.CommandStatePair{2: {Command: channel.Key(3), State: new(channel.Key(4))}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -935,9 +873,8 @@ func FuzzDecodeAnalogInputPort(f *testing.F) {
 func FuzzDecodeAnalogInputPorts(f *testing.F) {
 	{
 		seed := v2.AnalogInputPorts{
-			Index:       new(channel.Key(2)),
-			Temperature: new(channel.Key(3)),
-			Channels:    map[uint16]channel.Key{4: channel.Key(4)},
+			Temperature: new(channel.Key(2)),
+			Channels:    map[uint16]channel.Key{3: channel.Key(3)},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -946,11 +883,7 @@ func FuzzDecodeAnalogInputPorts(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.AnalogInputPorts{
-			Index:       nil,
-			Temperature: nil,
-			Channels:    map[uint16]channel.Key{},
-		}
+		seed := v2.AnalogInputPorts{Temperature: nil, Channels: map[uint16]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -959,8 +892,7 @@ func FuzzDecodeAnalogInputPorts(f *testing.F) {
 	}
 	{
 		seed := v2.AnalogInputPorts{
-			Index:       new(channel.Key(2)),
-			Temperature: new(channel.Key(3)),
+			Temperature: new(channel.Key(2)),
 			Channels:    map[uint16]channel.Key{},
 		}
 		w := orc.NewWriter(0)
@@ -994,9 +926,8 @@ func FuzzDecodeAnalogInputPorts(f *testing.F) {
 func FuzzDecodeAnalogOutputChannels(f *testing.F) {
 	{
 		seed := v2.AnalogOutputChannels{
-			StateIndex: new(channel.Key(2)),
-			Command:    new(channel.Key(3)),
-			State:      new(channel.Key(4)),
+			Command: new(channel.Key(2)),
+			State:   new(channel.Key(3)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1005,11 +936,7 @@ func FuzzDecodeAnalogOutputChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.AnalogOutputChannels{
-			StateIndex: nil,
-			Command:    nil,
-			State:      nil,
-		}
+		seed := v2.AnalogOutputChannels{Command: nil, State: nil}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1099,10 +1026,7 @@ func FuzzDecodeAnalogOutputPort(f *testing.F) {
 
 func FuzzDecodeCounterInputChannels(f *testing.F) {
 	{
-		seed := v2.CounterInputChannels{
-			Index:   new(channel.Key(2)),
-			Channel: new(channel.Key(3)),
-		}
+		seed := v2.CounterInputChannels{Channel: new(channel.Key(2))}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1110,7 +1034,7 @@ func FuzzDecodeCounterInputChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.CounterInputChannels{Index: nil, Channel: nil}
+		seed := v2.CounterInputChannels{Channel: nil}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1249,36 +1173,24 @@ func FuzzDecodeDevice(f *testing.F) {
 			}),
 			Identifier: new(string("test_48")),
 			AnalogInput: v2.AnalogInputPorts{
-				Index:       new(channel.Key(51)),
-				Temperature: new(channel.Key(52)),
-				Channels:    map[uint16]channel.Key{53: channel.Key(53)},
+				Temperature: new(channel.Key(51)),
+				Channels:    map[uint16]channel.Key{52: channel.Key(52)},
 			},
 			AnalogOutput: map[uint16]v2.AnalogOutputChannels{
-				54: {
-					StateIndex: new(channel.Key(55)),
-					Command:    new(channel.Key(56)),
-					State:      new(channel.Key(57)),
+				53: {
+					Command: new(channel.Key(54)),
+					State:   new(channel.Key(55)),
 				},
 			},
-			CounterInput: map[uint16]v2.CounterInputChannels{
-				58: {
-					Index:   new(channel.Key(59)),
-					Channel: new(channel.Key(60)),
-				},
-			},
-			DigitalInput: map[uint16]v2.DigitalInputChannels{
-				61: {
-					Index: new(channel.Key(62)),
-					Lines: map[uint8]channel.Key{63: channel.Key(63)},
-				},
-			},
+			CounterInput: map[uint16]v2.CounterInputChannels{56: {Channel: new(channel.Key(57))}},
+			DigitalInput: map[uint16]v2.DigitalInputChannels{58: {Lines: map[uint8]channel.Key{59: channel.Key(59)}}},
 			DigitalOutput: map[uint16]v2.DigitalOutputChannels{
-				64: {
-					StateIndex: new(channel.Key(65)),
-					Lines:      map[uint8]channel.CommandStatePair{66: {Command: channel.Key(67), State: new(channel.Key(68))}},
+				60: {
+					Lines: map[uint8]channel.CommandStatePair{61: {Command: channel.Key(62), State: new(channel.Key(63))}},
 				},
 			},
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567844"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456783f"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567840"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1288,26 +1200,23 @@ func FuzzDecodeDevice(f *testing.F) {
 	}
 	{
 		seed := v2.Device{
-			Key:          uuid.Nil(),
-			Rack:         rack.Key(0),
-			Name:         "",
-			Serial:       nil,
-			ResourceName: "",
-			Alias:        "",
-			Model:        "",
-			Chassis:      nil,
-			Hardware:     nil,
-			Identifier:   nil,
-			AnalogInput: v2.AnalogInputPorts{
-				Index:       nil,
-				Temperature: nil,
-				Channels:    map[uint16]channel.Key{},
-			},
+			Key:           uuid.Nil(),
+			Rack:          rack.Key(0),
+			Name:          "",
+			Serial:        nil,
+			ResourceName:  "",
+			Alias:         "",
+			Model:         "",
+			Chassis:       nil,
+			Hardware:      nil,
+			Identifier:    nil,
+			AnalogInput:   v2.AnalogInputPorts{Temperature: nil, Channels: map[uint16]channel.Key{}},
 			AnalogOutput:  map[uint16]v2.AnalogOutputChannels{},
 			CounterInput:  map[uint16]v2.CounterInputChannels{},
 			DigitalInput:  map[uint16]v2.DigitalInputChannels{},
 			DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
 			Group:         nil,
+			Project:       nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1343,15 +1252,15 @@ func FuzzDecodeDevice(f *testing.F) {
 			}),
 			Identifier: new(string("test_24")),
 			AnalogInput: v2.AnalogInputPorts{
-				Index:       new(channel.Key(27)),
-				Temperature: new(channel.Key(28)),
+				Temperature: new(channel.Key(27)),
 				Channels:    map[uint16]channel.Key{},
 			},
 			AnalogOutput:  map[uint16]v2.AnalogOutputChannels{},
 			CounterInput:  map[uint16]v2.CounterInputChannels{},
 			DigitalInput:  map[uint16]v2.DigitalInputChannels{},
 			DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
-			Group:         new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
+			Group:         new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+			Project:       new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1383,10 +1292,7 @@ func FuzzDecodeDevice(f *testing.F) {
 
 func FuzzDecodeDigitalInputChannels(f *testing.F) {
 	{
-		seed := v2.DigitalInputChannels{
-			Index: new(channel.Key(2)),
-			Lines: map[uint8]channel.Key{3: channel.Key(3)},
-		}
+		seed := v2.DigitalInputChannels{Lines: map[uint8]channel.Key{2: channel.Key(2)}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1394,7 +1300,7 @@ func FuzzDecodeDigitalInputChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.DigitalInputChannels{Index: nil, Lines: map[uint8]channel.Key{}}
+		seed := v2.DigitalInputChannels{Lines: map[uint8]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1402,10 +1308,7 @@ func FuzzDecodeDigitalInputChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.DigitalInputChannels{
-			Index: new(channel.Key(2)),
-			Lines: map[uint8]channel.Key{},
-		}
+		seed := v2.DigitalInputChannels{Lines: map[uint8]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1437,8 +1340,7 @@ func FuzzDecodeDigitalInputChannels(f *testing.F) {
 func FuzzDecodeDigitalOutputChannels(f *testing.F) {
 	{
 		seed := v2.DigitalOutputChannels{
-			StateIndex: new(channel.Key(2)),
-			Lines:      map[uint8]channel.CommandStatePair{3: {Command: channel.Key(4), State: new(channel.Key(5))}},
+			Lines: map[uint8]channel.CommandStatePair{2: {Command: channel.Key(3), State: new(channel.Key(4))}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1447,10 +1349,7 @@ func FuzzDecodeDigitalOutputChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.DigitalOutputChannels{
-			StateIndex: nil,
-			Lines:      map[uint8]channel.CommandStatePair{},
-		}
+		seed := v2.DigitalOutputChannels{Lines: map[uint8]channel.CommandStatePair{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1458,10 +1357,7 @@ func FuzzDecodeDigitalOutputChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v2.DigitalOutputChannels{
-			StateIndex: new(channel.Key(2)),
-			Lines:      map[uint8]channel.CommandStatePair{},
-		}
+		seed := v2.DigitalOutputChannels{Lines: map[uint8]channel.CommandStatePair{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

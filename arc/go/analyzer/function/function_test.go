@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -342,6 +343,17 @@ var _ = Describe("Function Analyzer", func() {
 			Entry("a trigger", `func foo() {x f32 bogus} {}`),
 			Entry("an output", `func foo() (a f32 bogus) { a = 1.0 }`),
 		)
+		DescribeTable("should report a stage or sequence as the type of a parameter",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectError(bCtx, src, nil, Equal(
+					"invalid stage or sequence declaration: only a stage or sequence "+
+						"can have a stage or sequence parameter",
+				))
+			},
+			Entry("a stage", `func foo(s stage) {}`),
+			Entry("a sequence", `func foo(x f32, s sequence) {}`),
+			Entry("a stage with a default", `func foo(s stage = 1) {}`),
+		)
 		Describe("error conditions", func() {
 			It("should fail on duplicate function names", func(bCtx SpecContext) {
 				ctx := analyzeProgram(bCtx, `func foo() {} func foo() {}`, nil)
@@ -397,7 +409,7 @@ var _ = Describe("Function Analyzer", func() {
 					Expect(funcScope.ID).To(Equal(0))
 					Expect(funcScope.Name).To(Equal("add"))
 
-					output := MustBeOk(
+					output := MustBeOK(
 						funcScope.Type.Outputs.Get(ir.DefaultOutputParam),
 					)
 					Expect(output.Type).To(Equal(types.F64()))
@@ -438,7 +450,7 @@ var _ = Describe("Function Analyzer", func() {
 					Expect(fScope.Name).To(Equal("controller"))
 
 					By("binding output type")
-					output := MustBeOk(fScope.Type.Outputs.Get(ir.DefaultOutputParam))
+					output := MustBeOK(fScope.Type.Outputs.Get(ir.DefaultOutputParam))
 					Expect(output.Type).To(Equal(types.F64()))
 
 					By("binding all inputs in declaration order")
@@ -1372,6 +1384,41 @@ var _ = Describe("Function Analyzer", func() {
 			})
 		})
 
+		Context("an output named output beside another output", func() {
+			It("Should take the outputs with no return", func(bCtx SpecContext) {
+				analyzeExpectSuccess(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+						output = x * 2
+					}
+				`, nil)
+			})
+
+			It("Should reject a return value", func(bCtx SpecContext) {
+				analyzeExpectError(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+						output = x * 2
+						return x
+					}
+				`, nil, ContainSubstring(
+					"cannot return a value from a function with no return type",
+				))
+			})
+
+			It("Should warn when it is never assigned", func(bCtx SpecContext) {
+				ctx := analyzeProgram(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+					}
+				`, nil)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(
+					ContainSubstring("output 'output' is never assigned"),
+				)
+			})
+		})
+
 		Context("output assignment warnings", func() {
 			It(
 				"should warn when named output is never assigned",
@@ -1491,7 +1538,7 @@ var _ = Describe("Input lists", func() {
 			ctx, list := inputList(bCtx, "valve chan f64, limit f64 = 50.0")
 			var inputs types.Params
 			function.CollectInputs(ctx, list, &inputs)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(inputs).To(Equal(types.Params{
 				{Name: "valve", Type: types.Chan(types.F64())},
 				{Name: "limit", Type: types.F64(), Value: 50.0},
@@ -1503,6 +1550,19 @@ var _ = Describe("Input lists", func() {
 			var inputs types.Params
 			function.CollectInputs(ctx, nil, &inputs)
 			Expect(inputs).To(BeEmpty())
+		})
+
+		It("Should append a stage and a sequence input with no default", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, "target stage, run sequence = 1")
+			var inputs types.Params
+			function.CollectInputs(ctx, list, &inputs)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(inputs).To(Equal(types.Params{
+				{Name: "target", Type: types.Stage()},
+				{Name: "run", Type: types.Sequence()},
+			}))
 		})
 
 		It("Should keep an input with a default of the wrong type as optional", func(
@@ -1544,7 +1604,7 @@ var _ = Describe("Input lists", func() {
 				Name: "main", Kind: symbol.KindSequence,
 			}))
 			function.AddInputsToScope(ctx, list, scope)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			valve := MustSucceed(scope.Resolve(bCtx, "valve"))
 			Expect(valve.Kind).To(Equal(symbol.KindInput))
 			Expect(valve.Type).To(Equal(types.Chan(types.F64())))
@@ -1560,6 +1620,23 @@ var _ = Describe("Input lists", func() {
 			}))
 			function.AddInputsToScope(ctx, nil, scope)
 			Expect(scope.Children()).To(BeEmpty())
+		})
+
+		It("Should add a stage and a sequence input with no default", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, "target stage, run sequence = 1")
+			scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence,
+			}))
+			function.AddInputsToScope(ctx, list, scope)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			target := MustSucceed(scope.Resolve(bCtx, "target"))
+			Expect(target.Kind).To(Equal(symbol.KindInput))
+			Expect(target.Type).To(Equal(types.Stage()))
+			run := MustSucceed(scope.Resolve(bCtx, "run"))
+			Expect(run.Type).To(Equal(types.Sequence()))
+			Expect(run.DefaultValue).To(BeNil())
 		})
 
 		DescribeTable("rejections",

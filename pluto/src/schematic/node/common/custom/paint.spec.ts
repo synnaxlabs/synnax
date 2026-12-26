@@ -17,6 +17,7 @@ import { createElement, type FC, type PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const fixed = (hex: string) => ({
@@ -32,77 +33,6 @@ const createSpec = (
     parts: [{ key: "body", name: "Body", selectors: [".body"] }],
     ...spec,
   });
-
-describe("Custom.applies", () => {
-  const fault: schematic.symbol.State = {
-    type: "enumeration",
-    key: "fault",
-    name: "Fault",
-    match: { type: "exact" },
-    default: 2,
-  };
-  const states = new Map([[fault.key, fault]]);
-  const onFault = (value: number): schematic.symbol.Look => ({
-    key: "look",
-    when: { type: "equals", state: fault.key, values: [value] },
-  });
-
-  it("should apply a look with no condition at every value", () => {
-    expect(Custom.applies({ key: "look" }, new Map(), 5)).toBe(true);
-  });
-
-  it("should apply a look on a state with no value at the default of the state", () => {
-    const values = new Map([["active", 1]]);
-    expect(Custom.applies(onFault(2), states, values)).toBe(true);
-    expect(Custom.applies(onFault(1), states, values)).toBe(false);
-  });
-
-  it("should not apply a look on a state that the symbol lacks", () => {
-    expect(Custom.applies(onFault(2), new Map(), 2)).toBe(false);
-  });
-
-  describe("driven valve", () => {
-    const VALVE = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
-    const NORMALLY_OPEN = "18dd0627-e014-4c38-9fc8-cd077bdf3888";
-    const statesOf = (enumeration: string) =>
-      new Map<string, schematic.symbol.State>([
-        [
-          "valve",
-          {
-            type: "enumeration",
-            key: "valve",
-            name: "Valve",
-            enumeration,
-            match: { type: "exact" },
-            default: 0,
-          },
-        ],
-      ]);
-    const on = (value: number): schematic.symbol.Look => ({
-      key: "look",
-      when: { type: "equals", state: "valve", values: [value] },
-    });
-    const noData = new Map([["valve", NaN]]);
-
-    it.each([
-      ["a valve", VALVE, 0],
-      ["a normally open valve", NORMALLY_OPEN, 1],
-    ])(
-      "should apply only the shut look of %s whose channel has no data",
-      (_, enumeration, shut) => {
-        const states = statesOf(enumeration);
-        expect(Custom.applies(on(shut), states, noData)).toBe(true);
-        expect(Custom.applies(on(1 - shut), states, noData)).toBe(false);
-      },
-    );
-
-    it("should apply the default look of a valve state with no source", () => {
-      const states = statesOf(NORMALLY_OPEN);
-      expect(Custom.applies(on(0), states, new Map())).toBe(true);
-      expect(Custom.applies(on(1), states, new Map())).toBe(false);
-    });
-  });
-});
 
 describe("Custom.usePaints state values", () => {
   const RED = color.construct("#ff0000");
@@ -143,10 +73,11 @@ describe("Custom.usePaints state values", () => {
     });
 
   const renderValues = async (
-    value: Custom.StateValues,
+    value: number | ReadonlyMap<string, number>,
     spec: schematic.symbol.Spec = createValueSpec(),
   ): Promise<Custom.Paint[]> => {
-    const { result } = renderHook(() => Custom.usePaints(spec, value), {
+    const readings = createReadings(spec, value);
+    const { result } = renderHook(() => Custom.usePaints(spec, readings), {
       wrapper: createSynnaxWrapper({ client: null }),
     });
     await waitFor(() => expect(result.current).not.toHaveLength(0));
@@ -216,13 +147,6 @@ describe("Custom.usePaints state values", () => {
       { selectors: [".body"], hidden: true },
     ]);
   });
-
-  it("should read one number as the value of every state", async () => {
-    expect(await renderValues(1)).toEqual([
-      { selectors: [".body"], fill: RED },
-      { selectors: [".body"], fill: BLUE },
-    ]);
-  });
 });
 const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 const NODE = "#abcdef";
@@ -246,7 +170,14 @@ describe("Custom.usePaints", () => {
       entries: [
         { key: "closed", value: 0, name: "Closed", color: fixed("#ff0000") },
         { key: "open", value: 1, name: "Open", color: fixed("#00ff00") },
-        { key: "fault", value: 2, name: "Fault", color: fixed("#000080") },
+        {
+          key: "fault",
+          value: 2,
+          name: "Fault",
+          abnormal: true,
+          color: fixed("#000080"),
+        },
+        { key: "stop", value: 3, name: "Stop", color: fixed("#d6453d") },
       ],
     });
     valve = created.key;
@@ -254,10 +185,11 @@ describe("Custom.usePaints", () => {
 
   const renderPaints = async (
     spec: schematic.symbol.Spec,
-    value: Custom.StateValues,
+    value: number | ReadonlyMap<string, number>,
     options?: Custom.UsePaintsParams,
   ): Promise<Custom.Paint[]> => {
-    const { result } = renderHook(() => Custom.usePaints(spec, value, options), {
+    const readings = createReadings(spec, value);
+    const { result } = renderHook(() => Custom.usePaints(spec, readings, options), {
       wrapper: Light,
     });
     await waitFor(() => expect(result.current).not.toHaveLength(0));
@@ -343,6 +275,7 @@ describe("Custom.usePaints", () => {
     it.each([
       [1, "#000000e6"],
       [2, "#ffffffe6"],
+      [3, "#ffffffe6"],
     ])(
       "should draw on entry %d the black or white that reads on it",
       async (v, hex) => {
@@ -531,34 +464,62 @@ describe("Custom.usePaints", () => {
     });
   });
 
-  describe("useUnmatched", () => {
-    // The entry fill shows once the enumeration loads.
+  describe("useEntries", () => {
+    // The fill shows once the enumeration loads.
     const createStateSpec = () =>
       createSpec({
         states: [
           { type: "enumeration", key: "active", name: "Active", enumeration: valve },
+          { type: "enumeration", key: "plain", name: "Plain" },
+          { type: "number", key: "level", name: "Level" },
         ],
         looks: [
           { key: "fill", part: "body", fill: { type: "entry", state: "active" } },
         ],
       });
 
-    it.each([
-      ["a value that names no entry", new Map([["active", 5]]), true],
-      ["a value that names an entry", new Map([["active", 2]]), false],
-      ["no value", new Map<string, number>(), false],
-      ["one number for every state", 5, false],
-    ] as const)("should read %s", async (_, value, unmatched) => {
+    const renderEntries = async (values: ReadonlyMap<string, number>) => {
       const spec = createStateSpec();
+      const readings = createReadings(spec, values);
       const { result } = renderHook(
         () => ({
-          unmatched: Custom.useUnmatched(spec, value),
-          paints: Custom.usePaints(spec, value),
+          entries: Custom.useEntries(spec, readings),
+          paints: Custom.usePaints(spec, readings),
         }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.paints).not.toHaveLength(0));
-      expect(result.current.unmatched).toBe(unmatched);
+      return result.current.entries;
+    };
+
+    it.each([
+      ["the entry that a value names", new Map([["active", 2]]), "Fault"],
+      ["no entry for a value that names none", new Map([["active", 5]]), null],
+      ["nothing with no source", new Map<string, number>(), undefined],
+      ["nothing with no data", new Map([["active", NaN]]), undefined],
+    ] as const)("should find %s", async (_, values, name) => {
+      const found = (await renderEntries(values)).get("active");
+      expect(found?.entry == null ? found?.entry : found.entry.name).toBe(name);
+      expect(found?.enumeration?.entries.map((e) => e.name)).toContain("Fault");
+    });
+
+    it("should find no enumeration for a state that has none, and skip numbers", async () => {
+      const entries = await renderEntries(
+        new Map([
+          ["plain", 1],
+          ["level", 1],
+        ]),
+      );
+      expect(entries.get("plain")).toEqual({ enumeration: undefined, entry: null });
+      expect(entries.has("level")).toBe(false);
+    });
+
+    it("should find nothing with no spec", () => {
+      const { result } = renderHook(
+        () => Custom.useEntries(undefined, Custom.NO_READINGS),
+        { wrapper },
+      );
+      expect(result.current).toEqual(new Map());
     });
   });
 });
@@ -596,7 +557,7 @@ describe("Custom.usePaints theme paint", () => {
           createSpec({
             looks: [{ key: "wall", part: "body", stroke: paint, fill: paint }],
           }),
-          0,
+          Custom.NO_READINGS,
           { builtin, nodeColor: NODE },
         ),
       { wrapper: Themed },

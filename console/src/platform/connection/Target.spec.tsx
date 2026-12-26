@@ -16,6 +16,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Connection } from "@/platform/connection";
+import { createCore, createCoreState } from "@/session/core/testutil";
 import { createStatusConsoleWrapper, UNLICENSED_STATUS } from "@/testutil";
 
 describe("Connection.Target", () => {
@@ -27,6 +28,17 @@ describe("Connection.Target", () => {
     render(<Connection.Target />, { wrapper });
     expect(await screen.findAllByText("Unlicensed")).not.toHaveLength(0);
     expect(screen.queryByText("Unreachable")).toBeNull();
+  });
+
+  it("should put the host of an IPv6 Core in brackets", async () => {
+    const core = createCore("Local", { host: "::1" });
+    const { wrapper } = await createStatusConsoleWrapper({
+      client: null,
+      status: UNLICENSED_STATUS,
+      preloadedState: createCoreState([core], core.key),
+    });
+    render(<Connection.Target />, { wrapper });
+    expect(await screen.findByText(`[::1]:${core.port}`)).toBeTruthy();
   });
 
   it("should label a Core that denies the stream of changes", async () => {

@@ -174,12 +174,10 @@ func Read(fs xfs.FS) ([]Key, error) {
 	}
 	var keys []Key
 	for _, info := range infos {
-		if _, err := strconv.ParseUint(
-			info.Name(),
-			10,
-			32,
-		); err != nil ||
-			!info.IsDir() {
+		if !info.IsDir() {
+			continue
+		}
+		if _, err := strconv.ParseUint(info.Name(), 10, 32); err != nil {
 			continue
 		}
 		sub, err := fs.Sub(info.Name())

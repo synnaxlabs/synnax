@@ -28,10 +28,14 @@ const (
 	attrBusType     = "BusType"
 	attrProtocol    = "ProtocolType"
 	attrCycleTime   = "GenMsgCycleTime"
-	busTypeFD       = "CAN FD"
-	protocolJ1939   = "J1939"
-	formatJ1939     = "J1939PG"
-	formatFDSuffix  = "CAN_FD"
+	// attrTransport names the transport protocol of a message in the DBC files of CSS
+	// Electronics.
+	attrTransport       = "TransportProtocolType"
+	transportFastPacket = "NMEATP"
+	busTypeFD           = "CAN FD"
+	protocolJ1939       = "J1939"
+	formatJ1939         = "J1939PG"
+	formatFDSuffix      = "CAN_FD"
 	// The long name attributes hold names past the 32 characters a DBC name allows.
 	attrMessageLongName = "SystemMessageLongSymbol"
 	attrSignalLongName  = "SystemSignalLongSymbol"
@@ -46,23 +50,26 @@ const (
 	// parameter group number of a PDU1 and a PDU2 group.
 	pdu1Mask = 0x03FF0000
 	pdu2Mask = 0x03FFFF00
-	// sourceMask and destinationMask keep the source address and the PDU1 destination
-	// address of a J1939 identifier.
+	// sourceMask, destinationMask, and priorityMask keep the source address, the PDU1
+	// destination address, and the priority of a J1939 identifier.
 	sourceMask      = 0x000000FF
 	destinationMask = 0x0000FF00
+	priorityMask    = 0x1C000000
 )
 
-// parseDBC parses a DBC file into one message per BO_ definition, with a CAN identifier
-// and a binary field per signal. Value tables and value descriptions are skipped.
-// Extended multiplexing (m<N>M markers and SG_MUL_VAL_ ranges) is supported. A message
-// is CAN FD when its VFrameFormat says so, when it is longer than 8 bytes, or, in a
-// file with no VFrameFormat, when the BusType is CAN FD. A CAN FD message switches
-// bitrates when its CANFD_BRS is 1. A J1939 group matches frames by its parameter group
-// number, and also by its addresses when other messages share the group. A signal keeps
-// its [min|max] range unless both are zero. A message takes its GenMsgCycleTime as its
-// cycle time unless that is zero. Messages and signals take their long names when the
-// file gives them. Every message and field gets a new key. Errors are scoped to the
-// "data" path and name the line.
+// parseDBC parses a DBC file into one message per BO_ definition, with a CAN
+// identifier and a binary field per signal. Value tables and value descriptions are
+// skipped. Extended multiplexing (m<N>M markers and SG_MUL_VAL_ ranges) is supported.
+// A message is an NMEA 2000 fast packet when its TransportProtocolType is NMEATP. Any
+// other message is CAN FD when its VFrameFormat says so or, in a file with no
+// VFrameFormat, when the BusType is CAN FD. A classic message longer than 8 bytes uses
+// the J1939 transport when it is a J1939 group, and is CAN FD otherwise. A CAN FD
+// message switches bitrates when its CANFD_BRS is 1. A J1939 group matches frames by
+// its parameter group number, and also by its addresses when other messages share the
+// group. A signal keeps its [min|max] range unless both are zero. A message takes its
+// GenMsgCycleTime as its cycle time unless that is zero. Messages and signals take
+// their long names when the file gives them. Every message and field gets a new key.
+// Errors are scoped to the "data" path and name the line.
 func parseDBC(data []byte) ([]Message, error) {
 	defs, err := dbc.Parse(data)
 	if err != nil {
@@ -605,12 +612,23 @@ func (f dbcFile) attr(name dbc.Identifier, id dbc.MessageID) (attrValue, bool) {
 
 // identifier returns the CAN identifier of the message.
 func (f dbcFile) identifier(m *dbc.MessageDef) CANIdentifier {
-	format := f.frameFormat(m.MessageID)
 	id := CANIdentifier{
-		ID:       m.MessageID.ToCAN(),
-		Extended: m.MessageID.IsExtended(),
-		Fd: strings.HasSuffix(format, formatFDSuffix) || m.Size > maxCANLength ||
-			format == "" && f.networkString(attrBusType) == busTypeFD,
+		ID:        m.MessageID.ToCAN(),
+		Extended:  m.MessageID.IsExtended(),
+		Transport: Transport{Variant: FrameTransport{}},
+	}
+	format := f.frameFormat(m.MessageID)
+	transport, _ := f.attr(attrTransport, m.MessageID)
+	switch {
+	case transport.StringValue == transportFastPacket:
+		id.Transport.Variant = FastPacketTransport{}
+	case strings.HasSuffix(format, formatFDSuffix),
+		format == "" && f.networkString(attrBusType) == busTypeFD:
+		id.Fd = true
+	case m.Size > maxCANLength && f.isJ1939(m.MessageID):
+		id.Transport.Variant = J1939Transport{}
+	case m.Size > maxCANLength:
+		id.Fd = true
 	}
 	if v, ok := f.attr(attrBRS, m.MessageID); ok && id.Fd {
 		id.BitrateSwitched = v.StringValue == "1" ||

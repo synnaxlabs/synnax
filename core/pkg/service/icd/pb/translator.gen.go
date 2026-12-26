@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	httppb "github.com/synnaxlabs/x/http/pb"
 	"github.com/synnaxlabs/x/payload"
 	payloadpb "github.com/synnaxlabs/x/payload/pb"
 	xpb "github.com/synnaxlabs/x/pb"
@@ -305,6 +306,146 @@ func JSONBaseMatchesFromPB(pbs []*JSONBaseMatch) ([]icd.JSONBaseMatch, error) {
 	return result, nil
 }
 
+// HTTPParameterToPB converts HTTPParameter to HTTPParameter.
+func HTTPParameterToPB(r icd.HTTPParameter) (*HTTPParameter, error) {
+	locationVal, err := HTTPParameterLocationToPB(r.Location)
+	if err != nil {
+		return nil, err
+	}
+	pb := &HTTPParameter{
+		Name:     r.Name,
+		Key:      r.Key.String(),
+		Location: locationVal,
+	}
+	if r.Default != nil {
+		pb.Default = r.Default
+	}
+	return pb, nil
+}
+
+// HTTPParameterFromPB converts HTTPParameter to HTTPParameter.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func HTTPParameterFromPB(pb *HTTPParameter) (icd.HTTPParameter, error) {
+	var r icd.HTTPParameter
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Key, err = uuid.Parse(pb.Key)
+	if err != nil {
+		return icd.HTTPParameter{}, err
+	}
+	r.Location, err = HTTPParameterLocationFromPB(pb.Location)
+	if err != nil {
+		return icd.HTTPParameter{}, err
+	}
+	r.Name = pb.Name
+	if pb.Default != nil {
+		r.Default = pb.Default
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// HTTPParametersToPB converts a slice of HTTPParameter to HTTPParameter.
+func HTTPParametersToPB(rs []icd.HTTPParameter) ([]*HTTPParameter, error) {
+	result := make([]*HTTPParameter, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = HTTPParameterToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// HTTPParametersFromPB converts a slice of HTTPParameter to HTTPParameter.
+func HTTPParametersFromPB(pbs []*HTTPParameter) ([]icd.HTTPParameter, error) {
+	result := make([]icd.HTTPParameter, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = HTTPParameterFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// HTTPRequestToPB converts HTTPRequest to HTTPRequest.
+func HTTPRequestToPB(r icd.HTTPRequest) (*HTTPRequest, error) {
+	methodVal, err := httppb.MethodToPB(r.Method)
+	if err != nil {
+		return nil, err
+	}
+	parametersVal, err := HTTPParametersToPB(r.Parameters)
+	if err != nil {
+		return nil, err
+	}
+	pb := &HTTPRequest{
+		Path:       r.Path,
+		Idempotent: r.Idempotent,
+		Method:     methodVal,
+		Parameters: parametersVal,
+	}
+	return pb, nil
+}
+
+// HTTPRequestFromPB converts HTTPRequest to HTTPRequest.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func HTTPRequestFromPB(pb *HTTPRequest) (icd.HTTPRequest, error) {
+	var r icd.HTTPRequest
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Method, err = httppb.MethodFromPB(pb.Method)
+	if err != nil {
+		return icd.HTTPRequest{}, err
+	}
+	r.Parameters, err = HTTPParametersFromPB(pb.Parameters)
+	if err != nil {
+		return icd.HTTPRequest{}, err
+	}
+	r.Path = pb.Path
+	r.Idempotent = pb.Idempotent
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// HTTPRequestsToPB converts a slice of HTTPRequest to HTTPRequest.
+func HTTPRequestsToPB(rs []icd.HTTPRequest) ([]*HTTPRequest, error) {
+	result := make([]*HTTPRequest, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = HTTPRequestToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// HTTPRequestsFromPB converts a slice of HTTPRequest to HTTPRequest.
+func HTTPRequestsFromPB(pbs []*HTTPRequest) ([]icd.HTTPRequest, error) {
+	result := make([]icd.HTTPRequest, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = HTTPRequestFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // MessageToPB converts Message to Message.
 func MessageToPB(r icd.Message) (*Message, error) {
 	payloadVal, err := PayloadToPB(r.Payload)
@@ -315,10 +456,22 @@ func MessageToPB(r icd.Message) (*Message, error) {
 		Name:    r.Name,
 		Key:     r.Key.String(),
 		Payload: payloadVal,
+		Replies: lo.Map(r.Replies, func(u icd.MessageKey, _ int) string { return uuid.UUID(u).String() }),
 	}
 	if r.CycleTime != nil {
 		v := int64(*r.CycleTime)
 		pb.CycleTime = &v
+	}
+	if r.ReplyTime != nil {
+		v := int64(*r.ReplyTime)
+		pb.ReplyTime = &v
+	}
+	if r.HTTP != nil {
+		var err error
+		pb.Http, err = HTTPRequestToPB(*r.HTTP)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return pb, nil
 }
@@ -344,10 +497,35 @@ func MessageFromPB(pb *Message) (icd.Message, error) {
 			return icd.Message{}, err
 		}
 	}
+	r.Replies, err = func() ([]icd.MessageKey, error) {
+		result := make([]icd.MessageKey, len(pb.Replies))
+		for i, s := range pb.Replies {
+			parsed, err := uuid.Parse(s)
+			if err != nil {
+				return nil, err
+			}
+			result[i] = icd.MessageKey(parsed)
+		}
+		return result, nil
+	}()
+	if err != nil {
+		return icd.Message{}, err
+	}
 	r.Name = pb.Name
 	if pb.CycleTime != nil {
 		v := telem.TimeSpan(*pb.CycleTime)
 		r.CycleTime = &v
+	}
+	if pb.ReplyTime != nil {
+		v := telem.TimeSpan(*pb.ReplyTime)
+		r.ReplyTime = &v
+	}
+	if pb.Http != nil {
+		val, err := HTTPRequestFromPB(pb.Http)
+		if err != nil {
+			return icd.Message{}, err
+		}
+		r.HTTP = &val
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -921,11 +1099,16 @@ func StatesListFromPB(pbs []*States) ([]icd.States, error) {
 
 // CANIdentifierToPB converts CANIdentifier to IdentifierCanPayload.
 func CANIdentifierToPB(r icd.CANIdentifier) (*IdentifierCanPayload, error) {
+	transportVal, err := TransportToPB(r.Transport)
+	if err != nil {
+		return nil, err
+	}
 	pb := &IdentifierCanPayload{
 		Id:              r.ID,
 		Extended:        r.Extended,
 		Fd:              r.Fd,
 		BitrateSwitched: r.BitrateSwitched,
+		Transport:       transportVal,
 	}
 	if r.Mask != nil {
 		pb.Mask = r.Mask
@@ -943,6 +1126,13 @@ func CANIdentifierFromPB(pb *IdentifierCanPayload) (icd.CANIdentifier, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
+	var err error
+	if pb.Transport != nil {
+		r.Transport, err = TransportFromPB(pb.Transport)
+		if err != nil {
+			return icd.CANIdentifier{}, err
+		}
+	}
 	r.ID = pb.Id
 	r.Extended = pb.Extended
 	r.Fd = pb.Fd
@@ -2805,6 +2995,129 @@ func UnsignedRawValuesFromPB(pbs []*RawValueUnsignedPayload) ([]icd.UnsignedRawV
 	return result, nil
 }
 
+// FrameTransportToPB converts FrameTransport to TransportFramePayload.
+func FrameTransportToPB(r icd.FrameTransport) (*TransportFramePayload, error) {
+	pb := &TransportFramePayload{}
+	return pb, nil
+}
+
+// FrameTransportFromPB converts TransportFramePayload to FrameTransport.
+func FrameTransportFromPB(pb *TransportFramePayload) (icd.FrameTransport, error) {
+	var r icd.FrameTransport
+	if pb == nil {
+		return r, nil
+	}
+	return r, nil
+}
+
+// FrameTransportsToPB converts a slice of FrameTransport to TransportFramePayload.
+func FrameTransportsToPB(rs []icd.FrameTransport) ([]*TransportFramePayload, error) {
+	result := make([]*TransportFramePayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = FrameTransportToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// FrameTransportsFromPB converts a slice of TransportFramePayload to FrameTransport.
+func FrameTransportsFromPB(pbs []*TransportFramePayload) ([]icd.FrameTransport, error) {
+	result := make([]icd.FrameTransport, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = FrameTransportFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// J1939TransportToPB converts J1939Transport to TransportJ1939Payload.
+func J1939TransportToPB(r icd.J1939Transport) (*TransportJ1939Payload, error) {
+	pb := &TransportJ1939Payload{}
+	return pb, nil
+}
+
+// J1939TransportFromPB converts TransportJ1939Payload to J1939Transport.
+func J1939TransportFromPB(pb *TransportJ1939Payload) (icd.J1939Transport, error) {
+	var r icd.J1939Transport
+	if pb == nil {
+		return r, nil
+	}
+	return r, nil
+}
+
+// J1939TransportsToPB converts a slice of J1939Transport to TransportJ1939Payload.
+func J1939TransportsToPB(rs []icd.J1939Transport) ([]*TransportJ1939Payload, error) {
+	result := make([]*TransportJ1939Payload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = J1939TransportToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// J1939TransportsFromPB converts a slice of TransportJ1939Payload to J1939Transport.
+func J1939TransportsFromPB(pbs []*TransportJ1939Payload) ([]icd.J1939Transport, error) {
+	result := make([]icd.J1939Transport, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = J1939TransportFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// FastPacketTransportToPB converts FastPacketTransport to TransportFastPacketPayload.
+func FastPacketTransportToPB(r icd.FastPacketTransport) (*TransportFastPacketPayload, error) {
+	pb := &TransportFastPacketPayload{}
+	return pb, nil
+}
+
+// FastPacketTransportFromPB converts TransportFastPacketPayload to FastPacketTransport.
+func FastPacketTransportFromPB(pb *TransportFastPacketPayload) (icd.FastPacketTransport, error) {
+	var r icd.FastPacketTransport
+	if pb == nil {
+		return r, nil
+	}
+	return r, nil
+}
+
+// FastPacketTransportsToPB converts a slice of FastPacketTransport to TransportFastPacketPayload.
+func FastPacketTransportsToPB(rs []icd.FastPacketTransport) ([]*TransportFastPacketPayload, error) {
+	result := make([]*TransportFastPacketPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = FastPacketTransportToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// FastPacketTransportsFromPB converts a slice of TransportFastPacketPayload to FastPacketTransport.
+func FastPacketTransportsFromPB(pbs []*TransportFastPacketPayload) ([]icd.FastPacketTransport, error) {
+	result := make([]icd.FastPacketTransport, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = FastPacketTransportFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // IdentifierToPB converts Identifier to Identifier.
 func IdentifierToPB(r icd.Identifier) (*Identifier, error) {
 	if r.Variant == nil {
@@ -3993,6 +4306,97 @@ func RawValuesFromPB(pbs []*RawValue) ([]icd.RawValue, error) {
 	return result, nil
 }
 
+// TransportToPB converts Transport to Transport.
+func TransportToPB(r icd.Transport) (*Transport, error) {
+	if r.Variant == nil {
+		return nil, nil
+	}
+	pb := &Transport{}
+	switch v := r.Variant.(type) {
+	case icd.FrameTransport:
+		inner, err := FrameTransportToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Transport_Frame{Frame: inner}
+	case icd.J1939Transport:
+		inner, err := J1939TransportToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Transport_J1939{J1939: inner}
+	case icd.FastPacketTransport:
+		inner, err := FastPacketTransportToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Transport_FastPacket{FastPacket: inner}
+	default:
+		return nil, errors.Newf("Transport: unknown variant %T", r.Variant)
+	}
+	return pb, nil
+}
+
+// TransportFromPB converts Transport to Transport.
+func TransportFromPB(pb *Transport) (icd.Transport, error) {
+	var r icd.Transport
+	if pb == nil {
+		return r, nil
+	}
+	switch v := pb.Variant.(type) {
+	case *Transport_Frame:
+		inner, err := FrameTransportFromPB(v.Frame)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *Transport_J1939:
+		inner, err := J1939TransportFromPB(v.J1939)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *Transport_FastPacket:
+		inner, err := FastPacketTransportFromPB(v.FastPacket)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Transport: no variant set")
+	}
+	return r, nil
+}
+
+// TransportsToPB converts a slice of Transport to Transport.
+func TransportsToPB(rs []icd.Transport) ([]*Transport, error) {
+	result := make([]*Transport, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = TransportToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// TransportsFromPB converts a slice of Transport to Transport.
+func TransportsFromPB(pbs []*Transport) ([]icd.Transport, error) {
+	result := make([]icd.Transport, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = TransportFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // ByteOrderToPB converts icd.ByteOrder to ByteOrder.
 func ByteOrderToPB(v icd.ByteOrder) (ByteOrder, error) {
 	switch v {
@@ -4042,6 +4446,34 @@ func ChecksumAlgorithmFromPB(v ChecksumAlgorithm) (icd.ChecksumAlgorithm, error)
 		return icd.ChecksumAlgorithmCrc32, nil
 	default:
 		return icd.ChecksumAlgorithm(""), errors.Newf("unrecognized ChecksumAlgorithm value: %v", v)
+	}
+}
+
+// HTTPParameterLocationToPB converts icd.HTTPParameterLocation to HTTPParameterLocation.
+func HTTPParameterLocationToPB(v icd.HTTPParameterLocation) (HTTPParameterLocation, error) {
+	switch v {
+	case icd.HTTPParameterLocationHeader:
+		return HTTPParameterLocation_HTTP_PARAMETER_LOCATION_HEADER, nil
+	case icd.HTTPParameterLocationQuery:
+		return HTTPParameterLocation_HTTP_PARAMETER_LOCATION_QUERY, nil
+	case icd.HTTPParameterLocationPath:
+		return HTTPParameterLocation_HTTP_PARAMETER_LOCATION_PATH, nil
+	default:
+		return 0, errors.Newf("unrecognized icd.HTTPParameterLocation value: %v", v)
+	}
+}
+
+// HTTPParameterLocationFromPB converts HTTPParameterLocation to icd.HTTPParameterLocation.
+func HTTPParameterLocationFromPB(v HTTPParameterLocation) (icd.HTTPParameterLocation, error) {
+	switch v {
+	case HTTPParameterLocation_HTTP_PARAMETER_LOCATION_HEADER:
+		return icd.HTTPParameterLocationHeader, nil
+	case HTTPParameterLocation_HTTP_PARAMETER_LOCATION_QUERY:
+		return icd.HTTPParameterLocationQuery, nil
+	case HTTPParameterLocation_HTTP_PARAMETER_LOCATION_PATH:
+		return icd.HTTPParameterLocationPath, nil
+	default:
+		return icd.HTTPParameterLocation(""), errors.Newf("unrecognized HTTPParameterLocation value: %v", v)
 	}
 }
 

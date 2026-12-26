@@ -81,9 +81,6 @@ type span[K Key] struct {
 	keep func(ctx context.Context, snap Snapshot, keys []K) ([]K, error)
 }
 
-// evalFunc is the signature of Filter.eval. Kept as a named alias so
-// resolved (which threads an optional eval through the resolve
-// protocol) can reference it without restating the parameter list.
 type evalFunc[K Key, E Entry[K]] func(ctx Context, e E, key, value []byte) (bool, error)
 
 // resolved holds constraints that depend on the snapshot of one Exec.
@@ -460,26 +457,18 @@ func Or[K Key, E Entry[K]](filters ...Filter[K, E]) Filter[K, E] {
 
 	// When the union composes and every child is keys-only, execKeys fetches exactly
 	// the union, so f needs no eval closure and match can return true.
-	allKeysOnly := f.keys.Bounded()
-	if allKeysOnly {
-		for _, child := range filters {
-			if child.eval != nil || child.raw != nil {
-				allKeysOnly = false
-				break
-			}
-		}
-	}
+	allKeysOnly := f.keys.Bounded() &&
+		!slices.ContainsFunc(filters, func(c Filter[K, E]) bool {
+			return c.eval != nil || c.raw != nil
+		})
 	if !allKeysOnly {
 		f.eval = orEval(filters)
 	}
 	return f
 }
 
-// orEval returns the per-call eval closure used by Or composition. It
-// runs each child's full predicate and ORs the results, short-circuiting
-// on the first match. Defined as a package-level generic so resolver-
-// path Or compositions can close over freshly materialized children
-// without smuggling them through Filter struct fields.
+// orEval returns an eval that runs the full predicate of each child and ORs the
+// results, stopping at the first match.
 func orEval[K Key, E Entry[K]](filters []Filter[K, E]) evalFunc[K, E] {
 	return func(ctx Context, e E, key, value []byte) (bool, error) {
 		entryKey := e.GorpKey()
@@ -528,10 +517,7 @@ func Not[K Key, E Entry[K]](f Filter[K, E]) Filter[K, E] {
 	return Filter[K, E]{eval: notEval(f)}
 }
 
-// notEval returns the per-call eval closure used by Not composition.
-// Defined as a package-level generic so Not's resolver path can close
-// over a freshly materialized child without smuggling it through
-// Filter struct fields.
+// notEval returns an eval that inverts the full predicate of f.
 func notEval[K Key, E Entry[K]](f Filter[K, E]) evalFunc[K, E] {
 	return func(ctx Context, e E, key, value []byte) (bool, error) {
 		entryKey := e.GorpKey()
@@ -578,12 +564,9 @@ func allRawOnly[K Key, E Entry[K]](filters []Filter[K, E]) bool {
 // anyHasResolver reports whether any child filter carries a deferred
 // resolver.
 func anyHasResolver[K Key, E Entry[K]](filters []Filter[K, E]) bool {
-	for _, child := range filters {
-		if child.resolve != nil {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(filters, func(c Filter[K, E]) bool {
+		return c.resolve != nil
+	})
 }
 
 // materializeFilters returns a private slice of filters bound to snap.

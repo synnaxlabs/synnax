@@ -15,7 +15,7 @@ import { actions } from "@/actions";
 import { group } from "@/group";
 import { project } from "@/project";
 import { query } from "@/query";
-import { createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
+import { compact, createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
 import {
   type Action,
   dispatchReqZ,
@@ -91,11 +91,11 @@ export class Client extends actions.Retriever<
    * project also moves the schematic into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move schematics out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
   private readonly configs = new WeakMap<Schematic, Record<string, ElementConfig>>();
+  private readonly names = new WeakMap<Schematic, ReadonlyMap<string, string>>();
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -120,6 +120,7 @@ export class Client extends actions.Retriever<
       ),
       encode,
       kindOf,
+      compact,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
@@ -157,6 +158,22 @@ export class Client extends actions.Retriever<
       this.configs.set(schematic, configs);
     }
     return configs;
+  }
+
+  /**
+   * @returns the name of every node and edge of the schematic, by element key. Calls
+   * with the same schematic object return the same map.
+   */
+  namesOf(schematic: Schematic): ReadonlyMap<string, string> {
+    let names = this.names.get(schematic);
+    if (names == null) {
+      const byKey = new Map<string, string>();
+      for (const n of schematic.nodes) byKey.set(n.key, n.name);
+      for (const e of schematic.edges) byKey.set(e.key, e.name);
+      names = byKey;
+      this.names.set(schematic, names);
+    }
+    return names;
   }
 
   async create(

@@ -7,13 +7,71 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type CrudeTimeSpan, TimeSpan } from "@synnaxlabs/x";
+import * as z from "zod";
+
 import { canBus } from "@/can/bus";
+import {
+  LIST_INTERFACES_COMMAND_TYPE,
+  type Listing,
+  listingZ,
+  SCAN_TYPE,
+} from "@/can/scan";
+import type { rack } from "@/rack";
+import { status } from "@/status";
+import type { task } from "@/task";
+
+const scanSchemas = {
+  type: z.literal(SCAN_TYPE),
+  config: z.record(z.string(), z.unknown()),
+  statusData: z.unknown().optional(),
+} as const satisfies task.Schemas;
+
+export interface ClientConfig extends canBus.ClientConfig {
+  tasks: task.Client;
+}
+
+export interface ListInterfacesParams {
+  /** How long to wait for the Driver to answer. Defaults to 10 seconds. */
+  timeout?: CrudeTimeSpan;
+}
 
 /** Client groups the clients of the CAN resources. */
 export class Client {
   readonly buses: canBus.Client;
+  private readonly tasks: task.Client;
 
-  constructor(cfg: canBus.ClientConfig) {
+  constructor(cfg: ClientConfig) {
     this.buses = new canBus.Client(cfg);
+    this.tasks = cfg.tasks;
+  }
+
+  /**
+   * Lists the CAN interfaces that the Driver of a rack finds on its host. It changes no
+   * interface that a bus uses.
+   * @param rack - The key of the rack.
+   * @returns the interfaces, and why a backend of the Driver could not list some.
+   * @throws {NotFoundError} if the rack has no CAN scan task, as on a Driver whose
+   * platform has no CAN backend.
+   * @throws the message and description of the reply when the Driver does not take the
+   * command.
+   * @throws once the timeout passes, or when the Driver of the rack stops.
+   */
+  async listInterfaces(
+    rack: rack.Key,
+    { timeout = TimeSpan.seconds(10) }: ListInterfacesParams = {},
+  ): Promise<Listing> {
+    const scan = await this.tasks.retrieve({
+      type: SCAN_TYPE,
+      rack,
+      one: true,
+      schemas: scanSchemas,
+    });
+    const reply = await scan.executeCommandSync({
+      type: LIST_INTERFACES_COMMAND_TYPE,
+      timeout,
+    });
+    if (reply.variant === "error") throw status.toError(reply);
+    return listingZ.parse(reply.details.data);
   }
 }

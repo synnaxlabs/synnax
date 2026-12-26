@@ -22,7 +22,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -105,6 +107,61 @@ var _ = Describe("CreateUser and Grant", func() {
 		req.Action = access.ActionDelete
 		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
 			To(MatchError(access.ErrDenied))
+	})
+})
+
+var _ = Describe("GrantRetrieve", func() {
+	It("Should grant only the retrieve of the objects", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		obj := rack.NewKey(1, 2).ResourceID()
+		GrantRetrieve(ctx, node.DB, svc, u, obj)
+		enforcer := svc.RBAC.NewEnforcer(node.DB)
+		req := access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{obj},
+		}
+		Expect(enforcer.Enforce(ctx, req)).To(Succeed())
+		for _, action := range Writes() {
+			req.Action = action
+			Expect(enforcer.Enforce(ctx, req)).To(MatchError(access.ErrDenied))
+		}
+	})
+})
+
+var _ = Describe("GrantWrites", func() {
+	It("Should grant the writes of the type and of a status, and the update of each "+
+		"parent", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		typ := resource.ID{Type: resource.TypeLabel}
+		parents := []resource.ID{
+			rack.NewKey(1, 2).ResourceID(),
+			rack.NewKey(1, 3).ResourceID(),
+		}
+		GrantWrites(ctx, node.DB, svc, u, typ, parents...)
+		enforcer := svc.RBAC.NewEnforcer(node.DB)
+		enforce := func(action access.Action, obj resource.ID) error {
+			return enforcer.Enforce(ctx, access.Request{
+				Subject: u.ResourceID(),
+				Action:  action,
+				Objects: []resource.ID{obj},
+			})
+		}
+		for _, action := range Writes() {
+			Expect(enforce(action, typ)).To(Succeed())
+			Expect(enforce(action, resource.ID{Type: resource.TypeStatus})).
+				To(Succeed())
+		}
+		Expect(enforce(access.ActionRetrieve, typ)).To(MatchError(access.ErrDenied))
+		for _, parent := range parents {
+			Expect(enforce(access.ActionUpdate, parent)).To(Succeed())
+			Expect(enforce(access.ActionDelete, parent)).
+				To(MatchError(access.ErrDenied))
+		}
 	})
 })
 
@@ -196,5 +253,28 @@ var _ = Describe("Writes", func() {
 			access.ActionUpdate,
 			access.ActionDelete,
 		))
+	})
+})
+
+var _ = Describe("CreateProjectGroup", func() {
+	It("Should store the project and a group in it of the same name", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		p, g := CreateProjectGroup(ctx, node.DB, svc, "Shared")
+		var storedP project.Project
+		Expect(svc.Project.NewRetrieve().
+			Where(project.MatchKeys(p.Key)).
+			Entry(&storedP).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(storedP.Name).To(Equal("Shared"))
+		var storedG group.Group
+		Expect(svc.Group.NewRetrieve().
+			Where(group.MatchKeys(g.Key)).
+			Entry(&storedG).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(storedG.Name).To(Equal("Shared"))
+		Expect(storedG.Parent).To(HaveValue(Equal(p.ResourceID())))
 	})
 })

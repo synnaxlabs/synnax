@@ -61,7 +61,6 @@ var _ = Describe("Translator", func() {
 					Query:  []http.QueryParam{{Parameter: "unit", Value: "C"}},
 				},
 				Pointer: "/value",
-				Index:   1,
 				Channel: 2,
 			}},
 			Writes: []server.Write{{

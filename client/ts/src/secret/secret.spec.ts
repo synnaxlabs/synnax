@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
-import { id, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, observe, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -26,11 +26,13 @@ import {
   expectDeleted,
   expectLive,
   expectUsesFetchOnlyOnMatch,
+  holdRequests,
   holdResponses,
   PushStreamer,
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
+  waitForEarlierChanges,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -300,9 +302,7 @@ describe("Secret", () => {
           { name: "Watched", source: "file", filename: "a", rack: r.key },
           { name: "Unwatched", source: "file", filename: "b", rack: other.key },
         ]);
-        await vi.waitFor(() =>
-          expect(expectLive(list.getCached()).records).toEqual([added]),
-        );
+        await expect.poll(() => expectLive(list.getCached()).records).toEqual([added]);
       } finally {
         off();
       }
@@ -408,7 +408,10 @@ describe("Secret", () => {
       }
     });
 
-    it("should drop the uses a list reads before a delete of the secret", async () => {
+    it.each([
+      { name: "a delete of the secret", releaseFirst: true },
+      { name: "a secret is deleted and created again", releaseFirst: false },
+    ])("should drop the uses a list reads before $name", async ({ releaseFirst }) => {
       const client = createTestClient();
       await waitForStreamLive(client.connection);
       const c = await client.certificates.create({
@@ -427,55 +430,23 @@ describe("Secret", () => {
         const fetched = list.retrieve();
         await responded;
         await client.certificates.delete(c.key);
-        await vi.waitFor(() =>
-          expectDeleted(client.secrets.watch(privateKey).getCached()),
-        );
-        release();
-        await fetched;
-        await client.secrets.create({
-          key: privateKey,
-          name: "Overtaken key",
-          source: "stored",
-          value: "abc",
-        });
         await expect
-          .poll(() => list.getCached()?.records.find((r) => r.key === privateKey)?.uses)
-          .toEqual([]);
-      } finally {
-        off();
-      }
-    });
-
-    it("should drop the uses a list reads before a secret is deleted and created again", async () => {
-      const client = createTestClient();
-      await waitForStreamLive(client.connection);
-      const c = await client.certificates.create({
-        name: "Overtaken key",
-        source: "stored",
-        pem: PEM,
-        privateKeyPem: PRIVATE_KEY,
-      });
-      assert(c.source === "stored" && c.privateKey != null);
-      const { privateKey } = c;
-      await client.secrets.retrieve(privateKey);
-      const { responded, release } = holdResponses(client, "/secret/retrieve");
-      const list = client.secrets.watch({ includeUses: true });
-      const off = list.onChange(() => {});
-      try {
-        const fetched = list.retrieve();
-        await responded;
-        await client.certificates.delete(c.key);
-        await vi.waitFor(() =>
-          expectDeleted(client.secrets.watch(privateKey).getCached()),
-        );
+          .poll(() =>
+            query.Deleted.matches(client.secrets.watch(privateKey).getCached()),
+          )
+          .toBe(true);
+        const resolve = async () => {
+          release();
+          await fetched;
+        };
+        if (releaseFirst) await resolve();
         await client.secrets.create({
           key: privateKey,
           name: "Overtaken key",
           source: "stored",
           value: "abc",
         });
-        release();
-        await fetched;
+        if (!releaseFirst) await resolve();
         await expect
           .poll(() => list.getCached()?.records.find((r) => r.key === privateKey)?.uses)
           .toEqual([]);
@@ -642,15 +613,13 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([
-            task.resourceID(t.key),
-          ]),
-        );
+        await expect
+          .poll(() => expectLive(client.secrets.watch(q).getCached()).uses)
+          .toEqual([task.resourceID(t.key)]);
         await client.tasks.delete(t.key);
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
-        );
+        await expect
+          .poll(() => expectLive(client.secrets.watch(q).getCached()).uses)
+          .toEqual([]);
       } finally {
         off();
       }
@@ -677,11 +646,15 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        // Long enough for the task change to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         held.release();
         await fetched;
-        await vi.waitFor(() => expect(usesOf()).toEqual([task.resourceID(t.key)]));
+        await observe.until(
+          list,
+          () => list.getCached(),
+          () => usesOf()?.length === 1,
+        );
+        expect(usesOf()).toEqual([task.resourceID(t.key)]);
       } finally {
         off();
       }
@@ -708,13 +681,23 @@ describe("Secret", () => {
         });
         await held.responded;
         await client.tasks.delete(t.key);
-        // Long enough for the deletion to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         expect(held.sent()).toBe(1);
-        held.release();
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
+        // The watch holds [] from before the task, so only [] after [task] shows that
+        // the refetch for the delete applied after the held one.
+        const watch = client.secrets.watch(q);
+        let used = false;
+        const ordered = observe.until(
+          watch,
+          () => watch.getCached(),
+          (cached) => {
+            const uses = query.isLive(cached) ? cached.uses : undefined;
+            if (uses?.length === 1) used = true;
+            return used && uses?.length === 0;
+          },
         );
+        held.release();
+        await ordered;
       } finally {
         off();
       }
@@ -957,30 +940,47 @@ describe("Secret", () => {
       await expect(res).rejects.toThrow(`secret with key ${keys[0]} not found`);
     });
 
-    it("should deliver the deletion of a secret read with its uses", async () => {
-      const internal: Error[] = [];
-      const client = createTestClient({ onInternalError: (e) => internal.push(e) });
-      const s = await client.secrets.create({
-        name: "Deleted with uses",
-        source: "stored",
-        value: "abc",
-      });
-      const q = { key: s.key, includeUses: true };
-      const results: Array<query.Cached<secret.Secret> | undefined> = [];
-      const off = client.secrets.watch(q).onChange((res) => results.push(res));
-      try {
+    describe("of a secret read with its uses", () => {
+      /** Creates a secret and a client whose internal errors it records. */
+      const createReader = async () => {
+        const internal: Error[] = [];
+        const client = createTestClient({ onInternalError: (e) => internal.push(e) });
+        const s = await client.secrets.create({
+          name: "Deleted with uses",
+          source: "stored",
+          value: "abc",
+        });
+        const q = { key: s.key, includeUses: true };
+        const results: Array<query.Cached<secret.Secret> | undefined> = [];
+        const watch = () =>
+          onTestFinished(client.secrets.watch(q).onChange((r) => results.push(r)));
+        return { client, internal, q, results, watch };
+      };
+
+      it("should reach a watcher before the Core answers the read", async () => {
+        const { client, internal, q, results, watch } = await createReader();
+        // The Core gets the read after the delete, so it never answers with the secret.
+        const hold = holdRequests(client, "/secret/retrieve");
+        watch();
         // The read joins the fetch of the subscription, so that fetch has settled once
         // the read rejects.
-        const reading = expect(client.secrets.retrieve(q)).rejects.toThrow(
-          NotFoundError,
-        );
-        await client.secrets.delete(s.key);
-        await reading;
-        expect(expectDeleted(results.at(-1)).corpse.key).toEqual(s.key);
+        const read = expect(client.secrets.retrieve(q)).rejects.toThrow(NotFoundError);
+        await client.secrets.delete(q.key);
+        hold.release();
+        await read;
+        expect(expectDeleted(results.at(-1)).corpse.key).toEqual(q.key);
         expect(internal).toEqual([]);
-      } finally {
-        off();
-      }
+      });
+
+      it("should reach a watcher after the Core answers the read", async () => {
+        const { client, internal, q, results, watch } = await createReader();
+        watch();
+        await client.secrets.retrieve(q);
+        expect(expectLive(results.at(-1)).uses).toEqual([]);
+        await client.secrets.delete(q.key);
+        expect(expectDeleted(results.at(-1)).corpse.key).toEqual(q.key);
+        expect(internal).toEqual([]);
+      });
     });
   });
 

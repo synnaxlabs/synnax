@@ -86,7 +86,9 @@ class TestNIDeviceClient:
     def test_dispatch_none_on_failure(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply none of the actions when one fails."""
         dev = _create_device(client, rack)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="Identifier must be 2 to 12 characters"
+        ):
             client.ni.devices.dispatch(
                 dev.key,
                 [
@@ -224,7 +226,7 @@ class TestNIChassisClient:
     def test_dispatch_none_on_failure(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply none of the actions when one fails."""
         chassis = _create_chassis(client, rack)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="name: required"):
             client.ni.chassis.dispatch(
                 chassis.key,
                 [

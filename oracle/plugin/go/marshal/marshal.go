@@ -13,7 +13,9 @@ package marshal
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -311,13 +313,8 @@ type codecEntry struct {
 func buildCodecEntries(
 	typeMap map[string]resolution.Type,
 ) []codecEntry {
-	keys := make([]string, 0, len(typeMap))
-	for k := range typeMap {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	entries := make([]codecEntry, 0, len(keys))
-	for _, k := range keys {
+	entries := make([]codecEntry, 0, len(typeMap))
+	for _, k := range slices.Sorted(maps.Keys(typeMap)) {
 		t := typeMap[k]
 		goName := naming.GetGoName(t)
 		entries = append(entries, codecEntry{GoName: goName, Type: t})
@@ -331,13 +328,8 @@ type importEntry struct {
 }
 
 func sortedImports(m map[string]string) []importEntry {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	entries := make([]importEntry, 0, len(keys))
-	for _, k := range keys {
+	entries := make([]importEntry, 0, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		alias := m[k]
 		if alias == naming.AssumedImportName(k) {
 			alias = ""

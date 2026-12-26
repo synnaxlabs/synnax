@@ -26,15 +26,15 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xfstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Delete hook", func() {
-	index := func() channel.Channel {
+	stored := func() channel.Channel {
 		return channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Int64T,
 		}
 	}
 
@@ -46,19 +46,26 @@ var _ = Describe("Delete hook", func() {
 		ts := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))))
 		StartRun(ts.Run)
 		node := testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage: &storage.Layer{KV: base.KV, TS: ts, Gorp: base.Gorp},
+			Storage: &storage.Layer{
+				KV:   base.KV,
+				TS:   ts,
+				Gorp: base.Gorp,
+			},
 		})
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		StartRun(svc.Run)
 		// A Core always has readers of Observe, which order the delivery of commits.
 		DeferCleanup(node.DB.Observe().OnChange(func(context.Context, gorp.Commit) {}))
-		ch := index()
+		ch := stored()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		// A storage delete fails only when its intent fails to append.
-		fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+		// A stored channel is in Cesium only through its data.
+		samples := telem.NewSeriesV[int64](1, 2)
+		Expect(commitSamples(ctx, ts, ch.Key(), samples)).To(Succeed())
+		// A storage delete fails only when its intent fails to append to the log.
+		fsys.SetOptions(xfstestutil.WithFailWriteAt())
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -80,7 +87,7 @@ var _ = Describe("Delete hook", func() {
 			)))
 		}).Should(Succeed())
 		fsys.SetOptions()
-		later := index()
+		later := stored()
 		created := make(chan error, 1)
 		go func() {
 			created <- node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -90,35 +97,32 @@ var _ = Describe("Delete hook", func() {
 		Eventually(created).Should(Receive(BeNil()))
 	})
 
-	It("Should keep the storage of an index whose delete is refused in a "+
-		"transaction that commits", func(ctx SpecContext) {
+	It("Should keep the storage of a channel whose delete is refused in a transaction "+
+		"that commits", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		svc := openService(ctx, node)
-		idx := index()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &idx)
-		})).To(Succeed())
-		data := channel.Channel{
-			Name:       channeltestutil.UniqueChannelName(),
-			DataType:   telem.Int64T,
-			LocalIndex: idx.LocalKey,
+		ch := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.TimestampT,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &data)
+			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
+		restricted := restrict(ctx, node.DB, ch.Key())
+		key, stamps := cesium.ChannelKey(ch.Key()), telem.NewSeriesSecondsTSV(1, 2)
+		Expect(commitFrame(
+			ctx,
+			node.Storage.TS,
+			key,
+			telem.SecondTS,
+			telem.UnaryFrame(key, stamps),
+		)).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			Expect(svc.NewWriter(tx).Delete(ctx, idx.Key(), false)).To(MatchError(
-				gorp.RestrictError{
-					Target:    gorp.NewTarget("channel", idx.Key()),
-					Holder:    gorp.NewTarget("channel", data.Key()),
-					Reference: "index",
-				},
-			))
+			Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).
+				To(MatchError(restricted))
 			return nil
 		})).To(Succeed())
-		Expect(MustSucceed(node.Storage.TS.RetrieveChannel(
-			ctx,
-			cesium.ChannelKey(idx.Key()),
-		)).Key).To(Equal(cesium.ChannelKey(idx.Key())))
+		fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
+		Expect(DataOf(fr.Get(key))).To(Equal(stamps.Data))
 	})
 })

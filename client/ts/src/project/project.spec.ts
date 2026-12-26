@@ -67,10 +67,21 @@ describe("Project", () => {
         name: "Schematic",
       });
       await client.projects.delete(proj.key);
-      await expect(client.projects.retrieve(proj.key)).rejects.toThrow();
+      await expect(client.projects.retrieve(proj.key)).rejects.toThrow(
+        new NotFoundError(`project with key ${proj.key} not found`),
+      );
     });
   });
   describe("retrieve", () => {
+    test("read a string in the format of a key as a key, and any other as a name", async () => {
+      const proj = await client.projects.create({ name: `Stand ${id.create()}` });
+      expect(await client.projects.retrieve(proj.key)).toEqual(proj);
+      expect(await client.projects.retrieve(proj.name)).toEqual(proj);
+    });
+    test("throw a NotFoundError for a name that no project has", async () => {
+      const name = `Stand ${id.create()}`;
+      await expect(client.projects.retrieve(name)).rejects.toThrow(NotFoundError);
+    });
     test("retrieve projects by search term", async () => {
       const prefix = `searchable-project-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];

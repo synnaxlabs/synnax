@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { map } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 
@@ -34,11 +35,8 @@ export const connected = ({ nodes, edges, selected, pinned }: Params): string[] 
   const pipes = new Map(edges.map((e) => [e.key, e]));
   const at = new Map<string, schematic.Edge[]>();
   for (const e of edges)
-    for (const k of [e.source.node, e.target.node]) {
-      const list = at.get(k) ?? [];
-      list.push(e);
-      at.set(k, list);
-    }
+    for (const k of [e.source.node, e.target.node])
+      map.getOrInsert(at, k, () => []).push(e);
   const grow = (pass: (node: string) => boolean): Set<string> => {
     const seen = new Set<string>();
     const queue = [...selected];

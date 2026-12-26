@@ -20,7 +20,9 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/service/label/pb/label.pb.h"
+namespace service::label::pb {
+class Label;
+}
 
 namespace synnax::label {
 

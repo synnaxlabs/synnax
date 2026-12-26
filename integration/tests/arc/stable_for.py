@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel, hold
+from framework.utils import create_channel, create_virtual_channel, hold
 from tests.arc.arc import ArcCase
 
 # Top-level flows only, so stage entry plays no part. The flow-fed func runs once per
@@ -48,7 +48,7 @@ class StableFor(ArcCase):
     less than it must not close the window; a same-value sample stamped a window after
     the last change closes it exactly once.
 
-    The virtual flow has no index, so the runtime stamps each batch at the cycle that
+    The virtual flow stores no time, so the runtime stamps each batch at the cycle that
     reads it, 1 ns apart inside a batch. A hold is then wall time between batches.
     """
 
@@ -58,7 +58,7 @@ class StableFor(ArcCase):
     subscribe_channels = ["sf_seen", "sf_vseen"]
 
     def setup(self) -> None:
-        create_indexed_pair(self.client, "sf_pt", data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, "sf_pt", data_type=sy.DataType.FLOAT64)
         create_virtual_channel(self.client, "sf_vpt", data_type=sy.DataType.FLOAT64)
         create_virtual_channel(self.client, "sf_seen", data_type=sy.DataType.FLOAT64)
         create_virtual_channel(self.client, "sf_vseen", data_type=sy.DataType.FLOAT64)
@@ -108,14 +108,14 @@ class StableFor(ArcCase):
             self.client.open_streamer(["sf_seen", "sf_out"]) as stream,
             self.client.open_writer(
                 start=t0,
-                channels=["sf_pt_time", "sf_pt"],
+                channels=["sf_pt"],
                 enable_auto_commit=True,
             ) as writer,
         ):
 
             def ingest(values: list[float], offsets_ms: list[int]) -> None:
                 stamps = [t0 + off * sy.TimeSpan.MILLISECOND for off in offsets_ms]
-                writer.write({"sf_pt_time": stamps, "sf_pt": values})
+                writer.write({"time": stamps, "sf_pt": values})
                 self._settle(stream, "sf_seen", values[-1], "sf_out", emitted)
 
             self.log("[stored] Batch stamped t0..t0+20ms: a 20ms hold, no emit")

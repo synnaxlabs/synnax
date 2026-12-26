@@ -393,6 +393,55 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (wc WriteCommand) EncodeOrc(w *orc.Writer) error {
+	switch v := wc.Variant.(type) {
+	case NoneWriteCommand:
+		w.String("none")
+	case ChannelWriteCommand:
+		w.String("channel")
+		w.Uint32(uint32(v.Channel))
+	case CreateWriteCommand:
+		w.String("create")
+		w.String(v.Name)
+	default:
+		return errors.Newf("WriteCommand: nil or unknown variant %T", wc.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wc *WriteCommand) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "none":
+		var v NoneWriteCommand
+		wc.Variant = v
+	case "channel":
+		var v ChannelWriteCommand
+		{
+			rawV, err := r.Uint32()
+			if err != nil {
+				return err
+			}
+			v.Channel = channel.Key(rawV)
+		}
+		wc.Variant = v
+	case "create":
+		var v CreateWriteCommand
+		if v.Name, err = r.String(); err != nil {
+			return err
+		}
+		wc.Variant = v
+	default:
+		return errors.Newf("WriteCommand: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
@@ -482,8 +531,9 @@ func (wt WriteTarget) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Device)
 		w.String(v.Tag)
 		w.String(string(v.TagType))
-		w.Uint32(uint32(v.Channel))
-		w.String(v.Name)
+		if err := v.Command.EncodeOrc(w); err != nil {
+			return err
+		}
 	default:
 		return errors.Newf("WriteTarget: nil or unknown variant %T", wt.Variant)
 	}
@@ -546,14 +596,7 @@ func (wt *WriteTarget) DecodeOrc(r *orc.Reader) error {
 			}
 			v.TagType = SparkplugDataType(rawV)
 		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		if v.Name, err = r.String(); err != nil {
+		if err = v.Command.DecodeOrc(r); err != nil {
 			return err
 		}
 		wt.Variant = v

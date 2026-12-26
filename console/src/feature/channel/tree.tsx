@@ -52,8 +52,7 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
         count={count}
       />
     );
-  const index = PChannel.getCachedIndex(client, ch.payload);
-  return <PChannel.HaulPreview channel={ch.payload} index={index} count={count} />;
+  return <PChannel.HaulPreview channel={ch.payload} count={count} />;
 };
 
 const toResource = (ch: channel.Channel): Tree.Resource =>

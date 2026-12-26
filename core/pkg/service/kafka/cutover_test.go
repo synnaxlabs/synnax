@@ -103,6 +103,7 @@ var _ = Describe("DeviceMigration", func() {
 				"[::1]:9093",
 				"b.local",
 				"2001:db8::10",
+				"192.168.001.005:9092",
 			},
 		})
 		Expect(c.Name).To(Equal("Plant"))
@@ -112,6 +113,7 @@ var _ = Describe("DeviceMigration", func() {
 			{Host: "::1", Port: new(uint16(9093))},
 			{Host: "b.local"},
 			{Host: "2001:db8::10"},
+			{Host: "192.168.1.5", Port: new(uint16(9092))},
 		}))
 		Expect(c.Transport.Variant).To(Equal(kcluster.PlaintextTransport{}))
 		Expect(c.Auth.Variant).To(Equal(kcluster.NoneAuth{}))
@@ -149,6 +151,27 @@ var _ = Describe("DeviceMigration", func() {
 			Entry(&cert).
 			Exec(ctx, db)).To(Succeed())
 		Expect(cert.Base().Name).To(Equal("Plant CA"))
+	})
+
+	It("Should keep only the certificates of a CA that holds more", func(
+		ctx SpecContext,
+	) {
+		pem, key := certtestutil.NewPair()
+		c := move(ctx, map[string]any{
+			"brokers":        []any{"a:9092"},
+			"secure":         true,
+			"ca_certificate": key + pem,
+		})
+		t, ok := c.Transport.Variant.(kcluster.TLSTransport)
+		Expect(ok).To(BeTrue())
+		ca, ok := t.ServerTrust.Variant.(tls.CertificateAuthorityServerTrust)
+		Expect(ok).To(BeTrue())
+		var cert certificate.Certificate
+		Expect(certSvc.NewRetrieve().
+			Where(certificate.MatchKeys(ca.Certificate)).
+			Entry(&cert).
+			Exec(ctx, db)).To(Succeed())
+		Expect(cert.Variant).To(HaveField("Pem", pem))
 	})
 
 	DescribeTable("Should store the SASL password as a secret",
@@ -237,14 +260,64 @@ var _ = Describe("DeviceMigration", func() {
 			"secure":         true,
 			"ca_certificate": "not a certificate",
 		}),
-		Entry("a bad host after a secret", map[string]any{
-			"brokers": []any{"a b:9092"},
+		Entry("a CA whose only certificate does not parse", map[string]any{
+			"brokers": []any{"a:9092"},
+			"secure":  true,
+			"ca_certificate": "-----BEGIN CERTIFICATE-----\nAAAA\n" +
+				"-----END CERTIFICATE-----\n",
+		}),
+		Entry("a host that can mean two addresses", map[string]any{
+			"brokers": []any{"192.168.1.010:9092"},
+		}),
+		Entry("no broker with a valid host", map[string]any{
+			"brokers": []any{"a b:9092", "b:0"},
+		}),
+	)
+
+	It("Should leave no secret of a device that the cluster table refuses", func(
+		ctx SpecContext,
+	) {
+		secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
+		dev := create(ctx, "kafka", map[string]any{
+			"brokers": []any{"a:9092"},
 			"sasl": map[string]any{
 				"mechanism": "plain",
 				"username":  "user",
 				"password":  "pw",
 			},
-		}),
+		})
+		dev.Name = ""
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+			To(Succeed())
+		run(ctx)
+		Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
+		Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
+	})
+
+	// The client of v0.62.1 went on to the next broker.
+	DescribeTable("Should leave out and report a broker that is not valid",
+		func(ctx SpecContext, bad, named string) {
+			dev := create(ctx, "kafka", map[string]any{
+				"brokers": []any{bad, "a:9092"},
+			})
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Brokers).
+				To(HaveExactElements(HaveField("Host", "a")))
+			var all []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", dev.Name),
+				HaveField("Message", "Removed brokers in the update"),
+				HaveField("Description", HaveSuffix("left them out: `"+named+"`.")),
+			)))
+		},
+		Entry("a port above 65535", "b:99092", "b:99092"),
+		Entry("port 0", "b:0", "b:0"),
+		Entry("a port that is not a number", "b:x", "b:x"),
+		Entry("a scheme before the host", "http://b:9092", "http://b:9092"),
+		Entry("a login", "me:hunter@b:0", "b:0"),
+		Entry("two addresses", "192.168.1.010:9092", "192.168.1.010:9092"),
 	)
 
 	It("Should move each device once", func(ctx SpecContext) {
@@ -383,7 +456,7 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should give the cluster a read for each bound field of its tasks",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				index, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				m := reading()
 				storeRead(ctx, dev, oneTopic("plant", single(ctx, m, data)))
 				run(ctx)
@@ -392,7 +465,6 @@ var _ = Describe("DeviceMigration", func() {
 						Topic:   "plant",
 						Message: m.Key,
 						Pointer: "/v",
-						Index:   index.Key(),
 						Channel: data.Key(),
 					}},
 				))
@@ -402,7 +474,7 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should drop a read of a channel that another read has",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				m := reading()
 				storeRead(ctx, dev, oneTopic("plant", single(ctx, m, data)))
 				storeRead(ctx, dev, oneTopic("other", single(ctx, m, data)))
@@ -411,7 +483,7 @@ var _ = Describe("DeviceMigration", func() {
 			},
 		)
 
-		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
+		It("Should keep a read of a virtual channel", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
 			virt := channel.Channel{
 				Name:     "virt_" + uuid.New().String()[:8],
@@ -424,12 +496,19 @@ var _ = Describe("DeviceMigration", func() {
 			m := reading()
 			storeRead(ctx, dev, oneTopic("plant", single(ctx, m, virt)))
 			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(Equal(
+				[]kcluster.Read{{
+					Topic:   "plant",
+					Message: m.Key,
+					Pointer: "/v",
+					Channel: virt.Key(),
+				}},
+			))
 		})
 
 		It("Should keep the record key of a read", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannel(ctx, telem.Float64T)
 			m := reading()
 			rec := record("pump-1", createICD(ctx, m), read(m, data))
 			storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{rec}))
@@ -442,8 +521,8 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should keep two reads of one pointer under different record keys",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				_, first := createIndexed(ctx, telem.Float64T)
-				_, second := createIndexed(ctx, telem.Float64T)
+				first := createChannel(ctx, telem.Float64T)
+				second := createChannel(ctx, telem.Float64T)
 				m := reading()
 				ic := createICD(ctx, m)
 				storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{
@@ -458,8 +537,8 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should drop a repeat read of one pointer into another channel",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				_, first := createIndexed(ctx, telem.Float64T)
-				_, second := createIndexed(ctx, telem.Float64T)
+				first := createChannel(ctx, telem.Float64T)
+				second := createChannel(ctx, telem.Float64T)
 				m := reading()
 				ic := createICD(ctx, m)
 				storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{
@@ -490,7 +569,7 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should leave out a read of a binary message", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
-			_, data := createIndexed(ctx, telem.Uint16T)
+			data := createChannel(ctx, telem.Uint16T)
 			flow := icd.BinaryField{Variant: icd.UnsignedBinaryField{
 				BinaryBaseField: icd.BinaryBaseField{
 					BaseField: icd.BaseField{Key: uuid.New(), Name: "flow", Scale: 1},
@@ -520,7 +599,7 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should drop a read of a channel that no longer exists",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				m := reading()
 				records := single(ctx, m, data)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -534,7 +613,7 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should drop a read that the cluster cannot hold", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannel(ctx, telem.Float64T)
 			m := reading()
 			storeRead(ctx, dev, oneTopic("bad topic", single(ctx, m, data)))
 			run(ctx)
@@ -547,11 +626,12 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should give the cluster the reads that the device properties store",
 			func(ctx SpecContext) {
-				index, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
+				stamps := createChannel(ctx, telem.TimestampT)
 				msg := uuid.New()
 				dev := create(ctx, "kafka", storedProps(map[string]any{
 					"plant#pump#1#" + msg.String(): map[string]any{
-						"index":    index.Key(),
+						"index":    stamps.Key(),
 						"channels": map[string]any{"/v": data.Key()},
 					},
 				}))
@@ -562,7 +642,6 @@ var _ = Describe("DeviceMigration", func() {
 						RecordKey: new("pump#1"),
 						Message:   msg,
 						Pointer:   "/v",
-						Index:     index.Key(),
 						Channel:   data.Key(),
 					}},
 				))
@@ -571,8 +650,8 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should keep the read of a task over a stored read of its pointer",
 			func(ctx SpecContext) {
-				_, stale := createIndexed(ctx, telem.Float64T)
-				_, data := createIndexed(ctx, telem.Float64T)
+				stale := createChannel(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				m := reading()
 				dev := create(ctx, "kafka", storedProps(map[string]any{
 					"plant##" + m.Key.String(): map[string]any{
@@ -589,7 +668,7 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should drop a stored read whose key does not parse",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				dev := create(ctx, "kafka", storedProps(map[string]any{
 					"plant": map[string]any{
 						"channels": map[string]any{"/v": data.Key()},
@@ -612,7 +691,7 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should leave out the reads of a disabled record", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannel(ctx, telem.Float64T)
 			m := reading()
 			records := single(ctx, m, data)
 			records[0].Disabled = true

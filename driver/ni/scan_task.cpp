@@ -64,7 +64,7 @@ std::pair<Device, x::errors::Error>
 Scanner::parse_device(NISysCfgResourceHandle resource) {
     char property_value_buf[1024];
     Device dev;
-    dev.rack = this->task.rack;
+    dev.rack = this->task.rack.value();
     NISysCfgBool is_simulated = NISysCfgBoolFalse;
     if (const auto err = this->syscfg->GetResourceProperty(
             resource,
@@ -154,6 +154,19 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
             &is_chassis_val
         ))
         dev.is_chassis = is_chassis_val;
+    // Tasks address a device by its stored alias, which an empty one would replace. A
+    // chassis stores no alias.
+    if (!dev.is_chassis && dev.alias.empty()) {
+        const auto msg = SCAN_LOG_PREFIX +
+                         "device has an empty user alias, skipping: " + dev.model +
+                         " (" + dev.key + ")";
+        if (this->unaliased_keys.insert(dev.key).second)
+            LOG(WARNING) << msg;
+        else
+            VLOG(1) << msg;
+        return {Device(), SKIP_DEVICE_ERR};
+    }
+    this->unaliased_keys.erase(dev.key);
     if (!this->syscfg->GetResourceProperty(
             resource,
             dev.is_chassis ? NISysCfgResourcePropertyProvidesLinkName

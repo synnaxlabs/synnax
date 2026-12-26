@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
@@ -22,6 +23,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 )
+
+// DefaultUsername is the username of the root user when no setting gives another.
+const DefaultUsername = "synnax"
 
 // Flag names used for starting a Synnax Core.
 const (
@@ -39,8 +43,8 @@ const (
 	FlagKeyMaxLifetime      = "api-key-max-lifetime"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
-	// providers, each with a name, issuer, client-id, optional client-secret, and
-	// optional user-creation-disabled.
+	// providers, each with a name, issuer, client-id, optional client-secret, optional
+	// user-creation-disabled, and optional pictures-disabled.
 	FlagOIDCProviders = "oidc-providers"
 	// FlagConfigVersion is read from the config file only. It is the format of a
 	// service config file. A file with no version comes from an install that wrote
@@ -58,9 +62,16 @@ const (
 	FlagSecretsKeyFile               = "secrets-key-file"
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
+	FlagCheckReads                   = "check-reads"
+	FlagDiskReserve                  = "disk-reserve"
 )
 
-const defaultStreamPartSize = 1 << 20
+const (
+	defaultStreamPartSize = 1 << 20
+	// defaultDiskReserve is the default of storage.LayerConfig.DiskReserve on a disk of
+	// 20 GB or more, in megabytes. It is for the help text only.
+	defaultDiskReserve = 1000
+)
 
 // ServiceConfigVersion is the FlagConfigVersion that synnax service install writes.
 const ServiceConfigVersion = 2
@@ -103,8 +114,14 @@ func AddFlags(cmd *cobra.Command) {
 			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups and "+
 			"TLS_AES_256_GCM_SHA384 only)",
 	)
-	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
-	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
+	cmd.Flags().String(FlagUsername, DefaultUsername, "Username for the admin user")
+	cmd.Flags().String(
+		FlagPassword,
+		"",
+		"Password for the admin user. Without it, a new Core writes a random "+
+			"password to "+RootPasswordFilename+" in the data directory, or prints "+
+			"it to standard error with --mem",
+	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,
 		false,
@@ -116,6 +133,21 @@ func AddFlags(cmd *cobra.Command) {
 		false,
 		"Skip the backup before a new version first opens the data, so a failed "+
 			"update cannot be undone",
+	)
+	cmd.Flags().Bool(
+		FlagCheckReads,
+		false,
+		"Check each block of stored samples that a read reads against its checksum, "+
+			"and fail the read of a damaged block. Without it, a read of a damaged "+
+			"block returns wrong data with no error",
+	)
+	cmd.Flags().Int64(
+		FlagDiskReserve,
+		defaultDiskReserve,
+		"Free disk space in megabytes at which the Core stops saving telemetry. Live "+
+			"values and control go on, and saving starts again once the disk has room. "+
+			"Zero never stops it and never warns. The default on a disk under 20 GB is "+
+			"5 % of the disk",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,
@@ -188,8 +220,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagDisableChannelNameValidation,
 		false,
-		"Disable channel name validation (allows special characters, spaces, etc.)",
+		"Not supported: a true value stops the start",
 	)
+	lo.Must0(cmd.Flags().MarkHidden(FlagDisableChannelNameValidation))
 	cmd.Flags().String(
 		FlagSecretsKey,
 		"",

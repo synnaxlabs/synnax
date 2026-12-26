@@ -16,16 +16,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import {
-  bounds,
-  DataType,
-  deep,
-  type payload,
-  primitive,
-  TimeSpan,
-  TimeStamp,
-  uuid,
-} from "@synnaxlabs/x";
+import { DataType, deep, type payload, primitive } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -39,7 +30,6 @@ import {
 import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
-import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
@@ -47,6 +37,7 @@ import { hasWords } from "@/platform/icd/words";
 import {
   channeled,
   channelField,
+  initialValue,
   select,
   unselected,
 } from "@/platform/icd/write/write";
@@ -54,46 +45,6 @@ import { Task } from "@/platform/task";
 
 /** What fills a field: a command channel, a fixed value, or the field's default. */
 type Mode = icd.WriteBindingType | "default";
-
-/** @returns the number in b nearest zero, or zero when b holds none. */
-const nearZero = (b: bounds.Bounds): number =>
-  b.lower > b.upper ? 0 : bounds.clamp(b, 0);
-
-/** @returns the whole numbers of b, at or above floor. */
-const whole = ({ lower, upper }: bounds.Bounds, floor = -Infinity): bounds.Bounds => ({
-  lower: Math.max(Math.ceil(lower), floor),
-  upper: Math.floor(upper),
-});
-
-/**
- * The fixed value that a field starts with: start, the value of the first entry of a
- * field with words, or else one the Core accepts when one fits.
- */
-const INITIAL_VALUES: {
-  [K in payload.Kind]: (
-    field: Field,
-    start?: number,
-  ) => Extract<icd.WriteValue, { type: K }>;
-} = {
-  float: (f, start) => ({ type: "float", value: start ?? nearZero(rawBounds(f)) }),
-  integer: (f, start) => ({
-    type: "integer",
-    value: String(start ?? nearZero(whole(rawBounds(f)))),
-  }),
-  unsigned: (f, start) => ({
-    type: "unsigned",
-    value: String(start ?? nearZero(whole(rawBounds(f), 0))),
-  }),
-  string: () => ({ type: "string", value: "" }),
-  boolean: (_, start) => ({ type: "boolean", value: start != null && start !== 0 }),
-  timestamp: () => ({
-    type: "timestamp",
-    value: TimeStamp.now().truncate(TimeSpan.SECOND),
-  }),
-  json: () => ({ type: "json", value: "null" }),
-  uuid: () => ({ type: "uuid", value: uuid.create() }),
-  bytes: () => ({ type: "bytes", value: "" }),
-};
 
 const hiddenDataTypes = (field: Field): DataType[] =>
   DataType.ALL.filter((dt) => !encodes(field, dt.toString()));
@@ -288,11 +239,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     put(
       mode === "channel"
         ? { type: "channel", field: key, channel: 0 }
-        : {
-            type: "value",
-            field: key,
-            value: INITIAL_VALUES[valueKind(field)](field, start),
-          },
+        : { type: "value", field: key, value: initialValue(field, start) },
     );
   };
   const rename = (renamed: icd.JSONField, name: string) => {

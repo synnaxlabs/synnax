@@ -1,0 +1,220 @@
+{
+  "description": "A tagged field reads no item that ends inside the prefix, even when the prefix starts with its tag. An item that goes on past the prefix holds a tagged value.",
+  "messages": [
+    {
+      "name": "temp",
+      "payload": {
+        "format": "text",
+        "delimiter": ",",
+        "prefix": "TEMP",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "t",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "T"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "short",
+      "payload": {
+        "format": "text",
+        "delimiter": ",",
+        "prefix": "T",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "t",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "T"
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000003",
+            "name": "h",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "H"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "data_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "equals",
+      "payload": {
+        "format": "text",
+        "delimiter": ",",
+        "prefix": "T=",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000004",
+            "name": "t",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "T="
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000005",
+            "name": "p",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "P="
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000005",
+          "data_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "items",
+      "payload": {
+        "format": "text",
+        "delimiter": ",",
+        "prefix": "$A,B",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000006",
+            "name": "b",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "B"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000006",
+          "data_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "set",
+      "payload": {
+        "format": "text",
+        "delimiter": ",",
+        "prefix": "$SET,",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000007",
+            "name": "s",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "$"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000007",
+          "data_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "v",
+      "payload": {
+        "format": "text",
+        "delimiter": ",",
+        "prefix": "V1",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000008",
+            "name": "v",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "V"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000008",
+          "data_type": "float64"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "text": "TEMP,T21.5",
+      "message": "temp",
+      "samples": [21.5]
+    },
+    {
+      "text": "T21.5,H40",
+      "message": "short",
+      "samples": [21.5, 40]
+    },
+    {
+      "text": "T=21.5,P=3",
+      "message": "equals",
+      "samples": [21.5, 3]
+    },
+    {
+      "text": "$A,B,B7",
+      "message": "items",
+      "samples": [7]
+    },
+    {
+      "text": "$SET,$3",
+      "message": "set",
+      "samples": [3]
+    },
+    {
+      "text": "V1,X2",
+      "message": "v",
+      "samples": [null],
+      "failures": [
+        {
+          "binding": 0,
+          "missing": true,
+          "error": "message v: field v: no value after tag \"V\": validation error"
+        }
+      ]
+    }
+  ]
+}

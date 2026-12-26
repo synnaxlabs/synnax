@@ -8,12 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { DebouncedFn } from "@/scheduler/debounce";
-import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@/telem";
+import { createTimed } from "@/scheduler/timer";
+import { type CrudeTimeSpan, TimeStamp } from "@/telem";
 
 /** The function returned by throttle. It carries the same handles as a debounce. */
 export type ThrottledFn<Args extends unknown[]> = DebouncedFn<Args>;
-
-const noop = (): void => {};
 
 /**
  * @returns a function that calls `func` with its latest arguments at most once per
@@ -24,43 +23,17 @@ export const throttle = <Args extends unknown[]>(
   func: (...args: Args) => void,
   waitFor: CrudeTimeSpan,
 ): ThrottledFn<Args> => {
-  const throttlePeriod = new TimeSpan(waitFor);
-  if (throttlePeriod.valueOf() <= 0)
-    return Object.assign((...args: Args) => func(...args), {
-      cancel: noop,
-      flush: noop,
-    });
-  let timeout: ReturnType<typeof setTimeout> | undefined;
   let lastInvokeTime: TimeStamp = TimeStamp.MIN;
-  let latestArgs: Args | null = null;
-  const invoke = (): void => {
-    timeout = undefined;
-    if (latestArgs === null) return;
+  const invoke = (...args: Args): void => {
     lastInvokeTime = TimeStamp.now();
-    const args = latestArgs;
-    latestArgs = null;
     func(...args);
   };
-  const throttled = (...args: Args): void => {
-    latestArgs = args;
-    if (timeout !== undefined) return;
-    const remaining = throttlePeriod.sub(TimeStamp.since(lastInvokeTime));
+  return createTimed(invoke, waitFor, (period, pending) => {
+    if (pending) return null;
+    const remaining = period.sub(TimeStamp.since(lastInvokeTime));
     // A clock that moved backwards leaves more than a full period remaining.
-    const wait =
-      remaining.valueOf() <= 0 || remaining.greaterThan(throttlePeriod)
-        ? 0
-        : remaining.milliseconds;
-    timeout = setTimeout(invoke, wait);
-  };
-  const cancel = (): void => {
-    clearTimeout(timeout);
-    timeout = undefined;
-    latestArgs = null;
-  };
-  const flush = (): void => {
-    if (timeout === undefined) return;
-    clearTimeout(timeout);
-    invoke();
-  };
-  return Object.assign(throttled, { cancel, flush });
+    return remaining.valueOf() <= 0 || remaining.greaterThan(period)
+      ? 0
+      : remaining.milliseconds;
+  });
 };

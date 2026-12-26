@@ -37,8 +37,8 @@ var (
 	// ErrSubjectTaken is returned when a writer opens with a control subject that
 	// another writer in the same region already holds.
 	ErrSubjectTaken = errors.Wrap(ErrControl, "subject taken")
-	// ErrHeld is returned when a writer's open or commit reaches a time range that
-	// another writer holds. It is an ErrUnauthorized.
+	// ErrHeld is returned when a writer's open or commit reaches a channel or a time
+	// range that another writer holds. It is an ErrUnauthorized.
 	ErrHeld = errors.Wrap(ErrUnauthorized, "held")
 )
 

@@ -11,11 +11,11 @@ package arc
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
@@ -42,11 +42,6 @@ type TableConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Parser is the parser config the Core runs with. The migrations lex stored Arcs
-	// with it.
-	//
-	// [OPTIONAL] - Defaults to dashed names off.
-	Parser parser.Config
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -58,7 +53,6 @@ var _ config.Config[TableConfig] = TableConfig{}
 // Override implements config.Config.
 func (c TableConfig) Override(other TableConfig) TableConfig {
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Parser = override.If(c.Parser, other.Parser, other.Parser != parser.Config{})
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -113,11 +107,12 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: t.indexes.all(),
-		References: append(
+		References: slices.Concat(
 			[]gorp.Reference[Key, *Arc]{newDirectoryReference()},
-			newChannelReferences(t.params)...,
+			t.indexes.references(),
+			newChannelReferences(t.params),
 		),
-		Migrations:      versions.NewMigrations(t.root, cfg.Parser),
+		Migrations:      versions.NewMigrations(t.root),
 		Instrumentation: cfg.Instrumentation,
 		// A heal rewrites an Arc outside any Arc write, so the table sends the Arc as a
 		// create and resyncs it, as a write does.
@@ -128,10 +123,35 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			t.resyncs.Add(tx, key)
 			return nil
 		},
+		// The program of an Arc holds the data type of each channel that it uses.
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, *Arc) error{
+			string(resource.TypeChannel): func(
+				_ context.Context,
+				tx gorp.Tx,
+				a *Arc,
+			) error {
+				t.resyncs.Add(tx, a.Base().Key)
+				return nil
+			},
+		},
 	}); err != nil {
 		return nil, errors.Combine(err, t.directories.Close())
 	}
-	if t.drifts, err = gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, *drift.Record]{
+	if t.drifts, err = openDrifts(ctx, cfg); err != nil {
+		return nil, errors.Combine(
+			err,
+			errors.Combine(t.table.Close(), t.directories.Close()),
+		)
+	}
+	return t, nil
+}
+
+// openDrifts opens the table of the drift records of the stored Arcs.
+func openDrifts(
+	ctx context.Context,
+	cfg TableConfig,
+) (*gorp.Table[drift.Key, *drift.Record], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, *drift.Record]{
 		DB:   cfg.DB,
 		Name: DriftTable,
 		References: append(
@@ -140,13 +160,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		),
 		Migrations:      []gorp.Migration{driftv1.Migration},
 		Instrumentation: cfg.Instrumentation,
-	}); err != nil {
-		return nil, errors.Combine(
-			err,
-			errors.Combine(t.table.Close(), t.directories.Close()),
-		)
-	}
-	return t, nil
+	})
 }
 
 // newTaskReference returns the reference from each drift record to its task, so

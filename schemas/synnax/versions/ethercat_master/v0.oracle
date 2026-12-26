@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 
@@ -35,14 +36,14 @@ Master struct {
         @doc value "uniquely identifies the master."
         @key
     }
-    rack         rack.Key   {
+    rack         rack.Key     {
         @doc value "is the key of the rack the master runs on."
     }
-    name         string     {
+    name         string       {
         @doc value         "is a human-readable name for the master."
         @validate required
     }
-    interface    string     {
+    interface    string       {
         @doc value         """
             is the network interface the master drives, such as eth0 or igh:0.
         """
@@ -58,12 +59,17 @@ Master struct {
             its index.
         """
     }
-    status       Status?    {
+    status       Status?      {
         @doc value  "is the current operational status of the master."
         @go marshal omit
     }
-    group        group.Key? {
+    group        group.Key?   {
         @doc value "is the group the master sits in, if any."
+    }
+    project      project.Key? {
+        @doc value """
+            is the project that holds the master. Absent when the master is global.
+        """
     }
 
     @doc value     "is an EtherCAT master: one network interface and the bus behind it."

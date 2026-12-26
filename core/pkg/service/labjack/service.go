@@ -13,11 +13,14 @@ package labjack
 
 import (
 	"context"
+	"encoding/json/v2"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions/legacy"
@@ -28,11 +31,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for opening the LabJack service.
@@ -108,7 +113,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Devices, err = device.OpenService(ctx, device.ServiceConfig{
+	if s.Devices, err = device.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -128,6 +133,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			return nil, err
 		}
 	}
+	readLadder := versions.ReadConfigLadder
+	readLadder.Decode = func(
+		ctx context.Context,
+		version imex.Version,
+		data msgpack.EncodedJSON,
+		opts ...json.Options,
+	) (ReadConfig, error) {
+		ctx = v4.WithFitDeferred(ctx)
+		return versions.ReadConfigLadder.Decode(ctx, version, data, opts...)
+	}
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
@@ -136,14 +151,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Type:            "labjack_read",
 			Rates:           readRates,
 			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ReadConfigLadder,
+			Ladder:          readLadder,
 			Legacy:          &legacy.Read,
 			Migrations: []gorp.Migration{
 				v3.ReadMigration,
 				v3.ReadReconcileMigration,
-				v4.ReadMigration,
+				v4.NewReadMigration(func(tx gorp.Tx) v4.Models {
+					return s.models(tx)
+				}),
 				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
-				readModelRangeMigration(s.Devices),
 				readSamplesMigration,
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
@@ -155,7 +171,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				_ string,
 				_, c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
-				model, _, err := modelOf(ctx, snap, s.Devices, *c)
+				model, _, err := s.modelOf(ctx, snap, c.Device)
 				if err != nil {
 					return nil, err
 				}
@@ -177,8 +193,24 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			UpgradeEntry: fitRead,
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v4.ReconcileReadChannels(c.Channels)
-				_, err := reconcileRanges(ctx, tx, s.Devices, c)
-				return err
+				losses, err := v4.FitReadConfig(ctx, c, s.models(tx))
+				if err != nil {
+					return err
+				}
+				dev := zap.Skip()
+				if c.Device != nil {
+					dev = zap.Stringer("device", c.Device)
+				}
+				for _, loss := range losses {
+					cfg.L.Warn(
+						"changed an imported LabJack read channel to fit the model "+
+							"of its device",
+						dev,
+						zap.String("channel", loss.Channel),
+						zap.String("change", loss.Message),
+					)
+				}
+				return nil
 			},
 			ValidateEntry: func(c *ReadConfig) error {
 				v := validate.New()

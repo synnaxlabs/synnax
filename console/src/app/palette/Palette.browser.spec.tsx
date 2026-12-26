@@ -9,6 +9,8 @@
 
 import { DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
+import { scheduler } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -18,14 +20,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
+import { Tree } from "@/app/tree";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
 import {
   createConsoleWrapper,
+  getBySelector,
   MONACO_TIMEOUT,
   selectTestProject,
   uniqueToken,
@@ -38,13 +43,19 @@ const renderAppPalette = async () => {
   const { wrapper, store } = await createConsoleWrapper({
     client,
     bindings: Command.BINDINGS,
+    additionalRegistry: {
+      ...canvas.REGISTRY,
+      ...latestSample.REGISTRY,
+      ...value.REGISTRY,
+    },
+    telemetry: true,
   });
   await selectTestProject(store, client);
   render(
-    <>
+    <Tree.Context>
       <Palette.Palette />
       <Modals.Stack />
-    </>,
+    </Tree.Context>,
     { wrapper },
   );
   return { store, client };
@@ -75,6 +86,13 @@ const showsAtCenter = (el: Element): boolean => {
   const { left, top, width, height } = el.getBoundingClientRect();
   const hit = document.elementFromPoint(left + width / 2, top + height / 2);
   return hit != null && el.contains(hit);
+};
+
+/** Resizes the window until the test finishes. */
+const setSize = async (width: number, height: number): Promise<void> => {
+  const { innerWidth, innerHeight } = window;
+  await page.viewport(width, height);
+  onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
 };
 
 const findResult = async (name: string): Promise<HTMLElement> =>
@@ -211,28 +229,180 @@ describe("Palette", () => {
     });
   });
 
+  it("should name what reads the highlighted channel", async () => {
+    const { client } = await renderAppPalette();
+    const name = uniqueName("ch");
+    await client.channels.create({ name, virtual: true, dataType: DataType.FLOAT32 });
+    const reader = uniqueName("reader");
+    await client.calculations.create({ name: reader, expression: `return ${name}` });
+    fireEvent.change(await openPalette(), { target: { value: name } });
+    await findResult(name);
+    const label = await screen.findByText("Read by");
+    expect(label.nextElementSibling?.textContent).toBe(reader);
+  });
+
+  describe("channel plot", () => {
+    const getPlot = (): HTMLElement =>
+      getBySelector(document.body, ".console-channel-preview");
+
+    it("should draw only the channel where the arrow stops", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const names = Array.from({ length: 5 }, (_, i) => `${tok}_${i}`);
+      await client.channels.create(
+        names.map((name) => ({ name, dataType: DataType.FLOAT32 })),
+      );
+      const input = await openPalette();
+      fireEvent.change(input, { target: { value: tok } });
+      await Promise.all(names.map(findResult));
+      await waitFor(() => expect(getPlot().querySelector("canvas")).not.toBeNull());
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const wait = (ms: number): void =>
+        act(() => {
+          vi.advanceTimersByTime(ms);
+        });
+      const seen = new Set<Element>();
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+          fireEvent.keyUp(input, { key: "ArrowDown", code: "ArrowDown" });
+        });
+        seen.add(getPlot());
+        wait(100);
+        expect(getPlot().querySelector("canvas")).toBeNull();
+      }
+      expect(seen.size).toBe(4);
+      wait(50);
+      expect(getPlot().querySelectorAll("canvas")).toHaveLength(2);
+      expect(getPlot().querySelector(".pluto-canvas--gl")).toBeNull();
+    });
+
+    describe("layout", { timeout: MONACO_TIMEOUT }, () => {
+      /** Creates a calculation of an expression and shows its pane, settled. */
+      const showCalculation = async (expression: string): Promise<HTMLElement> => {
+        const { client } = await renderAppPalette();
+        const name = uniqueName("calc");
+        await client.calculations.create({ name, expression });
+        fireEvent.change(await openPalette(), { target: { value: name } });
+        await findResult(name);
+        await waitFor(
+          () => {
+            getBySelector(document.body, ".console-code-preview pre span");
+            getBySelector(getPlot(), "canvas");
+          },
+          { timeout: MONACO_TIMEOUT },
+        );
+        // The browser reports a cut of the code within two frames.
+        await act(async () => {
+          await scheduler.nextFrame();
+          await scheduler.nextFrame();
+        });
+        return getBySelector<HTMLElement>(document.body, ".console-palette__pane");
+      };
+
+      const linesOf = (n: number): string =>
+        [...Array.from({ length: n - 1 }, (_, i) => `v${i} := ${i}`), "return 1"].join(
+          "\n",
+        );
+
+      const LONG_LINE = `return ${Array.from({ length: 60 }, (_, i) => i).join(" + ")}`;
+
+      it.each([
+        ["a short calculation", linesOf(3)],
+        ["a calculation of 40 lines", linesOf(40)],
+        ["a calculation of one long line", LONG_LINE],
+      ])("should keep its place and size over %s", async (_, expression) => {
+        await setSize(1400, 900);
+        const pane = (await showCalculation(expression)).getBoundingClientRect();
+        const head = getBySelector(document.body, ".console-palette__pane-head");
+        const code = getBySelector(document.body, ".console-code-preview");
+        const plot = getPlot().getBoundingClientRect();
+        expect(plot.top).toBeCloseTo(head.getBoundingClientRect().bottom);
+        expect(plot.right).toBeCloseTo(pane.right);
+        // The border of the pane is at its left edge.
+        expect(plot.left - pane.left).toBeLessThanOrEqual(1);
+        const body = getBySelector(document.body, ".console-palette__pane-body");
+        expect(plot.height / body.getBoundingClientRect().height).toBeCloseTo(0.44, 1);
+        const box = code.getBoundingClientRect();
+        expect(box.top).toBeGreaterThan(plot.bottom);
+        expect(box.bottom).toBeLessThanOrEqual(body.getBoundingClientRect().bottom);
+      });
+
+      it("should sit beside the facts in a narrow palette", async () => {
+        await setSize(800, 900);
+        const pane = (await showCalculation(linesOf(40))).getBoundingClientRect();
+        const plot = getPlot().getBoundingClientRect();
+        const code = getBySelector(document.body, ".console-code-preview");
+        const box = code.getBoundingClientRect();
+        expect(plot.left).toBeCloseTo(pane.left);
+        expect(plot.width).toBeCloseTo(pane.width / 2, 0);
+        expect(box.left).toBeGreaterThan(plot.right);
+        expect(box.top).toBeCloseTo(plot.top);
+        expect(box.bottom).toBeLessThanOrEqual(plot.bottom);
+      });
+    });
+  });
+
+  it("should keep the list as tall in a narrow palette", async () => {
+    await setSize(1400, 900);
+    const { client } = await renderAppPalette();
+    const name = uniqueName("ch");
+    await client.channels.create({ name, dataType: DataType.FLOAT32 });
+    const list = (): HTMLElement =>
+      getBySelector(document.body, ".console-palette__list");
+    fireEvent.change(await openPalette(), { target: { value: name } });
+    await findResult(name);
+    const { height, width } = list().getBoundingClientRect();
+    await setSize(800, 900);
+    await waitFor(() =>
+      expect(list().getBoundingClientRect().width).toBeGreaterThan(width),
+    );
+    expect(list().getBoundingClientRect().height).toBeCloseTo(height, 0);
+  });
+
+  it("should be as tall for every command as for results, and fit fewer", async () => {
+    await setSize(1400, 900);
+    const { client } = await renderAppPalette();
+    const name = uniqueName("ch");
+    await client.channels.create({ name, dataType: DataType.FLOAT32 });
+    const heightOf = (): number =>
+      getBySelector(document.body, ".console-palette__content").getBoundingClientRect()
+        .height;
+    fireEvent.change(await openPalette(), { target: { value: name } });
+    await findResult(name);
+    const results = heightOf();
+    fireEvent.change(await paletteInput(), {
+      target: { value: FeatureCommand.PREFIX },
+    });
+    // Commands show as their permission queries answer, in whole items.
+    const item = await waitFor(() => screen.getAllByRole("option")[0]);
+    await waitFor(() =>
+      expect(Math.abs(heightOf() - results)).toBeLessThan(item.offsetHeight / 2),
+    );
+    fireEvent.change(await paletteInput(), {
+      target: { value: `${FeatureCommand.PREFIX}${READ_DOCS}` },
+    });
+    await waitFor(() => expect(heightOf()).toBeLessThan(results / 2));
+  });
+
   describe("description", () => {
     const createChannels = async (
       client: ReturnType<typeof createTestClient>,
       tok: string,
       description: string,
     ) => {
-      const index = await client.channels.create({
-        name: uniqueName("time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const [byName, byDescription] = await client.channels.create([
         {
           name: `${tok}_pt`,
           dataType: DataType.FLOAT32,
-          index: index.key,
           description: `Pressure at the ${tok} outlet`,
         },
         {
           name: uniqueName("pt"),
           dataType: DataType.FLOAT32,
-          index: index.key,
           description,
         },
       ]);
@@ -283,13 +453,12 @@ describe("Palette", () => {
         },
       ]);
       fireEvent.change(await openPalette(), { target: { value: tok } });
-      const result = await findResult(ch.name);
-      const mark = await waitFor(() => {
-        const found = result.querySelector("mark");
-        if (found == null) throw new Error("no matched word");
-        return found;
+      await findResult(ch.name);
+      await waitFor(() => {
+        const mark = document.querySelector("[role=option] mark");
+        assert(mark != null);
+        expect(showsAtCenter(mark)).toBe(true);
       });
-      expect(showsAtCenter(mark)).toBe(true);
     });
 
     it("should keep the facts in view under a long description in a short pane", async () => {
@@ -299,21 +468,19 @@ describe("Palette", () => {
         { length: 8 },
         (_, i) => `Line ${i} of the ${tok} notes`,
       );
-      const index = await client.channels.create({
-        name: uniqueName("time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const ch = await client.channels.create({
-        name: uniqueName("pt"),
-        dataType: DataType.FLOAT32,
-        index: index.key,
+      const name = uniqueName("calc");
+      await client.calculations.create({
+        name,
+        expression: "return 1",
         description: lines.join("\n"),
       });
       fireEvent.change(await openPalette(), { target: { value: tok } });
-      await findResult(ch.name);
-      const fact = await screen.findByText(`Indexed by ${index.name}`);
-      expect(showsAtCenter(fact)).toBe(true);
+      await findResult(name);
+      await waitFor(() => {
+        const fact = document.querySelector(".console-code-preview");
+        assert(fact != null);
+        expect(showsAtCenter(fact)).toBe(true);
+      });
     });
 
     it("should count back the words of the match when no space comes before it", async () => {

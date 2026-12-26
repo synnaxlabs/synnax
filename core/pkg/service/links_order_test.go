@@ -17,8 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -51,10 +49,10 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			Exec(ctx, n.DB)).To(Succeed())
 		// The newest free key that the 0.62 Core issued.
 		last := channel.Channel{
-			Name:        "last_0_62_channel",
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     "last_0_62_channel",
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return first.Channel.NewWriter(tx).Create(ctx, &last)
@@ -65,17 +63,17 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			return first.Channel.NewWriter(tx).Delete(ctx, metric.Key(), false)
 		})).To(Succeed())
 		// A 0.62 import kept the raw key of another Core: one this Core never issued.
-		never := distchannel.NewKey(last.Leaseholder, last.LocalKey+1)
+		never := last.Key() + 1
 		proj := project.Project{Name: "Upgraded"}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return first.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = never
 		// A second key no channel takes shows that the step runs on the next start.
 		far := value
-		far.Channel = distchannel.NewKey(node.KeyFree, last.LocalKey+1000)
+		far.Channel = last.Key() + 1000
 		sch := schematic.Schematic{
 			Key:     uuid.New(),
 			Name:    "imported",
@@ -116,9 +114,9 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			Where(schematic.MatchKeys(sch.Key)).
 			Entry(&stored).
 			Exec(ctx, n.DB)).To(Succeed())
-		held, ok := stored.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+		held, ok := stored.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
-		far, farOK := stored.Nodes[1].Config.Variant.(schematic.ValueNodeConfig)
+		far, farOK := stored.Nodes[1].Config.Variant.(schematic.ReadoutNodeConfig)
 		Expect(farOK).To(BeTrue())
 		Expect(far.Channel).To(BeZero())
 		// The imported symbol never named the metrics channel.

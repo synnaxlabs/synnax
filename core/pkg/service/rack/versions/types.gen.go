@@ -49,6 +49,8 @@ const (
 	IntegrationKafka Integration = v3.IntegrationKafka
 	// IntegrationLabjack reads and writes LabJack devices.
 	IntegrationLabjack Integration = v3.IntegrationLabjack
+	// IntegrationLogix reads and writes Allen-Bradley Logix controllers.
+	IntegrationLogix Integration = v3.IntegrationLogix
 	// IntegrationModbus reads and writes Modbus devices.
 	IntegrationModbus Integration = v3.IntegrationModbus
 	// IntegrationMqtt reads and writes MQTT brokers.
@@ -59,6 +61,8 @@ const (
 	IntegrationOpc Integration = v3.IntegrationOpc
 	// IntegrationPagerduty sends alerts to PagerDuty.
 	IntegrationPagerduty Integration = v3.IntegrationPagerduty
+	// IntegrationRTSP reads RTSP cameras.
+	IntegrationRTSP Integration = v3.IntegrationRTSP
 	// IntegrationSerial reads and writes serial ports.
 	IntegrationSerial Integration = v3.IntegrationSerial
 	// IntegrationSift uploads data to Sift.

@@ -23,10 +23,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await openProject(session);
   await findT7(session);
   await capture.closeToolbar(session);
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   const devices = page
     .locator("button.console-main-nav__item")

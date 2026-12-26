@@ -95,9 +95,7 @@ TEST(Server, RoundTrips) {
     whole_value.data_type = x::telem::NUMERIC_DATA_TYPE_FLOAT_32;
     whole_value.words_swapped = true;
     holding.value = whole_value;
-    server.reads.push_back(
-        Read{.key = "4", .location = holding, .index = 3, .channel = 4}
-    );
+    server.reads.push_back(Read{.key = "4", .location = holding, .channel = 4});
     HoldingRegisterWriteLocation bit;
     bit.address = 1;
     BitWriteValue bit_value;
@@ -115,7 +113,6 @@ TEST(Server, RoundTrips) {
     ASSERT_EQ(whole.words_swapped, true);
     ASSERT_FALSE(whole.bytes_swapped.has_value());
     ASSERT_EQ(parsed.reads.at(0).key, "4");
-    ASSERT_EQ(parsed.reads.at(0).index, 3);
     ASSERT_EQ(parsed.reads.at(0).channel, 4);
     const auto &write = std::get<HoldingRegisterWriteLocation>(
         parsed.writes.at(0).location
@@ -162,10 +159,10 @@ TEST(Server, RoundTripsProto) {
     DiscreteInputLocation discrete;
     discrete.address = 7;
     server.reads = {
-        Read{.key = "2", .location = holding, .index = 1, .channel = 2},
-        Read{.key = "3", .location = input, .index = 1, .channel = 3},
-        Read{.key = "4", .location = discrete, .index = 1, .channel = 4},
-        Read{.key = "5", .location = CoilLocation{}, .index = 1, .channel = 5},
+        Read{.key = "2", .location = holding, .channel = 2},
+        Read{.key = "3", .location = input, .channel = 3},
+        Read{.key = "4", .location = discrete, .channel = 4},
+        Read{.key = "5", .location = CoilLocation{}, .channel = 5},
     };
     BitWriteValue bit;
     bit.bit = 3;

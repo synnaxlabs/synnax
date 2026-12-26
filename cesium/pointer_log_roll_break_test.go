@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,7 +32,6 @@ var _ = Describe("Pointer log roll breaker", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<20),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -43,11 +43,15 @@ var _ = Describe("Pointer log roll breaker", func() {
 		}()
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Uint8T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Uint8T},
+		)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
 			Start:    2,
+			Types:    types,
 		}))
 		// Sample i has stamp 2(i + 1) and value i mod 251. The clock's segment reaches
 		// the cap of 2^20 bytes, and seals, after 2^17 samples, while the data segment
@@ -73,19 +77,27 @@ var _ = Describe("Pointer log roll breaker", func() {
 		}
 		write(roll, 16)
 		Expect(w.Close(ctx)).To(Succeed())
-		segments := func(key cesium.ChannelKey) int {
+		// sizes returns the size of each segment file of key.
+		sizes := func(key cesium.ChannelKey) []int64 {
 			GinkgoHelper()
-			n := 0
+			var out []int64
 			dir := strconv.FormatUint(uint64(key), 10)
 			for _, e := range MustSucceed(fs.List(dir)) {
 				if strings.HasSuffix(e.Name(), ".seg") {
-					n++
+					out = append(out, e.Size())
 				}
 			}
-			return n
+			return out
 		}
-		Expect(segments(idx)).To(Equal(2))
-		Expect(segments(data)).To(Equal(1))
+		// The compactor encodes the sealed clock segment as progressions in a new file,
+		// then removes the old one. Wait for the end of that rewrite, so the count does
+		// not see both files.
+		Eventually(func(g Gomega) {
+			s := sizes(idx)
+			g.Expect(s).To(HaveLen(2))
+			g.Expect(s).To(HaveEach(BeNumerically("<", 1<<20)))
+		}).Should(Succeed())
+		Expect(sizes(data)).To(HaveLen(1))
 		tr := telem.TimeRange{
 			Start: telem.TimeStamp(2 * (roll - 4 + 1)),
 			End:   telem.TimeStamp(2*(roll+4+1) + 1),
@@ -123,11 +135,15 @@ var _ = Describe("Pointer log seek breaker", func() {
 			}()
 			idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 			keys := []cesium.ChannelKey{idx, data}
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
+			types := testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(
 				keys,
@@ -145,7 +161,6 @@ var _ = Describe("Pointer log seek breaker", func() {
 			defer func() { Expect(iter.Close()).To(Succeed()) }()
 			Expect(iter.SeekLE(ctx, telem.TimeStampMax)).To(BeTrue())
 		},
-		Entry("old layout"),
-		Entry("pointer log", cesium.WithPointerLog()),
+		Entry("pointer log"),
 	)
 })

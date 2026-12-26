@@ -19,6 +19,7 @@ package fault
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -48,22 +49,37 @@ type Guard struct {
 }
 
 // Check writes recovered and the stack to stderr and ends the process with code 2 when
-// recovered is a hardware fault and the guard checks as Windows. Otherwise, it does
-// nothing. recovered is a value from recover, or an error that wraps one. Call Check in
-// the deferred function that recovered the value, so the stack still holds the frames
-// of the fault.
+// recovered is a hardware fault and the guard checks as Windows. It skips the stack
+// when the write of recovered fails. Otherwise, it does nothing. recovered is a value
+// from recover, or an error that wraps one. Call Check in the deferred function that
+// recovered the value, so the stack still holds the frames of the fault.
 func (g Guard) Check(recovered any) {
 	if g.os() != "windows" || !isHardware(recovered) {
 		return
 	}
-	_, _ = fmt.Fprintln(
+	if _, err := fmt.Fprintln(
 		os.Stderr,
 		"fatal error: recovered a hardware fault on Windows, where the heap can be "+
 			"corrupt:",
 		fmt.Sprint(recovered),
-	)
-	debug.PrintStack()
+	); err == nil {
+		debug.PrintStack()
+	}
 	g.exit()
+}
+
+// Handler returns a handler that serves with handler and calls Check on each panic of
+// handler, then panics again with the same value.
+func (g Guard) Handler(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if p := recover(); p != nil {
+				g.Check(p)
+				panic(p)
+			}
+		}()
+		handler.ServeHTTP(w, r)
+	})
 }
 
 func (g Guard) os() string {

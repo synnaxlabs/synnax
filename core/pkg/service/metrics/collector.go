@@ -69,7 +69,7 @@ func (c *collector) collect() framer.Frame {
 				zap.Error(err),
 				zap.String("name", metric.ch.Name),
 			)
-			// The writer refuses a frame that skips one of its channels.
+			// A channel that frames often skip moves to another clock.
 			value = float32(math.NaN())
 		}
 		fr = fr.Append(metric.ch.Key(), telem.NewSeriesV(value))

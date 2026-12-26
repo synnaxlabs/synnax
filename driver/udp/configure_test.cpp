@@ -96,7 +96,7 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnSocketWithNoRemote) {
 /// the socket.
 TEST_F(UDPConfigure, RefusesPolledReadTaskOnSocketWithNoRemote) {
     auto entry = create_lines(*this->client, this->channel().key);
-    entry.poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
+    entry.requests = {{.message = {.message = x::uuid::create()}}};
     const auto status = this->configure(entry);
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
@@ -109,7 +109,7 @@ TEST_F(UDPConfigure, RefusesPolledReadTaskOnSocketWithNoRemote) {
 /// remote, and name the socket.
 TEST_F(UDPConfigure, RefusesStartRequestOnSocketWithNoRemote) {
     auto entry = create_lines(*this->client, this->channel().key);
-    entry.start_request = {'S'};
+    entry.start_request = synnax::icd::WriteMessage{.message = x::uuid::create()};
     const auto status = this->configure(entry);
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
@@ -123,7 +123,7 @@ TEST_F(UDPConfigure, RefusesStartRequestOnSocketWithNoRemote) {
 TEST_F(UDPConfigure, ConfiguresReadTaskWhosePolledEntryIsDisabled) {
     auto polled = create_lines(*this->client, this->channel().key);
     polled.disabled = true;
-    polled.poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
+    polled.requests = {{.message = {.message = x::uuid::create()}}};
     EXPECT_NE(
         this->configure_task(
             std::vector{create_lines(*this->client, this->channel().key), polled}

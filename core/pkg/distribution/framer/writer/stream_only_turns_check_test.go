@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
@@ -33,14 +32,7 @@ var _ = Describe("Stream-only turns", func() {
 			"and forth",
 		func(ctx SpecContext) {
 			host := testutil.NewNode(ctx)
-			idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
-				{Name: "turns_time", IsIndex: true, DataType: telem.TimestampT},
-			}))[0]
-			data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
-				{Name: "turns_a", DataType: telem.Int64T, LocalIndex: idx.LocalKey},
-				{Name: "turns_b", DataType: telem.Int64T, LocalIndex: idx.LocalKey},
-			}))
-			keys := channel.Keys{idx.Key(), data[0].Key(), data[1].Key()}
+			keys := createData(ctx, host, "turns_a", "turns_b")
 			streamer := MustSucceed(host.Framer.NewStreamer(framer.StreamerConfig{
 				Keys:        keys,
 				SendOpenAck: new(true),
@@ -82,11 +74,13 @@ var _ = Describe("Stream-only turns", func() {
 					for i := range values {
 						values[i] = sign[w] * int64(next+telem.TimeStamp(i))
 					}
-					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-						telem.NewSeriesSecondsTSV(next, next+1, next+2),
+					Expect(w.Write(timedFrame(
+						w,
+						[]telem.TimeStamp{next, next + 1, next + 2},
+						keys,
 						telem.NewSeriesV(values...),
 						telem.NewSeriesV(values...),
-					}))).To(Equal(w == control))
+					))).To(Equal(w == control))
 				}
 				next += 3
 			}
@@ -112,11 +106,12 @@ var _ = Describe("Stream-only turns", func() {
 			for i := range 5 {
 				var res framer.StreamerResponse
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				b := res.Frame.Get(idx.Key()).Series[0].AlignmentBounds()
-				a := res.Frame.Get(data[0].Key()).Series[0]
-				Expect(a.Alignment).To(Equal(b.Lower))
-				Expect(res.Frame.Get(data[1].Key()).Series[0].Alignment).
-					To(Equal(b.Lower))
+				a := res.Frame.Get(keys[0]).Series[0]
+				b := a.AlignmentBounds()
+				times := res.Frame.Get(channel.Key(a.Clock)).Series
+				Expect(times).To(HaveLen(1))
+				Expect(times[0].Alignment).To(Equal(b.Lower))
+				Expect(res.Frame.Get(keys[1]).Series[0].Alignment).To(Equal(b.Lower))
 				for j, p := range streamed {
 					Expect(b.Lower < p.Upper && p.Lower < b.Upper).To(
 						BeFalse(),

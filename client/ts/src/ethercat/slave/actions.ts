@@ -12,7 +12,6 @@ import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { channel } from "@/channel";
 import { etherCATMaster } from "@/ethercat/master";
 import {
   type Action,
@@ -48,10 +47,9 @@ const documentZ = z.object({
   disabled: z.boolean(),
   opMode: zod.nullToUndefined(opModeChoiceZ),
   startupParameters: startupParameterZ.array(),
-  readIndex: zod.nullToUndefined(channel.keyZ),
-  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   readBindings: readBindingZ.array(),
   writeBindings: writeBindingZ.array(),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Slave>, action: patch.Action): HandlerResult =>

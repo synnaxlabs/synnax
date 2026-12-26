@@ -32,12 +32,12 @@ export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
 /** Pauses or resumes the scrolling of the log. */
 export const HOLD_COMMAND = "log_toggle_hold";
 
-// Holds the count of lines that streamed in since the enclosing log paused.
-const [NewLinesContext, useNewLines] = context.create({
-  defaultValue: 0,
-  displayName: "Log.NewLines",
+// Holds whether lines streamed in that the enclosing paused log has not shown.
+const [UnseenContext, useUnseen] = context.create({
+  defaultValue: false,
+  displayName: "Log.Unseen",
 });
-export { useNewLines };
+export { useUnseen };
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
@@ -113,7 +113,7 @@ export const Base = ({
     onLeave,
   });
 
-  const { scrolling, empty, loading, blank, selectionStart, selectionEnd, newLines } =
+  const { scrolling, empty, loading, blank, selectionStart, selectionEnd, unseen } =
     state;
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
@@ -281,9 +281,7 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        <NewLinesContext value={newLines}>
-          {empty ? emptyContent : children}
-        </NewLinesContext>
+        <UnseenContext value={unseen}>{empty ? emptyContent : children}</UnseenContext>
       </div>
     </Menu.ContextMenu>
   );

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -195,12 +196,24 @@ func framed(w write.Write) write.Write {
 	return w
 }
 
-// writeAt returns the write of wm of the ICD with key, at targets.i of a config.
+// writeAt returns the write of wm of the ICD with key, at targets.i.message of a
+// config.
 func writeAt(i int, key icd.Key, wm icd.WriteMessage) write.Write {
 	return write.Write{
-		Path:    []string{"targets", strconv.Itoa(i)},
+		Path:    []string{"targets", strconv.Itoa(i), "message"},
 		ICD:     key,
 		Message: wm,
+	}
+}
+
+// requestOf returns wm of the ICD with key as a request at entries.0.requests.0.message
+// of a config.
+func requestOf(key icd.Key, wm icd.WriteMessage) write.Write {
+	return write.Write{
+		Path:    []string{"entries", "0", "requests", "0", "message"},
+		ICD:     key,
+		Message: wm,
+		Request: true,
 	}
 }
 
@@ -293,6 +306,320 @@ var _ = Describe("Resolver", func() {
 					"no field on a channel"))
 			},
 		)
+
+		Describe("A request", func() {
+			It("Should accept a request that gives each field with no default a value",
+				func(ctx SpecContext) {
+					Expect(check(ctx, requestOf(given.Key,
+						writeOf(setpoint, fixed(temp, icd.FloatWriteValue{Value: 5})),
+					))).To(Succeed())
+				},
+			)
+
+			It("Should accept a request with no bindings of a message that needs none",
+				func(ctx SpecContext) {
+					Expect(check(ctx, requestOf(given.Key, writeOf(ping)))).
+						To(Succeed())
+				},
+			)
+
+			It("Should refuse a request that puts a field on a channel", func(
+				ctx SpecContext,
+			) {
+				Expect(check(ctx, requestOf(given.Key,
+					writeOf(setpoint, bind(temp)),
+				))).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						"entries.0.requests.0.message.bindings.0: field temp of "+
+							"a request takes a value, not a channel",
+					),
+				))
+			})
+
+			It("Should refuse a request that leaves a field with no value and no "+
+				"default", func(ctx SpecContext) {
+				Expect(check(ctx, requestOf(given.Key, writeOf(setpoint)))).
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError("entries.0.requests.0.message.bindings."+
+							temp.Base().Key.String()+": message Setpoint: field temp "+
+							"needs a value or a default"),
+					))
+			})
+
+			It("Should refuse a value that does not fit its field", func(
+				ctx SpecContext,
+			) {
+				Expect(check(ctx, requestOf(given.Key,
+					writeOf(
+						setpoint,
+						fixed(temp, icd.FloatWriteValue{Value: 5}),
+						fixed(mode, icd.FloatWriteValue{Value: 1}),
+					),
+				))).To(MatchError("entries.0.requests.0.message.bindings.1.value: " +
+					"field mode of kind string needs a value of its kind"))
+			})
+
+			It("Should refuse a message that the ICD lacks", func(ctx SpecContext) {
+				Expect(
+					check(ctx, requestOf(given.Key, writeOf(jsonMessage("Gone")))),
+				).
+					To(MatchError(`entries.0.requests.0.message.message: the ICD ` +
+						given.Name + ` does not have the message`))
+			})
+		})
+
+		Describe("An HTTP write", func() {
+			unit := icd.HTTPParameter{
+				Key:      uuid.New(),
+				Name:     "unit",
+				Location: icd.HTTPParameterLocationPath,
+			}
+			token := icd.HTTPParameter{
+				Key:      uuid.New(),
+				Name:     "X-Key",
+				Location: icd.HTTPParameterLocationHeader,
+				Default:  new("abc"),
+			}
+			// command returns a message that sends temp in a PUT request to path with
+			// params.
+			command := func(path string, params ...icd.HTTPParameter) icd.Message {
+				m := jsonMessage("Command", temp)
+				m.HTTP = &icd.HTTPRequest{
+					Method:     xhttp.MethodPut,
+					Path:       path,
+					Parameters: params,
+				}
+				return m
+			}
+			// checkHTTP checks the write of wm, a write of m, in an HTTP task when
+			// http is true.
+			checkHTTP := func(
+				ctx context.Context,
+				m icd.Message,
+				wm icd.WriteMessage,
+				http bool,
+			) error {
+				ic := icd.ICD{Key: uuid.New(), Name: "API", Messages: []icd.Message{m}}
+				return resolver.Check(
+					ctx,
+					db,
+					[]write.Write{{
+						Path:    []string{"endpoints", "0", "message"},
+						ICD:     ic.Key,
+						Message: wm,
+						HTTP:    http,
+					}},
+					map[icd.Key]icd.ICD{ic.Key: ic},
+					nil,
+					nil,
+				)
+			}
+			str := func(v string) icd.WriteValueVariant {
+				return icd.StringWriteValue{Value: v}
+			}
+			cmd := command("/units/{unit}", unit, token)
+
+			It("Should accept a value for each open parameter", func(ctx SpecContext) {
+				Expect(checkHTTP(
+					ctx,
+					cmd,
+					writeOf(cmd, bind(temp), valueOf(unit.Key, str("pump 1"))),
+					true,
+				)).To(Succeed())
+			})
+
+			DescribeTable("Should accept a header or a query parameter with no value "+
+				"and no default, which the request does not send",
+				func(ctx SpecContext, l icd.HTTPParameterLocation) {
+					open := icd.HTTPParameter{Key: uuid.New(), Name: "X-A", Location: l}
+					m := command("/units/{unit}", unit, open)
+					Expect(checkHTTP(
+						ctx,
+						m,
+						writeOf(m, bind(temp), valueOf(unit.Key, str("pump-1"))),
+						true,
+					)).To(Succeed())
+				},
+				Entry("a header", icd.HTTPParameterLocationHeader),
+				Entry("a query parameter", icd.HTTPParameterLocationQuery),
+			)
+
+			DescribeTable("Should refuse a request or a parameter value at its path",
+				func(
+					ctx SpecContext,
+					m icd.Message,
+					bindings []icd.WriteBinding,
+					expected string,
+				) {
+					Expect(checkHTTP(ctx, m, writeOf(m, bindings...), true)).
+						To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError("endpoints.0.message."+expected),
+						))
+				},
+				Entry("a message with no HTTP request",
+					jsonMessage("Command", temp),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command has no HTTP request",
+				),
+				Entry("a path with a query",
+					command("/units?all=1"),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: path must not hold a query, a "+
+						"fragment, or whitespace",
+				),
+				Entry("a parameter with no name",
+					command("/units", icd.HTTPParameter{
+						Key:      uuid.New(),
+						Location: icd.HTTPParameterLocationQuery,
+						Default:  new("1"),
+					}),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: a parameter has no name",
+				),
+				Entry("a header name that is not a token",
+					command("/units", icd.HTTPParameter{
+						Key:      uuid.New(),
+						Name:     "X Key",
+						Location: icd.HTTPParameterLocationHeader,
+						Default:  new("1"),
+					}),
+					[]icd.WriteBinding{bind(temp)},
+					`message: message Command: header name "X Key" must be a `+
+						"token, with no spaces or separators",
+				),
+				Entry("two headers of one name",
+					command(
+						"/units",
+						icd.HTTPParameter{
+							Key:      uuid.New(),
+							Name:     "X-A",
+							Location: icd.HTTPParameterLocationHeader,
+							Default:  new("1"),
+						},
+						icd.HTTPParameter{
+							Key:      uuid.New(),
+							Name:     "X-A",
+							Location: icd.HTTPParameterLocationHeader,
+							Default:  new("2"),
+						},
+					),
+					[]icd.WriteBinding{bind(temp)},
+					`message: message Command: duplicate header "X-A"`,
+				),
+				Entry("a path parameter that the path does not hold",
+					command("/units", icd.HTTPParameter{
+						Key:      uuid.New(),
+						Name:     "unit",
+						Location: icd.HTTPParameterLocationPath,
+						Default:  new("pump-1"),
+					}),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: the path does not hold {unit}",
+				),
+				Entry("a name in the path that names no path parameter",
+					command("/units/{unit}"),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: {unit} names no path parameter",
+				),
+				Entry("an empty default of a header",
+					command("/units", icd.HTTPParameter{
+						Key:      uuid.New(),
+						Name:     "X-A",
+						Location: icd.HTTPParameterLocationHeader,
+						Default:  new(""),
+					}),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: default: header X-A needs a value "+
+						"that is not empty",
+				),
+				Entry("a path parameter with no value and no default",
+					cmd,
+					[]icd.WriteBinding{bind(temp)},
+					"bindings."+unit.Key.String()+": message Command: path "+
+						"parameter unit needs a value or a default",
+				),
+				Entry("a channel on a parameter",
+					cmd,
+					[]icd.WriteBinding{bind(temp), channelOf(unit.Key, valueKey, nil)},
+					"bindings.1: path parameter unit takes a value, not a channel",
+				),
+				Entry("two values of a parameter",
+					cmd,
+					[]icd.WriteBinding{
+						bind(temp),
+						valueOf(unit.Key, str("a")),
+						valueOf(unit.Key, str("b")),
+					},
+					"bindings.1.field: path parameter unit has more than one binding",
+				),
+				Entry("a value that is not a string",
+					cmd,
+					[]icd.WriteBinding{
+						bind(temp),
+						valueOf(unit.Key, icd.FloatWriteValue{Value: 1}),
+					},
+					"bindings.1.value: path parameter unit needs a string value",
+				),
+				Entry("an empty value of a path parameter",
+					cmd,
+					[]icd.WriteBinding{bind(temp), valueOf(unit.Key, str(""))},
+					"bindings.1.value: path parameter unit needs a value that is "+
+						"not empty",
+				),
+				Entry("a path parameter value that is a dot segment",
+					cmd,
+					[]icd.WriteBinding{bind(temp), valueOf(unit.Key, str(".."))},
+					`bindings.1.value: path parameter value ".." is a dot segment, `+
+						"which the path drops",
+				),
+				Entry("a header value with a line break",
+					cmd,
+					[]icd.WriteBinding{
+						bind(temp),
+						valueOf(unit.Key, str("a")),
+						valueOf(token.Key, str("a\nb")),
+					},
+					"bindings.2.value: header value must not hold a control "+
+						"character other than a space or a tab",
+				),
+			)
+
+			It("Should refuse a value of a parameter in a write that is not HTTP",
+				func(ctx SpecContext) {
+					Expect(checkHTTP(
+						ctx,
+						cmd,
+						writeOf(cmd, bind(temp), valueOf(unit.Key, str("a"))),
+						false,
+					)).To(MatchError("endpoints.0.message.bindings.1.field: path " +
+						"parameter unit of message Command takes a value only in an " +
+						"HTTP task"))
+				},
+			)
+
+			It("Should give the index of each binding of the payload in its error, "+
+				"after a binding of a parameter", func(ctx SpecContext) {
+				m := cmd
+				m.Payload = icd.Payload{Variant: icd.JSONPayload{
+					Fields: []icd.JSONField{temp, limit},
+				}}
+				Expect(checkHTTP(
+					ctx,
+					m,
+					writeOf(
+						m,
+						valueOf(unit.Key, str("a")),
+						bind(temp),
+						valueOf(limit.Base().Key, str("high")),
+					),
+					true,
+				)).To(MatchError("endpoints.0.message.bindings.2.value: field limit " +
+					"of kind float needs a value of its kind"))
+			})
+		})
 
 		Describe("A field with a zero scale", func() {
 			flat := withScale(
@@ -831,6 +1158,9 @@ var _ = Describe("Resolver", func() {
 			Entry("a write of a message that does not exist", func() write.Write {
 				return writeAt(0, stored.Key, writeOf(jsonMessage("Gone")))
 			}),
+			Entry("a request with no bindings", func() write.Write {
+				return requestOf(stored.Key, writeOf(tagged))
+			}),
 		)
 	})
 
@@ -1029,11 +1359,106 @@ var _ = Describe("Resolver", func() {
 			Expect(sum(ctx, w)).ToNot(Equal(before))
 		})
 
+		Describe("A request", func() {
+			// setReply sets the value at segments of the message m of stored.
+			setReply := func(
+				ctx context.Context,
+				m icd.Message,
+				value any,
+				segments ...string,
+			) {
+				GinkgoHelper()
+				path := append([]string{"messages", m.Key.String()}, segments...)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icdSvc.NewWriter(tx).Apply(ctx, stored.Key, icd.NewSetAction(
+						icd.SetPayload{Path: path, Value: value},
+					))
+				})).To(Succeed())
+			}
+
+			It("Should change when the replies of the request message change", func(
+				ctx SpecContext,
+			) {
+				w := requestOf(stored.Key, writeOf(setpoint))
+				before := sum(ctx, w)
+				setReply(ctx, setpoint, []string{tagged.Key.String()}, "replies")
+				Expect(sum(ctx, w)).ToNot(Equal(before))
+			})
+
+			It("Should change when the reply time of the request message changes",
+				func(ctx SpecContext) {
+					w := requestOf(stored.Key, writeOf(setpoint))
+					before := sum(ctx, w)
+					setReply(ctx, setpoint, int64(50*telem.Millisecond), "reply_time")
+					Expect(sum(ctx, w)).ToNot(Equal(before))
+				},
+			)
+
+			DescribeTable("Should change when the HTTP request of the message of an "+
+				"HTTP write changes, and only then",
+				func(ctx SpecContext, http bool) {
+					w := writeAt(0, stored.Key, writeOf(setpoint, bind(temp)))
+					w.HTTP = http
+					before := sum(ctx, w)
+					setReply(ctx, setpoint, icd.HTTPRequest{
+						Method: xhttp.MethodPut,
+						Path:   "/setpoint",
+					}, "http")
+					if http {
+						Expect(sum(ctx, w)).ToNot(Equal(before))
+					} else {
+						Expect(sum(ctx, w)).To(Equal(before))
+					}
+				},
+				Entry("an HTTP write", true),
+				Entry("a write that is not HTTP", false),
+			)
+
+			It("Should not change when the reply time of a message that a write "+
+				"sends changes", func(ctx SpecContext) {
+				w := writeAt(0, stored.Key, writeOf(setpoint, bind(temp)))
+				before := sum(ctx, w)
+				setReply(ctx, setpoint, int64(50*telem.Millisecond), "reply_time")
+				Expect(sum(ctx, w)).To(Equal(before))
+			})
+		})
+
 		It("Should fail for an ICD that does not exist", func(ctx SpecContext) {
 			h := content.NewHash()
 			missing := writeAt(0, uuid.New(), writeOf(setpoint, bind(temp)))
 			Expect(resolver.Hash(ctx, db, &h, []write.Write{missing})).
 				To(MatchError(query.ErrNotFound))
 		})
+	})
+
+	Describe("HashChannels", func() {
+		sum := func(ctx context.Context, writes ...write.Write) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(resolver.HashChannels(ctx, db, &h, writes)).To(Succeed())
+			return h.Sum()
+		}
+
+		It("Should change when the data type of a command channel changes", func(
+			ctx SpecContext,
+		) {
+			w := writeAt(0, plant.Key, writeOf(setpoint, bind(temp)))
+			before := sum(ctx, w)
+			Expect(asked).To(Equal([][]channel.Key{{valueKey}}))
+			held[valueKey] = icdv0.Channel{Name: "value", DataType: telem.Float32T}
+			Expect(sum(ctx, w)).ToNot(Equal(before))
+		})
+
+		It("Should skip a fixed value and a channel that a client has yet to create",
+			func(ctx SpecContext) {
+				w := writeAt(0, plant.Key, writeOf(
+					setpoint,
+					fixed(temp, icd.FloatWriteValue{Value: 5}),
+					channelOf(temp.Base().Key, 0, nil),
+				))
+				Expect(sum(ctx, w)).To(Equal(sum(ctx)))
+				Expect(asked).To(BeEmpty())
+			},
+		)
 	})
 })

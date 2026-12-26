@@ -121,11 +121,8 @@ func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.
 // there is no limit.
 func (s *Service) MaxLifetime() telem.TimeSpan { return s.cfg.MaxLifetime }
 
-// Expires returns when a key created now with expiry stops logging in. An expiry with
-// no variant is the longest one. It returns a validation error when a lifetime is not
-// positive, a time is not in the future, or either is past the maximum lifetime.
-func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
-	now := s.now()
+// expires returns when a key created at now with expiry stops logging in.
+func (s *Service) expires(now telem.TimeStamp, expiry Expiry) (telem.TimeStamp, error) {
 	maxLifetime := s.cfg.MaxLifetime
 	capped := maxLifetime > 0
 	v := validate.New()
@@ -297,13 +294,19 @@ func (s *Service) Version(
 	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
-	var k APIKey
-	if err := s.NewRetrieve().
-		Where(MatchKeys(credential)).
-		Entry(&k).
+	var keys []APIKey
+	// Each request of a session from another method misses here. The error that Gorp
+	// builds for a missing key costs more than the read.
+	if err := gorp.BindValues(s.table.NewRetrieve(), &keys).
+		Where(gorp.MatchKeys[Key, *APIKey](credential)).
+		SkipMissingKeys().
 		Exec(ctx, snap); err != nil {
 		return 0, err
 	}
+	if len(keys) == 0 {
+		return 0, query.ErrNotFound
+	}
+	k := keys[0]
 	if s.Expired(k) {
 		return 0, errors.Wrapf(auth.ErrInvalidCredentials, "API key %s expired", k.Key)
 	}

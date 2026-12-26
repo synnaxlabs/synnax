@@ -14,7 +14,7 @@ import {
   query,
   type ranger,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import {
   bounds,
@@ -170,7 +170,7 @@ describe("LinePlot", () => {
 
   const createPlot = async (lines: lineplotClient.Line[] = []): Promise<string> => {
     const project = await client.projects.create({ name: `lineplot_${uuid.create()}` });
-    const { key } = await client.lineplots.create({
+    const { key } = await client.linePlots.create({
       project: project.key,
       name: "plot",
     });
@@ -315,7 +315,7 @@ describe("LinePlot", () => {
     };
 
     const stored = (key: string): lineplotClient.LinePlot | undefined => {
-      const plot = client.lineplots.watch(key).getCached();
+      const plot = client.linePlots.watch(key).getCached();
       return query.isLive(plot) ? plot : undefined;
     };
 
@@ -437,18 +437,9 @@ describe("LinePlot", () => {
       x?: channel.Key;
       update: (next: Partial<LinePlot.LinePlotProps>) => void;
     }> => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
       const lines = await Promise.all(
         labels.map(async (label, i) => {
-          const data = await client.channels.create({
-            name: id.create(),
-            dataType: "float32",
-            index: index.key,
-          });
+          const data = await newStoredChannel(client, DataType.FLOAT32);
           return { ...LINE, key: `${LINE.key}${i || ""}`, yChannel: data.key, label };
         }),
       );
@@ -456,11 +447,8 @@ describe("LinePlot", () => {
       let x: channel.Key | undefined;
       if (relative) await setRelative(key, lines);
       else if (xChannel) {
-        ({ key: x } = await client.channels.create({
-          name: id.create(),
-          dataType: "float32",
-          index: index.key,
-        }));
+        const ch = await newStoredChannel(client, DataType.FLOAT32);
+        x = ch.key;
         await setX(key, { channel: x, kind: { type: "value" } }, lines);
       }
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
@@ -1620,20 +1608,15 @@ describe("LinePlot", () => {
         timeRange: { start, end: start.add(TimeSpan.seconds(1)) },
       });
       projectKey = (await client.projects.create({ name: id.create() })).key;
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       channels = await client.channels.create([
-        { name: id.create(), dataType: DataType.FLOAT32, index: index.key },
-        { name: id.create(), dataType: DataType.FLOAT32, index: index.key },
+        { name: id.create(), dataType: DataType.FLOAT32 },
+        { name: id.create(), dataType: DataType.FLOAT32 },
       ]);
     });
 
     const renderPlot = async (items: Haul.Item[], editable = true) => {
       const onSuccessfulDrop = vi.fn();
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: projectKey,
         name: id.create(),
       });

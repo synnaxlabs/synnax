@@ -7,14 +7,58 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type destructor, id, type record, sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  type destructor,
+  id,
+  observe,
+  type record,
+  Series,
+  sleep,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import { expect, onTestFinished } from "vitest";
+import * as z from "zod";
 
 import type Synnax from "@/client";
+import { framer } from "@/framer";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import { countRequests, createTestClient } from "@/testutil/client";
 import { waitForStreamLive } from "@/testutil/connection";
+import { PushStreamer } from "@/testutil/streamer";
+
+const FENCE_CHANNEL = "testutil_fence";
+
+export interface StreamedCache {
+  cache: query.Cache;
+  /** Streams the frame, and resolves once the cache applied it. */
+  push: (frame: framer.Frame) => Promise<void>;
+}
+
+/**
+ * Creates a cache whose change stream delivers the frames a spec pushes, with no Core.
+ * Closes the cache when the test finishes.
+ */
+export const createStreamedCache = (): StreamedCache => {
+  const stream = new PushStreamer();
+  const cache = new query.Cache({ openStreamer: async () => stream });
+  onTestFinished(async () => await cache.close());
+  let fence = Promise.withResolvers<void>();
+  // The cache applies frames in order, so this one follows the frame of the push.
+  cache.listen({
+    channel: FENCE_CHANNEL,
+    records: "fences",
+    schema: z.string(),
+    onChange: () => fence.resolve(),
+  });
+  const push = async (frame: framer.Frame): Promise<void> => {
+    fence = Promise.withResolvers<void>();
+    stream.push(frame);
+    stream.push(new framer.Frame({ [FENCE_CHANNEL]: new Series(["fence"]) }));
+    await fence.promise;
+  };
+  return { cache, push };
+};
 
 /** Asserts the cached answer is live (present and not deleted) and returns it. */
 export const expectLive = <D extends query.Data>(
@@ -33,6 +77,30 @@ export const expectDeleted = <D extends query.Data>(
 ): query.Deleted<D> => {
   if (!query.Deleted.matches<D>(value)) throw new Error("expected a deleted answer");
   return value;
+};
+
+/**
+ * Resolves once the cache of the client applied each change that the Core committed
+ * before the call. Another client renames a rack, and the client waits for the rename
+ * to reach it through its change stream, which applies changes in commit order. It
+ * waits with no time limit but the test timeout, since a browser can stall for several
+ * seconds.
+ */
+export const waitForEarlierChanges = async (client: Synnax): Promise<void> => {
+  const { key } = await client.racks.create({ name: "Change fence" });
+  const name = `Change fence ${id.create()}`;
+  const fence = client.racks.watch(key);
+  const off = fence.onChange(() => {});
+  try {
+    await createTestClient().racks.rename(key, name);
+    await observe.until(
+      fence,
+      () => fence.getCached(),
+      (cached) => query.isLive(cached) && cached.name === name,
+    );
+  } finally {
+    off();
+  }
 };
 
 /**

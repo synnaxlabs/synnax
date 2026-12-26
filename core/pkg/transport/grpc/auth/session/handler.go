@@ -47,15 +47,9 @@ type (
 )
 
 var (
-	_ grpc.BackwardTranslator[session.CreateRequest, *grpcauth.SessionCreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.ForwardTranslator[session.CreateResponse, *grpcauth.SessionCreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.BackwardTranslator[session.DeleteRequest, *grpcauth.SessionDeleteRequest] = (*deleteRequestTranslator)(
-		nil,
-	)
+	_ grpc.BackwardTranslator[session.CreateRequest, *grpcauth.SessionCreateRequest]  = createRequestTranslator{}
+	_ grpc.ForwardTranslator[session.CreateResponse, *grpcauth.SessionCreateResponse] = createResponseTranslator{}
+	_ grpc.BackwardTranslator[session.DeleteRequest, *grpcauth.SessionDeleteRequest]  = deleteRequestTranslator{}
 )
 
 func proofBackward(p *grpcauth.Proof) (auth.Proof, error) {

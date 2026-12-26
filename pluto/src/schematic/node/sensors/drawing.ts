@@ -13,6 +13,7 @@ import type { location } from "@synnaxlabs/x";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Region } from "@/schematic/node/common/region";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
@@ -21,10 +22,10 @@ type Point = Sketch.Point;
 /** TAP is how far an instrument tap stands out of its pipe's wall. */
 const TAP = 9.5;
 const FLANGE = 3;
-export const MOUNT = { pressure: TAP, process: TAP, level: FLANGE };
+const MOUNT = { pressure: TAP, process: TAP, level: FLANGE };
 /** WELL is how far a thermowell stands out of its pipe's wall. */
 const WELL = 7.5;
-export const PROBE_TIP = { temperature: Part.WELL_TIP, humidity: 1.7 };
+const PROBE_TIP = { temperature: Part.WELL_TIP, humidity: 1.7 };
 const MARGIN = 1;
 /** WIRE is the width of a line with no tube, which a current sensor's wire draws at. */
 const WIRE = 2;
@@ -56,12 +57,11 @@ const CONTACT = "pluto-sensor__contact";
 const OPEN = "pluto-sensor__open";
 /** CLOSED marks the blade of a switch's contact while the contact is closed. */
 const CLOSED = "pluto-sensor__closed";
-/** LIGHT marks the light of a position switch, which is lit while the switch is
- * made. */
+/** LIGHT marks the light of a position switch, an outline in the color of its state
+ * that fills while the switch is made. */
 const LIGHT = "pluto-sensor__light";
 
-const { round: n, part, front: F, dot: ring } = Sketch;
-const rad = (deg: number): number => (deg * Math.PI) / 180;
+const { round: n, front: F, dot: ring, rad } = Sketch;
 
 /** path draws d with attrs, each of which has a leading space. */
 const path = (d: string, attrs: string): string => `<path d="${d}"${attrs} />`;
@@ -288,7 +288,9 @@ const proximity = (): Sketch.Sketch => {
       Sketch.stroke(threads, Sketch.STEEL.edge, 0.8, { cap: "butt" }) +
       Sketch.fill(Sketch.rounded(1.6, 0, 3.2, h - 1, 1), GRILLE) +
       F(Sketch.plate(13, -5.2, 3, 10.4, 0.6), Sketch.plate(24, -5.2, 3, 10.4, 0.6)) +
-      Sketch.fill(Sketch.rounded(31.6, 0, 2.4, 5, 0.8), Sketch.QUIET, LIGHT),
+      Sketch.stroke(Sketch.rounded(31.6, 0, 2.4, 5, 0.8), Sketch.COLOR, 0.6, {
+        className: LIGHT,
+      }),
     x0: -46.5,
     x1: 33,
     y0: -18.5,
@@ -473,7 +475,7 @@ const lvdt = (): Sketch.Sketch => {
   return {
     shapes:
       B(stub(-10, -20, 0, 20, ["top", "bottom"])) +
-      Sketch.group(` class="${CORE}"`, core) +
+      Sketch.marked(CORE, core) +
       F(Sketch.plate(0, -7.5, 6, 15, 1)) +
       F({
         d: Sketch.rounded(L / 2 + 6, 0, L, 2 * r, 2),
@@ -748,99 +750,33 @@ const FIXED = {
 /** FixedKindName names a kind of sensor that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
 
-/** Behavior names what a sensor shows: the value it reads, or its contact. */
-export type Behavior = "reading" | "contact";
-
-/** VALUE is the key of the number state that holds the value a sensor reads. */
-const VALUE = "value";
-
-const READING_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
+/**
+ * rolesOf returns the roles of a sensor laid out in a box: a display fills with the
+ * value, an impulse tube and a wire take the node's color, a core moves with the value,
+ * and a contact shows its state.
+ */
+const rolesOf = (laid: Sketch.Layout): Sketch.Role[] => [
+  [Custom.SOLID, "solid", "Solid", { fill: Custom.NODE }],
+  [TUBE_CLASS, "tube", "Impulse tubes", { stroke: Custom.NODE }],
+  [WIRE_CLASS, "wire", "Wire", { stroke: Custom.NODE }],
+  [READING, "reading", "Reading", { stroke: Custom.NODE, motion: Sketch.LEVEL }],
+  [CORE, "core", "Core", { motion: Sketch.move([-TRAVEL, 0], [TRAVEL, 0], laid) }],
+  [CONTACT, "contact", "Contact", { stroke: Custom.ENTRY }],
+  [OPEN, "open", "Open blade", Sketch.SHOWN_WHILE_OFF],
+  [CLOSED, "closed", "Closed blade", Sketch.SHOWN_WHILE_ON],
+  [
+    LIGHT,
+    "light",
+    "Light",
+    { key: "light-edge", stroke: Custom.ENTRY },
+    { when: Custom.whenActive(1), fill: Custom.ENTRY },
+  ],
 ];
 
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: "active",
-  values: [value],
-});
-
-/**
- * looksOf returns the parts and looks of a sensor whose drawing is shapes, width wide.
- * Each part takes the looks of its role: a display fills with the value, an impulse
- * tube and a wire take the node's color, a core moves with the value, and a contact
- * shows its state.
- */
-const looksOf = (
-  shapes: string,
-  width: number,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(Custom.SOLID)) {
-    parts.push(part("solid", "Solid", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  if (has(TUBE_CLASS)) {
-    parts.push(part("tube", "Impulse tubes", TUBE_CLASS));
-    looks.push({ key: "tube", part: "tube", stroke: Custom.NODE });
-  }
-  if (has(WIRE_CLASS)) {
-    parts.push(part("wire", "Wire", WIRE_CLASS));
-    looks.push({ key: "wire", part: "wire", stroke: Custom.NODE });
-  }
-  if (has(READING)) {
-    parts.push(part("reading", "Reading", READING));
-    looks.push({
-      key: "reading",
-      part: "reading",
-      stroke: Custom.NODE,
-      motion: { type: "level", state: VALUE, side: "left" },
-    });
-  }
-  if (has(CORE)) {
-    parts.push(part("core", "Core", CORE));
-    const travel = TRAVEL / width;
-    looks.push({
-      key: "core",
-      part: "core",
-      motion: {
-        type: "move",
-        state: VALUE,
-        from: { x: -n(travel * 1e4) / 1e4, y: 0 },
-        to: { x: n(travel * 1e4) / 1e4, y: 0 },
-      },
-    });
-  }
-  if (has(CONTACT)) {
-    parts.push(
-      part("contact", "Contact", CONTACT),
-      part("open", "Open blade", OPEN),
-      part("closed", "Closed blade", CLOSED),
-    );
-    looks.push(
-      { key: "contact", part: "contact", stroke: Custom.ENTRY },
-      { key: "open", part: "open", when: when(1), hidden: true },
-      { key: "closed", part: "closed", when: when(0), hidden: true },
-    );
-  }
-  if (has(LIGHT)) {
-    parts.push(part("light", "Light", LIGHT));
-    looks.push({ key: "light", part: "light", when: when(1), fill: Custom.ENTRY });
-  }
-  return { parts, looks };
-};
-
-const build = (
-  laid: Sketch.Layout,
-  shapes: string,
-  behavior: Behavior,
-): schematic.symbol.Spec =>
+const build = (laid: Sketch.Layout, behavior: Sketch.Behavior): schematic.symbol.Spec =>
   Sketch.createBuiltin(laid, {
-    ...(behavior === "contact"
-      ? { family: "contact" }
-      : { states: READING_STATES, interactions: [] }),
-    ...looksOf(shapes, laid.width),
+    ...Sketch.BEHAVIORS[behavior],
+    ...Sketch.looksOf(laid.svg, rolesOf(laid)),
   });
 
 /** Each impulse tube ends at its own handle. A pipe meets the bend at full width,
@@ -887,15 +823,15 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
       },
     ];
   };
-  const draw = (
+  const create = (
+    height: number,
+    spacing: number,
     tubes?: Custom.Tubes,
     scale?: number,
-    config?: schematic.SymbolNodeConfig,
   ): schematic.symbol.Spec => {
     const tube = Custom.widest(tubes);
     const px = Primitive.resolveScale(scale);
     const a = radius(tube, px);
-    const { height, spacing } = size(config);
     const edge = spacing / 2;
     const y = -a - height + 9;
     const base = y - 4;
@@ -936,8 +872,8 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
     const shapes =
       (walls && Sketch.fill(walls, Sketch.COLOR, Custom.SOLID)) +
       Sketch.stroke(legs, Sketch.COLOR, outer, { cap: "butt", className: TUBE_CLASS }) +
-      (bores && Sketch.fill(bores, Sketch.GROUND)) +
-      Sketch.stroke(legs, Sketch.GROUND, inner, { cap: "butt" }) +
+      (bores && Sketch.inside(bores)) +
+      Sketch.bore(legs, inner, TUBE_CLASS) +
       F(Sketch.plate(-xi - shoulder, base - 5, 2 * (xi + shoulder), 5, 1)) +
       Sketch.head(0, base - 5, READING);
     const sketch = {
@@ -947,40 +883,96 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
       y0: base - 5 - Sketch.HEAD - 0.5,
       y1: tube == null ? outer / (2 * px) : a,
     };
-    return build(Sketch.layoutOnLine(sketch, ports, MARGIN), shapes, "reading");
+    return build(Sketch.layoutOnLine(sketch, ports, MARGIN), "reading");
   };
-  return { frame, draw, dimensions };
+  const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale, config) => {
+    const { height, spacing } = size(config);
+    const widths = [Custom.widest(tubes), ...ports.map(([key]) => tubes?.get(key))];
+    return cached([scale, height, spacing, ...widths].join(), () =>
+      create(height, spacing, tubes, scale),
+    );
+  };
+  return {
+    spec: draw(),
+    frame,
+    draw,
+    settings: ["mountingHeight", "portSpacing"],
+    dimensions,
+  };
 };
 
 /**
- * drawOnLine returns a sensor of kind that stands on a pipe of outer width tube. Its
- * drawing centers on the point where the pipe meets it, so the pipe runs under the
- * sensor to its center, and its handles sit on the sides that ports name.
+ * drawOnLine draws a sensor of kind that stands on a pipe. Its drawing centers on the
+ * point where the pipe meets it, so the pipe runs under the sensor to its center, and
+ * its handles sit on the sides that ports name.
  */
-export const drawOnLine = (
-  kind: LineKindName,
+const drawOnLine =
+  (
+    kind: LineKindName,
+    ports: readonly Sketch.Port[],
+    behavior: Sketch.Behavior,
+  ): Custom.DrawLinePart =>
+  (tube = Tube.DEFAULT_WIDTH, scale, _, length) => {
+    const px = Primitive.resolveScale(scale);
+    const sketch = LINE[kind](tube / (2 * px), px, length);
+    const layout = Sketch.layoutOnLine(sketch, ports, MARGIN);
+    if (kind === "level" && length != null) {
+      // The bottom handle stays below the horn as the head rises above the flange.
+      const half = FLANGE + Sketch.HEAD + 0.5 + MARGIN;
+      layout.handles[0].position = {
+        x: 0.5,
+        y: 0.5 + half / (2 * (MARGIN - sketch.y0)),
+      };
+    }
+    return build(layout, behavior);
+  };
+
+/** defineMounted returns how a sensor whose head stands above its pipe draws. The head
+ * rises from the near wall of the pipe, or from the seam of the level flange. */
+export const defineMounted = (
+  kind: keyof typeof MOUNT,
   ports: readonly Sketch.Port[],
-  behavior: Behavior,
-  tube: number = Tube.DEFAULT_WIDTH,
-  scale?: number,
-  length?: number,
-): schematic.symbol.Spec => {
-  const px = Primitive.resolveScale(scale);
-  const sketch = LINE[kind](tube / (2 * px), px, length);
-  const layout = Sketch.layoutOnLine(sketch, ports, MARGIN);
-  if (kind === "level" && length != null) {
-    // The bottom handle stays below the horn as the head rises above the flange.
-    const half = FLANGE + Sketch.HEAD + 0.5 + MARGIN;
-    layout.handles[0].position = { x: 0.5, y: 0.5 + half / (2 * (MARGIN - sketch.y0)) };
-  }
-  return build(layout, sketch.shapes, behavior);
+  behavior: Sketch.Behavior,
+): Custom.LinePart => {
+  const min = MOUNT[kind];
+  const heightOf = ({ mountingHeight }: schematic.SymbolNodeConfig): number =>
+    Math.max(min, mountingHeight ?? min);
+  const part = Custom.createLinePart(drawOnLine(kind, ports, behavior), (config) =>
+    config.mountingHeight == null ? undefined : heightOf(config),
+  );
+  return {
+    ...part,
+    settings: ["mountingHeight"],
+    dimensions: (config, tubes) => {
+      const box = Region.measure(part.spec.drawing.markup)!;
+      const value = heightOf(config);
+      const tube = Custom.widest(tubes);
+      const width =
+        tube == null ? Tube.DEFAULT_WIDTH : tube / Primitive.resolveScale(config.scale);
+      const mount = kind === "level" ? 0 : width / 2;
+      return [
+        {
+          key: "mountingHeight",
+          label: "Mounting height",
+          value,
+          min,
+          max: 10000,
+          at: { x: box.width / 2, y: box.height / 2 - mount - value },
+          axis: "y",
+          multiplier: -1,
+        },
+      ];
+    },
+  };
 };
+
+/** defineProbe returns how a sensor with a probe in its pipe draws. */
+export const defineProbe = (kind: keyof typeof PROBE_TIP): Custom.LinePart =>
+  Part.defineProbe(drawOnLine(kind, Part.INLINE, "reading"), PROBE_TIP[kind]);
 
 /** drawFixed returns a sensor of kind, which keeps one size. */
 export const drawFixed = (
   kind: FixedKindName,
-  behavior: Behavior,
-): schematic.symbol.Spec => {
-  const sketch = FIXED[kind]();
-  return build(Sketch.layout(sketch), sketch.shapes, behavior);
-};
+  behavior: Sketch.Behavior,
+): schematic.symbol.Spec => build(Sketch.layout(FIXED[kind]()), behavior);

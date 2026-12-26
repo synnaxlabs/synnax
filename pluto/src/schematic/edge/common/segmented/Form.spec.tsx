@@ -9,21 +9,22 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { color, deep } from "@synnaxlabs/x";
+import { color, DataType, deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Edge } from "@/schematic/edge";
-import { Pipe } from "@/schematic/edge/pipe";
 import { createAsyncSynnaxWrapper, renderForm, renderFormSuspended } from "@/testutil";
 import type { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.PipeEdgeConfig>();
 
-const CONFIG = Pipe.spec.defaultConfig();
+const { pipe: PIPE } = Edge.REGISTRY;
+
+const CONFIG = PIPE.defaultConfig();
 
 const renderPipeForm = (config: schematic.PipeEdgeConfig, tab?: Properties.TabKey) =>
-  renderForm(<Pipe.spec.Form tab={tab} />, config, Pipe.spec.configZ);
+  renderForm(<PIPE.Form tab={tab} />, config, PIPE.configZ);
 
 const input = (container: HTMLElement): HTMLInputElement => {
   const field = container.querySelector<HTMLInputElement>("input[type='text']");
@@ -48,10 +49,10 @@ describe("Segmented form", () => {
   });
 
   it.each([
-    ["vacuum", false, true],
-    ["power", true, true],
-    ["capillary", true, false],
-  ] as const)("shows only the style fields %s draws", (variant, color, glow) => {
+    ["vacuum", false],
+    ["power", true],
+    ["capillary", true],
+  ] as const)("shows only the style fields %s draws", (variant, color) => {
     const spec = Edge.resolveSpec(variant);
     const { queryByText } = renderForm(
       <spec.Form />,
@@ -59,7 +60,7 @@ describe("Segmented form", () => {
       spec.configZ,
     );
     expect(queryByText("Color") != null).toBe(color);
-    expect(queryByText("Glow") != null).toBe(glow);
+    expect(queryByText("Glow")).toBeNull();
   });
 
   it.each([8, 0])(
@@ -71,18 +72,18 @@ describe("Segmented form", () => {
       });
       const wrapper = await createAsyncSynnaxWrapper({ client: createTestClient() });
       const { findByLabelText, findByText, value } = await renderFormSuspended(
-        <Pipe.spec.Form tab="telemetry" />,
+        <PIPE.Form tab="telemetry" />,
         {
           ...CONFIG,
           states: [
             contents,
             schematic.stateBindingZ.parse({
-              key: "rate",
+              key: "flow",
               source: { type: "local", value: 5 },
             }),
           ],
         },
-        Pipe.spec.configZ,
+        PIPE.configZ,
         wrapper,
       );
       const field = await findByLabelText("Nominal");
@@ -96,7 +97,7 @@ describe("Segmented form", () => {
           [
             contents,
             {
-              key: "rate",
+              key: "flow",
               source: { type: "local", value: -4 },
               bounds: { upper },
             },
@@ -107,11 +108,48 @@ describe("Segmented form", () => {
       expect(value(path.states)).toEqual([
         contents,
         schematic.stateBindingZ.parse({
-          key: "rate",
+          key: "flow",
           source: { type: "local", value: -4 },
         }),
       ]);
       expect(field).toHaveProperty("value", "100");
+    },
+  );
+
+  it.each([
+    { dataType: DataType.BOOLEAN, rated: false },
+    { dataType: DataType.UINT8, rated: false },
+    { dataType: DataType.FLOAT32, rated: true },
+  ])(
+    "should show a nominal rate for a $dataType channel = $rated",
+    async ({ dataType, rated }) => {
+      const client = createTestClient();
+      const { key, name } = await client.channels.create({
+        name: `form_${id.create()}`,
+        dataType,
+        virtual: true,
+      });
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { findByText, queryByLabelText, queryByText } = await renderFormSuspended(
+        <PIPE.Form tab="telemetry" />,
+        {
+          ...CONFIG,
+          states: [
+            schematic.stateBindingZ.parse({
+              key: "flow",
+              source: { type: "channel", key },
+              bounds: { lower: 0, upper: 8 },
+            }),
+          ],
+        },
+        PIPE.configZ,
+        wrapper,
+      );
+      await findByText(name);
+      await waitFor(() => {
+        expect(queryByLabelText("Nominal") != null).toBe(rated);
+        expect(queryByText("Reset") != null).toBe(rated);
+      });
     },
   );
 

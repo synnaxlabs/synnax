@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
@@ -598,7 +599,7 @@ var _ = Describe("Delete", func() {
 		var key string
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			_, key, err = svc.APIKey.NewWriter(tx).
-				Create(ctx, r.ResourceID(), "driver", 0)
+				Create(ctx, r.ResourceID(), "driver", apikey.Expiry{})
 			return err
 		})).To(Succeed())
 		_, token := MustSucceed2(svc.Auth.LogIn(ctx, auth.Proof{
@@ -679,7 +680,7 @@ var _ = Describe("Delete", func() {
 				return svc.Rack.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 			t := task.Task{
-				Rack: r.Key,
+				Rack: new(r.Key),
 				Name: "User Task",
 				Type: pagerduty.AlertTaskType,
 			}
@@ -702,7 +703,7 @@ var _ = Describe("Delete", func() {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
 		t := task.Task{
-			Rack:     r.Key,
+			Rack:     new(r.Key),
 			Name:     "Scanner",
 			Type:     pagerduty.AlertTaskType,
 			Internal: true,

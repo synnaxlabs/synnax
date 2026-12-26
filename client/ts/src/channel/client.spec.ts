@@ -24,7 +24,14 @@ import { batch } from "@/batch";
 import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { group } from "@/group";
-import { DisconnectedError, NotFoundError, ValidationError } from "@/index";
+import {
+  DisconnectedError,
+  MultipleFoundError,
+  NotFoundError,
+  ValidationError,
+} from "@/index";
+import type { node } from "@/node";
+import { project } from "@/project";
 import { query } from "@/query";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
@@ -33,8 +40,6 @@ const RENAMED: channel.Payload = {
   name: "renamed",
   leaseholder: 1,
   dataType: DataType.FLOAT32,
-  isIndex: false,
-  index: 0,
   virtual: true,
   builtin: false,
   calculated: false,
@@ -48,27 +53,23 @@ const G1 = "5c2b3a4e-0f7d-4f5e-9a51-1d2a3b4c5d6e";
 const G2 = "7e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
 const CREATED_KEY = channel.keyZ.parse((3 << 20) | 7);
 const CREATED: channel.Stored = {
+  key: CREATED_KEY,
   name: "created",
-  leaseholder: 3,
   dataType: "float32",
-  isIndex: false,
-  localKey: 7,
-  localIndex: 5,
   virtual: false,
-  concurrency: control.Concurrency.exclusive,
-  group: undefined,
   description: "",
+  group: undefined,
 };
 
 /** Returns a frame of another client's create of the channel. */
-const createdFrame = (seq: number) =>
+const createdFrame = (seq: number, created: channel.Stored = CREATED) =>
   new framer.Frame({
     [channel.ACTION_CHANNEL_NAME]: new Series([
       {
-        key: CREATED_KEY,
+        key: created.key,
         dispatchKey: `create-${seq}`,
         seq,
-        actions: [{ type: "create", create: { channel: CREATED } }],
+        actions: [{ type: "create", create: { channel: created } }],
       },
     ]),
   });
@@ -83,12 +84,18 @@ interface StreamedClientParams {
   /** Settles before the Core answers a dispatch. */
   answered?: Promise<void>;
   retrieve?: (q: channel.RetrieveRequest) => Promise<channel.Payload[]>;
+  /** Channels that a retrieve by key returns beside the cached ones. */
+  stored?: channel.Payload[];
+  /** The node that the client is connected to, or null before it knows. */
+  host?: node.Key | null;
 }
 
 const createStreamedClient = async ({
   added = [],
   answered,
   retrieve,
+  stored = [],
+  host = 1,
 }: StreamedClientParams = {}) => {
   const dispatchKeys: string[] = [];
   const usesRetrieves: channel.Key[][] = [];
@@ -115,7 +122,7 @@ const createStreamedClient = async ({
           const used = [RENAMED, OTHER, SENTINEL].filter((p) => keys.includes(p.key));
           return resSchema.parse({ channels: used.map((p) => ({ ...p, uses: [] })) });
         }
-        return resSchema.parse({ channels: [RENAMED, OTHER, SENTINEL] });
+        return resSchema.parse({ channels: [RENAMED, OTHER, SENTINEL, ...stored] });
       }
       if (target === "/channel/dispatch") {
         dispatchKeys.push(channel.dispatchReqZ.parse(req).dispatchKey);
@@ -144,11 +151,14 @@ const createStreamedClient = async ({
   });
   onTestFinished(async () => await cache.close());
   const coreURL = new url.URL(testCoreAddress());
+  const file = new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC });
   const frames = new framer.Client({
     stream: new WebSocketClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     unary,
-    file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
+    file,
     retrieveChannels: async () => [],
+    retrieveTopLevel: async () => [],
+    lookUpProject: async () => "",
   });
   const moveNothing = (): batch.Request[] => {
     throw new Error("no spec here moves a member into a group");
@@ -165,6 +175,8 @@ const createStreamedClient = async ({
       batch: batches,
       setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
     }),
+    projects: new project.Client({ unary, file, cache }),
+    node: () => host ?? undefined,
   });
   await cache.ensureStreaming();
   // Frames apply in order, so the delete applies after the late echo.
@@ -203,6 +215,47 @@ const createStreamedClient = async ({
 };
 
 describe("channel.Client", () => {
+  describe("a list that finds two channels at one path", () => {
+    const PATH = "pressure.pt_01";
+    const IN_3: channel.Payload = { ...RENAMED, key: 11, name: "pt_01", path: PATH };
+    const IN_4: channel.Payload = { ...IN_3, key: 12 };
+    const PROJECT = "7c1f0a52-4c8e-4a55-9b0e-0d6b1a4f2c11";
+
+    it("should fail with the error of the Core when the list holds the path", async () => {
+      const refused = new MultipleFoundError(`multiple channels found at ${PATH}`);
+      const { channels } = await createStreamedClient({
+        retrieve: async ({ strict }) => {
+          if (strict === true) throw refused;
+          return [IN_3, IN_4];
+        },
+      });
+      await expect(channels.retrieve([PATH])).rejects.toBe(refused);
+    });
+
+    it("should return both when the keys of the list name them", async () => {
+      const facility = { ...RENAMED, key: 13, name: "pt_02", path: "facility.pt_02" };
+      const { channels } = await createStreamedClient({
+        retrieve: async ({ strict }) => {
+          expect(strict).not.toBe(true);
+          return [IN_3, IN_4, facility];
+        },
+      });
+      const found = await channels.retrieve([IN_3.key, IN_4.key, facility.path]);
+      expect(found.map(({ key }) => key)).toEqual([11, 12, 13]);
+    });
+
+    it("should return the channel of the project and the channel of a key", async () => {
+      const { channels } = await createStreamedClient({
+        retrieve: async ({ project }) => {
+          expect(project).toBe(PROJECT);
+          return [IN_3, IN_4];
+        },
+      });
+      const found = await channels.retrieve([IN_4.key, PATH], { project: PROJECT });
+      expect(found.map(({ key }) => key)).toEqual([12, 11]);
+    });
+  });
+
   describe("two renames of one channel", () => {
     it("should keep the second name when the echo of the first arrives late", async () => {
       const { channels, pushLateEcho } = await createStreamedClient();
@@ -1252,10 +1305,8 @@ describe("channel.Client", () => {
   describe("the calculated flag", () => {
     const RENAMED_STORED: channel.Stored = {
       ...CREATED,
+      key: RENAMED.key,
       name: RENAMED.name,
-      leaseholder: 0,
-      localKey: RENAMED.key,
-      localIndex: 0,
       virtual: true,
     };
     // pushActions pushes acts as another client's dispatch on key, then a rename of
@@ -1330,11 +1381,41 @@ describe("channel.Client", () => {
   });
 
   describe("a channel another client creates", () => {
-    it("should cache the channel with the keys its stored form encodes", async () => {
-      const { stream, channels } = await createStreamedClient();
+    it.each([
+      ["the node of the client", 3, 2],
+      ["no node when its key is free", 4095, 4095],
+    ])("should lease the channel to %s", async (_, prefix, leaseholder) => {
+      const { stream, channels } = await createStreamedClient({ host: 2 });
+      const key = channel.keyZ.parse(prefix * 2 ** 20 + 7);
+      stream.push(createdFrame(1, { ...CREATED, key }));
+      await expect.poll(() => channels.store.get(key)?.name).toEqual("created");
+      expect(channels.store.get(key)?.leaseholder).toEqual(leaseholder);
+    });
+
+    it("should read the channel from the Core before the client knows its node", async () => {
+      const { stream, channels } = await createStreamedClient({
+        host: null,
+        stored: [{ ...RENAMED, key: CREATED_KEY, name: "created", leaseholder: 2 }],
+      });
       stream.push(createdFrame(1));
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.leaseholder).toEqual(2);
+    });
+
+    it("should keep the leaseholder of a cached channel", async () => {
+      const { stream, channels } = await createStreamedClient({ host: 2 });
+      stream.push(createdFrame(1, { ...CREATED, key: RENAMED.key }));
+      await expect.poll(() => channels.store.get(RENAMED.key)?.name).toEqual("created");
+      expect(channels.store.get(RENAMED.key)?.leaseholder).toEqual(RENAMED.leaseholder);
+    });
+
+    it.each([
+      ["share a virtual channel", true, control.Concurrency.shared],
+      ["not share a stored channel", false, control.Concurrency.exclusive],
+    ])("should %s between writers", async (_, virtual, concurrency) => {
+      const { stream, channels } = await createStreamedClient();
+      stream.push(createdFrame(1, { ...CREATED, virtual }));
       await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
-      expect(channels.store.get(CREATED_KEY)?.index).toEqual((3 << 20) | 5);
+      expect(channels.store.get(CREATED_KEY)?.concurrency).toEqual(concurrency);
     });
 
     it("should cache a channel whose stored form holds the internal flag of a 0.62 Core", async () => {

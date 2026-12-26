@@ -227,6 +227,7 @@ var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
 		deploy(ctx, a)
 		MustSucceed(retrieve(SubjectCtx(ctx, testRack.ResourceID()), request(key)))
 		deployed := func() [2][]channel.Key {
+			GinkgoHelper()
 			rec := MustSucceed(arcSvc.RetrieveDrift(ctx, db, key))[key]
 			return [2][]channel.Key{rec.Reads, rec.Writes}
 		}

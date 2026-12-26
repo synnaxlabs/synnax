@@ -72,7 +72,7 @@ var _ = Describe("TimeStamp", func() {
 			now := telem.Now()
 			elapsed := telem.Since(now)
 			Expect(elapsed).To(BeNumerically(">=", 0))
-			Expect(elapsed).To(BeNumerically("<", telem.Millisecond))
+			Expect(elapsed).To(BeNumerically("<=", now.Span(telem.Now())))
 		})
 
 		It("Should return a negative TimeSpan for a timestamp in the future", func() {

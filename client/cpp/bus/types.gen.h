@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,19 +22,21 @@
 
 namespace synnax::bus {
 
-struct Poll;
+struct Request;
 struct WriteTarget;
 struct ReadEntry;
 
-/// @brief Poll is a query that a read task sends at a fixed rate.
-struct Poll {
-    /// @brief query is the request that the device must receive before it answers. The
-    /// task frames it with the framing of the ICD.
-    std::vector<std::uint8_t> query;
-    /// @brief rate is how often the task sends the query, in Hertz.
+/// @brief Request is an ICD message that a read task sends to a device at a fixed rate.
+struct Request {
+    /// @brief key uniquely identifies the request within its entry.
+    std::string key;
+    /// @brief message is the ICD message that the task sends, and the value of each
+    /// open field. The messages that the ICD names as its replies answer it.
+    ::synnax::icd::WriteMessage message;
+    /// @brief rate is how often the task sends the request, in Hertz.
     ::x::telem::Rate rate = ::x::telem::Rate(1);
 
-    static Poll parse(x::json::Parser parser);
+    static Request parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -69,13 +70,13 @@ struct ReadEntry {
     /// @brief messages are the messages the device sends. Each frame is read as the
     /// message whose match rule it meets.
     std::vector<::synnax::icd::ReadMessage> messages = {};
-    /// @brief start_request is the request that the device must receive once each time
-    /// the connection opens, before it sends, such as a subscribe message. The task
-    /// frames it with the framing of the ICD. Empty when the device needs none.
-    std::vector<std::uint8_t> start_request = {};
-    /// @brief poll is the query that asks the device to send. Absent when the device
-    /// sends on its own.
-    std::optional<Poll> poll;
+    /// @brief start_request is the ICD message that the device must receive once each
+    /// time the connection opens, before it sends, such as a subscribe message. The
+    /// task frames it with the framing of the ICD. Absent when the device needs none.
+    std::optional<::synnax::icd::WriteMessage> start_request;
+    /// @brief requests are the requests that ask the device to send. The task sends one
+    /// at a time. Empty when the device sends on its own.
+    std::vector<Request> requests = {};
 
     static ReadEntry parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

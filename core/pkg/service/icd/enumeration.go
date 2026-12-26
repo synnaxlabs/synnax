@@ -135,10 +135,7 @@ func WordValues(
 			validate.ErrValidation, "enumeration %s does not exist", st.Enumeration,
 		)
 	}
-	values := make(map[string]float64, len(en.Entries))
-	for _, e := range en.Entries {
-		values[e.Key] = e.Value
-	}
+	values := entryValues(en)
 	out := make([]float64, len(st.Words))
 	for i, w := range st.Words {
 		if out[i], ok = values[w.Entry]; !ok {

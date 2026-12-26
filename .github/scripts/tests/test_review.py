@@ -9,13 +9,12 @@
 
 import dataclasses
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH as Executable
+from scripts_common import FakeGH as Executable, stub_env, write_stubs
 
 from review import (
     Finding,
@@ -676,6 +675,14 @@ class TestReviewed:
         gh.edits = [summary_edit(b), summary_edit(a), summary_edit(b)]
         assert reviewed(TARGET, gh) == [b, a]
 
+    def test_should_skip_an_edit_by_a_person_named_like_the_bot(
+        self, gh: FakeGH
+    ) -> None:
+        edit = summary_edit("a" * 40)
+        edit["editor"]["__typename"] = "User"
+        gh.edits = [edit]
+        assert reviewed(TARGET, gh) == []
+
     def test_should_skip_an_edit_by_another_author(self, gh: FakeGH) -> None:
         gh.edits = [summary_edit("a" * 40, login="pat"), {"editor": None, "diff": None}]
         assert reviewed(TARGET, gh) == []
@@ -701,6 +708,7 @@ class TestReplies:
             member,
             conversation(3, "@sedosaur it is fine.", "reader"),
             conversation(4, "@sedosaur it is fine.", "dependabot", "Bot"),
+            conversation(7, "@sedosaur it is fine.", "synnax-codex"),
             conversation(5, "Looks good to me.", "member"),
             conversation(6, "> @sedosaur review\n\nThanks.", "member"),
             agent,
@@ -742,12 +750,8 @@ class TestGH:
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
-        fake = tmp_path / "gh"
-        fake.write_text(
-            "#!/bin/sh\necho 'HTTP 422: Unprocessable Entity' >&2\nexit 1\n"
-        )
-        fake.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        gh = "#!/bin/sh\necho 'HTTP 422: Unprocessable Entity' >&2\nexit 1\n"
+        monkeypatch.setenv("PATH", stub_env(write_stubs(tmp_path, {"gh": gh}))["PATH"])
         with pytest.raises(subprocess.CalledProcessError):
             call_gh("api", "-X", "POST", f"repos/{REPO}/pulls/7/reviews")
         assert "HTTP 422: Unprocessable Entity" in capfd.readouterr().err
@@ -758,10 +762,8 @@ class TestGH:
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
-        fake = tmp_path / "gh"
-        fake.write_text('#!/bin/sh\necho \'{"message": "Line invalid"}\'\nexit 1\n')
-        fake.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        gh = '#!/bin/sh\necho \'{"message": "Line invalid"}\'\nexit 1\n'
+        monkeypatch.setenv("PATH", stub_env(write_stubs(tmp_path, {"gh": gh}))["PATH"])
         with pytest.raises(subprocess.CalledProcessError):
             call_gh("api", "-X", "POST", f"repos/{REPO}/pulls/7/reviews")
         assert "Line invalid" in capfd.readouterr().err
@@ -770,7 +772,7 @@ class TestGH:
     def fake(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Executable:
         fake = Executable(tmp_path)
         fake.serve("api *", {"ok": 1})
-        monkeypatch.setenv("PATH", f"{fake.bin_dir}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(fake.bin_dir)["PATH"])
         monkeypatch.setenv("GH_API_RETRY_DELAY", "0")
         return fake
 

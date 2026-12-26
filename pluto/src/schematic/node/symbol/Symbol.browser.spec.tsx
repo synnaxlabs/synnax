@@ -15,22 +15,28 @@ import {
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import type { FC, PropsWithChildren } from "react";
+import { act, type FC, type PropsWithChildren } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import type { z } from "zod";
 
+import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
-import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
-import { controlTest } from "@/telem/control/aether/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
+import { value } from "@/vis/value/aether";
 
-// A node with a command channel mounts the control chip.
-const REGISTRY = { ...symbolNode.REGISTRY, ...controlTest.createRegistry() };
+// A node with a command channel mounts the control icon, and a valve with a state
+// channel mounts its readout.
+const REGISTRY = {
+  ...symbolNode.REGISTRY,
+  ...value.REGISTRY,
+};
 
 const MARKUP =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
@@ -69,12 +75,21 @@ const renderNode = async (
     <Wrapper>
       <Node.Custom.MotionProvider>
         <ReactFlowProvider>
-          <Node.REGISTRY.symbol.Node
-            nodeKey="s1"
-            selected={false}
-            onConfigChange={onConfigChange}
-            config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
-          />
+          {/* The diagram's node holds each symbol, and a readout measures itself in
+            it. */}
+          <div className="react-flow__node" data-id="s1">
+            <Node.REGISTRY.symbol.Node
+              nodeKey="s1"
+              selected={false}
+              name=""
+              onNameChange={() => {}}
+              onConfigChange={onConfigChange}
+              config={schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                ...config,
+              })}
+            />
+          </div>
         </ReactFlowProvider>
       </Node.Custom.MotionProvider>
     </Wrapper>,
@@ -89,6 +104,7 @@ const renderLamp = async (config: Pick<Config, "motionDisabled"> = {}) => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
   });
   const { container } = await renderNode(Wrapper, {
     spec: { type: "custom", key: symbol.key },
@@ -115,6 +131,8 @@ const renderBuiltin = async (
         <Node.REGISTRY.symbol.Node
           nodeKey="s1"
           selected={false}
+          name=""
+          onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.symbolNodeConfigZ.parse({
             variant: "symbol",
@@ -136,6 +154,7 @@ const renderValve = async (
   const Wrapper = createSynnaxWrapper({
     client: null,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
     telemFactories: [factory],
   });
   const { container } = await renderNode(Wrapper, {
@@ -163,6 +182,7 @@ const renderAsk = async (client: Synnax, symbol: schematic.symbol.Symbol) => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
   });
   const onConfigChange = vi.fn();
   const { container } = await renderNode(
@@ -211,6 +231,7 @@ describe("Symbol node", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
     });
     const widthOf = async (spec: Config["spec"]) => {
       const { container } = await renderNode(Wrapper, { spec });
@@ -245,6 +266,8 @@ describe("Symbol node", () => {
       <Node.REGISTRY.symbol.Node
         nodeKey={id}
         selected={false}
+        name=""
+        onNameChange={vi.fn()}
         onConfigChange={vi.fn()}
         config={schematic.symbolNodeConfigZ.parse({
           variant: "symbol",
@@ -279,7 +302,7 @@ describe("Symbol node", () => {
   });
 
   it("should ask which command to send while its state is unknown", async () => {
-    const { sinks, factory } = createChannelTelem();
+    const { sinks, factory } = TelemTest.createChannels();
     const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
     await expect.element(page.getByRole("img", { name: "Unknown" })).toBeVisible();
     await clickInPage(button);
@@ -291,7 +314,7 @@ describe("Symbol node", () => {
   });
 
   it("should take a click on a valve's drawing but not beside it in its box", async () => {
-    const { factory } = createChannelTelem();
+    const { factory } = TelemTest.createChannels();
     const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
     const svg = button.querySelector(".pluto-custom-drawing__frame > svg");
     expect(svg).toBeInstanceOf(SVGElement);
@@ -308,8 +331,42 @@ describe("Symbol node", () => {
     expect(button.contains(on)).toBe(true);
   });
 
+  it("should not measure a symbol again for a new reading", async () => {
+    const { sources, factory } = TelemTest.createChannels({ 5: 0 });
+    const frame = vi.fn((read: () => void) => read());
+    const store = Keepout.createStore(frame);
+    const Wrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
+      telemFactories: [factory],
+    });
+    const { container } = await renderNode(
+      ({ children }) => (
+        <Keepout.Context value={store}>
+          <Wrapper>{children}</Wrapper>
+        </Keepout.Context>
+      ),
+      {
+        spec: { type: "builtin", name: "valve" },
+        states: [{ key: "active", source: { type: "channel", key: 5 } }],
+      },
+    );
+    await expect
+      .element(page.getByRole("img", { name: "Unknown" }))
+      .not.toBeInTheDocument();
+    const drawing = () =>
+      container.querySelector(".pluto-custom-drawing__frame > svg")?.innerHTML;
+    const shut = drawing();
+    const before = frame.mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+    act(() => sources.get(5)?.setValue(1));
+    await expect.poll(drawing).not.toBe(shut);
+    expect(frame).toHaveBeenCalledTimes(before);
+  });
+
   it("should open a valve with no state channel on its first click", async () => {
-    const { sinks, factory } = createChannelTelem();
+    const { sinks, factory } = TelemTest.createChannels();
     const button = await renderValve(factory, { type: "channel", command: 7 });
     await vi.waitUntil(() => sinks.has(7));
     await clickInPage(button);
@@ -318,7 +375,7 @@ describe("Symbol node", () => {
   });
 
   it("should ask which command to send while its command channel disagrees", async () => {
-    const { sinks, factory } = createChannelTelem({ 5: 0, 7: 1 });
+    const { sinks, factory } = TelemTest.createChannels({ 5: 0, 7: 1 });
     const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
     await expect
       .element(page.getByRole("img", { name: "Unknown" }))
@@ -333,6 +390,7 @@ describe("Symbol node", () => {
     const Wrapper = createSynnaxWrapper({
       client: null,
       additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
     });
     const { container } = await renderNode(
       Wrapper,
@@ -562,12 +620,15 @@ describe("Symbol label inside its drawing", () => {
     const config = schematic.symbolNodeConfigZ.parse({
       variant: "symbol",
       spec: { type: "builtin", name },
-      label: { label: "PT 101", orientation: "center" },
+      label: { text: "PT 101" },
+      places: { items: [{ item: "label", side: "center" }] },
     });
     const Labeled = ({ id }: NodeProps) => (
       <Node.REGISTRY.symbol.Node
         nodeKey={id}
         selected={false}
+        name=""
+        onNameChange={vi.fn()}
         onConfigChange={vi.fn()}
         config={config}
       />
@@ -605,10 +666,11 @@ describe("Symbol label inside its drawing", () => {
     expect(l.height).toBeLessThan(d.height);
   });
 
-  it("should show no label inside a built-in that cannot hold it", async () => {
+  it("should show a label above a built-in that cannot hold it", async () => {
     const container = await renderLabeled("gate_valve");
     await vi.waitUntil(() => container.querySelector(".pluto-symbol__drawing"));
-    expect(container.querySelector(".pluto-symbol__label")).toBeNull();
+    const label = container.querySelector(".pluto-symbol__label");
+    expect(label?.closest(".lyra--location-top")).not.toBeNull();
   });
 });
 

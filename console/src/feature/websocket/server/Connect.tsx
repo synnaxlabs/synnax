@@ -7,13 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { tls } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
-import { Select } from "@synnaxlabs/lyra/select";
 import type { Flux } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import {
@@ -25,14 +22,10 @@ import {
 } from "@/feature/websocket/server/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/websocket/server/types";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Form as PlatformForm } from "@/platform/form";
 import { HTTP } from "@/platform/http";
-import { Rack } from "@/platform/rack";
 import { TLS } from "@/platform/tls";
-
-const tlsPath = deep.variant(formPath.transport, "type", "tls");
 
 const beforeValidate = ({
   get,
@@ -41,36 +34,18 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "WebSocket",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of a typed WebSocket server. Closes with the key of the server. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const { form, save, status: stat, variant, rack, reason } = useConnectForm(props);
   const name = Form.useFieldValue(formPath.name, { ctx: form });
-  const rack = Form.useFieldValue(formPath.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "WebSocket",
-    rack,
-  });
   const transportType = Form.useFieldValue(formPath.transport.type, { ctx: form });
   return (
     <PlatformDevice.ConnectFrame>
@@ -102,28 +77,11 @@ const Connect = ({
                 label="Query parameters"
                 keyField="parameter"
               />
-              <Form.Field
-                path={formPath.transport.type}
-                label="Transport"
-                padHelpText={false}
-              >
-                {({ value }) => (
-                  <SelectTransport
-                    value={value}
-                    onChange={(type: tls.TransportType) =>
-                      form.set(
-                        formPath.transport,
-                        type === "tls"
-                          ? { type, serverTrust: { type: "system_roots" } }
-                          : { type },
-                      )
-                    }
-                  />
-                )}
-              </Form.Field>
-              {transportType === "tls" && (
-                <TLS.Field path={tlsPath} rack={rack} name={name} />
-              )}
+              <TLS.TransportButtonsField
+                path={formPath.transport}
+                rack={rack}
+                name={name}
+              />
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Authentication">
@@ -155,8 +113,8 @@ const Connect = ({
         variant={variant}
         message={stat.description}
         onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
+        onCancel={() => props.close()}
+        onBack={props.onBack}
       />
     </PlatformDevice.ConnectFrame>
   );
@@ -192,13 +150,6 @@ const MAX_MESSAGE_SIZE_INPUT_PROPS = {
   endContent: "bytes",
   showDragHandle: false,
 } as const;
-
-const SelectTransport = (props: Select.ButtonsProps<tls.TransportType>) => (
-  <Select.Buttons<tls.TransportType> {...props}>
-    <Select.Item<tls.TransportType> itemKey="tls">TLS</Select.Item>
-    <Select.Item<tls.TransportType> itemKey="plaintext">Plain text</Select.Item>
-  </Select.Buttons>
-);
 
 export const NETWORK: PlatformDevice.Network = {
   key: INTEGRATION_KEY,

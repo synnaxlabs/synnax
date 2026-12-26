@@ -52,15 +52,18 @@ class EnumerationLifecycle(ConsoleCase):
     def teardown(self) -> None:
         # The select in the project uses an enumeration until test_replace runs, and the
         # Core refuses to delete an enumeration in use.
-        self.client.projects.delete(self.users.key)
-        stale = self.client.enumerations.retrieve(names=[self.name, self.replaced])
-        if stale:
-            self.client.enumerations.delete([e.key for e in stale])
+        with self._try_to("delete the project of the select"):
+            self.client.projects.delete(self.users.key)
+        with self._try_to("delete the enumerations"):
+            stale = self.client.enumerations.retrieve(names=[self.name, self.replaced])
+            if stale:
+                self.client.enumerations.delete([e.key for e in stale])
         # A run that fails after editing the built-in leaves it edited for the retry.
-        enums = self.console.enumerations
-        enums.search(_BUILTIN)
-        if enums.menu_options(_BUILTIN, ["Restore default"]):
-            enums.restore(_BUILTIN)
+        with self._try_to(f"restore {_BUILTIN}"):
+            enums = self.console.enumerations
+            enums.search(_BUILTIN)
+            if enums.menu_options(_BUILTIN, ["Restore default"]):
+                enums.restore(_BUILTIN)
         super().teardown()
 
     def run(self) -> None:

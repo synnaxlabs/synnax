@@ -39,10 +39,8 @@ class Repo:
         self.git("add", ".")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.prettier = path / "node_modules/.bin/prettier"
-        self.prettier.parent.mkdir(parents=True)
-        self.prettier.write_text("#!/bin/bash\n")
-        self.prettier.chmod(0o755)
+        bin_dir = write_stubs(path / "node_modules/.bin", {"prettier": "#!/bin/bash\n"})
+        self.prettier = bin_dir / "prettier"
         (path / ".git/info/exclude").write_text("node_modules/\n")
 
     def git(self, *args: str) -> str:
@@ -273,6 +271,36 @@ class TestFix:
         for name in files:
             repo.write(name, "a\n")
         assert repo.fix(*files).returncode == 0
+
+    def test_should_fix_only_the_files_a_merge_changed(self, repo: Repo) -> None:
+        def commit(name: str, text: str) -> None:
+            repo.write(name, text)
+            repo.git("add", name)
+            repo.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c")
+
+        lines = [f"echo {i}\n" for i in range(9)]
+        commit("both.sh", "echo base\n")
+        commit("clean.sh", "".join(lines))
+        repo.git("checkout", "-qb", "branch")
+        commit("both.sh", "echo branch\n")
+        commit("clean.sh", "".join(["echo branch\n", *lines[1:]]))
+        commit("branch.sh", "echo branch\n")
+        repo.git("checkout", "-q", "main")
+        commit("both.sh", "echo main\n")
+        commit("clean.sh", "".join([*lines[:-1], "echo main\n"]))
+        commit("main.sh", "echo main\n")
+        repo.git("checkout", "-q", "branch")
+        with pytest.raises(subprocess.CalledProcessError):
+            repo.git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "main")
+        assert repo.git("diff", "--name-only", "--diff-filter=U") == "both.sh\n"
+        repo.write("both.sh", "echo merged\n")
+        repo.write("new.sh", "echo new\n")
+        repo.git("add", "both.sh", "new.sh")
+        assert repo.fix("--staged").returncode == 0
+        for name in ["both.sh", "clean.sh", "new.sh"]:
+            assert "Copyright" in repo.git("show", f":{name}")
+        for name in ["main.sh", "branch.sh"]:
+            assert "Copyright" not in repo.git("show", f":{name}")
 
     def test_should_ignore_unstaged_files(self, repo: Repo) -> None:
         repo.write("a.sh", "echo a\n")
