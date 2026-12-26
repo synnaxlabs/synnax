@@ -134,8 +134,10 @@ func (w *relayWriter) run(begin time.Time, period time.Duration, perCommit int) 
 			continue
 		}
 		start := time.Now()
-		if _, authorized, err := w.Commit(); err != nil || !authorized {
-			return errors.Newf("commit failed: authorized=%t, err=%v", authorized, err)
+		if _, authorized, err := w.Commit(); err != nil {
+			return err
+		} else if !authorized {
+			return errors.New("commit was not authorized")
 		}
 		w.commits = append(w.commits, time.Since(start))
 	}

@@ -45,6 +45,8 @@ func (d *durations) reset() {
 // report reports the p50, p99, and p100 of d.
 func (d *durations) report(b *testing.B, name string) {
 	b.Helper()
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if len(d.took) == 0 {
 		b.Fatalf("no %s was timed", name)
 	}
@@ -110,12 +112,8 @@ func BenchmarkConcurrentSync(b *testing.B) {
 
 func benchmarkConcurrentSync(b *testing.B, writers int) {
 	b.Helper()
-	root, err := xfs.Default.Sub(b.TempDir())
-	if err != nil {
-		b.Fatal(err)
-	}
 	times := &syncTimes{}
-	db := openBenchDB(b, false, cesium.WithFS(timedFS{FS: root, times: times}))
+	db := openBenchDB(b, false, cesium.WithFS(timedFS{FS: xfs.Default, times: times}))
 	keys, channels := createIndexedChannels(writers, 1)
 	ws := make([]*cesium.Writer, writers)
 	for i := range ws {
