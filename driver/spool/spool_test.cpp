@@ -1059,6 +1059,21 @@ TEST_F(SpoolTest, MarksSentFramesUntilRemove) {
     ASSERT_FALSE(next->sent(0));
 }
 
+/// @brief it should keep the mark on the later frames when a reader behind it marks
+/// its own offset, so no reader counts a frame that the Core holds as lost.
+TEST_F(SpoolTest, KeepsTheMarkOfTheLaterSentFrame) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 2);
+    const auto ahead = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(ahead->read()).has_value());
+    ASSERT_TRUE(ASSERT_NIL_P(ahead->read()).has_value());
+    ahead->mark_sent();
+    const auto behind = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(behind->read()).has_value());
+    behind->mark_sent();
+    ASSERT_TRUE(ahead->sent(ahead->offset()));
+}
+
 /// @brief it should hold the shared segments whose header matches and that no reader
 /// has open.
 TEST_F(SpoolTest, ClaimsTheSegmentsThatMatch) {
@@ -1092,6 +1107,20 @@ TEST_F(SpoolTest, KeepsClaimsAndSharedReadersApart) {
     ASSERT_NIL_P(spool->open_reader(0));
     spool->share(0);
     ASSERT_NIL_P(spool->open_shared_reader(0));
+}
+
+/// @brief it should let a claim take a segment once each reader that held it off
+/// closes.
+TEST_F(SpoolTest, ClaimsASegmentAfterItsReadersClose) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 1);
+    const auto all = [](const Header &) { return true; };
+    auto first = ASSERT_NIL_P(spool->open_reader(0));
+    auto second = ASSERT_NIL_P(spool->open_reader(0));
+    first.reset();
+    ASSERT_TRUE(spool->claim(all).empty());
+    second.reset();
+    ASSERT_EQ(spool->claim(all), (std::vector<std::uint64_t>{0}));
 }
 
 /// @brief it should return NOT_FOUND for a reader of a removed segment.

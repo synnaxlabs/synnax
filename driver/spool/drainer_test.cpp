@@ -823,6 +823,32 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     ASSERT_EQ(drainer.lost().frames, 0);
 }
 
+/// @brief it should save the read offset after the last frame that it delivered, so a
+/// restart sends none of them again.
+TEST_F(DrainerTest, SavesTheReadOffsetAfterTheLastDeliveredFrame) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    this->write_segment({at(1), at(2), at(3), at(6)});
+    const auto key = this->spool->segments().at(0);
+    // A forwarder with older frames stops the drain before the last frame.
+    auto &order = this->spool->order();
+    const auto forwarder = order.owner();
+    order.mark_segment(1000, forwarder, this->data.key, at(5));
+    order.set_waiting(forwarder, at(5));
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_EQ(this->stored(this->data, {at(0), at(5)}).size(), 3);
+    ASSERT_EVENTUALLY_TRUE(
+        std::filesystem::exists(this->dir / (std::to_string(key) + ".offset"))
+    );
+    const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
+    const auto next = ASSERT_NIL_P(reader->read());
+    ASSERT_TRUE(next.has_value());
+    ASSERT_EQ(first_timestamp(next.value()), at(6));
+    order.set_done(forwarder);
+    order.remove_segment(1000);
+    ASSERT_TRUE(this->drained(drainer.get()));
+}
+
 /// @brief it should wait for a forwarder whose earliest mark comes first while its
 /// later mark on another channel crosses the segment of the drainer, and then drain.
 TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
