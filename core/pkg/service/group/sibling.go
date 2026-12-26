@@ -132,18 +132,15 @@ func siblingOf(g Group) (Sibling, bool) {
 		return s, true
 	}
 	var err error
-	switch g.Parent.Type {
-	case resource.TypeGroup:
+	if g.Parent.Type == resource.TypeGroup {
 		s.Parent, err = KeyFromResourceID(*g.Parent)
-	case resource.TypeProject:
+		return s, err == nil
+	}
+	if g.Parent.Type == resource.TypeProject {
 		s.Project, err = uuid.Parse(g.Parent.Key)
-	default:
-		return Sibling{}, false
+		return s, err == nil
 	}
-	if err != nil {
-		return Sibling{}, false
-	}
-	return s, true
+	return Sibling{}, false
 }
 
 // CheckRename returns the error that Writer.Rename of the group key to name returns for
