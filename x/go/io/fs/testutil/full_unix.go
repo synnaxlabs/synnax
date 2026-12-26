@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package exit_test
+//go:build !windows
 
-import "golang.org/x/sys/windows"
+package testutil
 
-const diskFull = windows.ERROR_DISK_FULL
+import "syscall"
+
+// ErrDiskFull is the error of the operating system for a write to a full disk.
+const ErrDiskFull = syscall.ENOSPC
