@@ -9,6 +9,7 @@
 
 export * from "@/platform/device/adapter";
 export * from "@/platform/device/address";
+export * from "@/platform/device/Browser";
 export * from "@/platform/device/ChangeIdentifierMenuItem";
 export * from "@/platform/device/checkConfigured";
 export * from "@/platform/device/checkFound";

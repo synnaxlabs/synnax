@@ -122,6 +122,14 @@ parse_type(const std::span<const std::uint8_t> bytes) {
     };
 }
 
+std::string name(const Type type) {
+    return info(type).name;
+}
+
+x::telem::DataType data_type(const Type type) {
+    return type == Type::DWORD ? x::telem::BOOLEAN_T : info(type).data_type;
+}
+
 std::size_t size(const Type type) {
     return info(type).size;
 }
