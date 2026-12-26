@@ -37,7 +37,10 @@ import (
 
 var _ = Describe("Recovery", func() {
 	var fs xfs.FS
-	BeforeEach(func() { fs = xfs.NewMem() })
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+		fs = xfs.NewMem()
+	})
 	open := func(ctx context.Context) (*cesium.DB, error) {
 		return cesium.Open(
 			ctx,
@@ -298,7 +301,7 @@ var _ = Describe("Recovery", func() {
 		))
 	},
 		Entry("across the end of a window of that read", int64(window-64)),
-		Entry("in a later window of that read", int64(window+64)),
+		Entry("in a later window of that read", int64(64*window+64)),
 	)
 
 	DescribeTable("Should start a new database over a create that a crash cut short",

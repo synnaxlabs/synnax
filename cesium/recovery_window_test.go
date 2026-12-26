@@ -41,8 +41,7 @@ var _ = Describe("Recovery reads of the pointer log", func() {
 		)
 	}
 	// largestAt opens the database and returns it with the size of the largest read of
-	// a
-	// log at that open.
+	// a log at that open.
 	largestAt := func(
 		ctx context.Context,
 		fs xfs.FS,
@@ -69,7 +68,6 @@ var _ = Describe("Recovery reads of the pointer log", func() {
 		defer mu.Unlock()
 		return db, int64(largest)
 	}
-
 	DescribeTable(
 		"Should read a log in reads much smaller than the log at open",
 		func(ctx SpecContext, size telem.Size) {

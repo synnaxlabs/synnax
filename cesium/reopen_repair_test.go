@@ -84,6 +84,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		Expect(frame.Get(2).Len()).To(Equal(n))
 	}
 	BeforeEach(func(ctx SpecContext) {
+		DeferCleanup(func() { root, dir, opts = nil, nil, nil })
 		root = xfs.NewMem()
 		notices = make(chan error, 12)
 		opts = []cesium.Option{

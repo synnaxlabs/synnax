@@ -36,8 +36,9 @@ type Call struct {
 	// Offset is the place of a WriteAt or a ReadAt.
 	Offset int64
 	// Data holds the bytes of a Write or a WriteAt, and, once next returned, the bytes
-	// that a ReadAt read. A rule that changes the bytes of a read changes what the caller
-	// gets. It leaves those of a write as they are.
+	// that a ReadAt read. It is the buffer of the caller, so a rule that keeps it past
+	// the call copies it. A rule can change the bytes of a read, and then the caller gets
+	// the changed ones. It must not change the bytes of a write.
 	Data []byte
 }
 

@@ -44,7 +44,10 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		// each second from 1.
 		last int
 	)
-	BeforeEach(func() { fs, key, last = xfs.NewMem(), GenerateChannelKey(), 0 })
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+		fs, key, last = xfs.NewMem(), GenerateChannelKey(), 0
+	})
 	// open opens the database with the identity that the root holds, or with opts in
 	// its place.
 	open := func(ctx context.Context, opts ...cesium.Option) (*cesium.DB, error) {

@@ -40,6 +40,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		types           map[cesium.ChannelKey]telem.DataType
 	)
 	BeforeEach(func(ctx SpecContext) {
+		DeferCleanup(func() { stop, fs, db = nil, nil, nil })
 		fs = xfs.NewMem()
 		db = DeferCloseContext(openDBOnFS(ctx, fs))
 		stop = StartRun(db.Run)

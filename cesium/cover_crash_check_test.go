@@ -89,6 +89,7 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			db   *cesium.DB
 		)
 		BeforeEach(func(ctx SpecContext) {
+			DeferCleanup(func() { disk, h, db = nil, nil, nil })
 			disk = MustSucceed(fault.New(fault.Config{}))
 			h = newFrameHold()
 			var closeDB func()

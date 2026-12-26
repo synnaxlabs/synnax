@@ -204,6 +204,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(frame.Get(1).Len()).To(Equal(int64(3)))
 	}
 	BeforeEach(func(ctx SpecContext) {
+		DeferCleanup(func() { root, dir, opts = nil, nil, nil })
 		root = xfs.NewMem()
 		opts = []cesium.Option{
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
@@ -482,14 +483,16 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Entry("the clocks of a delete", func(
 			ctx context.Context, db *cesium.DB, refused OmegaMatcher,
 		) {
+			GinkgoHelper()
 			Expect(db.Clocks(ctx, keys, tr)).Error().To(refused)
-		}, SpecTimeout(30*time.Second)),
+		}, SpecTimeout(10*time.Second)),
 		Entry("the unused stamps of a clock, and a copy of them", func(
 			ctx context.Context, db *cesium.DB, refused OmegaMatcher,
 		) {
+			GinkgoHelper()
 			Expect(db.UnusedStamps(ctx, keys)).Error().To(refused)
 			Expect(db.CopyUnusedStamps(ctx, 1, 2)).Error().To(refused)
-		}, SpecTimeout(30*time.Second)),
+		}, SpecTimeout(10*time.Second)),
 	)
 
 	It("answers a read of the records", func(ctx SpecContext) {
