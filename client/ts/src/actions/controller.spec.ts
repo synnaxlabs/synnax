@@ -757,6 +757,30 @@ describe("actions.Controller", () => {
       expect(await controller.undo("k")).toBe(true);
       expect(docs.get("k")?.values.a).toBe(0);
     });
+
+    it("undoes all that a redo did when another writer added a value before it", async () => {
+      // Sets every value of the doc, but targets only the one that it names.
+      const setAll: actions.Reducer<Doc, Action> = (state, acts) => ({
+        ...reducer(
+          state,
+          acts.flatMap((a) =>
+            a.type === "set" && a.key === "all"
+              ? Object.keys(state.values).map((key) => set(key, a.value))
+              : [a],
+          ),
+        ),
+        targets: acts.flatMap((a) => (a.type === "set" ? [a.key] : [])),
+      });
+      const { docs, controller } = setupStore({ reduce: setAll });
+      prime(docs, "k", { a: 1 });
+      await controller.dispatch("k", [set("all", 0)]);
+      expect(await controller.undo("k")).toBe(true);
+      await controller.dispatch("k", [set("b", 2)], { unrecorded: true });
+      expect(await controller.redo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 });
+    });
   });
 
   describe("send queue", () => {
