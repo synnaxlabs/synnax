@@ -1459,7 +1459,8 @@ var _ = Describe("Framer", func() {
 				u := createUserWith(
 					ctx,
 					[]access.Action{access.ActionCreate},
-					svcframer.ResourceIDs(channel.Keys{data.Key()})...)
+					svcframer.ResourceIDs(channel.Keys{data.Key()})...,
+				)
 				client, server := newStreams(ctx)
 				done := make(chan error, 1)
 				go func() {

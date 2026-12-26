@@ -99,7 +99,8 @@ var _ = Describe("Delete by keys and names", func() {
 			u := createUserWith(
 				ctx,
 				[]access.Action{access.ActionDelete},
-				svcframer.ResourceIDs(channel.Keys{ch.Key()})...)
+				svcframer.ResourceIDs(channel.Keys{ch.Key()})...,
+			)
 			Expect(apiSvc.Delete(
 				subjectCtx(ctx, u.ResourceID()),
 				db,
