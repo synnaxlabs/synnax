@@ -1096,6 +1096,36 @@ describe("nextCellPosition", () => {
   });
 });
 
+describe("blockOf", () => {
+  const rows = [
+    { key: "r0", size: 0, cells: ["a", "b", "c"] },
+    { key: "r1", size: 0, cells: ["d", "e", "f"] },
+  ];
+
+  it("returns the corners of cells that fill a block, in any order", () => {
+    expect(Table.blockOf(rows, ["f", "b", "e", "c"])).toEqual({
+      start: { x: 1, y: 0 },
+      end: { x: 2, y: 1 },
+    });
+  });
+
+  it("returns one cell as a block", () => {
+    expect(Table.blockOf(rows, ["e"])).toEqual({
+      start: { x: 1, y: 1 },
+      end: { x: 1, y: 1 },
+    });
+  });
+
+  it.each([
+    ["cells with a gap", ["a", "c"]],
+    ["cells with a corner missing", ["a", "b", "d"]],
+    ["no cells", []],
+    ["cells that the table does not have", ["z"]],
+  ])("returns null for %s", (_, cells) => {
+    expect(Table.blockOf(rows, cells)).toBeNull();
+  });
+});
+
 describe("cellsInRegion", () => {
   const rows: Table.RowLayout[] = [
     { key: "r0", size: 30, cells: ["a", "b", "c"] },

@@ -287,11 +287,17 @@ describe("Table layout", () => {
     });
   });
 
-  it("should open the menu for the clicked cell of a selected block", async () => {
+  it("should open the menu for the whole block when it opens on one of its cells", async () => {
     const Layout = await setup();
-    await renderThemed(<Layout editable selected={["top-left", "top-right"]} />);
+    await renderThemed(
+      <Layout
+        editable
+        selected={["top-left", "top-right"]}
+        menu={<Table.Menu.DeleteItems />}
+      />,
+    );
     await userEvent.click(page.getByText("top right"), { button: "right" });
-    await expect.element(page.getByText("Delete column B")).toBeInTheDocument();
+    await expect.element(page.getByText("Delete 2 columns")).toBeInTheDocument();
   });
 
   describe("fit to content", () => {
