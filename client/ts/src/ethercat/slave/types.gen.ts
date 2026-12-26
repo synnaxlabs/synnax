@@ -637,7 +637,8 @@ const slaveZSchema = z.object({
   /** status is the current operational status of the slave. */
   status: statusZ.optional(),
   /**
-   * project is the project that holds the slave. Absent when the slave is Core-wide.
+   * project is the project that holds the slave. Absent when the slave is Core-wide. A
+   * slave of a master in a project is always in that project.
    */
   project: zod.nullToUndefined(project.keyZ),
 });

@@ -409,7 +409,7 @@ type Device struct {
 	// Group is the group the device sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the device. Absent when the device is
-	// Core-wide.
+	// Core-wide. A device in a chassis of a project is always in that project.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

@@ -884,6 +884,7 @@ type Slave struct {
 	// Status is the current operational status of the slave.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Project is the project that holds the slave. Absent when the slave is Core-wide.
+	// A slave of a master in a project is always in that project.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

@@ -481,6 +481,7 @@ const deviceZSchema = z.object({
   group: zod.nullToUndefined(group.keyZ),
   /**
    * project is the project that holds the device. Absent when the device is Core-wide.
+   * A device in a chassis of a project is always in that project.
    */
   project: zod.nullToUndefined(project.keyZ),
 });

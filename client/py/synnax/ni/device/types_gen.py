@@ -599,7 +599,7 @@ class Device(BaseModel):
         status: Is the current operational status of the device.
         group: Is the group the device sits in, if any.
         project: Is the project that holds the device. Absent when the device is
-            Core-wide.
+            Core-wide. A device in a chassis of a project is always in that project.
     """
 
     key: Key = Field(default_factory=uuid4)
