@@ -653,7 +653,7 @@ func (c *keyEntry) ends(times []telem.TimeRange, pre *Preload) []Ends {
 		if from >= to {
 			continue
 		}
-		for i, next := range seg.Pointers.nexts(times[from:to]) {
+		for i, next := range seg.Pointers.nextOf(times[from:to]) {
 			if i += from; last[i].Samples > 0 {
 				all[i].addNext(seg, next, last[i])
 				last[i] = Pointer{}
