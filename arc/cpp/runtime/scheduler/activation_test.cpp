@@ -599,13 +599,23 @@ TEST_F(ActivationPathTest, KeepsAFullStageAfterAResetOfAPartialOne) {
          activate(fire_on("start", {2, 3, 4}))}
     );
     tick(*s);
-    s->reset();
+    (*s).reset();
     for (int trigger = 1; trigger <= 3; trigger++) {
         SCOPED_TRACE("trigger " + std::to_string(trigger) + " after the reset");
         tick(*s);
         EXPECT_EQ(pressure.next_called, 2);
         EXPECT_EQ(temp.next_called, 1);
     }
+}
+
+/// @brief it should start the step that the path names again after a reset.
+TEST_F(ActivationPathTest, StartsTheStepAgainAfterAReset) {
+    const auto &second = mock("second_node");
+    const auto s = sequence({"at"}, {activate(fire_on("at", {1, 2}), {"second"})});
+    tick(*s);
+    (*s).reset();
+    tick(*s);
+    EXPECT_EQ(second.next_called, 2);
 }
 
 /// @brief it should start only the member at the end of a path of two keys.
