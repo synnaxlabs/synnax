@@ -14,11 +14,19 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming as Base } from "@synnaxlabs/lyra/theming";
 import { Diagram, Schematic, Theming } from "@synnaxlabs/pluto";
-import { bounds, type color, deep, dimensions, type xy } from "@synnaxlabs/x";
+import {
+  bounds,
+  type color,
+  deep,
+  dimensions,
+  type runtime,
+  type xy,
+} from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type ReactElement,
@@ -96,9 +104,9 @@ export interface Click {
   additive: boolean;
 }
 
-const clickOf = (e: React.MouseEvent): Click => ({
+const clickOf = (e: React.MouseEvent, os?: runtime.OS): Click => ({
   detail: e.detail,
-  additive: e.shiftKey || e.metaKey || e.ctrlKey,
+  additive: e.shiftKey || Select.togglesKey(e, os),
 });
 
 interface PreviewProps {
@@ -179,6 +187,7 @@ export const Preview = ({
   onHandlePlace,
   onHandleSelect,
 }: PreviewProps): ReactElement | null => {
+  const { os } = Shortcut.useContext();
   const containerRef = useRef<HTMLDivElement>(null);
   const [drawingEl, setDrawingEl] = useState<SVGGElement | null>(null);
   const svgWrapperRef = useRef<HTMLDivElement>(null);
@@ -357,14 +366,14 @@ export const Preview = ({
   // A click on a shape, or on the box of a small shape, picks the shape. A click on the
   // canvas outside the shapes, handles, and controls goes to onBackgroundClick.
   const handleClick = (e: React.MouseEvent) => {
-    if (panned(e)) return;
+    if (panned(e) || Select.opensMenu(e, os)) return;
     const target = e.target as Element;
     const shape = shapeAt(target);
     if (shape != null)
-      return onElementClick(Schematic.Node.Region.nameOf(shape), clickOf(e));
+      return onElementClick(Schematic.Node.Region.nameOf(shape), clickOf(e, os));
     if (target instanceof SVGElement && target.tagName !== "svg") return;
     if (target.closest(`.${CONTROLS_CLASS}, .${HANDLE_CLASS}`) != null) return;
-    onBackgroundClick?.(clickOf(e));
+    onBackgroundClick?.(clickOf(e, os));
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {

@@ -9,6 +9,8 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, xy } from "@synnaxlabs/x";
 import { type RefObject, useRef } from "react";
@@ -84,6 +86,7 @@ export const useSelect = ({
   const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Ends | null>(null);
   const pressedRef = useRef("");
+  const { os } = Shortcut.useContext();
 
   const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
@@ -140,6 +143,9 @@ export const useSelect = ({
     anchorOf: (at: xy.XY) => xy.XY,
   ): void => {
     if (!editable || cells.length === 0) return;
+    // On macOS, a ⌃ click also sends a contextmenu event, which selects as a right
+    // click does.
+    if (e.type !== "contextmenu" && Select.opensMenu(e, os)) return;
     const current = new Set(selectedRef.current);
     const allSelected = cells.every((k) => current.has(k));
     if (e.type === "contextmenu" && allSelected) {
@@ -155,7 +161,7 @@ export const useSelect = ({
       if (anchor != null && selectBlock({ anchor, head })) return;
     }
     const block = { anchor: cells[0], head };
-    if (e.ctrlKey || e.metaKey) {
+    if (Select.togglesKey(e, os)) {
       if (cells.length === 1 && allSelected) current.delete(cells[0]);
       else cells.forEach((k) => current.add(k));
       commit([...current], block);
