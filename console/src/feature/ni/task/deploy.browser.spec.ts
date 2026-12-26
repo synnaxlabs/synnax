@@ -83,7 +83,7 @@ describe("deploy with the form closed", () => {
       const { key, started } = await deploy(type, schemas, channel, [0, 0]);
       await expect(started).rejects.toThrow(message);
       const { config } = await client.tasks.retrieve({ key, schemas });
-      expect(JSON.stringify(config)).not.toMatch(/"(cmdC|c)hannel":[1-9]/);
+      expect(JSON.stringify(config)).not.toMatch(/"(cmdChannel|channel)":[1-9]/);
     },
   );
 
