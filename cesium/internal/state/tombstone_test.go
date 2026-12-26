@@ -858,7 +858,9 @@ var _ = Describe("Tombstone", func() {
 		Expect(six.Left.Stamps).To(Equal(five.Left.Stamps))
 		Expect(d.Release()).To(Succeed())
 		d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 100))
-		Expect(d.Ends).To(Equal([]state.Ends{{Key: 6}}))
+		Expect(d.Ends).To(Equal([]state.Ends{
+			{Key: 6, TimeRange: telem.TimeRange{Start: 0, End: 100}},
+		}))
 		Expect(d.Release()).To(Succeed())
 		d = MustSucceed(s.BeginDelete([]uint32{6, 7}, s.Drops(), 100, 200))
 		Expect(d.Ends).To(BeEmpty())
@@ -1401,7 +1403,11 @@ var _ = Describe("Tombstone", func() {
 			var second *state.Delete
 			Eventually(begun).Should(Receive(&second))
 			Expect(second.Ends).To(
-				Equal([]state.Ends{{Key: 6}}),
+				Equal(
+					[]state.Ends{
+						{Key: 6, TimeRange: telem.TimeRange{Start: 25, End: 35}},
+					},
+				),
 				"the pointer left lies inside the range",
 			)
 			cutB := &log.Tombstone{Key: 6, Start: 25, End: 35}
@@ -1437,7 +1443,11 @@ var _ = Describe("Tombstone", func() {
 			)
 			var second *state.Delete
 			Eventually(begun).Should(Receive(&second))
-			Expect(second.Ends).To(Equal([]state.Ends{{Key: 5}, {Key: 6}}))
+			tr := telem.TimeRange{Start: 25, End: 35}
+			Expect(second.Ends).To(Equal([]state.Ends{
+				{Key: 5, TimeRange: tr},
+				{Key: 6, TimeRange: tr},
+			}))
 			logDurable(
 				second,
 				2,

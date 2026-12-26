@@ -12,6 +12,7 @@ package state_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -83,7 +84,8 @@ var _ = Describe("A delete whose load of parts fails", func() {
 			s.BeginDelete([]uint32{6}, s.Drops(), 0, 100, 5),
 		)
 		failing = true
-		Expect(d.Log(nil)).To(MatchError(errLoad))
+		Expect(d.Log([]*log.Tombstone{{Key: 6, Start: 0, End: 100}})).
+			To(MatchError(errLoad))
 		failing = false
 		begun := make(chan error, 1)
 		go func() {

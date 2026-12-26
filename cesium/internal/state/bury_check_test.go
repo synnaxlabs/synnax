@@ -147,7 +147,9 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 					Expect(d.Release()).To(Succeed())
 					return
 				}
-				Expect(d.Ends).To(Equal([]state.Ends{{Key: 5}}))
+				Expect(d.Ends).To(Equal([]state.Ends{
+					{Key: 5, TimeRange: start.Range(end)},
+				}))
 				t := &log.Tombstone{Key: 5, Start: int64(start), End: int64(end)}
 				Expect(d.Log([]*log.Tombstone{t})).To(Succeed())
 			}
