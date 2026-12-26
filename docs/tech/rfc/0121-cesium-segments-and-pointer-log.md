@@ -1075,10 +1075,11 @@ The writer reads the end of its channel and goes on after it.
   `DB.Clocks` returns for the keys and the range and that has no record (§4.1). In the
   same entry, Cesium logs a Tombstone of the clock over each part of the range that no
   live pointer of another key names, judged by alignment (§5.2), after the cuts of the
-  same entry. A part leaves out the reach of each writer claim, a pinned claim too and
-  an idle claim not, and each visible sample that is not durable yet, since a writer
-  moves its claim before its old stretch is durable. One key can get several Tombstones
-  in one entry, one for each free part. A clock is never refused: it loses only what is
+  same entry. A part leaves out the reach of each `Bounded` or pinned claim, an idle
+  claim not, and each visible sample that is not durable yet, since a writer moves its
+  claim before its old stretch is durable. The parts of a clock that a live writer
+  records end where a range of that clock would. One key can get several Tombstones in
+  one entry, one for each free part. A clock is never refused: it loses only what is
   free. A delete claim on each free part makes a writer open that reaches it wait. When
   no live pointer of another key stays on the clock after the entry, the entry ends the
   whole clock with its Intent in place of its Tombstones. A range delete logs no other

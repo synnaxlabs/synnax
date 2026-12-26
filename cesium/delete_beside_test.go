@@ -33,8 +33,7 @@ var _ = Describe(
 				"other",
 			func(ctx SpecContext, derives bool) {
 				// Each writer writes batches of batch samples, one sample each second
-				// from
-				// second 1 on, and each sample holds its second.
+				// from second 1 on, and each sample holds its second.
 				const (
 					batch, batches = 1 << 11, 1 << 6
 					last           = batch * batches
@@ -62,8 +61,7 @@ var _ = Describe(
 					ended = make(chan struct{})
 				)
 				// write writes batch i of w, whose stamps go in under clock, and
-				// commits it. It
-				// syncs each third batch.
+				// commits it. It syncs each third batch.
 				write := func(w *cesium.Writer, clock, key cesium.ChannelKey, i int) {
 					GinkgoHelper()
 					stamps, values := make(
@@ -91,8 +89,8 @@ var _ = Describe(
 					}
 				}
 				// read returns the first and last second that key holds. It checks that
-				// the
-				// seconds between them have no gap and that each series is at its time.
+				// the seconds between them have no gap and that each series is at its
+				// time.
 				read := func(ctx context.Context, db *cesium.DB, key cesium.ChannelKey) (
 					first, end int64,
 				) {

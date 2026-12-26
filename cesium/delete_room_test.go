@@ -35,9 +35,10 @@ type segmentRoom struct {
 	left int64
 	// sizes holds the size of each file.
 	sizes map[string]int64
-	// held is the name of the file whose removal waits for the end of released.
-	held     string
-	released chan struct{}
+	// held is the name of the file whose removal closes removing, then waits for the
+	// end of released.
+	held               string
+	removing, released chan struct{}
 	// onRefused is called at each write that failed.
 	onRefused func()
 }
@@ -103,6 +104,7 @@ func (f segmentRoomFS) Remove(name string) error {
 	held := full == f.room.held
 	f.room.mu.Unlock()
 	if held {
+		close(f.room.removing)
 		<-f.room.released
 	}
 	if err := f.FS.Remove(name); err != nil {
@@ -136,14 +138,18 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 		db           *cesium.DB
 		idx          cesium.ChannelKey
 		large, small cesium.ChannelKey
+		release      func()
 	)
 	BeforeEach(func(ctx SpecContext) {
 		mem, errs = xfs.NewMem(), &errorLog{}
 		room = &segmentRoom{
 			left:     1 << 30,
 			sizes:    make(map[string]int64),
+			removing: make(chan struct{}),
 			released: make(chan struct{}),
 		}
+		release = sync.OnceFunc(func() { close(room.released) })
+		DeferCleanup(release)
 		db = mustOpenDBOnFS(ctx, segmentRoomFS{FS: mem, room: room}, errs.handler())
 		idx, large, small = GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
@@ -173,16 +179,6 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 	}
-	remove := func(ctx context.Context, key cesium.ChannelKey, first, n int) {
-		GinkgoHelper()
-		Expect(db.DeleteTimeRange(
-			ctx,
-			[]cesium.ChannelKey{key},
-			nil,
-			(telem.TimeStamp(first) * telem.SecondTS).
-				Range(telem.TimeStamp(first+n)*telem.SecondTS),
-		)).To(Succeed())
-	}
 	// files returns the size of each segment file of key.
 	files := func(key cesium.ChannelKey) map[string]int64 {
 		GinkgoHelper()
@@ -194,57 +190,58 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 		}
 		return out
 	}
+	// file returns the name in room of the one segment file of key.
+	file := func(key cesium.ChannelKey) string {
+		GinkgoHelper()
+		names := slices.Collect(maps.Keys(files(key)))
+		Expect(names).To(HaveLen(1))
+		return path.Join(channelKeyToPath(key), names[0])
+	}
+	// remove deletes the samples of keys from second first up to second end.
+	remove := func(ctx context.Context, first, end int, keys ...cesium.ChannelKey) {
+		GinkgoHelper()
+		tr := (telem.TimeStamp(first) * telem.SecondTS).
+			Range(telem.TimeStamp(end) * telem.SecondTS)
+		Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
+	}
 	noRoom := MatchError(syscall.ENOSPC)
 
-	DescribeTable(
-		"Should copy the smallest file first, and the next one once the disk "+
-			"has the space of the first",
-		func(ctx SpecContext, inPass bool) {
-			write(ctx, large, 1, 4*block)
-			write(ctx, small, 8*block, 3*block)
-			var old string
-			for name := range files(small) {
-				old = path.Join(channelKeyToPath(small), name)
-			}
-			release := sync.OnceFunc(func() { close(room.released) })
-			DeferCleanup(release)
-			var (
-				starved = make(chan int, 1)
-				starve  = sync.OnceFunc(func() { starved <- len(errs.sent()) })
-				before  int
-			)
-			// Only the copy of small fits. The copy of large then finds no space, as
-			// the
-			// old file of small stays until release.
-			room.set(copySize+10_000, old, func() {
-				if !slices.Contains(
-					slices.Collect(maps.Values(files(small))),
-					copySize,
-				) {
-					return
-				}
-				starve()
-				if inPass {
-					release()
-				}
-			})
-			remove(ctx, large, 1, block)
-			Eventually(errs.sent).ShouldNot(BeEmpty())
-			remove(ctx, small, 8*block, 2*block)
-			Eventually(starved).Should(Receive(&before))
-			if !inPass {
-				// The pass hands its error over at its end.
-				Eventually(func() int { return len(errs.sent()) }).
-					Should(BeNumerically(">", before))
-				release()
-			}
+	It("Should copy the smallest file first, and the next one once the disk has the "+
+		"space of the first", func(ctx SpecContext) {
+		write(ctx, large, 1, 4*block)
+		write(ctx, small, 8*block, 3*block)
+		// Only the copy of small fits. The copy of large then finds no space, as the
+		// old file of small stays until release.
+		room.set(copySize+10_000, file(small), func() {})
+		// The range holds the last block of large and the first 2 blocks of small.
+		remove(ctx, 3*block+1, 10*block, large, small)
+		// The pass hands its error over at its end.
+		Eventually(errs.sent).ShouldNot(BeEmpty())
+		release()
+		Eventually(func() map[string]int64 { return files(small) }).
+			Should(ConsistOf(int64(copySize)))
+		Eventually(func() map[string]int64 { return files(large) }).
+			Should(ConsistOf(int64(3 * copySize)))
+		Expect(errs.sent()).To(HaveEach(noRoom))
+	})
+
+	It("Should copy a file again when the space comes after its copy found none, but "+
+		"before the pass ends", func(ctx SpecContext) {
+		write(ctx, large, 1, 4*block)
+		write(ctx, small, 8*block, 3*block)
+		// The copy of large fits once the file of small is gone. The removal of that
+		// file starts before the copy, which it would wait for otherwise.
+		room.set(10_000, file(small), func() {
+			defer GinkgoRecover()
+			release()
 			Eventually(func() map[string]int64 { return files(small) }).
-				Should(ConsistOf(int64(copySize)))
-			Eventually(func() map[string]int64 { return files(large) }).
-				Should(ConsistOf(int64(3 * copySize)))
-			Expect(errs.sent()).To(HaveEach(noRoom))
-		},
-		Entry("after the pass that found none", false),
-		Entry("at the end of the pass that found none", true),
-	)
+				Should(BeEmpty())
+		})
+		remove(ctx, 8*block, 11*block, small)
+		Eventually(room.removing).Should(BeClosed())
+		remove(ctx, 3*block+1, 4*block+1, large)
+		Eventually(func() map[string]int64 { return files(large) }).
+			Should(ConsistOf(int64(3 * copySize)))
+		Expect(errs.sent()).To(HaveExactElements(noRoom))
+	})
 })

@@ -1672,8 +1672,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		})
 
 		// keepsStamp deletes the stamp of the clock at 13 seconds, which no sample
-		// uses,
-		// and reports whether the pin of the clock keeps it.
+		// uses, and reports whether the pin of the clock keeps it.
 		keepsStamp := func(ctx context.Context) bool {
 			GinkgoHelper()
 			tr := (13 * telem.SecondTS).Range(14 * telem.SecondTS)

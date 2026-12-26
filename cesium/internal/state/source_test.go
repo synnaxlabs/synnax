@@ -148,8 +148,6 @@ var _ = Describe("Source", func() {
 	})
 
 	Describe("MoveClock", func() {
-		// pinned matches the refusal of a delete of key from 300 to 320 that a pin
-		// from start reaches.
 		// first and second hold stamps of clock 5 and clock 9.
 		first := telem.TimeRange{Start: 100, End: 120}
 		second := telem.TimeRange{Start: 300, End: 320}

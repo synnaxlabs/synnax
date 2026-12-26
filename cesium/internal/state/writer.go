@@ -929,9 +929,9 @@ func (r *refusedRequest) run(s *State) {
 // refused delete ends, with err. The first refused Seal of a segment that no writer
 // holds and no pointer uses goes back to the log at once, in an entry that may use the
 // delete reserve, since it frees a file. The state logs any other refused Seal again
-// with the delete that empties its segment, or else in the first entry of the next log.
-// A refused Seal of a key with a live delete intent waits for the Drop of the key.
-// Refused returns at once.
+// with a delete that empties its segment or leaves it worth a rewrite, or else in the
+// first entry of the next log. A refused Seal of a key with a live delete intent waits
+// for the Drop of the key. Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }

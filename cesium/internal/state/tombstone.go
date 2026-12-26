@@ -845,7 +845,7 @@ func (r *beginDeleteRequest) run(s *State) {
 	r.d.ends = maps.Clone(r.ends)
 	entries := make([]*keyEntry, 0, len(keys))
 	pres := make([]*Preload, 0, len(keys))
-	users := map[uint32][]Segment{}
+	users := partUsers{}
 	for _, key := range keys {
 		ch := s.core.channels[key]
 		if ch == nil {
@@ -894,7 +894,7 @@ func (r *beginDeleteRequest) claim(
 	s *State,
 	entries, clocks []*keyEntry,
 	pres []*Preload,
-	users map[uint32][]Segment,
+	users partUsers,
 	ends []Ends,
 	free []Free,
 ) {
@@ -909,8 +909,10 @@ func (r *beginDeleteRequest) claim(
 			s.core.putBack(ch, pl.Segments)
 		}
 	}
-	for key, records := range users {
-		s.core.putBack(s.core.channels[key], records)
+	for _, byKey := range users {
+		for key, records := range byKey {
+			s.core.putBack(s.core.channels[key], records)
+		}
 	}
 	for _, f := range free {
 		ch := s.core.channels[f.Key]
@@ -989,7 +991,7 @@ func (r *beginDeleteRequest) leave(
 	s *State,
 	entries []*keyEntry,
 	pres []*Preload,
-	users map[uint32][]Segment,
+	users partUsers,
 ) ([]*keyEntry, []*Preload) {
 	// A key can time the old samples of another and have a clock of its own, so an
 	// earlier end of one can move that of the next.
@@ -1020,7 +1022,7 @@ func (r *beginDeleteRequest) leave(
 func (r *beginDeleteRequest) stampsFrom(
 	s *State,
 	ch *keyEntry,
-	users map[uint32][]Segment,
+	users partUsers,
 ) telem.TimeStamp {
 	from := ch.writesFrom()
 	for key, ptrs := range s.usersOf(ch, users) {
@@ -1040,7 +1042,7 @@ func (r *beginDeleteRequest) stampsFrom(
 func (r *beginDeleteRequest) clockEntries(
 	s *State,
 	pres []*Preload,
-	users map[uint32][]Segment,
+	users partUsers,
 	last telem.TimeStamp,
 ) ([]*keyEntry, []*Preload) {
 	var clocks []*keyEntry
@@ -1068,7 +1070,7 @@ func (r *beginDeleteRequest) clockEntries(
 func (r *beginDeleteRequest) waitFor(
 	s *State,
 	entries, clocks []*keyEntry,
-	users map[uint32][]Segment,
+	users partUsers,
 ) <-chan struct{} {
 	if released := inFlight(slices.Concat(entries, clocks)); released != nil {
 		return released
@@ -1094,7 +1096,7 @@ func (r *beginDeleteRequest) bounds(
 	s *State,
 	entries, clocks []*keyEntry,
 	pres []*Preload,
-	users map[uint32][]Segment,
+	users partUsers,
 	last telem.TimeStamp,
 ) ([]Ends, []Free) {
 	var (
@@ -1182,11 +1184,10 @@ func (c *keyEntry) writesFrom() telem.TimeStamp {
 }
 
 // usersOf yields each key other than ch with a segment on clock ch, once with each view
-// of each such segment in memory, and with each such record of users, the records in
-// parts of the begin.
+// of each such segment in memory, and with each such record of users.
 func (s *State) usersOf(
 	ch *keyEntry,
-	users map[uint32][]Segment,
+	users partUsers,
 ) iter.Seq2[uint32, Pointers] {
 	return func(yield func(uint32, Pointers) bool) {
 		for seg := range s.core.clocks[ch.key] {
@@ -1195,9 +1196,9 @@ func (s *State) usersOf(
 				return
 			}
 		}
-		for key, records := range users {
+		for key, records := range users[ch.key] {
 			for _, seg := range records {
-				if seg.Clock == ch.key && !yield(key, seg.Pointers) {
+				if !yield(key, seg.Pointers) {
 					return
 				}
 			}
@@ -1215,7 +1216,7 @@ func (s *State) usersOf(
 func (s *State) freeParts(
 	ch *keyEntry,
 	d *Delete,
-	users map[uint32][]Segment,
+	users partUsers,
 	pre *Preload,
 	start, last telem.TimeStamp,
 ) []span {
@@ -1277,14 +1278,14 @@ func outside(in span, used []span) []span {
 // of the key, and claims nothing, when the claim of a bounded writer or another delete
 // reaches the range of one of keys, or when the range of one of keys holds visible
 // samples of a bounded writer that are not durable. Otherwise, while another delete of
-// one of keys is in flight, it
-// claims nothing and waits for that delete to end, then checks again on the durable
-// view that the delete leaves. It waits the same way for the claim of a BeginCuts that
-// reaches the range, and for a Check or a Replace in flight of a segment whose key or
-// clock is one of keys. A key that the state does not hold gets no claim. drops is the
-// value of Drops when the caller read the channels of keys: BeginDelete returns an
-// error that wraps channel.ErrNotFound, and claims nothing, when a later Drop took one
-// of keys before the claim, on the first check or on a check after a wait.
+// one of keys is in flight, it claims nothing and waits for that delete to end, then
+// checks again on the durable view that the delete leaves. It waits the same way for
+// the claim of a BeginCuts that reaches the range, and for a Check or a Replace in
+// flight of a segment whose key or clock is one of keys. A key that the state does not
+// hold gets no claim. drops is the value of Drops when the caller read the channels of
+// keys: BeginDelete returns an error that wraps channel.ErrNotFound, and claims
+// nothing, when a later Drop took one of keys before the claim, on the first check or
+// on a check after a wait.
 //
 // The claim of a writer that is not bounded never refuses the delete. The range of a
 // key that such a writer records ends at the newest durable sample of the recording, or
@@ -1293,16 +1294,17 @@ func outside(in span, used []span) []span {
 // left on it uses. EndOf returns the end of each key, and a key with nothing left to
 // delete gets no claim and no pointers. When the range also holds stored samples of a
 // recorded key that are newer than its recording, BeginDelete claims nothing and
-// returns
-// a channel.Error that wraps validate.ErrValidation.
+// returns a channel.Error that wraps validate.ErrValidation.
 //
 // BeginDelete also takes the free parts of clocks in the range: the stamps of each
 // clock that a key of keys uses there and that no key outside keys uses. It returns
 // them in Free. A delete that names no key takes the stamps of each clock in the range
-// that no key uses. A writer claim of a clock never refuses the delete, and the stamps
-// that it reaches are not free. Each free part takes a claim of the delete, which
-// writers wait for as they wait for the claim of a key. A clock that keys holds or that
-// the state does not hold gets no part.
+// that no key uses. A writer claim of a clock never refuses the delete. The stamps that
+// the claim of a bounded writer or of a writer against stored stamps reaches are not
+// free, and those of a clock that a live writer records are free only up to where the
+// range of the clock would end as one of keys. Each free part takes a claim of the
+// delete, which writers wait for as they wait for the claim of a key. A clock that keys
+// holds or that the state does not hold gets no part.
 func (s *State) BeginDelete(
 	keys []uint32,
 	drops uint64,
@@ -1349,8 +1351,7 @@ func (s *State) BeginIntents(keys, clocks []uint32) (*Delete, error) {
 
 // BeginDelete is State.BeginDelete for a delete that w runs, such as the repair of a
 // torn tail at a takeover: a claim of w does not refuse it. It takes its exact range,
-// so
-// the claim of any other writer in it refuses it.
+// so the claim of any other writer in it refuses it.
 func (w *Writer) BeginDelete(
 	keys []uint32,
 	drops uint64,
@@ -1367,10 +1368,9 @@ func (w *Writer) BeginDelete(
 
 // BeginCuts claims the time range from start to end of each of keys as BeginDelete
 // does, for the cuts of samples that no read can place. The cuts take their exact
-// range,
-// so the claim of any writer in it refuses them. No caller asked for them, so they
-// refuse nobody: a BeginDelete, a writer open, and a commit that reach the claim wait
-// until the delete ends. A writer that writes against the stored stamps of one of
+// range, so the claim of any writer in it refuses them. No caller asked for them, so
+// they refuse nobody: a BeginDelete, a writer open, and a commit that reach the claim
+// wait until the delete ends. A writer that writes against the stored stamps of one of
 // keys can commit against each stamp after its start. So BeginCuts returns a
 // claim.HeldError while such a writer is open from before end, and the open of one
 // waits for the delete.
@@ -1406,7 +1406,6 @@ func (s *State) beginDelete(
 		clocks: r.clocks,
 		start:  r.start,
 		end:    r.end,
-		ends:   r.ends,
 		whole:  whole,
 	}
 	if whole {
@@ -1499,7 +1498,7 @@ func (r *logDeleteRequest) endedClocks(s *State) ([]*keyEntry, error) {
 			continue
 		}
 		if r.d.whole {
-			users := map[uint32][]Segment{}
+			users := partUsers{}
 			s.core.addUsers(users, &r.d.pre, ch, r.d.start, r.d.end-1)
 			if inFlight([]*keyEntry{ch}) != nil || s.usersInFlight(ch, users) != nil {
 				return nil, errBusy
@@ -1551,11 +1550,11 @@ func (s *State) clockUsed(
 			return true
 		}
 	}
-	users := map[uint32][]Segment{}
+	users := partUsers{}
 	s.core.addUsers(users, pre, ch, telem.TimeStampMin, telem.TimeStampMax)
-	for key, records := range users {
+	for key, records := range users[ch.key] {
 		for _, seg := range records {
-			if seg.Clock == ch.key && keeps(key, seg.Pointers) {
+			if keeps(key, seg.Pointers) {
 				return true
 			}
 		}
@@ -1568,7 +1567,7 @@ func (s *State) clockUsed(
 // a check of the users of ch can find the end of ch.
 func (s *State) usersInFlight(
 	ch *keyEntry,
-	users map[uint32][]Segment,
+	users partUsers,
 ) <-chan struct{} {
 	var entries []*keyEntry
 	for seg := range s.core.clocks[ch.key] {
@@ -1576,7 +1575,7 @@ func (s *State) usersInFlight(
 			entries = append(entries, s.core.channels[seg.key])
 		}
 	}
-	for key := range users {
+	for key := range users[ch.key] {
 		if user := s.core.channels[key]; user != nil {
 			entries = append(entries, user)
 		}

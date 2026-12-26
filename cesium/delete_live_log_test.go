@@ -292,8 +292,7 @@ var _ = Describe("Check: a crash at each disk call of a delete beside a live wri
 				Expect(len(im.list)).To(BeNumerically(">", 10))
 
 				// from returns the samples up to last of a recording whose index starts
-				// at
-				// idx and whose fast channel starts at fast.
+				// at idx and whose fast channel starts at fast.
 				from := func(idx, fast, last int) [4][]int {
 					out := [4][]int{{}, {}, {}, {}}
 					for at := idx; at <= last; at++ {

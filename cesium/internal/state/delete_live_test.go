@@ -418,4 +418,70 @@ var _ = Describe("A delete while a writer records", func() {
 		open(clockWriter(100, false, 5, 6))
 		expectEnd(s, 6, all, 30)
 	})
+
+	It("Should keep the stamp of the newest sample of a slower key that a part of the "+
+		"log head holds", func() {
+		h := head(20, 10)
+		parted := state.Segment{
+			ID: 1, Clock: 5, Version: 1, DataType: 4, Length: 12, Sealed: true, Part: 7,
+			Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 3)),
+		}
+		slow := state.NewChannel(6)
+		slow.Oldest, slow.Newest, slow.PartedLast = 7, 7, 30
+		h.Channels = []*state.Channel{
+			state.NewChannel(5, state.Segment{
+				ID: 2, Clock: 5, Version: 1, DataType: 4, Length: 48, Sealed: true,
+				Pointers: state.NewPointers(pointer(1, 0, 10, 60, 0, 48, 6)),
+			}),
+			slow,
+		}
+		start(h, func(cfg *state.Config) {
+			cfg.Parts = []state.Part{{ID: 7}}
+			load := preloadOf(&s, &parted)
+			cfg.Preload = func(
+				pre []state.Preload,
+				needs state.Needs,
+			) ([]state.Preload, error) {
+				pre, err := load(pre, needs)
+				for i := range pre {
+					if pre[i].Key == 5 {
+						pre[i].Users = []state.User{{Key: 6, Segment: parted}}
+					}
+				}
+				return pre, err
+			}
+		})
+		open(clockWriter(100, false, 5, 6))
+		d := MustSucceed(s.BeginDelete([]uint32{5, 6}, s.Drops(), 0, 1000))
+		Expect(d.EndOf(6)).To(Equal(telem.TimeStamp(30)))
+		Expect(d.EndOf(5)).To(Equal(telem.TimeStamp(30)))
+		Expect(d.Release()).To(Succeed())
+	})
+
+	It("Should keep the stamps of the samples that a clock keeps on a clock of its own",
+		func() {
+			// Key 6 is on clock 5 up to 30. Key 5 then moved to clock 9, and key 6 to
+			// clock 8.
+			sealed := func(id uint64, clock uint32, p state.Pointer) state.Segment {
+				return state.Segment{
+					ID: id, Clock: clock, Version: 1, DataType: 4, Length: 24,
+					Sealed: true, Pointers: state.NewPointers(p),
+				}
+			}
+			old := pointer(1, 0, 10, 30, 0, 24, 3)
+			moved := pointer(2, 0, 40, 60, 0, 24, 3)
+			h := head(20, 10)
+			h.Channels = []*state.Channel{
+				state.NewChannel(5, sealed(1, 5, old), sealed(2, 9, moved)),
+				state.NewChannel(6, sealed(3, 5, old)),
+				state.NewChannel(9, sealed(4, 9, moved)),
+			}
+			start(h)
+			open(clockWriter(100, false, 8, 6))
+			d := MustSucceed(s.BeginDelete([]uint32{9, 5, 6}, s.Drops(), 0, 1000))
+			Expect(d.EndOf(6)).To(Equal(telem.TimeStamp(30)))
+			Expect(d.EndOf(5)).To(Equal(telem.TimeStamp(30)))
+			Expect(d.EndOf(9)).To(Equal(telem.TimeStamp(40)))
+			Expect(d.Release()).To(Succeed())
+		})
 })
