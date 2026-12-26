@@ -40,7 +40,7 @@ import {
 import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { getInputByItemLabel } from "@/testutil";
+import { dragHandle, getInputByItemLabel } from "@/testutil";
 
 interface RenderToolbarOptions {
   tableState?: Partial<Session.Table.State>;
@@ -628,6 +628,24 @@ describe("table/Toolbar", () => {
       });
     });
 
+    it("moves mixed sizes by the same amount in a drag", async () => {
+      const { height, expectSizes } = await renderSizes(CELLS);
+      const { release } = dragHandle(height, 15 + 40);
+      release();
+      await expectSizes([100, 200], [60, 80]);
+    });
+
+    it("stops mixed sizes at the smallest in a drag", async () => {
+      const { height, expectSizes } = await renderSizes(CELLS);
+      const { move, release } = dragHandle(height, -15 - 40);
+      await expectSizes([100, 200], [32, 40]);
+      move(-15 - 200);
+      await expectSizes([100, 200], [32, 32]);
+      move(-15 - 210);
+      release();
+      await expectSizes([100, 200], [32, 32]);
+    });
+
     it("takes no size under the smallest that a drag allows", async () => {
       const { width, expectSizes } = await renderSizes(["r0-c0"]);
       type(width, "5");
@@ -685,6 +703,26 @@ describe("table/Toolbar", () => {
     });
     const t = await client.tables.retrieve(key);
     expect(configOf(t, "a")).not.toHaveProperty("precision");
+  });
+
+  it("counts the cells that a section reaches among the cells that exist", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        ...createCellRow({
+          a: { variant: "text", value: "Cell A" },
+          b: { variant: "readout" },
+          c: { variant: "readout" },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b", "c", "deleted"],
+          lastSelected: "b",
+          propertiesTab: "telemetry",
+        }),
+    });
+    await screen.findByText("3 cells");
+    expect(screen.getAllByText("2 of 3")).toHaveLength(2);
   });
 
   it("stores a multi-cell staleness timeout in nanoseconds", async () => {
