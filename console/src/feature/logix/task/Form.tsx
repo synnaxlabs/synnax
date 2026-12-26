@@ -16,7 +16,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
-import { Access, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
+import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
 import { DataType, deep } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -158,6 +158,7 @@ export const createForm = <C extends Channel>({
       (planner) => [planChannels(planner, controller, channels, side)],
     );
     const ctx = PForm.useContext();
+    const client = Synnax.use();
     const { push } = PForm.useFieldList(path);
     // Another task's browser can still drag here in preview, so the list takes no drop.
     const isPreview = Task.useIsPreview();
@@ -168,6 +169,15 @@ export const createForm = <C extends Channel>({
         held.add(tagKey(tag));
         return [{ ...createChannel([]), tag, dataType }];
       });
+    };
+    // The Synnax channel can have another data type than the task stores for it.
+    const createCopy = (channels: C[], copy?: string): C => {
+      const source = Task.channelToCopy(channels, copy);
+      const key = source == null ? 0 : side.get(source);
+      const bound = key === 0 ? null : client?.channels.watch(key).getCached();
+      const created = createChannel(channels, copy);
+      const { data } = logix.dataTypeZ.safeParse(bound?.dataType.toString());
+      return data == null ? created : { ...created, dataType: data };
     };
     const addFound = Device.useAddFound({
       path,
@@ -204,7 +214,7 @@ export const createForm = <C extends Channel>({
         {!isPreview && <Controller.Browser controller={controller} />}
         <Task.Views.List
           path={path}
-          createChannel={createChannel}
+          createChannel={createCopy}
           contextMenuItems={Task.readChannelContextMenuItem}
           tareable={tareable}
           listItem={listItem}

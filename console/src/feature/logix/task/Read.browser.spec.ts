@@ -235,6 +235,35 @@ describe("Logix read task form", () => {
     expect(dataType.toString()).toBe("float64");
   });
 
+  it("should give an added channel the data type that the last one shows", async () => {
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Rate")),
+    ]);
+    const [{ channel: key }] = (await deploy(draft.key)).config.channels;
+    await client.channels.dispatch(key, [
+      channel.set({ path: ["data_type"], value: "float64" }),
+    ]);
+    await renderRead(draft.key);
+    await screen.findByText("float64");
+    fireEvent.click(screen.getByText("Add channel"));
+    await waitFor(() => expect(screen.getAllByText("float64")).toHaveLength(2));
+  });
+
+  it("should not take the channel of another task when no tag has its data type", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const first = await createDraft(client, controller.key, [createChannel(tag)]);
+    const [{ channel: key }] = (await deploy(first.key)).config.channels;
+    await client.channels.dispatch(key, [
+      channel.set({ path: ["data_type"], value: "string" }),
+    ]);
+    const second = await createDraft(client, controller.key, [createChannel(tag)]);
+    expect((await deploy(second.key)).config.channels[0].channel).not.toBe(key);
+    // The first task keeps its own, so the Driver can name the channel to fix.
+    expect((await deploy(first.key)).config.channels[0].channel).toBe(key);
+  });
+
   it("should lock the data type of a channel that the user cannot edit", async () => {
     const controller = await createController(client);
     const draft = await createDraft(client, controller.key, [

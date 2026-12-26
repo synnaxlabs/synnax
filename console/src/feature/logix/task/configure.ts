@@ -34,7 +34,7 @@ export const newChannelName = <C extends Channel>(tag: string, side: Side<C>): s
  * Plans the channel of each enabled task channel that names a tag. It keeps its own
  * channel while the controller binds it to the tag, else it takes a stored channel that
  * the controller binds to the tag, else deploying creates one. It never takes a channel
- * that another task channel holds.
+ * that another task channel holds, or one whose data type no tag has.
  */
 export const planChannels = <C extends Channel>(
   planner: Task.Planner,
@@ -61,7 +61,10 @@ export const planChannels = <C extends Channel>(
           .filter((key) => key !== own)
           .map(planner.retrieveVisible)
           .filter((ch) => ch != null)
-          .filter(({ virtual }) => !virtual),
+          .filter(
+            ({ virtual, dataType }) =>
+              !virtual && logix.dataTypeZ.safeParse(dataType.toString()).success,
+          ),
       };
     });
   planner.readNames(
