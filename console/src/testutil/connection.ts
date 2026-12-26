@@ -53,6 +53,18 @@ export const captureFetchURLs = (): (() => string[]) => {
   return () => fetchURLsOf(spy);
 };
 
+/** A Core that the Console reached before and cannot reach now. */
+export const UNREACHABLE_STATUS: connection.Status = {
+  ...connection.DEFAULT_STATUS,
+  variant: "error",
+  message: "Cannot reach Core",
+  details: {
+    ...connection.DEFAULT_STATUS.details,
+    authenticated: true,
+    reason: "unreachable",
+  },
+};
+
 export const UNLICENSED_STATUS: connection.Status = {
   ...connection.DEFAULT_STATUS,
   variant: "error",

@@ -13,3 +13,4 @@ export * from "@/platform/connection/Retry";
 export * from "@/platform/connection/Target";
 export * from "@/platform/connection/useCountdown";
 export * from "@/platform/connection/useHeldChecking";
+export * from "@/platform/connection/useKnownStatus";
