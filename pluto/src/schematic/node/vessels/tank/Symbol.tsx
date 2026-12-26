@@ -36,6 +36,7 @@ import { vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { floor } from "@/schematic/node/vessels/tank/supports";
 import { contents, level } from "@/schematic/node/vessels/tank/wall";
 import { Tube } from "@/schematic/tube";
+import { telem } from "@/telem/aether";
 import { Scale as VisScale } from "@/vis/scale";
 
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
@@ -153,7 +154,6 @@ const Filled = (props: VesselProps): ReactElement => {
     scaleVisible,
     dimensions: dims = Border.DEFAULT_DIMENSIONS,
   } = config;
-  const telem = Scale.source({ channel, rollingAverage });
   const vis = Scale.useVisProps({
     ...config,
     caretHidden: !caretVisible,
@@ -178,7 +178,7 @@ const Filled = (props: VesselProps): ReactElement => {
       config.fillColor == null
         ? color.over(wall, ground, Flow.TINT.rest)
         : resolve(config.fillColor),
-    telem,
+    telem: telem.streamChannelValue({ channel, rollingAverage }),
     aetherKey: nodeKey,
     box: box.construct(xy.translate(position ?? xy.ZERO, OVERLAP), {
       width: dims.width - OVERLAP * 2,

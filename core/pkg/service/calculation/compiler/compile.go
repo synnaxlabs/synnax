@@ -103,50 +103,6 @@ const (
 	joinKey        = "join"
 )
 
-// PreProcess compiles the expression of the calculation to discover channel references
-// and infer output types without building the full execution graph. It looks up
-// channels in snap.
-func PreProcess(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg Config,
-) (arc.Program, error) {
-	return preProcess(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(resolver.New(cfg.ChannelService, snap)),
-	)
-}
-
-func preProcess(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg Config,
-	symbols arc.SymbolResolver,
-) (arc.Program, error) {
-	ana := NewAnalyzer(symbols, snap).WithChannels(cfg.ChannelService, nil)
-	result, err := ana.AnalyzeExpression(
-		ctx,
-		cfg.Channel,
-		cfg.Calculation.Expression,
-		HasDerivative(cfg.Calculation.Operations),
-		cfg.Calculation.Reads...,
-	)
-	if err != nil {
-		return arc.Program{}, err
-	}
-	fn := ir.Function{
-		Key: calculationKey,
-		Outputs: types.Params{
-			{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
-		},
-		Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
-	}
-	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, newRoot(symbols))
-}
-
 // outputType returns the type of the output of the calculation of cfg, which result
 // analyzes: the expression's type, or the output channel's when they differ.
 func outputType(cfg Config, result AnalysisResult) types.Type {
@@ -488,21 +444,7 @@ func compileAnalyzed(
 	symbols arc.SymbolResolver,
 	result AnalysisResult,
 ) (Module, error) {
-	g := arc.Graph{
-		Functions: ir.Functions{
-			ir.Function{
-				Key: calculationKey,
-				Outputs: types.Params{
-					{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
-				},
-				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
-			},
-		},
-		Inputs: map[string]xmsgpack.EncodedJSON{},
-	}
-	addNode(&g, calculationKey, calculationKey, nil)
-	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
-	addOperations(&g, cfg.Calculation.Operations)
+	g := newGraph(cfg, outputType(cfg, result))
 	inputs, err := inputsOf(ctx, snap, cfg, symbols, result)
 	if err != nil {
 		return Module{}, err
@@ -553,6 +495,27 @@ func compileAnalyzed(
 		}
 	}
 	return mod, nil
+}
+
+// newGraph returns the graph that computes the calculation of cfg, whose expression has
+// the type output, and writes its channel. It does not hold the reads.
+func newGraph(cfg Config, output types.Type) arc.Graph {
+	g := arc.Graph{
+		Functions: ir.Functions{
+			ir.Function{
+				Key: calculationKey,
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: output},
+				},
+				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
+			},
+		},
+		Inputs: map[string]xmsgpack.EncodedJSON{},
+	}
+	addNode(&g, calculationKey, calculationKey, nil)
+	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
+	addOperations(&g, cfg.Calculation.Operations)
+	return g
 }
 
 // timeOutput returns deps with output, the one write of deps, in a group of its own on

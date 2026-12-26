@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,7 +20,6 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -44,9 +42,7 @@ var _ = Describe("Strict retrieve", func() {
 		top           channel.Channel
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-		))
+		u = CreateUser(ctx, db, layer)
 		shown = createChannelGroup(ctx, UniqueChannelName())
 		hidden = createChannelGroup(ctx, UniqueChannelName())
 		name, solo = UniqueChannelName(), UniqueChannelName()
@@ -61,10 +57,11 @@ var _ = Describe("Strict retrieve", func() {
 				Delete(ctx, inShown.Key(), inHidden.Key(), alone.Key(), top.Key())).
 				To(Succeed())
 		})
-		grantOn(
+		GrantRetrieve(
 			ctx,
-			u.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
+			db,
+			layer,
+			u,
 			resource.ID{Type: resource.TypeChannel},
 			shown.ResourceID(),
 		)
@@ -196,13 +193,12 @@ var _ = Describe("Strict retrieve", func() {
 	Describe("A subject that cannot retrieve the channel it names", func() {
 		var v user.User
 		BeforeEach(func(ctx SpecContext) {
-			v = MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
-			grantOn(
+			v = CreateUser(ctx, db, layer)
+			GrantRetrieve(
 				ctx,
-				v.ResourceID(),
-				[]access.Action{access.ActionRetrieve},
+				db,
+				layer,
+				v,
 				shown.ResourceID(),
 				channel.ResourceID(alone.Key()),
 			)

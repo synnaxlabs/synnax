@@ -9,12 +9,15 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
@@ -67,6 +70,17 @@ synnax::channel::Channel create_virtual_channel(
 synnax::channel::Channel create_stored_channel(
     const synnax::Synnax &client,
     const x::telem::DataType &data_type = x::telem::FLOAT32_T
+);
+
+/// @brief a channel transport that answers from a list of responses.
+using ChannelRetrieve = freighter::testutil::
+    UnaryClient<grpc::channel::RetrieveRequest, ::api::channel::pb::RetrieveResponse>;
+
+/// @returns a transport that answers as many retrieves as calls says, each with
+/// channels, and throws on the next one.
+std::shared_ptr<ChannelRetrieve> channel_retrieve(
+    const std::vector<synnax::channel::Channel> &channels,
+    std::size_t calls = 1
 );
 
 /// @brief sends body to the Core's HTTP API at path as the test user, for a route that

@@ -302,8 +302,8 @@
   them. A readout keeps the level it stores. A readout beside a symbol stores none, so
   it is always h4.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
-- With no data a readout shows two dashes in gray l9, never a blank box. A table cell, a
-  setpoint, and an input stay blank.
+- With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
+  fill the quiet color of its units. A setpoint and an input of a schematic stay blank.
 - The color of a name's entry fills the strip under the box, and the person's fill,
   stroke, and text color always stay. An entry with no color leaves the strip empty. An
   enumeration with no colors has no strip. The box is as wide as the longest name, so it
@@ -348,7 +348,13 @@
   stale value fades it to 40%. The name and the units stay level with a number until
   they would touch the bar. A visible sparkline hides the units, because the number then
   has no fixed place beside them. A cell has no unknown badge: a sample that matches no
-  entry shows as its number.
+  entry shows as its number. With no data it shows the dashes of a readout, and so does
+  the state beside a setpoint or a select.
+- A table cell shows the stale badge as a 12 px tab in its top left corner, on a solid
+  background, and the text keeps its color and place. It is smaller than the badge of a
+  symbol and stays inside the cell, because the cell beside it is another value. A cell
+  with a deleted channel says so and has no stale badge. Rejected: a staleness color,
+  because it looks the same as a color that a person picks or a redline.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.

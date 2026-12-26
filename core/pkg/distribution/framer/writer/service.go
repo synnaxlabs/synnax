@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -431,27 +430,7 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
-	seg.InFrom(req)
-	seg.OutTo(res)
-	seg.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
-		confluence.RecoverWithErrOnPanic(),
-	)
-	return &Writer{
-		Clocks:    picked,
-		cfg:       cfg,
-		requests:  req,
-		responses: res,
-		shutdown:  signal.NewHardShutdown(sCtx, cancel),
-	}, nil
+	return New(ctx, seg, cfg, picked, s.cfg.Instrumentation), nil
 }
 
 // PickedClocks maps each stored channel of a writer to the clock that storage picked

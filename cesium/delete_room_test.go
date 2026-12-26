@@ -14,7 +14,6 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,7 +24,6 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // segmentRoom is the disk space that segment files share.
@@ -171,32 +169,19 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 			stamps[i] = telem.TimeStamp(first+i) * telem.SecondTS
 			values[i] = int64(first + i)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Types: testutil.Types(
-				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				testutil.Channel{Key: key, Index: idx, DataType: telem.Int64T},
+		Expect(commitOn(
+			ctx, db, idx, stamps[0],
+			testutil.Types(withIndex(idx, key, telem.Int64T)...),
+			telem.MultiFrame(
+				keys,
+				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
 			),
-			Clock: idx,
-			Start: stamps[0],
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			keys,
-			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		)).To(Succeed())
 	}
 	// files returns the size of each segment file of key.
 	files := func(key cesium.ChannelKey) map[string]int64 {
 		GinkgoHelper()
-		out := make(map[string]int64)
-		for _, info := range MustSucceed(mem.List(channelKeyToPath(key))) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				out[info.Name()] = info.Size()
-			}
-		}
-		return out
+		return segmentFiles(mem, key)
 	}
 	// file returns the name in room of the one segment file of key.
 	file := func(key cesium.ChannelKey) string {

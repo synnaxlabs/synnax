@@ -312,6 +312,15 @@ function Invoke-User([string]$script) {
     }
 }
 
+# Puts a shortcut on the desktop, with the name that the Console uses.
+function Add-Shortcut([string]$target) {
+    $path = "$([Environment]::GetFolderPath('Desktop'))\Synnax.lnk"
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+    $link.TargetPath = $target
+    $link.Save()
+    return $path
+}
+
 function Get-Hash([string]$path) { return (Get-FileHash $path).Hash }
 
 $admin = ([Security.Principal.WindowsPrincipal](
@@ -629,7 +638,10 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     Assert (Test-Path $update) "the updates before this check left no $update"
     # Uninstall-Core also waits until this file is gone.
     Set-Content "$synnax.waiting" "A Core that waits"
+    $shortcut = Add-Shortcut "$env:SystemRoot\notepad.exe"
     Uninstall-Core
+    Assert (Test-Path $shortcut) "the uninstaller removed the shortcut of the Console"
+    Remove-Item $shortcut
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (-not (Test-Path $update)) "the uninstaller left $update"
@@ -719,8 +731,10 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Invoke-Core "service", "stop"
     Edit-Core { Set-Content $synnax "no program" }
+    $shortcut = Add-Shortcut $synnax
     # This also waits until the service is gone.
     Uninstall-Core
+    Assert (-not (Test-Path $shortcut)) "the uninstaller left the shortcut of the Core"
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (Test-Path $data) "the uninstaller removed the data"
@@ -738,6 +752,15 @@ Test-Check "A fresh silent install does not read the old default config file" {
     $null = Wait-Core $newVersion
 }
 
+Test-Check "A silent install with /NOAUTOSTART leaves the start to a person" {
+    Uninstall-Core
+    $code = Install-Core $New "/S /NOAUTOSTART"
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    $mode = (Get-Core).StartMode
+    Assert ($mode -eq "Manual") "the start mode of the service is '$mode', not 'Manual'"
+}
+
 Test-Check "A silent install with /NOSERVICE leaves no service" {
     $code = Install-Core $New "/S /NOSERVICE"
     Assert ($code -eq 0) "the installer exited with $code, not 0"
@@ -752,6 +775,25 @@ Test-Check "An install that cannot replace the Core exits with an error" {
     try { $code = Install-Core $New } finally { $lock.Close() }
     Assert ($code -ne 0) "the installer kept the old file, but the exit code is 0"
     Assert ($null -eq (Get-Core)) "the installer made a service of the old file"
+}
+
+Test-Check "An install waits until Windows frees the Core" {
+    # The installer tries for 10 seconds, so the lock ends before it gives up.
+    $holder = Start-Job -ArgumentList $synnax {
+        param($path)
+        $file = [IO.File]::Open($path, "Open", "Read", "Read")
+        "locked"
+        Start-Sleep -Seconds 6
+        $file.Close()
+    }
+    try {
+        while (-not (Receive-Job $holder)) {
+            Assert ($holder.State -in "NotStarted", "Running") "the lock failed"
+            Start-Sleep -Milliseconds 50
+        }
+        $code = Install-Core $New "/S /NOSERVICE"
+    } finally { $holder | Remove-Job -Force }
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
 }
 
 Test-Check "A fresh install that fails exits with an error" {

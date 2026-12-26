@@ -9,7 +9,7 @@
 
 import "@/panel/Panel.css";
 
-import { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useResize } from "@synnaxlabs/lyra/hooks";
@@ -266,15 +266,13 @@ export const Panel = (): ReactElement => {
                 onClick={() => change({ type: "cancel_update" })}
               >
                 <Icon.Time />
-                Cancel update to {update?.to}…
-                <Text.Text
-                  el="span"
-                  level="small"
-                  color={9}
-                  className={CSS.BE("panel", "end")}
-                >
-                  Waiting
-                </Text.Text>
+                Cancel update to {update?.to}
+                <span className={CSS.BE("panel", "end")}>
+                  <Text.Text el="span" level="small" color={9}>
+                    Waiting
+                  </Text.Text>
+                  <Change.Lock />
+                </span>
               </Menu.Item>
             ) : (
               Core.canAsk("update", core) && (

@@ -30,6 +30,7 @@ const documentZ = z.object({
   model: modelZ,
   ports: portsZ,
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Device>, action: patch.Action): HandlerResult =>

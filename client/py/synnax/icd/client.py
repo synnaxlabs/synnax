@@ -15,6 +15,7 @@ from pydantic import BaseModel, field_serializer
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
+from synnax import project as project_
 from synnax.exceptions import PathError, UnexpectedError
 from synnax.icd import actions_gen
 from synnax.icd.types_gen import (
@@ -96,6 +97,7 @@ class Client:
         *,
         name: str,
         messages: list[Message] | None = None,
+        project: project_.Key | None = None,
     ) -> ICD: ...
 
     @overload
@@ -110,13 +112,16 @@ class Client:
         *,
         name: str = "",
         messages: list[Message] | None = None,
+        project: project_.Key | None = None,
     ) -> ICD | list[ICD]:
         """Create one or more ICDs.
 
         :param icds: A single ICD or a list of them. When omitted, an ICD is created
-            from the ``name`` and ``messages`` keyword arguments.
+            from the ``name``, ``messages``, and ``project`` keyword arguments.
         :param name: The name of the ICD to create when ``icds`` is omitted.
         :param messages: The messages of the ICD to create when ``icds`` is omitted.
+        :param project: The key of the project that holds the ICD when ``icds`` is
+            omitted. When None, the ICD is Core-wide.
         :returns: The created ICD, or a list of created ICDs when ``icds`` is a list.
         :raises ValidationError: If an ICD with the same key exists, or if an ICD or one
             of its messages breaks a rule of its schema. Problems that ``check`` finds
@@ -124,7 +129,13 @@ class Client:
         """
         is_single = not isinstance(icds, list)
         if icds is None:
-            icds = [ICD(name=name, messages=messages if messages is not None else [])]
+            icds = [
+                ICD(
+                    name=name,
+                    messages=messages if messages is not None else [],
+                    project=project,
+                )
+            ]
         req = _CreateRequest(icds=normalize(icds))
         res = self._client.send("/icd/create", req, _CreateResponse)
         return res.icds[0] if is_single else res.icds
@@ -217,6 +228,7 @@ class Client:
         self,
         *,
         key: Key,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -231,6 +243,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -246,6 +259,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -278,6 +292,7 @@ class Client:
         must match every field. A plain ``key`` returns one ICD.
 
         :param key: Keeps ICDs with this key.
+        :param projects: Keeps the ICDs of any of these projects.
         :param and_: Keeps ICDs that match every filter in the list.
         :param or_: Keeps ICDs that match any filter in the list.
         :param not_: Keeps ICDs that do not match the filter.

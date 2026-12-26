@@ -272,6 +272,7 @@ describe("Schematic named colors", () => {
       client,
       additionalRegistry: REGISTRY,
       telemFactories: [new telemTest.TestFactory()],
+      controlled: true,
     });
   });
 

@@ -38,6 +38,7 @@ message StatusDetails {
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
 message Task {
+  reserved 9;
   // key is the unique identifier for this task.
   string key = 1;
   // rack is the key of the rack this task deploys to. Absent for a draft that has not
@@ -90,6 +91,7 @@ message RackKeySet {
 
 // Where is a filter that selects tasks.
 message Where {
+  reserved 12;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

@@ -15,38 +15,11 @@ import (
 	"os"
 	"slices"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
-
-// noChannelError returns the error of a call that names key when db holds no channel
-// with key. The error wraps ErrMetaInvalid when Open skipped the directory of key, and
-// ErrChannelNotFound otherwise. The caller holds db.mu.
-func (db *DB) noChannelError(key ChannelKey) error {
-	if db.mu.skippedDirs.Contains(key) {
-		return channel.Wrap(key, errors.Wrap(
-			ErrMetaInvalid,
-			"Open skipped the directory of the channel",
-		))
-	}
-	return channel.Wrap(key, channel.ErrNotFound)
-}
-
-// deleteRunning reports whether the delete of key has not finished. The caller holds
-// db.mu.
-func (db *DB) deleteRunning(key ChannelKey) bool {
-	return db.mu.deleting.Contains(key) || db.engine.dropping(key)
-}
-
-// gone reports whether Open skipped key, or a delete of it has not finished. The
-// samples of such a key can still be visible in the state.
-func (db *DB) gone(key ChannelKey) bool {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	return db.mu.skippedDirs.Contains(key) || db.deleteRunning(key)
-}
 
 // StoredKey is a channel key that the DB holds files for.
 type StoredKey struct {
@@ -68,8 +41,9 @@ type StoredKey struct {
 // with segments or part records, each deleted key whose files have not gone, each
 // directory that an older Core wrote for a virtual channel, and each channel directory
 // that Open skipped or found torn. It leaves out a directory that holds only the files
-// of an undone pointer log layout. A deleted key leaves the list once Run takes it out
-// of the state, while a read may still hold its segment files.
+// of an undone pointer log layout. A deleted key leaves the list once its files have
+// gone, but for those that an undo or a repair set aside. From then on, a write can
+// make the key again.
 //
 // A part that it cannot read goes to the error handler with an error that wraps
 // ErrPartReadFailed, and the Users that only that part names can stay out. A caller
@@ -79,16 +53,18 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	var keys []StoredKey
 	users, err := db.engine.clockUsers()
 	if err != nil {
 		return nil, err
 	}
 	for key := range db.engine.state.Keys() {
-		if db.mu.deleting.Contains(key) || db.mu.skippedDirs.Contains(key) ||
-			db.mu.torn.Contains(key) || !db.engine.known(key) {
+		if db.engine.keys.deleting.Contains(key) ||
+			db.engine.keys.skipped.Contains(key) ||
+			db.engine.keys.torn.Contains(key) ||
+			!db.engine.known(key) {
 			continue
 		}
 		keys = append(keys, StoredKey{
@@ -97,18 +73,28 @@ func (db *DB) Keys() ([]StoredKey, error) {
 			Users: slices.Sorted(maps.Keys(users[key])),
 		})
 	}
-	for key := range db.mu.deleting {
+	for key := range db.engine.keys.deleting {
 		keys = append(keys, StoredKey{Key: key, Deleted: true})
 	}
-	// After its Drop, a key leaves deleting while a read can still hold its
-	// directory.
-	for _, key := range db.engine.droppingKeys() {
-		if !db.mu.deleting.Contains(key) && !db.mu.torn.Contains(key) &&
-			!db.engine.known(key) {
+	listed := func(key ChannelKey) bool {
+		return db.engine.keys.deleting.Contains(key) ||
+			db.engine.keys.torn.Contains(key) || db.engine.known(key)
+	}
+	// After its Drop, a key leaves deleting while a read can still hold its directory.
+	// The key is torn once a removal left that directory.
+	waiting, left := db.engine.droppingKeys()
+	for key := range waiting {
+		if !listed(key) {
 			keys = append(keys, StoredKey{Key: key, Deleted: true})
 		}
 	}
-	for key := range db.mu.skippedDirs {
+	torn := slices.Collect(maps.Keys(db.engine.keys.torn))
+	for key := range left {
+		if !listed(key) {
+			torn = append(torn, key)
+		}
+	}
+	for key := range db.engine.keys.skipped {
 		size, err := db.dirSize(key, func(name string) bool {
 			return name == meta.File || mayHoldSamples(name)
 		})
@@ -117,7 +103,7 @@ func (db *DB) Keys() ([]StoredKey, error) {
 		}
 		keys = append(keys, StoredKey{Key: key, Size: size})
 	}
-	for key := range db.mu.torn {
+	for _, key := range torn {
 		size, err := db.dirSize(key, mayHoldSamples)
 		if err != nil {
 			return nil, err
@@ -134,7 +120,7 @@ func (db *DB) dirSize(
 	key ChannelKey,
 	counts func(name string) bool,
 ) (telem.Size, error) {
-	files, err := db.fs.List(keyToDirName(key))
+	files, err := db.fs.List(names.Dir(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -156,5 +142,5 @@ const oldCounterFile = "counter.domain"
 // mayHoldSamples reports whether a file with name in a channel directory can hold
 // samples or tell of some, which any file that no layout names can.
 func mayHoldSamples(name string) bool {
-	return name != channelFile && name != meta.File && name != oldCounterFile
+	return name != names.Channel && name != meta.File && name != oldCounterFile
 }

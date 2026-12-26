@@ -401,6 +401,47 @@ TEST(ConvertTest, Float32KeepsNaNAndInfinity) {
     EXPECT_TRUE(std::isinf(converted.at<float>(1)));
 }
 
+/// @brief it should convert one number to the type of the target.
+TEST(ConvertSampleTest, Converts) {
+    EXPECT_EQ(
+        ASSERT_NIL_P(convert(SampleValue(std::int16_t{-7}), FLOAT64_T)),
+        SampleValue(-7.0)
+    );
+    EXPECT_EQ(
+        ASSERT_NIL_P(convert(SampleValue(2.9F), INT32_T)),
+        SampleValue(std::int32_t{2})
+    );
+    EXPECT_EQ(
+        ASSERT_NIL_P(convert(SampleValue(0.5), BOOLEAN_T)),
+        SampleValue(std::uint8_t{1})
+    );
+    EXPECT_EQ(
+        ASSERT_NIL_P(convert(SampleValue(std::uint8_t{0}), BOOLEAN_T)),
+        SampleValue(std::uint8_t{0})
+    );
+}
+
+/// @brief it should fail on a number that the target does not hold.
+TEST(ConvertSampleTest, OutOfRange) {
+    const auto err = convert(SampleValue(std::int32_t{300}), UINT8_T).second;
+    ASSERT_MATCHES(err, OUT_OF_RANGE);
+    EXPECT_EQ(err.data(), "value 300 is out of range of uint8");
+    ASSERT_OCCURRED_AS_P(
+        convert(SampleValue(std::numeric_limits<double>::quiet_NaN()), INT64_T),
+        OUT_OF_RANGE
+    );
+}
+
+/// @brief it should fail on text, on a timestamp, and on a target that is not a number.
+TEST(ConvertSampleTest, NotNumbers) {
+    const auto err = convert(SampleValue(std::string("a")), FLOAT32_T).second;
+    ASSERT_OCCURRED_AS(err, CONVERSION_ERROR);
+    EXPECT_EQ(err.data(), "cannot convert the sample to float32");
+    ASSERT_OCCURRED_AS_P(convert(SampleValue(Timestamp(1)), INT64_T), CONVERSION_ERROR);
+    ASSERT_OCCURRED_AS_P(convert(SampleValue(1.0), STRING_T), CONVERSION_ERROR);
+    ASSERT_OCCURRED_AS_P(convert(SampleValue(1.0), TIMESTAMP_T), CONVERSION_ERROR);
+}
+
 /// @brief it should return a sample converted to the type.
 TEST(ValueAsTest, Converts) {
     EXPECT_EQ(
