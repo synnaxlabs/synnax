@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/spatial"
-	"github.com/synnaxlabs/x/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
@@ -57,41 +57,33 @@ func benchDocument(count int) string {
 // openBench opens a schematic service on an in-memory database that holds one project.
 func openBench(b *testing.B) (*gorp.DB, *schematic.Service, project.Key) {
 	b.Helper()
+	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	db := gorp.Wrap(memkv.New())
-	stop := testutil.GoRun(ctx, db.Run)
-	closer := io.MultiCloser{}
+	stop := GoRun(ctx, db.Run)
+	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: channeltestutil.NameRules(),
+	}))
+	enums := MustSucceed(enumeration.OpenService(ctx, enumeration.ServiceConfig{
+		DB: db,
+	}))
+	projects := MustSucceed(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+	svc := MustSucceed(schematic.OpenService(ctx, schematic.ServiceConfig{
+		DB:          db,
+		Group:       groups,
+		ImEx:        imex.NewService(),
+		Enumeration: enums,
+	}))
 	b.Cleanup(func() {
-		if err := errors.Join(closer.Close(), stop(), db.Close()); err != nil {
+		services := io.MultiCloser{groups, enums, projects, svc}
+		if err := errors.Join(services.Close(), stop(), db.Close()); err != nil {
 			b.Error(err)
 		}
 	})
-	open := func(c interface{ Close() error }, err error) {
-		if err != nil {
-			b.Fatal(err)
-		}
-		closer = append(closer, c)
-	}
-	groupSvc, err := group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
-		NameRules: channeltestutil.NameRules(),
-	})
-	open(groupSvc, err)
-	enumSvc, err := enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db})
-	open(enumSvc, err)
-	open(color.OpenService(ctx, color.ServiceConfig{DB: db, Group: groupSvc}))
-	projectSvc, err := project.OpenService(ctx, project.ServiceConfig{DB: db})
-	open(projectSvc, err)
-	svc, err := schematic.OpenService(ctx, schematic.ServiceConfig{
-		DB:          db,
-		Group:       groupSvc,
-		ImEx:        imex.NewService(),
-		Enumeration: enumSvc,
-	})
-	open(svc, err)
 	proj := project.Project{Name: "bench"}
-	if err = db.WithTx(ctx, func(tx gorp.Tx) error {
-		return projectSvc.NewWriter(tx).Create(ctx, &proj)
+	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		return projects.NewWriter(tx).Create(ctx, &proj)
 	}); err != nil {
 		b.Fatal(err)
 	}
