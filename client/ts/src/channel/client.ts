@@ -256,6 +256,9 @@ export class Channel {
   }
 }
 
+/** Options for {@link Client.retrieve}. */
+export interface RetrieveOptions extends ProjectOptions, query.FetchOptions {}
+
 /** Options for {@link Client.lookUp}. */
 export interface LookUpOptions extends ProjectOptions {
   /** Asks for the path of each channel. */
@@ -610,7 +613,7 @@ export class Client extends query.Retriever<
    */
   override async retrieve(
     params: Key | Name | RetrieveSingleParams | OneParams,
-    options?: ProjectOptions,
+    options?: RetrieveOptions,
   ): Promise<Channel>;
 
   /**
@@ -631,7 +634,7 @@ export class Client extends query.Retriever<
    */
   override async retrieve(
     params: PrimitiveParams | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
-    options?: ProjectOptions,
+    options?: RetrieveOptions,
   ): Promise<Channel[]>;
 
   override async retrieve(
@@ -641,7 +644,7 @@ export class Client extends query.Retriever<
       | RetrieveSingleParams
       | OneParams
       | query.RequestInput<typeof retrieveParamsZ>,
-    { project }: ProjectOptions = {},
+    { project, ...options }: RetrieveOptions = {},
   ): Promise<Channel | Channel[]> {
     if (typeof params === "object" && !Array.isArray(params)) {
       // A key needs no project.
@@ -650,30 +653,44 @@ export class Client extends query.Retriever<
           "a query takes the key of a project as its own field, not as an option",
         );
       // The branches narrow params onto different base overloads.
-      if (isOneParams(params)) return await super.retrieve(params);
-      return await super.retrieve(params);
+      if (isOneParams(params)) return await super.retrieve(params, options);
+      return await super.retrieve(params, options);
     }
-    if (typeof params === "number") return await super.retrieve({ key: params });
-    if (typeof params === "string")
-      return (await this.lookUp([params], { project }))[0];
+    if (typeof params === "number")
+      return await super.retrieve({ key: params }, options);
+    if (typeof params === "string") {
+      const [found] = await this.lookUp([params], { project });
+      options.signal?.throwIfAborted();
+      return found;
+    }
     const refs = lookups(params);
     if (refs.some((l) => typeof l === "string")) {
-      const unit = await this.projectKey(project);
-      const cached = this.lookUpCached(refs, false, unit);
-      if (cached != null) return unique.by(cached, ({ key }) => key);
-      const payloads = await this.fetchWithPaths({
-        where: listWhere(refs),
-        project: unit,
-      });
-      // In one project, a path finds at most one channel.
-      const shared = unit == null ? sharedPath(refs, payloads) : undefined;
-      // The Core writes the error, since it names the project of each channel.
-      if (shared != null) await this.lookUp([shared]);
-      return inLookupOrder(refs, payloads).map((p) => this.sugar(stripComposed(p)));
+      const found = await this.listAtPaths(refs, project);
+      options.signal?.throwIfAborted();
+      return found;
     }
     const keys = (refs as Key[]).filter((k) => k !== 0);
     if (keys.length === 0) return [];
-    return await super.retrieve({ where: { key: { in: keys } } });
+    return await super.retrieve({ where: { key: { in: keys } } }, options);
+  }
+
+  /** @returns the channels of a list of keys and paths, each once, in list order. */
+  private async listAtPaths(
+    refs: Lookup[],
+    project?: project.Lookup,
+  ): Promise<Channel[]> {
+    const unit = await this.projectKey(project);
+    const cached = this.lookUpCached(refs, false, unit);
+    if (cached != null) return unique.by(cached, ({ key }) => key);
+    const payloads = await this.fetchWithPaths({
+      where: listWhere(refs),
+      project: unit,
+    });
+    // In one project, a path finds at most one channel.
+    const shared = unit == null ? sharedPath(refs, payloads) : undefined;
+    // The Core writes the error, since it names the project of each channel.
+    if (shared != null) await this.lookUp([shared]);
+    return inLookupOrder(refs, payloads).map((p) => this.sugar(stripComposed(p)));
   }
 
   /**

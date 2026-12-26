@@ -188,7 +188,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   async lookUpKey(lookup: Lookup): Promise<Key> {
     if (typeof lookup === "object") return zod.parse(projectZ, lookup).key;
     if (keyZ.safeParse(lookup).success) return lookup;
-    const found = await this.retrieve({ where: { name: lookup } });
+    const found = await this.retrieve({ where: { name: { eq: lookup } } });
     if (found.length === 0) throw new NotFoundError(`project ${lookup} not found`);
     if (found.length > 1)
       throw new MultipleFoundError(

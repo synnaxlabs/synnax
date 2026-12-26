@@ -56,7 +56,7 @@ describe("a channel lookup in a project", () => {
     it("should find a Core-wide path by a filter in a project", async () => {
       const { ch, path } = await createInFolder();
       const found = await client.channels.retrieve({
-        where: { path },
+        where: { path: { eq: path } },
         project: proj.key,
       });
       expect(found.map(({ key }) => key)).toEqual([ch.key]);
@@ -65,10 +65,18 @@ describe("a channel lookup in a project", () => {
     it("should refuse a project given as an option of a query", async () => {
       await expect(
         client.channels.retrieve(
-          { where: { path: "pressure.pt_01" } },
+          { where: { path: { eq: "pressure.pt_01" } } },
           { project: proj.key },
         ),
       ).rejects.toThrow(ValidationError);
+    });
+
+    it("should reject an aborted read of a path", async () => {
+      const { path } = await createInFolder();
+      const reason = new Error("aborted");
+      const opts = { project: proj.key, signal: AbortSignal.abort(reason) };
+      await expect(client.channels.retrieve(path, opts)).rejects.toBe(reason);
+      await expect(client.channels.retrieve([path], opts)).rejects.toBe(reason);
     });
 
     it("should delete a Core-wide path in a project", async () => {
@@ -120,7 +128,8 @@ describe("a channel lookup in a project", () => {
       ["lookUp", (path, project) => client.channels.lookUp([path], { project })],
       [
         "filter",
-        (path, project) => client.channels.retrieve({ where: { path }, project }),
+        (path, project) =>
+          client.channels.retrieve({ where: { path: { eq: path } }, project }),
       ],
       ["delete", (path, project) => client.channels.delete(path, { project })],
       ["read", (path, project) => client.read(tr, [path], { project })],

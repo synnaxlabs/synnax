@@ -104,6 +104,19 @@ class TestChannelProject:
         client.delete(data.name, tr, project=project)
         assert len(client.read(tr, data.name, project=project)) == 0
 
+    def test_control(self, client: sy.Synnax, project: sy.project.Project) -> None:
+        """Should take and read the control of a channel by its path in a project."""
+        ch, path = in_folder(client)
+        with client.control.acquire(
+            "Fridge", read=None, write=path, project=project
+        ) as ctrl:
+            ctrl[path] = 1.5
+            state = client.control.retrieve(name=path, project=project)
+            assert state is not None
+            assert state.resource == ch.key
+            (listed,) = client.control.retrieve(names=[path], project=project)
+            assert listed.resource == ch.key
+
     @pytest.mark.parametrize(
         "call",
         [
@@ -119,6 +132,10 @@ class TestChannelProject:
             lambda c, p: c.read_latest(p, project=MISSING),
             lambda c, p: c.times_with_data(TR, p, project=MISSING),
             lambda c, p: c.delete(p, TR, project=MISSING),
+            lambda c, p: c.control.acquire("", read=p, write=None, project=MISSING),
+            lambda c, p: c.control.acquire("", read=None, write=p, project=MISSING),
+            lambda c, p: c.control.retrieve(name=p, project=MISSING),
+            lambda c, p: c.control.retrieve(names=[p], project=MISSING),
         ],
         ids=[
             "retrieve",
@@ -133,6 +150,10 @@ class TestChannelProject:
             "read_latest",
             "times_with_data",
             "delete_samples",
+            "acquire_read",
+            "acquire_write",
+            "control_state",
+            "control_states",
         ],
     )
     def test_missing_project(
