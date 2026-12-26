@@ -173,8 +173,8 @@ func (l Listener) localAddresses() ([]string, error) {
 		}
 		return addresses, nil
 	}
-	ip, err := netip.ParseAddr(l.Address.Host)
-	if err != nil {
+	ip, ok := l.hostIP()
+	if !ok {
 		return nil, nil
 	}
 	if local, err := xnet.IsLocal(ip); err != nil || !local {
@@ -189,8 +189,15 @@ func (l Listener) includesLoopback() bool {
 	if l.Address.Host == "" || l.Address.Host == "localhost" {
 		return true
 	}
+	ip, ok := l.hostIP()
+	return ok && ip.IsUnspecified()
+}
+
+// hostIP returns the host of l as an IP address, and an IPv4 address in IPv6 form as
+// IPv4. ok is false when the host is a name or empty.
+func (l Listener) hostIP() (ip netip.Addr, ok bool) {
 	ip, err := netip.ParseAddr(l.Address.Host)
-	return err == nil && ip.Unmap().IsUnspecified()
+	return ip.Unmap(), err == nil
 }
 
 // sharesPorts is true on a system that binds a port on every interface while another

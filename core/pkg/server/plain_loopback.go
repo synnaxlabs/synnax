@@ -13,7 +13,6 @@ import (
 	"context"
 	"io"
 	"net"
-	"net/netip"
 
 	"github.com/soheilhy/cmux"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
@@ -35,8 +34,7 @@ func (l Listener) PlainLoopbackHost() (host string, ok bool) {
 	if l.includesLoopback() {
 		return loopbackHost, true
 	}
-	ip, err := netip.ParseAddr(l.Address.Host)
-	if err != nil || !ip.Unmap().IsLoopback() {
+	if ip, ok := l.hostIP(); !ok || !ip.IsLoopback() {
 		return "", false
 	}
 	return l.Address.Host, true
