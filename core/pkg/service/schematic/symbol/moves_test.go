@@ -95,13 +95,15 @@ var _ = Describe("Moves", func() {
 				ctx context.Context,
 				snap gorp.Snapshot,
 				key symbol.Key,
-			) (s *symbol.Symbol, err error) {
-				s = new(symbol.Symbol)
-				err = svc.NewRetrieve().
+			) (*symbol.Symbol, error) {
+				var s symbol.Symbol
+				if err := svc.NewRetrieve().
 					Where(symbol.MatchKeys(key)).
-					Entry(s).
-					Exec(ctx, snap)
-				return s, err
+					Entry(&s).
+					Exec(ctx, snap); err != nil {
+					return nil, err
+				}
+				return &s, nil
 			},
 			Location: func(s *symbol.Symbol) (*group.Key, *project.Key) {
 				return s.Group, s.Project

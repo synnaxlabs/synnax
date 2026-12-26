@@ -145,13 +145,15 @@ var _ = Describe("Moves", Ordered, func() {
 				ctx context.Context,
 				snap gorp.Snapshot,
 				key color.Key,
-			) (n *color.Named, err error) {
-				n = new(color.Named)
-				err = layer.Color.NewRetrieve().
+			) (*color.Named, error) {
+				var n color.Named
+				if err := layer.Color.NewRetrieve().
 					Where(color.MatchKeys(key)).
-					Entry(n).
-					Exec(ctx, snap)
-				return n, err
+					Entry(&n).
+					Exec(ctx, snap); err != nil {
+					return nil, err
+				}
+				return &n, nil
 			},
 			Location: func(n *color.Named) (*group.Key, *project.Key) {
 				return n.Group, n.Project

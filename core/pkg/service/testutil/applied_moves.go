@@ -409,8 +409,8 @@ func (s *appliedMoves[K, E, A, W]) itDeletesWithProject() {
 				return s.m.Projects.NewWriter(tx).Delete(ctx, dest.Key)
 			})).To(gomega.Succeed())
 			for _, deleted := range []K{grouped.GorpKey(), ungrouped.GorpKey()} {
-				_, err := s.m.Retrieve(ctx, s.m.DB, deleted)
-				gomega.Expect(err).To(gomega.MatchError(query.ErrNotFound))
+				gomega.Expect(s.m.Retrieve(ctx, s.m.DB, deleted)).Error().
+					To(gomega.MatchError(query.ErrNotFound))
 			}
 			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.BeNil())
 			gomega.Expect(s.projectOf(ctx, s.other)).To(gomega.Equal(&s.m.Project))
