@@ -21,6 +21,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 1rem;
     padding: 0 1rem;
     background: color-mix(in srgb, var(--pluto-gray-l8) 40%, var(--pluto-gray-l0));
 
@@ -28,10 +29,11 @@
     box-shadow: 0 0 0 var(--pluto-border-width) var(--haul-over-border-color);
 }
 
-/* New rows and columns show where the add controls sit. */
+/* New rows and columns show where the add controls sit, and cover the fill handle. */
 .pluto-table-surface:has(.pluto-table-preview__cell) {
     & .pluto-table-frame__add-row,
-    & .pluto-table-frame__add-col {
+    & .pluto-table-frame__add-col,
+    & .pluto-table-frame__fill-handle {
         visibility: hidden;
     }
 }
