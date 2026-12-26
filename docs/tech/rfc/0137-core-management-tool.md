@@ -267,8 +267,9 @@ would bring the bundle, the login, and the update path of the Console to a windo
 five buttons. Two native programs, Win32 and AppKit, were rejected: they double the work
 and cannot share the look.
 
-`Mark` and the Windows title bar buttons move from the Console to Lyra, because two
-programs now draw them.
+`Mark` moves from the Console to Lyra, because two programs now draw it. Windows draws
+the title bar of the window, and the border and corners of the panel, in the colors of
+the theme.
 
 ### 5.1 What it shows
 

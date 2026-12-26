@@ -34,9 +34,7 @@ const renderWindow = (
     check: vi.fn(),
     checkRelease: vi.fn(),
     chooseFile: vi.fn(),
-    closeWindow: vi.fn(),
     dismissUpdate: vi.fn(),
-    minimizeWindow: vi.fn(),
     openConsole: vi.fn(),
     saveCertificate: vi.fn(),
     showIcon: vi.fn(),
@@ -769,21 +767,15 @@ describe("Window", () => {
   });
 
   describe("title bar", () => {
-    it("should leave the window buttons to macOS", () => {
+    it("should draw a title for the buttons of macOS", () => {
       renderWindow(pretendSnapshot(), "macos");
-      expect(screen.queryByRole("group", { name: "Window controls" })).toBeNull();
+      expect(screen.getByText("Synnax Core")).toBeTruthy();
     });
 
-    it("should draw the window buttons on Windows, with no maximize", () => {
-      const { closeWindow, minimizeWindow } = renderWindow(
-        pretendSnapshot(),
-        "windows",
-      );
-      expect(screen.queryByRole("button", { name: "Maximize" })).toBeNull();
-      fireEvent.click(button("Minimize"));
-      expect(minimizeWindow).toHaveBeenCalledOnce();
-      fireEvent.click(button("Close"));
-      expect(closeWindow).toHaveBeenCalledOnce();
+    it("should leave the title bar to Windows", () => {
+      renderWindow(pretendSnapshot(), "windows");
+      expect(screen.queryByText("Synnax Core")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     });
   });
 });

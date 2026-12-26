@@ -11,4 +11,4 @@ import { CSS as Base } from "@synnaxlabs/lyra/css";
 
 export const { cls } = Base;
 
-export const { B, BE, BEM } = Base.newBEM("manager");
+export const { B, BE, BEM, BM } = Base.newBEM("manager");

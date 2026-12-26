@@ -36,13 +36,9 @@ func (db *DB) timeOfClock(
 	if err := db.restartError(); err != nil {
 		return 0, err
 	}
-	db.mu.RLock()
-	gone := db.mu.skippedDirs.Contains(source) || db.deleteRunning(source)
-	var err error
-	if gone {
-		err = db.noChannelError(source)
-	}
-	db.mu.RUnlock()
+	db.engine.keys.RLock()
+	err := db.engine.usable(source)
+	db.engine.keys.RUnlock()
 	if err != nil {
 		return 0, refuse(err)
 	}

@@ -262,11 +262,15 @@ func hostPlatform() release.Platform {
 func (c *change) check(ctx context.Context, to string) (bool, error) {
 	from := c.update.From
 	if version.Compare(to, from) < 0 {
+		undo := "run `synnax update undo`"
+		if c.StateDir != "" {
+			undo = "open the Synnax Core window or " + undo
+		}
 		return false, errors.Newf(
-			"Core %s is older than the installed Core %s. To go back, run `synnax "+
-				"update undo`.",
+			"Core %s is older than the installed Core %s. To go back, %s.",
 			to,
 			from,
+			undo,
 		)
 	}
 	if c.Installation.Data == "" {

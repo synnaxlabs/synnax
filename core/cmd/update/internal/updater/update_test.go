@@ -757,8 +757,13 @@ var _ = Describe("Update", func() {
 					HaveField("Error", HaveValue(Equal(err.Error()))),
 				)))
 			},
-			Entry("an older version", "0.59.0", func() {},
-				"Core 0.59.0 is older than the installed Core 0.60.0."),
+			Entry(
+				"an older version",
+				"0.59.0",
+				func() {},
+				"Core 0.59.0 is older than the installed Core 0.60.0. To go back, open "+
+					"the Synnax Core window or run `synnax update undo`.",
+			),
 			Entry(
 				"the installed version, which does not serve yet",
 				"0.60.0",

@@ -196,8 +196,16 @@ const Actions = (): ReactElement | null => {
 
 /** What a click on the icon opens: the state of the Core, and what to do with it. */
 export const Panel = (): ReactElement => {
-  const { change, check, closePanel, hideIcon, openConsole, openWindow, resizePanel } =
-    Native.useBridge();
+  const {
+    platform,
+    change,
+    check,
+    closePanel,
+    hideIcon,
+    openConsole,
+    openWindow,
+    resizePanel,
+  } = Native.useBridge();
   const core = Native.useCore();
   const { title } = Core.describe(core);
   const { condition, state, latest, update } = core;
@@ -235,7 +243,7 @@ export const Panel = (): ReactElement => {
       role="menu"
       tabIndex={-1}
       aria-label={`Synnax Core: ${title}`}
-      className={CSS.B("panel")}
+      className={CSS.cls(CSS.B("panel"), CSS.BM("panel", platform))}
       onKeyDown={handleKeyDown}
     >
       <Header />

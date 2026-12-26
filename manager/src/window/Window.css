@@ -20,10 +20,6 @@
     height: 42px;
 }
 
-.manager-window__bar--windows {
-    padding-left: 4rem;
-}
-
 .manager-window__question {
     display: flex;
     flex-direction: column;
