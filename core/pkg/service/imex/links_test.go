@@ -163,6 +163,17 @@ var _ = Describe("Links", func() {
 				To(HaveKeyWithValue("color", BeEquivalentTo(7)))
 		})
 
+		It("Should replace invalid UTF-8, as the read of a file does", func() {
+			var file imex.Envelope
+			Expect(imex.Codec.Decode([]byte("{\"version\":1,\"type\":\"linked\","+
+				"\"name\":\"Feed\",\"color\":\"red\",\"owner\":\"\xff\"}"), &file)).
+				To(Succeed())
+			got := MustSucceed(file.MapLinks(links, upper))
+			Expect(MustSucceed(got.Decode[linked]())).To(Equal(linked{
+				Name: "Feed", Color: "RED", Owner: "\uFFFD",
+			}))
+		})
+
 		It("Should return the error of change", func() {
 			env := encoded(full)
 			file := read(string(MustSucceed(json.Marshal(env))))

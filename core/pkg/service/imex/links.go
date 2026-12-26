@@ -61,13 +61,16 @@ func (e *Envelope) MapLinks(
 	change func(l Link, at []string, text string) (to string, keep bool, err error),
 ) (Envelope, error) {
 	c := *e
+	var err error
 	if e.encoded != nil {
-		var err error
 		c.encoded, err = mapLinks(e.encoded, links, nil, change)
-		return c, err
+	} else {
+		err = c.setRaw(mapLinks(e.raw, links, nil, change))
 	}
-	err := c.setRaw(mapLinks(e.raw, links, nil, change))
-	return c, err
+	if err != nil {
+		return Envelope{}, err
+	}
+	return c, nil
 }
 
 // setRaw replaces the body of an unmarshaled envelope.
@@ -198,8 +201,10 @@ func (e *Envelope) Keep(
 		return Envelope{}, err
 	}
 	c := *e
-	err = c.setRaw(keep(e.raw, from, omit, links))
-	return c, err
+	if err = c.setRaw(keep(e.raw, from, omit, links)); err != nil {
+		return Envelope{}, err
+	}
+	return c, nil
 }
 
 // whole returns e with every field that Encode omitted, and the path of each of them.
@@ -346,7 +351,7 @@ func childrenOf(v jsontext.Value) ([]child, error) {
 // joined returns the object or the list that holds children.
 func joined(kind jsontext.Kind, children []child) (jsontext.Value, error) {
 	var b bytes.Buffer
-	enc := jsontext.NewEncoder(&b)
+	enc := jsontext.NewEncoder(&b, decodeOptions)
 	end := jsontext.EndObject
 	begin := jsontext.BeginObject
 	if kind == '[' {
