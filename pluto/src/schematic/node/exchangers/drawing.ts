@@ -576,6 +576,7 @@ const plateFin = (sizing: Sizing): Exchanger => {
 
 /** GAP is how far a line that passes under another stops short of each side of it. */
 const GAP = 3;
+
 /** Sizing holds the widths of the pipes at a node's handles, in pixels on the canvas,
  * and how many of those pixels a unit of the drawing takes. */
 interface Sizing {
@@ -1116,7 +1117,7 @@ const specOf = (
   behavior: Sketch.Behavior,
   centered: boolean,
 ): schematic.symbol.Spec => {
-  const [X, Y] = [Math.max(-e.x0, e.x1), Math.max(-e.y0, e.y1)];
+  const [X, Y] = [n(Math.max(-e.x0, e.x1)), n(Math.max(-e.y0, e.y1))];
   const box = centered ? { x0: -X, x1: X, y0: -Y, y1: Y } : {};
   const laid = Sketch.layout(Sketch.snap({ ...e, ...box }));
   return Sketch.createBuiltin(laid, {

@@ -37,7 +37,7 @@ export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
       part: "knob-on",
       when: ON,
       hidden: false,
-      fill: { type: "contrast", state: "active" },
+      fill: { type: "contrast", state: Custom.ACTIVE },
     },
   ],
 });
