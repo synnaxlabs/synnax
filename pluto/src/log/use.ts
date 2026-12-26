@@ -49,6 +49,7 @@ export interface UseProps
         | "channelColors"
         | "position"
         | "searchedTo"
+        | "jumpStatus"
       >,
       "visible"
     >,
@@ -82,6 +83,7 @@ export interface UseReturn {
     release: () => void;
     selectAll: () => void;
     clearSelection: () => void;
+    jump: (direction: log.Direction) => void;
   };
 }
 

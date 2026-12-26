@@ -63,6 +63,20 @@ const toHTMLBlob = (lines: log.Line[]): Blob => {
   return new Blob([html], { type: "text/html" });
 };
 
+export interface JumpContextValue {
+  /** Pauses the log and moves its view to the next match in direction. */
+  jump: (direction: log.Direction) => void;
+  status: log.JumpStatus;
+}
+
+const [JumpContext, useJumpContext] = context.create<JumpContextValue>({
+  displayName: "Log.JumpContext",
+  providerName: "Log.Base",
+});
+
+/** Returns how to jump between the search matches of the surrounding log. */
+export const useJump = (): JumpContextValue => useJumpContext("Log.useJump");
+
 const PARTIAL_DESCRIPTION =
   "The copy holds only the lines the log keeps in memory, not every stored value.";
 
@@ -92,7 +106,7 @@ export const Base = ({
   timestampPrecision,
   timeZone,
   channels,
-  search,
+  search: query,
   emptyContent = EMPTY_CONTENT,
   color,
   telem,
@@ -114,7 +128,7 @@ export const Base = ({
     timestampPrecision,
     timeZone,
     channels,
-    search,
+    search: query,
     color,
     telem,
     hold,
@@ -133,6 +147,7 @@ export const Base = ({
     selectionEmpty,
     unseen,
     searchedTo,
+    jumpStatus,
   } = state;
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
@@ -309,7 +324,9 @@ export const Base = ({
             }
           >
             {empty && emptyContent}
-            {children}
+            <JumpContext value={{ jump: methods.jump, status: jumpStatus }}>
+              {children}
+            </JumpContext>
           </SearchedToContext>
         </UnseenContext>
       </div>

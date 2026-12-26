@@ -28,10 +28,19 @@ const roles = new RoleClients(client);
 
 const stateZ = z.looseObject({});
 
-// The real worker needs a canvas. The log renders its controls without one.
-class WorkerStub extends aether.Leaf<typeof stateZ> {
+const methodsZ = {
+  jump: z.function({ input: z.tuple([z.string()]), output: z.void() }),
+};
+
+// The real worker needs a canvas. This one pauses on a jump and finds no match.
+class WorkerStub extends aether.Leaf<typeof stateZ, {}, typeof methodsZ> {
   static readonly TYPE = "log";
   override schema = stateZ;
+  override methods = methodsZ;
+
+  jump(_: string): void {
+    this.setState((s) => ({ ...s, scrolling: true, jumpStatus: "none" }));
+  }
 }
 
 const REGISTRY = { [WorkerStub.TYPE]: WorkerStub, ...POINTER_REGISTRY };
@@ -157,6 +166,111 @@ describe("log/Controls search", () => {
     expect(await screen.findByText("Invalid regex")).toBeDefined();
   });
 
+  it("should pause the log on a jump and show when no match is left", async () => {
+    const { key, store } = await renderLog(ContentInPointer, {
+      additionalRegistry: REGISTRY,
+    });
+    await openSearch("err");
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+    expect(await screen.findByText("No more matches")).toBeDefined();
+    expect(documentIn(store.getState()[Session.Log.SLICE_NAME], key)?.hold).toBe(true);
+  });
+
+  it("should jump from the previous and next buttons", async () => {
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    fireEvent.click(screen.getByRole("button", { name: "Previous match" }));
+    expect(await screen.findByText("No more matches")).toBeDefined();
+  });
+
+  // Returns a registry whose worker records the direction of each jump.
+  const recording = (directions: string[]): aether.ComponentRegistry => {
+    class Recorder extends WorkerStub {
+      override jump(direction: string): void {
+        directions.push(direction);
+      }
+    }
+    return { [Recorder.TYPE]: Recorder, ...POINTER_REGISTRY };
+  };
+
+  it("should jump to the next match from the button and Enter", async () => {
+    const directions: string[] = [];
+    await renderLog(ContentInPointer, { additionalRegistry: recording(directions) });
+    await openSearch("err");
+    fireEvent.click(screen.getByRole("button", { name: "Next match" }));
+    await waitFor(() => expect(directions).toEqual(["next"]));
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+    await waitFor(() => expect(directions).toEqual(["next", "next"]));
+  });
+
+  it("should jump to the previous match on Shift+Enter", async () => {
+    const directions: string[] = [];
+    await renderLog(ContentInPointer, { additionalRegistry: recording(directions) });
+    await openSearch("err");
+    fireEvent.keyDown(screen.getByLabelText("Search text"), {
+      key: "Enter",
+      shiftKey: true,
+    });
+    await waitFor(() => expect(directions).toEqual(["previous"]));
+  });
+
+  it("should wait before it shows a read", async () => {
+    class Reading extends WorkerStub {
+      override jump(): void {
+        this.setState((s) => ({ ...s, scrolling: true, jumpStatus: "reading" }));
+      }
+    }
+    await renderLog(ContentInPointer, {
+      additionalRegistry: { [Reading.TYPE]: Reading, ...POINTER_REGISTRY },
+    });
+    await openSearch("err");
+    vi.useFakeTimers();
+    try {
+      fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+      await act(async () => await vi.advanceTimersByTimeAsync(150));
+      expect(screen.queryByText("Reading stored lines")).toBeNull();
+      await act(async () => await vi.advanceTimersByTimeAsync(100));
+      expect(screen.queryByText("Reading stored lines")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("should show while a jump reads stored lines", async () => {
+    class Reading extends WorkerStub {
+      override jump(): void {
+        this.setState((s) => ({ ...s, scrolling: true, jumpStatus: "reading" }));
+      }
+    }
+    await renderLog(ContentInPointer, {
+      additionalRegistry: { [Reading.TYPE]: Reading, ...POINTER_REGISTRY },
+    });
+    await openSearch("err");
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+    expect(await screen.findByText("Reading stored lines")).toBeDefined();
+  });
+
+  it("should hide a read once the jump finds no match", async () => {
+    class Reading extends WorkerStub {
+      override jump(): void {
+        this.setState((s) => ({
+          ...s,
+          scrolling: true,
+          jumpStatus: s.jumpStatus === "reading" ? "none" : "reading",
+        }));
+      }
+    }
+    await renderLog(ContentInPointer, {
+      additionalRegistry: { [Reading.TYPE]: Reading, ...POINTER_REGISTRY },
+    });
+    await openSearch("err");
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+    expect(await screen.findByText("Reading stored lines")).toBeDefined();
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+    expect(await screen.findByText("No more matches")).toBeDefined();
+    expect(screen.queryByText("Reading stored lines")).toBeNull();
+  });
+
   it("should keep the row 1 buttons in place when the search opens", async () => {
     await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     const toggle = await searchToggle();
@@ -280,9 +394,9 @@ describe("log/Controls search", () => {
 
   it("should keep a copy in the search box from reaching the log", async () => {
     const onCopy = vi.fn();
-    const InLog = (): ReactElement =>
+    const InPage = (): ReactElement =>
       createElement("div", { onCopy }, createElement(ContentInPointer));
-    await renderLog(InLog, { additionalRegistry: REGISTRY });
+    await renderLog(InPage, { additionalRegistry: REGISTRY });
     await openSearch("err");
     fireEvent.copy(screen.getByLabelText("Search text"));
     expect(onCopy).not.toHaveBeenCalled();

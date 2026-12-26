@@ -29,6 +29,7 @@ export const DEFAULT_STATE = {
   selectionEndChar: -1,
   selectionEmpty: false,
   searchedTo: "",
+  jumpStatus: "",
 };
 
 const LINES = [
@@ -48,6 +49,7 @@ export interface AetherSetup {
   release: Mock;
   selectAll: Mock;
   clearSelection: Mock;
+  jump: Mock;
 }
 
 /**
@@ -68,6 +70,7 @@ export const createAetherSetup =
       release: vi.fn(),
       selectAll: vi.fn(),
       clearSelection: vi.fn(),
+      jump: vi.fn(),
     };
     use.mockReturnValue(["test-key", state, setState, methods]);
     return { setState, state, ...methods };
