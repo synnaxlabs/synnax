@@ -172,10 +172,9 @@ interface Found {
 const FOUND = new WeakMap<readonly unknown[], Found>();
 
 /**
- * Finds the entry with the given key in a list whose entries have one key each. An
- * entry that is a string is its own key. The searches of one list read each entry once
- * and remember where it is, which matters when an entry is slow to read, as in an Immer
- * draft.
+ * Finds the entry with the given key in a list whose keys are unique. A string entry is
+ * its own key. The searches of one list read each entry once and remember where it is,
+ * which matters when an entry is slow to read, as in an Immer draft.
  * @returns the index of the entry, or -1 if the list has none.
  */
 export const indexOfKey = (list: readonly unknown[], key: string): number => {
