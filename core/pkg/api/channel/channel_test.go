@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1418,6 +1419,30 @@ var _ = Describe("Service", func() {
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
 							Name:     &filter.String{Eq: new(other.Name)},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a name in another case and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{
+								Eq:              new(strings.ToUpper(other.Name)),
+								CaseInsensitive: true,
+							},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a name with its prefix and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{
+								Eq:         new(other.Name),
+								StartsWith: new(prefix),
+							},
 							DataType: float32Only(),
 						}
 					},
