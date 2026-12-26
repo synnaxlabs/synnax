@@ -90,7 +90,9 @@ const AutomationControls = () => {
       drifted={drifted}
       redeployTooltip={redeployTooltip(changes, rackChanged)}
       hideActions={!canControl}
-      disabled={!bound}
+      disabledReason={
+        bound ? undefined : "No Driver selected. Select a Driver to run the automation."
+      }
       onDeploy={onStart}
       onStop={onStop}
       settings={

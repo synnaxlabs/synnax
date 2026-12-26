@@ -28,19 +28,24 @@ export const StartStopButton = ({
   deploys = false,
   onClick,
   statusVariant,
+  tooltip,
   ...props
-}: StartStopButtonProps): ReactElement => (
-  <Button.Button
-    status={statusVariant ?? (running ? "error" : undefined)}
-    // The first click turns Start into Stop, so a double click must not also stop.
-    onClick={(e) => {
-      if (e.detail <= 1) onClick();
-    }}
-    size="medium"
-    variant="filled"
-    tooltip={running ? "Stop" : deploys ? "Deploy and start" : "Start"}
-    {...props}
-  >
-    {running ? <Icon.Stop /> : <Icon.Play />}
-  </Button.Button>
-);
+}: StartStopButtonProps): ReactElement => {
+  const name = running ? "Stop" : deploys ? "Deploy and start" : "Start";
+  return (
+    <Button.Button
+      status={statusVariant ?? (running ? "error" : undefined)}
+      // The first click turns Start into Stop, so a double click must not also stop.
+      onClick={(e) => {
+        if (e.detail <= 1) onClick();
+      }}
+      size="medium"
+      variant="filled"
+      aria-label={name}
+      tooltip={tooltip ?? name}
+      {...props}
+    >
+      {running ? <Icon.Stop /> : <Icon.Play />}
+    </Button.Button>
+  );
+};
