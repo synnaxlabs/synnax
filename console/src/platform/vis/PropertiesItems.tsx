@@ -19,7 +19,7 @@ export interface PropertiesItemsProps<Category extends string> {
   /** Whether the selection has properties to copy. */
   copyable: boolean;
   /** The categories that a paste would change, in the order of the Properties tabs. */
-  pastable: Category[];
+  categories: Category[];
   /** The name of each category. */
   names: Record<Category, string>;
   onCopy: () => void;
@@ -31,7 +31,7 @@ export interface PropertiesItemsProps<Category extends string> {
 export const PropertiesItems = <Category extends string>({
   commands,
   copyable,
-  pastable,
+  categories,
   names,
   onCopy,
   onPaste,
@@ -43,7 +43,7 @@ export const PropertiesItems = <Category extends string>({
         Copy properties
       </Menu.Item>
     )}
-    {pastable.length > 0 && (
+    {categories.length > 0 && (
       <Menu.Sub itemKey="pasteProperties" textValue="Paste properties">
         <Menu.SubTrigger>
           <Icon.Paste />
@@ -59,7 +59,7 @@ export const PropertiesItems = <Category extends string>({
               All
             </Menu.Item>
             <Menu.Divider />
-            {pastable.map((c) => (
+            {categories.map((c) => (
               <Menu.Item key={c} itemKey={c} onClick={() => onPaste(c)}>
                 {names[c]}
               </Menu.Item>

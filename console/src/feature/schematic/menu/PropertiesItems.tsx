@@ -39,7 +39,7 @@ export const PropertiesItems = (): ReactElement | null => {
     <Vis.PropertiesItems
       commands={PROPERTIES_COMMANDS}
       copyable={copyable}
-      pastable={pastable}
+      categories={pastable}
       names={Category.NAMES}
       onCopy={() => copy(keys)}
       onPaste={(c) => paste(keys, c == null ? Category.KEYS : [c])}
