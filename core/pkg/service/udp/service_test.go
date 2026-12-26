@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
@@ -43,7 +44,7 @@ var _ = Describe("Service", func() {
 		}))
 		ic = icd.ICD{Name: "Pump"}
 		Expect(services.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return services.ICD.NewWriter(tx).Create(ctx, &ic)
+			return icdtestutil.Create(ctx, tx, services.ICD, &ic)
 		})).To(Succeed())
 	})
 

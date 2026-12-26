@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/x/payload"
 )
@@ -48,7 +49,7 @@ func createICD(ctx context.Context, messages ...icd.Message) icd.ICD {
 	GinkgoHelper()
 	ic := icd.ICD{Name: "Plant", Messages: messages}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 	})).To(Succeed())
 	return ic
 }

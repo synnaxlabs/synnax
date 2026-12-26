@@ -207,7 +207,7 @@ func withUncheckedTLS(c *camera.Camera) {
 func withLogin(ctx context.Context, password string) func(*camera.Camera) {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Camera password"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte(password))

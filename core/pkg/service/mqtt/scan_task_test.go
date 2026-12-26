@@ -73,7 +73,7 @@ func withTLS(trust tls.ServerTrustVariant) func(*mqttbroker.Broker) {
 func createCA(ctx context.Context, caFile string) certificate.Key {
 	GinkgoHelper()
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
-		Base: certificate.Base{Name: "Broker CA"},
+		Base: certificate.Base{Name: uuid.New().String()},
 		Pem:  string(MustSucceed(os.ReadFile(filepath.Clean(caFile)))),
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -102,7 +102,7 @@ func replaceCA(ctx context.Context, ca certificate.Key, caFile string) {
 func createPassword(ctx context.Context, value string) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Broker password"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
@@ -325,7 +325,7 @@ var _ = Describe("Scan task", func() {
 				scan(ctx)
 				// The Core cannot read a file secret of another rack.
 				file := secret.Secret{Variant: secret.FileSecret{
-					Base:     secret.Base{Name: "Broker password file"},
+					Base:     secret.Base{Name: uuid.New().String()},
 					Filename: "password.txt",
 					Rack:     rackKey,
 				}}
@@ -385,7 +385,7 @@ var _ = Describe("Scan task", func() {
 				login := func(password string) func(*mqttbroker.Broker) {
 					GinkgoHelper()
 					s := secret.Secret{Variant: secret.StoredSecret{
-						Base: secret.Base{Name: "Broker password"},
+						Base: secret.Base{Name: uuid.New().String()},
 					}}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(password))
@@ -1221,7 +1221,7 @@ var _ = Describe("Scan task", func() {
 				},
 				func(ctx context.Context, b *mqttbroker.Broker) {
 					s := secret.Secret{Variant: secret.StoredSecret{
-						Base: secret.Base{Name: "Broker password"},
+						Base: secret.Base{Name: uuid.New().String()},
 					}}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return secretSvc.NewWriter(tx).Create(ctx, &s, []byte("wrong"))

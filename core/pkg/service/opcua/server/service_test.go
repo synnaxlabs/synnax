@@ -83,7 +83,7 @@ var _ = Describe("Service", func() {
 			key = []byte(keyPEM)
 		}
 		c := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "PLC"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  certPEM,
 		}}
 		Expect(e.certs.NewWriter(tx).Create(ctx, &c, key)).To(Succeed())
@@ -96,7 +96,7 @@ var _ = Describe("Service", func() {
 			keyFile = new("plc.key")
 		}
 		c := certificate.Certificate{Variant: certificate.FileCertificate{
-			Base:           certificate.Base{Name: "PLC file"},
+			Base:           certificate.Base{Name: uuid.New().String()},
 			Path:           "/etc/plc.pem",
 			PrivateKeyFile: keyFile,
 			Rack:           e.racks.EmbeddedKey,
@@ -107,7 +107,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "PLC password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(e.secret.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -671,7 +671,7 @@ var _ = Describe("Service", func() {
 		other := rack.Rack{Name: "Other"}
 		Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "PLC password"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "plc",
 			Rack:     other.Key,
 		}}

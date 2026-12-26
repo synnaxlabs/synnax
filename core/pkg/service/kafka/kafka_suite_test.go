@@ -341,7 +341,7 @@ func createCluster(ctx context.Context, props kafka.Properties) kcluster.Cluster
 	}
 	if plain, ok := props.Sasl.Variant.(kafka.PlainSASL); ok {
 		password := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Cluster password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return secretSvc.NewWriter(tx).Create(

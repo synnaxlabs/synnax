@@ -10,6 +10,8 @@
 package environment_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -45,7 +47,7 @@ var _ = Describe("Retrieve", func() {
 				return err
 			}
 			apiKey := secret.Secret{Variant: secret.StoredSecret{
-				Base: secret.Base{Name: "Sift API key"},
+				Base: secret.Base{Name: uuid.New().String()},
 			}}
 			if err := secrets.NewWriter(tx).
 				Create(ctx, &apiKey, []byte("key")); err != nil {

@@ -31,7 +31,11 @@ var _ = Describe("Retrieve", func() {
 		GinkgoHelper()
 		keys := make([]panel.Key, n)
 		for i := range keys {
-			p := panel.Panel{Name: "test", Root: leafNode(), Project: &proj.Key}
+			p := panel.Panel{
+				Name:    uuid.New().String(),
+				Root:    leafNode(),
+				Project: &proj.Key,
+			}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			keys[i] = p.Key
 		}

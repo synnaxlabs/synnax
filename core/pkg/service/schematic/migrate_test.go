@@ -1383,26 +1383,29 @@ var _ = Describe("Imported v13 state overrides", func() {
 			svc := openService(ctx, db)
 			upgraded := lookOf(ctx, db, old.Key)
 			imported := lookOf(ctx, db, importFile(ctx, db, svc, old, all))
-			outcome := func(l look) string {
+			// The upgrade took the names that the import gives, so each name that the
+			// import makes ends in this number.
+			const number = " (1)"
+			outcome := func(l look, enumeration string) string {
 				switch {
 				case l.symbol.Key != sym.Key:
 					return "copy"
-				case l.entries.Name != sym.Name:
+				case l.entries.Name != enumeration:
 					return "enumeration"
 				}
 				return "symbol"
 			}
-			Expect(outcome(upgraded)).To(Equal(want))
-			Expect(outcome(imported)).To(Equal(want))
+			Expect(outcome(upgraded, sym.Name)).To(Equal(want))
+			Expect(outcome(imported, sym.Name+number)).To(Equal(want))
 			if want == "copy" {
 				Expect(imported.symbol.Key).ToNot(Equal(upgraded.symbol.Key))
-				Expect(imported.symbol.Name).To(Equal(upgraded.symbol.Name))
+				Expect(imported.symbol.Name).To(Equal(upgraded.symbol.Name + number))
 				Expect(imported.symbol.Group).To(Equal(upgraded.symbol.Group))
 				Expect(drawing(imported.symbol.Data, imported.entries.Entries)).
 					To(Equal(drawing(upgraded.symbol.Data, upgraded.entries.Entries)))
 				return
 			}
-			Expect(imported.entries.Name).To(Equal(upgraded.entries.Name))
+			Expect(imported.entries.Name).To(Equal(upgraded.entries.Name + number))
 			Expect(imported.entries.Entries).To(Equal(upgraded.entries.Entries))
 		},
 		Entry("overrides equal to the symbol", plain, plain.States, "symbol"),
