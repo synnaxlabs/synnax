@@ -738,6 +738,17 @@ describe("value/aether/Value", () => {
       expect(set(1.5).point).toBe(point);
     });
 
+    it("should let the place of a number go while only NaN arrives", () => {
+      const { frame, set, source } = show(100);
+      frame();
+      set(NaN);
+      for (let i = 0; i < 12; i++) {
+        vi.advanceTimersByTime(1_000);
+        source.setValue(NaN);
+      }
+      expect(set(1.5).x).toBe(show(1.5).frame().x);
+    });
+
     it("should ask for a frame to center again when no more numbers arrive", () => {
       const { frame, set, recorder } = show(100);
       frame();

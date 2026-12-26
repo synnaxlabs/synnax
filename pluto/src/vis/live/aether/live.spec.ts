@@ -10,8 +10,9 @@
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
-import type { aether } from "@/aether/aether";
+import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
@@ -20,6 +21,7 @@ import { diagram } from "@/vis/diagram/aether";
 import { fade } from "@/vis/fade/aether";
 import { gauge } from "@/vis/gauge/aether";
 import type { live } from "@/vis/live/aether";
+import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 import { scale } from "@/vis/scale/aether";
 import { stringValue } from "@/vis/stringValue/aether";
@@ -203,5 +205,47 @@ describe.each(PARTS)("Live under %s", (_, part) => {
     expect(frames()).toEqual([]);
     h.unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+const viewZ = z.object({ name: z.string() });
+
+// Takes the frame requests below it with a new controller in each update.
+class View extends aether.Composite<typeof viewZ> {
+  static readonly TYPE = "View";
+  static readonly z = viewZ;
+  override schema = viewZ;
+  readonly asked: string[] = [];
+
+  override afterUpdate(ctx: aether.Context): void {
+    const { name } = this.state;
+    render.control(ctx, (reason) => this.asked.push(`${name} ${reason}`));
+  }
+}
+
+describe("Live", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  // The staleness registration outlives an update, and the requestor does not.
+  it("should ask the newest requestor for a frame when it goes stale", () => {
+    const source = telemTest.source(0);
+    const state = {
+      box: BOX,
+      stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
+      telem: telemTest.numberSourceSpec(source),
+    };
+    const h = renderAether(View, {
+      state: { name: "first" },
+      render: canvasTest.record(),
+      registry: value.REGISTRY,
+      children: { v: { type: value.Value.TYPE, state } },
+    });
+    h.setState({ name: "second" });
+    h.setChildState("v", value.Value.TYPE, { ...state, faded: true });
+    source.setValue(1);
+    h.component.asked.length = 0;
+    vi.advanceTimersByTime(1250);
+    expect(h.component.asked).toEqual(["second data"]);
   });
 });

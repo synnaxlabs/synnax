@@ -317,6 +317,15 @@ describe("remote", () => {
       await expect.poll(() => source.value().data, POLL).toBe(7);
     });
 
+    it("should read a sample that is a bigint as a number", async () => {
+      const core = createCore();
+      const { key } = core.index;
+      const source = createNumber(connect(core), key);
+      await expect
+        .poll(() => source.value().data, POLL)
+        .toBe(Number(newest(core, key).at(-1)));
+    });
+
     it("should read a numeric channel as text", async () => {
       const core = createCore();
       const { key } = core.data[0];
@@ -612,6 +621,15 @@ describe("remote", () => {
       expect(await push()).toBe(NEWEST + 0.5);
       expect(await push()).toBe(NEWEST + 1);
       expect(await push()).toBe(NEWEST + 2);
+    });
+
+    it("should keep the end and the count of the newest sample", async () => {
+      const { core, key, source, push } = await setup(3);
+      const { appended = 0 } = source.value();
+      await push();
+      const { end, appended: next } = source.value();
+      expect(end).toEqual(newest(core, key).timeRange.end);
+      expect(next).toBe(appended + 1);
     });
 
     it("should read NaN until a NaN sample leaves the average", async () => {

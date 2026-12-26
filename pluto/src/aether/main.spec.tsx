@@ -990,11 +990,11 @@ describe("Aether Main", () => {
         registry: { [ReportLeaf.TYPE]: ReportLeaf },
       });
       const rendered: number[] = [];
-      const Double = ({ x, label }: { x: number; label?: string }) => {
+      const Double = (props: { x: number; label?: string }) => {
         const { reported } = Aether.useControlled({
           type: ReportLeaf.TYPE,
           schema: stateZ,
-          props: { x, label },
+          props,
           select: ({ doubled }) => ({ doubled }),
         });
         rendered.push(reported.doubled);
@@ -1002,7 +1002,7 @@ describe("Aether Main", () => {
       };
       const draw = (x: number, label?: string) => (
         <Aether.Provider worker={mainSide}>
-          <Double x={x} label={label} />
+          <Double x={x} {...(label != null && { label })} />
         </Aether.Provider>
       );
       const { rerender } = render(draw(1, "a"));
@@ -1033,6 +1033,12 @@ describe("Aether Main", () => {
       await set(5);
       expect(leaf.state).toEqual({ x: 5, doubled: 2, count: 0 });
       expect(rendered).toEqual([0, 2, 2]);
+    });
+
+    it("should clear a prop that the caller leaves out", async () => {
+      const { leaf, set } = await mount();
+      await set(1);
+      expect(leaf.state.label).toBeUndefined();
     });
 
     it("should push nothing on a render with equal props", async () => {

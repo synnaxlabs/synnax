@@ -257,7 +257,9 @@ export class Value
       source: this.state.telem,
       // A set width can cut the decimals of a number, which then rounds from its value.
       look: (v) => (this.state.group?.width == null ? this.format(v) : v),
-      onRepeat: () => {
+      onRepeat: (v) => {
+        // No number shows, so the room that the last one took expires.
+        if (Number.isNaN(v)) return;
         const now = TimeStamp.now();
         i.recentWhole.renew(now);
         i.recentExponent.renew(now);
