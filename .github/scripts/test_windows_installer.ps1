@@ -171,8 +171,8 @@ function Assert-NoTool {
 }
 
 # Fails when the list of installed programs has another version of the Core.
-function Assert-Listed([string]$version) {
-    $now = (Get-ItemProperty $listed).DisplayVersion
+function Assert-Listed([string]$version, [string]$entry = $listed) {
+    $now = (Get-ItemProperty $entry).DisplayVersion
     Assert ($now -eq $version) "Windows lists Core '$now', not Core $version"
 }
 
@@ -919,6 +919,21 @@ Test-Check "An updated Core starts by itself once its port is free" {
     Assert ((Wait-Core $newVersion 150).cluster_key -eq $cluster) `
         "the cluster key changed, so the Core started with new data"
     Wait-Tool $newVersion
+}
+
+Test-Check "An update with no installer keeps the entry of the last stable release" {
+    Uninstall-Core
+    $null = Install-Core $Stable
+    & $synnax service install --data $data --auto-start --insecure
+    Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
+    $null = Wait-Core $stableVersion
+    $update = Invoke-Core "update", "--file", $newCore
+    Assert ($update.Code -eq 0) "the update exited with $($update.Code)"
+    $null = Wait-Core $newVersion
+    Wait-Tool $newVersion
+    # The uninstaller of the last stable release deletes only its own entry.
+    Assert-Listed $newVersion $listedBefore
+    Assert (-not (Test-Path $listed)) "Windows lists the Core twice"
 }
 
 if ($failed) {

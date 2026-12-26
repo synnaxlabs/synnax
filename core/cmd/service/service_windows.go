@@ -250,10 +250,6 @@ func tool() (manager.Tool, error) {
 	return manager.System(filepath.Dir(binary)), nil
 }
 
-// listed is the entry of the Core in the list of installed programs of Windows, which
-// the installer of the Core makes.
-const listed = `Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax Core`
-
 // listVersion makes Windows list the installed Core as version v. Only an installer
 // does that by itself, and an update or an undo has none. A Core with no installer has
 // no entry, and gets none.
@@ -261,17 +257,31 @@ func listVersion(v string) (err error) {
 	defer func() {
 		err = errors.Wrap(err, "failed to change the list of installed programs")
 	}()
-	entry, err := registry.OpenKey(
-		registry.LOCAL_MACHINE,
-		listed,
-		// The installer is a 32-bit program.
-		registry.SET_VALUE|registry.WOW64_32KEY,
-	)
+	entry, err := openListed()
 	if err != nil {
 		return errors.Skip(err, registry.ErrNotExist)
 	}
 	defer func() { err = errors.Combine(err, entry.Close()) }()
 	return entry.SetStringValue("DisplayVersion", v)
+}
+
+// openListed opens the entry of the Core in the list of installed programs, which the
+// installer makes. After an update with no installer, a Core from 0.62 still has the
+// entry "Synnax". It keeps that name, because the uninstaller on the computer deletes
+// no other one.
+func openListed() (registry.Key, error) {
+	const programs = `Software\Microsoft\Windows\CurrentVersion\Uninstall\`
+	// The installer is a 32-bit program.
+	const access = registry.SET_VALUE | registry.WOW64_32KEY
+	entry, err := registry.OpenKey(
+		registry.LOCAL_MACHINE,
+		programs+"Synnax Core",
+		access,
+	)
+	if errors.Is(err, registry.ErrNotExist) {
+		return registry.OpenKey(registry.LOCAL_MACHINE, programs+"Synnax", access)
+	}
+	return entry, err
 }
 
 // customize adds the flags that only Windows has. The management tool can start each
