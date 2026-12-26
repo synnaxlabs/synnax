@@ -600,10 +600,15 @@ var _ = Describe("Finish", func() {
 			addr, ok := silent.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			got := make(chan []byte, 1)
+			finishing, stop := context.WithCancel(ctx)
+			defer stop()
 			go func() {
 				defer GinkgoRecover()
 				conn := MustSucceed(silent.Accept())
-				got <- MustSucceed(io.ReadAll(conn))
+				hello := make([]byte, 1)
+				MustSucceed(io.ReadFull(conn, hello))
+				stop()
+				got <- append(hello, MustSucceed(io.ReadAll(conn))...)
 				Expect(conn.Close()).To(Succeed())
 			}()
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
@@ -617,14 +622,11 @@ var _ = Describe("Finish", func() {
 			Eventually(installation.ReadState).WithContext(ctx).
 				WithArguments(cfg.StateDir).
 				Should(HaveField("Phase", installation.PhaseRunning))
-			short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-			defer cancel()
-			Expect(setup.Finish(short, cfg, ask("mine"))).
-				To(MatchError(context.DeadlineExceeded))
+			Expect(setup.Finish(finishing, cfg, ask("mine"))).
+				To(MatchError(context.Canceled))
 			var hello []byte
-			Eventually(got).Should(Receive(&hello))
+			Eventually(ctx, got).Should(Receive(&hello))
 			// 22 is the type of a TLS handshake record.
-			Expect(hello).ToNot(BeEmpty())
 			Expect(hello[0]).To(Equal(byte(22)))
 			Expect(string(hello)).ToNot(Or(
 				ContainSubstring(made),
