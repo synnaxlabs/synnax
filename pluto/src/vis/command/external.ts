@@ -16,3 +16,4 @@ export * from "@/vis/command/NumberField";
 export * from "@/vis/command/SelectField";
 export * from "@/vis/command/StateSection";
 export * from "@/vis/command/useDraft";
+export * from "@/vis/command/useLastSent";

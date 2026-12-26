@@ -237,7 +237,7 @@ describe("Bind.missing", () => {
 });
 
 describe("Bind.commanded", () => {
-  it("should read the newest value on the command channel of each state", () => {
+  it("should read the newest value on each command channel", () => {
     expect(
       Bind.commanded(
         [
@@ -253,11 +253,6 @@ describe("Bind.commanded", () => {
           4: { value: null, stale: false },
         },
       ),
-    ).toEqual(
-      new Map([
-        ["active", 1],
-        ["open", 0],
-      ]),
-    );
+    ).toEqual({ 2: 1, 3: 0 });
   });
 });

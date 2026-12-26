@@ -148,16 +148,20 @@ export const stale = (readings: Custom.Readings): boolean =>
 export const missing = (readings: Custom.Readings): boolean =>
   Array.from(readings.values()).some(({ value }) => Number.isNaN(value));
 
-/** @returns the newest value on the command channel of each bound state, by its key. */
+/**
+ * @returns the newest value on the command channel of each state, by the key of that
+ * channel. A channel with no value is not in it.
+ */
 export const commanded = (
   bindings: Sourced[],
   readings: Record<string, symbolNode.Reading>,
-): Map<string, number> => {
-  const out = new Map<string, number>();
-  for (const { key, source } of bindings) {
-    if (source?.type !== "channel") continue;
-    const v = reading(readings, source.command)?.value;
-    if (v != null) out.set(key, v);
+): Record<string, number> => {
+  const out: Record<string, number> = {};
+  for (const { source } of bindings) {
+    if (source?.type !== "channel" || source.command == null) continue;
+    const { command } = source;
+    const v = reading(readings, command)?.value;
+    if (v != null) out[command] = v;
   }
   return out;
 };
