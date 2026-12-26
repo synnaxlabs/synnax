@@ -1,6 +1,7 @@
 {
   "composite_bottle": {
     "size": "42 118",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "top 21 1.5"
     },
@@ -19,10 +20,18 @@
         "4": "fill medium at 0.1 stroke none non-scaling-stroke",
         "5": "fill none stroke medium 1.5px butt round non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "118 42 | 0 -1 1 0 1 41 | 1: left 1.5 21",
+      "right": "42 118 | -1 0 0 -1 41 117 | 1: bottom 21 116.5",
+      "bottom": "118 42 | 0 1 -1 0 117 1 | 1: right 116.5 21",
+      "left x2": "82 234 | 2 0 0 2 1 1 | 1: top 41 2",
+      "top x2": "234 82 | 0 -2 2 0 1 81 | 1: left 2 41"
     }
   },
   "steel_bottle": {
     "size": "17 123.3",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "top 8.5 1.5"
     },
@@ -40,10 +49,18 @@
         "1": "fill medium at 0.1 stroke none non-scaling-stroke",
         "2": "fill none stroke medium 1.5px butt round non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "123.3 17 | 0 -1 1 0 1 16 | 1: left 1.5 8.5",
+      "right": "17 123.3 | -1 0 0 -1 16 122 | 1: bottom 8.5 121.8",
+      "bottom": "123.3 17 | 0 1 -1 0 122 1 | 1: right 121.8 8.5",
+      "left x2": "32 244.5 | 2 0 0 2 1 1 | 1: top 16 2",
+      "top x2": "244.5 32 | 0 -2 2 0 1 31 | 1: left 2 16"
     }
   },
   "vacuum_chamber": {
     "size": "201.5 138.3",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "bottom 94.8 132"
     },
@@ -68,6 +85,13 @@
     ],
     "looks": {
       "colored": {}
+    },
+    "places": {
+      "top": "138.3 201.5 | 0 -1 1 0 1 201 | 1: right 132 106.8",
+      "right": "201.5 138.3 | -1 0 0 -1 201 137 | 1: top 106.8 6.3",
+      "bottom": "138.3 201.5 | 0 1 -1 0 137 1 | 1: left 6.3 94.8",
+      "left x2": "401 274.5 | 2 0 0 2 1 1 | 1: bottom 188.5 263",
+      "top x2": "274.5 401 | 0 -2 2 0 1 400 | 1: right 263 212.5"
     }
   }
 }

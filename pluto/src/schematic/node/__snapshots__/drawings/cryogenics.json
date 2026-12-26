@@ -1,6 +1,7 @@
 {
   "cold_head": {
     "size": "56 170",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "right 54.5 15.5",
       "2": "right 54.5 31.5"
@@ -27,10 +28,18 @@
         "6": "fill none stroke ink 1.4px round round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "170 56 | 0 -1 1 0 1 55 | 1: top 15.5 1.5 | 2: top 31.5 1.5",
+      "right": "56 170 | -1 0 0 -1 55 169 | 1: left 1.5 154.5 | 2: left 1.5 138.5",
+      "bottom": "170 56 | 0 1 -1 0 169 1 | 1: bottom 154.5 54.5 | 2: bottom 138.5 54.5",
+      "left x2": "110 338 | 2 0 0 2 1 1 | 1: right 108 30 | 2: right 108 62",
+      "top x2": "338 110 | 0 -2 2 0 1 109 | 1: top 30 2 | 2: top 62 2"
     }
   },
   "cold_trap": {
     "size": "71.8 123.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 4.8 45.5",
       "2": "bottom 43 118.8",
@@ -63,10 +72,18 @@
         "12": "fill medium at 0.3 stroke none non-scaling-stroke",
         "13": "fill none stroke medium 1.5px butt round non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "123.5 71.8 | 0 -1 1 0 1 71 | 1: bottom 45.5 67 | 2: right 118.8 28.8 | 3: left 1.5 28.8",
+      "right": "71.8 123.5 | -1 0 0 -1 71 123 | 1: right 67 78 | 2: top 28.8 4.8 | 3: bottom 28.8 122",
+      "bottom": "123.5 71.8 | 0 1 -1 0 123 1 | 1: top 78 4.8 | 2: left 4.8 43 | 3: right 122 43",
+      "left x2": "141.5 245 | 2 0 0 2 1 1 | 1: left 8.5 90 | 2: bottom 85 236.5 | 3: top 85 2",
+      "top x2": "245 141.5 | 0 -2 2 0 1 141 | 1: bottom 90 133 | 2: right 236.5 56.5 | 3: left 2 56.5"
     }
   },
   "dewar": {
     "size": "69.5 223.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "top 41.8 1.5",
       "2": "top 27.8 1.5"
@@ -94,10 +111,18 @@
         "6": "fill none stroke medium 5px butt round non-scaling-stroke",
         "8": "fill none stroke medium 2px butt round non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "223.5 69.5 | 0 -1 1 0 1 69 | 1: left 1.5 27.8 | 2: left 1.5 41.8",
+      "right": "69.5 223.5 | -1 0 0 -1 69 223 | 1: bottom 27.8 222 | 2: bottom 41.8 222",
+      "bottom": "223.5 69.5 | 0 1 -1 0 223 1 | 1: right 222 41.8 | 2: right 222 27.8",
+      "left x2": "137 445 | 2 0 0 2 1 1 | 1: top 82.5 2 | 2: top 54.5 2",
+      "top x2": "445 137 | 0 -2 2 0 1 136 | 1: left 2 54.5 | 2: left 2 82.5"
     }
   },
   "dilution_unit": {
     "size": "65.3 234.8",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "top 23.8 20",
       "2": "top 61.8 1"
@@ -139,10 +164,18 @@
         "13": "fill none stroke ink 1.2px round round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "234.8 65.3 | 0 -1 1 0 1 64 | 1: left 20 41.5 | 2: left 1 3.5",
+      "right": "65.3 234.8 | -1 0 0 -1 64 234 | 1: bottom 41.5 214.8 | 2: bottom 3.5 233.8",
+      "bottom": "234.8 65.3 | 0 1 -1 0 234 1 | 1: right 214.8 23.8 | 2: right 233.8 61.8",
+      "left x2": "128.5 467.5 | 2 0 0 2 1 1 | 1: top 46.5 39 | 2: top 122.5 1",
+      "top x2": "467.5 128.5 | 0 -2 2 0 1 128 | 1: left 39 82 | 2: left 1 6"
     }
   },
   "heat_switch": {
     "size": "87 93",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "right 85.5 46.5"
     },
@@ -168,10 +201,18 @@
         "8": "fill none stroke ink 1px round round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "93 87 | 0 -1 1 0 1 86 | 1: top 46.5 1.5",
+      "right": "87 93 | -1 0 0 -1 86 92 | 1: left 1.5 46.5",
+      "bottom": "93 87 | 0 1 -1 0 92 1 | 1: bottom 46.5 85.5",
+      "left x2": "172 184 | 2 0 0 2 1 1 | 1: right 170 92",
+      "top x2": "184 172 | 0 -2 2 0 1 171 | 1: top 92 2"
     }
   },
   "phase_separator": {
     "size": "67.8 111.7",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 61.8",
       "2": "bottom 36 110.6",
@@ -195,10 +236,18 @@
         "4": "fill medium at 0.3 stroke none non-scaling-stroke",
         "5": "fill none stroke medium 1.5px butt round non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "111.7 67.8 | 0 -1 1 0 1 67 | 1: bottom 61.8 66.8 | 2: right 110.6 31.8 | 3: left 1 31.8",
+      "right": "67.8 111.7 | -1 0 0 -1 67 111 | 1: right 66.8 49.8 | 2: top 31.8 1 | 3: bottom 31.8 110.7",
+      "bottom": "111.7 67.8 | 0 1 -1 0 111 1 | 1: top 49.8 1 | 2: left 1 36 | 3: right 110.7 36",
+      "left x2": "133.5 221.3 | 2 0 0 2 1 1 | 1: left 1 122.6 | 2: bottom 71 220.3 | 3: top 71 1",
+      "top x2": "221.3 133.5 | 0 -2 2 0 1 133 | 1: bottom 122.6 132.5 | 2: right 220.3 62.5 | 3: left 1 62.5"
     }
   },
   "radiation_shield": {
     "size": "159.4 148.7",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 4",
       "2": "right 158.4 4"
@@ -217,10 +266,18 @@
         "0": "fill none stroke medium 6px butt round non-scaling-stroke",
         "2": "fill none stroke medium 3px butt round non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "148.7 159.4 | 0 -1 1 0 1 158 | 1: bottom 4 158.4 | 2: top 4 1",
+      "right": "159.4 148.7 | -1 0 0 -1 158 148 | 1: right 158.4 144.7 | 2: left 1 144.7",
+      "bottom": "148.7 159.4 | 0 1 -1 0 148 1 | 1: top 144.7 1 | 2: bottom 144.7 158.4",
+      "left x2": "316.8 295.4 | 2 0 0 2 1 1 | 1: left 1 7 | 2: right 315.8 7",
+      "top x2": "295.4 316.8 | 0 -2 2 0 1 316 | 1: bottom 7 315.8 | 2: top 7 1"
     }
   },
   "superconducting_magnet": {
     "size": "95 126",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "top 23.5 15.5",
       "2": "top 71.5 15.5"
@@ -242,10 +299,18 @@
         "5": "fill none stroke ink 1.2px round round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "126 95 | 0 -1 1 0 1 94 | 1: left 15.5 71.5 | 2: left 15.5 23.5",
+      "right": "95 126 | -1 0 0 -1 94 125 | 1: bottom 71.5 110.5 | 2: bottom 23.5 110.5",
+      "bottom": "126 95 | 0 1 -1 0 125 1 | 1: right 110.5 23.5 | 2: right 110.5 71.5",
+      "left x2": "188 250 | 2 0 0 2 1 1 | 1: top 46 30 | 2: top 142 30",
+      "top x2": "250 188 | 0 -2 2 0 1 187 | 1: left 30 142 | 2: left 30 46"
     }
   },
   "temperature_stage": {
     "size": "173 66.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "bottom 46.5 64",
       "2": "bottom 117.5 65"
@@ -265,6 +330,13 @@
         "5": "fill none stroke ink 1.2px round round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "66.5 173 | 0 -1 1 0 1 172 | 1: right 64 126.5 | 2: right 65 55.5",
+      "right": "173 66.5 | -1 0 0 -1 172 66 | 1: top 126.5 2.5 | 2: top 55.5 1.5",
+      "bottom": "66.5 173 | 0 1 -1 0 66 1 | 1: left 2.5 46.5 | 2: left 1.5 117.5",
+      "left x2": "344 131 | 2 0 0 2 1 1 | 1: bottom 92 127 | 2: bottom 234 129",
+      "top x2": "131 344 | 0 -2 2 0 1 343 | 1: right 127 252 | 2: right 129 110"
     }
   }
 }

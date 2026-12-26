@@ -1,6 +1,7 @@
 {
   "iso_cavity_pump": {
     "size": "53.2 53.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.6 26.6",
       "2": "right 50.6 26.6",
@@ -26,10 +27,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "53.2 53.2 | 0 -0.8 0.8 0 1 52 | 1: bottom 26.6 50.6 | 2: top 26.6 2.6 | 3: left 2.6 26.6 | 4: right 50.6 26.6",
+      "right": "53.2 53.2 | -0.8 0 0 -0.8 52 52 | 1: right 50.6 26.6 | 2: left 2.6 26.6 | 3: bottom 26.6 50.6 | 4: top 26.6 2.6",
+      "bottom": "53.2 53.2 | 0 0.8 -0.8 0 52 1 | 1: top 26.6 2.6 | 2: bottom 26.6 50.6 | 3: right 50.6 26.6 | 4: left 2.6 26.6",
+      "left x2": "104.4 104.4 | 1.6 0 0 1.6 1 1 | 1: left 4.2 52.2 | 2: right 100.2 52.2 | 3: top 52.2 4.2 | 4: bottom 52.2 100.2",
+      "top x2": "104.4 104.4 | 0 -1.6 1.6 0 1 103 | 1: bottom 52.2 100.2 | 2: top 52.2 4.2 | 3: left 4.2 52.2 | 4: right 100.2 52.2"
     }
   },
   "iso_centrifugal_compressor": {
     "size": "54.8 54.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 3.4 27.4",
       "2": "right 51.4 27.4",
@@ -53,10 +62,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "54.8 54.8 | 0 -0.8 0.8 0 1 54 | 1: bottom 27.4 51.4 | 2: top 27.4 3.4 | 3: left 3.4 27.4 | 4: right 51.4 27.4",
+      "right": "54.8 54.8 | -0.8 0 0 -0.8 54 54 | 1: right 51.4 27.4 | 2: left 3.4 27.4 | 3: bottom 27.4 51.4 | 4: top 27.4 3.4",
+      "bottom": "54.8 54.8 | 0 0.8 -0.8 0 54 1 | 1: top 27.4 3.4 | 2: bottom 27.4 51.4 | 3: right 51.4 27.4 | 4: left 3.4 27.4",
+      "left x2": "107.6 107.6 | 1.6 0 0 1.6 1 1 | 1: left 5.8 53.8 | 2: right 101.8 53.8 | 3: top 53.8 5.8 | 4: bottom 53.8 101.8",
+      "top x2": "107.6 107.6 | 0 -1.6 1.6 0 1 107 | 1: bottom 53.8 101.8 | 2: top 53.8 5.8 | 3: left 5.8 53.8 | 4: right 101.8 53.8"
     }
   },
   "iso_compressor": {
     "size": "54.8 54.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 3.4 27.4",
       "2": "right 51.4 27.4",
@@ -78,10 +95,18 @@
         "1": "fill medium at 0.4 stroke medium 2px round miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "54.8 54.8 | 0 -0.8 0.8 0 1 54 | 1: bottom 27.4 51.4 | 2: top 27.4 3.4 | 3: left 3.4 27.4 | 4: right 51.4 27.4",
+      "right": "54.8 54.8 | -0.8 0 0 -0.8 54 54 | 1: right 51.4 27.4 | 2: left 3.4 27.4 | 3: bottom 27.4 51.4 | 4: top 27.4 3.4",
+      "bottom": "54.8 54.8 | 0 0.8 -0.8 0 54 1 | 1: top 27.4 3.4 | 2: bottom 27.4 51.4 | 3: right 51.4 27.4 | 4: left 3.4 27.4",
+      "left x2": "107.6 107.6 | 1.6 0 0 1.6 1 1 | 1: left 5.8 53.8 | 2: right 101.8 53.8 | 3: top 53.8 5.8 | 4: bottom 53.8 101.8",
+      "top x2": "107.6 107.6 | 0 -1.6 1.6 0 1 107 | 1: bottom 53.8 101.8 | 2: top 53.8 5.8 | 3: left 5.8 53.8 | 4: right 101.8 53.8"
     }
   },
   "iso_diaphragm_pump": {
     "size": "53.2 53.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.6 26.6",
       "2": "right 50.6 26.6",
@@ -105,10 +130,18 @@
         "1": "fill medium at 0.4 stroke medium 2px round miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "53.2 53.2 | 0 -0.8 0.8 0 1 52 | 1: bottom 26.6 50.6 | 2: top 26.6 2.6 | 3: left 2.6 26.6 | 4: right 50.6 26.6",
+      "right": "53.2 53.2 | -0.8 0 0 -0.8 52 52 | 1: right 50.6 26.6 | 2: left 2.6 26.6 | 3: bottom 26.6 50.6 | 4: top 26.6 2.6",
+      "bottom": "53.2 53.2 | 0 0.8 -0.8 0 52 1 | 1: top 26.6 2.6 | 2: bottom 26.6 50.6 | 3: right 50.6 26.6 | 4: left 2.6 26.6",
+      "left x2": "104.4 104.4 | 1.6 0 0 1.6 1 1 | 1: left 4.2 52.2 | 2: right 100.2 52.2 | 3: top 52.2 4.2 | 4: bottom 52.2 100.2",
+      "top x2": "104.4 104.4 | 0 -1.6 1.6 0 1 103 | 1: bottom 52.2 100.2 | 2: top 52.2 4.2 | 3: left 4.2 52.2 | 4: right 100.2 52.2"
     }
   },
   "iso_ejection_pump": {
     "size": "53.2 53.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.6 26.6",
       "2": "right 50.6 26.6",
@@ -132,10 +165,18 @@
         "1": "fill medium at 0.4 stroke medium 2px round miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "53.2 53.2 | 0 -0.8 0.8 0 1 52 | 1: bottom 26.6 50.6 | 2: top 26.6 2.6 | 3: left 2.6 26.6 | 4: right 50.6 26.6",
+      "right": "53.2 53.2 | -0.8 0 0 -0.8 52 52 | 1: right 50.6 26.6 | 2: left 2.6 26.6 | 3: bottom 26.6 50.6 | 4: top 26.6 2.6",
+      "bottom": "53.2 53.2 | 0 0.8 -0.8 0 52 1 | 1: top 26.6 2.6 | 2: bottom 26.6 50.6 | 3: right 50.6 26.6 | 4: left 2.6 26.6",
+      "left x2": "104.4 104.4 | 1.6 0 0 1.6 1 1 | 1: left 4.2 52.2 | 2: right 100.2 52.2 | 3: top 52.2 4.2 | 4: bottom 52.2 100.2",
+      "top x2": "104.4 104.4 | 0 -1.6 1.6 0 1 103 | 1: bottom 52.2 100.2 | 2: top 52.2 4.2 | 3: left 4.2 52.2 | 4: right 100.2 52.2"
     }
   },
   "iso_ejector_compressor": {
     "size": "54.8 54.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 3.4 27.4",
       "2": "right 51.4 27.4",
@@ -159,10 +200,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "54.8 54.8 | 0 -0.8 0.8 0 1 54 | 1: bottom 27.4 51.4 | 2: top 27.4 3.4 | 3: left 3.4 27.4 | 4: right 51.4 27.4",
+      "right": "54.8 54.8 | -0.8 0 0 -0.8 54 54 | 1: right 51.4 27.4 | 2: left 3.4 27.4 | 3: bottom 27.4 51.4 | 4: top 27.4 3.4",
+      "bottom": "54.8 54.8 | 0 0.8 -0.8 0 54 1 | 1: top 27.4 3.4 | 2: bottom 27.4 51.4 | 3: right 51.4 27.4 | 4: left 3.4 27.4",
+      "left x2": "107.6 107.6 | 1.6 0 0 1.6 1 1 | 1: left 5.8 53.8 | 2: right 101.8 53.8 | 3: top 53.8 5.8 | 4: bottom 53.8 101.8",
+      "top x2": "107.6 107.6 | 0 -1.6 1.6 0 1 107 | 1: bottom 53.8 101.8 | 2: top 53.8 5.8 | 3: left 5.8 53.8 | 4: right 101.8 53.8"
     }
   },
   "iso_liquid_ring_compressor": {
     "size": "54.8 54.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 3.4 27.4",
       "2": "right 51.4 27.4",
@@ -200,10 +249,18 @@
         "4": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "54.8 54.8 | 0 -0.8 0.8 0 1 54 | 1: bottom 27.4 51.4 | 2: top 27.4 3.4 | 3: left 3.4 27.4 | 4: right 51.4 27.4",
+      "right": "54.8 54.8 | -0.8 0 0 -0.8 54 54 | 1: right 51.4 27.4 | 2: left 3.4 27.4 | 3: bottom 27.4 51.4 | 4: top 27.4 3.4",
+      "bottom": "54.8 54.8 | 0 0.8 -0.8 0 54 1 | 1: top 27.4 3.4 | 2: bottom 27.4 51.4 | 3: right 51.4 27.4 | 4: left 3.4 27.4",
+      "left x2": "107.6 107.6 | 1.6 0 0 1.6 1 1 | 1: left 5.8 53.8 | 2: right 101.8 53.8 | 3: top 53.8 5.8 | 4: bottom 53.8 101.8",
+      "top x2": "107.6 107.6 | 0 -1.6 1.6 0 1 107 | 1: bottom 53.8 101.8 | 2: top 53.8 5.8 | 3: left 5.8 53.8 | 4: right 101.8 53.8"
     }
   },
   "iso_piston_pump": {
     "size": "53.2 53.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.6 26.6",
       "2": "right 50.6 26.6",
@@ -229,10 +286,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "53.2 53.2 | 0 -0.8 0.8 0 1 52 | 1: bottom 26.6 50.6 | 2: top 26.6 2.6 | 3: left 2.6 26.6 | 4: right 50.6 26.6",
+      "right": "53.2 53.2 | -0.8 0 0 -0.8 52 52 | 1: right 50.6 26.6 | 2: left 2.6 26.6 | 3: bottom 26.6 50.6 | 4: top 26.6 2.6",
+      "bottom": "53.2 53.2 | 0 0.8 -0.8 0 52 1 | 1: top 26.6 2.6 | 2: bottom 26.6 50.6 | 3: right 50.6 26.6 | 4: left 2.6 26.6",
+      "left x2": "104.4 104.4 | 1.6 0 0 1.6 1 1 | 1: left 4.2 52.2 | 2: right 100.2 52.2 | 3: top 52.2 4.2 | 4: bottom 52.2 100.2",
+      "top x2": "104.4 104.4 | 0 -1.6 1.6 0 1 103 | 1: bottom 52.2 100.2 | 2: top 52.2 4.2 | 3: left 4.2 52.2 | 4: right 100.2 52.2"
     }
   },
   "iso_pump": {
     "size": "53.2 53.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.6 26.6",
       "2": "right 50.6 26.6",
@@ -256,10 +321,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "53.2 53.2 | 0 -0.8 0.8 0 1 52 | 1: bottom 26.6 50.6 | 2: top 26.6 2.6 | 3: left 2.6 26.6 | 4: right 50.6 26.6",
+      "right": "53.2 53.2 | -0.8 0 0 -0.8 52 52 | 1: right 50.6 26.6 | 2: left 2.6 26.6 | 3: bottom 26.6 50.6 | 4: top 26.6 2.6",
+      "bottom": "53.2 53.2 | 0 0.8 -0.8 0 52 1 | 1: top 26.6 2.6 | 2: bottom 26.6 50.6 | 3: right 50.6 26.6 | 4: left 2.6 26.6",
+      "left x2": "104.4 104.4 | 1.6 0 0 1.6 1 1 | 1: left 4.2 52.2 | 2: right 100.2 52.2 | 3: top 52.2 4.2 | 4: bottom 52.2 100.2",
+      "top x2": "104.4 104.4 | 0 -1.6 1.6 0 1 103 | 1: bottom 52.2 100.2 | 2: top 52.2 4.2 | 3: left 4.2 52.2 | 4: right 100.2 52.2"
     }
   },
   "iso_roller_vane_compressor": {
     "size": "54.8 54.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 3.4 27.4",
       "2": "right 51.4 27.4",
@@ -287,10 +360,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "54.8 54.8 | 0 -0.8 0.8 0 1 54 | 1: bottom 27.4 51.4 | 2: top 27.4 3.4 | 3: left 3.4 27.4 | 4: right 51.4 27.4",
+      "right": "54.8 54.8 | -0.8 0 0 -0.8 54 54 | 1: right 51.4 27.4 | 2: left 3.4 27.4 | 3: bottom 27.4 51.4 | 4: top 27.4 3.4",
+      "bottom": "54.8 54.8 | 0 0.8 -0.8 0 54 1 | 1: top 27.4 3.4 | 2: bottom 27.4 51.4 | 3: right 51.4 27.4 | 4: left 3.4 27.4",
+      "left x2": "107.6 107.6 | 1.6 0 0 1.6 1 1 | 1: left 5.8 53.8 | 2: right 101.8 53.8 | 3: top 53.8 5.8 | 4: bottom 53.8 101.8",
+      "top x2": "107.6 107.6 | 0 -1.6 1.6 0 1 107 | 1: bottom 53.8 101.8 | 2: top 53.8 5.8 | 3: left 5.8 53.8 | 4: right 101.8 53.8"
     }
   },
   "iso_screw_pump": {
     "size": "53.2 53.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.6 26.6",
       "2": "right 50.6 26.6",
@@ -318,10 +399,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "53.2 53.2 | 0 -0.8 0.8 0 1 52 | 1: bottom 26.6 50.6 | 2: top 26.6 2.6 | 3: left 2.6 26.6 | 4: right 50.6 26.6",
+      "right": "53.2 53.2 | -0.8 0 0 -0.8 52 52 | 1: right 50.6 26.6 | 2: left 2.6 26.6 | 3: bottom 26.6 50.6 | 4: top 26.6 2.6",
+      "bottom": "53.2 53.2 | 0 0.8 -0.8 0 52 1 | 1: top 26.6 2.6 | 2: bottom 26.6 50.6 | 3: right 50.6 26.6 | 4: left 2.6 26.6",
+      "left x2": "104.4 104.4 | 1.6 0 0 1.6 1 1 | 1: left 4.2 52.2 | 2: right 100.2 52.2 | 3: top 52.2 4.2 | 4: bottom 52.2 100.2",
+      "top x2": "104.4 104.4 | 0 -1.6 1.6 0 1 103 | 1: bottom 52.2 100.2 | 2: top 52.2 4.2 | 3: left 4.2 52.2 | 4: right 100.2 52.2"
     }
   },
   "iso_turbo_compressor": {
     "size": "54.8 54.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 3.4 27.4",
       "2": "right 51.4 27.4",
@@ -347,10 +436,18 @@
         "4": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "54.8 54.8 | 0 -0.8 0.8 0 1 54 | 1: bottom 27.4 51.4 | 2: top 27.4 3.4 | 3: left 3.4 27.4 | 4: right 51.4 27.4",
+      "right": "54.8 54.8 | -0.8 0 0 -0.8 54 54 | 1: right 51.4 27.4 | 2: left 3.4 27.4 | 3: bottom 27.4 51.4 | 4: top 27.4 3.4",
+      "bottom": "54.8 54.8 | 0 0.8 -0.8 0 54 1 | 1: top 27.4 3.4 | 2: bottom 27.4 51.4 | 3: right 51.4 27.4 | 4: left 3.4 27.4",
+      "left x2": "107.6 107.6 | 1.6 0 0 1.6 1 1 | 1: left 5.8 53.8 | 2: right 101.8 53.8 | 3: top 53.8 5.8 | 4: bottom 53.8 101.8",
+      "top x2": "107.6 107.6 | 0 -1.6 1.6 0 1 107 | 1: bottom 53.8 101.8 | 2: top 53.8 5.8 | 3: left 5.8 53.8 | 4: right 101.8 53.8"
     }
   },
   "iso_vacuum_pump": {
     "size": "53.2 53.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.6 26.6",
       "2": "right 50.6 26.6",
@@ -372,6 +469,13 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "53.2 53.2 | 0 -0.8 0.8 0 1 52 | 1: bottom 26.6 50.6 | 2: top 26.6 2.6 | 3: left 2.6 26.6 | 4: right 50.6 26.6",
+      "right": "53.2 53.2 | -0.8 0 0 -0.8 52 52 | 1: right 50.6 26.6 | 2: left 2.6 26.6 | 3: bottom 26.6 50.6 | 4: top 26.6 2.6",
+      "bottom": "53.2 53.2 | 0 0.8 -0.8 0 52 1 | 1: top 26.6 2.6 | 2: bottom 26.6 50.6 | 3: right 50.6 26.6 | 4: left 2.6 26.6",
+      "left x2": "104.4 104.4 | 1.6 0 0 1.6 1 1 | 1: left 4.2 52.2 | 2: right 100.2 52.2 | 3: top 52.2 4.2 | 4: bottom 52.2 100.2",
+      "top x2": "104.4 104.4 | 0 -1.6 1.6 0 1 103 | 1: bottom 52.2 100.2 | 2: top 52.2 4.2 | 3: left 4.2 52.2 | 4: right 100.2 52.2"
     }
   }
 }

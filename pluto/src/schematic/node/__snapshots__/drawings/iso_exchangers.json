@@ -1,6 +1,7 @@
 {
   "iso_heat_exchanger_general": {
     "size": "54.8 54.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 3.4 27.4",
       "2": "right 51.4 27.4",
@@ -16,10 +17,18 @@
         "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
         "1": "fill none stroke medium 2px butt miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "54.8 54.8 | 0 -0.8 0.8 0 1 54 | 1: bottom 27.4 51.4 | 2: top 27.4 3.4 | 3: left 3.4 27.4 | 4: right 51.4 27.4",
+      "right": "54.8 54.8 | -0.8 0 0 -0.8 54 54 | 1: right 51.4 27.4 | 2: left 3.4 27.4 | 3: bottom 27.4 51.4 | 4: top 27.4 3.4",
+      "bottom": "54.8 54.8 | 0 0.8 -0.8 0 54 1 | 1: top 27.4 3.4 | 2: bottom 27.4 51.4 | 3: right 51.4 27.4 | 4: left 3.4 27.4",
+      "left x2": "107.6 107.6 | 1.6 0 0 1.6 1 1 | 1: left 5.8 53.8 | 2: right 101.8 53.8 | 3: top 53.8 5.8 | 4: bottom 53.8 101.8",
+      "top x2": "107.6 107.6 | 0 -1.6 1.6 0 1 107 | 1: bottom 53.8 101.8 | 2: top 53.8 5.8 | 3: left 5.8 53.8 | 4: right 101.8 53.8"
     }
   },
   "iso_heat_exchanger_m": {
     "size": "54.8 54.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "right 48 15.4",
       "2": "right 48 39.4",
@@ -36,10 +45,18 @@
         "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
         "1": "fill none stroke medium 2px butt miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "54.8 54.8 | 0 -0.8 0.8 0 1 54 | 1: top 15.4 6.8 | 2: top 39.4 6.8 | 3: left 3.4 27.4 | 4: right 51.4 27.4 | 5: bottom 27.4 51.4",
+      "right": "54.8 54.8 | -0.8 0 0 -0.8 54 54 | 1: left 6.8 39.4 | 2: left 6.8 15.4 | 3: bottom 27.4 51.4 | 4: top 27.4 3.4 | 5: right 51.4 27.4",
+      "bottom": "54.8 54.8 | 0 0.8 -0.8 0 54 1 | 1: bottom 39.4 48 | 2: bottom 15.4 48 | 3: right 51.4 27.4 | 4: left 3.4 27.4 | 5: top 27.4 3.4",
+      "left x2": "107.6 107.6 | 1.6 0 0 1.6 1 1 | 1: right 95 29.8 | 2: right 95 77.8 | 3: top 53.8 5.8 | 4: bottom 53.8 101.8 | 5: left 5.8 53.8",
+      "top x2": "107.6 107.6 | 0 -1.6 1.6 0 1 107 | 1: top 29.8 12.6 | 2: top 77.8 12.6 | 3: left 5.8 53.8 | 4: right 101.8 53.8 | 5: bottom 53.8 101.8"
     }
   },
   "iso_heat_exchanger_straight_tube": {
     "size": "161.2 40.4",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "top 15.3 3.4",
       "2": "bottom 39.2 37",
@@ -61,10 +78,18 @@
         "2": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
         "3": "fill none stroke medium 2px butt miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "40.4 161.2 | 0 -0.8 0.8 0 1 160 | 1: left 3.4 145.9 | 2: right 37 122 | 3: left 3.4 39.2 | 4: right 37 15.3 | 5: bottom 20.2 157.8 | 6: top 20.2 3.4",
+      "right": "161.2 40.4 | -0.8 0 0 -0.8 160 39 | 1: bottom 145.9 37 | 2: top 122 3.4 | 3: bottom 39.2 37 | 4: top 15.3 3.4 | 5: right 157.8 20.2 | 6: left 3.4 20.2",
+      "bottom": "40.4 161.2 | 0 0.8 -0.8 0 39 1 | 1: right 37 15.3 | 2: left 3.4 39.2 | 3: right 37 122 | 4: left 3.4 145.9 | 5: top 20.2 3.4 | 6: bottom 20.2 157.8",
+      "left x2": "320.4 78.8 | 1.6 0 0 1.6 1 1 | 1: top 29.7 5.8 | 2: bottom 77.4 73 | 3: top 243 5.8 | 4: bottom 290.8 73 | 5: left 5.8 39.4 | 6: right 314.6 39.4",
+      "top x2": "78.8 320.4 | 0 -1.6 1.6 0 1 319 | 1: left 5.8 290.7 | 2: right 73 243 | 3: left 5.8 77.4 | 4: right 73 29.7 | 5: bottom 39.4 314.6 | 6: top 39.4 5.8"
     }
   },
   "iso_heater_element": {
     "size": "18.8 30.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "3": "top 3 2.6",
       "4": "bottom 3 28.1"
@@ -86,6 +111,13 @@
         "4": "fill none stroke medium 2px butt miter non-scaling-stroke",
         "5": "fill none stroke medium 2px butt miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "30.8 18.8 | 0 -0.8 0.8 0 1 18 | 3: left 2.6 15.8 | 4: right 28.1 15.8",
+      "right": "18.8 30.8 | -0.8 0 0 -0.8 18 30 | 3: bottom 15.8 28.2 | 4: top 15.8 2.7",
+      "bottom": "30.8 18.8 | 0 0.8 -0.8 0 30 1 | 3: right 28.2 3 | 4: left 2.7 3",
+      "left x2": "35.6 59.6 | 1.6 0 0 1.6 1 1 | 3: top 5 4.2 | 4: bottom 5 55.1",
+      "top x2": "59.6 35.6 | 0 -1.6 1.6 0 1 35 | 3: left 4.2 30.6 | 4: right 55.2 30.6"
     }
   }
 }

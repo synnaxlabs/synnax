@@ -1,6 +1,7 @@
 {
   "arm_switch": {
     "size": "68 35.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 24 21.5",
       "2": "right 48 21.5"
@@ -31,10 +32,18 @@
         "11": "fill gray-l11 stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "35.5 68 | 0 -1 1 0 1 67 | 1: bottom 21.5 44 | 2: top 21.5 20",
+      "right": "68 35.5 | -1 0 0 -1 67 35 | 1: right 44 14 | 2: left 20 14",
+      "bottom": "35.5 68 | 0 1 -1 0 35 1 | 1: top 14 24 | 2: bottom 14 48",
+      "left x2": "134 69 | 2 0 0 2 1 1 | 1: left 47 42 | 2: right 95 42",
+      "top x2": "69 134 | 0 -2 2 0 1 133 | 1: bottom 42 87 | 2: top 42 39"
     }
   },
   "beacon": {
     "size": "29 33.6",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "bottom 14.5 31.6"
     },
@@ -56,10 +65,18 @@
         "4": "fill rgb(255, 255, 255) at 0.8 stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "33.6 29 | 0 -1 1 0 1 28 | 1: right 31.6 14.5",
+      "right": "29 33.6 | -1 0 0 -1 28 33 | 1: top 14.5 2",
+      "bottom": "33.6 29 | 0 1 -1 0 33 1 | 1: left 2 14.5",
+      "left x2": "56 65.2 | 2 0 0 2 1 1 | 1: bottom 28 62.2",
+      "top x2": "65.2 56 | 0 -2 2 0 1 55 | 1: right 62.2 28"
     }
   },
   "computer": {
     "size": "64 51.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "right 46 47.8"
     },
@@ -85,10 +102,18 @@
         "10": "fill success-z stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "51.5 64 | 0 -1 1 0 1 63 | 1: top 47.8 18",
+      "right": "64 51.5 | -1 0 0 -1 63 51 | 1: left 18 3.8",
+      "bottom": "51.5 64 | 0 1 -1 0 51 1 | 1: bottom 3.8 46",
+      "left x2": "126 101 | 2 0 0 2 1 1 | 1: right 91 94.5",
+      "top x2": "101 126 | 0 -2 2 0 1 125 | 1: top 94.5 35"
     }
   },
   "daq_chassis": {
     "size": "116.5 42.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 2.5 23.5",
       "2": "bottom 11 40"
@@ -113,10 +138,18 @@
         "10": "fill success-z stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "42.5 116.5 | 0 -1 1 0 1 116 | 1: bottom 23.5 114 | 2: right 40 105.5",
+      "right": "116.5 42.5 | -1 0 0 -1 116 42 | 1: right 114 19 | 2: top 105.5 2.5",
+      "bottom": "42.5 116.5 | 0 1 -1 0 42 1 | 1: top 19 2.5 | 2: left 2.5 11",
+      "left x2": "231 83 | 2 0 0 2 1 1 | 1: left 4 46 | 2: bottom 21 79",
+      "top x2": "83 231 | 0 -2 2 0 1 230 | 1: bottom 46 227 | 2: right 79 210"
     }
   },
   "daq_module": {
     "size": "30.8 88",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 2.8 22",
       "2": "left 2.8 30",
@@ -144,10 +177,18 @@
         "7": "fill success-z stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "88 30.8 | 0 -1 1 0 1 30 | 1: bottom 22 28 | 2: bottom 30 28 | 3: bottom 38 28 | 4: bottom 46 28 | 5: bottom 54 28 | 6: bottom 62 28 | 7: bottom 70 28 | 8: bottom 78 28",
+      "right": "30.8 88 | -1 0 0 -1 30 87 | 1: right 28 66 | 2: right 28 58 | 3: right 28 50 | 4: right 28 42 | 5: right 28 34 | 6: right 28 26 | 7: right 28 18 | 8: right 28 10",
+      "bottom": "88 30.8 | 0 1 -1 0 87 1 | 1: top 66 2.8 | 2: top 58 2.8 | 3: top 50 2.8 | 4: top 42 2.8 | 5: top 34 2.8 | 6: top 26 2.8 | 7: top 18 2.8 | 8: top 10 2.8",
+      "left x2": "59.5 174 | 2 0 0 2 1 1 | 1: left 4.5 43 | 2: left 4.5 59 | 3: left 4.5 75 | 4: left 4.5 91 | 5: left 4.5 107 | 6: left 4.5 123 | 7: left 4.5 139 | 8: left 4.5 155",
+      "top x2": "174 59.5 | 0 -2 2 0 1 59 | 1: bottom 43 55 | 2: bottom 59 55 | 3: bottom 75 55 | 4: bottom 91 55 | 5: bottom 107 55 | 6: bottom 123 55 | 7: bottom 139 55 | 8: bottom 155 55"
     }
   },
   "emergency_stop": {
     "size": "34 45.7",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 2 34.7",
       "2": "right 32 34.7"
@@ -182,10 +223,18 @@
         "12": "fill none stroke rgb(233, 160, 158) 1.1px round round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "45.7 34 | 0 -1 1 0 1 33 | 1: bottom 34.7 32 | 2: top 34.7 2",
+      "right": "34 45.7 | -1 0 0 -1 33 45 | 1: right 32 11 | 2: left 2 11",
+      "bottom": "45.7 34 | 0 1 -1 0 45 1 | 1: top 11 2 | 2: bottom 11 32",
+      "left x2": "66 89.4 | 2 0 0 2 1 1 | 1: left 3 68.4 | 2: right 63 68.4",
+      "top x2": "89.4 66 | 0 -2 2 0 1 65 | 1: bottom 68.4 63 | 2: top 68.4 3"
     }
   },
   "guard_switch": {
     "size": "43 64",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 3 39",
       "2": "left 3 47"
@@ -218,10 +267,18 @@
         "11": "fill gray-l9 stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "64 43 | 0 -1 1 0 1 42 | 1: bottom 39 40 | 2: bottom 47 40",
+      "right": "43 64 | -1 0 0 -1 42 63 | 1: right 40 25 | 2: right 40 17",
+      "bottom": "64 43 | 0 1 -1 0 63 1 | 1: top 25 3 | 2: top 17 3",
+      "left x2": "84 126 | 2 0 0 2 1 1 | 1: left 5 77 | 2: left 5 93",
+      "top x2": "126 84 | 0 -2 2 0 1 83 | 1: bottom 77 79 | 2: bottom 93 79"
     }
   },
   "horn": {
     "size": "55.2 31.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 2 13.5"
     },
@@ -244,10 +301,18 @@
         "7": "fill none stroke gray-l11 1.4px round round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "31.5 55.2 | 0 -1 1 0 1 54 | 1: bottom 13.5 53.2",
+      "right": "55.2 31.5 | -1 0 0 -1 54 31 | 1: right 53.2 18",
+      "bottom": "31.5 55.2 | 0 1 -1 0 31 1 | 1: top 18 2",
+      "left x2": "108.4 61 | 2 0 0 2 1 1 | 1: left 3 26",
+      "top x2": "61 108.4 | 0 -2 2 0 1 107 | 1: bottom 26 105.4"
     }
   },
   "interlock": {
     "size": "31.5 31.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 2.8 15.8",
       "2": "top 15.8 2.8",
@@ -267,10 +332,18 @@
         "3": "fill gray-l11 stroke none hidden 11px middle"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "31.5 31.5 | 0 -1 1 0 1 31 | 1: bottom 15.8 28.8 | 2: left 2.8 15.8 | 3: top 15.8 2.8",
+      "right": "31.5 31.5 | -1 0 0 -1 31 31 | 1: right 28.8 15.8 | 2: bottom 15.8 28.8 | 3: left 2.8 15.8",
+      "bottom": "31.5 31.5 | 0 1 -1 0 31 1 | 1: top 15.8 2.8 | 2: right 28.8 15.8 | 3: bottom 15.8 28.8",
+      "left x2": "61 61 | 2 0 0 2 1 1 | 1: left 4.5 30.5 | 2: top 30.5 4.5 | 3: right 56.5 30.5",
+      "top x2": "61 61 | 0 -2 2 0 1 60 | 1: bottom 30.5 56.5 | 2: left 4.5 30.5 | 3: top 30.5 4.5"
     }
   },
   "light": {
     "size": "53.2 53.2",
+    "matrix": "1 0 0 1 17 7",
     "handles": {
       "1": "left 18.6 17.9",
       "2": "right 34.6 17.9",
@@ -298,10 +371,18 @@
         "5": "fill rgb(255, 255, 255) at 0.6 stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "53.2 53.2 | 0 -1 1 0 7 36 | 1: bottom 17.9 34.6 | 2: top 17.9 18.6 | 3: left 7.9 26.6 | 4: right 45.4 26.6",
+      "right": "53.2 53.2 | -1 0 0 -1 36 46 | 1: right 34.6 35.4 | 2: left 18.6 35.4 | 3: bottom 26.6 45.4 | 4: top 26.6 7.9",
+      "bottom": "53.2 53.2 | 0 1 -1 0 46 17 | 1: top 35.4 18.6 | 2: bottom 35.4 34.6 | 3: right 45.4 26.6 | 4: left 7.9 26.6",
+      "left x2": "104.4 104.4 | 2 0 0 2 33 13 | 1: left 36.2 34.7 | 2: right 68.2 34.7 | 3: top 52.2 14.7 | 4: bottom 52.2 89.7",
+      "top x2": "104.4 104.4 | 0 -2 2 0 13 71 | 1: bottom 34.7 68.2 | 2: top 34.7 36.2 | 3: left 14.7 52.2 | 4: right 89.7 52.2"
     }
   },
   "network_switch": {
     "size": "88 24.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "bottom 12.5 22",
       "2": "bottom 21.5 22",
@@ -327,10 +408,18 @@
         "5": "fill success-z stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "24.5 88 | 0 -1 1 0 1 87 | 1: right 22 75.5 | 2: right 22 66.5 | 3: right 22 57.5 | 4: right 22 48.5 | 5: right 22 39.5 | 6: right 22 30.5 | 7: right 22 21.5 | 8: right 22 12.5",
+      "right": "88 24.5 | -1 0 0 -1 87 24 | 1: top 75.5 2.5 | 2: top 66.5 2.5 | 3: top 57.5 2.5 | 4: top 48.5 2.5 | 5: top 39.5 2.5 | 6: top 30.5 2.5 | 7: top 21.5 2.5 | 8: top 12.5 2.5",
+      "bottom": "24.5 88 | 0 1 -1 0 24 1 | 1: left 2.5 12.5 | 2: left 2.5 21.5 | 3: left 2.5 30.5 | 4: left 2.5 39.5 | 5: left 2.5 48.5 | 6: left 2.5 57.5 | 7: left 2.5 66.5 | 8: left 2.5 75.5",
+      "left x2": "174 47 | 2 0 0 2 1 1 | 1: bottom 24 43 | 2: bottom 42 43 | 3: bottom 60 43 | 4: bottom 78 43 | 5: bottom 96 43 | 6: bottom 114 43 | 7: bottom 132 43 | 8: bottom 150 43",
+      "top x2": "47 174 | 0 -2 2 0 1 173 | 1: right 43 150 | 2: right 43 132 | 3: right 43 114 | 4: right 43 96 | 5: right 43 78 | 6: right 43 60 | 7: right 43 42 | 8: right 43 24"
     }
   },
   "plc": {
     "size": "100 58.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "bottom 14.5 56",
       "2": "bottom 36.5 56",
@@ -363,10 +452,18 @@
         "14": "fill success-z stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "58.5 100 | 0 -1 1 0 1 99 | 1: right 56 85.5 | 2: right 56 63.5 | 3: right 56 42 | 4: right 56 28 | 5: right 56 14",
+      "right": "100 58.5 | -1 0 0 -1 99 58 | 1: top 85.5 2.5 | 2: top 63.5 2.5 | 3: top 42 2.5 | 4: top 28 2.5 | 5: top 14 2.5",
+      "bottom": "58.5 100 | 0 1 -1 0 58 1 | 1: left 2.5 14.5 | 2: left 2.5 36.5 | 3: left 2.5 58 | 4: left 2.5 72 | 5: left 2.5 86",
+      "left x2": "198 115 | 2 0 0 2 1 1 | 1: bottom 28 111 | 2: bottom 72 111 | 3: bottom 115 111 | 4: bottom 143 111 | 5: bottom 171 111",
+      "top x2": "115 198 | 0 -2 2 0 1 197 | 1: right 111 170 | 2: right 111 126 | 3: right 111 83 | 4: right 111 55 | 5: right 111 27"
     }
   },
   "remote_io": {
     "size": "68 54",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 2.5 25",
       "2": "left 2.5 36"
@@ -390,10 +487,18 @@
         "8": "fill success-z stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "54 68 | 0 -1 1 0 1 67 | 1: bottom 25 65.5 | 2: bottom 36 65.5",
+      "right": "68 54 | -1 0 0 -1 67 53 | 1: right 65.5 29 | 2: right 65.5 18",
+      "bottom": "54 68 | 0 1 -1 0 53 1 | 1: top 29 2.5 | 2: top 18 2.5",
+      "left x2": "134 106 | 2 0 0 2 1 1 | 1: left 4 49 | 2: left 4 71",
+      "top x2": "106 134 | 0 -2 2 0 1 133 | 1: bottom 49 130 | 2: bottom 71 130"
     }
   },
   "safety_controller": {
     "size": "38 64",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "top 10 2",
       "2": "top 16 2",
@@ -419,10 +524,18 @@
         "8": "fill success-z stroke none non-scaling-stroke hidden"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "64 38 | 0 -1 1 0 1 37 | 1: left 2 28 | 2: left 2 22 | 3: right 62 16 | 4: right 62 10",
+      "right": "38 64 | -1 0 0 -1 37 63 | 1: bottom 28 62 | 2: bottom 22 62 | 3: top 16 2 | 4: top 10 2",
+      "bottom": "64 38 | 0 1 -1 0 63 1 | 1: right 62 10 | 2: right 62 16 | 3: left 2 22 | 4: left 2 28",
+      "left x2": "74 126 | 2 0 0 2 1 1 | 1: top 19 3 | 2: top 31 3 | 3: bottom 43 123 | 4: bottom 55 123",
+      "top x2": "126 74 | 0 -2 2 0 1 73 | 1: left 3 55 | 2: left 3 43 | 3: right 123 31 | 4: right 123 19"
     }
   },
   "stack_light": {
     "size": "21.2 63.5",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "bottom 10.6 61.5"
     },
@@ -460,6 +573,13 @@
         "11": "fill rgb(255, 255, 255) at 0.6 stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "63.5 21.2 | 0 -1 1 0 1 20 | 1: right 61.5 10.6",
+      "right": "21.2 63.5 | -1 0 0 -1 20 62 | 1: top 10.6 2",
+      "bottom": "63.5 21.2 | 0 1 -1 0 63 1 | 1: left 2 10.6",
+      "left x2": "40.4 125 | 2 0 0 2 1 1 | 1: bottom 20.2 122",
+      "top x2": "125 40.4 | 0 -2 2 0 1 39 | 1: right 122 20.2"
     }
   }
 }

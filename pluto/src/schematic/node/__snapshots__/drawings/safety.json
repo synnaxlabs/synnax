@@ -1,6 +1,7 @@
 {
   "burst_disc": {
     "size": "20 20",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 10"
     },
@@ -16,10 +17,18 @@
         "2": "fill medium stroke none non-scaling-stroke",
         "3": "fill none stroke medium 1.5px round miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "20 20 | 0 -1 1 0 1 19 | 1: bottom 10 19",
+      "right": "20 20 | -1 0 0 -1 19 19 | 1: right 19 10",
+      "bottom": "20 20 | 0 1 -1 0 19 1 | 1: top 10 1",
+      "left x2": "38 38 | 2 0 0 2 1 1 | 1: left 1 19",
+      "top x2": "38 38 | 0 -2 2 0 1 37 | 1: bottom 19 37"
     }
   },
   "flame_arrestor": {
     "size": "46 37",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 18.5",
       "2": "right 45 18.5"
@@ -36,10 +45,18 @@
         "2": "fill medium at 0.1 stroke none non-scaling-stroke",
         "3": "fill none stroke medium 0.75px butt miter non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "37 46 | 0 -1 1 0 1 45 | 1: bottom 18.5 45 | 2: top 18.5 1",
+      "right": "46 37 | -1 0 0 -1 45 36 | 1: right 45 18.5 | 2: left 1 18.5",
+      "bottom": "37 46 | 0 1 -1 0 36 1 | 1: top 18.5 1 | 2: bottom 18.5 45",
+      "left x2": "90 72 | 2 0 0 2 1 1 | 1: left 1 36 | 2: right 89 36",
+      "top x2": "72 90 | 0 -2 2 0 1 89 | 1: bottom 36 89 | 2: top 36 1"
     }
   },
   "flame_arrestor_detonation": {
     "size": "56 37",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 18.5",
       "2": "right 55 18.5"
@@ -56,10 +73,18 @@
         "2": "fill medium at 0.1 stroke none non-scaling-stroke",
         "3": "fill none stroke medium 0.75px butt miter non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "37 56 | 0 -1 1 0 1 55 | 1: bottom 18.5 55 | 2: top 18.5 1",
+      "right": "56 37 | -1 0 0 -1 55 36 | 1: right 55 18.5 | 2: left 1 18.5",
+      "bottom": "37 56 | 0 1 -1 0 36 1 | 1: top 18.5 1 | 2: bottom 18.5 55",
+      "left x2": "110 72 | 2 0 0 2 1 1 | 1: left 1 36 | 2: right 109 36",
+      "top x2": "72 110 | 0 -2 2 0 1 109 | 1: bottom 36 109 | 2: top 36 1"
     }
   },
   "flame_arrestor_explosion": {
     "size": "46 40",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 20",
       "2": "right 45 20"
@@ -76,10 +101,18 @@
         "2": "fill medium at 0.1 stroke none non-scaling-stroke",
         "3": "fill none stroke medium 0.75px butt miter non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "40 46 | 0 -1 1 0 1 45 | 1: bottom 20 45 | 2: top 20 1",
+      "right": "46 40 | -1 0 0 -1 45 39 | 1: right 45 20 | 2: left 1 20",
+      "bottom": "40 46 | 0 1 -1 0 39 1 | 1: top 20 1 | 2: bottom 20 45",
+      "left x2": "90 78 | 2 0 0 2 1 1 | 1: left 1 39 | 2: right 89 39",
+      "top x2": "78 90 | 0 -2 2 0 1 89 | 1: bottom 39 89 | 2: top 39 1"
     }
   },
   "flame_arrestor_fire_res": {
     "size": "50 37",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 18.5",
       "2": "right 49 18.5"
@@ -96,10 +129,18 @@
         "2": "fill medium at 0.1 stroke none non-scaling-stroke",
         "3": "fill none stroke medium 0.75px butt miter non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "37 50 | 0 -1 1 0 1 49 | 1: bottom 18.5 49 | 2: top 18.5 1",
+      "right": "50 37 | -1 0 0 -1 49 36 | 1: right 49 18.5 | 2: left 1 18.5",
+      "bottom": "37 50 | 0 1 -1 0 36 1 | 1: top 18.5 1 | 2: bottom 18.5 49",
+      "left x2": "98 72 | 2 0 0 2 1 1 | 1: left 1 36 | 2: right 97 36",
+      "top x2": "72 98 | 0 -2 2 0 1 97 | 1: bottom 36 97 | 2: top 36 1"
     }
   },
   "flame_arrestor_fire_res_detonation": {
     "size": "60 37",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 18.5",
       "2": "right 59 18.5"
@@ -116,10 +157,18 @@
         "2": "fill medium at 0.1 stroke none non-scaling-stroke",
         "3": "fill none stroke medium 0.75px butt miter non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "37 60 | 0 -1 1 0 1 59 | 1: bottom 18.5 59 | 2: top 18.5 1",
+      "right": "60 37 | -1 0 0 -1 59 36 | 1: right 59 18.5 | 2: left 1 18.5",
+      "bottom": "37 60 | 0 1 -1 0 36 1 | 1: top 18.5 1 | 2: bottom 18.5 59",
+      "left x2": "118 72 | 2 0 0 2 1 1 | 1: left 1 36 | 2: right 117 36",
+      "top x2": "72 118 | 0 -2 2 0 1 117 | 1: bottom 36 117 | 2: top 36 1"
     }
   },
   "flare_stack": {
     "size": "55 398",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "right 36.8 355.5",
       "2": "right 38.5 83.5"
@@ -150,10 +199,18 @@
         "8": "fill gray-l10 at 0.6 stroke none non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "398 55 | 0 -1 1 0 1 54 | 1: top 355.5 18.3 | 2: top 83.5 16.5",
+      "right": "55 398 | -1 0 0 -1 54 397 | 1: left 18.3 42.5 | 2: left 16.5 314.5",
+      "bottom": "398 55 | 0 1 -1 0 397 1 | 1: bottom 42.5 36.8 | 2: bottom 314.5 38.5",
+      "left x2": "108 794 | 2 0 0 2 1 1 | 1: right 72.5 710 | 2: right 76 166",
+      "top x2": "794 108 | 0 -2 2 0 1 107 | 1: top 710 35.5 | 2: top 166 32"
     }
   },
   "vent_stack": {
     "size": "55 310.3",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 18.3 267.8"
     },
@@ -170,6 +227,13 @@
         "1": "fill medium at 0.1 stroke none non-scaling-stroke",
         "2": "fill none stroke medium 1.5px butt round non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "310.3 55 | 0 -1 1 0 1 54 | 1: bottom 267.8 36.8",
+      "right": "55 310.3 | -1 0 0 -1 54 309 | 1: right 36.8 42.5",
+      "bottom": "310.3 55 | 0 1 -1 0 309 1 | 1: top 42.5 18.3",
+      "left x2": "108 618.5 | 2 0 0 2 1 1 | 1: left 35.5 534.5",
+      "top x2": "618.5 108 | 0 -2 2 0 1 107 | 1: bottom 534.5 72.5"
     }
   }
 }

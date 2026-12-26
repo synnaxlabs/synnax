@@ -1,6 +1,7 @@
 {
   "iso_agitator": {
     "size": "72.4 70.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "4": "top 36.2 1.7"
     },
@@ -19,10 +20,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "70.8 72.4 | 0 -0.8 0.8 0 1 71 | 4: left 1.7 36.2",
+      "right": "72.4 70.8 | -0.8 0 0 -0.8 71 70 | 4: bottom 36.2 69.1",
+      "bottom": "70.8 72.4 | 0 0.8 -0.8 0 70 1 | 4: right 69.1 36.2",
+      "left x2": "142.8 139.6 | 1.6 0 0 1.6 1 1 | 4: top 71.4 2.4",
+      "top x2": "139.6 142.8 | 0 -1.6 1.6 0 1 142 | 4: left 2.4 71.4"
     }
   },
   "iso_cross_beam_agitator": {
     "size": "71.6 71.6",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "4": "top 36.5 2.4"
     },
@@ -47,10 +56,18 @@
         "1": "fill medium at 0.4 stroke medium 0px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "71.6 71.6 | 0 -0.8 0.8 0 1 71 | 4: left 2.4 35.1",
+      "right": "71.6 71.6 | -0.8 0 0 -0.8 71 71 | 4: bottom 35.1 69.2",
+      "bottom": "71.6 71.6 | 0 0.8 -0.8 0 71 1 | 4: right 69.2 36.5",
+      "left x2": "141.2 141.2 | 1.6 0 0 1.6 1 1 | 4: top 72 3.8",
+      "top x2": "141.2 141.2 | 0 -1.6 1.6 0 1 140 | 4: left 3.8 69.2"
     }
   },
   "iso_flat_blade_agitator": {
     "size": "71.6 71.6",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "4": "top 36.5 2.4"
     },
@@ -69,10 +86,18 @@
         "2": "fill medium at 0.4 stroke medium 2px round miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "71.6 71.6 | 0 -0.8 0.8 0 1 71 | 4: left 2.4 35.1",
+      "right": "71.6 71.6 | -0.8 0 0 -0.8 71 71 | 4: bottom 35.1 69.2",
+      "bottom": "71.6 71.6 | 0 0.8 -0.8 0 71 1 | 4: right 69.2 36.5",
+      "left x2": "141.2 141.2 | 1.6 0 0 1.6 1 1 | 4: top 72 3.8",
+      "top x2": "141.2 141.2 | 0 -1.6 1.6 0 1 140 | 4: left 3.8 69.2"
     }
   },
   "iso_helical_agitator": {
     "size": "71.6 71.6",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "4": "top 36.5 2.4"
     },
@@ -91,10 +116,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt round non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "71.6 71.6 | 0 -0.8 0.8 0 1 71 | 4: left 2.4 35.1",
+      "right": "71.6 71.6 | -0.8 0 0 -0.8 71 71 | 4: bottom 35.1 69.2",
+      "bottom": "71.6 71.6 | 0 0.8 -0.8 0 71 1 | 4: right 69.2 36.5",
+      "left x2": "141.2 141.2 | 1.6 0 0 1.6 1 1 | 4: top 72 3.8",
+      "top x2": "141.2 141.2 | 0 -1.6 1.6 0 1 140 | 4: left 3.8 69.2"
     }
   },
   "iso_paddle_agitator": {
     "size": "71.6 71.6",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "4": "top 36.5 2.4"
     },
@@ -119,10 +152,18 @@
         "2": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "71.6 71.6 | 0 -0.8 0.8 0 1 71 | 4: left 2.4 35.1",
+      "right": "71.6 71.6 | -0.8 0 0 -0.8 71 71 | 4: bottom 35.1 69.2",
+      "bottom": "71.6 71.6 | 0 0.8 -0.8 0 71 1 | 4: right 69.2 36.5",
+      "left x2": "141.2 141.2 | 1.6 0 0 1.6 1 1 | 4: top 72 3.8",
+      "top x2": "141.2 141.2 | 0 -1.6 1.6 0 1 140 | 4: left 3.8 69.2"
     }
   },
   "iso_propeller_agitator": {
     "size": "71.6 71.6",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "4": "top 36.5 2.4"
     },
@@ -141,10 +182,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "71.6 71.6 | 0 -0.8 0.8 0 1 71 | 4: left 2.4 35.1",
+      "right": "71.6 71.6 | -0.8 0 0 -0.8 71 71 | 4: bottom 35.1 69.2",
+      "bottom": "71.6 71.6 | 0 0.8 -0.8 0 71 1 | 4: right 69.2 36.5",
+      "left x2": "141.2 141.2 | 1.6 0 0 1.6 1 1 | 4: top 72 3.8",
+      "top x2": "141.2 141.2 | 0 -1.6 1.6 0 1 140 | 4: left 3.8 69.2"
     }
   },
   "iso_rotary_mixer": {
     "size": "42 28.4",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 1.8 13.8",
       "2": "right 40 13.8"
@@ -168,10 +217,18 @@
         "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "28.4 42 | 0 -0.8 0.8 0 1 41 | 1: bottom 13.8 40.2 | 2: top 13.8 2",
+      "right": "42 28.4 | -0.8 0 0 -0.8 41 27 | 1: right 40.2 14.6 | 2: left 2 14.6",
+      "bottom": "28.4 42 | 0 0.8 -0.8 0 27 1 | 1: top 14.6 1.8 | 2: bottom 14.6 40",
+      "left x2": "82 54.8 | 1.6 0 0 1.6 1 1 | 1: left 2.6 26.6 | 2: right 79 26.6",
+      "top x2": "54.8 82 | 0 -1.6 1.6 0 1 81 | 1: bottom 26.6 79.4 | 2: top 26.6 3"
     }
   },
   "iso_static_mixer": {
     "size": "54.8 26",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 1.8 13",
       "2": "right 53 13",
@@ -189,6 +246,13 @@
         "1": "fill none stroke medium 2px round miter non-scaling-stroke",
         "2": "fill none stroke medium 2px round miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "26 54.8 | 0 -0.8 0.8 0 1 54 | 1: bottom 13 53 | 2: top 13 1.8 | 3: left 1.8 27.4 | 4: right 24.2 27.4",
+      "right": "54.8 26 | -0.8 0 0 -0.8 54 25 | 1: right 53 13 | 2: left 1.8 13 | 3: bottom 27.4 24.2 | 4: top 27.4 1.8",
+      "bottom": "26 54.8 | 0 0.8 -0.8 0 25 1 | 1: top 13 1.8 | 2: bottom 13 53 | 3: right 24.2 27.4 | 4: left 1.8 27.4",
+      "left x2": "107.6 50 | 1.6 0 0 1.6 1 1 | 1: left 2.6 25 | 2: right 105 25 | 3: top 53.8 2.6 | 4: bottom 53.8 47.4",
+      "top x2": "50 107.6 | 0 -1.6 1.6 0 1 107 | 1: bottom 25 105 | 2: top 25 2.6 | 3: left 2.6 53.8 | 4: right 47.4 53.8"
     }
   }
 }

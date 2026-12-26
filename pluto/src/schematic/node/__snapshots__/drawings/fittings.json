@@ -1,6 +1,7 @@
 {
   "bell_nozzle": {
     "size": "36 26",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 13"
     },
@@ -14,10 +15,18 @@
         "0": "fill medium stroke none non-scaling-stroke",
         "2": "fill medium at 0.1 stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "26 36 | 0 -1 1 0 1 35 | 1: bottom 13 35",
+      "right": "36 26 | -1 0 0 -1 35 25 | 1: right 35 13",
+      "bottom": "26 36 | 0 1 -1 0 25 1 | 1: top 13 1",
+      "left x2": "70 50 | 2 0 0 2 1 1 | 1: left 1 25",
+      "top x2": "50 70 | 0 -2 2 0 1 69 | 1: bottom 25 69"
     }
   },
   "bellows": {
     "size": "30.5 20",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 10",
       "2": "right 29.5 10"
@@ -39,10 +48,18 @@
         "4": "fill medium stroke none non-scaling-stroke",
         "6": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "20 30.5 | 0 -1 1 0 1 30 | 1: bottom 10 29.5 | 2: top 10 1",
+      "right": "30.5 20 | -1 0 0 -1 30 19 | 1: right 29.5 10 | 2: left 1 10",
+      "bottom": "20 30.5 | 0 1 -1 0 19 1 | 1: top 10 1 | 2: bottom 10 29.5",
+      "left x2": "59 38 | 2 0 0 2 1 1 | 1: left 1 19 | 2: right 58 19",
+      "top x2": "38 59 | 0 -2 2 0 1 58 | 1: bottom 19 58 | 2: top 19 1"
     }
   },
   "blind_flange": {
     "size": "11.5 20",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 10"
     },
@@ -56,10 +73,18 @@
         "0": "fill medium stroke none non-scaling-stroke",
         "2": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "20 11.5 | 0 -1 1 0 1 11 | 1: bottom 10 10.5",
+      "right": "11.5 20 | -1 0 0 -1 11 19 | 1: right 10.5 10",
+      "bottom": "20 11.5 | 0 1 -1 0 19 1 | 1: top 10 1",
+      "left x2": "21 38 | 2 0 0 2 1 1 | 1: left 1 19",
+      "top x2": "38 21 | 0 -2 2 0 1 20 | 1: bottom 19 20"
     }
   },
   "block_tee": {
     "size": "33.2 33.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.2 16.6",
       "2": "right 31 16.6",
@@ -73,10 +98,18 @@
       "colored": {
         "0": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "33.2 33.2 | 0 -0.8 0.8 0 1 32 | 1: bottom 16.6 31 | 2: top 16.6 2.2 | 3: right 31 16.6 | 4: left 2.2 16.6",
+      "right": "33.2 33.2 | -0.8 0 0 -0.8 32 32 | 1: right 31 16.6 | 2: left 2.2 16.6 | 3: top 16.6 2.2 | 4: bottom 16.6 31",
+      "bottom": "33.2 33.2 | 0 0.8 -0.8 0 32 1 | 1: top 16.6 2.2 | 2: bottom 16.6 31 | 3: left 2.2 16.6 | 4: right 31 16.6",
+      "left x2": "64.4 64.4 | 1.6 0 0 1.6 1 1 | 1: left 3.4 32.2 | 2: right 61 32.2 | 3: bottom 32.2 61 | 4: top 32.2 3.4",
+      "top x2": "64.4 64.4 | 0 -1.6 1.6 0 1 63 | 1: bottom 32.2 61 | 2: top 32.2 3.4 | 3: right 61 32.2 | 4: left 3.4 32.2"
     }
   },
   "cap": {
     "size": "17 14",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 7"
     },
@@ -90,10 +123,18 @@
         "0": "fill medium stroke none non-scaling-stroke",
         "2": "fill medium at 0.1 stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "14 17 | 0 -1 1 0 1 16 | 1: bottom 7 16",
+      "right": "17 14 | -1 0 0 -1 16 13 | 1: right 16 7",
+      "bottom": "14 17 | 0 1 -1 0 13 1 | 1: top 7 1",
+      "left x2": "32 26 | 2 0 0 2 1 1 | 1: left 1 13",
+      "top x2": "26 32 | 0 -2 2 0 1 31 | 1: bottom 13 31"
     }
   },
   "cross_junction": {
     "size": "33.2 33.2",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.2 16.6",
       "2": "right 31 16.6",
@@ -107,10 +148,18 @@
       "colored": {
         "0": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "33.2 33.2 | 0 -0.8 0.8 0 1 32 | 1: bottom 16.6 31 | 2: top 16.6 2.2 | 3: right 31 16.6 | 4: left 2.2 16.6",
+      "right": "33.2 33.2 | -0.8 0 0 -0.8 32 32 | 1: right 31 16.6 | 2: left 2.2 16.6 | 3: top 16.6 2.2 | 4: bottom 16.6 31",
+      "bottom": "33.2 33.2 | 0 0.8 -0.8 0 32 1 | 1: top 16.6 2.2 | 2: bottom 16.6 31 | 3: left 2.2 16.6 | 4: right 31 16.6",
+      "left x2": "64.4 64.4 | 1.6 0 0 1.6 1 1 | 1: left 3.4 32.2 | 2: right 61 32.2 | 3: bottom 32.2 61 | 4: top 32.2 3.4",
+      "top x2": "64.4 64.4 | 0 -1.6 1.6 0 1 63 | 1: bottom 32.2 61 | 2: top 32.2 3.4 | 3: right 61 32.2 | 4: left 3.4 32.2"
     }
   },
   "drain": {
     "size": "22 22",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 11"
     },
@@ -121,10 +170,18 @@
       "colored": {
         "0": "fill none stroke medium 1.5px round miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "22 22 | 0 -1 1 0 1 21 | 1: bottom 11 21",
+      "right": "22 22 | -1 0 0 -1 21 21 | 1: right 21 11",
+      "bottom": "22 22 | 0 1 -1 0 21 1 | 1: top 11 1",
+      "left x2": "42 42 | 2 0 0 2 1 1 | 1: left 1 21",
+      "top x2": "42 42 | 0 -2 2 0 1 41 | 1: bottom 21 41"
     }
   },
   "filter": {
     "size": "22 20",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 10",
       "2": "right 21 10"
@@ -141,10 +198,18 @@
         "2": "fill medium at 0.1 stroke none non-scaling-stroke",
         "3": "fill none stroke medium 1px round miter non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "20 22 | 0 -1 1 0 1 21 | 1: bottom 10 21 | 2: top 10 1",
+      "right": "22 20 | -1 0 0 -1 21 19 | 1: right 21 10 | 2: left 1 10",
+      "bottom": "20 22 | 0 1 -1 0 19 1 | 1: top 10 1 | 2: bottom 10 21",
+      "left x2": "42 38 | 2 0 0 2 1 1 | 1: left 1 19 | 2: right 41 19",
+      "top x2": "38 42 | 0 -2 2 0 1 41 | 1: bottom 19 41 | 2: top 19 1"
     }
   },
   "flange": {
     "size": "11.5 20",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 10",
       "2": "right 10.5 10"
@@ -159,10 +224,18 @@
         "0": "fill medium stroke none non-scaling-stroke",
         "2": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "20 11.5 | 0 -1 1 0 1 11 | 1: bottom 10 10.5 | 2: top 10 1",
+      "right": "11.5 20 | -1 0 0 -1 11 19 | 1: right 10.5 10 | 2: left 1 10",
+      "bottom": "20 11.5 | 0 1 -1 0 19 1 | 1: top 10 1 | 2: bottom 10 10.5",
+      "left x2": "21 38 | 2 0 0 2 1 1 | 1: left 1 19 | 2: right 20 19",
+      "top x2": "38 21 | 0 -2 2 0 1 20 | 1: bottom 19 20 | 2: top 19 1"
     }
   },
   "flow_straightener": {
     "size": "27.5 20",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 10",
       "2": "right 26.5 10",
@@ -186,10 +259,18 @@
         "5": "fill medium stroke none non-scaling-stroke",
         "6": "fill none stroke medium 0.75px butt miter non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "20 27.5 | 0 -1 1 0 1 27 | 1: bottom 10 26.5 | 2: top 10 1 | 3: left 1 13.8 | 4: right 19 13.8",
+      "right": "27.5 20 | -1 0 0 -1 27 19 | 1: right 26.5 10 | 2: left 1 10 | 3: bottom 13.8 19 | 4: top 13.8 1",
+      "bottom": "20 27.5 | 0 1 -1 0 19 1 | 1: top 10 1 | 2: bottom 10 26.5 | 3: right 19 13.8 | 4: left 1 13.8",
+      "left x2": "53 38 | 2 0 0 2 1 1 | 1: left 1 19 | 2: right 52 19 | 3: top 26.5 1 | 4: bottom 26.5 37",
+      "top x2": "38 53 | 0 -2 2 0 1 52 | 1: bottom 19 52 | 2: top 19 1 | 3: left 1 26.5 | 4: right 37 26.5"
     }
   },
   "instrument_tap": {
     "size": "12 33",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 16.5",
       "2": "right 11 16.5",
@@ -209,10 +290,18 @@
         "2": "fill medium at 0.1 stroke none non-scaling-stroke",
         "3": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "33 12 | 0 -1 1 0 1 11 | 1: bottom 16.5 11 | 2: top 16.5 1 | 3: left 1 6",
+      "right": "12 33 | -1 0 0 -1 11 32 | 1: right 11 16.5 | 2: left 1 16.5 | 3: bottom 6 32",
+      "bottom": "33 12 | 0 1 -1 0 32 1 | 1: top 16.5 1 | 2: bottom 16.5 11 | 3: right 32 6",
+      "left x2": "22 64 | 2 0 0 2 1 1 | 1: left 1 32 | 2: right 21 32 | 3: top 11 1",
+      "top x2": "64 22 | 0 -2 2 0 1 21 | 1: bottom 32 21 | 2: top 32 1 | 3: left 1 11"
     }
   },
   "nozzle": {
     "size": "53.2 102.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 10.6 18.6",
       "2": "top 26.6 2.6",
@@ -231,10 +320,18 @@
         "2": "fill none stroke medium 2px round miter non-scaling-stroke",
         "3": "fill none stroke medium 2px round miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "102.8 53.2 | 0 -0.8 0.8 0 1 52 | 1: bottom 18.6 42.6 | 2: left 2.6 26.6 | 3: top 18.6 10.6",
+      "right": "53.2 102.8 | -0.8 0 0 -0.8 52 102 | 1: right 42.6 84.2 | 2: bottom 26.6 100.2 | 3: left 10.6 84.2",
+      "bottom": "102.8 53.2 | 0 0.8 -0.8 0 102 1 | 1: top 84.2 10.6 | 2: right 100.2 26.6 | 3: bottom 84.2 42.6",
+      "left x2": "104.4 203.6 | 1.6 0 0 1.6 1 1 | 1: left 20.2 36.2 | 2: top 52.2 4.2 | 3: right 84.2 36.2",
+      "top x2": "203.6 104.4 | 0 -1.6 1.6 0 1 103 | 1: bottom 36.2 84.2 | 2: left 4.2 52.2 | 3: top 36.2 20.2"
     }
   },
   "olet_tee": {
     "size": "33.2 18.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.2 4.6",
       "2": "right 31 4.6",
@@ -247,10 +344,18 @@
       "colored": {
         "0": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "18.8 33.2 | 0 -0.8 0.8 0 1 32 | 1: bottom 4.6 31 | 2: top 4.6 2.2 | 3: right 16.6 16.6",
+      "right": "33.2 18.8 | -0.8 0 0 -0.8 32 18 | 1: right 31 14.2 | 2: left 2.2 14.2 | 3: top 16.6 2.2",
+      "bottom": "18.8 33.2 | 0 0.8 -0.8 0 18 1 | 1: top 14.2 2.2 | 2: bottom 14.2 31 | 3: left 2.2 16.6",
+      "left x2": "64.4 35.6 | 1.6 0 0 1.6 1 1 | 1: left 3.4 8.2 | 2: right 61 8.2 | 3: bottom 32.2 32.2",
+      "top x2": "35.6 64.4 | 0 -1.6 1.6 0 1 63 | 1: bottom 8.2 61 | 2: top 8.2 3.4 | 3: right 32.2 32.2"
     }
   },
   "orifice": {
     "size": "16 14",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 7",
       "2": "right 15 7"
@@ -262,10 +367,18 @@
       "colored": {
         "0": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "14 16 | 0 -1 1 0 1 15 | 1: bottom 7 15 | 2: top 7 1",
+      "right": "16 14 | -1 0 0 -1 15 13 | 1: right 15 7 | 2: left 1 7",
+      "bottom": "14 16 | 0 1 -1 0 13 1 | 1: top 7 1 | 2: bottom 7 15",
+      "left x2": "30 26 | 2 0 0 2 1 1 | 1: left 1 13 | 2: right 29 13",
+      "top x2": "26 30 | 0 -2 2 0 1 29 | 1: bottom 13 29 | 2: top 13 1"
     }
   },
   "orifice_plate": {
     "size": "11.5 37",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 18.5",
       "2": "right 10.5 18.5"
@@ -283,10 +396,18 @@
         "2": "fill medium stroke none non-scaling-stroke",
         "3": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "37 11.5 | 0 -1 1 0 1 11 | 1: bottom 18.5 10.5 | 2: top 18.5 1",
+      "right": "11.5 37 | -1 0 0 -1 11 36 | 1: right 10.5 18.5 | 2: left 1 18.5",
+      "bottom": "37 11.5 | 0 1 -1 0 36 1 | 1: top 18.5 1 | 2: bottom 18.5 10.5",
+      "left x2": "21 72 | 2 0 0 2 1 1 | 1: left 1 36 | 2: right 20 36",
+      "top x2": "72 21 | 0 -2 2 0 1 20 | 1: bottom 36 20 | 2: top 36 1"
     }
   },
   "quick_connect": {
     "size": "21 27.2",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 13.6",
       "2": "right 20 13.6"
@@ -303,10 +424,18 @@
         "2": "fill none stroke medium 1.5px round miter non-scaling-stroke",
         "3": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "27.2 21 | 0 -1 1 0 1 20 | 1: bottom 13.6 20 | 2: top 13.6 1",
+      "right": "21 27.2 | -1 0 0 -1 20 26 | 1: right 20 13.6 | 2: left 1 13.6",
+      "bottom": "27.2 21 | 0 1 -1 0 26 1 | 1: top 13.6 1 | 2: bottom 13.6 20",
+      "left x2": "40 52.4 | 2 0 0 2 1 1 | 1: left 1 26.2 | 2: right 39 26.2",
+      "top x2": "52.4 40 | 0 -2 2 0 1 39 | 1: bottom 26.2 39 | 2: top 26.2 1"
     }
   },
   "quick_disconnect": {
     "size": "89.5 30",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 15",
       "2": "right 88.5 15"
@@ -348,10 +477,18 @@
         "10": "fill medium stroke none non-scaling-stroke hidden"
       },
       "no data": {}
+    },
+    "places": {
+      "top": "30 89.5 | 0 -1 1 0 1 89 | 1: bottom 15 88.5 | 2: top 15 1",
+      "right": "89.5 30 | -1 0 0 -1 89 29 | 1: right 88.5 15 | 2: left 1 15",
+      "bottom": "30 89.5 | 0 1 -1 0 29 1 | 1: top 15 1 | 2: bottom 15 88.5",
+      "left x2": "177 58 | 2 0 0 2 1 1 | 1: left 1 29 | 2: right 176 29",
+      "top x2": "58 177 | 0 -2 2 0 1 176 | 1: bottom 29 176 | 2: top 29 1"
     }
   },
   "sight_glass": {
     "size": "28.5 20",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 10",
       "2": "right 27.5 10"
@@ -377,10 +514,18 @@
         "8": "fill none stroke medium 0.75px butt miter non-scaling-stroke opacity 0.6",
         "9": "fill none stroke medium 1px butt miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "20 28.5 | 0 -1 1 0 1 28 | 1: bottom 10 27.5 | 2: top 10 1",
+      "right": "28.5 20 | -1 0 0 -1 28 19 | 1: right 27.5 10 | 2: left 1 10",
+      "bottom": "20 28.5 | 0 1 -1 0 19 1 | 1: top 10 1 | 2: bottom 10 27.5",
+      "left x2": "55 38 | 2 0 0 2 1 1 | 1: left 1 19 | 2: right 54 19",
+      "top x2": "38 55 | 0 -2 2 0 1 54 | 1: bottom 19 54 | 2: top 19 1"
     }
   },
   "spectacle_blind": {
     "size": "14 44",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 22",
       "2": "right 13 22"
@@ -399,10 +544,18 @@
         "3": "fill none stroke medium 3.2px round miter non-scaling-stroke",
         "4": "fill medium stroke medium 1.5px butt miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "44 14 | 0 -1 1 0 1 13 | 1: bottom 22 13 | 2: top 22 1",
+      "right": "14 44 | -1 0 0 -1 13 43 | 1: right 13 22 | 2: left 1 22",
+      "bottom": "44 14 | 0 1 -1 0 43 1 | 1: top 22 1 | 2: bottom 22 13",
+      "left x2": "26 86 | 2 0 0 2 1 1 | 1: left 1 43 | 2: right 25 43",
+      "top x2": "86 26 | 0 -2 2 0 1 25 | 1: bottom 43 25 | 2: top 43 1"
     }
   },
   "spectacle_blind_closed": {
     "size": "14 44",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 22",
       "2": "right 13 22"
@@ -423,10 +576,18 @@
         "4": "fill none stroke medium 3.2px round miter non-scaling-stroke",
         "5": "fill gray-l0 stroke medium 1.5px butt miter non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "44 14 | 0 -1 1 0 1 13 | 1: bottom 22 13 | 2: top 22 1",
+      "right": "14 44 | -1 0 0 -1 13 43 | 1: right 13 22 | 2: left 1 22",
+      "bottom": "44 14 | 0 1 -1 0 43 1 | 1: top 22 1 | 2: bottom 22 13",
+      "left x2": "26 86 | 2 0 0 2 1 1 | 1: left 1 43 | 2: right 25 43",
+      "top x2": "86 26 | 0 -2 2 0 1 25 | 1: bottom 43 25 | 2: top 43 1"
     }
   },
   "spray_nozzle": {
     "size": "34 14",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 7"
     },
@@ -439,10 +600,18 @@
         "0": "fill medium stroke none non-scaling-stroke",
         "1": "fill none stroke medium 1.2px round miter dash 0.01px, 2.2px non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "14 34 | 0 -1 1 0 1 33 | 1: bottom 7 33",
+      "right": "34 14 | -1 0 0 -1 33 13 | 1: right 33 7",
+      "bottom": "14 34 | 0 1 -1 0 13 1 | 1: top 7 1",
+      "left x2": "66 26 | 2 0 0 2 1 1 | 1: left 1 13",
+      "top x2": "26 66 | 0 -2 2 0 1 65 | 1: bottom 13 65"
     }
   },
   "strainer": {
     "size": "30 36",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 18",
       "2": "right 29 18"
@@ -459,10 +628,18 @@
         "2": "fill medium at 0.1 stroke none non-scaling-stroke",
         "3": "fill none stroke medium 1.2px round miter dash 0.01px, 2.2px non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "36 30 | 0 -1 1 0 1 29 | 1: bottom 18 29 | 2: top 18 1",
+      "right": "30 36 | -1 0 0 -1 29 35 | 1: right 29 18 | 2: left 1 18",
+      "bottom": "36 30 | 0 1 -1 0 35 1 | 1: top 18 1 | 2: bottom 18 29",
+      "left x2": "58 70 | 2 0 0 2 1 1 | 1: left 1 35 | 2: right 57 35",
+      "top x2": "70 58 | 0 -2 2 0 1 57 | 1: bottom 35 57 | 2: top 35 1"
     }
   },
   "strainer_cone": {
     "size": "27.5 20",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 10",
       "2": "right 26.5 10"
@@ -479,10 +656,18 @@
         "2": "fill medium stroke none non-scaling-stroke",
         "3": "fill none stroke medium 1.2px round miter dash 0.01px, 2.2px non-scaling-stroke opacity 0.6"
       }
+    },
+    "places": {
+      "top": "20 27.5 | 0 -1 1 0 1 27 | 1: bottom 10 26.5 | 2: top 10 1",
+      "right": "27.5 20 | -1 0 0 -1 27 19 | 1: right 26.5 10 | 2: left 1 10",
+      "bottom": "20 27.5 | 0 1 -1 0 19 1 | 1: top 10 1 | 2: bottom 10 26.5",
+      "left x2": "53 38 | 2 0 0 2 1 1 | 1: left 1 19 | 2: right 52 19",
+      "top x2": "38 53 | 0 -2 2 0 1 52 | 1: bottom 19 52 | 2: top 19 1"
     }
   },
   "t_junction": {
     "size": "33.2 18.8",
+    "matrix": "0.8 0 0 0.8 1 1",
     "handles": {
       "1": "left 2.2 4.6",
       "2": "right 31 4.6",
@@ -495,10 +680,18 @@
       "colored": {
         "0": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "18.8 33.2 | 0 -0.8 0.8 0 1 32 | 1: bottom 4.6 31 | 2: top 4.6 2.2 | 3: right 16.6 16.6",
+      "right": "33.2 18.8 | -0.8 0 0 -0.8 32 18 | 1: right 31 14.2 | 2: left 2.2 14.2 | 3: top 16.6 2.2",
+      "bottom": "18.8 33.2 | 0 0.8 -0.8 0 18 1 | 1: top 14.2 2.2 | 2: bottom 14.2 31 | 3: left 2.2 16.6",
+      "left x2": "64.4 35.6 | 1.6 0 0 1.6 1 1 | 1: left 3.4 8.2 | 2: right 61 8.2 | 3: bottom 32.2 32.2",
+      "top x2": "35.6 64.4 | 0 -1.6 1.6 0 1 63 | 1: bottom 8.2 61 | 2: top 8.2 3.4 | 3: right 32.2 32.2"
     }
   },
   "thermowell": {
     "size": "12 29",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 14.5",
       "2": "right 11 14.5"
@@ -512,10 +705,18 @@
         "0": "fill medium stroke none non-scaling-stroke",
         "1": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "29 12 | 0 -1 1 0 1 11 | 1: bottom 14.5 11 | 2: top 14.5 1",
+      "right": "12 29 | -1 0 0 -1 11 28 | 1: right 11 14.5 | 2: left 1 14.5",
+      "bottom": "29 12 | 0 1 -1 0 28 1 | 1: top 14.5 1 | 2: bottom 14.5 11",
+      "left x2": "22 56 | 2 0 0 2 1 1 | 1: left 1 28 | 2: right 21 28",
+      "top x2": "56 22 | 0 -2 2 0 1 21 | 1: bottom 28 21 | 2: top 28 1"
     }
   },
   "union": {
     "size": "17 19",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 9.5",
       "2": "right 16 9.5"
@@ -533,10 +734,18 @@
         "1": "fill medium stroke none non-scaling-stroke",
         "2": "fill medium stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "19 17 | 0 -1 1 0 1 16 | 1: bottom 9.5 16 | 2: top 9.5 1",
+      "right": "17 19 | -1 0 0 -1 16 18 | 1: right 16 9.5 | 2: left 1 9.5",
+      "bottom": "19 17 | 0 1 -1 0 18 1 | 1: top 9.5 1 | 2: bottom 9.5 16",
+      "left x2": "32 36 | 2 0 0 2 1 1 | 1: left 1 18 | 2: right 31 18",
+      "top x2": "36 32 | 0 -2 2 0 1 31 | 1: bottom 18 31 | 2: top 18 1"
     }
   },
   "vent": {
     "size": "31 48",
+    "matrix": "1 0 0 1 1 1",
     "handles": {
       "1": "left 1 24",
       "2": "right 30 24"
@@ -551,6 +760,13 @@
         "0": "fill medium stroke none non-scaling-stroke",
         "2": "fill medium at 0.1 stroke none non-scaling-stroke"
       }
+    },
+    "places": {
+      "top": "48 31 | 0 -1 1 0 1 30 | 1: bottom 24 30 | 2: top 24 1",
+      "right": "31 48 | -1 0 0 -1 30 47 | 1: right 30 24 | 2: left 1 24",
+      "bottom": "48 31 | 0 1 -1 0 47 1 | 1: top 24 1 | 2: bottom 24 30",
+      "left x2": "60 94 | 2 0 0 2 1 1 | 1: left 1 47 | 2: right 59 47",
+      "top x2": "94 60 | 0 -2 2 0 1 59 | 1: bottom 47 59 | 2: top 47 1"
     }
   }
 }

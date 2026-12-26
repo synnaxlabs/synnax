@@ -39,7 +39,10 @@ const PLAIN = "plain";
 const COLORED = "colored";
 const CHANNEL: channel.Key = 1;
 
-type Fields = Pick<Partial<schematic.SymbolNodeConfig>, "color" | "states">;
+type Fields = Pick<
+  Partial<schematic.SymbolNodeConfig>,
+  "color" | "states" | "orientation" | "scale"
+>;
 
 interface Case extends Record<string, unknown> {
   name: string;
@@ -52,16 +55,26 @@ interface Shape {
   paint: string;
 }
 
-interface Drawn {
+interface Frame {
   size: string;
+  /** matrix places the drawing in its node: it holds the turn and the scale. */
+  matrix: string;
   handles: Record<string, string>;
+}
+
+interface Drawn {
+  frame: Frame;
   shapes: Shape[];
 }
 
+type Changes = Record<number, string>;
+
 /** Recorded holds a plain symbol, and what each other look changes in its shapes. */
-interface Recorded extends Omit<Drawn, "shapes"> {
+interface Recorded extends Frame {
   shapes: string[];
-  looks: Record<string, Record<number, string>>;
+  looks: Record<string, Changes>;
+  /** places holds the frame of the symbol in each turn and scale. */
+  places: Record<string, string>;
 }
 
 const aliasesOf = (symbols: string[]): string[] =>
@@ -81,6 +94,14 @@ const local = (key: string, v: number): schematic.StateBinding => ({
 
 const MEDIUM: Fields = { color: { type: "fixed", value: COLOR } };
 
+const PLACES: Record<string, Fields> = {
+  top: { orientation: "top" },
+  right: { orientation: "right" },
+  bottom: { orientation: "bottom" },
+  "left x2": { scale: 2 },
+  "top x2": { orientation: "top", scale: 2 },
+};
+
 const valuesOf = (state: schematic.symbol.State): number[] =>
   state.type === "enumeration" ? [0, 1] : [state.bounds.lower, 60, state.bounds.upper];
 
@@ -89,6 +110,7 @@ const casesOf = (name: string): Case[] => {
   if (states == null) throw new Error(`${name} is not a built-in`);
   const looks: [string, Fields][] = [
     [PLAIN, {}],
+    ...Object.entries(PLACES),
     [COLORED, MEDIUM],
     ...states.flatMap((state) =>
       valuesOf(state).map((v): [string, Fields] => [
@@ -141,7 +163,11 @@ const Wrapper = createSynnaxWrapper({
 
 // The browsers can place an element one step of 1/64 px apart. The shift keeps the
 // fractions that a drawing uses away from the edge between two tenths.
-const round = (v: number): number => Math.round((v + 0.03) * 10) / 10;
+const round = (v: number, step = 0.1): number => {
+  const steps = Math.round(1 / step);
+  // Adding zero turns -0 into 0.
+  return Math.round((v + 0.03) * steps) / steps + 0;
+};
 
 // A color computes to a different text in each browser and theme, so the record holds
 // the name of the token it comes from.
@@ -220,6 +246,15 @@ const paintOf = (el: Element, names: Names): string[] => {
   return paint;
 };
 
+const matrixOf = (svg: Element, origin: DOMRect): string => {
+  const m = svg.querySelector<SVGGElement>(":scope > g")?.getScreenCTM();
+  if (m == null) throw new Error("a drawing has no matrix");
+  const turn = [m.a, m.b, m.c, m.d].map((v) => round(v));
+  // The offset is the least exact measure: the browsers size the drawing first.
+  const offset = [m.e - origin.left, m.f - origin.top].map((v) => round(v, 1));
+  return [...turn, ...offset].join(" ");
+};
+
 const drawnOf = (node: Element): Drawn => {
   const svg = node.querySelector(".pluto-symbol__drawing");
   if (svg == null) throw new Error(`node ${node.getAttribute("data-id")} drew nothing`);
@@ -230,12 +265,15 @@ const drawnOf = (node: Element): Drawn => {
     const at = [left + width / 2 - origin.left, top + height / 2 - origin.top];
     return [
       h.getAttribute("data-handleid") ?? "",
-      [h.getAttribute("data-handlepos"), ...at.map(round)].join(" "),
+      [h.getAttribute("data-handlepos"), ...at.map((v) => round(v))].join(" "),
     ] as const;
   });
   return {
-    size: [origin.width, origin.height].map(round).join(" "),
-    handles: Object.fromEntries(handles.sort(([a], [b]) => (a < b ? -1 : 1))),
+    frame: {
+      size: [origin.width, origin.height].map((v) => round(v)).join(" "),
+      matrix: matrixOf(svg, origin),
+      handles: Object.fromEntries(handles.sort(([a], [b]) => (a < b ? -1 : 1))),
+    },
     shapes: Array.from(svg.querySelectorAll(SHAPES), (el) => ({
       geometry: [
         ...placed(el, svg),
@@ -252,10 +290,20 @@ const drawnOf = (node: Element): Drawn => {
 
 const text = ({ geometry, paint }: Shape): string => `${geometry} | ${paint}`;
 
-const changes = (from: Shape[], to: Shape[]): Record<number, string> => {
-  const changed: Record<number, string> = {};
+const frameText = ({ size, matrix, handles }: Frame): string =>
+  [size, matrix, ...Object.entries(handles).map((h) => h.join(": "))].join(" | ");
+
+// An outline that a scale draws again differs by a hundredth between the browsers.
+const coarseText = ({ geometry, paint }: Shape): string =>
+  text({
+    geometry: geometry.replace(/-?\d+\.\d+/g, (v) => String(round(Number(v)))),
+    paint,
+  });
+
+const changes = (from: Shape[], to: Shape[], write = text): Changes => {
+  const changed: Changes = {};
   to.forEach((shape, i) => {
-    if (shape.geometry !== from[i]?.geometry) changed[i] = text(shape);
+    if (shape.geometry !== from[i]?.geometry) changed[i] = write(shape);
     else if (shape.paint !== from[i].paint) changed[i] = shape.paint;
   });
   for (let i = to.length; i < from.length; i++) changed[i] = "gone";
@@ -266,17 +314,24 @@ const recordOf = (looks: Map<string, Drawn>): Recorded => {
   const plain = looks.get(PLAIN);
   const colored = looks.get(COLORED);
   if (plain == null || colored == null) throw new Error("a look did not draw");
-  const others = [...looks].filter(([look]) => look !== PLAIN);
-  return {
-    ...plain,
+  const recorded: Recorded = {
+    ...plain.frame,
     shapes: plain.shapes.map(text),
-    looks: Object.fromEntries(
-      others.map(([look, { shapes }]) => [
-        look,
-        changes((look === COLORED ? plain : colored).shapes, shapes),
-      ]),
-    ),
+    looks: {},
+    places: {},
   };
+  looks.forEach(({ frame, shapes }, look) => {
+    if (look === PLAIN) return;
+    if (look in PLACES) {
+      recorded.places[look] = frameText(frame);
+      const changed = changes(plain.shapes, shapes, coarseText);
+      if (Object.keys(changed).length > 0) recorded.looks[look] = changed;
+      return;
+    }
+    const from = look === COLORED ? plain : colored;
+    recorded.looks[look] = changes(from.shapes, shapes);
+  });
+  return recorded;
 };
 
 const draw = async (cases: Case[]): Promise<Record<string, Recorded>> => {
