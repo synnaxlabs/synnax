@@ -114,7 +114,6 @@ describe("Table cell menu", () => {
         createPreloadedState(key, {
           editable,
           selectedCells,
-          lastSelected: selectedCells.at(-1) ?? null,
         }),
       additionalRegistry: {
         ...POINTER_REGISTRY,
@@ -239,6 +238,36 @@ describe("Table cell menu", () => {
         const [plot] = await client.lineplots.retrieve({ searchTerm: name });
         expect(plot?.name).toBe(name);
         expect(plot?.channels.y1).toEqual([number.key]);
+      });
+    });
+
+    it("should leave out the channels of a sparkline that is hidden", async () => {
+      const name = uniqueName("Heaters");
+      const [read, ...drawn] = await client.channels.create(
+        [0, 1, 2].map(() => ({
+          name: uniqueName("table_menu"),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        })),
+      );
+      const cellOf = (visible: boolean, channel: number, line: number): Cell => {
+        const base = PTable.Cell.defaultConfig("readout");
+        const sparkline = { ...base.sparkline, visible, channels: [line] };
+        return { config: { ...base, channel, sparkline } };
+      };
+      const { open, choose, store } = await renderMenu(["a", "b"], {
+        name,
+        ...createGrid({
+          a: cellOf(true, read.key, drawn[0].key),
+          b: cellOf(false, read.key, drawn[1].key),
+        }),
+      });
+      store.dispatch(Session.Project.select(await project()));
+      await open("a");
+      await choose("Open line plot");
+      await waitFor(async () => {
+        const [plot] = await client.lineplots.retrieve({ searchTerm: name });
+        expect(plot?.channels.y1).toEqual([read.key, drawn[0].key]);
       });
     });
   });

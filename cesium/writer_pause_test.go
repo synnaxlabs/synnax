@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1516,14 +1517,8 @@ var _ = Describe("Pause moves", func() {
 			start(ctx)
 			create()
 			shut(ctx)
-			hold := &syncHold{
-				dirs:    []string{channelKeyToPath(d4)},
-				held:    make(chan struct{}),
-				release: make(chan struct{}),
-			}
-			release := sync.OnceFunc(func() { close(hold.release) })
-			DeferCleanup(release)
-			fs = holdSyncFS{FS: disk, h: hold}
+			faults := fstestutil.Intercept(disk)
+			fs = faults
 			start(ctx)
 			w := open(ctx, cesium.WriterConfig{}, d1, d2, d3, d4)
 			step(ctx, w, d1, d2, d3, d4)
@@ -1538,13 +1533,13 @@ var _ = Describe("Pause moves", func() {
 			for _, key := range keys(d1, d2, d3, d4) {
 				covered[key] = all(ctx, key)
 			}
-			hold.armed.Store(true)
+			hold := faults.Hold(syncsIn(d4))
 			synced := make(chan error, 1)
 			go func() { synced <- w.Sync(ctx) }()
-			Eventually(hold.held).Should(BeClosed())
+			Eventually(hold.Held).Should(BeClosed())
 			fr = step(ctx, w, d3, d4)
 			Expect(clockOf(fr, d3)).To(Equal(firstLeased + 3))
-			release()
+			hold.Release()
 			Eventually(synced).Should(Receive(Succeed()))
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(w.Close(ctx)).To(Succeed())
