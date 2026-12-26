@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
@@ -29,6 +30,40 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+// shownUpdate is what a person sees of an update.
+type shownUpdate struct {
+	Phase installation.UpdatePhase `json:"phase"`
+	Error *string                  `json:"error"`
+}
+
+// shownCase is an update.json, and what a person sees of it. Live is whether the
+// updater works.
+type shownCase struct {
+	Name  string                   `json:"name"`
+	Phase installation.UpdatePhase `json:"phase"`
+	To    *string                  `json:"to"`
+	Error *string                  `json:"error"`
+	Live  bool                     `json:"live"`
+	Shown *shownUpdate             `json:"shown"`
+}
+
+// shownCases returns the cases for a Core with version own. The specs of the management
+// tool read the same file.
+func shownCases(own string) []TableEntry {
+	var file struct {
+		Core  string      `json:"core"`
+		Cases []shownCase `json:"cases"`
+	}
+	lo.Must0(json.Unmarshal(
+		lo.Must(os.ReadFile("../../testdata/manager/updates_shown.json")),
+		&file,
+	))
+	lo.Must0(file.Core == own)
+	return lo.Map(file.Cases, func(c shownCase, _ int) TableEntry {
+		return Entry(c.Name, c)
+	})
+}
 
 var _ = Describe("Update", func() {
 	const (
@@ -497,35 +532,26 @@ var _ = Describe("Update", func() {
 			Expect(shown()).To(HaveValue(Equal(waiting)))
 		})
 
-		It("Should show an update that waits after its updater ended", func() {
-			waiting := show(installation.UpdatePhaseWaiting, "0.64.0")
-			kill(waiting)
-			Expect(shown()).To(HaveValue(HaveField("Phase", waiting.Phase)))
-		})
-
-		It("Should show an update that failed until the Core has its version", func() {
-			failed := show(installation.UpdatePhaseFailed, "0.64.0")
-			Expect(shown()).To(HaveValue(Equal(failed)))
-			show(installation.UpdatePhaseFailed, "0.63.0")
-			Expect(shown()).To(BeNil())
-		})
-
-		It("Should show an updater that stopped as a failure", func() {
-			kill(show(installation.UpdatePhaseRunning, "0.64.0"))
-			Expect(shown()).To(HaveValue(And(
-				HaveField("Phase", installation.UpdatePhaseFailed),
-				HaveField("Error", HaveValue(
-					Equal("the updater stopped before the end of the update"),
-				)),
-			)))
-			kill(show(installation.UpdatePhaseRunning, "0.63.0"))
-			Expect(shown()).To(BeNil())
-		})
-
-		It("Should not show an update that is done", func() {
-			show(installation.UpdatePhaseDone, "0.64.0")
-			Expect(shown()).To(BeNil())
-		})
+		DescribeTable("Should show the same updates as the management tool",
+			func(c shownCase) {
+				Expect(installation.WriteUpdate(state, installation.Update{
+					From:  "0.62.0",
+					To:    c.To,
+					Phase: c.Phase,
+					Step:  installation.UpdateStepDownload,
+					Error: c.Error,
+				})).To(Succeed())
+				if !c.Live {
+					kill(*MustSucceed(installation.ReadUpdate(state)))
+				}
+				var got *shownUpdate
+				if update := shown(); update != nil {
+					got = &shownUpdate{Phase: update.Phase, Error: update.Error}
+				}
+				Expect(got).To(Equal(c.Shown))
+			},
+			shownCases("0.63.0"),
+		)
 
 		It("Should warn once about an update that it cannot read", func() {
 			show(installation.UpdatePhaseWaiting, "0.64.0")
