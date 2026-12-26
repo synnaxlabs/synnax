@@ -21,6 +21,7 @@ import (
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
+	"github.com/synnaxlabs/x/defaults"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
