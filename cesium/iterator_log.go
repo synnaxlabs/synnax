@@ -1373,8 +1373,8 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 		err = r.lender.rd.Read(r.file.ReaderAt, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
 		err = r.own.ReadStored(r.file.ReaderAt, r.seg, p[:n], at)
-	} else if _, rerr := r.file.ReaderAt.ReadAt(p[:n], fileOff); rerr != nil {
-		err = r.seg.ReadError(rerr, at)
+	} else if _, readErr := r.file.ReaderAt.ReadAt(p[:n], fileOff); readErr != nil {
+		err = r.seg.ReadError(readErr, at)
 	}
 	if err != nil {
 		return 0, err
