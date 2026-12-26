@@ -67,7 +67,7 @@ class ResponseHold {
   }
 }
 
-describe("Check: a refresh read and an older echo", () => {
+describe("channel refresh", () => {
   let client: ReturnType<typeof createTestClient>;
   let other: ReturnType<typeof createTestClient>;
   let frames: FrameHold;
@@ -135,32 +135,18 @@ describe("Check: a refresh read and an older echo", () => {
     }
   };
 
-  it(
-    "Should cache the newer name when an own older echo comes mid-read",
+  it.each([
+    ["its own", () => client],
+    ["another client's", () => other],
+  ])(
+    "should cache the newer name when %s older echo comes mid-read",
     { retry: RECONCILE_RETRY },
-    async () => {
+    async (_, writer) => {
       const older = id.create();
       const newer = id.create();
       const requests = await countRequests(client);
       frames.hold();
-      await client.channels.dispatch(ch.key, channel.rename({ name: older }));
-      await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
-      await refreshAround(requests, older);
-      expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
-      requests.to(RETRIEVE);
-      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
-    },
-  );
-
-  it(
-    "Should cache the newer name when another older echo comes mid-read",
-    { retry: RECONCILE_RETRY },
-    async () => {
-      const older = id.create();
-      const newer = id.create();
-      const requests = await countRequests(client);
-      frames.hold();
-      await other.channels.dispatch(ch.key, channel.rename({ name: older }));
+      await writer().channels.dispatch(ch.key, channel.rename({ name: older }));
       await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
       await refreshAround(requests, older);
       expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
