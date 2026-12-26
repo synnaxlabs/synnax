@@ -63,7 +63,7 @@ protected:
     create_socket(std::optional<x::net::Endpoint> remote, bool bind_port = true) {
         synnax::udp::socket::Socket s{
             .rack = this->rack,
-            .name = "udp socket",
+            .name = make_unique_name("udp socket"),
             .local = {.host = "127.0.0.1"},
             .remote = std::move(remote),
         };

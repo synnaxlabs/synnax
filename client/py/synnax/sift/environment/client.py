@@ -33,6 +33,7 @@ DELETE_CHANNEL = "sy_sift_environment_delete"
 
 class _CreateRequest(BaseModel):
     environments: list[Environment]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,17 +49,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, environments: Environment) -> Environment: ...
+    def create(
+        self, environments: Environment, *, rename_if_taken: bool = ...
+    ) -> Environment: ...
 
     @overload
-    def create(self, environments: list[Environment]) -> list[Environment]: ...
+    def create(
+        self, environments: list[Environment], *, rename_if_taken: bool = ...
+    ) -> list[Environment]: ...
 
     def create(
-        self, environments: Environment | list[Environment]
+        self,
+        environments: Environment | list[Environment],
+        *,
+        rename_if_taken: bool = False,
     ) -> Environment | list[Environment]:
         """Creates Sift environments.
 
         :param environments: The environment to create, or a list of environments.
+        :param rename_if_taken: Whether an environment whose name is taken gets the
+            first free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created environment, or the list of created environments.
         :raises ValidationError: If an environment is invalid or its key exists, or if
             it names a rack that does not run Sift, a client certificate with no
@@ -66,7 +77,9 @@ class Client:
         """
         res = self._client.send(
             "/sift/environment/create",
-            _CreateRequest(environments=normalize(environments)),
+            _CreateRequest(
+                environments=normalize(environments), rename_if_taken=rename_if_taken
+            ),
             _CreateResponse,
         )
         return (

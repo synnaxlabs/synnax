@@ -28,6 +28,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@cpp-httplib//:cpp-httplib",
         "@googletest//:gtest",
     ],

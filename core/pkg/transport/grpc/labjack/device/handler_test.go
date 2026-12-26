@@ -80,8 +80,12 @@ var _ = Describe("Handler", func() {
 		pbDev := MustSucceed(devicepb.DeviceToPB(t7))
 		res := MustSucceed(grpcdevice.NewLabJackDeviceCreateServiceClient(conn).Exec(
 			ctx,
-			&grpcdevice.CreateRequest{Devices: []*devicepb.Device{pbDev}},
+			&grpcdevice.CreateRequest{
+				Devices:       []*devicepb.Device{pbDev},
+				RenameIfTaken: true,
+			},
 		))
+		Expect(received.RenameIfTaken).To(BeTrue())
 		Expect(received.Devices).To(Equal([]svcdevice.Device{t7}))
 		Expect(res.Devices[0].Key).To(Equal(t7.Key.String()))
 	})

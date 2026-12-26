@@ -129,7 +129,7 @@ protected:
         if (!masters.empty()) return masters.at(0);
         MasterResource m{
             .rack = this->rack.key,
-            .name = interface,
+            .name = make_unique_name(interface),
             .interface = interface,
         };
         EXPECT_NIL(this->client->ethercat.masters.create(m));
@@ -143,6 +143,7 @@ protected:
         auto s = ASSERT_NIL_P(from_properties(props));
         s.rack = this->rack.key;
         s.master = m.key;
+        s.name = make_unique_name(s.name);
         EXPECT_NIL(this->client->ethercat.slaves.create(s));
         auto order = m.slaves;
         while (order.size() < props.position)
@@ -709,11 +710,12 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
 /// @brief it should save the master of each bus with the name of its network that the
 /// user knows.
 TEST_F(EtherCATScanStatusTest, NamesTheMasterAfterItsNetwork) {
-    this->master->set_name("Ethernet 2");
+    const auto network = make_unique_name("Ethernet");
+    this->master->set_name(network);
     ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto m = this->master_on();
-    EXPECT_EQ(m.name, "Ethernet 2");
-    EXPECT_EQ(m.network_name, "Ethernet 2");
+    EXPECT_EQ(m.name, network);
+    EXPECT_EQ(m.network_name, network);
     EXPECT_EQ(this->slave_at(1).master, m.key);
 }
 
@@ -729,7 +731,8 @@ TEST_F(EtherCATScanStatusTest, SlaveOnStoppedBusShowsDiscovery) {
 TEST_F(EtherCATScanStatusTest, SavesTheIdentityOfANewSlave) {
     ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto s = this->slave_at(1);
-    EXPECT_EQ(s.name, "Test Module");
+    // The Core numbers the name when another slave has it.
+    EXPECT_TRUE(s.name.starts_with("Test Module"));
     EXPECT_EQ(s.serial, 12345U);
     EXPECT_EQ(s.vendor_id, 0x1U);
     EXPECT_EQ(s.product_code, 0x2U);
@@ -1182,7 +1185,7 @@ TEST_F(EtherCATScanStatusTest, StopsReportingASlaveOnceItHasAnIdentity) {
     );
     ASSERT_NIL(this->scanner->scan({.count = 18}));
     EXPECT_EQ(this->slaves().size(), 2);
-    EXPECT_EQ(this->slave_at(2).name, "Restarted Module");
+    EXPECT_TRUE(this->slave_at(2).name.starts_with("Restarted Module"));
 }
 
 /// @brief it should show a failed settings read as a warning that says the Driver tries

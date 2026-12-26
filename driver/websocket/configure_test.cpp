@@ -76,7 +76,7 @@ secret::Reader rack_reader(synnax::Synnax &client, const synnax::secret::Key &se
     EXPECT_NIL(client.racks.create(rack));
     synnax::websocket::server::Server server{
         .rack = rack.key,
-        .name = "grant",
+        .name = make_unique_name("grant"),
         .address = {.host = "example.com"},
         .auth = http_auth::BearerAuth{.token = secret},
     };
@@ -114,7 +114,7 @@ protected:
         );
         this->server = synnax::websocket::server::Server{
             .rack = rack.key,
-            .name = "websocket server",
+            .name = make_unique_name("websocket server"),
             .transport = synnax::tls::PlaintextTransport{},
             .address = {.host = "127.0.0.1", .port = 1},
         };
@@ -411,13 +411,14 @@ TEST_F(WebSocketConfigure, FailsOnMissingServer) {
 TEST_F(WebSocketConfigure, RetrievesServer) {
     const auto key = create_secret(*this->client);
     this->server.key = x::uuid::UUID{};
+    this->server.name = make_unique_name("websocket server");
     this->server.auth = http_auth::BearerAuth{.token = key};
     ASSERT_NIL(this->client->websocket.servers.create(this->server));
     const auto dev = ASSERT_NIL_P(
         retrieve(*this->client, *this->reader, this->server.key.to_string())
     );
     EXPECT_EQ(dev.key, this->server.key.to_string());
-    EXPECT_EQ(dev.name, "websocket server");
+    EXPECT_EQ(dev.name, this->server.name);
     EXPECT_EQ(dev.rack, this->server.rack);
     EXPECT_EQ(dev.props.address.port, 1);
     EXPECT_EQ(std::get<http_auth::BearerAuth>(dev.props.auth).token, key);
@@ -428,6 +429,7 @@ TEST_F(WebSocketConfigure, RetrievesServer) {
 TEST_F(WebSocketConfigure, RetrieveFailsOnMissingLoginFile) {
     const secret::testutil::FileSecret token(this->server.rack, "old");
     this->server.key = x::uuid::UUID{};
+    this->server.name = make_unique_name("websocket server");
     this->server.auth = http_auth::BearerAuth{.token = token.key};
     ASSERT_NIL(this->client->websocket.servers.create(this->server));
     token.remove();
@@ -476,7 +478,7 @@ TEST_F(WebSocketConfigure, WritesServerStatusToCore) {
         synnax::websocket::server::RetrieveOptions{.include_status = true}
     ));
     ASSERT_TRUE(stored.status.has_value());
-    EXPECT_EQ(stored.status.value().name, "websocket server");
+    EXPECT_EQ(stored.status.value().name, this->server.name);
     EXPECT_EQ(stored.status.value().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stored.status.value().message, "Device connected");
     EXPECT_EQ(stored.status.value().details.server, this->server.key);

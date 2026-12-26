@@ -283,14 +283,14 @@ export class Client<
    * @throws {Error} if a resource does not parse, before any send.
    * @throws {ValidationError} if the Core refuses a resource.
    */
-  async create(record: New, opts?: query.WriteOptions): Promise<S & { status?: St }>;
+  async create(record: New, opts?: query.CreateOptions): Promise<S & { status?: St }>;
   async create(
     records: New[],
-    opts?: query.WriteOptions,
+    opts?: query.CreateOptions,
   ): Promise<(S & { status?: St })[]>;
   async create(
     records: New | New[],
-    opts: query.WriteOptions = {},
+    opts: query.CreateOptions = {},
   ): Promise<(S & { status?: St }) | (S & { status?: St })[]> {
     const { spec } = this;
     const isSingle = !Array.isArray(records);
@@ -308,7 +308,7 @@ export class Client<
     records: (S & { status?: St })[],
     inputs: I[],
     inputZ: z.ZodType<I>,
-    opts: query.WriteOptions,
+    opts: query.CreateOptions,
   ): Promise<(S & { status?: St })[]> {
     const { spec } = this;
     const rollbacks = [this.store.set(records.map(strip))];
@@ -321,10 +321,15 @@ export class Client<
           commit: async () =>
             await this.cfg.unary.send(
               `${spec.path}/create`,
-              { [spec.records]: inputs, dispatchKey },
+              {
+                [spec.records]: inputs,
+                dispatchKey,
+                renameIfTaken: opts.renameIfTaken,
+              },
               z.object({
                 [spec.records]: inputZ.array(),
                 dispatchKey: z.string().optional(),
+                renameIfTaken: z.boolean().optional(),
               }),
               z.object({ [spec.records]: spec.recordZ.array() }),
             ),

@@ -67,7 +67,7 @@ x::json::json create_analog_config(const std::shared_ptr<synnax::Synnax> &client
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     synnax::ni::device::Device dev{
         .rack = rack.key,
-        .name = "my_device",
+        .name = make_unique_name("my_device"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "dev1",
         .model = "PXI-6255",
@@ -145,7 +145,7 @@ TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "my_device",
+        .name = make_unique_name("my_device"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "dev1",
         .model = "PXI-6255",
@@ -266,7 +266,7 @@ protected:
         auto rack = ASSERT_NIL_P(client->racks.create(spec.rack_name));
         auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .name = spec.device_name,
+            .name = make_unique_name(spec.device_name),
             .resource_name = x::uuid::create().to_string(),
             .alias = spec.alias,
             .model = spec.model,
@@ -1033,7 +1033,7 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
 
     auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "test_device",
+        .name = make_unique_name("test_device"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "cDAQ1Mod1",
         .model = "NI 9229",
@@ -1287,7 +1287,7 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
 
     auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "test_counter_device",
+        .name = make_unique_name("test_counter_device"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "Dev1",
         .model = "USB-6343",
@@ -1334,7 +1334,7 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
 
     auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "test_period_device",
+        .name = make_unique_name("test_period_device"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "Dev2",
         .model = "PCIe-6343",
@@ -1385,7 +1385,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
 
     auto dev1 = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "dev1",
+        .name = make_unique_name("dev1"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "cDAQ1Mod1",
         .model = "NI 9229",
@@ -1394,7 +1394,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
 
     auto dev2 = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "dev2",
+        .name = make_unique_name("dev2"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "cDAQ1Mod2",
         .model = "NI 9205",
@@ -1468,7 +1468,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
     auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "dev1",
+        .name = make_unique_name("dev1"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "cDAQ1Mod1",
         .model = "NI 9229",
@@ -1519,7 +1519,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelWithoutDevice) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
     auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "dev1",
+        .name = make_unique_name("dev1"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "cDAQ1Mod1",
         .model = "NI 9229",
@@ -1577,7 +1577,7 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
 
     auto dev1 = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "ci_dev1",
+        .name = make_unique_name("ci_dev1"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "cDAQ2Mod1",
         .model = "NI 9361",
@@ -1586,7 +1586,7 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
 
     auto dev2 = synnax::ni::device::Device{
         .rack = rack.key,
-        .name = "ci_dev2",
+        .name = make_unique_name("ci_dev2"),
         .resource_name = x::uuid::create().to_string(),
         .alias = "cDAQ2Mod2",
         .model = "NI 9361",
@@ -1839,7 +1839,7 @@ protected:
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
         this->dev = synnax::ni::device::Device{
             .rack = this->rack.key,
-            .name = "my_device",
+            .name = make_unique_name("my_device"),
             .resource_name = x::uuid::create().to_string(),
             .alias = "dev1",
             .model = "PXI-6255",

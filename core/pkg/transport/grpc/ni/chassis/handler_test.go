@@ -60,8 +60,12 @@ var _ = Describe("Handler", func() {
 		}))
 		res := MustSucceed(grpcchassis.NewNIChassisCreateServiceClient(conn).Exec(
 			ctx,
-			&grpcchassis.CreateRequest{Chassis: []*chassispb.Chassis{pbChassis}},
+			&grpcchassis.CreateRequest{
+				Chassis:       []*chassispb.Chassis{pbChassis},
+				RenameIfTaken: true,
+			},
 		))
+		Expect(received.RenameIfTaken).To(BeTrue())
 		Expect(received.Chassis[0].ResourceName).To(Equal("{GUID}"))
 		Expect(res.Chassis[0].Key).To(Equal(key.String()))
 	})

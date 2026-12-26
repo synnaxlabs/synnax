@@ -62,6 +62,13 @@ using DispatchClient = freighter::
 using DeleteClient = freighter::
     UnaryClient<grpc::ni_chassis::DeleteRequest, google::protobuf::Empty>;
 
+/// @brief the options of Client::create.
+struct CreateOptions {
+    /// @brief whether an NI chassis whose name is taken gets the first free number,
+    /// such as "cDAQ-9189 (1)". Without it, a taken name is a VALIDATION error.
+    bool rename_if_taken = false;
+};
+
 /// @brief creates, retrieves, updates, and deletes NI chassis in a Core.
 class Client {
 public:
@@ -72,15 +79,19 @@ public:
         std::unique_ptr<DeleteClient> delete_client
     );
 
-    /// @brief creates the chassis, and sets the key the Core assigns to each one.
+    /// @brief creates the chassis, and sets the key and the stored name of each one.
     /// @param chassis the chassis to create.
+    /// @param options the options of the create.
     /// @returns an error if the create failed.
-    [[nodiscard]] x::errors::Error create(std::vector<Chassis> &chassis) const;
+    [[nodiscard]] x::errors::Error
+    create(std::vector<Chassis> &chassis, const CreateOptions &options = {}) const;
 
-    /// @brief creates the chassis, and sets the key the Core assigns to it.
+    /// @brief creates the chassis, and sets its key and its stored name.
     /// @param chassis the chassis to create.
+    /// @param options the options of the create.
     /// @returns an error if the create failed.
-    [[nodiscard]] x::errors::Error create(Chassis &chassis) const;
+    [[nodiscard]] x::errors::Error
+    create(Chassis &chassis, const CreateOptions &options = {}) const;
 
     /// @brief retrieves the chassis with the given key.
     /// @param key the key of the chassis.

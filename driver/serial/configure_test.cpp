@@ -56,7 +56,7 @@ protected:
         const auto rack = ASSERT_NIL_P(this->client->racks.create("serial_configure"));
         this->port = synnax::serial::port::Port{
             .rack = rack.key,
-            .name = "serial port",
+            .name = make_unique_name("serial port"),
             .path = "/dev/synnax-missing-port",
         };
         ASSERT_NIL(this->client->serial.ports.create(this->port));
@@ -220,7 +220,7 @@ TEST_F(SerialConfigure, FailsOnMissingPort) {
 TEST_F(SerialConfigure, RetrievesPort) {
     const auto dev = ASSERT_NIL_P(retrieve(*this->client, this->port.key.to_string()));
     EXPECT_EQ(dev.key, this->port.key.to_string());
-    EXPECT_EQ(dev.name, "serial port");
+    EXPECT_EQ(dev.name, this->port.name);
     EXPECT_EQ(dev.rack, this->port.rack);
     EXPECT_EQ(dev.props.path, "/dev/synnax-missing-port");
     EXPECT_EQ(dev.props.line.baud_rate, this->port.line.baud_rate);
@@ -260,7 +260,7 @@ TEST_F(SerialConfigure, WritesPortStatusToCore) {
     ));
     ASSERT_TRUE(stored.status.has_value());
     const auto &status = stored.status.value();
-    EXPECT_EQ(status.name, "serial port");
+    EXPECT_EQ(status.name, this->port.name);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Device connected");
     EXPECT_EQ(status.details.port, this->port.key);

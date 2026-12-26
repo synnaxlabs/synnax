@@ -30,6 +30,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     buses: list[Bus]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -45,21 +46,26 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, buses: Bus) -> Bus: ...
+    def create(self, buses: Bus, *, rename_if_taken: bool = ...) -> Bus: ...
 
     @overload
-    def create(self, buses: list[Bus]) -> list[Bus]: ...
+    def create(self, buses: list[Bus], *, rename_if_taken: bool = ...) -> list[Bus]: ...
 
-    def create(self, buses: Bus | list[Bus]) -> Bus | list[Bus]:
+    def create(
+        self, buses: Bus | list[Bus], *, rename_if_taken: bool = False
+    ) -> Bus | list[Bus]:
         """Creates buses. The Core gives each new bus a pending status.
 
         :param buses: The buses to create.
+        :param rename_if_taken: Whether a bus whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored buses, without their statuses.
         :raises ValidationError: If a bus is invalid, its rack does not exist, or
             another bus holds its key.
         """
         is_single = not isinstance(buses, list)
-        req = _CreateRequest(buses=normalize(buses))
+        req = _CreateRequest(buses=normalize(buses), rename_if_taken=rename_if_taken)
         res = self._client.send("/can/bus/create", req, _CreateResponse)
         return res.buses[0] if is_single else res.buses
 

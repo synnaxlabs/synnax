@@ -10,6 +10,7 @@
 package chassis_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -134,6 +135,29 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, chassisType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := chassis.Chassis{
+				Rack:         svc.Rack.EmbeddedKey,
+				Name:         name,
+				Serial:       uuid.New().String(),
+				ResourceName: uuid.New().String(),
+				Model:        "PXIe-1071",
+			}
+			res, err := create(testutil.AuthedCtx(ctx, u), apichassis.CreateRequest{
+				Chassis:       []chassis.Chassis{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Chassis[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

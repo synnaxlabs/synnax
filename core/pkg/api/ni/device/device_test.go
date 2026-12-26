@@ -10,6 +10,7 @@
 package device_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -108,6 +109,29 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, deviceType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := device.Device{
+				Rack:         svc.Rack.EmbeddedKey,
+				Name:         name,
+				Serial:       new(uuid.New().String()),
+				ResourceName: uuid.New().String(),
+				Model:        "PXI-6255",
+			}
+			res, err := create(testutil.AuthedCtx(ctx, u), apidevice.CreateRequest{
+				Devices:       []device.Device{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Devices[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

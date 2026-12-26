@@ -56,6 +56,10 @@ extern std::mt19937 random_generator(const std::string &suite_name);
 /// @return a unique channel name.
 extern std::string make_unique_channel_name(const std::string &base_name);
 
+/// @brief returns prefix with a suffix that no other call returns, for a record whose
+/// name must be unique in the Core.
+std::string make_unique_name(const std::string &prefix);
+
 /// @brief creates a virtual channel with a unique name that starts with name.
 synnax::channel::Channel create_virtual_channel(
     const synnax::Synnax &client,

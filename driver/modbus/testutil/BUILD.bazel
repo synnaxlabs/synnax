@@ -41,6 +41,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/testutil",
         "//driver/modbus/device",
         "//x/cpp/errors",
         "//x/cpp/uuid",

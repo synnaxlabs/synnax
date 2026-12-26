@@ -36,6 +36,7 @@ const (
 type CreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Devices       []*pb.Device           `protobuf:"bytes,1,rep,name=devices,proto3" json:"devices,omitempty"`
+	RenameIfTaken bool                   `protobuf:"varint,2,opt,name=rename_if_taken,json=renameIfTaken,proto3" json:"rename_if_taken,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -75,6 +76,13 @@ func (x *CreateRequest) GetDevices() []*pb.Device {
 		return x.Devices
 	}
 	return nil
+}
+
+func (x *CreateRequest) GetRenameIfTaken() bool {
+	if x != nil {
+		return x.RenameIfTaken
+	}
+	return false
 }
 
 type CreateResponse struct {
@@ -232,9 +240,10 @@ var File_core_pkg_transport_grpc_labjack_device_device_proto protoreflect.FileDe
 
 const file_core_pkg_transport_grpc_labjack_device_device_proto_rawDesc = "" +
 	"\n" +
-	"3core/pkg/transport/grpc/labjack/device/device.proto\x12\x13grpc.labjack_device\x1a3core/pkg/api/labjack/device/pb/labjack_device.proto\x1a7core/pkg/service/labjack/device/pb/labjack_device.proto\x1a\x1bgoogle/protobuf/empty.proto\"L\n" +
+	"3core/pkg/transport/grpc/labjack/device/device.proto\x12\x13grpc.labjack_device\x1a3core/pkg/api/labjack/device/pb/labjack_device.proto\x1a7core/pkg/service/labjack/device/pb/labjack_device.proto\x1a\x1bgoogle/protobuf/empty.proto\"t\n" +
 	"\rCreateRequest\x12;\n" +
-	"\adevices\x18\x01 \x03(\v2!.service.labjack_device.pb.DeviceR\adevices\"M\n" +
+	"\adevices\x18\x01 \x03(\v2!.service.labjack_device.pb.DeviceR\adevices\x12&\n" +
+	"\x0frename_if_taken\x18\x02 \x01(\bR\rrenameIfTaken\"M\n" +
 	"\x0eCreateResponse\x12;\n" +
 	"\adevices\x18\x01 \x03(\v2!.service.labjack_device.pb.DeviceR\adevices\"#\n" +
 	"\rDeleteRequest\x12\x12\n" +

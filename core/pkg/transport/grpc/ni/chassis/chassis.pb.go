@@ -36,6 +36,7 @@ const (
 type CreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Chassis       []*pb.Chassis          `protobuf:"bytes,1,rep,name=chassis,proto3" json:"chassis,omitempty"`
+	RenameIfTaken bool                   `protobuf:"varint,2,opt,name=rename_if_taken,json=renameIfTaken,proto3" json:"rename_if_taken,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -75,6 +76,13 @@ func (x *CreateRequest) GetChassis() []*pb.Chassis {
 		return x.Chassis
 	}
 	return nil
+}
+
+func (x *CreateRequest) GetRenameIfTaken() bool {
+	if x != nil {
+		return x.RenameIfTaken
+	}
+	return false
 }
 
 type CreateResponse struct {
@@ -232,9 +240,10 @@ var File_core_pkg_transport_grpc_ni_chassis_chassis_proto protoreflect.FileDescr
 
 const file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDesc = "" +
 	"\n" +
-	"0core/pkg/transport/grpc/ni/chassis/chassis.proto\x12\x0fgrpc.ni_chassis\x1a+core/pkg/api/ni/chassis/pb/ni_chassis.proto\x1a/core/pkg/service/ni/chassis/pb/ni_chassis.proto\x1a\x1bgoogle/protobuf/empty.proto\"I\n" +
+	"0core/pkg/transport/grpc/ni/chassis/chassis.proto\x12\x0fgrpc.ni_chassis\x1a+core/pkg/api/ni/chassis/pb/ni_chassis.proto\x1a/core/pkg/service/ni/chassis/pb/ni_chassis.proto\x1a\x1bgoogle/protobuf/empty.proto\"q\n" +
 	"\rCreateRequest\x128\n" +
-	"\achassis\x18\x01 \x03(\v2\x1e.service.ni_chassis.pb.ChassisR\achassis\"J\n" +
+	"\achassis\x18\x01 \x03(\v2\x1e.service.ni_chassis.pb.ChassisR\achassis\x12&\n" +
+	"\x0frename_if_taken\x18\x02 \x01(\bR\rrenameIfTaken\"J\n" +
 	"\x0eCreateResponse\x128\n" +
 	"\achassis\x18\x01 \x03(\v2\x1e.service.ni_chassis.pb.ChassisR\achassis\"`\n" +
 	"\x0fDispatchRequest\x12\x10\n" +

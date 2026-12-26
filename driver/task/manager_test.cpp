@@ -5342,7 +5342,7 @@ synnax::status::Status<x::json::json> server_status(
     };
 }
 
-/// @returns a TCP server named name on rack that it creates.
+/// @returns a TCP server on rack that it creates, whose name starts with name.
 synnax::tcp::server::Server create_server(
     const synnax::Synnax &client,
     const synnax::rack::Key rack,
@@ -5350,7 +5350,7 @@ synnax::tcp::server::Server create_server(
 ) {
     synnax::tcp::server::Server server{
         .rack = rack,
-        .name = name,
+        .name = make_unique_name(name),
         .address = {.host = "127.0.0.1", .port = 9},
     };
     EXPECT_NIL(client.tcp.servers.create(server));
@@ -5398,7 +5398,7 @@ TEST_F(SynnaxContextTest, WritesADeviceStatusWithItsNameAndRack) {
     );
     ASSERT_TRUE(stored.status.has_value());
     EXPECT_EQ(stored.status.value().message, "Device connected");
-    EXPECT_EQ(stored.status.value().name, "typed");
+    EXPECT_EQ(stored.status.value().name, server.name);
     EXPECT_EQ(stored.status.value().details.rack, rack.key);
 }
 
@@ -5407,7 +5407,7 @@ TEST_F(SynnaxContextTest, WritesTheStatusOfACANBus) {
     const auto ctx = open_context(client, rack);
     synnax::can::bus::Bus bus{
         .rack = rack.key,
-        .name = "engine",
+        .name = make_unique_name("engine"),
         .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
     };
     ASSERT_NIL(client->can.buses.create(bus));
@@ -5433,7 +5433,7 @@ TEST_F(SynnaxContextTest, WritesTheStatusOfACANBus) {
     );
     ASSERT_TRUE(stored.status.has_value());
     EXPECT_EQ(stored.status.value().message, "Bus off");
-    EXPECT_EQ(stored.status.value().name, "engine");
+    EXPECT_EQ(stored.status.value().name, bus.name);
     EXPECT_EQ(stored.status.value().details.rack, rack.key);
     EXPECT_EQ(stored.status.value().details.state, synnax::can::bus::STATE_BUS_OFF);
     EXPECT_EQ(stored.status.value().details.error_frames, 5);

@@ -33,6 +33,7 @@ DELETE_CHANNEL = "sy_kafka_cluster_delete"
 
 class _CreateRequest(BaseModel):
     clusters: list[Cluster]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,22 +49,31 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, clusters: Cluster) -> Cluster: ...
+    def create(self, clusters: Cluster, *, rename_if_taken: bool = ...) -> Cluster: ...
 
     @overload
-    def create(self, clusters: list[Cluster]) -> list[Cluster]: ...
+    def create(
+        self, clusters: list[Cluster], *, rename_if_taken: bool = ...
+    ) -> list[Cluster]: ...
 
-    def create(self, clusters: Cluster | list[Cluster]) -> Cluster | list[Cluster]:
+    def create(
+        self, clusters: Cluster | list[Cluster], *, rename_if_taken: bool = False
+    ) -> Cluster | list[Cluster]:
         """Creates Kafka clusters. Use ``dispatch`` to edit a cluster that exists.
 
         :param clusters: The cluster to create, or a list of clusters.
+        :param rename_if_taken: Whether a cluster whose name is taken gets the first
+            free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created cluster, or the list of created clusters.
         :raises ValidationError: If a cluster is invalid, its key exists, or it names a
             rack, secret, or certificate that does not exist.
         """
         res = self._client.send(
             "/kafka/cluster/create",
-            _CreateRequest(clusters=normalize(clusters)),
+            _CreateRequest(
+                clusters=normalize(clusters), rename_if_taken=rename_if_taken
+            ),
             _CreateResponse,
         )
         return res.clusters[0] if isinstance(clusters, Cluster) else res.clusters

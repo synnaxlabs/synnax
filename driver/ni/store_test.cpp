@@ -46,7 +46,7 @@ synnax::ni::device::Device found_device(
 ) {
     return {
         .rack = rack,
-        .name = "NI 9205",
+        .name = make_unique_name("NI 9205"),
         .serial = serial,
         .resource_name = resource_name,
         .model = "NI 9205",
@@ -58,7 +58,7 @@ synnax::ni::chassis::Chassis
 found_chassis(const synnax::rack::Key rack, const std::string &serial) {
     return {
         .rack = rack,
-        .name = "NI cDAQ-9189",
+        .name = make_unique_name("NI cDAQ-9189"),
         .serial = serial,
         .resource_name = x::uuid::create().to_string(),
         .model = "cDAQ-9189",
@@ -119,16 +119,17 @@ TEST(DeviceStore, KeepsConfigurationOnRescan) {
         synnax::ni::device::Where{.serial = serial},
         x::filter::one
     ));
+    const auto name = make_unique_name("Thermocouples");
     ASSERT_NIL(client->ni.devices.dispatch(
         stored.key,
-        {synnax::ni::device::set({.path = {"name"}, .value = "Thermocouples"}),
+        {synnax::ni::device::set({.path = {"name"}, .value = name}),
          synnax::ni::device::set({.path = {"identifier"}, .value = "tc"})}
     ));
     found.model = "NI 9205 (rev B)";
     ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(client->ni.devices.retrieve(stored.key));
     ASSERT_EQ(got.model, "NI 9205 (rev B)");
-    ASSERT_EQ(got.name, "Thermocouples");
+    ASSERT_EQ(got.name, name);
     ASSERT_EQ(got.identifier, "tc");
 }
 
@@ -250,13 +251,14 @@ TEST(ChassisStore, CreatesFoundChassis) {
     auto [client, rack] = create_env();
     auto sync = chassis_sync(client, rack.key);
     const auto serial = x::uuid::create().to_string();
-    ASSERT_NIL(sync.sync({found_chassis(rack.key, serial)}));
+    const auto found = found_chassis(rack.key, serial);
+    ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(client->ni.chassis.retrieve(
         synnax::ni::chassis::Where{.serial = serial},
         x::filter::one,
         {.include_status = true}
     ));
-    ASSERT_EQ(got.name, "NI cDAQ-9189");
+    ASSERT_EQ(got.name, found.name);
     ASSERT_EQ(got.status.value().details.chassis, got.key);
 }
 
@@ -286,15 +288,16 @@ TEST(ChassisStore, KeepsConfigurationOnRescan) {
         synnax::ni::chassis::Where{.serial = serial},
         x::filter::one
     ));
+    const auto name = make_unique_name("Bench chassis");
     ASSERT_NIL(client->ni.chassis.dispatch(
         stored.key,
-        {synnax::ni::chassis::set({.path = {"name"}, .value = "Bench chassis"})}
+        {synnax::ni::chassis::set({.path = {"name"}, .value = name})}
     ));
     found.model = "cDAQ-9189 (rev B)";
     ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(client->ni.chassis.retrieve(stored.key));
     ASSERT_EQ(got.model, "cDAQ-9189 (rev B)");
-    ASSERT_EQ(got.name, "Bench chassis");
+    ASSERT_EQ(got.name, name);
 }
 
 /// @brief it should mark a chassis that a scan no longer finds as disconnected.

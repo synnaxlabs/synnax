@@ -94,6 +94,7 @@ cc_library(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/labjack/device",
+        "//client/cpp/testutil",
         "//x/cpp/testutil",
         "@googletest//:gtest",
     ],

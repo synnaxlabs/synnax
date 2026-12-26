@@ -47,7 +47,7 @@ protected:
     ) const {
         synnax::ethercat::slave::Slave s{
             .rack = this->rack.key,
-            .name = "EL3102",
+            .name = make_unique_name("EL3102"),
             .serial = serial,
             .vendor_id = 0x1,
             .product_code = 0x2,

@@ -363,10 +363,10 @@ var _ = Describe("NamedTable", func() {
 			}
 			index := group.NewNameIndex("view", placeOfGauge)
 			gauges := group.NamedTable[string, *gauge]{
-				Type: resource.TypeSymbol,
+				Type: resource.TypeSchematicSymbol,
 				Table: MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *gauge]{
 					DB:      db,
-					Name:    string(resource.TypeSymbol),
+					Name:    string(resource.TypeSchematicSymbol),
 					Indexes: []gorp.Index[string, *gauge]{index},
 				})),
 				Index:     index,

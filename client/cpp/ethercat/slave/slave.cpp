@@ -30,13 +30,15 @@ Client::Client(
     dispatch_client(std::move(dispatch_client)),
     delete_client(std::move(delete_client)) {}
 
-x::errors::Error Client::create(std::vector<Slave> &slaves) const {
+x::errors::Error
+Client::create(std::vector<Slave> &slaves, const CreateOptions &options) const {
     grpc::ethercat_slave::CreateRequest req;
     for (const auto &s: slaves) {
         auto [pb, err] = s.to_proto();
         if (err) return err;
         *req.add_slaves() = std::move(pb);
     }
+    req.set_rename_if_taken(options.rename_if_taken);
     auto [res, err] = this->create_client->send("/ethercat/slave/create", req);
     if (err) return err;
     if (res.slaves_size() != static_cast<int>(slaves.size()))
@@ -45,14 +47,16 @@ x::errors::Error Client::create(std::vector<Slave> &slaves) const {
         auto [key, key_err] = x::uuid::UUID::parse(res.slaves(i).key());
         if (key_err) return key_err;
         slaves[i].key = key;
+        slaves[i].name = res.slaves(i).name();
     }
     return x::errors::NIL;
 }
 
-x::errors::Error Client::create(Slave &slave) const {
+x::errors::Error Client::create(Slave &slave, const CreateOptions &options) const {
     std::vector list{slave};
-    if (const auto err = this->create(list)) return err;
+    if (const auto err = this->create(list, options)) return err;
     slave.key = list[0].key;
+    slave.name = list[0].name;
     return x::errors::NIL;
 }
 

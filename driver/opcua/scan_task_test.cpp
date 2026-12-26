@@ -712,7 +712,7 @@ TEST_F(TestScanTask, testScanSkipsOtherRacks) {
     const auto other = ASSERT_NIL_P(client->racks.create("opc_scan_task_other_rack"));
     srv::Server server{
         .rack = other.key,
-        .name = "Other Rack Server",
+        .name = make_unique_name("Other Rack Server"),
         .connection = {.endpoint = this->server->endpoint()},
     };
     ASSERT_NIL(client->opcua.servers.create(server));
@@ -1577,7 +1577,7 @@ TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
     ));
     srv::Server server{
         .rack = rack.key,
-        .name = "Parked Server",
+        .name = make_unique_name("Parked Server"),
         .connection = {.endpoint = this->server->endpoint()},
     };
     srv::ReadUnresolved read;
@@ -1632,7 +1632,7 @@ TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
     );
     srv::Server server{
         .rack = rack.key,
-        .name = "Duplicate Server",
+        .name = make_unique_name("Duplicate Server"),
         .connection = {.endpoint = this->server->endpoint()},
     };
     srv::Read read;
@@ -1677,7 +1677,7 @@ TEST_F(TestScanTask, testHealthCheckParksInvalidNamespaceURI) {
     );
     srv::Server server{
         .rack = rack.key,
-        .name = "Invalid Namespace Server",
+        .name = make_unique_name("Invalid Namespace Server"),
         .connection = {.endpoint = bad_server.endpoint()},
     };
     srv::ReadUnresolved read;

@@ -13,6 +13,7 @@
 #include <string>
 
 #include "client/cpp/synnax.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -29,13 +30,13 @@ inline synnax::ethercat::slave::Slave create_slave(
 ) {
     synnax::ethercat::master::Master m{
         .rack = rack,
-        .name = network,
+        .name = make_unique_name(network),
         .interface = network,
     };
     EXPECT_NIL(client.ethercat.masters.create(m));
     synnax::ethercat::slave::Slave s{
         .rack = rack,
-        .name = props.name,
+        .name = make_unique_name(props.name),
         .serial = props.serial,
         .vendor_id = props.vendor_id,
         .product_code = props.product_code,

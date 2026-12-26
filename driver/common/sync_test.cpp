@@ -74,6 +74,9 @@ struct FakeStore final : Store<Resource> {
     /// @brief whether a resource with a key matches by its key, as an EtherCAT slave
     /// does.
     bool keyed = false;
+    /// @brief a name that another resource holds, which create numbers as the Core
+    /// does.
+    std::string taken_name;
 
     [[nodiscard]] std::string match_key(const Resource &r) const override {
         if (this->keyed && !r.key.empty()) return r.key;
@@ -113,6 +116,7 @@ struct FakeStore final : Store<Resource> {
         if (this->create_err) return this->create_err;
         for (auto &r: resources) {
             r.key = "key-" + r.serial;
+            if (r.name == this->taken_name) r.name += " (1)";
             this->stored.push_back(r);
         }
         return x::errors::NIL;
@@ -170,6 +174,16 @@ TEST(Sync, CreatesNewHardware) {
     ASSERT_EQ(store->stored.size(), 1);
     ASSERT_EQ(sync->get("01A").value().key, "key-01A");
     ASSERT_EQ(store->statuses.at(0).status.value().message, "Device present");
+}
+
+/// @brief it should name the status of new hardware after the name that the store gave
+/// it when another resource holds the name of the hardware.
+TEST(Sync, NamesStatusAfterStoredName) {
+    auto [sync, store] = new_sync();
+    store->taken_name = "NI 9205";
+    ASSERT_NIL(sync->sync({found("01A")}));
+    EXPECT_EQ(sync->get("01A").value().name, "NI 9205 (1)");
+    EXPECT_EQ(store->statuses.at(0).status.value().name, "NI 9205 (1)");
 }
 
 /// @brief it should create hardware with the text of its status as valid UTF-8.
