@@ -8,10 +8,35 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { describe, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { describeDeviceRedeploy, preloadForms } from "@/platform/task/testutil";
+import {
+  expectRedeployTooltip,
+  preloadForms,
+  renderTaskFormTab,
+  reportTaskRunning,
+} from "@/platform/task/testutil";
+
+const client = createTestClient();
 
 await preloadForms(EtherCAT.Task.FORMS);
 
-describeDeviceRedeploy(createTestClient(), EtherCAT.Task.FORMS);
+describe("Redeploy", () => {
+  it.each(Object.entries(EtherCAT.Task.FORMS))(
+    "should name the device in the tooltip of an %s task",
+    async (type, Form) => {
+      const draft = await client.tasks.create({
+        name: uniqueName("redeploy"),
+        type,
+        config: {},
+      });
+      await renderTaskFormTab(Form, { client, taskKey: draft.key });
+      await reportTaskRunning(client, draft, "stale");
+      await expectRedeployTooltip(
+        "This task or its device changed since deploy. Redeploy to apply.",
+      );
+    },
+  );
+});
