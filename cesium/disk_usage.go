@@ -232,7 +232,7 @@ func (e *engine) diskSizes(key ChannelKey, seg state.Segment) (file, live telem.
 
 // oldFileSize returns the size of the old data file f.
 func (e *engine) oldFileSize(f oldFile) (telem.Size, error) {
-	name := dataFileName(f.key, 0, f.n)
+	name := names.Data(f.key, 0, f.n)
 	info, err := e.dataFS(f.n).Stat(name)
 	if err != nil {
 		return 0, errors.Wrapf(err, "failed to read the size of old data file %s", name)
@@ -257,9 +257,9 @@ func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
 		if err = ctx.Err(); err != nil {
 			return 0, err
 		}
-		_, notKey := dirNameToKey(info.Name())
+		_, isKey := names.ParseDir(info.Name())
 		if !info.IsDir() ||
-			notKey != nil && !strings.Contains(info.Name(), deletedDirInfix) {
+			!isKey && !strings.Contains(info.Name(), deletedDirInfix) {
 			continue
 		}
 		n, err := db.dirSize(info.Name(), func(string) bool { return true })

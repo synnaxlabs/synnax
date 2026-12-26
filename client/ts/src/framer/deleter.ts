@@ -11,7 +11,7 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import { type CrudeTimeRange, TimeRange } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { channel } from "@/channel";
+import type { channel } from "@/channel";
 import {
   type DeletePreview,
   deletePreviewZ,
