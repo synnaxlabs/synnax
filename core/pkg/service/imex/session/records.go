@@ -81,8 +81,7 @@ func (r record) path() string {
 
 // at returns the record of type t with name in folder and in the project of the files.
 // ok is false when there is none. More than one is a validation error. The record may
-// be
-// one that no path may name.
+// be one that no path may name.
 func (r *records) at(
 	t resource.Type,
 	folder resource.ID,
