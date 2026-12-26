@@ -1,0 +1,165 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
+import { xy } from "@synnaxlabs/x";
+import { type RefObject, useRef } from "react";
+
+import {
+  cellsInRegion,
+  findCellPosition,
+  nextCellPosition,
+  type RowLayout,
+} from "@/table/queries";
+
+const ARROWS: Record<string, xy.XY> = {
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+};
+
+// The two corners of a selected block. Shift moves the head and keeps the anchor.
+interface Block {
+  anchor: string;
+  head: string;
+}
+
+export interface UseSelectProps {
+  rows: RowLayout[];
+  selected: string[];
+  editable: boolean;
+  /** The table element, which takes the focus with each new selection. */
+  ref: RefObject<HTMLElement | null>;
+  onChange?: (selected: string[]) => void;
+}
+
+export interface UseSelectReturn {
+  /** Selects the cells. Shift then extends the block from the first to the last. */
+  select: (cells: string[]) => void;
+  /** Handles a click or a context menu on a cell. */
+  selectCell: (key: string, e: React.MouseEvent) => void;
+  /** Handles a click or a context menu on the number of a row. */
+  selectRow: (index: number, e: React.MouseEvent) => void;
+  /** Handles a click or a context menu on the letter of a column. */
+  selectColumn: (index: number, e: React.MouseEvent) => void;
+  selectAll: () => void;
+  /** Handles the arrow keys and Tab. */
+  onKeyDown: (e: React.KeyboardEvent) => void;
+}
+
+/** Drives which cells of a table are selected, from the pointer and the keyboard. */
+export const useSelect = ({
+  rows,
+  selected,
+  editable,
+  ref,
+  onChange,
+}: UseSelectProps): UseSelectReturn => {
+  const rowsRef = useSyncedRef(rows);
+  const selectedRef = useSyncedRef(selected);
+  const blockRef = useRef<Block | null>(null);
+
+  const commit = (cells: string[], block: Block | null): void => {
+    ref.current?.focus({ preventScroll: true });
+    blockRef.current = block;
+    onChange?.(cells);
+  };
+
+  const select = (cells: string[]): void => {
+    const [anchor] = cells;
+    const head = cells.at(-1);
+    commit(cells, anchor == null || head == null ? null : { anchor, head });
+  };
+
+  const selectBlock = (block: Block): boolean => {
+    const from = findCellPosition(rowsRef.current, block.anchor);
+    const to = findCellPosition(rowsRef.current, block.head);
+    if (from == null || to == null) return false;
+    commit(cellsInRegion(rowsRef.current, from, to), block);
+    return true;
+  };
+
+  // A press on a cell, a row, or a column acts on the cells it holds. With Shift, the
+  // block starts at the cell that anchorOf takes from the position of the old anchor.
+  const press = (
+    cells: string[],
+    e: React.MouseEvent,
+    anchorOf: (at: xy.XY) => xy.XY,
+  ): void => {
+    if (!editable || cells.length === 0) return;
+    const current = new Set(selectedRef.current);
+    const allSelected = cells.every((k) => current.has(k));
+    if (e.type === "contextmenu" && allSelected) {
+      ref.current?.focus({ preventScroll: true });
+      return;
+    }
+    const head = cells[cells.length - 1];
+    if (e.shiftKey && blockRef.current != null) {
+      const rows = rowsRef.current;
+      const at = findCellPosition(rows, blockRef.current.anchor);
+      const from = at == null ? null : anchorOf(at);
+      const anchor = from == null ? null : rows[from.y].cells[from.x];
+      if (anchor != null && selectBlock({ anchor, head })) return;
+    }
+    const block = { anchor: cells[0], head };
+    if (e.ctrlKey || e.metaKey) {
+      if (cells.length === 1 && allSelected) current.delete(cells[0]);
+      else cells.forEach((k) => current.add(k));
+      commit([...current], block);
+      return;
+    }
+    commit(cells, block);
+  };
+
+  const selectAll = (): void => {
+    if (editable) select(rowsRef.current.flatMap(({ cells }) => cells));
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent): void => {
+    const step = ARROWS[e.key];
+    const isTab = e.key === "Tab";
+    if (!editable || (step == null && !isTab)) return;
+    if (isInputOrContentEditable(e)) {
+      // Arrow keys move the caret. Tab commits the edit and moves to the next cell.
+      if (!isTab) return;
+      ref.current?.focus({ preventScroll: true });
+    }
+    const block = blockRef.current;
+    if (block == null) return;
+    const rows = rowsRef.current;
+    const extend = !isTab && e.shiftKey;
+    const at = findCellPosition(rows, extend ? block.head : block.anchor);
+    if (at == null) return;
+    e.preventDefault();
+    const next = isTab
+      ? nextCellPosition(rows, at, e.shiftKey ? -1 : 1)
+      : xy.translate(at, step);
+    const key = next == null ? undefined : rows[next.y]?.cells[next.x];
+    if (key == null) return;
+    if (extend) selectBlock({ anchor: block.anchor, head: key });
+    else select([key]);
+  };
+
+  return {
+    select,
+    selectCell: (key, e) => press([key], e, (at) => at),
+    selectRow: (index, e) =>
+      press(rowsRef.current[index]?.cells ?? [], e, ({ y }) => ({ x: 0, y })),
+    selectColumn: (index, e) =>
+      press(
+        rowsRef.current.flatMap(({ cells }) => cells[index] ?? []),
+        e,
+        ({ x }) => ({ x, y: 0 }),
+      ),
+    selectAll,
+    onKeyDown: handleKeyDown,
+  };
+};

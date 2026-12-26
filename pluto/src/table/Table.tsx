@@ -14,7 +14,6 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, math, xy } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
@@ -35,16 +34,13 @@ import { table as aetherTable } from "@/table/aether";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
-import { ERASE_COMMAND } from "@/table/commands";
+import { ERASE_COMMAND, SELECT_ALL_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
 import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
 import { addCols, addRows, type InsertOptions } from "@/table/insert";
 import { Move } from "@/table/move";
 import {
-  cellsInRegion,
-  findCellPosition,
-  nextCellPosition,
   type RowLayout,
   useColumns,
   useDispatch,
@@ -56,12 +52,11 @@ import {
   useUndo,
 } from "@/table/queries";
 import { Row } from "@/table/Row";
+import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { scale } from "@/table/sizing";
 import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
-
-const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
 const NONE_HIDDEN: string[] = [];
 
@@ -229,8 +224,16 @@ export const Table = ({
   const { undo } = useUndo({ key });
   const { redo } = useRedo({ key });
 
+  const tableElRef = useRef<HTMLTableElement>(null);
+  const selection = useSelect({
+    rows,
+    selected,
+    editable,
+    ref: tableElRef,
+    onChange: onSelectionChange,
+  });
   const handlePaste = (overwritten: string[]) => {
-    if (overwritten.length !== 0) onSelectionChange?.(overwritten);
+    if (overwritten.length !== 0) selection.select(overwritten);
   };
   const { onCopy, onPaste } = useClipboard({
     key,
@@ -283,10 +286,8 @@ export const Table = ({
     setState((s) => ({ ...s, scroll: { x: scrollLeft, y: scrollTop } }));
 
   const selectedRef = useSyncedRef(selected);
-  const lastSelectedRef = useRef<string | null>(null);
   const rowsRef = useSyncedRef(rows);
   const columnsRef = useSyncedRef(columns);
-  const tableElRef = useRef<HTMLTableElement>(null);
 
   const selectedRows = fullySelectedRows(rows, selected);
   const selectedCols = fullySelectedCols(rows, columns, selected);
@@ -295,9 +296,7 @@ export const Table = ({
   // keys read before the dispatch name the cells at their new position.
   const finishMove = (cells: string[], actions: table.Action[]): void => {
     if (actions.length > 0) dispatch({ key, actions });
-    tableElRef.current?.focus({ preventScroll: true });
-    lastSelectedRef.current = cells.at(-1) ?? null;
-    onSelectionChange?.(cells);
+    selection.select(cells);
   };
   const rowMove = Move.use({
     direction: "y",
@@ -351,103 +350,12 @@ export const Table = ({
   const tableHasFocus = (): boolean =>
     tableElRef.current?.contains(document.activeElement) === true;
 
-  const handleCellSelect = (cellKey: string, ev: React.MouseEvent) => {
-    if (!editable) return;
-    tableElRef.current?.focus({ preventScroll: true });
-    const { shiftKey, ctrlKey, metaKey, type } = ev;
-    if (type === "contextmenu" && selectedRef.current.includes(cellKey)) return;
-    if (shiftKey && lastSelectedRef.current != null) {
-      const start = findCellPosition(rowsRef.current, lastSelectedRef.current);
-      const end = findCellPosition(rowsRef.current, cellKey);
-      if (start != null && end != null) {
-        onSelectionChange?.(cellsInRegion(rowsRef.current, start, end));
-        return;
-      }
-    }
-    if (ctrlKey || metaKey) {
-      const next = new Set(selectedRef.current);
-      if (next.has(cellKey)) next.delete(cellKey);
-      else next.add(cellKey);
-      lastSelectedRef.current = cellKey;
-      onSelectionChange?.(Array.from(next));
-      return;
-    }
-    lastSelectedRef.current = cellKey;
-    onSelectionChange?.([cellKey]);
+  const handleRowSelect = (index: number, e: React.MouseEvent) => {
+    if (!consumeRowMoved()) selection.selectRow(index, e);
   };
 
-  const handleRowSelect = (index: number, ev: React.MouseEvent) => {
-    if (!editable || consumeRowMoved()) return;
-    tableElRef.current?.focus({ preventScroll: true });
-    const row = rowsRef.current[index];
-    if (row == null) return;
-    const { shiftKey, ctrlKey, metaKey, type } = ev;
-    if (
-      type === "contextmenu" &&
-      row.cells.every((k) => selectedRef.current.includes(k))
-    )
-      return;
-    if (shiftKey && lastSelectedRef.current != null) {
-      const anchor = findCellPosition(rowsRef.current, lastSelectedRef.current);
-      if (anchor != null) {
-        const minY = Math.min(anchor.y, index);
-        const maxY = Math.max(anchor.y, index);
-        const cells: string[] = [];
-        for (let y = minY; y <= maxY; y++)
-          for (const k of rowsRef.current[y]?.cells ?? []) cells.push(k);
-        lastSelectedRef.current = row.cells.at(-1) ?? null;
-        onSelectionChange?.(cells);
-        return;
-      }
-    }
-    if (ctrlKey || metaKey) {
-      const next = new Set(selectedRef.current);
-      for (const k of row.cells) next.add(k);
-      lastSelectedRef.current = row.cells.at(-1) ?? null;
-      onSelectionChange?.(Array.from(next));
-      return;
-    }
-    lastSelectedRef.current = row.cells.at(-1) ?? null;
-    onSelectionChange?.(row.cells);
-  };
-
-  const handleColSelect = (index: number, ev: React.MouseEvent) => {
-    if (!editable || consumeColMoved()) return;
-    tableElRef.current?.focus({ preventScroll: true });
-    const colCells = rowsRef.current
-      .map((r) => r.cells[index])
-      .filter((k): k is string => k != null);
-    const { shiftKey, ctrlKey, metaKey, type } = ev;
-    if (
-      type === "contextmenu" &&
-      colCells.every((k) => selectedRef.current.includes(k))
-    )
-      return;
-    if (shiftKey && lastSelectedRef.current != null) {
-      const anchor = findCellPosition(rowsRef.current, lastSelectedRef.current);
-      if (anchor != null) {
-        const minX = Math.min(anchor.x, index);
-        const maxX = Math.max(anchor.x, index);
-        const cells: string[] = [];
-        for (const row of rowsRef.current)
-          for (let x = minX; x <= maxX; x++) {
-            const k = row.cells[x];
-            if (k != null) cells.push(k);
-          }
-        lastSelectedRef.current = colCells.at(-1) ?? null;
-        onSelectionChange?.(cells);
-        return;
-      }
-    }
-    if (ctrlKey || metaKey) {
-      const next = new Set(selectedRef.current);
-      for (const k of colCells) next.add(k);
-      lastSelectedRef.current = colCells.at(-1) ?? null;
-      onSelectionChange?.(Array.from(next));
-      return;
-    }
-    lastSelectedRef.current = colCells.at(-1) ?? null;
-    onSelectionChange?.(colCells);
+  const handleColSelect = (index: number, e: React.MouseEvent) => {
+    if (!consumeColMoved()) selection.selectColumn(index, e);
   };
 
   // A drag on the edge of one of several selected rows or columns resizes all of them.
@@ -468,45 +376,6 @@ export const Table = ({
     const sizes = start.filter(({ key }) => group.includes(key));
     return (size: number) =>
       dispatch({ key, actions: scale(sizes, colKey, size).map(table.resizeCol) });
-  };
-
-  const handleSelectAll = () => {
-    if (!editable) return;
-    tableElRef.current?.focus({ preventScroll: true });
-    const all: string[] = [];
-    for (const row of rowsRef.current) for (const k of row.cells) all.push(k);
-    lastSelectedRef.current = all.at(-1) ?? null;
-    onSelectionChange?.(all);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTableElement>) => {
-    if (!editable) return;
-    const { key } = e;
-    if (!NAV_KEYS.has(key)) return;
-    if (isInputOrContentEditable(e)) {
-      // Arrow keys move the caret. Tab commits the edit and moves to the next cell.
-      if (key !== "Tab") return;
-      tableElRef.current?.focus({ preventScroll: true });
-    }
-    const anchor = lastSelectedRef.current;
-    if (anchor == null) return;
-    const pos = findCellPosition(rowsRef.current, anchor);
-    if (pos == null) return;
-    e.preventDefault();
-    let next: xy.XY | null = null;
-    if (key === "Tab")
-      next = nextCellPosition(rowsRef.current, pos, e.shiftKey ? -1 : 1);
-    else if (key === "ArrowRight" && pos.x + 1 < rowsRef.current[pos.y].cells.length)
-      next = { x: pos.x + 1, y: pos.y };
-    else if (key === "ArrowLeft" && pos.x > 0) next = { x: pos.x - 1, y: pos.y };
-    else if (key === "ArrowDown" && pos.y + 1 < rowsRef.current.length)
-      next = { x: pos.x, y: pos.y + 1 };
-    else if (key === "ArrowUp" && pos.y > 0) next = { x: pos.x, y: pos.y - 1 };
-    if (next == null) return;
-    const nextKey = rowsRef.current[next.y]?.cells[next.x];
-    if (nextKey == null) return;
-    lastSelectedRef.current = nextKey;
-    onSelectionChange?.([nextKey]);
   };
 
   const tableStyle = { width: totalCol, height: totalRow };
@@ -540,8 +409,7 @@ export const Table = ({
   };
   const handleBlankClick = ({ target, currentTarget }: React.MouseEvent) => {
     if (!editable || target !== currentTarget || target !== pressedRef.current) return;
-    lastSelectedRef.current = null;
-    if (selected.length > 0) onSelectionChange?.([]);
+    if (selected.length > 0) selection.select([]);
   };
   const offset = centered ? (held ?? liveOffset) : xy.ZERO;
   const { x: offsetX, y: offsetY } = offset;
@@ -582,6 +450,12 @@ export const Table = ({
               />
             </Shortcut.Area>
           )}
+          <Shortcut.Area active keysActive={tableHasFocus}>
+            <Shortcut.Handler
+              command={SELECT_ALL_COMMAND}
+              onRun={selection.selectAll}
+            />
+          </Shortcut.Area>
         </>
       )}
       <div
@@ -607,7 +481,7 @@ export const Table = ({
               style={tableStyle}
               onCopy={onCopy}
               onPaste={editable ? onPaste : undefined}
-              onKeyDown={handleKeyDown}
+              onKeyDown={selection.onKeyDown}
               tabIndex={-1}
             >
               <tbody>
@@ -620,7 +494,7 @@ export const Table = ({
                         selected={selected}
                         editable={editable}
                         onSelect={handleColSelect}
-                        onSelectAll={handleSelectAll}
+                        onSelectAll={selection.selectAll}
                         onResizeStart={handleColResizeStart}
                         onMovePress={editable ? colMove.press : undefined}
                         shifts={colShifts}
@@ -644,7 +518,7 @@ export const Table = ({
                         showIndicator={showIndicators}
                         onSelect={handleRowSelect}
                         onResizeStart={handleRowResizeStart}
-                        onCellSelect={handleCellSelect}
+                        onCellSelect={selection.selectCell}
                         onMovePress={editable ? rowMove.press : undefined}
                         shift={rowShifts?.[rowIndex]}
                         colShifts={colShifts}

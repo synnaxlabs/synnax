@@ -14,7 +14,7 @@ import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { type border, box, color, id, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -1218,6 +1218,128 @@ describe("Table", () => {
       expect(c.container.querySelector(".pluto-table-frame--moving")).toBeNull();
       release({ x: 200, y: 5 });
       await expectStored(tableKey, CELLS);
+    });
+  });
+
+  describe("selecting cells", () => {
+    const BINDINGS = { [Table.SELECT_ALL_COMMAND]: ["Mod+A"] };
+
+    // renderSelectable renders a table of four rows and three columns that keeps its
+    // selection. The cell in column b of row 2 has the key b2.
+    const renderSelectable = async () => {
+      const project = await client.projects.create({ name: "select" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "select_table",
+        rows: [1, 2, 3, 4].map((y) => ({
+          key: `r${y}`,
+          size: ROW_SIZE,
+          cells: ["a", "b", "c"].map((x) => ({
+            key: `${x}${y}`,
+            config: { variant: "text" as const, value: `cell ${x}${y}` },
+          })),
+        })),
+        columns: ["a", "b", "c"].map((x) => ({ key: x, size: COL_SIZE })),
+      });
+      await loadTable(wrapper, tableKey);
+      const onSelectionChange = vi.fn();
+      const Stateful = (): ReactElement => {
+        const [selected, setSelected] = useState<string[]>([]);
+        onSelectionChange.mockImplementation(setSelected);
+        return (
+          <Table.Table
+            editable
+            visible
+            selected={selected}
+            onSelectionChange={onSelectionChange}
+          />
+        );
+      };
+      const c = render(
+        <Shortcut.Provider bindings={BINDINGS} os="Linux">
+          <Table.Suspended tableKey={tableKey}>
+            <Stateful />
+          </Table.Suspended>
+        </Shortcut.Provider>,
+        { wrapper },
+      );
+      await waitFor(() => expect(c.getByText("cell a1")).toBeTruthy());
+      const press = (key: string, init: KeyboardEventInit = {}): void => {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
+      };
+      const expectSelected = (...cells: string[]): void =>
+        expect(onSelectionChange).toHaveBeenLastCalledWith(cells);
+      return { ...c, press, expectSelected, onSelectionChange };
+    };
+
+    const SHIFT = { shiftKey: true };
+
+    it("should grow and shrink the block with Shift and the arrow keys", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("b2", "c2", "b3", "c3");
+      c.press("ArrowLeft", SHIFT);
+      c.press("ArrowLeft", SHIFT);
+      c.expectSelected("a2", "b2", "a3", "b3");
+    });
+
+    it("should start a new block after a click on the same cell", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("a1", "a2");
+    });
+
+    it("should stop the block at the edge of the table", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      c.onSelectionChange.mockClear();
+      c.press("ArrowUp", SHIFT);
+      expect(c.onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should move from the anchor on an arrow key without Shift", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowDown");
+      c.expectSelected("a2");
+    });
+
+    it("should extend a row by whole rows", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("a2", "b2", "c2", "a3", "b3", "c3");
+    });
+
+    it("should keep the anchor through several Shift clicks on row numbers", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      fireEvent.click(c.getByText("4"), SHIFT);
+      fireEvent.click(c.getByText("1"), SHIFT);
+      c.expectSelected("a1", "b1", "c1", "a2", "b2", "c2");
+    });
+
+    it("should select whole columns from a cell to a Shift click on a letter", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b3"));
+      fireEvent.click(c.getByText("C"), SHIFT);
+      c.expectSelected("b1", "c1", "b2", "c2", "b3", "c3", "b4", "c4");
+    });
+
+    it("should select every cell on Mod+A while the table has the focus", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      c.press("a", { code: "KeyA", ctrlKey: true });
+      const cells = c.onSelectionChange.mock.lastCall?.[0];
+      expect(cells).toHaveLength(12);
     });
   });
 
