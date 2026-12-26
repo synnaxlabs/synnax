@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/surface"
 	"github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 func report(source string) string {
@@ -23,7 +24,7 @@ func report(source string) string {
 	table, diag := testutil.Analyze(
 		source, "widget", testutil.NewMockFileLoader(),
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	var b strings.Builder
 	Expect(surface.Write(&b, table)).To(Succeed())
 	return b.String()

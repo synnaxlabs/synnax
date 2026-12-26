@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/domain/group"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -51,7 +52,7 @@ var _ = Describe("Extract", func() {
 		table, diag := Analyze(`
 			import "schemas/group"
 		`+records, "records", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String)
+		Expect(diag).To(HaveNoDiagnostics())
 		return group.Extract(table)
 	}
 
@@ -356,7 +357,7 @@ var _ = Describe("Extract", func() {
 		table, diag := Analyze(`
 			import "schemas/group"
 		`+rack("@group scope device"), "schemas/records/versions/rack/v1", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String)
+		Expect(diag).To(HaveNoDiagnostics())
 		Expect(group.Extract(table)).To(BeNil())
 	})
 })

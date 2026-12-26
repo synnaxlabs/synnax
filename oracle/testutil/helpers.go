@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/diagnostics"
+	diagtestutil "github.com/synnaxlabs/x/diagnostics/testutil"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
@@ -42,33 +43,17 @@ func Analyze(
 	return table, diag
 }
 
-// generateRequest creates a plugin request from a source string by analyzing the source
-// and returning a request with the resolution table.
-func generateRequest(
-	source string,
-	namespace string,
-	loader *MockFileLoader,
-) (*plugin.Request, error) {
-	table, diag := Analyze(source, namespace, loader)
-	if diag != nil && !diag.Ok() {
-		return nil, diag
-	}
-	return &plugin.Request{
-		Resolutions: table,
-		RepoRoot:    loader.RepoRoot(),
-	}, nil
-}
-
-// MustGenerateRequest is like generateRequest but fails the test if analysis fails.
+// MustGenerateRequest analyzes source and returns a plugin request with the resolution
+// table. It fails the test when analysis reports any diagnostic, warnings included.
 func MustGenerateRequest(
 	source string,
 	namespace string,
 	loader *MockFileLoader,
 ) *plugin.Request {
 	ginkgo.GinkgoHelper()
-	req, err := generateRequest(source, namespace, loader)
-	gomega.Expect(err).ToNot(gomega.HaveOccurred(), "failed to analyze source")
-	return req
+	table, diag := Analyze(source, namespace, loader)
+	gomega.Expect(diag).To(diagtestutil.HaveNoDiagnostics())
+	return &plugin.Request{Resolutions: table, RepoRoot: loader.RepoRoot()}
 }
 
 // MustGenerateMulti analyzes every file registered on the loader as one
@@ -86,7 +71,7 @@ func MustGenerateMulti(
 	}
 	table, diag := analyzer.Analyze(files, loader, nil)
 	if diag != nil {
-		gomega.Expect(diag.Ok()).To(gomega.BeTrue(), diag.String)
+		gomega.Expect(diag).To(diagtestutil.HaveNoDiagnostics())
 	}
 	req := &plugin.Request{Resolutions: table, RepoRoot: loader.RepoRoot()}
 	resp, err := p.Generate(req)

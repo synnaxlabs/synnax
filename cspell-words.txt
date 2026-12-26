@@ -228,6 +228,7 @@ devicepb
 devicev
 deviceversions
 dewesoft
+diagtestutil
 diffable
 differencer
 distchannel
