@@ -49,7 +49,7 @@ const describePage = async (
     if (info.refusedVersion === to)
       return {
         keyPrefix: CORE_REFUSED_KEY_PREFIX,
-        description: "See the Core page in Settings.",
+        description: "An update to this version failed. See the Core page in Settings.",
       };
     if (info.updateBlocks.length > 0) return null;
     return {

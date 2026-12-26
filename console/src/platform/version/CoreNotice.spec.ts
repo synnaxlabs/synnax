@@ -108,13 +108,13 @@ describe("version Core notice", () => {
       "the Core refuses the version",
       createInstallation([], "1.6.0"),
       Version.CORE_REFUSED_KEY_PREFIX,
-      "See the Core page in Settings.",
+      "An update to this version failed. See the Core page in Settings.",
     ],
     [
       "the Core refuses the version, and the Console cannot update it",
       createInstallation(["setting_off"], "1.6.0"),
       Version.CORE_REFUSED_KEY_PREFIX,
-      "See the Core page in Settings.",
+      "An update to this version failed. See the Core page in Settings.",
     ],
   ])("should lead to the Core page when %s", async (_, info, prefix, description) => {
     mockLatestCore("1.6.0");
