@@ -529,6 +529,22 @@ describe("Table editing", () => {
       );
     });
 
+    it("should keep a name that is too long for its cell inside it", async () => {
+      const { items, channels } = await createChannels("_a_name_wider_than_its_cell");
+      await setup({ items, confirmLosses: allow() });
+      startDrag();
+      dragOver(cellOf("b2"));
+      await expect.poll(previews).toHaveLength(1);
+      const [preview] = previews();
+      expect(preview.textContent).toBe(channels[0].name);
+      const text = preview.querySelector(".lyra-text");
+      assertDefined(text);
+      expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+      const [inner, outer] = [text, preview].map((el) => el.getBoundingClientRect());
+      expect(inner.left).toBeGreaterThanOrEqual(outer.left);
+      expect(inner.right).toBeLessThanOrEqual(outer.right);
+    });
+
     it("should cover the values that the canvas draws", async () => {
       const { items } = await createChannels("_a");
       await setup({ items, confirmLosses: allow() });
@@ -592,7 +608,8 @@ describe("Table editing", () => {
     });
 
     it("should show a name in one line in the column that it widens", async () => {
-      const { items, channels } = await createChannels("_a_long_name");
+      // The widest letters, so a width that counts letters is too small.
+      const { items, channels } = await createChannels("_WWMWWMWW");
       const { retrieve } = await setup({ items, confirmLosses: allow() });
       startDrag();
       fireDragEvent(blank(), "drop", dragOver(blank()));

@@ -10,8 +10,9 @@
 import { table } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
+import type { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
-import { type Entry, fill } from "@/table/drop/entries";
+import { fill } from "@/table/drop/fill";
 import { addCols, addRows } from "@/table/insert";
 import { blockOf, findCellPosition, layoutOf } from "@/table/queries";
 
@@ -36,8 +37,11 @@ export interface PlanOptions {
   /** The cell under the pointer. With none, the drop adds rows at the end. */
   target: string | null;
   selected: string[];
-  /** @returns the width in px that a column needs to show the text of a cell. */
-  widthOf: (config: Cell.ConfigOf<"text">) => number;
+  /**
+   * @returns the width in px that a column needs to show the text of a cell. Without
+   * it, no column widens for a name.
+   */
+  widthOf?: (config: Cell.ConfigOf<"text">) => number;
 }
 
 const isEmptyRow = ({ cells }: table.Row): boolean =>
@@ -66,27 +70,32 @@ const startOf = (
   return { ...block.start, right: block.start.y === block.end.y };
 };
 
+// A new cell is a copy of the one beside it, which describes another channel.
+const clearCopy = (config: Cell.Config): Cell.Config =>
+  Cell.clearChannelFacts(Cell.clearContent(config));
+
 /**
  * @returns what a drop of the entries does to a table. It fills one cell for each, down
  * from the cell under the pointer, and adds the rows it needs at the end. Several
  * entries on a selected block start at its first cell, and go to the right when the
  * block is one row. In an empty row, the first column takes the name. A new cell takes
  * the look of the one beside it, without its units, redline, and enumeration. A column
- * widens when its new content needs the room.
+ * widens for a name, or for a new cell type, that needs the room.
  */
 export const planOf = (
   t: table.Table,
-  entries: Entry[],
+  entries: Channel.DropEntry[],
   options: PlanOptions,
 ): Plan => {
   const { x: startX, y, right } = startOf(t, entries.length, options);
   const newRows = (right ? y + 1 : y + entries.length) - t.rows.length;
   const newCols = right ? startX + entries.length - t.columns.length : 0;
   const added = [
-    ...(newRows > 0 ? addRows(t, { count: newRows }) : []),
-    ...(newCols > 0 ? addCols(t, { count: newCols }) : []),
+    ...(newRows > 0 ? addRows(t, { count: newRows, clear: clearCopy }) : []),
+    ...(newCols > 0 ? addCols(t, { count: newCols, clear: clearCopy }) : []),
   ];
-  const { rows, columns } = table.reduceAll(t, added).next;
+  const grown = table.reduceAll(t, added).next;
+  const { rows, columns } = grown;
 
   // Whether the first cell of a row takes the name of the channel beside it.
   const takesName = (row: table.Row): boolean =>
@@ -115,18 +124,17 @@ export const planOf = (
     const row = rows[at.y];
     const isNew = at.y >= t.rows.length || at.x >= t.columns.length;
     const { config: old } = row.cells[at.x];
-    // A new cell is a copy of the one beside it, which describes another channel.
-    const { config, lost } = fill(isNew ? Cell.clearChannelFacts(old) : old, entry);
+    const { config, lost } = fill(old, entry);
     const { minWidth = 0, name } = Cell.REGISTRY[config.variant];
     const [{ config: first }] = row.cells;
     const isNamed = at.x > 0 && first.variant === "text" && takesName(row);
-    set(at, config, minWidth, {
+    set(at, config, config.variant === old.variant ? 0 : minWidth, {
       label: isNamed ? name : entry.name,
       lost: isNew ? [] : lost,
     });
     if (!isNamed) return;
     const named = { ...first, value: entry.name };
-    set({ x: 0, y: at.y }, named, options.widthOf(named), {
+    set({ x: 0, y: at.y }, named, options.widthOf?.(named) ?? 0, {
       label: entry.name,
       lost: [],
     });
@@ -134,6 +142,6 @@ export const planOf = (
   widths.forEach((size, x) =>
     changes.push(table.resizeCol({ key: columns[x].key, size })),
   );
-  const actions = [...added, ...changes];
-  return { actions, next: table.reduceAll(t, actions).next, cells };
+  const { next } = table.reduceAll(grown, changes);
+  return { actions: [...added, ...changes], next, cells };
 };

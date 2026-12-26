@@ -16,9 +16,7 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
-import { entriesOf } from "@/table/drop/entries";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
-import { useWidthOf } from "@/table/drop/useChannels";
 import { useCurrent } from "@/table/queries";
 
 export interface PreviewProps extends Pick<PlanOptions, "target" | "selected"> {
@@ -37,11 +35,10 @@ export const Preview = ({
 }: PreviewProps): ReactElement | null => {
   const { data } = Channel.useResultMultiple({ where: { key: { in: keys } } });
   const current = useCurrent();
-  const widthOf = useWidthOf();
   if (data == null) return null;
   const found = new Map(data.map((ch) => [ch.key, ch]));
-  const entries = entriesOf(keys.flatMap((k) => found.get(k) ?? []));
-  const { next, cells } = planOf(current, entries, { target, selected, widthOf });
+  const entries = Channel.dropEntriesOf(keys.flatMap((k) => found.get(k) ?? []));
+  const { next, cells } = planOf(current, entries, { target, selected });
   // A column that the drop widens keeps its width here, so each cell stays in place.
   const columns = next.columns.map(({ size }, x) => current.columns[x]?.size ?? size);
   const rows = next.rows.map(({ size }) => size);
@@ -58,7 +55,7 @@ export const Preview = ({
             height: rows[y],
           }}
         >
-          <Text.Text level="small" color={10} overflow="nowrap">
+          <Text.Text level="small" color={10} overflow="fade">
             {label}
           </Text.Text>
         </div>

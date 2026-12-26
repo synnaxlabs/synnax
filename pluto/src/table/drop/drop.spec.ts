@@ -11,7 +11,7 @@ import { table } from "@synnaxlabs/client";
 import { color, DataType } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import type { Channel } from "@/channel";
+import { Channel } from "@/channel";
 import { Table } from "@/table";
 import { Drop } from "@/table/drop";
 
@@ -29,7 +29,6 @@ const VALVE_STATE = channelOf(5, "valve_state", DataType.UINT8);
 const HEATER_CMD = channelOf(6, "heater_cmd");
 const HEATER = channelOf(7, "heater");
 const MESSAGE = channelOf(8, "message", DataType.STRING);
-const TIME = channelOf(9, "time", DataType.TIMESTAMP);
 
 const WIDTH = 100;
 const NAME_WIDTH = 150;
@@ -58,7 +57,7 @@ const drop = (
   target: string | null,
   selected: string[] = [],
 ): Drop.Plan =>
-  Drop.planOf(t, Drop.entriesOf(channels), {
+  Drop.planOf(t, Channel.dropEntriesOf(channels), {
     target,
     selected,
     widthOf: () => NAME_WIDTH,
@@ -85,39 +84,6 @@ const lost = ({ cells }: Drop.Plan): string[][] =>
   cells.flatMap(({ lost }) => (lost.length === 0 ? [] : [lost]));
 
 describe("a drop of channels on a table", () => {
-  describe("entriesOf", () => {
-    it("should make a readout of a number or a text", () => {
-      expect(Drop.entriesOf([PRESSURE, MESSAGE])).toMatchObject([
-        { name: "pressure", variant: "readout", state: 1, kind: "number" },
-        { name: "message", variant: "readout", state: 8, kind: "text" },
-      ]);
-    });
-
-    it("should make one switch of a uint8 command and its state", () => {
-      expect(Drop.entriesOf([PRESSURE, VALVE_STATE, FLOW, VALVE_CMD])).toMatchObject([
-        { name: "pressure" },
-        { name: "valve", variant: "switch", state: 5, command: 4 },
-        { name: "flow" },
-      ]);
-    });
-
-    it("should make one setpoint of a command and the bare name", () => {
-      expect(Drop.entriesOf([HEATER_CMD, HEATER])).toMatchObject([
-        { name: "heater", variant: "setpoint", state: 7, command: 6 },
-      ]);
-    });
-
-    it("should make a readout of a command with no state", () => {
-      const [entry] = Drop.entriesOf([VALVE_CMD]);
-      expect(entry).toMatchObject({ variant: "readout", command: 4 });
-      expect(entry.state).toBeUndefined();
-    });
-
-    it("should leave out a channel that no cell shows, and a repeat", () => {
-      expect(Drop.entriesOf([TIME, FLOW, FLOW])).toHaveLength(1);
-    });
-  });
-
   describe("planOf", () => {
     it("should fill down from the cell under the pointer", () => {
       const plan = drop(
@@ -161,6 +127,28 @@ describe("a drop of channels on a table", () => {
         notation: "scientific",
       });
       expect(lost(plan)).toEqual([]);
+    });
+
+    it("should clear the units of the cells that it adds and does not fill", () => {
+      const readout: Content = { variant: "readout", channel: 9, units: "psi" };
+      const unitsOf = ({ next }: Drop.Plan): string[][] =>
+        next.rows.map(({ cells }) =>
+          cells.map(({ config }) => (config.variant === "readout" ? config.units : "")),
+        );
+      const t = tableOf([[NOTE, readout, readout]]);
+      expect(unitsOf(drop(t, [PRESSURE], null))).toEqual([
+        ["", "psi", "psi"],
+        ["", "", ""],
+      ]);
+      const tall = tableOf([
+        [readout, readout],
+        [readout, readout],
+      ]);
+      const wide = drop(tall, [PRESSURE, FLOW, TEMPERATURE], "a1", ["a1", "b1"]);
+      expect(unitsOf(wide)).toEqual([
+        ["psi", "psi", ""],
+        ["psi", "psi", ""],
+      ]);
     });
 
     it("should add rows at the end with no cell under the pointer", () => {
@@ -341,6 +329,14 @@ describe("a drop of channels on a table", () => {
         40,
         Table.Cell.REGISTRY.switch.minWidth,
       ]);
+    });
+
+    it("should keep the width of a column whose cell keeps its type", () => {
+      const t = tableOf([[NOTE, { variant: "switch" }]]);
+      const narrow = { ...t, columns: t.columns.map((c) => ({ ...c, size: 40 })) };
+      const plan = drop(narrow, [VALVE_CMD, VALVE_STATE], "b1");
+      expect(shown(plan)).toEqual([["Note", "switch 5 4"]]);
+      expect(plan.next.columns.map(({ size }) => size)).toEqual([40, 40]);
     });
 
     it("should undo as one step", () => {

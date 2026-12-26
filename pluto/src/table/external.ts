@@ -11,7 +11,7 @@ export { Borders } from "@/table/borders";
 export * from "@/table/cells";
 export * from "@/table/clipboard";
 export * from "@/table/commands";
-export { Drop } from "@/table/drop";
+export type { Drop } from "@/table/drop";
 export { useFit } from "@/table/fit";
 export {
   type CellFormat,
