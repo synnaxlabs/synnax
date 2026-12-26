@@ -54,9 +54,10 @@ const VALUE_CONFIG = {
   textColor: { type: "fixed", value: "#000000" },
 } as const;
 
+// The cells sit in the center, and the indicators hang outside them.
 const expectedOffset = (contentWidth: number, contentHeight: number) => ({
-  x: Math.floor((SURFACE_WIDTH - contentWidth - Indicator.SIZE) / 2),
-  y: Math.floor((SURFACE_HEIGHT - contentHeight - Indicator.SIZE) / 2),
+  x: Math.floor((SURFACE_WIDTH - contentWidth) / 2) - Indicator.SIZE,
+  y: Math.floor((SURFACE_HEIGHT - contentHeight) / 2) - Indicator.SIZE,
 });
 
 const RECT = mockBoundingClientRect(0, 0, SURFACE_WIDTH, SURFACE_HEIGHT)();

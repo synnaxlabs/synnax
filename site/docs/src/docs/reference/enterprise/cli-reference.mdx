@@ -617,6 +617,13 @@ Fields of a listener:
   interface.
 </Field.Item>
 
+<Field.Item name="plain-loopback" id="listener-plain-loopback">
+  Also accepts connections without TLS from programs on this computer. The Core looks at
+  the address that the connection comes from, so a proxy on this computer also connects
+  without TLS, for each of its clients. Programs on other computers must still use TLS.
+  Default false. A Core before version 0.63 ignores this field.
+</Field.Item>
+
 </Field.List>
 
 ### OpenID Connect providers
@@ -715,6 +722,24 @@ CA files and does not replace node files that exist.
 ```bash
 synnax cert node synnax.example.com
 ```
+
+`node.crt` also holds the CA certificate, after the certificate of the Core, so the
+Console can show the code of the CA.
+
+### cert code
+
+Prints the code of the CA certificate, such as `XJ4B-NP4P-AHH6-UQKB`. The Console shows
+the same code when it connects to the Core for the first time. See
+[Compare the code](/reference/enterprise/console#compare-the-certificate-code).
+
+```bash
+synnax cert code
+```
+
+For a service, give its
+[certificate folder](/reference/enterprise/certificates#copy-the-ca-certificate) in
+`--certs-dir`, and run the command as an administrator. The file `ca.crt` is enough, so
+the command also works on a copy of it.
 
 <Divider.Divider x />
 
@@ -971,8 +996,13 @@ These flags have different defaults for a service:
 | `--certs-dir`     | `/var/lib/synnax/certs`       | `C:\ProgramData\Synnax\certs`           | `certs`                                              |
 | `--log-file-path` | `""` (journald keeps the log) | `C:\ProgramData\Synnax\logs\synnax.log` | `logs/synnax.log`                                    |
 
-Two flags are only for `install`:
+These flags are only for `install`:
 
+- `--encrypt` -> write the settings that the Windows and macOS installers use for a new
+  Core. The Core makes its own certificate, and only programs on this computer can
+  connect. `synnax service set other-computers on` lets in the others. When the
+  certificate folder holds only one of `ca.crt` and `ca.key`, the command installs
+  nothing and says which file is missing.
 - `--auto-start` -> on Linux and Windows, start the service when the computer starts.
   Default true. On macOS, the service always does.
 - `--delayed-start` -> on Windows, start the service after Windows finishes starting.
@@ -1007,6 +1037,11 @@ text, and the command cannot see that. Type such a password in the terminal, or 
 The command sends the password only to this computer. When the host in `listen` leads to
 another computer, it stops and names the file with the password. Log in to the Console
 with that password, and change it there.
+
+Before the command sends a password to a Core with TLS, it checks that the Core has the
+CA of its own certificate folder. A Core that you installed with `--insecure` cannot
+prove who it is, so another program that answers on its port can read the passwords. Use
+`--insecure` only on a computer where you trust each program.
 
 ### service uninstall
 
@@ -1058,17 +1093,27 @@ synnax service restart
 
 ### service set
 
-On Windows and macOS, changes a setting in `config.yaml` and restarts the Core with it.
-The one setting is `port`, the port of the Core:
+On Windows and macOS, changes a setting in `config.yaml` and restarts the Core with it:
 
 ```bash
 synnax service set port 9091
 ```
 
-The command refuses a port that the Core cannot use, such as the port of another
-program. When the Core does not start with the new port, the command puts the old one
+- `port` -> the port of the Core.
+- `encryption` -> `on` or `off`. With `on`, clients on other computers must use TLS. The
+  Core makes a CA and a certificate for each name and address of the computer. Programs
+  on this computer can also connect without TLS. The command makes only the files that
+  are missing in the certificate folder, and never changes one that is there. When only
+  one file of a pair is there, it changes nothing and says which file is missing.
+- `other-computers` -> `on` or `off`. With `off`, only programs on this computer can
+  connect. On Windows, `on` also adds rules for the Core to Windows Firewall, and `off`
+  removes them.
+
+The command refuses a value that the Core cannot use, such as the port of another
+program. When the Core does not start with the new value, the command puts the old one
 back and starts the Core with it. For a Core with more than one listener, edit
-`config.yaml` instead.
+`config.yaml` instead. When `config.yaml` names a certificate of your own in `node-cert`
+or `node-key`, the command also refuses `encryption on` and `other-computers off`.
 
 ### service status
 
@@ -1077,8 +1122,9 @@ file, certificate folder, listen address, and whether it runs with `--insecure`.
 the service is stopped, it also shows the last 10 warnings and errors.
 
 On Windows and macOS, it also shows the step of a start, why the Core stopped, a stop
-with `--hold`, the addresses, a full disk, and the tasks and clients that save data now.
-A user who is not an administrator sees these, but not the settings or the last errors.
+with `--hold`, the addresses, the code of the CA certificate, a full disk, and the tasks
+and clients that save data now. A user who is not an administrator sees these, but not
+the settings or the last errors.
 
 ```bash
 synnax service status

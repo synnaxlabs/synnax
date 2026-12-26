@@ -88,11 +88,11 @@ it before it opens its state and its logs. For the same reason, an install on Wi
 stops before it changes anything when another account owns the config folder or
 something directly in it, or can change `config.yaml`.
 
-| File          | Writer           | Holds                                                                                                |
-| ------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `core.json`   | The Core         | Version, data folder, phase, process, addresses, cause, activity, full disk, first password, go back |
-| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                   |
-| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                        |
+| File          | Writer           | Holds                                                                                                                |
+| ------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, full disk, first password, go back |
+| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                   |
+| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                        |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
 The Core writes it at a change of phase or activity, at most once a second, to a
@@ -128,9 +128,9 @@ stops the Core. Nothing on the frame path touches it.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
   the TypeScript parsers. They need no migration: each start writes a full file, and a
   reader ignores a field it does not know.
-- **What it shows**: Names of tasks and client writers, versions, addresses, the path of
-  the data folder, and the administrator behind a hold. It holds no key, password, or
-  channel value.
+- **What it shows**: Names of tasks and client writers, versions, addresses, the CA
+  certificate with its SHA-256 and its last day, the path of the data folder, and the
+  administrator behind a hold. It holds no private key, password, or channel value.
 - **A stale file**: `core.json` counts only while its process ID and start time match
   the process of the service, which any user can read. If the service has no process and
   the file says `starting` or `running`, the Core "stopped by itself" at the last write.
@@ -263,7 +263,7 @@ programs now draw them.
 ### 5.1 What it shows
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
-Console's Core menu, and a fixed 420 by 580 window on the standard background, with no
+Console's Core menu, and a fixed 420 by 640 window on the standard background, with no
 image or effect. A question, such as a stop, takes over the window.
 
 | State               | Icon badge | Main button                               |
@@ -425,37 +425,93 @@ The installers write the list form of `listen` (RFC 0045), with `source: auto` a
 list. Two parts change:
 
 - `serveSecure` (`core/pkg/server/server.go`) splits plain HTTP/1 from TLS today, only
-  to redirect it. It must serve it to a loopback client, and also match plain HTTP/2, or
-  the Python and C++ clients on that computer fail.
+  to redirect it. It must serve it to a loopback client, and also match plain HTTP/2,
+  which gRPC needs. The embedded Driver connects without TLS, at the loopback address of
+  such a listener. A standalone Driver or a C++ client on that computer connects as its
+  own configuration says. The Core judges the address of the peer of the connection,
+  never a header or a name that the client sends. A reverse proxy on the computer is
+  therefore a loopback client too, and the docs say so.
 - The `auto` source signs only for the host of the listener, which is `localhost`. It
-  must also cover the name and the addresses of the computer, read at start.
+  must also cover the name and the addresses of the computer. The network can give an
+  address after the start, so the source reads them again when a client reaches an
+  address that the certificate does not cover. The names in a certificate come only from
+  the computer itself, never from the client. One signing serves all handshakes that
+  wait for it, and when it fails, the old certificate stays with a warning.
 
 An existing install stays plain until an administrator turns on "Encrypt connections" in
 the tool, which says that scripts and Consoles on other computers must then use TLS, and
 restarts the Core.
 
+- **Lifetimes**: A CA that the Core makes is valid for 20 years, because each new CA
+  makes every person compare a code again. The certificate that it signs is valid for
+  one year, and the Core renews it with no restart. A CA that exists keeps its date. The
+  tool, `synnax service status`, and the log warn 60 days before it ends, and say what
+  to do.
+- **Certificates of the operator**: The certificate folder can hold a CA or a node pair
+  that the operator put there. Turning on encryption makes only the pairs that are
+  missing, for version 0.62 after an undo, and never changes a file. When only one file
+  of a pair exists, the change stops and names it. An install with `--encrypt` checks
+  the CA pair in the same way, because an `auto` listener replaces a `ca.key` that has
+  no `ca.crt`.
+- **A wrong clock**: A computer with an empty clock battery starts years back, before
+  the start of its CA. The Core still starts and records: the embedded Driver needs no
+  certificate on a listener with `plain-loopback`. Other computers cannot connect, and
+  the same three places say so, and tell the person to check the date. Each compares the
+  dates of the CA with the clock when it shows them, so the warning goes away with the
+  cause. The Core signs a new certificate by itself. An ended CA has the same effect. A
+  Core without `plain-loopback`, or on one address of a network, does not start with
+  such a CA, because its Driver must verify the certificate there: another program can
+  hold the port on 127.0.0.1. A missing `ca.key` also stops the start, because a person
+  removed it, and a new CA in silence would hide that.
+- **The port on loopback**: macOS and Windows let a second program bind a port on
+  127.0.0.1 while the Core holds it on every interface. That program then gets the
+  connections of this computer, without TLS. So on both, the Core also binds 127.0.0.1
+  and ::1 itself, before it binds every interface, and does not start when another
+  program holds one of them. A Core that serves only this computer does not start either
+  while a program holds the port on every interface, such as an old Core that a person
+  started by hand: it would take the connections of that program, and the data would
+  seem to be gone. Linux refuses such a second bind by itself.
+- **The first setup** (§5.3) sends two passwords. On a Core with TLS, the command
+  accepts only the CA of that Core, which it reads from the certificate folder, before
+  it sends anything. A person who installs the service with `--insecure` gives that
+  proof up: the command then trusts what answers on the port.
+
 ### 7.1 Other computers
 
 - **Reach**: A new install listens on loopback only, with the `loopback` key that
   Desktop uses. The switch "Let other computers connect" removes the key, and on Windows
-  adds firewall rules for the port, which a person makes by hand today. The rules let in
-  any address on private and domain networks, and only the local subnet on public ones:
-  Windows calls a network that it cannot identify public, and a hardware network with no
-  gateway often is. An existing install already listens beyond loopback, so the window
-  shows the switch on, and offers the rules when they are missing.
+  adds firewall rules, which a person makes by hand today. The rules name the program of
+  the service, not its port: a rule for a port opens it for each program, and goes stale
+  when the port changes. They let in any address on private and domain networks, and
+  only the local subnet on public ones: Windows calls a network that it cannot identify
+  public, and a hardware network with no gateway often is. The rules have fixed names,
+  so the Core never changes a rule that a person made. An existing install already
+  listens beyond loopback, so the window shows the switch on, and offers the rules when
+  they are missing.
+- **License**: A Desktop license works only on a Core that listens on loopback, so the
+  question of the switch says that other computers need an Enterprise license.
 - **Trust in the Console**: The desktop Console cannot connect to a Core with its own
   certificate until a person installs `ca.crt` in the operating system. Instead, the
   Console shows a short code of that CA and asks the person to compare it with the code
-  in the tool. When they accept, the Console keeps the CA for that Core only, and checks
-  every later connection against it, but not the host name, which can change: that CA
-  signs for nothing else. A changed CA fails with a clear message, and never asks again
-  in passing. SSH works this way.
+  in the tool. The code has 80 bits of the SHA-256 of the CA certificate, in 16
+  characters. When they accept, the Console keeps the whole SHA-256 for that Core only.
+  The Core sends its CA with each handshake: the Console takes the certificate with that
+  hash as the only root, and still checks the signature, the dates, and the host name.
+  The host name is safe to check, because the Core signs for each name and address of
+  its computer. A changed CA fails with a clear message, and never asks again in
+  passing. SSH works this way. A Core that does not send its CA, such as version 0.62,
+  has no code, and needs `ca.crt` as today.
 - **What that needs**: The Core sends its certificate without the CA today
-  (`core/pkg/security/cert/factory.go`), so it must send both. The TLS proxy of the
-  Console (`console/src-tauri/src/tls_proxy.rs`) carries only CNSA 2.0 connections, with
-  one CA file for all Cores. It must also carry the Cores that a person accepted, each
-  with its own CA and the default algorithms.
+  (`core/pkg/security/cert/factory.go`), so it must send both, and a new `node.crt`
+  holds the CA after the certificate. Version 0.62 sends no CA for `source: auto`. After
+  an undo to it, a Console that compared a code cannot connect, so the docs tell a
+  person to turn "Encrypt connections" off first. The TLS proxy of the Console
+  (`console/src-tauri/src/tls_proxy.rs`) carries only CNSA 2.0 connections, with one CA
+  file for all Cores. It must also carry the Cores that a person accepted, each with its
+  own CA and the default algorithms.
 - **Clients and browsers**: They keep today's step, `ca.crt`. The tool saves a copy.
+- **Browser Console**: A web page cannot read the certificate of a Core, so only the
+  desktop Console compares a code.
 
 ## 8 Implementation phases
 

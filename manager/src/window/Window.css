@@ -42,12 +42,19 @@
 
     & > .manager-window__space {
         flex: 0 9999 5rem;
-        min-height: 2.5rem;
+        min-height: 2rem;
     }
 
+    /* The bar of the window stands above it, and is empty in the middle. */
+    & > .manager-window__space:first-child {
+        min-height: 0;
+    }
+
+    /* The space under the buttons gives way after the others. */
     &::after {
         content: "";
-        flex: 1 0 3rem;
+        flex: 1 999 3rem;
+        min-height: 1rem;
     }
 }
 
@@ -142,6 +149,11 @@
 .manager-window__update {
     margin-right: -1rem;
     padding: 0 1rem;
+}
+
+/* The border of the button ends where the other values end. */
+.manager-window__action {
+    margin-right: 1rem;
 }
 
 .manager-window__check {

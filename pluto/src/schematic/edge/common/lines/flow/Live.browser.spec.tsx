@@ -220,7 +220,7 @@ describe("Live lines", () => {
     const moving = (contents: number) => String(Flow.lineTint(contents, true));
     await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe(moving(1)));
     expect(marks.getAttribute("stroke-width")).toBe("7");
-    const phase = () => marks.getAttribute("stroke-dashoffset");
+    const phase = () => marks.firstElementChild?.getAttribute("stroke-dashoffset");
     const before = phase();
     await vi.waitFor(() => expect(phase()).not.toBe(before));
     set("contents", 3);
@@ -503,7 +503,7 @@ describe("Live lines", () => {
     const phase = (key: string) =>
       Number(
         container
-          .querySelector(`[id$="-line-${key}-flow"]`)
+          .querySelector(`[id$="-line-${key}-flow"] > path`)
           ?.getAttribute("stroke-dashoffset"),
       );
     await vi.waitFor(() => expect(phase("right") - phase("left")).toBeCloseTo(180));
@@ -577,6 +577,6 @@ describe("Live lines", () => {
           marks.firstElementChild?.getAttribute("stroke-dasharray")?.split(" ").length,
         ).toBeGreaterThan(2),
       );
-    else expect(marks.hasAttribute("stroke-dashoffset")).toBe(true);
+    else expect(marks.firstElementChild?.hasAttribute("stroke-dashoffset")).toBe(true);
   });
 });
