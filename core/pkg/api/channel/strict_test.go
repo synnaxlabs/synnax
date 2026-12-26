@@ -342,6 +342,18 @@ var _ = Describe("Strict retrieve", func() {
 		Entry("a name prefix", channel.Where{
 			Name: &filter.String{StartsWith: new("x")},
 		}),
+		Entry("a name beside a substring", channel.Where{
+			Name: &filter.String{Eq: new("x"), Contains: new("x")},
+		}),
+		Entry("a name beside a prefix", channel.Where{
+			Name: &filter.String{Eq: new("x"), StartsWith: new("x")},
+		}),
+		Entry("a name beside a pattern", channel.Where{
+			Name: &filter.String{Eq: new("x"), Regex: new("x")},
+		}),
+		Entry("a name beside a match in any case", channel.Where{
+			Name: &filter.String{Eq: new("x"), CaseInsensitive: true},
+		}),
 		Entry("a nested and", channel.Where{Or: []channel.Where{
 			{And: []channel.Where{{Name: &filter.String{In: []string{"x"}}}}},
 		}}),
