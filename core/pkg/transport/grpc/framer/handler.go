@@ -13,7 +13,6 @@ package framer
 
 import (
 	"context"
-	"time"
 
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -30,11 +29,7 @@ import (
 )
 
 type (
-	frameWriterRequestTranslator struct {
-		codec *codec.Codec
-		// delay measures the extra delay of the requests of the stream.
-		delay *xtime.Delay
-	}
+	frameWriterRequestTranslator    struct{ codec *codec.Codec }
 	frameWriterResponseTranslator   struct{}
 	frameIteratorRequestTranslator  struct{ codec *codec.Codec }
 	frameIteratorResponseTranslator struct {
@@ -96,9 +91,7 @@ func (t frameWriterRequestTranslator) Backward(
 	if err != nil || msg.Sent == 0 {
 		return r, err
 	}
-	now := xtime.Uptime()
-	arrived := now - t.delay.Observe(time.Duration(msg.Sent), now)
-	setEventTimes(r.Frame, telem.TimeSpan(arrived), msg.Ages)
+	setEventTimes(r.Frame, telem.TimeSpan(xtime.Uptime()), msg.Ages)
 	return r, nil
 }
 
@@ -362,10 +355,7 @@ func New(
 					fgrpc.ForwardTranslator[framer.WriterResponse, *WriterResponse],
 				) {
 					codec := codec.NewDynamic(channelResolver)
-					return frameWriterRequestTranslator{
-							codec: codec,
-							delay: &xtime.Delay{},
-						},
+					return frameWriterRequestTranslator{codec: codec},
 						frameWriterResponseTranslator{}
 				},
 				ServiceDesc: &FrameWriterService_ServiceDesc,

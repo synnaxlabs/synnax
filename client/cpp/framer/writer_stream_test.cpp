@@ -330,12 +330,12 @@ TEST(WriterStream, SendsTheAgesOfAWaitingFrame) {
     const auto after = x::telem::uptime();
 
     ASSERT_EQ(script->requests.size(), 4);
-    auto last = before.nanoseconds();
+    // A later uptime can be slightly lower.
+    const auto slack = x::telem::SECOND;
     for (size_t i = 1; i < 3; i++) {
         const auto sent = script->requests[i].sent();
-        EXPECT_GE(sent, last);
-        EXPECT_LE(sent, after.nanoseconds());
-        last = sent;
+        EXPECT_GE(sent, (before - slack).nanoseconds());
+        EXPECT_LE(sent, (after + slack).nanoseconds());
     }
     const auto &req = script->requests[2];
     const auto since = req.sent() - before.nanoseconds();

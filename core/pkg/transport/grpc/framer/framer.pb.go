@@ -412,12 +412,11 @@ type WriterRequest struct {
 	Frame   *pb.Frame              `protobuf:"bytes,3,opt,name=frame,proto3" json:"frame,omitempty"`
 	Buffer  []byte                 `protobuf:"bytes,4,opt,name=buffer,proto3" json:"buffer,omitempty"`
 	// sent is the uptime of the client's host when it sent the request, in nanoseconds.
-	// The uptime must count sleep and ignore changes of the wall clock. The Core compares
-	// it only with the sent of other requests of the stream. Zero means unknown.
+	// The uptime must count sleep and ignore changes of the wall clock. Never compare it
+	// with a clock of the Core. Zero means that every age is unknown.
 	Sent int64 `protobuf:"varint,5,opt,name=sent,proto3" json:"sent,omitempty"`
 	// ages holds, by channel key, the nanoseconds from the event that caused the samples
-	// to sent. A channel with no entry has an age of zero. A negative age is unknown, and
-	// so is every age when sent is zero.
+	// to sent. A channel with no entry has an age of zero. A negative age is unknown.
 	Ages          map[uint32]int64 `protobuf:"bytes,6,rep,name=ages,proto3" json:"ages,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

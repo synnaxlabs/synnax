@@ -542,13 +542,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 				}
 			}
 			requests, _ := serve(transport.FrameWriter, 4)
-			before := telem.TimeSpan(xtime.Uptime())
+			// A later uptime can be slightly lower.
+			before := telem.TimeSpan(xtime.Uptime()) - telem.Second
 			exchange(
 				MustSucceed(client.Exec(ctx)),
 				0,
 				write(100*time.Second, nil),
-				// It left 5 s earlier by the clock of the client, so it took 5 s
-				// longer.
+				// It left 5 s earlier by the clock of the client, which does not count.
 				write(95*time.Second, map[uint32]int64{
 					uint32(keys[1]): int64(3 * time.Second),
 				}),
@@ -567,7 +567,9 @@ var _ = Describe("gRPC Framer Transport", func() {
 						1,
 					).EventTime
 			}
-			after := func() telem.TimeSpan { return telem.TimeSpan(xtime.Uptime()) }
+			after := func() telem.TimeSpan {
+				return telem.TimeSpan(xtime.Uptime()) + telem.Second
+			}
 
 			first, second := eventTimes()
 			Expect(
@@ -575,9 +577,9 @@ var _ = Describe("gRPC Framer Transport", func() {
 			).To(And(BeNumerically(">=", before), BeNumerically("<=", after())))
 			Expect(second).To(Equal(first))
 
-			late, older := eventTimes()
-			Expect(late).To(BeNumerically("~", first-5*telem.Second, telem.Second))
-			Expect(older).To(Equal(late - 3*telem.Second))
+			next, older := eventTimes()
+			Expect(next).To(BeNumerically(">=", first-telem.Second))
+			Expect(older).To(Equal(next - 3*telem.Second))
 
 			unknown, fresh := eventTimes()
 			Expect(unknown).To(BeZero())

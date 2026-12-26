@@ -1,0 +1,15 @@
+[
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/time",
+    "name": "Delay",
+    "caller": "sy-8220-round-trip"
+  },
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/time",
+    "receiver": "Delay",
+    "name": "Observe",
+    "caller": "sy-8220-round-trip"
+  }
+]
