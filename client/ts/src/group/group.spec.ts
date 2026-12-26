@@ -452,7 +452,10 @@ describe("Group", () => {
       );
     });
     it("should move a named color into a palette", async () => {
-      const g = await client.groups.create({ name: "palette", scope: "color" });
+      const g = await client.groups.create({
+        name: `palette-${id.create()}`,
+        scope: "color",
+      });
       const c = await client.colors.create({
         name: `color-${id.create()}`,
         light: "#00ff00",

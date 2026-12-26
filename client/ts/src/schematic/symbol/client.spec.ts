@@ -41,10 +41,7 @@ const createSymbolGroup = async (parent?: resource.ID): Promise<group.Group> =>
 describe("Symbol Client", () => {
   let symbolGroup: group.Group;
   beforeAll(async () => {
-    symbolGroup = await client.groups.create({
-      name: "Test Symbols",
-      scope: "schematic_symbol",
-    });
+    symbolGroup = await createSymbolGroup();
   });
   describe("retrieveLines", () => {
     it("should describe the states that each line can bind", async () => {

@@ -649,7 +649,7 @@ describe("range", () => {
     it("should keep labels in the order they were added", async () => {
       const [first, second, third] = await client.labels.create(
         ["First", "Second", "Third"].map((name) => ({
-          name,
+          name: `${name} ${id.create()}`,
           color: { type: "fixed" as const, value: "#E774D0" },
         })),
       );
