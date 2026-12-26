@@ -9,8 +9,7 @@
 
 import { NotFoundError, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import type { Theming } from "@synnaxlabs/lyra/theming";
-import { type color, deep, type record } from "@synnaxlabs/x";
+import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import type { z } from "zod";
 
@@ -29,13 +28,7 @@ import {
   Setpoint,
   Switch,
 } from "@/table/cells/Controls";
-import {
-  colorFallbacks,
-  controlColorFallback,
-  type FormProps,
-  ReadoutForm,
-  TextForm,
-} from "@/table/cells/Forms";
+import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
 import { Readout } from "@/table/cells/Readout";
 
 export const variantZ = table.cellConfigTypeZ;
@@ -141,17 +134,36 @@ export const resolveSpec = (variant: string): Spec => {
 export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
 
-const isControl = (variant: Variant): boolean => variant in CONTROL_NAMES;
+/**
+ * @returns the config with no channel and no text, so a new cell can take the look and
+ * the settings of another.
+ */
+export const clearContent = (config: Config): Config => {
+  switch (config.variant) {
+    case "text":
+      return { ...config, value: "" };
+    case "readout":
+      return {
+        ...config,
+        channel: 0,
+        sparkline: { ...config.sparkline, channels: [] },
+      };
+    case "button":
+      return { ...config, commandChannel: 0, label: "" };
+    default:
+      return { ...config, commandChannel: 0, stateChannel: 0 };
+  }
+};
 
-/** @returns the fill a cell paints while its fill color is absent. */
-export const fillFallback = ({ variant }: Config, theme: Theming.Theme): color.Color =>
-  isControl(variant) ? controlColorFallback(theme) : colorFallbacks.fillColor();
+const TEXT_ALIGNMENT = { left: "start", center: "center", right: "end" } as const;
+const READOUT_X = { start: "left", end: "right" } as const;
 
 /**
  * @returns the config of a cell after a change to another variant. A field that both
  * variants have keeps its value. The channel that a readout shows and the channel that
- * reports the state of a control carry over to each other. No channel that a cell only
- * reads becomes one that it sends commands to.
+ * reports the state of a control carry over to each other, and so do the alignment of
+ * text and the side that a readout is on. No channel that a cell only reads becomes one
+ * that it sends commands to.
  */
 export const changeConfig = <V extends Variant>(
   config: Config,
@@ -160,11 +172,40 @@ export const changeConfig = <V extends Variant>(
   const from: record.Unknown = { ...config };
   if ("channel" in config) from.stateChannel = config.channel;
   if ("stateChannel" in config) from.channel = config.stateChannel;
-  // The fill of a control is its own color, and any other fill is behind the content.
-  if (isControl(config.variant) !== isControl(variant)) delete from.fillColor;
+  if (config.variant === "readout" && config.location != null)
+    from.align = TEXT_ALIGNMENT[config.location.x];
+  if (config.variant === "text" && (config.align === "start" || config.align === "end"))
+    from.location = { x: READOUT_X[config.align], y: "center" };
   return deep.overrideValidItems(
     defaultConfig(variant),
     from,
     REGISTRY[variant].schema as z.ZodType<ConfigOf<V>>,
   );
+};
+
+// The fields that hold what a person put into a cell, with the words for them.
+const CONTENT = new Map([
+  ["value", "text"],
+  ["label", "label"],
+  ["channel", "channel"],
+  ["stateChannel", "state channel"],
+  ["commandChannel", "command channel"],
+  ["enumeration", "enumeration"],
+  ["units", "units"],
+  ["redline", "redline"],
+  ["sparkline", "sparkline"],
+]);
+
+/** @returns the words for what a cell loses in a change to another variant. */
+export const lossesOf = (config: Config, variant: Variant): string[] => {
+  const before: record.Unknown = { ...config };
+  const empty: record.Unknown = { ...defaultConfig(config.variant) };
+  const after = changeConfig(config, variant);
+  // The channel that a readout shows and the state of a control become each other.
+  const reads = "channel" in after || "stateChannel" in after;
+  return [...CONTENT].flatMap(([field, name]) => {
+    if (field in after || deep.equal(before[field], empty[field])) return [];
+    if (reads && (field === "channel" || field === "stateChannel")) return [];
+    return [name];
+  });
 };

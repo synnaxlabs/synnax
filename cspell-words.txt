@@ -345,6 +345,8 @@ gpgconf
 gpgga
 graphv
 greptile
+gridline
+gridlines
 groupv
 groupversions
 grpcauth
