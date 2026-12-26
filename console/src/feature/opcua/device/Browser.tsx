@@ -125,7 +125,7 @@ export const Browser = ({ target }: BrowserProps) => {
       browse={browse}
       name={target.name}
       noun="node"
-      truncatedNote="Enter a node ID in the search to open a node that is not shown."
+      truncatedDescription="The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown."
       failureMessage="Failed to browse OPC UA nodes"
       matches={matches}
       placeholder="Filter, or enter a node ID"

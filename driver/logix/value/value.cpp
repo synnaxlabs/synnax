@@ -127,7 +127,8 @@ std::string name(const Type type) {
 }
 
 x::telem::DataType data_type(const Type type) {
-    return type == Type::DWORD ? x::telem::BOOLEAN_T : info(type).data_type;
+    if (type == Type::BOOL || type == Type::DWORD) return x::telem::UINT8_T;
+    return info(type).data_type;
 }
 
 std::size_t size(const Type type) {

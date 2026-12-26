@@ -253,21 +253,31 @@ The device is **Allen-Bradley** on every screen, and `logix` is only the code's 
   `1,0`, and its help text says which number is the slot.
 - **Phase 1**: In the read and write forms, the user adds a channel and types its tag.
 - **Phase 2**: The form gains the browser on its left, as OPC UA has. Controller tags,
-  then programs, open to structure members and array elements. A search covers the tags
-  loaded so far. Dragging a tag, or a structure with its members, adds channels with the
-  data type that the controller reports.
+  then programs, open to structure members and array elements. A search covers every
+  program, and the structures and arrays that the user opened. Dragging a tag, or a
+  structure with its members, adds channels with the data type that the controller
+  reports.
 
-The browser's list, search, and drag move from `console/src/feature/opcua` to
-`console/src/platform/device`, because a feature never imports a sibling. Each feature
-keeps how it loads and names items.
+The browser's list, search, and drag, and the search under a dropped folder, move from
+`console/src/feature/opcua` to `console/src/platform/device`, because a feature never
+imports a sibling. Each feature keeps how it loads and names items.
 
 ### 3.7 Browse
 
-The scan task answers `browse` with the children of one item: the controller, a program,
-or a structure. It lists tags and structure layouts through the library's `@tags` and
-`@udt` requests. It leaves out system tags, module tags, and names that start with `__`,
-by the rules for user-created tags in 1756-PM020. A reply holds at most 10,000 items and
-says when it was cut, as an OPC UA browse does (`connection::MAX_CHILDREN`).
+The scan task answers two forms of `browse`, through the library's `@tags` and `@udt`
+requests. One form lists the tags of the controller and all its programs, because the
+library reads them in one pass and a search then covers every program. The other lists
+the members of one structure, by the number of its layout. The Console lists the
+elements of an array itself, from the dimensions in the reply.
+
+A reply leaves out system tags and names that start with `__`, by the rules in
+1756-PM020. Those rules also drop the tags of I/O modules, such as `Local:1:I`, but a
+reply keeps them, because they hold the raw inputs and outputs. A reply holds at most
+10,000 items and says when it was cut, as an OPC UA browse does
+(`connection::MAX_CHILDREN`).
+
+A dropped structure, array, or program adds a channel for each tag under it, up to
+1,000, after the user confirms the count, as an OPC UA folder does.
 
 ## 4 Compatibility
 

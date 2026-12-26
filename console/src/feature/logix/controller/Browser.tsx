@@ -83,7 +83,7 @@ export const Browser = ({ controller }: BrowserProps): ReactElement => (
     browse={async (client: Client, parent) => await browse(client, controller, parent)}
     failureMessage="Failed to browse tags"
     noun="tag"
-    truncatedNote="To use a tag that is not shown, add a channel and type the tag."
+    truncatedDescription="The list stops at a limit. To use a tag that is not shown, add a channel and type the tag."
     matches={matches}
     placeholder="Filter tags"
     unmatchedMessage="No loaded tag matches. Open a structure or an array to load what is in it."

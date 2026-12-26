@@ -15,7 +15,13 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
-import { createController, expectTagError } from "@/feature/logix/testutil";
+import {
+  createBrowsedController,
+  createController,
+  createItem,
+  createStructure,
+  expectTagError,
+} from "@/feature/logix/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -29,7 +35,7 @@ import {
   reportTaskStopped,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findIconButton } from "@/testutil";
+import { dragOnto, findIconButton } from "@/testutil";
 
 const client = createTestClient();
 
@@ -237,5 +243,61 @@ describe("Logix read task form", () => {
     await expectRedeployTooltip(
       "This task or its device changed since deploy. Redeploy to apply.",
     );
+  });
+
+  describe("drop", () => {
+    const retrieveTags = async (taskKey: string) => {
+      const { config } = await client.tasks.retrieve({
+        key: taskKey,
+        schemas: Logix.Task.READ_SCHEMAS,
+      });
+      return config.channels.map(({ tag, dataType }) => ({ tag, dataType }));
+    };
+
+    it("should add a channel with the data type of a dropped tag, once", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate", { type: "DINT", dataType: "int32" })],
+      });
+      const draft = await createDraft(client, controller.key, []);
+      await renderRead(draft.key);
+      const tag = await screen.findByText("Rate");
+      dragOnto(tag, screen.getByText(/^No channels in task/));
+      const added = [{ tag: "Rate", dataType: "int32" }];
+      await waitFor(async () => expect(await retrieveTags(draft.key)).toEqual(added));
+      dragOnto(tag, await screen.findByLabelText("Tag"));
+      fireEvent.click(screen.getByText("Add channel"));
+      await waitFor(async () =>
+        expect(await retrieveTags(draft.key)).toEqual([
+          ...added,
+          { tag: "", dataType: "int32" },
+        ]),
+      );
+    });
+
+    it("should ask, then add a channel for each member of a dropped structure", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createStructure("Tank", 300)],
+        structures: {
+          300: [
+            createItem("Level"),
+            createItem("Full", { type: "BOOL", dataType: "uint8" }),
+          ],
+        },
+      });
+      const draft = await createDraft(client, controller.key, [
+        createChannel("tank.level"),
+      ]);
+      await renderRead(draft.key);
+      dragOnto(await screen.findByText("Tank"), await screen.findByLabelText("Tag"));
+      await screen.findByText("Add 1 tag from Tank?");
+      expect(await retrieveTags(draft.key)).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(async () =>
+        expect(await retrieveTags(draft.key)).toEqual([
+          { tag: "tank.level", dataType: "float32" },
+          { tag: "Tank.Full", dataType: "uint8" },
+        ]),
+      );
+    });
   });
 });

@@ -93,6 +93,7 @@ TEST_F(BrowseTest, Tags) {
             {"Grid", REAL, {2, 3, 4}},
             {"Motor", STRUCTURE_SYMBOL | 0x123},
             {"Motors", STRUCTURE_SYMBOL | 0x123, {8}},
+            {"Note", STRUCTURE_SYMBOL | 0xFCE},
             {"Ready", BOOL},
             {"Uptime", LTIME},
         }
@@ -103,7 +104,7 @@ TEST_F(BrowseTest, Tags) {
         {
             .name = "Flags",
             .type = "BOOL",
-            .data_type = x::telem::BOOLEAN_T,
+            .data_type = x::telem::UINT8_T,
             .dims = {64},
         },
         {
@@ -114,7 +115,8 @@ TEST_F(BrowseTest, Tags) {
         },
         {.name = "Motor", .structure = 0x123},
         {.name = "Motors", .structure = 0x123, .dims = {8}},
-        {.name = "Ready", .type = "BOOL", .data_type = x::telem::BOOLEAN_T},
+        {.name = "Note", .type = "STRING", .structure = 0xFCE},
+        {.name = "Ready", .type = "BOOL", .data_type = x::telem::UINT8_T},
         {.name = "Uptime", .type = "LTIME"},
     };
     EXPECT_EQ(listing.items, expected);
@@ -145,13 +147,15 @@ TEST_F(BrowseTest, Programs) {
     EXPECT_EQ(names(ASSERT_NIL_P(this->tags())), expected);
 }
 
-/// @brief it should leave out the tags that the user did not create.
+/// @brief it should list the tags of I/O modules, but not the ones that the controller
+/// and Rockwell's tools make for themselves.
 TEST_F(BrowseTest, HidesInternalTags) {
     this->controller.list(
         "",
         {
             {"Program:Main", SYSTEM_SYMBOL | 0x68},
             {"Task:MainTask", SYSTEM_SYMBOL | 0x70},
+            {"Map:Local", SYSTEM_SYMBOL | 0x69},
             {"Local:1:I", STRUCTURE_SYMBOL | 0x456},
             {"__DEFVAL_00000123", STRUCTURE_SYMBOL | 0x123},
             {"Hidden", SYSTEM_SYMBOL | DINT},
@@ -160,9 +164,11 @@ TEST_F(BrowseTest, HidesInternalTags) {
     );
     this->controller.list(
         "Program:Main",
-        {{"__temp", DINT}, {"Routine:MainRoutine", DINT}, {"Step", DINT}}
+        {{"__temp", DINT},
+         {"Routine:MainRoutine", SYSTEM_SYMBOL | 0x6D},
+         {"Step", DINT}}
     );
-    const std::vector<std::string> expected{"Rate", "Program:Main.Step"};
+    const std::vector<std::string> expected{"Local:1:I", "Rate", "Program:Main.Step"};
     EXPECT_EQ(names(ASSERT_NIL_P(this->tags())), expected);
 }
 
@@ -205,12 +211,12 @@ TEST_F(BrowseTest, Members) {
     const auto listing = ASSERT_NIL_P(this->members(0x123));
     const std::vector<Item> expected{
         {.name = "Speed", .type = "REAL", .data_type = x::telem::FLOAT32_T},
-        {.name = "Running", .type = "BOOL", .data_type = x::telem::BOOLEAN_T},
+        {.name = "Running", .type = "BOOL", .data_type = x::telem::UINT8_T},
         {.name = "Axis", .structure = 0x124},
         {
             .name = "Faults",
             .type = "BOOL",
-            .data_type = x::telem::BOOLEAN_T,
+            .data_type = x::telem::UINT8_T,
             .dims = {32},
         },
         {

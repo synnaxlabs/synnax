@@ -34,7 +34,6 @@ constexpr std::string_view PROGRAM = "program:";
 constexpr std::string_view INTERNAL = "__";
 /// @brief the number that each controller gives the layout of the STRING type.
 constexpr std::uint16_t STRING_LAYOUT = 0xFCE;
-
 /// @brief starts the name of the hidden integer that holds the BOOLs of a structure.
 constexpr std::string_view BOOL_HOST = "ZZZZZZZZZZ";
 
@@ -52,11 +51,11 @@ std::size_t program_size(const std::string &name) {
     return dot == std::string::npos ? 0 : dot + 1;
 }
 
-/// @returns whether the user made the tag. The name of each other tag has a colon, such
-/// as "Local:1:I" for the input of a module.
-bool user_made(const std::string &name) {
-    const auto tag = std::string_view(name).substr(program_size(lower(name)));
-    return !tag.starts_with(INTERNAL) && !tag.contains(':');
+/// @returns whether Rockwell's tools made the tag for themselves.
+bool internal(const std::string &name) {
+    return std::string_view(name)
+        .substr(program_size(lower(name)))
+        .starts_with(INTERNAL);
 }
 
 /// @brief reads the type of a tag or a member into item.
@@ -131,8 +130,8 @@ std::pair<Listing, x::errors::Error> parse_tags(const std::string &text) {
             .name = tag.field<std::string>("name"),
             .dims = tag.field<std::vector<std::uint32_t>>("dims"),
         };
-        if (user_made(item.name) && read_type(tag.child("type"), item))
-            items.push_back(std::move(item));
+        if (internal(item.name)) return;
+        if (read_type(tag.child("type"), item)) items.push_back(std::move(item));
     });
     std::ranges::sort(items, {}, [](const Item &item) {
         auto name = lower(item.name);
