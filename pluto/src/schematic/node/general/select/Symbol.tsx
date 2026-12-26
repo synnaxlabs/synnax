@@ -19,7 +19,7 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/select/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control } from "@/telem/control/aether";
 import { Options } from "@/vis/options";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
@@ -43,7 +43,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
   } = props;
   const resolve = Color.useResolve();
   const { states: options } = Options.use(enumeration);
-  const sink = Command.numberSink(commandChannel);
+  const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
   const { key: readbackKey, stale } = StateIndicator.use({

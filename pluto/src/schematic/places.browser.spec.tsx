@@ -253,6 +253,7 @@ describe("Schematic places", () => {
   const draw = async (key: schematic.Key): Promise<Places> => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
+      controlled: true,
       additionalRegistry: {
         ...diagram.REGISTRY,
         ...backdrop.REGISTRY,

@@ -106,14 +106,9 @@ export const useAnyDeleted = (keys: channel.Key[]): boolean => {
   return keys.some((key) => deleted.has(key));
 };
 
-export interface DeletedProps {
-  /** color tints the text, as a stale value's color does. */
-  color?: Text.TextProps["color"];
-}
-
 /** Says that the Core deleted the channel, in a view of its value. */
-export const Deleted = ({ color = 9 }: DeletedProps): ReactElement => (
-  <Text.Text level="small" color={color} overflow="fade">
+export const Deleted = (): ReactElement => (
+  <Text.Text level="small" color={9} overflow="fade">
     {DELETED_TEXT}
   </Text.Text>
 );

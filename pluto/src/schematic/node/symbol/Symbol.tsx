@@ -48,11 +48,10 @@ type Config = schematic.SymbolNodeConfig;
 
 const DEFAULT_CONTROL = Control.stateConfigZ.parse({});
 
-// bindStates applies the bindings of states to the symbol of resolved.
-const bindStates = (
-  { spec, ...rest }: Resolved,
-  states: Config["states"],
-): Resolved => ({
+// useBound applies the bindings of states to the symbol of resolved. It is a hook so
+// that the compiler caches the result. A new spec on each live value would draw and
+// measure the symbol again.
+const useBound = ({ spec, ...rest }: Resolved, states: Config["states"]): Resolved => ({
   ...rest,
   spec: spec == null ? undefined : bind.spec(spec, states),
 });
@@ -183,17 +182,14 @@ interface ReadoutOf extends schematic.FormatConfig {
 
 // readoutOf returns what the readout of a symbol shows. It is undefined when the
 // readout hides, and for a state that reads no channel, which has no feedback to show.
-// It binds the states itself, because the node's bound symbol is a new object for each
-// reading, and the readout must not render for one.
 const readoutOf = (
   resolved: Resolved,
+  bound: Resolved,
   { readout, states }: Pick<Config, "readout" | "states">,
 ): ReadoutOf | undefined => {
   const own = readoutState(resolved.spec, resolved.builtin, states);
   if (own == null || !readoutShown(own, readout)) return undefined;
-  const state = bindStates(resolved, states).spec?.states.find(
-    (s) => s.key === own.key,
-  );
+  const state = bound.spec?.states.find((s) => s.key === own.key);
   const binding = states.find((b) => b.key === own.key);
   if (state == null || binding?.source?.type !== "channel") return undefined;
   const { source, units, precision, notation } = binding;
@@ -341,8 +337,8 @@ export const Node = ({
         : resolved;
     return placeAt(drawing, next, config);
   };
-  const bound = bindStates(resolved, states);
-  const readout = readoutOf(resolved, config);
+  const bound = useBound(resolved, states);
+  const readout = readoutOf(resolved, bound, config);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
   const controlled = config.disabled ? [] : commandChannels;
@@ -511,7 +507,7 @@ const DrawingPreview = (config: PreviewProps<Config>): ReactElement => {
   const { color, orientation, mirrored, scale, motionDisabled, states } = config;
   // A preview shows the drawing alone, so its host centers it. The frame keeps the box
   // of a node on the canvas, where stored positions need it.
-  const { frame: _, ...bound } = bindStates(
+  const { frame: _, ...bound } = useBound(
     useResolved(config.spec, undefined, scale, config),
     states,
   );
