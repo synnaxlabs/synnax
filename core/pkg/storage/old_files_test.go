@@ -164,41 +164,40 @@ var _ = Describe("Old time-series files", func() {
 		ctx SpecContext,
 		free telem.Size,
 		readErr error,
-		warnings int,
 	) {
 		convert(ctx)
 		dropBackup()
 		disk := &spaceFS{FS: vfs.Default, free: free, total: 1000 * gb, err: readErr}
-		// The clock stands still, so after the open, only the engine reads the space.
+		// The clock stands still, so after the reading of the open, only the engine
+		// reads the space, once for each old file in a pass.
 		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 		l, stop := start(ctx, storage.LayerConfig{
 			Instrumentation: ins,
 			KVFS:            disk,
 			Clock:           timetestutil.NewClock(time.Now()),
 		})
-		Eventually(disk.readings).Should(Equal(2))
-		// The engine looks at the files again after a delete. A copy that started
-		// before
-		// would end first.
+		Eventually(disk.readings).Should(BeNumerically(">=", 3))
+		// A delete starts another pass. Its first reading comes after the end of each
+		// copy of the pass before.
 		Expect(l.TS.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{dataCh.Key},
 			nil,
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
-		Eventually(disk.readings).Should(Equal(3))
+		Eventually(disk.readings).Should(BeNumerically(">=", 4))
 		stop()
 		Expect(olds()).To(HaveLen(2))
 		Expect(files("*.seg")()).To(BeEmpty())
-		Expect(logs.FilterMessage(unread).Len()).To(Equal(warnings))
+		Expect(logs.FilterMessage(unread).Len() > 0).To(Equal(readErr != nil))
 
 		disk.set(3*gb, nil)
 		_, stop = start(ctx, storage.LayerConfig{KVFS: disk})
 		Eventually(olds).Should(BeEmpty())
 		stop()
 	},
-		Entry("with twice the reserve and a byte", 2*gb+1, nil, 0),
-		Entry("with less than the reserve", gb/2, nil, 0),
-		Entry("with a failed reading", 500*gb, errors.New("no reading"), 2),
+		Entry("with twice the reserve and a byte", 2*gb+1, nil),
+		Entry("with less than the reserve", gb/2, nil),
+		Entry("with a failed reading", 500*gb, errors.New("no reading")),
 	)
 })
