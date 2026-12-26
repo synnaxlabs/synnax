@@ -10,7 +10,6 @@
 package cesium
 
 import (
-	"cmp"
 	"math/bits"
 	"slices"
 
@@ -151,28 +150,4 @@ func scale(n, part, whole uint64) uint64 {
 	high, low := bits.Mul64(n, part)
 	scaled, _ := bits.Div64(high, low, whole)
 	return scaled
-}
-
-// without returns the parts of trs that no range of used holds. It sorts used.
-func without(trs, used []telem.TimeRange) []telem.TimeRange {
-	slices.SortFunc(used, func(a, b telem.TimeRange) int {
-		return cmp.Compare(a.Start, b.Start)
-	})
-	var left []telem.TimeRange
-	for _, tr := range trs {
-		at := tr.Start
-		for _, u := range used {
-			if u.Start >= tr.End {
-				break
-			}
-			if u.Start > at {
-				left = append(left, telem.TimeRange{Start: at, End: u.Start})
-			}
-			at = max(at, u.End)
-		}
-		if at < tr.End {
-			left = append(left, telem.TimeRange{Start: at, End: tr.End})
-		}
-	}
-	return left
 }

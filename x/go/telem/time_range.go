@@ -50,25 +50,31 @@ func MergeTimeRanges(ranges []TimeRange) []TimeRange {
 	return merged
 }
 
-// SubtractTimeRanges returns the parts of tr that no range in removed covers, in the
-// order of time. A range in removed that does not end after its start covers nothing.
-func SubtractTimeRanges(tr TimeRange, removed []TimeRange) []TimeRange {
+// SubtractTimeRanges returns the times in ranges that no range in removed covers, in
+// the order of time and each time once. Each of ranges must be valid. A range in
+// removed that does not end after its start covers nothing.
+func SubtractTimeRanges(ranges, removed []TimeRange) []TimeRange {
 	var left []TimeRange
-	start := tr.Start
-	for _, r := range MergeTimeRanges(removed) {
-		if r.End <= max(r.Start, start) {
-			continue
+	removed = MergeTimeRanges(removed)
+	for _, tr := range MergeTimeRanges(ranges) {
+		start := tr.Start
+		for len(removed) > 0 && removed[0].Start < tr.End {
+			r := removed[0]
+			if r.End > max(r.Start, start) {
+				if r.Start > start {
+					left = append(left, start.Range(r.Start))
+				}
+				start = r.End
+			}
+			if r.End >= tr.End {
+				// r can also cover a part of the next range.
+				break
+			}
+			removed = removed[1:]
 		}
-		if r.Start >= tr.End {
-			break
+		if start < tr.End {
+			left = append(left, start.Range(tr.End))
 		}
-		if r.Start > start {
-			left = append(left, start.Range(r.Start))
-		}
-		start = r.End
-	}
-	if start < tr.End {
-		left = append(left, start.Range(tr.End))
 	}
 	return left
 }

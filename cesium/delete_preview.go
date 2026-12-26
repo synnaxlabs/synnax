@@ -24,7 +24,8 @@ type DeletePreview struct {
 	// Size is the disk space of the samples that the delete takes, each byte once.
 	Size telem.Size
 	// Freed is the disk space that returns once Run removed and rewrote the files that
-	// the delete leaves with little or no data.
+	// the delete leaves with little or no data. It counts what earlier deletes left in
+	// them, so it can be more than Size.
 	Freed telem.Size
 	// Inside holds the part of Size in each time range of inside.
 	Inside []telem.Size
@@ -40,7 +41,8 @@ type DeletePreview struct {
 // It returns the errors of DeleteTimeRange for a key, a time range, a closed DB, and a
 // pending recovery entry, but not the refusals of a delete that a writer or the use of
 // an index causes. It returns an error that wraps ErrPartReadFailed when it cannot read
-// a part that can hold samples of the delete.
+// a part that can hold samples of the delete, or any part when it counts clocks, since
+// that part can hold samples that use their stamps.
 func (db *DB) PreviewDelete(
 	ctx context.Context,
 	keys, clocks []ChannelKey,
@@ -147,7 +149,7 @@ func (db *DB) eachDeleted(
 		if !u.taken {
 			continue
 		}
-		free := newTimeSplit(without(timeRanges, u.others), c.inside)
+		free := newTimeSplit(telem.SubtractTimeRanges(timeRanges, u.others), c.inside)
 		for _, seg := range u.stamps {
 			c.add(free, clock, seg)
 		}

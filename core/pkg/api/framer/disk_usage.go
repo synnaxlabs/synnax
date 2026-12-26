@@ -14,7 +14,6 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
@@ -22,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // DiskUsage returns the disk space of the samples of the channels of req.
@@ -113,9 +111,9 @@ func (s *Service) lookUp(
 	return channel.KeysFromChannels(channels), err
 }
 
-func newUsage(u cesium.Usage) Usage {
+func newUsage(u framer.Usage) Usage {
 	res := Usage{Size: u.Size, Deleted: u.Deleted}
-	if u.Stored != (telem.TimeRange{}) {
+	if !u.Stored.IsZero() {
 		res.Stored = &u.Stored
 	}
 	return res

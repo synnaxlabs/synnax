@@ -140,10 +140,9 @@ func (s *Service) rangesIn(
 	return ranges, nil
 }
 
-// timesOf returns the time of each range. A range that ends before it starts covers the
-// time between.
+// timesOf returns the time of each range.
 func timesOf(ranges []ranger.Range) []telem.TimeRange {
 	return lo.Map(ranges, func(r ranger.Range, _ int) telem.TimeRange {
-		return r.TimeRange.MakeValid()
+		return r.TimeRange
 	})
 }

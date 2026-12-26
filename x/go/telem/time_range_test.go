@@ -59,8 +59,8 @@ var _ = Describe("TimeRange", func() {
 
 	DescribeTable("SubtractTimeRanges",
 		func(removed, expected []telem.TimeRange) {
-			tr := telem.NewRangeSeconds(10, 20)
-			Expect(telem.SubtractTimeRanges(tr, removed)).To(Equal(expected))
+			ranges := []telem.TimeRange{telem.NewRangeSeconds(10, 20)}
+			Expect(telem.SubtractTimeRanges(ranges, removed)).To(Equal(expected))
 		},
 		Entry("Should return the whole time range when nothing goes",
 			nil, []telem.TimeRange{telem.NewRangeSeconds(10, 20)}),
@@ -111,4 +111,25 @@ var _ = Describe("TimeRange", func() {
 			[]telem.TimeRange{telem.NewRangeSeconds(15, 20)},
 		),
 	)
+
+	It("Should subtract from each of many ranges, and return each time once", func() {
+		Expect(telem.SubtractTimeRanges(
+			[]telem.TimeRange{
+				telem.NewRangeSeconds(20, 30),
+				telem.NewRangeSeconds(0, 10),
+				telem.NewRangeSeconds(5, 12),
+			},
+			[]telem.TimeRange{
+				telem.NewRangeSeconds(25, 26),
+				telem.NewRangeSeconds(8, 22),
+				telem.NewRangeSeconds(2, 3),
+			},
+		)).To(Equal([]telem.TimeRange{
+			telem.NewRangeSeconds(0, 2),
+			telem.NewRangeSeconds(3, 8),
+			telem.NewRangeSeconds(22, 25),
+			telem.NewRangeSeconds(26, 30),
+		}))
+		Expect(telem.SubtractTimeRanges(nil, nil)).To(BeEmpty())
+	})
 })

@@ -32,6 +32,8 @@ type (
 	DeletePreview = cesium.DeletePreview
 	// DiskUsage is the disk space that the samples of channels use.
 	DiskUsage = cesium.DiskUsage
+	// Usage is the disk space of samples.
+	Usage = cesium.Usage
 )
 
 // Service is the distribution layer interface for reading, writing, and streaming

@@ -59,6 +59,7 @@ type (
 	HistoryChange           = framer.HistoryChange
 	DeletePreview           = framer.DeletePreview
 	DiskUsage               = framer.DiskUsage
+	Usage                   = framer.Usage
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -332,7 +333,7 @@ func deleted(tr telem.TimeRange, keep []telem.TimeRange) []telem.TimeRange {
 	if len(keep) == 0 || !tr.Valid() {
 		return []telem.TimeRange{tr}
 	}
-	return telem.SubtractTimeRanges(tr, keep)
+	return telem.SubtractTimeRanges([]telem.TimeRange{tr}, keep)
 }
 
 // DiskUsage returns the disk space of the samples of keys in timeRanges, or at any time
