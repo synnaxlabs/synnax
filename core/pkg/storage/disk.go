@@ -142,8 +142,8 @@ func diskReserve(cfg LayerConfig, usage vfs.DiskUsage) uint64 {
 
 // copyRoom returns the space of the disk that holds dir that a copy of old telemetry
 // may use: the free space above twice the reserve, so that what a recording saves
-// during the copy does not bring the disk to the reserve. It returns 0 when the read of
-// the free space fails.
+// during the copy does not bring the disk to the reserve. It is negative with less free
+// space than that, and 0 when the read of the free space fails.
 func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
 	usage, err := fs.GetDiskUsage(dir)
 	if err != nil {
@@ -151,11 +151,7 @@ func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
 			"wait for their copy", zap.Error(err))
 		return 0
 	}
-	kept := 2 * diskReserve(cfg, usage)
-	if usage.AvailBytes <= kept {
-		return 0
-	}
-	return telem.Size(usage.AvailBytes - kept)
+	return telem.Size(usage.AvailBytes) - 2*telem.Size(diskReserve(cfg, usage))
 }
 
 // openDisk returns a watch of the disk that holds dir, after its first reading. It
