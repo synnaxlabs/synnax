@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -84,11 +83,10 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	if err != nil {
 		return err
 	}
-	db.mu.torn = set.New[ChannelKey]()
-	db.mu.deleting = set.New(snapshot.Intents...)
+	db.engine.keys.deleting.Add(snapshot.Intents...)
 	removed := false
 	for _, key := range keys {
-		if db.mu.deleting.Contains(key) || db.engine.stored.Contains(key) {
+		if db.engine.keys.deleting.Contains(key) || db.engine.stored.Contains(key) {
 			continue
 		}
 		dropped, err := db.fs.Exists(path.Join(names.Dir(key), names.Dropped))
@@ -102,7 +100,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 			}
 		}
 		if skips {
-			db.mu.skippedDirs.Add(key)
+			db.engine.keys.skipped.Add(key)
 			db.errorHandler(channel.Wrap(key, errors.Wrap(
 				ErrMetaInvalid,
 				"skipped a channel directory of the old layout that holds no channel",
@@ -114,7 +112,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 			return err
 		}
 		if !cut {
-			db.mu.torn.Add(key)
+			db.engine.keys.torn.Add(key)
 		}
 		removed = removed || cut
 	}

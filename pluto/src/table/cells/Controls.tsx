@@ -34,6 +34,7 @@ import { useEditable } from "@/table/cells/editable";
 import { StaleBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
+import { control } from "@/telem/control/aether";
 import { Button as BaseButton } from "@/vis/button";
 import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
@@ -176,7 +177,7 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
   const { deleted, disabled, guard } = useCommand("button", props);
   const handlers = BaseButton.use({
     aetherKey: cellKey,
-    sink: Command.booleanSink(commandChannel),
+    sink: control.setChannelValue({ channel: commandChannel }),
     mode,
     guard,
   });
@@ -216,7 +217,7 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   const { deleted, disabled, guard } = useCommand("switch", props);
   const { set, value: commanded } = BaseSetpoint.use({
     aetherKey: cellKey,
-    sink: Command.numberSink(commandChannel),
+    sink: control.setChannelValue({ channel: commandChannel }),
     source: telem.streamChannelValue({ channel: commandChannel }),
   });
   const { key, stale } = StateIndicator.use({
@@ -312,7 +313,7 @@ const NumberState = ({
   const { stale } = Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
-    telem: Value.stringSource({ channel: stateChannel }),
+    telem: telem.streamChannelValue({ channel: stateChannel }),
     fill,
     stalenessTimeout,
     level,
@@ -335,7 +336,7 @@ export const Setpoint = (
   const { deleted, disabled, guard } = useCommand("setpoint", props);
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
-    sink: Command.numberSink(commandChannel),
+    sink: control.setChannelValue({ channel: commandChannel }),
     source: telem.streamChannelValue({ channel: commandChannel }),
   });
   return (
@@ -401,7 +402,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
   const { deleted, disabled, guard } = useCommand("select", props);
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
-    sink: Command.numberSink(commandChannel),
+    sink: control.setChannelValue({ channel: commandChannel }),
     source: telem.streamChannelValue({ channel: commandChannel }),
   });
   return (

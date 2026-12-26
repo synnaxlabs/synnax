@@ -46,7 +46,7 @@ const createNumber = (): MountChild => ({
   state: {
     box: box.construct(xy.ZERO, size),
     clip: true,
-    telem: telemTest.stringSourceSpec(telemTest.source<string>("1")),
+    telem: telemTest.numberSourceSpec(telemTest.source<number>(1)),
   },
 });
 
