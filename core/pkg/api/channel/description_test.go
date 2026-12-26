@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -89,12 +90,26 @@ var _ = Describe("Description", func() {
 		Expect(decoded.Description).To(BeEmpty())
 	})
 
+	var u user.User
+	BeforeEach(func(ctx SpecContext) {
+		u = CreateUser(ctx, db, layer)
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			[]access.Action{
+				access.ActionCreate,
+				access.ActionUpdate,
+				access.ActionRetrieve,
+			},
+			resource.ID{Type: resource.TypeChannel},
+		)
+	})
 	create := func(
 		ctx SpecContext,
 		description string,
 	) (apichannel.Channel, error) {
 		res, err := createChannels(
-			AuthedCtx(ctx, author),
+			AuthedCtx(ctx, u),
 			apichannel.CreateRequest{Channels: []apichannel.Channel{{
 				Name:        UniqueChannelName(),
 				DataType:    telem.Float32T,
@@ -107,23 +122,10 @@ var _ = Describe("Description", func() {
 		}
 		return res.Channels[0], nil
 	}
-	grant := func(ctx SpecContext) {
-		GinkgoHelper()
-		grantOn(
-			ctx,
-			author.ResourceID(),
-			[]access.Action{
-				access.ActionCreate,
-				access.ActionUpdate,
-				access.ActionRetrieve,
-			},
-			resource.ID{Type: resource.TypeChannel},
-		)
-	}
 	retrieve := func(ctx SpecContext, key channel.Key) string {
 		GinkgoHelper()
 		res := MustSucceed(retrieveChannels(
-			AuthedCtx(ctx, author),
+			AuthedCtx(ctx, u),
 			apichannel.RetrieveRequest{Where: &channel.Where{
 				Key: &filter.Set[channel.Key]{Eq: &key},
 			}},
@@ -139,7 +141,6 @@ var _ = Describe("Description", func() {
 	It("Should keep the description of a channel through create and retrieve", func(
 		ctx SpecContext,
 	) {
-		grant(ctx)
 		created := MustSucceed(create(ctx, ch.Description))
 		Expect(created.Description).To(Equal(ch.Description))
 		Expect(retrieve(ctx, created.Key)).To(Equal(ch.Description))
@@ -148,10 +149,9 @@ var _ = Describe("Description", func() {
 	It("Should set a description through dispatch and find it by search", func(
 		ctx SpecContext,
 	) {
-		grant(ctx)
 		created := MustSucceed(create(ctx, ""))
 		word := fmt.Sprintf("kw%016x", rand.Uint64())
-		MustSucceed(dispatch(AuthedCtx(ctx, author), apichannel.DispatchRequest{
+		MustSucceed(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 			Key: created.Key,
 			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
 				Path:  []string{"description"},
@@ -160,7 +160,7 @@ var _ = Describe("Description", func() {
 		}))
 		Expect(retrieve(ctx, created.Key)).To(Equal("flow " + word))
 		found := MustSucceed(retrieveChannels(
-			AuthedCtx(ctx, author),
+			AuthedCtx(ctx, u),
 			apichannel.RetrieveRequest{SearchTerm: word},
 		)).Channels
 		Expect(found).To(ContainElement(HaveField("Key", created.Key)))

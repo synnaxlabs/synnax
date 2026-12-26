@@ -75,6 +75,7 @@ var _ = Describe("Delete by key and by name", func() {
 		))
 		return AuthedCtx(ctx, u)
 	}
+
 	It("Should delete a channel named by key and another named by name, as it did "+
 		"before", func(ctx SpecContext) {
 		index := createStored(ctx, telem.TimestampT)

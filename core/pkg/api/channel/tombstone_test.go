@@ -57,9 +57,10 @@ var _ = Describe("Tombstone", func() {
 	})
 
 	// taker puts a channel at the path of dead for the subject, and returns its key.
-	type taker = func(ctx SpecContext) (channel.Key, error)
+	type taker func(ctx SpecContext) (channel.Key, error)
 
 	byCreate := func(ctx SpecContext, u user.User) (channel.Channel, taker) {
+		GinkgoHelper()
 		dead := createChannel(ctx, telem.Float32T)
 		grantOn(
 			ctx,
@@ -68,6 +69,7 @@ var _ = Describe("Tombstone", func() {
 			resource.ID{Type: resource.TypeChannel},
 		)
 		return dead, func(ctx SpecContext) (channel.Key, error) {
+			GinkgoHelper()
 			res, err := createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
 					Name:     dead.Name,
@@ -84,6 +86,7 @@ var _ = Describe("Tombstone", func() {
 	}
 
 	byMove := func(ctx SpecContext, u user.User) (channel.Channel, taker) {
+		GinkgoHelper()
 		g := createChannelGroup(ctx, UniqueChannelName())
 		dead := createChannel(ctx, telem.Float32T)
 		putIn(ctx, g, &dead)
@@ -101,14 +104,16 @@ var _ = Describe("Tombstone", func() {
 			live.ResourceID(),
 		)
 		return dead, func(ctx SpecContext) (channel.Key, error) {
-			_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+			if _, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 				Key: live.Key(),
 				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
 					Path:  []string{"group"},
 					Value: g.Key.String(),
 				})},
-			})
-			return live.Key(), err
+			}); err != nil {
+				return 0, err
+			}
+			return live.Key(), nil
 		}
 	}
 

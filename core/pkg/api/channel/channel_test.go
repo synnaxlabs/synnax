@@ -554,35 +554,16 @@ var _ = Describe("Service", func() {
 			path     string
 		)
 		BeforeEach(func(ctx SpecContext) {
-			folder = group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-			name := UniqueChannelName()
-			inFolder = channel.Channel{
-				Name:     name,
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			kept = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := groupSvc.NewWriter(tx).Create(ctx, &folder); err != nil {
-					return err
-				}
-				inFolder.Group = &folder.Key
-				w := channelSvc.NewWriter(tx)
-				if err := w.Create(ctx, &inFolder); err != nil {
-					return err
-				}
-				return w.Create(ctx, &kept)
-			})).To(Succeed())
+			folder = createChannelGroup(ctx, UniqueChannelName())
+			inFolder = createChannel(ctx, telem.Float32T)
+			putIn(ctx, folder, &inFolder)
+			kept = createChannel(ctx, telem.Float32T)
 			// A v0.62 store can hold one name in two folders.
-			kept.Name = name
+			kept.Name = inFolder.Name
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &kept)).
 				To(Succeed())
 			subject = CreateUser(ctx, db, layer)
-			path = folder.Name + "." + name
+			path = folder.Name + "." + inFolder.Name
 			// Deleting a channel in a folder updates the folder.
 			grantOn(
 				ctx,
@@ -672,19 +653,9 @@ var _ = Describe("Service", func() {
 			path    string
 		)
 		BeforeEach(func(ctx SpecContext) {
-			folder = group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-			ch = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := groupSvc.NewWriter(tx).Create(ctx, &folder); err != nil {
-					return err
-				}
-				ch.Group = &folder.Key
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			folder = createChannelGroup(ctx, UniqueChannelName())
+			ch = createChannel(ctx, telem.Float32T)
+			putIn(ctx, folder, &ch)
 			subject = CreateUser(ctx, db, layer)
 			path = folder.Name + "." + ch.Name
 		})
@@ -860,10 +831,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				ch := createChannel(ctx, telem.Float32T)
 				from := createChannelGroup(ctx, "Set group source denied")
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).SetGroup(ctx, &from.Key, ch.Key())
-				})).
-					To(Succeed())
+				putIn(ctx, from, &ch)
 				to := createChannelGroup(ctx, "Set group destination granted")
 				grantOn(
 					ctx,
@@ -904,10 +872,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				ch := createChannel(ctx, telem.Float32T)
 				from := createChannelGroup(ctx, "Set group source granted")
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).SetGroup(ctx, &from.Key, ch.Key())
-				})).
-					To(Succeed())
+				putIn(ctx, from, &ch)
 				to := createChannelGroup(ctx, "Set group granted")
 				grantOn(
 					ctx,
