@@ -50,6 +50,35 @@ func wide(keys, perKey int) *state.Snapshot {
 	return s
 }
 
+// long returns a state of one key with a sealed segment for each of counts, which gives
+// the count of its pointers.
+func long(counts ...int) *state.Snapshot {
+	segs := make([]state.Segment, len(counts))
+	at := telem.TimeStamp(0)
+	for i, count := range counts {
+		segs[i] = sealed(uint64(i+1), at)
+		ptrs := make([]state.Pointer, count)
+		for j := range ptrs {
+			ptrs[j] = state.Pointer{
+				First:     at,
+				Last:      at,
+				Alignment: telem.NewAlignment(uint32(i+1), uint32(j)),
+				Offset:    uint32(8 * j),
+				Length:    8,
+				Samples:   1,
+			}
+			at++
+		}
+		segs[i].Clock, segs[i].Length = 1, uint32(8*count)
+		segs[i].Pointers = state.NewPointers(ptrs...)
+	}
+	next := uint64(len(counts) + 1)
+	return &state.Snapshot{
+		Limits:   state.Limits{Segments: next, Alignments: next},
+		Channels: []*state.Channel{state.NewChannel(1, segs...)},
+	}
+}
+
 // records returns the segment records of ch.
 func records(ch *state.Channel) []state.Segment {
 	var out []state.Segment
@@ -961,23 +990,54 @@ var _ = Describe("Part cache", func() {
 			}
 			three := map[uint32][]state.Kill{1: nil, 2: nil, 3: nil}
 
-			It("Should yield each record of a part that spans chunks", func() {
-				s := wide(300, 10)
-				switchTo(2, s)
-				got := make(map[uint32][]state.Segment)
+			// everything returns the records that Scan yields of each key for part 1 of
+			// head 2, and its error.
+			everything := func() (map[uint32][]state.Segment, error) {
 				mu.Lock()
 				hp := heads[2][0]
 				mu.Unlock()
-				Expect(c.Cache().Scan(
+				got := make(map[uint32][]state.Segment)
+				err := c.Cache().Scan(
 					hp,
 					func(uint32) ([]state.Kill, bool) { return nil, true },
 					func(key uint32, seg state.Segment) { got[key] = append(got[key], seg) },
-				),
-				).To(Succeed())
-				Expect(got).To(HaveLen(300))
-				for _, ch := range s.Channels {
-					Expect(got[ch.Key]).To(Equal(records(ch)))
-				}
+				)
+				return got, err
+			}
+
+			DescribeTable("Should yield each record of a part that",
+				func(s *state.Snapshot) {
+					switchTo(2, s)
+					got := MustSucceed(everything())
+					Expect(got).To(HaveLen(len(s.Channels)))
+					for _, ch := range s.Channels {
+						Expect(got[ch.Key]).To(Equal(records(ch)))
+					}
+				},
+				Entry("fits in a chunk", wide(3, 2)),
+				Entry("spans chunks", wide(300, 10)),
+				Entry("has more segments than a batch", wide(300, 30)),
+				Entry("has one key with more segments than a batch", wide(1, 9_000)),
+				Entry("has segments with more pointers than a batch",
+					long(1, 70_000, 40_000, 30_000, 2)),
+			)
+
+			It("Should return the error of a chunk after the records of the batches "+
+				"before it", func() {
+				s := wide(1, 9_000)
+				switchTo(2, s)
+				// The records fill 10 chunks, and the last one also holds the tables.
+				flip(fs, partFile, bodyStart+8*chunkSize+100)
+				got, err := everything()
+				Expect(err).To(SatisfyAll(
+					MatchError(checkpoint.ErrPartReadFailed),
+					MatchError(place.ErrCorrupt),
+				))
+				want := records(s.Channels[0])
+				Expect(got[1]).To(Equal(want[:len(got[1])]))
+				Expect(len(got[1])).To(And(
+					BeNumerically(">", 0), BeNumerically("<", len(want)),
+				))
 			})
 
 			It(
@@ -1000,6 +1060,19 @@ var _ = Describe("Part cache", func() {
 				},
 			)
 
+			It(
+				"Should leave out a record with a dead mark after the first batch",
+				func() {
+					s := wide(1, 9_000)
+					switchTo(2, s)
+					s.Kills = []state.Kill{{Key: 1, Segment: 8_000, Generation: 2}}
+					switchTo(3, s)
+					got := MustSucceed(scan(3, map[uint32][]state.Kill{1: nil}))
+					Expect(got).To(HaveLen(8_999))
+					Expect(got).ToNot(ContainElement(record{1, 8_000}))
+				},
+			)
+
 			It("Should give the records of each key to Range after it", func() {
 				s := wide(3, 2)
 				switchTo(2, s)
@@ -1008,7 +1081,7 @@ var _ = Describe("Part cache", func() {
 			})
 
 			DescribeTable(
-				"Should yield nothing of a part that it cannot read, and name the part",
+				"Should name the part that it cannot read",
 				func(damage func(), want, not types.GomegaMatcher) {
 					switchTo(2, wide(300, 10))
 					damage()

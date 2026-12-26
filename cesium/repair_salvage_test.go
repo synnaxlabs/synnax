@@ -34,16 +34,13 @@ const (
 )
 
 var _ = Describe("Repair of a bad part", func() {
-	const (
-		// channels is the count of data channels. Their records fill four chunks of the
-		// part, and the records of their index come first.
-		channels = 3000
-		idx      = cesium.ChannelKey(1)
-	)
+	const idx = cesium.ChannelKey(1)
 	var (
 		fs    xfs.FS
 		clock *timetestutil.Clock
-		keys  []cesium.ChannelKey
+		// keys are the data channels. The records of their index come first in the
+		// part.
+		keys []cesium.ChannelKey
 		// segs and ptrs are the offsets of the segment and pointer records of the part,
 		// and length the length of its file.
 		segs, ptrs, length uint64
@@ -57,7 +54,10 @@ var _ = Describe("Repair of a bad part", func() {
 			cesium.WithPartSize(telem.Byte),
 		}
 	}
-	BeforeEach(func(ctx SpecContext) {
+	// create makes a root whose one part holds the records of channels data channels in
+	// chunks chunks.
+	create := func(ctx context.Context, channels, chunks int) {
+		GinkgoHelper()
 		fs = xfs.NewMem()
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		watch, taken := watchHeads()
@@ -95,10 +95,11 @@ var _ = Describe("Repair of a bad part", func() {
 		Expect(
 			binary.LittleEndian.Uint64(b[table+48+16:]),
 		).To(Equal(uint64(channels + 1)))
-		chunks := binary.LittleEndian.Uint64(b[88:])
-		Expect((chunks - bodyStart + chunkSize - 1) / chunkSize).To(Equal(uint64(4)))
+		end := int(binary.LittleEndian.Uint64(b[88:]))
+		Expect((end - bodyStart + chunkSize - 1) / chunkSize).To(Equal(chunks))
 		length = uint64(len(b))
-	})
+	}
+	BeforeEach(func(ctx SpecContext) { create(ctx, 3000, 4) })
 
 	damage := func(fn func(b []byte)) {
 		GinkgoHelper()
@@ -127,7 +128,7 @@ var _ = Describe("Repair of a bad part", func() {
 			return false
 		}
 		end := segs + 32*(j+1)
-		if j < channels {
+		if j < uint64(len(keys)) {
 			end += 32
 		}
 		return !touches(segs+32*j, end) && !touches(ptrs+36*j, ptrs+36*(j+1))
@@ -216,6 +217,22 @@ var _ = Describe("Repair of a bad part", func() {
 		}, uint64(3)),
 	)
 
+	It("Should salvage a part whose chunk fails after a scan of it gave records",
+		func(ctx SpecContext) {
+			create(ctx, 7000, 9)
+			// A scan reads 4,096 records at a time, and the last chunk holds the
+			// tables.
+			const late = 7
+			Expect(ptrs + 36*4096).To(BeNumerically("<", bodyStart+late*chunkSize))
+			damage(func(b []byte) { b[bodyStart+late*chunkSize+100] ^= 0xFF })
+			rep := repair(ctx)
+			kept, lost := expected(late)
+			Expect(lost).ToNot(BeEmpty())
+			Expect(stored(ctx)).To(Equal(kept))
+			Expect(fileKeys(rep.Unrecovered)).To(ConsistOf(lost))
+			Expect(rep.Unread).To(Equal(unread(rep, 1, lost...)))
+		})
+
 	It(
 		"Should read no sample that a delete after the repair covers",
 		func(ctx SpecContext) {
@@ -299,7 +316,7 @@ var _ = Describe("Repair of a bad part", func() {
 
 	It("Should lose a record whose channel record is lost when two channel "+
 		"directories hold its file", func(ctx SpecContext) {
-		last, other := keys[channels-1], keys[channels-2]
+		last, other := keys[len(keys)-1], keys[len(keys)-2]
 		dir := strconv.Itoa(int(last))
 		var name string
 		for _, info := range MustSucceed(fs.List(dir)) {
