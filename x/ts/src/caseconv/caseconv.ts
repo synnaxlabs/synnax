@@ -10,7 +10,7 @@
 import type { z } from "zod";
 
 import { narrow } from "@/narrow";
-import type { record } from "@/record";
+import { record } from "@/record";
 import { zod } from "@/zod";
 
 /** Marks Zod schemas whose keys must not be converted. */
@@ -510,9 +510,7 @@ const createPathConverter =
       if (Array.isArray(d) || (d == null && getArrayElementSchema(s) != null)) {
         out.push(seg);
         s = getArrayElementSchema(s);
-        d = Array.isArray(d)
-          ? d.find((e) => narrow.isObject(e) && e.key === seg)
-          : undefined;
+        d = Array.isArray(d) ? d[record.indexOfKey(d, seg)] : undefined;
         src.push(seg);
         continue;
       }

@@ -113,28 +113,22 @@ const cross = (a: xy.XY, b: xy.XY): number => a.x * b.y - a.y * b.x;
  * outer sizes meet as jackets, and the tubes inside meet as tubes. */
 const jacketed = (a: Arm, b: Arm): boolean => a.inner < a.half || b.inner < b.half;
 
-/** away returns the direction from the end of points into the line, the length of the
- * segment it starts, and how much of that segment runs straight before a corner of the
- * given radius curves, or null when every point is the same. */
+/** away returns how a line leaves one of its ends, and how much of the segment there
+ * runs straight before a corner of the given radius curves, or null when every point is
+ * the same. */
 const away = (
   points: xy.XY[],
   end: 0 | 1,
   radius: number,
-): { at: xy.XY; u: xy.XY; len: number; room: number } | null => {
-  const step = end === 0 ? 1 : -1;
-  const from = end === 0 ? 0 : points.length - 1;
-  const at = points[from];
-  const inside = (i: number): boolean => i >= 0 && i < points.length;
-  for (let i = from + step; inside(i); i += step) {
-    const len = xy.distance(at, points[i]);
-    if (len === 0) continue;
-    let next = 0;
-    for (let j = i + step; inside(j) && next === 0; j += step)
-      next = xy.distance(points[i], points[j]);
-    const room = next === 0 ? len : len - Math.min(radius, len / 2, next / 2);
-    return { at, u: xy.scale(xy.sub(points[i], at), 1 / len), len, room };
-  }
-  return null;
+): (Path.Leave & { room: number }) | null => {
+  const first = end === 0;
+  const leaves = Path.leave(points, first);
+  if (leaves == null) return null;
+  const { len, next } = leaves;
+  const rest = first ? points.slice(next) : points.slice(0, next + 1);
+  const after = Path.leave(rest, first);
+  const room = after == null ? len : len - Math.min(radius, len / 2, after.len / 2);
+  return { ...leaves, room };
 };
 
 /**
@@ -452,8 +446,8 @@ export const centerline = (
   tint: boolean = false,
 ): string => {
   if (ends == null) return Path.rounded(points, radius);
-  const head = away(points, 0, radius);
-  const tail = away(points, 1, radius);
+  const head = Path.leave(points, true);
+  const tail = Path.leave(points, false);
   if (head == null || tail == null) return Path.rounded(points, radius);
   const trim = ({ bend, overlap, stop }: End): number => {
     if (bend != null) return bend.radius;
@@ -487,14 +481,14 @@ const nearest = (points: xy.XY[], at: xy.XY): { u: xy.XY; d: number } => {
 export const GAP = 3;
 
 /**
- * bridge returns the outline of the patch where `over` passes over another line. The
+ * bridge returns the corners of the patch where `over` passes over another line. The
  * patch cuts the other line, `GAP` clear of each side of `over`, and holds only `over`
  * inside it. Its sides run along both lines, so it fits a crossing at any angle.
  */
 export const bridge = (
   over: Pick<Tube, "points" | "width">,
   { at, under, direction }: Crossings.Bridge,
-): string => {
+): xy.XY[] => {
   const { u } = nearest(over.points, at);
   const n = { x: -u.y, y: u.x };
   // m points across the line passed over, on the side u points to, so every patch winds
@@ -503,10 +497,63 @@ export const bridge = (
   const m = xy.dot(across, u) < 0 ? xy.scale(across, -1) : across;
   const a = under / 2 + 1;
   const b = over.width / 2 + GAP;
-  const c = (sa: number, sb: number): string => {
+  const c = (sa: number, sb: number): xy.XY => {
     const along = (sa * a - sb * b * xy.dot(m, n)) / xy.dot(m, u);
-    const p = xy.translate(at, xy.scale(u, along), xy.scale(n, sb * b));
-    return `${p.x},${p.y}`;
+    return xy.translate(at, xy.scale(u, along), xy.scale(n, sb * b));
   };
-  return `M${c(-1, -1)}L${c(1, -1)}L${c(1, 1)}L${c(-1, 1)}Z`;
+  return [c(-1, -1), c(1, -1), c(1, 1), c(-1, 1)];
+};
+
+/** AREA is the area under which two patches touch and do not overlap. */
+const AREA = 1e-6;
+
+/** split cuts a convex patch along the line through a and b, and returns the part on
+ * the inner side of a patch that winds from a to b, then the other part. */
+const split = (patch: xy.XY[], a: xy.XY, b: xy.XY): [xy.XY[], xy.XY[]] => {
+  const inner: xy.XY[] = [];
+  const outer: xy.XY[] = [];
+  const edge = xy.sub(b, a);
+  const side = (p: xy.XY): number => {
+    const area = cross(edge, xy.sub(p, a));
+    return Math.abs(area) < AREA ? 0 : area;
+  };
+  patch.forEach((p, i) => {
+    const q = patch[(i + 1) % patch.length];
+    const [s, t] = [side(p), side(q)];
+    if (s >= 0) inner.push(p);
+    if (s <= 0) outer.push(p);
+    if (s * t >= 0) return;
+    const at = xy.translate(p, xy.scale(xy.sub(q, p), s / (s - t)));
+    inner.push(at);
+    outer.push(at);
+  });
+  return [inner, outer];
+};
+
+/** without returns the parts of a convex patch that lie outside another one. */
+const without = (patch: xy.XY[], other: xy.XY[]): xy.XY[][] => {
+  const parts: xy.XY[][] = [];
+  let rest = patch;
+  for (const [i, a] of other.entries()) {
+    const [inner, outer] = split(rest, a, other[(i + 1) % other.length]);
+    if (inner.length < 3) return [patch];
+    if (outer.length > 2) parts.push(outer);
+    rest = inner;
+  }
+  return parts;
+};
+
+/**
+ * cover returns path data that covers all the patches of {@link bridge} and no point
+ * twice, so patches that overlap stay open when an even-odd path cuts them out.
+ */
+export const cover = (patches: xy.XY[][]): string => {
+  const parts: xy.XY[][] = [];
+  for (const patch of patches)
+    parts.push(
+      ...parts.reduce((left, p) => left.flatMap((l) => without(l, p)), [patch]),
+    );
+  return parts
+    .map((part) => `M${part.map(({ x, y }) => `${x},${y}`).join("L")}Z`)
+    .join("");
 };

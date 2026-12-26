@@ -26,7 +26,7 @@ const REACH = 20;
 
 /** halfOf returns half the width that a pipe draws at. */
 export const halfOf = (e: schematic.Edge): number =>
-  Edge.resolveSpec(e.config.variant).renderedWidth(e.config.strokeWidth) / 2;
+  Edge.Lines.widthOf(Edge.resolveSpec(e.config.variant).draw, e.config.strokeWidth) / 2;
 
 /** Pulled is the end of a pipe that a person drags onto a wall. */
 export interface Pulled {

@@ -118,7 +118,7 @@ const UNKNOWN: Lookup = { dataTypeOf: () => undefined, specOf: () => undefined }
 
 const rateStateOf = (config: Config) => {
   const state = Schematic.Edge.isConfig(config)
-    ? Schematic.Edge.Segmented.states(config.variant).find((s) => s.type === "number")
+    ? Schematic.Edge.VARIANTS[config.variant].states.find((s) => s.type === "number")
     : config.variant === "symbol" && config.spec.type === "builtin"
       ? Schematic.Node.BUILTINS.get(config.spec.name)?.states.find(
           (s) => s.key === "rate",
@@ -149,7 +149,7 @@ export const rateOf = (config: Config, dataTypeOf: DataTypeOf) => {
   const channel = flowChannelOf(config);
   if (channel != null) {
     const dataType = dataTypeOf(channel);
-    if (dataType == null || Schematic.Edge.Segmented.showsState(dataType)) return;
+    if (dataType == null || Schematic.Flow.showsState(dataType)) return;
   }
   const { state, binding, states } = rate;
   return {
@@ -268,7 +268,7 @@ export const paste = (
     Schematic.Edge.isConfig(source) &&
     Schematic.Edge.isConfig(target)
   )
-    target = Schematic.Edge.Segmented.changeVariant(target, source.variant);
+    target = Schematic.Edge.changeVariant(target, source.variant);
   const next: Record<string, unknown> = { ...target };
   for (const c of categories)
     for (const [field, value] of writes(source, target, c, fitted, lookup))

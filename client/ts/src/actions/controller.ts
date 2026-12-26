@@ -340,10 +340,11 @@ export interface ControllerParams<
   send?: SendDispatch<Key, Action>;
   /**
    * Converts an action that a caller dispatches or adds to a transaction into the form
-   * the Core stores, against the cached doc that the actions before it produce. Undo
+   * the Core stores. `state` returns the cached doc that the actions before it produce.
+   * It can reduce those actions, so call it only for an action that needs the doc. Undo
    * and redo send actions that are already in that form.
    */
-  encode?: (state: State, action: Action) => Action;
+  encode?: (state: () => State, action: Action) => Action;
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
   /**
@@ -1243,9 +1244,15 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const { encode, reduce } = this.params;
     if (encode == null) return actions;
     let doc = state;
-    return actions.map((action, i) => {
-      const encoded = encode(doc, action);
-      if (i < actions.length - 1) doc = reduce(doc, [encoded]).next;
+    let waiting: Action[] = [];
+    const read = (): State => {
+      if (waiting.length > 0) doc = reduce(doc, waiting).next;
+      waiting = [];
+      return doc;
+    };
+    return actions.map((action) => {
+      const encoded = encode(read, action);
+      waiting.push(encoded);
       return encoded;
     });
   }

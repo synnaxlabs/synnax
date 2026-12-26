@@ -454,16 +454,15 @@ describe("Tank supports", () => {
               key: "ab",
               source: end("a", 0, "bottom"),
               target: end("b", 400, "top"),
-              variant: "pipe",
+              draw: "tube",
               bends: [],
               segments: [],
               strokeWidth: 2,
-              tubular: true,
               width: Edge.Lines.tubeWidth(2),
             },
           ],
           cache: Edge.Route.createCache(),
-        }).map((l) => [l.key, l]),
+        }).lines.map((l) => [l.key, l]),
       );
     };
 

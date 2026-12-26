@@ -247,7 +247,7 @@ describe("table setChanged", () => {
     });
     const { next } = table.reduceAll(
       state,
-      actions.map((a) => table.encode(state, a)),
+      actions.map((a) => table.encode(() => state, a)),
     );
     expect(next.rows[0].cells[0].config).toEqual(text("Flow", { fillColor: RED }));
   });

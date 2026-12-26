@@ -457,7 +457,7 @@ export class Client extends query.Retriever<
         const { next, inverse, targets } = reduceAll(payload, acts);
         return { next: next === payload ? task : this.sugar(next), inverse, targets };
       },
-      encode: (task, action) => encode(task.payload, action),
+      encode: (task, action) => encode(() => task().payload, action),
       createOf: (action) => {
         const created = createOf(action);
         if (created == null) return undefined;
@@ -639,7 +639,7 @@ export class Client extends query.Retriever<
     const { payload } = stored;
     await this.dispatcher.send(
       stored.key,
-      actions.map((a) => encode(payload, a)),
+      actions.map((a) => encode(() => payload, a)),
     );
     return schemas == null
       ? ((await this.retrieve(stored.key)) as Task<S>)

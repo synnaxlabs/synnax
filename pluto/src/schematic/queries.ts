@@ -266,32 +266,23 @@ const augmentWithEdgePaths = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
-  const changes: Edge.Segmented.connector.NodePositionChange[] = [];
-  for (const action of actions)
-    if (action.type === "set_node_position")
-      changes.push({
-        key: action.setNodePosition.key,
-        newPos: action.setNodePosition.position,
-      });
-  if (changes.length === 0) return actions;
+  const at = new Map(current.nodes.map((n) => [n.key, n.position]));
+  const deltas = new Map<string, xy.XY>();
+  for (const action of actions) {
+    if (action.type !== "set_node_position") continue;
+    const { key, position } = action.setNodePosition;
+    const prev = at.get(key);
+    if (prev != null) deltas.set(key, xy.sub(position, prev));
+  }
+  if (deltas.size === 0) return actions;
   const next = new Map<string, Partial<schematic.EdgeConfig>>();
   const patch = (key: string, p: Partial<schematic.EdgeConfig>): void => {
     next.set(key, { ...next.get(key), ...p });
   };
-  for (const u of Edge.Segmented.connector.updateSegmentsForPositionChanges({
-    nodes: current.nodes,
-    edges: current.edges,
-    changes,
-  }))
-    patch(u.key, { segments: u.segments });
-  const at = new Map(current.nodes.map((n) => [n.key, n.position]));
-  const deltas = new Map<string, xy.XY>();
-  for (const { key, newPos } of changes) {
-    const prev = at.get(key);
-    if (prev != null) deltas.set(key, xy.sub(newPos, prev));
-  }
-  for (const u of Edge.Pen.carry(current.edges, deltas))
-    patch(u.key, { bends: u.bends });
+  for (const { key, segments } of Edge.Segmented.connector.carry(current.edges, deltas))
+    patch(key, { segments });
+  for (const { key, bends } of Edge.Pen.carry(current.edges, deltas))
+    patch(key, { bends });
   const edgeByKey = new Map(current.edges.map((e) => [e.key, e]));
   const reshaped = reshapedOf(actions);
   const extra = [...next].flatMap(([key, p]) => {

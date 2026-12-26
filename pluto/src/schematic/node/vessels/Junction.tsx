@@ -85,7 +85,7 @@ export const JunctionPreview = ({
     arms: handles.map((h) => Handle.smart(h.orientation, orientation)),
     fitting: TEE_BODIES.get(name) ?? ends,
   };
-  const lines = Lines.layout({
+  const { lines } = Lines.layout({
     bodies: new Map([[name, body]]),
     pipes: [],
     cache: Route.createCache(),
@@ -93,7 +93,7 @@ export const JunctionPreview = ({
   const size = JUNCTION_SIZE * scale;
   return (
     <svg viewBox={`0 0 ${JUNCTION_SIZE} ${JUNCTION_SIZE}`} width={size} height={size}>
-      <Lines.Paths lines={lines} drawOf={() => "tube"} />
+      <Lines.Paths lines={lines} />
     </svg>
   );
 };

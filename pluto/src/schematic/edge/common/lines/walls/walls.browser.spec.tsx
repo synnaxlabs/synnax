@@ -34,9 +34,6 @@ const PAINT = ["fill", "stroke", "stroke-width", "stroke-linecap"];
 const ORIGIN = { x: 40, y: 40 };
 const DIMS = { width: 240, height: 160 };
 
-const drawOf: Lines.DrawingProps["drawOf"] = (variant) =>
-  variant === "pipe" ? "tube" : { dashed: true };
-
 interface Path {
   key: string;
   points: xy.XY[];
@@ -101,10 +98,9 @@ const linesOf = (kind: schematic.WallKind): Lines.Line[] => {
     points,
     bridges: [],
     gaps: [],
-    variant: wire ? "electric" : "pipe",
+    draw: wire ? { dashed: true } : "tube",
     strokeWidth: 2,
     width: wire ? 1.5 : Lines.tubeWidth(2),
-    tubular: !wire,
     labels: [],
     wallCrossings: through.get(key),
   }));
@@ -116,7 +112,7 @@ const Scene = ({ kind, zoom = 1 }: { kind: schematic.WallKind; zoom?: number }) 
     style={{ transform: `scale(${zoom})`, transformOrigin: "0 0", width: 360 }}
   >
     <svg width={360} height={280} overflow="visible">
-      <Lines.Drawing lines={linesOf(kind)} drawOf={drawOf} />
+      <Lines.Drawing lines={linesOf(kind)} />
     </svg>
   </div>
 );

@@ -108,15 +108,14 @@ class Canvas {
         key,
         source: endOf(source),
         target: endOf(target),
-        variant: "pipe",
+        draw: "tube" as const,
         bends: "bends" in config ? config.bends : [],
         segments: "segments" in config ? config.segments : [],
         strokeWidth: 2,
-        tubular: true,
         width: Edge.Lines.tubeWidth(2),
       })),
       cache: Edge.Route.createCache(),
-    });
+    }).lines;
   }
 
   straighten(...keys: string[]): number {

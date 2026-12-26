@@ -117,10 +117,10 @@ const exactTimes = (action: patch.Action): patch.Action => {
  * Converts an action from the camelCase form of the cached range into the snake_case
  * form that the Core stores, with exact timestamps.
  */
-export const encode = (state: Payload, action: Action): Action =>
+export const encode = (state: () => Payload, action: Action): Action =>
   action.type === "create"
     ? action
-    : exactTimes(patch.camelToSnake(action, { schema: documentZ, data: state }));
+    : exactTimes(patch.camelToSnake(action, { schema: documentZ, data: state() }));
 
 /** @returns the range that a create action carries, or undefined for other actions. */
 export const createOf = (action: Action): Payload | undefined =>

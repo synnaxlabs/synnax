@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { map, patch } from "@synnaxlabs/x";
+import { map, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -50,9 +50,6 @@ const deriveKey = (base: string, index: number): string => {
   return base.slice(0, 32) + suffix;
 };
 
-const findIndex = (items: Array<{ key: string }>, key: string): number =>
-  items.findIndex((item) => item.key === key);
-
 // move relocates the element at from to index to, shifting the elements between them by
 // one.
 const move = <T>(items: T[], from: number, to: number): void => {
@@ -92,7 +89,7 @@ const setConfig = (
   config: CellConfig,
 ): CellConfig | undefined => {
   for (const row of state.rows) {
-    const i = findIndex(row.cells, key);
+    const i = record.indexOfKey(row.cells, key);
     if (i === -1) continue;
     const prev = actions.snapshotDraft(row.cells[i].config);
     row.cells[i].config = config;
@@ -152,7 +149,7 @@ const handlers: Handlers = {
   },
 
   removeRow: (state, { key }) => {
-    const index = findIndex(state.rows, key);
+    const index = record.indexOfKey(state.rows, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const { size, cells } = actions.snapshotDraft(state.rows[index]);
     state.rows.splice(index, 1);
@@ -197,7 +194,7 @@ const handlers: Handlers = {
   },
 
   removeCol: (state, { key }) => {
-    const index = findIndex(state.columns, key);
+    const index = record.indexOfKey(state.columns, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const { size } = state.columns[index];
     state.columns.splice(index, 1);
@@ -210,7 +207,7 @@ const handlers: Handlers = {
   },
 
   resizeRow: (state, { key, size }) => {
-    const index = findIndex(state.rows, key);
+    const index = record.indexOfKey(state.rows, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const oldSize = state.rows[index].size;
     state.rows[index].size = Math.max(size, MIN_CELL_DIM);
@@ -218,7 +215,7 @@ const handlers: Handlers = {
   },
 
   resizeCol: (state, { key, size }) => {
-    const index = findIndex(state.columns, key);
+    const index = record.indexOfKey(state.columns, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const oldSize = state.columns[index].size;
     state.columns[index].size = Math.max(size, MIN_CELL_DIM);
@@ -226,14 +223,14 @@ const handlers: Handlers = {
   },
 
   moveRow: (state, { key, to }) => {
-    const from = findIndex(state.rows, key);
+    const from = record.indexOfKey(state.rows, key);
     if (from === -1) return actions.NO_OP_RESULT;
     move(state.rows, from, Math.min(to, state.rows.length - 1));
     return { inverse: [moveRow({ key, to: from })], targets: [key] };
   },
 
   moveCol: (state, { key, to }) => {
-    const from = findIndex(state.columns, key);
+    const from = record.indexOfKey(state.columns, key);
     if (from === -1) return actions.NO_OP_RESULT;
     const clamped = Math.min(to, state.columns.length - 1);
     move(state.columns, from, clamped);
@@ -331,13 +328,13 @@ export const setChanged = ({ row, key, base, next }: SetChangedArgs): Action[] =
  * Converts a path action from the camelCase form of the cached table into the
  * snake_case form that the Core stores. Other actions keep their form.
  */
-export const encode = (state: Table, action: Action): Action => {
+export const encode = (state: () => Table, action: Action): Action => {
   switch (action.type) {
     case "set":
     case "remove":
     case "insert":
     case "move":
-      return patch.camelToSnake(action, { schema: tableZ, data: state });
+      return patch.camelToSnake(action, { schema: tableZ, data: state() });
     default:
       return action;
   }

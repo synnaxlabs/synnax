@@ -53,13 +53,9 @@ export interface ReduceAllResult<S, A> {
 export const snapshotDraft = <T>(v: T): T => (isDraft(v) ? current(v as Draft<T>) : v);
 
 // The slot that holds one part of a path in a node: a field of an object, or the index
-// of the list entry with that key. A string entry is its own key.
+// of the list entry with that key.
 const slotOf = (node: record.Unknown, part: string): string | number =>
-  Array.isArray(node)
-    ? node.findIndex(
-        (e: unknown) => e === part || (narrow.isObject(e) && e.key === part),
-      )
-    : part;
+  Array.isArray(node) ? record.indexOfKey(node, part) : part;
 
 // Parses value through schema. On a failure, each field of an object or list parses on
 // its own, and a field that fails stays as it is: a form holds an invalid value in the

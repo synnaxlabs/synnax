@@ -60,7 +60,7 @@ export const LineStyleSection = (props: LineSectionProps): ReactElement => {
         <Schematic.Edge.Segmented.SelectVariant
           value={MultiEdit.common(all.map((c) => c.variant))}
           onChange={(variant: Schematic.Edge.Variant) =>
-            edit((c) => Schematic.Edge.Segmented.changeVariant(c, variant))
+            edit((c) => Schematic.Edge.changeVariant(c, variant))
           }
           triggerProps={MIXED_TRIGGER_PROPS}
         />

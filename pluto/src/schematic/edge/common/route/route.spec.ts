@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type xy } from "@synnaxlabs/x";
+import { box, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Route } from "@/schematic/edge/common/route";
@@ -443,271 +443,236 @@ describe("Route.route", () => {
     for (const [p] of runs) expect(Math.abs(p.y - 26)).toBeGreaterThanOrEqual(12);
   });
 
-  it("should re-route a cached path when a fixed line moves onto it", () => {
-    const cache = Route.createCache();
-    const fixed = (y: number): Route.Fixed => ({
+  describe("with a cache", () => {
+    const wall = (x: number, y = -40): Route.Obstacle => ({
+      key: "w",
+      box: box.construct({ x, y }, { width: 40, height: 120 }),
+    });
+    const beside = (y: number, width = 10): Route.Fixed => ({
       key: "f",
       points: [
         { x: 100, y },
         { x: 300, y },
       ],
-      width: 10,
-    });
-    Route.route({
-      requests: [request("a", 0)],
-      obstacles: [],
-      fixed: [fixed(400)],
-      cache,
-    });
-    const moved = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [],
-      fixed: [fixed(20)],
-      cache,
-    });
-    expect(moved.get("a")).not.toEqual(
-      Route.route({ requests: [request("a", 0)], obstacles: [] }).get("a"),
-    );
-  });
-
-  it("should re-route a cached path when a fixed line beside it widens", () => {
-    const cache = Route.createCache();
-    const fixed = (width: number): Route.Fixed => ({
-      key: "f",
-      points: [
-        { x: 100, y: 32 },
-        { x: 300, y: 32 },
-      ],
       width,
     });
-    Route.route({
-      requests: [request("a", 0)],
-      obstacles: [],
-      fixed: [fixed(2)],
-      cache,
-    });
-    const widened = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [],
-      fixed: [fixed(30)],
-      cache,
-    });
-    expect(widened.get("a")).toEqual(
-      Route.route({
-        requests: [request("a", 0)],
-        obstacles: [],
-        fixed: [fixed(30)],
-      }).get("a"),
-    );
-  });
+    const move = (points: xy.XY[], by: xy.XY): xy.XY[] =>
+      points.map((p) => xy.translate(p, by));
 
-  it("should re-route a cached path when a fixed line beside it narrows", () => {
-    const cache = Route.createCache();
-    const fixed = (width: number): Route.Fixed => ({
-      key: "f",
-      points: [
-        { x: 100, y: 32 },
-        { x: 300, y: 32 },
+    type Pass = Omit<Route.Params, "cache">;
+
+    /** createPasses returns a function that routes pass after pass on one cache. */
+    const createPasses = () => {
+      const cache = Route.createCache();
+      return {
+        cache,
+        pass: (params: Pass) => Route.route({ ...params, cache }),
+      };
+    };
+
+    const LINE = [request("a", 0)];
+
+    it.each<[string, Omit<Pass, "requests">, Omit<Pass, "requests">]>([
+      ["a fixed line moves onto it", { fixed: [beside(400)] }, { fixed: [beside(20)] }],
+      [
+        "a fixed line beside it widens",
+        { fixed: [beside(32, 2)] },
+        { fixed: [beside(32, 30)] },
       ],
-      width,
+      [
+        "a fixed line beside it narrows",
+        { fixed: [beside(32, 30)] },
+        { fixed: [beside(32, 2)] },
+      ],
+      ["an obstacle moves onto it", { obstacles: [] }, { obstacles: [wall(200)] }],
+      [
+        "the obstacle it went around moves off",
+        { obstacles: [wall(200)] },
+        { obstacles: [wall(900)] },
+      ],
+    ] as never)("should re-route a path when %s", (_, before, after) => {
+      const { pass } = createPasses();
+      const params = { requests: LINE, obstacles: [] };
+      const first = pass({ ...params, ...before }).get("a");
+      const next = pass({ ...params, ...after }).get("a");
+      expect(next).not.toEqual(first);
+      expect(next).toEqual(Route.route({ ...params, ...after }).get("a"));
     });
-    Route.route({
-      requests: [request("a", 0)],
-      obstacles: [],
-      fixed: [fixed(30)],
-      cache,
-    });
-    const narrowed = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [],
-      fixed: [fixed(2)],
-      cache,
-    });
-    expect(narrowed.get("a")).toEqual(
-      Route.route({
-        requests: [request("a", 0)],
-        obstacles: [],
-        fixed: [fixed(2)],
-      }).get("a"),
-    );
-  });
 
-  it("should keep a cached path while its ends and the obstacles stay put", () => {
-    const cache = Route.createCache();
-    const first = Route.route({
-      requests: [request("a", 0, 200)],
-      obstacles: [],
-      cache,
-    }).get("a");
-    const far = { key: "far", box: box.construct({ x: 900, y: 900 }, SIZE) };
-    const second = Route.route({
-      requests: [request("a", 0, 200)],
-      obstacles: [far],
-      cache,
-    }).get("a");
-    expect(second).toEqual(first);
-  });
+    it("should keep a path while its ends and the obstacles stay put", () => {
+      const { pass } = createPasses();
+      const requests = [request("a", 0, 200)];
+      const first = pass({ requests, obstacles: [] }).get("a");
+      const second = pass({ requests, obstacles: [wall(900, 900)] }).get("a");
+      expect(second).toBe(first);
+    });
 
-  it("should re-route a cached path when an obstacle moves onto it", () => {
-    const cache = Route.createCache();
-    const first = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [],
-      cache,
-    }).get("a");
-    const wall = {
-      key: "w",
-      box: box.construct({ x: 200, y: -40 }, { width: 40, height: 120 }),
-    };
-    const second = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [wall],
-      cache,
-    }).get("a");
-    expect(second).not.toEqual(first);
-  });
+    it.each([
+      {
+        name: "an obstacle",
+        at: (y: number) => ({ obstacles: [wall(200, y)] }),
+      },
+      {
+        name: "a fixed line",
+        at: (y: number) => ({ obstacles: [], fixed: [beside(y)] }),
+      },
+    ])("should leave $name that creeps onto a path", ({ at }) => {
+      const { pass } = createPasses();
+      let points: xy.XY[] | undefined;
+      for (let y = 60; y >= 20; y -= 0.5)
+        points = pass({ requests: LINE, ...at(y) }).get("a");
+      const fresh = Route.route({ requests: LINE, ...at(20) }).get("a")!;
+      expect(fresh.length).toBeGreaterThan(2);
+      expect(points).toHaveLength(fresh.length);
+      points!.forEach((p, i) => expect(xy.equals(p, fresh[i], 1)).toBe(true));
+    });
 
-  it("should straighten a cached path when the obstacle it went around moves off", () => {
-    const cache = Route.createCache();
-    const wall = (x: number) => ({
-      key: "w",
-      box: box.construct({ x, y: -40 }, { width: 40, height: 120 }),
+    it("should owe a kept line a pass when a line beside it moves off", () => {
+      const { pass, cache } = createPasses();
+      const requests = [request("a", 0), request("b", 14)];
+      pass({ requests, obstacles: [] });
+      const above = {
+        key: "w",
+        box: box.construct({ x: 200, y: -60 }, { width: 40, height: 70 }),
+      };
+      pass({ requests, obstacles: [above] });
+      expect(Route.owes(cache)).toBe(true);
     });
-    Route.route({ requests: [request("a", 0)], obstacles: [wall(200)], cache });
-    const moved = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [wall(900)],
-      cache,
-    });
-    expect(moved.get("a")).toHaveLength(2);
-  });
 
-  it("should owe a kept line a pass when a line beside it moves off", () => {
-    const cache = Route.createCache();
-    const requests = [request("a", 0), request("b", 14)];
-    Route.route({ requests, obstacles: [], cache });
-    const wall = {
-      key: "w",
-      box: box.construct({ x: 200, y: -60 }, { width: 40, height: 70 }),
-    };
-    Route.route({ requests, obstacles: [wall], cache });
-    expect(Route.owes(cache)).toBe(true);
-  });
+    describe("and a budget", () => {
+      it("should keep a line that might improve when its search passes it", () => {
+        const { pass, cache } = createPasses();
+        const around = pass({ requests: LINE, obstacles: [wall(200)] }).get("a");
+        const off = { requests: LINE, obstacles: [wall(900)] };
+        for (let i = 0; i < 2; i++) {
+          expect(pass({ ...off, budget: 1 }).get("a")).toEqual(around);
+          expect(Route.owes(cache)).toBe(true);
+        }
+        expect(pass(off).get("a")).toHaveLength(2);
+        expect(Route.owes(cache)).toBe(false);
+      });
 
-  it("should keep a line that might improve when its search passes the budget", () => {
-    const cache = Route.createCache();
-    const wall = (x: number) => ({
-      key: "w",
-      box: box.construct({ x, y: -40 }, { width: 40, height: 120 }),
-    });
-    const around = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [wall(200)],
-      cache,
-    }).get("a");
-    const kept = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [wall(900)],
-      cache,
-      budget: 1,
-    });
-    expect(kept.get("a")).toEqual(around);
-    expect(Route.owes(cache)).toBe(true);
-    const again = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [wall(900)],
-      cache,
-      budget: 1,
-    });
-    expect(again.get("a")).toEqual(around);
-    const settled = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [wall(900)],
-      cache,
-    });
-    expect(settled.get("a")).toHaveLength(2);
-    expect(Route.owes(cache)).toBe(false);
-  });
+      it("should route a line that might improve when its search fits it", () => {
+        const { pass, cache } = createPasses();
+        pass({ requests: LINE, obstacles: [wall(200)] });
+        const off = { requests: LINE, obstacles: [wall(900)], budget: 100_000 };
+        expect(pass(off).get("a")).toHaveLength(2);
+        expect(Route.owes(cache)).toBe(false);
+      });
 
-  it("should keep a routed line clear of a line the budget keeps", () => {
-    const cache = Route.createCache();
-    const wall = (x: number) => ({
-      key: "w",
-      box: box.construct({ x, y: -40 }, { width: 40, height: 120 }),
-    });
-    const around = Route.route({
-      requests: [request("y", 0)],
-      obstacles: [wall(200)],
-      cache,
-    }).get("y")!;
-    const short: Route.Request = {
-      key: "x",
-      source: { position: { x: 180, y: -52 }, orientation: "right" },
-      target: { position: { x: 260, y: -52 }, orientation: "left" },
-      sourceBox: box.construct({ x: 140, y: -72 }, SIZE),
-      targetBox: box.construct({ x: 260, y: -72 }, SIZE),
-    };
-    const paths = Route.route({
-      requests: [request("y", 0), short],
-      obstacles: [wall(900)],
-      cache,
-      budget: 1,
-    });
-    expect(paths.get("y")).toEqual(around);
-    expect(paths.get("x")).toEqual(
-      Route.route({
-        requests: [short],
-        obstacles: [wall(900)],
-        fixed: [{ key: "y", points: around, width: 2 }],
-      }).get("x"),
-    );
-  });
+      it("should keep a routed line clear of a line it keeps", () => {
+        const { pass } = createPasses();
+        const y = request("y", 0);
+        const around = pass({ requests: [y], obstacles: [wall(200)] }).get("y")!;
+        const short: Route.Request = {
+          key: "x",
+          source: { position: { x: 180, y: -52 }, orientation: "right" },
+          target: { position: { x: 260, y: -52 }, orientation: "left" },
+          sourceBox: box.construct({ x: 140, y: -72 }, SIZE),
+          targetBox: box.construct({ x: 260, y: -72 }, SIZE),
+        };
+        const obstacles = [wall(900)];
+        const paths = pass({ requests: [y, short], obstacles, budget: 1 });
+        expect(paths.get("y")).toEqual(around);
+        const fixed = [{ key: "y", points: around, width: 2 }];
+        expect(paths.get("x")).toEqual(
+          Route.route({ requests: [short], obstacles, fixed }).get("x"),
+        );
+      });
 
-  it("should route a line that might improve when its search fits the budget", () => {
-    const cache = Route.createCache();
-    const wall = (x: number) => ({
-      key: "w",
-      box: box.construct({ x, y: -40 }, { width: 40, height: 120 }),
+      it("should route a line past it when one of its ends moved", () => {
+        const { pass, cache } = createPasses();
+        pass({ requests: LINE, obstacles: [] });
+        const moved = { requests: [request("a", 0, 100)], obstacles: [] };
+        expect(pass({ ...moved, budget: 0 })).toEqual(Route.route(moved));
+        expect(Route.owes(cache)).toBe(false);
+      });
     });
-    Route.route({ requests: [request("a", 0)], obstacles: [wall(200)], cache });
-    const moved = Route.route({
-      requests: [request("a", 0)],
-      obstacles: [wall(900)],
-      cache,
-      budget: 100_000,
-    });
-    expect(moved.get("a")).toHaveLength(2);
-    expect(Route.owes(cache)).toBe(false);
-  });
 
-  it("should route a line whose ends moved past the budget", () => {
-    const cache = Route.createCache();
-    Route.route({ requests: [request("a", 0)], obstacles: [], cache });
-    const moved = Route.route({
-      requests: [request("a", 0, 100)],
-      obstacles: [],
-      cache,
-      budget: 0,
-    });
-    expect(moved.get("a")).toEqual(
-      Route.route({ requests: [request("a", 0, 100)], obstacles: [] }).get("a"),
-    );
-    expect(Route.owes(cache)).toBe(false);
-  });
+    describe("when both ends of a line move as one", () => {
+      it("should carry the path and search for nothing when all around it moves too", () => {
+        const { pass, cache } = createPasses();
+        const at = (y: number): Pass => ({
+          requests: [request("a", y), request("b", y + 200, y + 300)],
+          obstacles: [wall(200, y - 40)],
+          fixed: [beside(y + 150)],
+        });
+        const before = pass(at(0));
+        const after = pass({ ...at(17.3), budget: 0 });
+        for (const key of ["a", "b"])
+          expect(after.get(key)).toEqual(move(before.get(key)!, { x: 0, y: 17.3 }));
+        expect(Route.owes(cache)).toBe(false);
+      });
 
-  it("should re-route a line that went around another line when that line goes", () => {
-    const cache = Route.createCache();
-    const across: Route.Request = {
-      key: "across",
-      source: { position: { x: 220, y: -100 }, orientation: "bottom" },
-      target: { position: { x: 220, y: 140 }, orientation: "top" },
-      sourceBox: box.construct({ x: 200, y: -140 }, SIZE),
-      targetBox: box.construct({ x: 200, y: 140 }, SIZE),
-    };
-    const near = { ...request("near", 0, 10) };
-    Route.route({ requests: [near, across], obstacles: [], cache });
-    const alone = Route.route({ requests: [near], obstacles: [], cache }).get("near");
-    expect(alone).toEqual(Route.route({ requests: [near], obstacles: [] }).get("near"));
+      it("should carry the path past what stands still, then find the best one", () => {
+        const { pass, cache } = createPasses();
+        const obstacles = [wall(200)];
+        const around = pass({ requests: LINE, obstacles }).get("a")!;
+        const up = { requests: [request("a", -30)], obstacles };
+        const carried = pass({ ...up, budget: 0 }).get("a");
+        expect(carried).toEqual(move(around, { x: 0, y: -30 }));
+        expect(Route.owes(cache)).toBe(true);
+        const best = pass(up).get("a");
+        expect(best).not.toEqual(carried);
+        expect(best).toEqual(Route.route(up).get("a"));
+        expect(Route.owes(cache)).toBe(false);
+      });
+
+      it("should route at once when the carried path meets an obstacle", () => {
+        const { pass } = createPasses();
+        const obstacles = [wall(200, 100)];
+        pass({ requests: LINE, obstacles });
+        const onto = { requests: [request("a", 120)], obstacles };
+        expect(pass({ ...onto, budget: 0 })).toEqual(Route.route(onto));
+      });
+
+      it("should leave a routed line that it lands on", () => {
+        const { pass } = createPasses();
+        const still = request("b", 300, 400);
+        const before = pass({ requests: [request("a", 0, 100), still], obstacles: [] });
+        const requests = [request("a", 290, 390), still];
+        const after = pass({ requests, obstacles: [] });
+        expect(after.get("b")).toEqual(before.get("b"));
+        const fixed = [{ key: "b", points: before.get("b")!, width: 2 }];
+        expect(after.get("a")).toEqual(
+          Route.route({ requests: [requests[0]], obstacles: [], fixed }).get("a"),
+        );
+      });
+    });
+
+    it("should look for a path again only once something leaves", () => {
+      const { pass, cache } = createPasses();
+      const ring = [
+        { x: 340, y: -60, width: 20, height: 160 },
+        { x: 480, y: -60, width: 20, height: 160 },
+        { x: 340, y: -80, width: 160, height: 20 },
+        { x: 340, y: 100, width: 160, height: 20 },
+      ].map(({ x, y, width, height }, i) => ({
+        key: `ring${i}`,
+        box: box.construct({ x, y }, { width, height }),
+      }));
+      const shut = { requests: LINE, obstacles: ring };
+      expect(pass(shut).has("a")).toBe(false);
+      const open = { requests: LINE, obstacles: ring.slice(1) };
+      expect(pass({ ...open, budget: 0 }).has("a")).toBe(false);
+      expect(Route.owes(cache)).toBe(true);
+      expect(pass(open).get("a")).toHaveLength(2);
+      expect(Route.owes(cache)).toBe(false);
+    });
+
+    it("should re-route a line that went around another line when that line goes", () => {
+      const { pass } = createPasses();
+      const across: Route.Request = {
+        key: "across",
+        source: { position: { x: 220, y: -100 }, orientation: "bottom" },
+        target: { position: { x: 220, y: 140 }, orientation: "top" },
+        sourceBox: box.construct({ x: 200, y: -140 }, SIZE),
+        targetBox: box.construct({ x: 200, y: 140 }, SIZE),
+      };
+      const near = { requests: [request("near", 0, 10)], obstacles: [] };
+      pass({ requests: [...near.requests, across], obstacles: [] });
+      expect(pass(near)).toEqual(Route.route(near));
+    });
   });
 });
 

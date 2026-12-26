@@ -907,11 +907,11 @@ export interface Obstacle {
   body?: box.Box | null;
 }
 
-/** Kept is a routed path that a later pass may reuse. */
+/** Kept is the last search for a request, which a later pass may reuse. */
 interface Kept {
-  signature: string;
-  points: xy.XY[];
-  width: number;
+  request: Request;
+  /** points is the path, or null where the search found none. */
+  points: xy.XY[] | null;
   /** steps is what the search for the path spent, the estimate for its next search. */
   steps: number;
 }
@@ -922,8 +922,8 @@ export interface Cache {
   paths: Map<string, Kept>;
   rects: Map<string, Clearance>;
   fixed: Map<string, Fixed>;
-  /** owed holds kept lines that might get better: lines a budget kept, or kept lines
-   * beside a line that moved off. */
+  /** owed holds the keys of kept lines that might get better: lines a budget kept, or
+   * kept lines beside a line that moved off. */
   owed: Set<string>;
 }
 
@@ -943,38 +943,72 @@ export const owes = (cache: Cache): boolean => cache.owed.size > 0;
  * count as unmoved. */
 const DRIFT = 0.75;
 
-const sameRect = (a: Clearance, b: Clearance): boolean =>
-  (a.body == null) === (b.body == null) &&
-  Math.abs(a.left - b.left) < DRIFT &&
-  Math.abs(a.right - b.right) < DRIFT &&
-  Math.abs(a.top - b.top) < DRIFT &&
-  Math.abs(a.bottom - b.bottom) < DRIFT;
+/** toleranceOf returns how far a thing may be from its place and still count as there.
+ * A thing that stays put may drift. One that moves with a line takes the same step. */
+const toleranceOf = (shift: xy.XY): number => (shift === xy.ZERO ? DRIFT : EPS);
 
-/** runsOf returns the box around each run of a path, grown by m on each side. */
-const runsOf = (points: xy.XY[], m: number): rect.Rect[] => {
-  const out: rect.Rect[] = [];
-  for (let i = 1; i < points.length; i++)
-    out.push(rect.bounds(points, m, i - 1, i + 1));
-  return out;
-};
+/** sameRect returns whether a, moved by shift, is b. */
+const sameRect = (
+  a: rect.Rect,
+  b: rect.Rect,
+  { x, y }: xy.XY,
+  tolerance: number,
+): boolean =>
+  Math.abs(a.left + x - b.left) < tolerance &&
+  Math.abs(a.right + x - b.right) < tolerance &&
+  Math.abs(a.top + y - b.top) < tolerance &&
+  Math.abs(a.bottom + y - b.bottom) < tolerance;
+
+const sameClearance = (
+  a: Clearance,
+  b: Clearance,
+  shift: xy.XY,
+  tolerance: number,
+): boolean => (a.body == null) === (b.body == null) && sameRect(a, b, shift, tolerance);
+
+const move = (points: xy.XY[], shift: xy.XY): xy.XY[] =>
+  shift === xy.ZERO ? points : points.map((p) => xy.translate(p, shift));
+
+/** settled returns next with the last place of each thing that counts as unmoved, so
+ * small steps add up to a move. */
+const settled = <T>(
+  last: ReadonlyMap<string, T>,
+  next: ReadonlyMap<string, T>,
+  same: (a: T, b: T) => boolean,
+): Map<string, T> =>
+  new Map(
+    Array.from(next, ([key, value]) => {
+      const prev = last.get(key);
+      return [key, prev != null && same(prev, value) ? prev : value];
+    }),
+  );
 
 const anyOverlap = (a: rect.Rect[], b: rect.Rect[]): boolean =>
   a.some((r) => b.some((q) => rect.overlaps(r, q)));
 
-const endKey = ({ position, orientation }: diagram.EdgeEndpoint): string =>
-  `${position.x},${position.y},${orientation}`;
+/** widthOf returns the full width the line of a request draws. */
+const widthOf = ({ width = DEFAULT_WIDTH }: Request): number => width;
 
-const boxKey = ({ one, two, root }: box.Box): string =>
-  `${one.x},${one.y},${two.x},${two.y},${root.x},${root.y}`;
-
-/** signatureOf returns a key that changes when anything the path of req depends on
- * changes. The owner goes last, as no other field can hold a comma. */
-const signatureOf = (req: Request): string =>
-  `${endKey(req.source)},${endKey(req.target)},` +
-  `${boxKey(req.sourceBox)},${boxKey(req.targetBox)},` +
-  `${req.sourceFree === true},${req.targetFree === true},` +
-  `${req.sourceCentered === true},${req.targetCentered === true},` +
-  `${req.width ?? DEFAULT_WIDTH},${req.owner ?? req.key}`;
+/** shiftOf returns how far a request moved as a whole from a to b, or null when
+ * anything else that its path depends on changed. */
+const shiftOf = (a: Request, b: Request): xy.XY | null => {
+  const shift = xy.sub(b.source.position, a.source.position);
+  if (
+    !xy.equals(xy.translate(a.target.position, shift), b.target.position, EPS) ||
+    a.source.orientation !== b.source.orientation ||
+    a.target.orientation !== b.target.orientation ||
+    a.sourceFree !== b.sourceFree ||
+    a.targetFree !== b.targetFree ||
+    a.sourceCentered !== b.sourceCentered ||
+    a.targetCentered !== b.targetCentered ||
+    a.width !== b.width ||
+    a.owner !== b.owner ||
+    !sameRect(rect.construct(a.sourceBox), rect.construct(b.sourceBox), shift, EPS) ||
+    !sameRect(rect.construct(a.targetBox), rect.construct(b.targetBox), shift, EPS)
+  )
+    return null;
+  return xy.equals(shift, xy.ZERO, EPS) ? xy.ZERO : shift;
+};
 
 /** length is the straight-line distance a request spans, by its handles. */
 const length = (req: Request): number =>
@@ -993,7 +1027,6 @@ export interface Params {
   requests: Request[];
   obstacles: Obstacle[];
   fixed?: Fixed[];
-  options?: Options;
   cache?: Cache;
   /** budget caps the search steps a pass spends on lines that only might get better,
    * such as a line beside one that moved away. A line whose last search would pass it
@@ -1001,53 +1034,87 @@ export interface Params {
   budget?: number;
 }
 
-const changed = (a: xy.XY[], b: xy.XY[]): boolean =>
-  a.length !== b.length || a.some((p, i) => !xy.equals(p, b[i], DRIFT));
+const samePoints = (a: xy.XY[], b: xy.XY[], tolerance: number): boolean =>
+  a.length === b.length && a.every((p, i) => xy.equals(p, b[i], tolerance));
+
+const sameFixed = (a: Fixed, b: Fixed, tolerance: number): boolean =>
+  a.width === b.width && samePoints(a.points, b.points, tolerance);
+
+/** Change is what changed since the last pass, as the lines that moved by shift see it.
+ * A line that moves with everything around it sees no change. */
+interface Change {
+  shift: xy.XY;
+  /** taken is what arrived. A path that meets it must route again. */
+  taken: rect.Rect[];
+  /** freed is what left, and the routed lines that arrived. A path near it might get
+   * better. */
+  freed: rect.Rect[];
+}
 
 /**
  * route finds orthogonal paths for every request that keep clear of every obstacle and
  * fixed line. It lays lines down one at a time, shortest first, and keeps each clear of
  * the lines before it: a line runs alongside another closer than the gap, or crosses
  * it, only when going around costs more. A request with no path is left out. With a
- * cache, a path is kept while its ends stay put, nothing arrives on it, and nothing
- * leaves the box around it.
+ * cache, a path is kept while its ends stay put or move as one, nothing arrives on it,
+ * and nothing leaves the box around it.
  */
 export const route = ({
   requests,
   obstacles,
   fixed = [],
-  options: opts = DEFAULT_OPTIONS,
   cache = createCache(),
   budget = Infinity,
 }: Params): Map<string, xy.XY[]> => {
+  const opts = DEFAULT_OPTIONS;
   const rects = new Map<string, Clearance>();
   for (const { key, box: b, body = b } of obstacles)
     rects.set(key, { ...rect.construct(b, opts.margin), body });
-  // A path must leave what arrives on it, and may get better where something leaves.
-  const taken: rect.Rect[] = [];
-  const freed: rect.Rect[] = [];
-  for (const [key, r] of rects) {
-    const prev = cache.rects.get(key);
-    if (prev != null && sameRect(prev, r)) continue;
-    taken.push(r);
-    if (prev != null) freed.push(prev);
-  }
-  for (const [key, prev] of cache.rects) if (!rects.has(key)) freed.push(prev);
-  const reach = (width: number): number => width / 2 + opts.gap;
   const lines = new Map(fixed.map((f) => [f.key, f]));
-  for (const [key, f] of lines) {
-    const prev = cache.fixed.get(key);
-    if (prev != null && prev.width === f.width && !changed(prev.points, f.points))
-      continue;
-    taken.push(...runsOf(f.points, reach(f.width)));
-    if (prev != null) freed.push(...runsOf(prev.points, reach(prev.width)));
-  }
-  for (const [key, prev] of cache.fixed)
-    if (!lines.has(key)) freed.push(...runsOf(prev.points, reach(prev.width)));
-  const signatures = new Map(requests.map((r) => [r.key, signatureOf(r)]));
-  for (const [key, prev] of cache.paths)
-    if (signatures.get(key) !== prev.signature)
-      freed.push(...runsOf(prev.points, reach(prev.width)));
+  const reach = (width: number): number => width + 2 * opts.gap;
+  // Null marks a line that must route: it is new, or its ends did not move as one.
+  const shifts = new Map(
+    requests.map((r) => {
+      const prev = cache.paths.get(r.key);
+      return [r.key, prev == null ? null : shiftOf(prev.request, r)];
+    }),
+  );
+  const changes: Change[] = [];
+  const changeFor = (shift: xy.XY): Change => {
+    const known = changes.find((c) => xy.equals(c.shift, shift, EPS));
+    if (known != null) return known;
+    const change: Change = { shift, taken: [], freed: [] };
+    changes.push(change);
+    const { taken, freed } = change;
+    const tolerance = toleranceOf(shift);
+    for (const [key, r] of rects) {
+      const prev = cache.rects.get(key);
+      if (prev != null && sameClearance(prev, r, shift, tolerance)) continue;
+      taken.push(r);
+      if (prev != null) freed.push(rect.translate(prev, shift));
+    }
+    for (const [key, prev] of cache.rects)
+      if (!rects.has(key)) freed.push(rect.translate(prev, shift));
+    const free = (points: xy.XY[], width: number): void => {
+      freed.push(...rect.ofLine(points, reach(width)));
+    };
+    for (const [key, f] of lines) {
+      const last = cache.fixed.get(key);
+      const prev = last && { ...last, points: move(last.points, shift) };
+      if (prev != null && sameFixed(prev, f, tolerance)) continue;
+      taken.push(...rect.ofLine(f.points, reach(f.width)));
+      if (prev != null) free(prev.points, prev.width);
+    }
+    for (const [key, prev] of cache.fixed)
+      if (!lines.has(key)) free(move(prev.points, shift), prev.width);
+    for (const [key, { points, request }] of cache.paths) {
+      const own = shifts.get(key);
+      if (points == null || (own != null && xy.equals(own, shift, EPS))) continue;
+      free(move(points, shift), widthOf(request));
+      if (own != null && shift !== xy.ZERO) free(move(points, own), widthOf(request));
+    }
+    return change;
+  };
   const all = [...rects.values()];
   const out = new Map<string, xy.XY[]>();
   const paths = new Map<string, Kept>();
@@ -1056,34 +1123,42 @@ export const route = ({
     width,
     owner: key,
   }));
-  const keep = (req: Request, prev: Kept): void => {
-    out.set(req.key, prev.points);
-    paths.set(req.key, prev);
-    placed.push({
-      points: prev.points,
-      width: prev.width,
-      owner: req.owner ?? req.key,
-    });
+  const place = (request: Request, points: xy.XY[] | null, steps: number): void => {
+    paths.set(request.key, { request, points, steps });
+    if (points == null) return;
+    out.set(request.key, points);
+    const { key, owner = key } = request;
+    placed.push({ points, width: widthOf(request), owner });
   };
-  // A line must route when its ends move or something arrives on it, and may route when
-  // it might get better.
+  // A line that stays put keeps its request, so small steps add up to a move.
+  const keep = (req: Request, { request, points, steps }: Kept, shift: xy.XY): void =>
+    place(
+      shift === xy.ZERO ? request : req,
+      points == null ? null : move(points, shift),
+      steps,
+    );
   const fresh: Request[] = [];
-  const optional = new Set<string>();
+  const optional = new Map<string, xy.XY>();
   for (const req of requests) {
     const prev = cache.paths.get(req.key);
-    if (
-      prev == null ||
-      prev.signature !== signatures.get(req.key) ||
-      anyOverlap(taken, runsOf(prev.points, prev.width / 2))
-    )
+    const shift = shifts.get(req.key);
+    if (prev == null || shift == null) {
+      fresh.push(req);
+      continue;
+    }
+    const { taken, freed } = changeFor(shift);
+    const points = prev.points == null ? null : move(prev.points, shift);
+    if (points != null && anyOverlap(taken, rect.ofLine(points, widthOf(req))))
       fresh.push(req);
     else if (
       cache.owed.has(req.key) ||
-      anyOverlap(freed, [rect.bounds(prev.points, opts.margin)])
+      (points == null
+        ? freed.length > 0
+        : anyOverlap(freed, [rect.bounds(points, opts.margin)]))
     ) {
       fresh.push(req);
-      optional.add(req.key);
-    } else keep(req, prev);
+      optional.set(req.key, shift);
+    } else keep(req, prev, shift);
   }
   fresh.sort((a, b) => length(a) - length(b) || (a.key < b.key ? -1 : 1));
   // The budget spends each line's last search cost. A line it keeps goes down before
@@ -1094,9 +1169,10 @@ export const route = ({
   for (const req of fresh) {
     const prev = cache.paths.get(req.key);
     const cost = prev?.steps ?? 0;
-    if (prev != null && optional.has(req.key) && spent + cost > budget) {
+    const shift = optional.get(req.key);
+    if (prev != null && shift != null && spent + cost > budget) {
       owed.add(req.key);
-      keep(req, prev);
+      keep(req, prev, shift);
       continue;
     }
     spent += cost;
@@ -1116,32 +1192,33 @@ export const route = ({
     const points =
       routeOne(req, all, opts, region, placed, search) ??
       routeOne(req, all, opts, null, placed, search);
-    if (points == null) continue;
-    const width = req.width ?? DEFAULT_WIDTH;
-    const steps = search.steps - before;
-    out.set(req.key, points);
-    paths.set(req.key, { signature: signatures.get(req.key)!, points, width, steps });
-    placed.push({ points, width, owner: req.owner ?? req.key });
+    place(req, points, search.steps - before);
   }
-  // A line that moved with its ends in place leaves its old place only now, so a kept
-  // line beside that place might get better on the next pass.
+  // A line that took another way leaves its old place only now, so a kept line beside
+  // that place might get better on the next pass.
   const left: rect.Rect[] = [];
-  for (const req of routed) {
-    const prev = cache.paths.get(req.key);
-    const next = paths.get(req.key);
-    if (prev == null || next == null || prev.signature !== next.signature) continue;
-    if (changed(prev.points, next.points))
-      left.push(...runsOf(prev.points, reach(prev.width)));
+  for (const { key } of routed) {
+    const shift = shifts.get(key);
+    const prev = cache.paths.get(key);
+    if (shift == null || prev?.points == null) continue;
+    const from = move(prev.points, shift);
+    const next = paths.get(key)?.points;
+    if (next == null || !samePoints(from, next, DRIFT))
+      left.push(...rect.ofLine(from, reach(widthOf(prev.request))));
   }
   if (left.length > 0) {
     const moved = new Set(routed.map((r) => r.key));
-    for (const [key, kept] of paths)
-      if (!moved.has(key) && anyOverlap(left, [rect.bounds(kept.points, opts.margin)]))
+    for (const [key, { points }] of paths) {
+      if (moved.has(key)) continue;
+      if (points == null || anyOverlap(left, [rect.bounds(points, opts.margin)]))
         owed.add(key);
+    }
   }
   cache.paths = paths;
-  cache.rects = rects;
-  cache.fixed = lines;
+  cache.rects = settled(cache.rects, rects, (a, b) =>
+    sameClearance(a, b, xy.ZERO, DRIFT),
+  );
+  cache.fixed = settled(cache.fixed, lines, (a, b) => sameFixed(a, b, DRIFT));
   cache.owed = owed;
   return out;
 };

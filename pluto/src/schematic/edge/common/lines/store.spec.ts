@@ -20,11 +20,19 @@ const line = (key: string, y = 0): Lines.Line => ({
   ],
   bridges: [],
   gaps: [],
-  variant: "pipe",
+  draw: "tube",
   strokeWidth: 2,
   width: 10,
-  tubular: true,
   labels: [],
+});
+
+/** laid returns a layout that holds only the lines and the given parts. */
+const laid = (lines: Lines.Line[], parts?: Partial<Lines.Layout>): Lines.Layout => ({
+  lines,
+  bodies: new Map(),
+  meets: new Map(),
+  unrouted: new Set(),
+  ...parts,
 });
 
 const DRAFT: Lines.Draft = {
@@ -41,22 +49,22 @@ describe("Lines.createStore", () => {
     const changed = vi.fn();
     const stop = store.subscribeCommit(committed);
     const detach = store.subscribe(changed);
-    store.commit([line("a")]);
-    store.commit([line("a")]);
+    store.commit(laid([line("a")]));
+    store.commit(laid([line("a")]));
     expect(committed).toHaveBeenCalledTimes(2);
     expect(changed).toHaveBeenCalledTimes(1);
     stop();
     detach();
-    store.commit([]);
+    store.commit(laid([]));
     expect(committed).toHaveBeenCalledTimes(2);
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it("should keep the identity of a line that did not change", () => {
     const store = Lines.createStore();
-    store.commit([line("a"), line("b")]);
+    store.commit(laid([line("a"), line("b")]));
     const a = store.line("a");
-    store.commit([line("a"), line("b", 10)]);
+    store.commit(laid([line("a"), line("b", 10)]));
     expect(store.line("a")).toBe(a);
     expect(store.line("b")?.points[0].y).toBe(10);
   });
@@ -65,10 +73,10 @@ describe("Lines.createStore", () => {
     const store = Lines.createStore();
     const onChange = vi.fn();
     store.subscribe(onChange);
-    store.commit([line("a")]);
-    store.commit([line("a")]);
+    store.commit(laid([line("a")]));
+    store.commit(laid([line("a")]));
     expect(onChange).toHaveBeenCalledTimes(1);
-    store.commit([]);
+    store.commit(laid([]));
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(store.line("a")).toBeUndefined();
   });
@@ -77,20 +85,20 @@ describe("Lines.createStore", () => {
     const store = Lines.createStore();
     const onCommit = vi.fn();
     const unsubscribe = store.subscribeCommit(onCommit);
-    store.commit([line("a")]);
-    store.commit([line("a")]);
+    store.commit(laid([line("a")]));
+    store.commit(laid([line("a")]));
     expect(onCommit).toHaveBeenCalledTimes(2);
     unsubscribe();
-    store.commit([]);
+    store.commit(laid([]));
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
   it("should report the lines the last commit found no path for", () => {
     const store = Lines.createStore();
-    store.commit([line("a")], undefined, new Set(["b"]));
+    store.commit(laid([line("a")], { unrouted: new Set(["b"]) }));
     expect(store.unrouted("b")).toBe(true);
     expect(store.unrouted("a")).toBe(false);
-    store.commit([line("a"), line("b")]);
+    store.commit(laid([line("a"), line("b")]));
     expect(store.unrouted("b")).toBe(false);
   });
 
@@ -100,7 +108,7 @@ describe("Lines.createStore", () => {
     const bodies = new Map<string, Lines.Body>([
       ["a", { key: "a", box: box.ZERO, routing: "around", keepouts: [] }],
     ]);
-    store.commit([line("a")], undefined, undefined, bodies);
+    store.commit(laid([line("a")], { bodies }));
     expect(store.bodies()).toBe(bodies);
   });
 
@@ -108,11 +116,11 @@ describe("Lines.createStore", () => {
     const store = Lines.createStore();
     const onChange = vi.fn();
     store.subscribe(onChange);
-    store.commit([line("a")], new Map([["j", { x: -4, y: 2 }]]));
+    store.commit(laid([line("a")], { meets: new Map([["j", { x: -4, y: 2 }]]) }));
     expect(store.meet("j")).toEqual({ x: -4, y: 2 });
-    store.commit([line("a")], new Map([["j", { x: -4, y: 2 }]]));
+    store.commit(laid([line("a")], { meets: new Map([["j", { x: -4, y: 2 }]]) }));
     expect(onChange).toHaveBeenCalledTimes(1);
-    store.commit([line("a")]);
+    store.commit(laid([line("a")]));
     expect(store.meet("j")).toBeUndefined();
     expect(onChange).toHaveBeenCalledTimes(2);
   });
@@ -120,19 +128,21 @@ describe("Lines.createStore", () => {
   it("should keep the point of a junction whose meet stays when another moves", () => {
     const store = Lines.createStore();
     store.commit(
-      [line("a")],
-      new Map([
-        ["j", { x: -4, y: 2 }],
-        ["k", { x: 1, y: 1 }],
-      ]),
+      laid([line("a")], {
+        meets: new Map([
+          ["j", { x: -4, y: 2 }],
+          ["k", { x: 1, y: 1 }],
+        ]),
+      }),
     );
     const kept = store.meet("j");
     store.commit(
-      [line("a")],
-      new Map([
-        ["j", { x: -4, y: 2 }],
-        ["k", { x: 3, y: 1 }],
-      ]),
+      laid([line("a")], {
+        meets: new Map([
+          ["j", { x: -4, y: 2 }],
+          ["k", { x: 3, y: 1 }],
+        ]),
+      }),
     );
     expect(store.meet("j")).toBe(kept);
     expect(store.meet("k")).toEqual({ x: 3, y: 1 });

@@ -17,6 +17,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import type { Line } from "@/schematic/edge/common/lines/layout";
 import { Path } from "@/schematic/edge/common/path";
+import { tubular } from "@/schematic/edge/spec";
 import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { Custom } from "@/schematic/node/common/custom";
@@ -100,7 +101,8 @@ export const Live = ({
     (flow != null && !Number.isFinite(flow)) ||
     Flow.lineTint(contents, false) == null;
   const stale = bind.stale(states, readings);
-  const vacuum = line.variant === "vacuum";
+  const { draw } = line;
+  const vacuum = draw === "vacuum";
   const empty = contents === 0;
   const hidden = missing || empty;
   let fraction = 0;
@@ -116,9 +118,9 @@ export const Live = ({
   const light = Lens.ink("var(--pluto-gray-l11)", faded);
   let mark = Lens.ink("white", faded);
   if (vacuum) mark = light;
-  else if (line.tubular) mark = `color-mix(in srgb, ${ink} 52%, ${light})`;
-  const pattern =
-    line.variant === "data" ? Flow.DATA : line.tubular ? Flow.BORE : Flow.WIRE;
+  else if (tubular(draw)) mark = `color-mix(in srgb, ${ink} 52%, ${light})`;
+  let pattern = Flow.BORE;
+  if (!tubular(draw)) pattern = draw.glyph === "circle" ? Flow.DATA : Flow.WIRE;
   const marks = useRef<SVGGElement>(null);
   const tints = useRef<SVGGElement>(null);
   const [motion] = useState(() => new Flow.Motion());

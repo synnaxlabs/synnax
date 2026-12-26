@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, patch } from "@synnaxlabs/x";
+import { caseconv, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -44,10 +44,10 @@ const OWN_FIELDS: Record<ElementField, readonly string[]> = {
 };
 
 const hasNode = (state: Draft<Schematic>, key: string): boolean =>
-  state.nodes.some((n) => n.key === key);
+  record.indexOfKey(state.nodes, key) !== -1;
 
 const hasEdge = (state: Draft<Schematic>, key: string): boolean =>
-  state.edges.some((e) => e.key === key);
+  record.indexOfKey(state.edges, key) !== -1;
 
 // A path into a node or edge goes into its config, or names one of its own fields. An
 // action on a node or edge that does not exist does nothing.
@@ -85,8 +85,9 @@ const handlers: Handlers = {
   },
 
   setNodePosition: (state, payload) => {
-    const node = state.nodes.find((n) => n.key === payload.key);
-    if (node == null) return actions.NO_OP_RESULT;
+    const idx = record.indexOfKey(state.nodes, payload.key);
+    if (idx === -1) return actions.NO_OP_RESULT;
+    const node = state.nodes[idx];
     const oldPosition = { x: node.position.x, y: node.position.y };
     node.position = payload.position;
     return {
@@ -95,7 +96,7 @@ const handlers: Handlers = {
     };
   },
   setNode: (state, payload) => {
-    const idx = state.nodes.findIndex((n) => n.key === payload.node.key);
+    const idx = record.indexOfKey(state.nodes, payload.node.key);
     if (idx === -1) {
       state.nodes.push(payload.node);
       return {
@@ -108,7 +109,7 @@ const handlers: Handlers = {
     return { inverse: [setNode({ node: oldNode })], targets: [payload.node.key] };
   },
   removeNode: (state, payload) => {
-    const idx = state.nodes.findIndex((n) => n.key === payload.key);
+    const idx = record.indexOfKey(state.nodes, payload.key);
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldNode = actions.snapshotDraft(state.nodes[idx]);
     state.nodes.splice(idx, 1);
@@ -150,7 +151,7 @@ const handlers: Handlers = {
   },
 
   removeEdge: (state, payload) => {
-    const idx = state.edges.findIndex((e) => e.key === payload.key);
+    const idx = record.indexOfKey(state.edges, payload.key);
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldEdge = actions.snapshotDraft(state.edges[idx]);
     state.edges.splice(idx, 1);
@@ -185,13 +186,13 @@ export const setChanged = ({ key, base, next }: SetChangedArgs): Action[] => {
  * Converts a path action from the camelCase form of the cached schematic into the
  * snake_case form that the Core stores. Other actions keep their form.
  */
-export const encode = (state: Schematic, action: Action): Action => {
+export const encode = (state: () => Schematic, action: Action): Action => {
   switch (action.type) {
     case "set":
     case "remove":
     case "insert":
     case "move":
-      return patch.camelToSnake(action, { schema: schematicZ, data: state });
+      return patch.camelToSnake(action, { schema: schematicZ, data: state() });
     default:
       return action;
   }

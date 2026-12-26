@@ -25,6 +25,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Node } from "@/schematic/node";
+import { Reported } from "@/schematic/reported";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
@@ -259,7 +260,7 @@ describe("Trace", () => {
   it("should trace the box that stands in for a custom outline that fails to load", async () => {
     const client = createTestClient();
     const Wrapper = await createAsyncSynnaxWrapper({ client });
-    const store = Node.GroupBox.createTraceStore();
+    const store = Reported.createStore<Node.GroupBox.Trace>();
     // No symbol has this key, so the outline fails to load.
     const wall = createWall(
       { type: "custom", key: "00000000-0000-4000-8000-000000000000" },

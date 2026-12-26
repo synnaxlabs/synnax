@@ -9,6 +9,8 @@
 
 import * as z from "zod";
 
+import { narrow } from "@/narrow";
+
 /** Zod schema for validating record keys. */
 export const keyZ = z.union([z.string(), z.number()]);
 
@@ -154,3 +156,45 @@ export const nullishToEmpty = ((key?: z.ZodType, value?: z.ZodType) => {
 
 /** A completely empty record */
 export type Empty = Record<never, never>;
+
+const keyOf = (entry: unknown): unknown => {
+  if (typeof entry === "string") return entry;
+  return narrow.isObject(entry) ? entry.key : undefined;
+};
+
+interface Found {
+  /** indexes holds where each key was. The list can change, so each use checks it. */
+  indexes: Map<unknown, number>;
+  /** read is how many entries the searches have read. */
+  read: number;
+}
+
+const FOUND = new WeakMap<readonly unknown[], Found>();
+
+/**
+ * Finds the entry with the given key in a list whose entries have one key each. An
+ * entry that is a string is its own key. The searches of one list read each entry once
+ * and remember where it is, which matters when an entry is slow to read, as in an Immer
+ * draft.
+ * @returns the index of the entry, or -1 if the list has none.
+ */
+export const indexOfKey = (list: readonly unknown[], key: string): number => {
+  let found = FOUND.get(list);
+  if (found == null) {
+    found = { indexes: new Map(), read: 0 };
+    FOUND.set(list, found);
+  }
+  const { indexes } = found;
+  const known = indexes.get(key);
+  if (known != null && keyOf(list[known]) === key) return known;
+  while (found.read < list.length) {
+    const i = found.read++;
+    const read = keyOf(list[i]);
+    if (!indexes.has(read)) indexes.set(read, i);
+    if (read === key) return i;
+  }
+  // The entry can have moved since a search read it.
+  const index = list.findIndex((entry) => keyOf(entry) === key);
+  if (index >= 0) indexes.set(key, index);
+  return index;
+};

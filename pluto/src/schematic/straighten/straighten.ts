@@ -40,8 +40,7 @@ export interface ActionsParams {
 
 type Shifts = ReadonlyMap<string, xy.XY>;
 
-const isRoutedAround = ({ routing }: Edge.Lines.Body): boolean =>
-  routing === "around" || routing === "under";
+const isSolid = ({ routing }: Edge.Lines.Body): boolean => Edge.Lines.solid(routing);
 
 const partsOf = (points: xy.XY[]): [xy.XY, xy.XY][] =>
   points.slice(1).map((p, i) => [points[i], p]);
@@ -124,7 +123,7 @@ const shiftsOf = (
       });
       if (moves.size === 0) break;
       const moveOf = (mover: string): xy.XY => moves.get(mover) ?? xy.ZERO;
-      const symbols = [...bodies.values()].filter(isRoutedAround).map((b) => {
+      const symbols = [...bodies.values()].filter(isSolid).map((b) => {
         const by = xy.translate(shiftOf(b.key), moveOf(moverOf(b.key)));
         const after = box.translate(b.box, by);
         return { key: b.key, before: b.box, after, area: rect.construct(after) };
@@ -240,7 +239,7 @@ export const actions = (params: ActionsParams): schematic.Action[] => {
     if (points == null) continue;
     paths.set(key, dragEnds(points, shiftOf(source.node), shiftOf(target.node)));
   }
-  const obstacles = [...bodies.values()].filter(isRoutedAround).flatMap((b) =>
+  const obstacles = [...bodies.values()].filter(isSolid).flatMap((b) =>
     [{ box: b.box, drawing: true }, ...b.keepouts].map(({ box: at, drawing }) => {
       const moved = box.translate(at, shiftOf(b.key));
       return { node: b.key, drawing, box: moved, area: rect.construct(moved) };

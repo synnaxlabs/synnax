@@ -9,7 +9,7 @@
 
 import { narrow } from "@/narrow";
 import type { Guard, Insert, Move, Remove, Set } from "@/patch/types.gen";
-import type { record } from "@/record";
+import { record } from "@/record";
 
 /** A path action, tagged the way a document's action union tags its variants. */
 export type Action =
@@ -107,7 +107,7 @@ const applySet = (doc: record.Unknown, a: Set, snapshot: Snapshot): Action[] => 
   if (found == null) return [];
   const { node, created } = found;
   if (Array.isArray(node)) {
-    const i = entryIndex(node, last);
+    const i = record.indexOfKey(node, last);
     if (i < 0) return [];
     if (keyOf(a.value) !== last)
       throw new Error(`${format(a.path)}: the entry must have the key ${last}`);
@@ -171,7 +171,7 @@ const applyInsert = (doc: record.Unknown, a: Insert): Action[] => {
     list = node[last];
   }
   if (!Array.isArray(list)) throw notList(a.path);
-  if (entryIndex(list, key) >= 0) return [];
+  if (record.indexOfKey(list, key) >= 0) return [];
   list.splice(position(list, a.after), 0, structuredClone(a.value));
   if (created != null) return [undoCreate(a.path, created, a.guards)];
   if (listCreated != null) return [undoCreate(a.path, listCreated, a.guards)];
@@ -185,7 +185,7 @@ const applyMove = (doc: record.Unknown, a: Move): Action[] => {
   if (found == null) return [];
   const list = found.node;
   if (!Array.isArray(list)) throw notList(a.path);
-  const i = entryIndex(list, a.key);
+  const i = record.indexOfKey(list, a.key);
   if (i < 0 || a.after === a.key) return [];
   const prev = i > 0 ? keyOf(list[i - 1]) : undefined;
   const [entry] = list.splice(i, 1);
@@ -218,7 +218,7 @@ const descend = (
   let created: Created | undefined;
   for (const [depth, seg] of path.entries()) {
     if (Array.isArray(node)) {
-      const i = entryIndex(node, seg);
+      const i = record.indexOfKey(node, seg);
       if (i < 0) return null;
       node = node[i];
       continue;
@@ -242,7 +242,7 @@ const guardsHold = (doc: record.Unknown, guards: Guard[]): boolean =>
     let node: unknown = doc;
     for (const seg of path)
       if (Array.isArray(node)) {
-        const i = entryIndex(node, seg);
+        const i = record.indexOfKey(node, seg);
         if (i < 0) return false;
         node = node[i];
       } else if (narrow.isObject(node)) node = field(node, seg);
@@ -277,7 +277,7 @@ const split = (path: string[]): [string[], string] => {
 
 const position = (list: unknown[], after: string | undefined): number => {
   if (after == null) return 0;
-  const i = entryIndex(list, after);
+  const i = record.indexOfKey(list, after);
   return i < 0 ? list.length : i + 1;
 };
 
@@ -287,9 +287,6 @@ const keyOf = (entry: unknown): string | undefined => {
   if (!narrow.isObject(entry)) return undefined;
   return typeof entry.key === "string" ? entry.key : undefined;
 };
-
-const entryIndex = (list: unknown[], key: string): number =>
-  list.findIndex((e) => keyOf(e) === key);
 
 const format = (path: string[]): string => `[${path.join(", ")}]`;
 

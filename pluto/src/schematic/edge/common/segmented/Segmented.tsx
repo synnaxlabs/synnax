@@ -36,13 +36,7 @@ import { Lines } from "@/schematic/edge/common/lines";
 import { Path } from "@/schematic/edge/common/path";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
-import {
-  type Config,
-  createConfigZ,
-  createDefaultConfig,
-} from "@/schematic/edge/common/segmented/config";
-import { Form } from "@/schematic/edge/common/segmented/Form";
-import type { Draw, Edge, Spec } from "@/schematic/edge/spec";
+import type { EdgeProps } from "@/schematic/edge/spec";
 import { Label } from "@/schematic/node/common/label";
 import { Diagram } from "@/vis/diagram";
 
@@ -164,17 +158,18 @@ const LabelField = ({
  * Edge selects a line and edits its shape: its parts, corners, end grips, and label
  * copies. The line layer draws the line itself.
  */
-const Edge: Edge = ({
+export const Edge = ({
   edgeKey,
   config,
   selected = false,
   highlighted = false,
+  grips = true,
   sourceNode,
   targetNode,
   onChange,
   name,
   onNameChange,
-}): ReactElement | null => {
+}: EdgeProps): ReactElement | null => {
   const lines = Lines.useStore("Segmented.Edge");
   const line = Lines.useLine(edgeKey);
   const flow = useReactFlow();
@@ -410,20 +405,20 @@ const Edge: Edge = ({
           />
         </EdgeLabelRenderer>
       )}
-      {selected && (
-        <Grips
-          points={points}
-          onDragStart={dragStart}
-          onCornerDoubleClick={handleCornerDoubleClick}
-        />
-      )}
-      {selected && (
-        <Ends
-          edgeKey={edgeKey}
-          points={points}
-          sourceNode={sourceNode}
-          targetNode={targetNode}
-        />
+      {selected && grips && (
+        <>
+          <Grips
+            points={points}
+            onDragStart={dragStart}
+            onCornerDoubleClick={handleCornerDoubleClick}
+          />
+          <Ends
+            edgeKey={edgeKey}
+            points={points}
+            sourceNode={sourceNode}
+            targetNode={targetNode}
+          />
+        </>
       )}
     </>
   );
@@ -561,21 +556,3 @@ const Grips = ({
     </>
   );
 };
-
-const strokeOnly = (strokeWidth: number): number => strokeWidth;
-
-export const createSpec = <V extends schematic.EdgeConfigType>(
-  variant: V,
-  name: string,
-  draw: Draw,
-  renderedWidth: (strokeWidth: number) => number = strokeOnly,
-): Spec<V, Config<V>> => ({
-  key: variant,
-  name,
-  configZ: createConfigZ(variant),
-  Edge,
-  draw,
-  Form,
-  defaultConfig: () => createDefaultConfig(variant),
-  renderedWidth,
-});

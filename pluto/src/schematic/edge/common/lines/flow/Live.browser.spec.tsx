@@ -85,13 +85,12 @@ const edge = (variant: string, key = "line") =>
   });
 
 const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
-  const { draw, renderedWidth } = Edge.resolveSpec(e.config.variant);
+  const { draw } = Edge.resolveSpec(e.config.variant);
   return {
     key: e.key,
-    variant: e.config.variant,
-    tubular: Edge.tubular(draw),
+    draw,
     color: e.config.strokeColor,
-    width: renderedWidth(2),
+    width: Edge.Lines.widthOf(draw, 2),
     strokeWidth: 2,
     points: [
       { x, y: 10 },
@@ -102,7 +101,6 @@ const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
     labels: [],
   };
 };
-const drawOf = (variant: string) => Edge.resolveSpec(variant).draw;
 
 const draw = async (
   edges: schematic.Edge[],
@@ -125,7 +123,7 @@ const draw = async (
       <div style={{ width: 600, height: 400 }}>
         <ReactFlow>
           <svg>
-            <Edge.Lines.Drawing lines={lines} edges={edges} drawOf={drawOf} />
+            <Edge.Lines.Drawing lines={lines} edges={edges} />
           </svg>
         </ReactFlow>
       </div>
@@ -180,7 +178,6 @@ describe("Live lines", () => {
               <Edge.Lines.Drawing
                 lines={lines}
                 edges={[live, plain]}
-                drawOf={drawOf}
                 faded={faded ? new Set(["live", "plain"]) : undefined}
               />
             </svg>
@@ -518,7 +515,8 @@ describe("Live lines", () => {
     const current = () => container.querySelector('[id$="-flow"]');
     await update([ln]);
     expect(current() === marks).toBe(true);
-    expect(container.querySelectorAll('clipPath[id*="-gaps-"]')).toHaveLength(2);
+    // When a clip has a clip of its own, WebKit is slow and cuts off the outer walls.
+    expect(container.querySelector("clipPath[clip-path]")).toBeNull();
     const group = marks.parentElement!;
     const svg = marks.ownerSVGElement!;
     const probe = document.createElementNS(svg.namespaceURI, "rect");

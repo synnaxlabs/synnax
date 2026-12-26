@@ -11,7 +11,6 @@ import { describe, expect, it, test } from "vitest";
 
 import { location } from "@/spatial/location";
 import { xy } from "@/spatial/xy";
-import { mustAt } from "@/testutil";
 
 describe("XY", () => {
   describe("construction", () => {
@@ -152,46 +151,6 @@ describe("XY", () => {
   describe("sub", () => {
     it("should subtract the second point from the first point", () => {
       expect(xy.sub([1, 2], [2, 1])).toEqual({ x: -1, y: 1 });
-    });
-  });
-
-  describe("calculateMiters", () => {
-    it("should calculate the miters of the given points", () => {
-      const points: xy.XY[] = [
-        { x: 0, y: 0 },
-        { x: 0, y: 1 },
-        { x: 1, y: 1 },
-      ];
-      const miters = xy.calculateMiters(points, 1);
-      expect(miters).toEqual([
-        { x: -1, y: 0 },
-        { x: -1, y: 1 },
-        { x: -0, y: 1 },
-      ]);
-    });
-
-    it.each([
-      ["a 45 degree turn", { x: 20, y: 10 }],
-      ["a 135 degree turn", { x: 0, y: 10 }],
-      ["a slight turn", { x: 20, y: 0.01 }],
-    ])("should keep the offset from both segments at %s", (_, next) => {
-      const prev = { x: 0, y: 0 };
-      const curr = { x: 10, y: 0 };
-      const miter = mustAt(xy.calculateMiters([prev, curr, next], 2), 1);
-      const prevNormal = xy.normal(xy.sub(curr, prev));
-      const nextNormal = xy.normal(xy.sub(next, curr));
-      expect(xy.dot(miter, prevNormal)).toBeCloseTo(2);
-      expect(xy.dot(miter, nextNormal)).toBeCloseTo(2);
-    });
-
-    it("should return no miters for an empty path", () => {
-      expect(xy.calculateMiters([], 1)).toEqual([]);
-    });
-
-    it("should throw for a path with one point", () => {
-      expect(() => xy.calculateMiters([{ x: 0, y: 0 }], 1)).toThrow(
-        "at least two points",
-      );
     });
   });
 

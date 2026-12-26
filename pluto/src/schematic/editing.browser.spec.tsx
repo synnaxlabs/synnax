@@ -5541,6 +5541,28 @@ describe("Schematic editing", () => {
       expect(selectedKeys()).toEqual(["a"]);
     });
 
+    it("should show edit controls only while one item is selected", async () => {
+      const controls = (): number =>
+        document.querySelectorAll(
+          [
+            ".react-flow__resize-control",
+            ".pluto-grid__rotate",
+            `[${Schematic.Edge.Segmented.PART_ATTRIBUTE}]`,
+            `[${Schematic.Edge.Segmented.END_ATTRIBUTE}]`,
+          ].join(","),
+        ).length;
+      const e = pipe("e", ["a", "2"], ["b", "1"]);
+      await renderSchematic(NODES, [e], ["a", "b", "e"]);
+      expect(selectedKeys()).toEqual(["a", "b", "e"]);
+      expect(controls()).toBe(0);
+      await tap(body("a"));
+      expect(selectedKeys()).toEqual(["a"]);
+      expect(controls()).toBeGreaterThan(0);
+      await tap(midpoint("e"));
+      expect(selectedKeys()).toEqual(["e"]);
+      expect(controls()).toBeGreaterThan(0);
+    });
+
     it("should take no press beside a valve's drawing, in its box, while viewing", async () => {
       await renderSchematic(NODES, [], [], { editable: false });
       const node = query(`.react-flow__node[data-id="a"]`).getBoundingClientRect();

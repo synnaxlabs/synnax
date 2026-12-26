@@ -25,10 +25,9 @@ const line = (points: xy.XY[], overrides: Partial<Lines.Line> = {}): Lines.Line 
   points,
   bridges: [],
   gaps: [],
-  variant: "pneumatic",
+  draw: "pneumatic",
   strokeWidth: 2,
   width: Lines.tubeWidth(2),
-  tubular: true,
   labels: [],
   ...overrides,
 });
@@ -41,7 +40,7 @@ const ACROSS = [
 const drawn = (ln: Lines.Line, draw: Draw): SVGElement =>
   render(
     <svg>
-      <Lines.Drawing lines={[ln]} drawOf={() => draw} />
+      <Lines.Drawing lines={[{ ...ln, draw }]} />
     </svg>,
     { wrapper },
   ).container.querySelector("svg") as SVGElement;
@@ -85,7 +84,7 @@ describe("signal lines", () => {
   });
 
   it("should draw a vacuum with quiet walls and an empty bore", () => {
-    const svg = drawn(line(ACROSS, { variant: "vacuum" }), "vacuum");
+    const svg = drawn(line(ACROSS), "vacuum");
     expect(svg.querySelectorAll("path[stroke]")).toHaveLength(1);
     expect(svg.querySelector("path[stroke]")!.getAttribute("stroke")).toBe(
       "var(--pluto-gray-l7)",
@@ -93,7 +92,7 @@ describe("signal lines", () => {
   });
 
   it("should draw power with the width used to place crossings", () => {
-    const g = draw(line(ACROSS, { variant: "power", width: 3, tubular: false }), {
+    const g = draw(line(ACROSS, { width: 3 }), {
       heavy: true,
     });
     expect(g.getAttribute("stroke-width")).toBe("3");
@@ -102,7 +101,7 @@ describe("signal lines", () => {
     "should extend %s marks beyond a wide tube",
     (variant) => {
       const width = Lines.tubeWidth(4);
-      const svg = drawn(line(ACROSS, { width, strokeWidth: 4, variant }), variant);
+      const svg = drawn(line(ACROSS, { width, strokeWidth: 4 }), variant);
       expect(svg.querySelector(`path[stroke-width="${width}"]`)).not.toBeNull();
       const mark = svg.querySelector("g[transform]")!;
       const reach =
@@ -282,8 +281,6 @@ describe("signal lines", () => {
 
   it("should rib a hose across its tube", () => {
     const hose = line(ACROSS, {
-      variant: "hose",
-      tubular: true,
       width: Lines.tubeWidth(2),
     });
     const ribs = drawn(hose, "hose").querySelector("path[opacity='0.6']")!;
