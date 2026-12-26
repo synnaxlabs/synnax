@@ -35,6 +35,8 @@ interface SizeFieldProps {
   noun: string;
   EqualIcon: Icon.FC;
   items: Sized[];
+  /** Fits the sizes to the content. When absent, the field has no button for it. */
+  onFit?: () => void;
   onChange: (sizes: Sized[]) => void;
 }
 
@@ -47,6 +49,7 @@ const SizeField = ({
   noun,
   EqualIcon,
   items,
+  onFit,
   onChange,
 }: SizeFieldProps): ReactElement => {
   const shown = MultiEdit.common(items.map(({ size }) => Math.round(size)));
@@ -76,6 +79,15 @@ const SizeField = ({
         >
           <EqualIcon />
         </Button.Button>
+        {onFit != null && (
+          <Button.Button
+            tooltip="Fit to content"
+            aria-label={`Fit ${noun} to content`}
+            onClick={onFit}
+          >
+            <Icon.AutoFitWidth />
+          </Button.Button>
+        )}
         <Input.Numeric
           aria-label={label}
           value={shown}
@@ -108,6 +120,11 @@ export const SizeSection = ({ cellKeys }: SelectionProps): ReactElement => {
     rows.some(({ cells }) => selected.has(cells[x])),
   );
   const dispatch = Table.useSingleDispatch();
+  const fit = Table.useFit();
+  const handleFit = (): void => {
+    const actions = fit(columns.map(({ key }) => key));
+    if (actions.length > 0) dispatch(actions);
+  };
   return (
     <Form.Section title="Size">
       <SizeField
@@ -115,6 +132,7 @@ export const SizeSection = ({ cellKeys }: SelectionProps): ReactElement => {
         noun="columns"
         EqualIcon={Icon.Distribute.X}
         items={columns}
+        onFit={handleFit}
         onChange={(sizes) => dispatch(sizes.map(table.resizeCol))}
       />
       <SizeField

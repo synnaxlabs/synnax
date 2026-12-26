@@ -75,6 +75,7 @@ describe("table ContextMenu.Default", () => {
       onRemoveRow={vi.fn()}
       onRemoveCol={vi.fn()}
       onEraseCells={vi.fn()}
+      onSelectAll={vi.fn()}
       {...props}
     />
   );
@@ -167,6 +168,16 @@ describe("table ContextMenu.Default", () => {
     expect(onAddCol).toHaveBeenCalledWith(options);
   });
 
+  it("should select every cell from the menu of an editable table", async () => {
+    const onSelectAll = vi.fn();
+    const { rerender } = renderMenu({ editable: true, onSelectAll });
+    fireEvent.click(await screen.findByText("Select all"));
+    expect(onSelectAll).toHaveBeenCalledOnce();
+    rerender(menu({ onEditableChange: vi.fn(), onSelectAll }));
+    expect(await screen.findByText("Enable editing")).toBeDefined();
+    expect(screen.queryByText("Select all")).toBeNull();
+  });
+
   it("appends the consumer's extra items", async () => {
     renderMenu({ extra: <Menu.Item itemKey="extra">Extra</Menu.Item> });
     expect(await screen.findByText("Extra")).toBeDefined();
@@ -195,6 +206,7 @@ describe("table ContextMenu.Default", () => {
           onRemoveRow={vi.fn()}
           onRemoveCol={vi.fn()}
           onEraseCells={vi.fn()}
+          onSelectAll={vi.fn()}
         />
       </Shortcut.Provider>,
       { wrapper },

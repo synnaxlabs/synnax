@@ -566,7 +566,7 @@ describe("table/Toolbar", () => {
             rows: t.rows.map(({ size }) => size),
           }).toEqual({ columns, rows });
         });
-      return { width, height, expectSizes };
+      return { key: handle.key, width, height, expectSizes };
     };
 
     const type = (input: HTMLInputElement, value: string): void => {
@@ -607,6 +607,25 @@ describe("table/Toolbar", () => {
         screen.getByRole("button", { name: `Make ${noun} equal` });
       expect(equal("columns").ariaDisabled).toBeNull();
       expect(equal("rows").ariaDisabled).toBe("true");
+    });
+
+    it("fits each selected column to its own content", async () => {
+      const { key } = await renderSizes(["r0-c0", "r0-c1"]);
+      await client.tables.dispatch(
+        key,
+        table.setCell({
+          cell: {
+            key: "r1-c1",
+            config: { variant: "text", value: "Oxidizer tank pressure, upstream" },
+          },
+        }),
+      );
+      fireEvent.click(screen.getByLabelText("Fit columns to content"));
+      await waitFor(async () => {
+        const [short, long] = (await client.tables.retrieve(key)).columns;
+        expect(short.size).toBeLessThan(100);
+        expect(long.size).toBeGreaterThan(200);
+      });
     });
 
     it("takes no size under the smallest that a drag allows", async () => {
