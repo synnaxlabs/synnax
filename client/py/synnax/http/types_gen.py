@@ -86,8 +86,9 @@ class ReadConfig(task.PersistConfig):
         rate: Is the polling rate applied to all endpoints, in Hertz.
         endpoints: Contains the endpoints to poll.
         nan_fill_enabled: Is true when a float field that is missing or fails to convert
-            is written as NaN. When false, the task skips every field that shares the
-            endpoint and index channel with it.
+            is written as NaN. When false, the task skips every field of the response
+            that writes a stored channel, or only the field when it writes a virtual
+            channel.
     """
 
     device: server.Key | None = None

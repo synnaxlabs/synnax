@@ -131,8 +131,8 @@ class ReadConfig(task.ReadConfig):
         time: Is the node that gives the time of each read. When absent, the Driver
             stamps each read.
         nan_fill_enabled: Is true when a bad value of a float channel is written as NaN.
-            When false, a bad value skips the read for every channel that shares its
-            index.
+            When false, a bad value skips the read for every stored channel, or only its
+            channel when that channel is virtual.
     """
 
     sample_rate: telem.Rate = Field(
