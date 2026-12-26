@@ -365,9 +365,12 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			},
 		),
 		Entry(
-			"when head 1 is missing, log 1 holds a frame, and log 2 is there",
+			"when head 1 is missing, log 1 holds the samples, and log 2 is there",
 			"no head of the database passes its checks: generations [], with logs [1 2]",
-			func() { remove(checkpoint.Name(1)) },
+			func() {
+				commitTo(context.Background(), 1)
+				remove(checkpoint.Name(1))
+			},
 		),
 		Entry(
 			"when head 1 is missing and log 1 holds a frame",

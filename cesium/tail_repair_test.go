@@ -731,6 +731,11 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				telem.TimeRange{Start: stamp(3), End: stamp(6)})).To(Succeed())
 			tear(fs, idx, 72, true)
 			session(ctx, 10, 2, data)
+			// The engine unlinks the old segments while it runs, and a copy fails on a
+			// file that goes.
+			for _, key := range []cesium.ChannelKey{idx, data} {
+				Eventually(segments).WithArguments(fs, key).Should(HaveLen(1))
+			}
 			again := mustOpenDBOnFS(ctx, image(fs))
 			for _, d := range []*cesium.DB{db, again} {
 				expectSamples(ctx, d, data, 10, 12)
