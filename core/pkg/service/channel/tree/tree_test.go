@@ -804,7 +804,10 @@ var _ = Describe("Service", Ordered, func() {
 			It("Should return only the records when the token is empty", func(
 				ctx SpecContext,
 			) {
-				g := e.createFolder(ctx, nil)
+				p := e.createFolder(ctx, nil)
+				g := e.createFolder(ctx, &p)
+				dead := deleteNamed(ctx, UniqueChannelName(), g)
+				create(ctx, dead.Name, p)
 				Expect(ungroup(ctx, "", g.Key)).To(
 					Equal(impact.Plan{Records: []resource.ID{g.ResourceID()}}),
 				)

@@ -563,17 +563,11 @@ var _ = Describe("Move", func() {
 				),
 			)
 			Expect(planned.Kept).To(BeZero())
-			var applied impact.Plan
-			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				applied, err = e.svc.Apply(
-					ctx,
-					tx,
-					e.svc.Rename(live.Key(), dead.Name),
-					nil,
-					impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
-				)
-				return err
-			})).To(Succeed())
+			applied := MustSucceed(e.apply(
+				ctx,
+				e.svc.Rename(live.Key(), dead.Name),
+				impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
+			))
 			Expect(applied.Kept).To(BeZero())
 		})
 
