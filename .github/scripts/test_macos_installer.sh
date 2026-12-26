@@ -347,11 +347,13 @@ lost_binary() {
 uninstall() {
     local key config
     key=$(cluster)
-    uninstall_core
-    # The settings of an install from before Cores encrypted connections.
-    printf "# Ask Ana first.\nlisten:   localhost:%s\ninsecure: true\ndata: '%s'\n" \
-        "$PORT" "$DATA" | sudo tee "$CONFIG" > /dev/null
+    # The settings of an install from before Cores encrypted connections, with the note
+    # of a person. The command writes them only when the file is not there.
+    sudo rm "$CONFIG"
+    sudo "$CORE" service install --config "" --insecure
+    echo "# Ask Ana first." | sudo tee -a "$CONFIG" > /dev/null
     config=$(hash_of "$CONFIG")
+    uninstall_core
     [ ! -L "$LINK" ] || fail "$LINK is left"
     sudo test -e "$CONFIG" || fail "the uninstall removed the settings"
     sudo test -d "$DATA" || fail "the uninstall removed the data"
