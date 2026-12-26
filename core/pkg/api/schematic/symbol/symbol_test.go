@@ -176,8 +176,8 @@ var _ = Describe("Dispatch", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = createUser(ctx)
-		from = createGroup(ctx, "dispatch-from")
-		to = createGroup(ctx, "dispatch-to")
+		from = createGroup(ctx, uuid.New().String())
+		to = createGroup(ctx, uuid.New().String())
 		sym = createSymbol(ctx, from, "Inlet")
 	})
 	move := func(ctx SpecContext) (apisymbol.DispatchResponse, error) {
@@ -381,7 +381,7 @@ func holderID(key string) resource.ID {
 var _ = Describe("Retrieve uses", func() {
 	var sym symbol.Symbol
 	BeforeEach(func(ctx SpecContext) {
-		sym = createSymbol(ctx, createGroup(ctx, "uses"), "Vessel")
+		sym = createSymbol(ctx, createGroup(ctx, uuid.New().String()), "Vessel")
 		createHolders(ctx, sym.Key, "a", "b")
 	})
 
