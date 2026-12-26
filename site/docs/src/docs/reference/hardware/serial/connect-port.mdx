@@ -43,8 +43,9 @@ and the [write task](/reference/hardware/serial/write-task) add the messages.
    <Icon.Add /> (**Connect device**), then select **Serial device**. You can also run
    the "Connect serial device" command.
 2. Enter a name for the device.
-3. In **Port**, enter the port, such as `/dev/ttyUSB0` on Linux, `/dev/cu.usbserial-10`
-   on macOS, or `COM3` on Windows.
+3. In **Port**, click <Icon.Search /> (**Find ports**) and pick one of the ports that
+   the Driver finds. You can also type the port, such as `/dev/ttyUSB0` on Linux,
+   `/dev/cu.usbserial-10` on macOS, or `COM3` on Windows.
 4. Set the **Baud rate**. The default is `9600`.
 5. In **Connect from**, select the Driver on the computer that has the port. If only one
    running Driver has serial enabled, the Console selects it for you.
@@ -120,6 +121,34 @@ to start:
 
 One serial device holds its port. Two devices cannot use the same port. All tasks on one
 device use its line settings.
+
+<Divider.Divider x />
+
+## List ports from a script
+
+A script can ask the Driver which ports it finds, as **Find ports** does in the Console.
+To connect a port, set its `path` as the `path` of the new device. The `description` is
+what the operating system says is plugged in, such as the name of a USB adapter. Some
+ports have none.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+for port in client.serial.list_ports(rack.key):
+    print(port.path, port.description)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+for (const { path, description } of await client.serial.listPorts(rack.key))
+  console.log(path, description);
+```
+
+  </Fragment>
+</Client.Tabs>
 
 <Divider.Divider x />
 

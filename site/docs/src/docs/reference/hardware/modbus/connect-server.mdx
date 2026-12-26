@@ -51,9 +51,11 @@ port, or on the same serial port, share one connection, and their requests take 
    device on a serial port.
 4. For TCP, enter the IP address or hostname of the server in **Host**, such as
    `192.168.1.20`, and its port in **Port**. The default port is `502`.
-5. For serial, enter the port in **Serial port**, such as `/dev/ttyUSB0` on Linux or
-   `COM3` on Windows. Then select the **Baud rate**, **Parity**, and **Stop bits** of
-   the device.
+5. For serial, click <Icon.Search /> (**Find ports**) in **Serial port** and pick one of
+   the ports that the Driver finds. You can also type the port, such as `/dev/ttyUSB0`
+   on Linux or `COM3` on Windows. A Driver without serial enabled cannot find ports, so
+   type the port. Then select the **Baud rate**, **Parity**, and **Stop bits** of the
+   device.
 6. Enter the **Unit ID**. Keep `255` for a TCP server you reach directly. For a unit
    behind a gateway or on a serial line, enter its unit ID.
 7. In **Byte order**, select the order in which the device sends its bytes. See

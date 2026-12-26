@@ -9,28 +9,29 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-can-interface {
+.console-find-input {
     position: relative;
     display: flex;
     flex: 1 1 0;
     min-width: 0;
 }
 
-/* A long USB serial shows in full, because it can be all that tells two adapters apart. */
-.console-can-interface__list {
+/* A long USB serial or path shows in full, because it can be all that tells two options
+   apart. */
+.console-find-input__list {
     width: max-content;
     min-width: 100%;
 }
 
 /* A line that tells why the list can lack interfaces. It wraps, and does not widen the
    list. */
-.console-can-interface__note {
+.console-find-input__note {
     width: 0;
     min-width: 100%;
     padding: 0.5rem 1.5rem 0.5rem 1rem;
 }
 
-/* An interface that a person picks opens its list with a click. */
-.console-can-interface input:read-only:enabled {
+/* An input that a person can only pick a value for opens its list with a click. */
+.console-find-input input:read-only:enabled {
     cursor: pointer;
 }
