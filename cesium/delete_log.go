@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -439,12 +440,7 @@ func clockUsers(s *state.Snapshot) map[ChannelKey]set.Set[ChannelKey] {
 	return users
 }
 
-// droppedFile is the empty file that marks a channel directory as that of a dropped key
-// when Open would not remove it by its files alone, such as one with files of the old
-// layout. The Drop clears the intent of the key, so only the mark tells the next Open.
-const droppedFile = "0000000000000000.dropped"
-
-// markDropped writes droppedFile in the channel directory dir when dir holds a file
+// markDropped writes names.Dropped in the channel directory dir when dir holds a file
 // that cutShortFile does not report. The caller syncs dir.
 func markDropped(fs xfs.FS, dir string) error {
 	infos, err := fs.List(dir)
@@ -456,7 +452,7 @@ func markDropped(fs xfs.FS, dir string) error {
 	}) {
 		return nil
 	}
-	f, err := fs.Open(path.Join(dir, droppedFile), os.O_CREATE|os.O_WRONLY)
+	f, err := fs.Open(path.Join(dir, names.Dropped), os.O_CREATE|os.O_WRONLY)
 	if err != nil {
 		return err
 	}
@@ -468,7 +464,7 @@ func markDropped(fs xfs.FS, dir string) error {
 // Drop, which takes the key's segments out of the state and clears its intent. It
 // returns the sequence of the Drop.
 func (db *DB) dropKey(key ChannelKey) (uint64, error) {
-	dir := keyToDirName(key)
+	dir := names.Dir(key)
 	exists, err := db.fs.Exists(dir)
 	if err != nil {
 		return 0, err
@@ -477,7 +473,7 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 		if err = markDropped(db.fs, dir); err != nil {
 			return 0, err
 		}
-		if err = db.fs.Remove(path.Join(dir, channelFile)); err != nil {
+		if err = db.fs.Remove(path.Join(dir, names.Channel)); err != nil {
 			return 0, err
 		}
 		if err = db.fs.SyncDir(dir); err != nil {
@@ -493,7 +489,7 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 // reports whether it kept the directory. It keeps the files of an undone pointer log
 // layout and the segment files that a repair set aside, and then syncs the directory
 // so that the removals of the other files last. A failed sync is marked with
-// errUnsynced. It removes droppedFile only once the removals of the other files last,
+// errUnsynced. It removes names.Dropped only once the removals of the other files last,
 // so a removal that a crash or a failed sync cuts short leaves it for the next Open. A
 // missing directory counts as removed.
 func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
@@ -506,15 +502,15 @@ func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	}
 	dropped := false
 	for _, e := range entries {
-		dropped = dropped || e.Name() == droppedFile
-		kept = kept || undoneFile(e.Name()) || unrecoveredFile(e.Name())
+		dropped = dropped || e.Name() == names.Dropped
+		kept = kept || names.IsUndone(e.Name()) || names.IsUnrecovered(e.Name())
 	}
 	if !kept && !dropped {
 		return false, fs.Remove(name)
 	}
 	for _, e := range entries {
 		file := e.Name()
-		if undoneFile(file) || unrecoveredFile(file) || file == droppedFile {
+		if names.IsUndone(file) || names.IsUnrecovered(file) || file == names.Dropped {
 			continue
 		}
 		if err = fs.Remove(path.Join(name, file)); err != nil {
@@ -530,7 +526,7 @@ func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	if !kept {
 		return false, fs.Remove(name)
 	}
-	if err = fs.Remove(path.Join(name, droppedFile)); err != nil {
+	if err = fs.Remove(path.Join(name, names.Dropped)); err != nil {
 		return true, err
 	}
 	if err = fs.SyncDir(name); err != nil {
@@ -1309,7 +1305,7 @@ func (r *stampReader) open(sp stampSpan) (*segment.Reader, error) {
 		}
 		r.h = r.e.budget.Open(
 			r.e.dataFS(sp.seg.File),
-			dataFileName(r.clock, sp.seg.ID, sp.seg.File),
+			names.Data(r.clock, sp.seg.ID, sp.seg.File),
 		)
 		r.hSeg, r.com = sp.seg.ID, com
 	}
@@ -1358,7 +1354,7 @@ func (e *engine) variableOffset(
 	}
 	h := e.budget.Open(
 		e.dataFS(edge.Segment.File),
-		dataFileName(key, edge.Segment.ID, edge.Segment.File),
+		names.Data(key, edge.Segment.ID, edge.Segment.File),
 	)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {

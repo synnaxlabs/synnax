@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -349,11 +350,11 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 		if e.lastOfFile(d) {
 			segErr = errors.Join(
 				segErr,
-				e.dataFS(d.File).Remove(dataFileName(d.Key, d.Segment, d.File)),
+				e.dataFS(d.File).Remove(names.Data(d.Key, d.Segment, d.File)),
 			)
 		}
 		if d.Checked {
-			segErr = errors.Join(segErr, e.fs.Remove(checkName(d.Key, d.Segment)))
+			segErr = errors.Join(segErr, e.fs.Remove(names.Check(d.Key, d.Segment)))
 		}
 		if segErr != nil {
 			err = errors.Join(err, errors.Wrapf(
@@ -477,7 +478,7 @@ func (e *engine) removeDir(key ChannelKey) error {
 	if err := e.closeHandles(key); err != nil {
 		e.errorHandler(removeFailedError(key, err))
 	}
-	kept, err := removeLogDir(e.fs, keyToDirName(key))
+	kept, err := removeLogDir(e.fs, names.Dir(key))
 	gone := err == nil || errors.Is(err, errUnsynced)
 	if err == nil && !kept {
 		if err = e.fs.SyncDir(""); err != nil {
