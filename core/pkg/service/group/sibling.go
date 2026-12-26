@@ -13,7 +13,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -102,14 +101,10 @@ func SiblingError(err error) error {
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {
 	switch t {
-	case resource.TypeEnumeration:
-		return "an enumeration"
-	case resource.TypeICD:
-		return "an ICD"
-	case resource.TypeLineplot:
-		return "a line plot"
+	case resource.TypeEnumeration, resource.TypeICD:
+		return "an " + resource.Noun(t)
 	default:
-		return "a " + strings.ReplaceAll(string(t), "_", " ")
+		return "a " + resource.Noun(t)
 	}
 }
 

@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -2168,7 +2167,7 @@ func holderName(
 		holder gorp.Target,
 	) (string, error) {
 		id := holders.RecordOf(holder)
-		noun := strings.ReplaceAll(string(id.Type), "_", " ")
+		noun := resource.Noun(id.Type)
 		if !res.Provides(id.Type) {
 			return noun, nil
 		}

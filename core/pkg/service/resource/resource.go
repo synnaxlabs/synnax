@@ -58,6 +58,18 @@ func ParseUUIDKey(id ID) (uuid.UUID, error) {
 	return key, nil
 }
 
+// Noun returns the words for a record of type t, such as "line plot".
+func Noun(t Type) string {
+	switch t {
+	case TypeICD:
+		return "ICD"
+	case TypeLineplot:
+		return "line plot"
+	default:
+		return strings.ReplaceAll(string(t), "_", " ")
+	}
+}
+
 // Dependents returns the ID of every record that references the entry of table with
 // key, as seen by snap. It blocks and fails as gorp.Table.Dependents does.
 func Dependents[K gorp.Key, E gorp.Entry[K]](
