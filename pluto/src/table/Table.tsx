@@ -22,6 +22,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { z } from "zod";
 
@@ -94,11 +95,10 @@ const displacedCells = (
   return keys;
 };
 
-// centerOffset returns the offset that centers content of the given size in region.
-const centerOffset = (region: box.Box, width: number, height: number): xy.XY => ({
-  x: Math.max(0, Math.floor((box.width(region) - width) / 2)),
-  y: Math.max(0, Math.floor((box.height(region) - height) / 2)),
-});
+// centerOffset returns where the frame starts along one axis to center the cells. The
+// indicators take no part, so the cells keep their place when they show or hide.
+const centerOffset = (space: number, cells: number, indicatorSize: number): number =>
+  Math.max(0, Math.floor((space - cells) / 2) - indicatorSize);
 
 const newDefaultCell = (): table.Cell => ({
   key: id.create(),
@@ -133,7 +133,11 @@ export interface TableProps
   // context menu while editable is false. The callback receives the next visibility
   // value.
   onShowIndicatorsChange?: (next: boolean) => void;
-  /** Centers the table in its container. No effect on an axis it overflows. */
+  /**
+   * Centers the cells in the container. The indicators do not move them, unless the
+   * space beside the cells is too small to hold the indicators. No effect on an axis
+   * the table overflows.
+   */
   centered?: boolean;
   /** When defined, surfaces a Center / Align item in the context menu. */
   onCenteredChange?: (next: boolean) => void;
@@ -252,7 +256,7 @@ export const Table = ({
     />
   );
 
-  const { path, setState } = Aether.useLifecycle({
+  const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
     type: aetherTable.Table.TYPE,
     schema: aetherTable.Table.stateZ,
     initialState: { region: box.ZERO, visible },
@@ -260,11 +264,14 @@ export const Table = ({
 
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
 
-  const [region, setRegion] = useState<box.Box>(box.ZERO);
-  const canvasRef = Canvas.useRegion((b) => {
-    setRegion(b);
-    setState((s) => ({ ...s, region: b }));
-  });
+  // The browser reports a size right before it paints. React renders a store change
+  // before that paint and a state update after it, so state would draw a centered table
+  // at the top left for one frame.
+  const width = useSyncExternalStore(subscribe, () => box.width(getSnapshot().region));
+  const height = useSyncExternalStore(subscribe, () =>
+    box.height(getSnapshot().region),
+  );
+  const canvasRef = Canvas.useRegion((region) => setState((s) => ({ ...s, region })));
 
   const handleScroll = ({
     currentTarget: { scrollLeft, scrollTop },
@@ -483,7 +490,10 @@ export const Table = ({
   const indicatorSize = showIndicators ? Indicator.SIZE : 0;
   // One offset feeds the frame's translate and the canvas cell boxes.
   const liveOffset = centered
-    ? centerOffset(region, totalCol + indicatorSize, totalRow + indicatorSize)
+    ? {
+        x: centerOffset(width, totalCol, indicatorSize),
+        y: centerOffset(height, totalRow, indicatorSize),
+      }
     : xy.ZERO;
   // A live offset would slide a dragged edge out from under the cursor.
   const [held, setHeld] = useState<xy.XY | null>(null);
@@ -497,6 +507,17 @@ export const Table = ({
     };
     window.addEventListener("pointerup", release, { signal: listening.signal });
     window.addEventListener("pointercancel", release, { signal: listening.signal });
+  };
+  // A drag that ends on the blank space also clicks it, so a click counts only when its
+  // press was there too.
+  const pressedRef = useRef<EventTarget | null>(null);
+  const handlePress = ({ target }: React.PointerEvent) => {
+    pressedRef.current = target;
+  };
+  const handleBlankClick = ({ target, currentTarget }: React.MouseEvent) => {
+    if (target !== currentTarget || target !== pressedRef.current) return;
+    lastSelectedRef.current = null;
+    if (selected.length > 0) onSelectionChange?.([]);
   };
   const offset = centered ? (held ?? liveOffset) : xy.ZERO;
   const frameStyle =
@@ -534,7 +555,12 @@ export const Table = ({
           )}
         </>
       )}
-      <div className={CSS.BE("table-surface", "scroll")} onScroll={handleScroll}>
+      <div
+        className={CSS.BE("table-surface", "scroll")}
+        onScroll={handleScroll}
+        onPointerDownCapture={handlePress}
+        onClick={handleBlankClick}
+      >
         <div
           className={CSS.cls(
             CSS.B("table-frame"),
@@ -543,6 +569,7 @@ export const Table = ({
           )}
           style={frameStyle}
           onPointerDown={handlePointerDown}
+          onClick={handleBlankClick}
         >
           <Menu.ContextMenu menu={renderMenu} {...menuProps}>
             <table
