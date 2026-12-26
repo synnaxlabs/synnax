@@ -430,8 +430,13 @@ _TIMED: dict[str, tuple[list[sy.Series], list[sy.Series], list[list[int]]]] = {
     ),
     "past a later time series that ends first": (
         [_values([4.5], 3)],
-        [_stamps([10, 20, 30, 40]), _stamps([30], 2)],
+        [_stamps([10, 20, 30, 40]), _stamps([20], 1)],
         [[40]],
+    ),
+    "time series in descending order": (
+        [_values([1.5])],
+        [_stamps([30], 4), _stamps([20], 2), _stamps([10])],
+        [[10]],
     ),
     "a backfill with a higher stretch number": (
         [_values([1.5, 2.5], stretch=5), _values([4.5], 1, stretch=2)],
