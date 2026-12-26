@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package broker
+package hardware
 
 import (
 	"context"
 	"slices"
 
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
@@ -20,45 +22,49 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Integration is the name that a rack lists in its integrations when it runs MQTT.
-const Integration = "mqtt"
-
-// checkRack refuses a missing rack and a rack that does not run the MQTT integration.
-func (w Writer) checkRack(ctx context.Context, b Broker) error {
+// CheckRack checks the rack of an endpoint record. It returns an error wrapping
+// validate.ErrValidation when no rack has key, or when that rack does not run
+// integration.
+func CheckRack(
+	ctx context.Context,
+	tx gorp.Tx,
+	racks *rack.Service,
+	key rack.Key,
+	integration rack.Integration,
+) error {
 	var r rack.Rack
-	err := w.racks.NewRetrieve().
-		Where(rack.MatchKeys(b.Rack)).
-		Entry(&r).
-		Exec(ctx, w.tx)
+	err := racks.NewRetrieve().Where(rack.MatchKeys(key)).Entry(&r).Exec(ctx, tx)
 	if errors.Is(err, query.ErrNotFound) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"rack: rack %d does not exist",
-			b.Rack,
+			key,
 		)
 	}
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(r.Integrations, Integration) {
+	if !slices.Contains(r.Integrations, integration) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"rack: %s does not run the %s integration",
 			r.Name,
-			Integration,
+			integration,
 		)
 	}
 	return nil
 }
 
-// checkClientCertificate refuses a client certificate that is missing or holds no
-// private key.
-func (w Writer) checkClientCertificate(ctx context.Context, b Broker) error {
-	t, ok := b.Transport.Variant.(tls.TLSTransport)
-	if !ok {
-		return nil
-	}
-	err := tls.Validate(ctx, w.tx, w.certs, t.TLS)
+// CheckClientCertificate checks the client certificate in t, the TLS settings of the
+// transport of an endpoint record. It returns an error wrapping validate.ErrValidation
+// when the certificate does not exist or has no private key.
+func CheckClientCertificate(
+	ctx context.Context,
+	tx gorp.Tx,
+	certs *certificate.Service,
+	t tls.TLS,
+) error {
+	err := tls.Validate(ctx, tx, certs, t)
 	if errors.Is(err, query.ErrNotFound) {
 		return errors.Wrapf(
 			validate.ErrValidation,

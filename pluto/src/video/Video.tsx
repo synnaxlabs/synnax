@@ -49,7 +49,7 @@ const useOpenedTimeRange = (
   return opened.key === key ? opened.timeRange : undefined;
 };
 
-export interface VideoProps extends Omit<BaseProps, "telem" | "recording" | "range"> {
+export interface VideoProps extends Omit<BaseProps, "telem" | "range"> {
   /** Whether a dropped channel becomes the channel of the view. */
   editable?: boolean;
 }
@@ -116,12 +116,17 @@ export const Video = ({
     message != null ||
     result.variant === "loading" ||
     (range != null && timeRange == null);
-  const source = channel == null || waits ? undefined : { channel };
+  const telem =
+    channel == null || waits
+      ? undefined
+      : {
+          live: streamVideo({ channel }),
+          player: playVideo({ channel, start: timeRange?.start }),
+        };
   return (
     <Base
       {...dropProps}
-      telem={source && streamVideo(source)}
-      recording={source && playVideo({ ...source, start: timeRange?.start })}
+      telem={telem}
       range={timeRange}
       undoRedo={undoRedo}
       emptyContent={channel == null ? (emptyContent ?? notice) : notice}
