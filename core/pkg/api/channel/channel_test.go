@@ -909,7 +909,7 @@ var _ = Describe("Service", func() {
 			)
 			Expect(before.Count).To(Equal(channelSvc.CountLimited()))
 			createChannel(ctx, telem.Float32T)
-			idx := createStored(ctx, telem.TimestampT)
+			createStored(ctx, telem.TimestampT)
 			Expect(countLimited(AuthedCtx(ctx, u), apichannel.CountLimitedRequest{})).
 				To(Equal(apichannel.CountLimitedResponse{Count: before.Count + 1}))
 		})
