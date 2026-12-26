@@ -152,16 +152,16 @@ var _ = Describe("Late samples", func() {
 			Sync:        new(true),
 			SkipsLate:   new(true),
 		})
-		Expect(w.Write(at(w.Clocks, 10*s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks(), 10*s))).To(BeTrue())
 		person := open(ctx, writer.Config{
 			Keys:           valves[:1],
 			Start:          20 * s,
 			ControlSubject: control.Subject{Key: "person", Name: "person"},
 		})
-		Expect(person.Write(at(person.Clocks, 20*s))).To(BeTrue())
+		Expect(person.Write(at(person.Clocks(), 20*s))).To(BeTrue())
 		Expect(person.Close()).To(Succeed())
-		Expect(w.Write(at(w.Clocks, 20*s))).To(BeTrue())
-		Expect(w.Write(at(w.Clocks, 21*s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks(), 20*s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks(), 21*s))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10, 20, 21}))
 	})
@@ -199,7 +199,7 @@ var _ = Describe("Late samples", func() {
 				Start:          10 * s,
 				ControlSubject: control.Subject{Key: "person", Name: "person"},
 			})
-			Expect(person.Write(at(person.Clocks, 10*s))).To(BeTrue())
+			Expect(person.Write(at(person.Clocks(), 10*s))).To(BeTrue())
 			Expect(streamed()).To(Equal([]uint8{10}))
 			Expect(person.Close()).To(Succeed())
 			values := make([]uint8, len(write))
@@ -378,22 +378,22 @@ var _ = Describe("Late samples", func() {
 			var rel relay.Response
 			Eventually(ctx, db.writes.Outlet()).Should(Receive(&rel))
 			Expect(rel.Frame.Get(valves[0]).Series).To(HaveLen(1))
-			Expect(rel.Frame.Get(from.Clocks[valves[0]]).Series).To(HaveExactElements(
+			Expect(rel.Frame.Get(from.Clocks()[valves[0]]).Series).To(HaveExactElements(
 				MatchSeriesDataV(want),
 			))
 		}
-		Expect(w.Write(at(w.Clocks, 7*s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks(), 7*s))).To(BeTrue())
 		streamed(w, 7*s)
 		person := open(ctx, writer.Config{
 			Keys:           valves[:1],
 			Start:          10 * s,
 			ControlSubject: control.Subject{Key: "person", Name: "person"},
 		})
-		Expect(person.Write(at(person.Clocks, 10*s))).To(BeTrue())
+		Expect(person.Write(at(person.Clocks(), 10*s))).To(BeTrue())
 		streamed(person, 10*s)
 		Expect(person.Close()).To(Succeed())
 		for _, stamp := range []telem.TimeStamp{8 * s, 9 * s, 11 * s, 12 * s} {
-			Expect(w.Write(at(w.Clocks, stamp))).To(BeTrue())
+			Expect(w.Write(at(w.Clocks(), stamp))).To(BeTrue())
 			streamed(w, stamp)
 		}
 		Expect(w.Close()).To(Succeed())
@@ -404,10 +404,10 @@ var _ = Describe("Late samples", func() {
 		ctx SpecContext,
 	) {
 		w := open(ctx, writer.Config{Sync: new(true)})
-		Expect(w.Write(at(w.Clocks, 10*s, 10*s, 10*s))).To(BeTrue())
-		Expect(w.Write(at(w.Clocks, 11*s, 9*s, 11*s))).Error().
+		Expect(w.Write(at(w.Clocks(), 10*s, 10*s, 10*s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks(), 11*s, 9*s, 11*s))).Error().
 			To(MatchError(validate.ErrValidation))
-		Expect(w.Write(at(w.Clocks, 12*s, 12*s, 12*s))).Error().
+		Expect(w.Write(at(w.Clocks(), 12*s, 12*s, 12*s))).Error().
 			To(MatchError(validate.ErrValidation))
 		Expect(w.Close()).To(MatchError(validate.ErrValidation))
 	})

@@ -139,6 +139,15 @@ class TestArc:
         created = client.arcs.create(name=f"test-arc-{uuid4()}", mode="text")
         assert client.arcs.retrieve(key=[created.key], directories=uuid4()) == []
 
+    def test_retrieve_by_projects(self, client: sy.Synnax) -> None:
+        """Should create one name in two projects and return the Arc of one project."""
+        name = f"arc_{uuid4().hex}"
+        first, second = (client.projects.create(name=str(uuid4())) for _ in range(2))
+        arcs = [client.arcs.create(name=name, project=p.key) for p in (first, second)]
+        assert [a.project for a in arcs] == [first.key, second.key]
+        res = client.arcs.retrieve(name=[name], projects=second.key)
+        assert [a.key for a in res] == [arcs[1].key]
+
     def test_retrieve_name_operator(self, client: sy.Synnax) -> None:
         """Should retrieve the Arcs whose name matches an operator."""
         prefix = f"test-arc-op-{uuid4()}"

@@ -28,8 +28,6 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
-	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
-	"github.com/synnaxlabs/synnax/cmd/listener"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
@@ -292,11 +290,34 @@ func Lookup() (installation.Installation, bool, error) {
 	if err != nil {
 		return installation.Installation{}, false, err
 	}
-	data, err := dataDir(args, props["WorkingDirectory"])
+	data, err := startDir(
+		args,
+		props["WorkingDirectory"],
+		cmdstart.FlagData,
+		cmdstart.AddDataFlag,
+	)
 	if err != nil {
 		return installation.Installation{}, false, err
 	}
 	return installation.Installation{Binary: binary, Data: data}, true, nil
+}
+
+// CertsDir returns the certificate directory of the Core service on this host, or an
+// empty string when none is installed. It reads it where Lookup reads the data
+// directory.
+func CertsDir() (string, error) {
+	if _, installed, err := Lookup(); err != nil || !installed {
+		return "", err
+	}
+	props, err := show("WorkingDirectory")
+	if err != nil {
+		return "", err
+	}
+	_, args, err := execStart()
+	if err != nil {
+		return "", err
+	}
+	return startDir(args, props["WorkingDirectory"], cert.FlagCertsDir, cert.AddFlags)
 }
 
 // systemdOffline reports whether systemd does not manage this host, such as in a
@@ -387,29 +408,33 @@ func unescape(s string) (string, string, error) {
 	return "", "", strconv.ErrSyntax
 }
 
-// dataDir returns the data directory of a `synnax start` with the given arguments in
-// the working directory workDir.
-func dataDir(args []string, workDir string) (string, error) {
+// startDir returns the directory that the given flag names in a `synnax start` with the
+// given arguments in the working directory workDir. addFlag adds the flag to a command.
+func startDir(
+	args []string,
+	workDir, flag string,
+	addFlag func(*cobra.Command),
+) (string, error) {
 	cmd := &cobra.Command{
 		FParseErrWhitelist: cobra.FParseErrWhitelist{
 			UnknownFlagsHandling: pflag.IgnoreUnknownFlag,
 		},
 	}
-	cmdstart.AddDataFlag(cmd)
+	addFlag(cmd)
 	config := cmd.Flags().String("config", "", "")
 	if err := cmd.ParseFlags(args); err != nil {
 		return "", errors.Wrapf(err, "failed to read the flags of service %s", name)
 	}
-	data := cmd.Flags().Lookup(cmdstart.FlagData)
-	dir := data.Value.String()
-	if !data.Changed && *config != "" {
+	set := cmd.Flags().Lookup(flag)
+	dir := set.Value.String()
+	if !set.Changed && *config != "" {
 		v := viper.New()
 		v.SetConfigFile(*config)
-		if err := v.ReadInConfig(); err != nil {
+		if err := cmdstart.ReadConfigFile(v); err != nil {
 			return "", errors.Wrap(err, "failed to read service configuration")
 		}
-		if v.IsSet(cmdstart.FlagData) {
-			dir = v.GetString(cmdstart.FlagData)
+		if v.IsSet(flag) {
+			dir = v.GetString(flag)
 		}
 	}
 	if filepath.IsAbs(dir) {
@@ -431,37 +456,11 @@ type StatusInfo struct {
 	ProcessID int
 	// ExitStatus is the exit status of the last Core process.
 	ExitStatus int
-	// ConfigPath is the path of the config file of the service.
-	ConfigPath string
-	// DataDir is the data directory in the config file.
-	DataDir string
-	// LogFile is the log file in the config file.
-	LogFile string
-	// CertsDir is the certificate directory in the config file.
-	CertsDir string
-	// Listen is the listen address in the config file.
-	Listen string
-	// Insecure is true when the config file turns off TLS.
-	Insecure bool
-	// ConfigError is the error from reading the config file, if any.
-	ConfigError error
+	configInfo
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{ConfigPath: ConfigPath()}
-	if _, err := os.Stat(info.ConfigPath); err == nil {
-		v := viper.New()
-		v.SetConfigFile(info.ConfigPath)
-		if err = v.ReadInConfig(); err != nil {
-			info.ConfigError = err
-		} else {
-			info.DataDir = v.GetString(cmdstart.FlagData)
-			info.LogFile = v.GetString(cmdinst.FlagLogFilePath)
-			info.CertsDir = v.GetString(cert.FlagCertsDir)
-			info.Listen = v.GetString(listener.FlagListen)
-			info.Insecure = v.GetBool(cmdstart.FlagInsecure)
-		}
-	}
+	info := StatusInfo{configInfo: readConfigInfo()}
 	props, err := show(
 		"LoadState",
 		"ActiveState",

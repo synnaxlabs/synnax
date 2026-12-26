@@ -12,17 +12,13 @@
 package service
 
 import (
-	"io/fs"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
-	"github.com/synnaxlabs/synnax/cmd/cert"
-	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
-	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
-	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	certificate "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
@@ -50,34 +46,12 @@ type StatusInfo struct {
 	Hold *installation.Hold
 	// Update is the last update that `synnax update` wrote, or nil when there is none.
 	Update *installation.Update
-	// ConfigPath is the path of the config file of the service.
-	ConfigPath string
-	// DataDir is the data directory in the config file.
-	DataDir string
-	// LogFile is the log file in the config file.
-	LogFile string
-	// CertsDir is the certificate directory in the config file.
-	CertsDir string
-	// Listen is the listen address in the config file.
-	Listen string
-	// Insecure is true when the config file turns off TLS.
-	Insecure bool
-	// ConfigError is the error from reading the config file, if any.
-	ConfigError error
+	configInfo
 }
 
-// readFiles sets the fields that come from the config file and the state folder dir.
-// The caller sets ConfigPath and ProcessID first.
-func (i *StatusInfo) readFiles(dir string) (err error) {
-	v := viper.New()
-	v.SetConfigFile(i.ConfigPath)
-	if i.ConfigError = v.ReadInConfig(); i.ConfigError == nil {
-		i.DataDir = v.GetString(cmdstart.FlagData)
-		i.LogFile = v.GetString(cmdinst.FlagLogFilePath)
-		i.CertsDir = v.GetString(cert.FlagCertsDir)
-		i.Listen = v.GetString(listener.FlagListen)
-		i.Insecure = v.GetBool(cmdstart.FlagInsecure)
-	}
+// readState sets the fields that come from the state folder dir. The caller sets
+// ProcessID first.
+func (i *StatusInfo) readState(dir string) (err error) {
 	if i.Hold, err = launch.Held(dir, core()); err != nil {
 		return err
 	}
@@ -120,7 +94,7 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 			formatCore(c, *info.Core, info.ProcessID > 0)
 		}
 	}
-	formatConfig(c, info)
+	formatConfig(c, info.configInfo)
 	// The last errors help to find why the Core does not run.
 	if info.Installed && info.ProcessID == 0 && info.LogFile != "" {
 		lines, err := readRecentLogs(info.LogFile, 10)
@@ -154,7 +128,7 @@ func formatUpdate(c *cobra.Command, update *installation.Update) {
 	c.Printf(
 		"Update:  Core %s waits until nothing records. `synnax update cancel` ends "+
 			"the wait.\n",
-		launch.Printable(*update.To),
+		installation.Printable(*update.To),
 	)
 }
 
@@ -170,7 +144,7 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		c.Printf("Step:    %s\n", launch.StepText(core.Step))
 	}
 	if core.Cause != nil {
-		c.Printf("Cause:   %s\n", launch.Printable(core.Cause.Base().Message))
+		c.Printf("Cause:   %s\n", installation.Printable(core.Cause.Base().Message))
 	}
 	if !running {
 		return
@@ -181,55 +155,58 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 			encrypted = "encrypted"
 		}
 		hostPort := net.HostPort(
-			net.Address{Host: address.Host, Port: &address.Port},
+			net.Address{
+				Host: lo.FromPtrOr(address.NetworkHost, address.Host),
+				Port: &address.Port,
+			},
 			0,
 		)
 		c.Printf("Address: %s (%s)\n", hostPort, encrypted)
 	}
-	if core.Phase != installation.PhaseRunning {
-		return
+	formatAuthority(c, core.Ca)
+	if core.Phase == installation.PhaseRunning {
+		formatActivities(c, core)
+	}
+}
+
+// formatActivities prints what the Core records, and whether it saves that.
+func formatActivities(c *cobra.Command, core installation.State) {
+	title := "Recording:"
+	if core.DiskFull {
+		title = "Not saved:"
+		c.Printf(
+			"Disk:    Full. Data is not being saved. Free space on the disk that holds "+
+				"%s.\n",
+			core.Data,
+		)
 	}
 	if len(core.Activities) == 0 {
 		c.Println("Recording: Nothing")
 		return
 	}
-	c.Println("Recording:")
+	c.Println(title)
 	for _, activity := range core.Activities {
 		kind := "Client"
 		if activity.Type() == installation.TaskActivityType {
 			kind = "Task  "
 		}
-		c.Printf("  %s  %s\n", kind, launch.Printable(activity.Base().Name))
+		c.Printf("  %s  %s\n", kind, installation.Printable(activity.Base().Name))
 	}
 }
 
-func formatConfig(c *cobra.Command, info StatusInfo) {
-	c.Println()
-	c.Println("Configuration:")
-	c.Printf("  Config file:  %s\n", info.ConfigPath)
-	switch {
-	case errors.Is(info.ConfigError, fs.ErrPermission):
-		c.Println("  (Only an administrator can read it)")
-	case errors.Is(info.ConfigError, fs.ErrNotExist):
-		c.Println("  (No config file found)")
-	case info.ConfigError != nil:
-		c.Printf("  (Error reading config: %v)\n", info.ConfigError)
-	case info.DataDir == "" && info.LogFile == "":
-		c.Println("  (No settings found)")
-	default:
-		if info.DataDir != "" {
-			c.Printf("  Data dir:     %s\n", info.DataDir)
-		}
-		if info.LogFile != "" {
-			c.Printf("  Log file:     %s\n", info.LogFile)
-		}
-		if info.CertsDir != "" {
-			c.Printf("  Certs dir:    %s\n", info.CertsDir)
-		}
-		if info.Listen != "" {
-			c.Printf("  Listen:       %s\n", info.Listen)
-		}
-		c.Printf("  Insecure:     %t\n", info.Insecure)
+// formatAuthority prints the code of the certificate authority, and what is wrong with
+// its dates.
+func formatAuthority(c *cobra.Command, ca *installation.Authority) {
+	if ca == nil {
+		return
+	}
+	code, err := certificate.Code(ca.Fingerprint)
+	if err != nil {
+		code = "Not available: " + err.Error()
+	}
+	c.Printf("Certificate code: %s\n", code)
+	if warning := ca.Warning(time.Now()); warning != "" {
+		c.Println("Warning: " + warning)
 	}
 }
 

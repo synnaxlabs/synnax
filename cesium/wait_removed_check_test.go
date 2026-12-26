@@ -94,19 +94,13 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 	writeIndexes := func(ctx SpecContext, keys ...cesium.ChannelKey) {
 		GinkgoHelper()
 		for _, key := range keys {
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{key},
-				Clock:    key,
-				Start:    telem.SecondTS,
-				Types: testutil.Types(testutil.Channel{
+			Expect(commitOn(
+				ctx, db, key, telem.SecondTS,
+				testutil.Types(testutil.Channel{
 					Key: key, IsIndex: true, DataType: telem.TimestampT,
 				}),
-			}))
-			MustSucceed2(w.Write(
-				ctx, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)), nil,
-			))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+				telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)),
+			)).To(Succeed())
 		}
 	}
 	wait := func(ctx SpecContext, key cesium.ChannelKey) chan error {

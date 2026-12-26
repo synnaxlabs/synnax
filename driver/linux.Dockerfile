@@ -13,10 +13,10 @@
 # find it, so archives index the LTO objects they hold. CI pushes this image to
 # ghcr.io/synnaxlabs/driver-builder, so a build needs the PPA only when this file
 # changes.
-FROM ubuntu:22.04@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde
+FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
 
-ARG BAZELISK_VERSION=1.30.0
-ARG BAZELISK_SHA256=a248ae2b2b62b5baebb748f6fba7203bff1a27e5d01b55399a8406744cb539e8
+ARG BAZELISK_VERSION=1.31.0
+ARG BAZELISK_SHA256=37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
 
 # ppa.launchpadcontent.net returns 503 for package files in a Launchpad outage, so the
 # PPA comes from ppa.launchpad.net. HTTP is safe, as APT checks the signed InRelease.

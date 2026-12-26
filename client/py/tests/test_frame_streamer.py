@@ -8,42 +8,23 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
-import json
 import logging
-import threading
 import time
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager, suppress
-from typing import Any
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
+from typing import Any, override
 from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
 import pytest
-from pydantic import BaseModel
-from websockets.asyncio.server import ServerConnection, serve
-from websockets.exceptions import ConnectionClosed
 
 import synnax as sy
-from freighter import (
-    EOF,
-    URL,
-    AsyncMiddleware,
-    AsyncStream,
-    AsyncWebsocketClient,
-    Middleware,
-    Stream,
-    UnaryClient,
-)
-from synnax.channel.retrieve import Retriever
-from synnax.framer.adapter import ReadFrameAdapter
-from synnax.framer.client import Client as FramerClient
-from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR
+from freighter import EOF
 from synnax.framer.streamer import AsyncStreamer
 from tests.channel import assert_eventually_channels_are_found, create_stored
-from tests.framer import FakeUnaryClient, SlowUnaryClient, framer_client
-from x.codec import Codec, JSONCodec
-from x.exceptions import Registry
+from tests.fake_core import FakeCore, connect
+from tests.framer import ChannelUnaryClient, HeldUnaryClient, SlowUnaryClient
 from x.strings import random_name
 
 # Seconds to wait for a written sample to come back through the streamer.
@@ -199,94 +180,63 @@ class TestStreamer:
                             assert frame.time(data.name)[0] == ts
                             assert frame[data.name][0] == value
 
+    @pytest.mark.parametrize(
+        ("excluded", "group", "delivered"),
+        [(42, 42, False), (99, 42, True), (0, 0, True)],
+    )
     def test_exclude_groups(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
+        self,
+        excluded: int,
+        group: int,
+        delivered: bool,
+        virtual_channel: sy.Channel,
+        client: sy.Synnax,
     ) -> None:
-        """Should filter out frames from a writer whose group matches exclude_groups"""
-        group_id = 42
-        with client.open_streamer(virtual_channel.key, exclude_groups=[group_id]) as s:
-            with client.open_writer(
-                sy.Timestamp.now(),
-                virtual_channel.key,
-                group=group_id,
-            ) as w:
-                data = np.random.rand(10).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=0.5)
-                assert frame is None
-
-    def test_exclude_groups_non_matching(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should deliver frames from a writer whose group does not match
-        exclude_groups"""
-        with client.open_streamer(virtual_channel.key, exclude_groups=[99]) as s:
-            with client.open_writer(
-                sy.Timestamp.now(),
-                virtual_channel.key,
-                group=42,
-            ) as w:
-                data = np.random.rand(10).astype(np.float64)
-                assert_streams(s, w, virtual_channel.key, data)
-
-    def test_exclude_groups_zero_group_always_delivered(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should deliver frames from a writer with group=0 even if 0 is in
-        exclude_groups"""
-        with client.open_streamer(virtual_channel.key, exclude_groups=[0]) as s:
-            with client.open_writer(
-                sy.Timestamp.now(),
-                virtual_channel.key,
-            ) as w:
-                data = np.random.rand(10).astype(np.float64)
-                assert_streams(s, w, virtual_channel.key, data)
+        """Should leave out the frames of a writer in an excluded group. No group is
+        group 0, which cannot be excluded."""
+        key = virtual_channel.key
+        with (
+            client.open_streamer(key, exclude_groups=[excluded]) as s,
+            client.open_writer(sy.Timestamp.now(), key, group=group) as w,
+        ):
+            w.write({key: SAMPLES})
+            frame = s.read(timeout=READ_TIMEOUT if delivered else 0.5)
+        if delivered:
+            assert frame is not None
+            assert list(frame[key]) == SAMPLES
+        else:
+            assert frame is None
 
     def test_open_streamer_no_channels(self, client: sy.Synnax) -> None:
         """Should not throw an exception when a streamer is opened with no channels"""
         with client.open_streamer([]) as s:
             assert s.read(timeout=0.1) is None
 
-    def test_open_streamer_channel_not_found(self, client: sy.Synnax) -> None:
-        """Should throw an exception when a streamer is opened with an unknown
-        channel
-        """
-        with pytest.raises(sy.NotFoundError), client.open_streamer([123]):
+    @pytest.mark.parametrize("keys", [[123], [0, 0, 0]])
+    def test_open_streamer_channel_not_found(
+        self, keys: list[int], client: sy.Synnax
+    ) -> None:
+        """Should refuse to open on a key that no channel has"""
+        with pytest.raises(sy.NotFoundError), client.open_streamer(keys):
             pass
 
-    def test_open_streamer_channel_key_zero(self, client: sy.Synnax) -> None:
-        """Should throw an exception when a streamer is opened with a channel key of
-        zero"""
-        with pytest.raises(sy.NotFoundError), client.open_streamer([0, 0, 0]):
-            pass
-
+    @pytest.mark.parametrize(
+        ("opened", "updates"),
+        [(False, [True]), (True, [True]), (True, [False, True])],
+        ids=["from no channel", "same channel", "after no channel"],
+    )
     def test_update_channels(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
+        self,
+        opened: bool,
+        updates: list[bool],
+        virtual_channel: sy.Channel,
+        client: sy.Synnax,
     ) -> None:
-        """Should update the list of channels to stream"""
-        with client.open_streamer([]) as s:
-            s.update_channels([virtual_channel.key])
-            frame = read_while_writing(client, s, virtual_channel)
-            assert frame is not None
-            assert np.array_equal(frame[virtual_channel.key], [1.0])
-
-    def test_update_same_channels(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should read frames after setting the channels the streamer already has"""
-        with client.open_streamer(virtual_channel.key) as s:
-            s.update_channels([virtual_channel.key])
-            frame = read_while_writing(client, s, virtual_channel)
-            assert frame is not None
-            assert np.array_equal(frame[virtual_channel.key], [1.0])
-
-    def test_update_channels_after_none(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should read frames of the channels set after an empty set of channels"""
-        with client.open_streamer(virtual_channel.key) as s:
-            s.update_channels([])
-            s.update_channels([virtual_channel.key])
+        """Should read the frames of the channel that the last update holds"""
+        channels = {True: [virtual_channel.key], False: []}
+        with client.open_streamer(channels[opened]) as s:
+            for update in updates:
+                s.update(channels[update])
             frame = read_while_writing(client, s, virtual_channel)
             assert frame is not None
             assert np.array_equal(frame[virtual_channel.key], [1.0])
@@ -317,7 +267,7 @@ class TestStreamer:
                     if i % 50 == 0:
                         c = int((i % 150) / 50) + 1
                         curr_channels = channel_names[:c]
-                        s.update_channels(curr_channels)
+                        s.update(curr_channels)
                     frm = s.read(timeout=1)
                     assert frm is not None
                     for channel in curr_channels:
@@ -329,20 +279,12 @@ class TestStreamer:
     # The upper bound only catches a read that ignores its timeout. A loaded CI runner
     # can wake a 0.1 s wait 0.15 s late, so a tight bound tests the scheduler. Windows
     # can end a timed wait up to one 15.6 ms timer tick early.
-    def test_timeout_seconds(self, client: sy.Synnax) -> None:
+    @pytest.mark.parametrize("timeout", [0.1, 100 * sy.TimeSpan.MILLISECOND])
+    def test_timeout(self, timeout: float | sy.TimeSpan, client: sy.Synnax) -> None:
         """Should return None once the timeout elapses"""
         with client.open_streamer([]) as s:
             start = time.monotonic()
-            f = s.read(timeout=0.1)
-            elapsed = time.monotonic() - start
-            assert f is None
-            assert 0.1 - 0.016 <= elapsed < 1
-
-    def test_timeout_timespan(self, client: sy.Synnax) -> None:
-        """Should return None once a TimeSpan timeout elapses"""
-        with client.open_streamer([]) as s:
-            start = time.monotonic()
-            f = s.read(timeout=100 * sy.TimeSpan.MILLISECOND)
+            f = s.read(timeout=timeout)
             elapsed = time.monotonic() - start
             assert f is None
             assert 0.1 - 0.016 <= elapsed < 1
@@ -403,16 +345,6 @@ class TestStreamer:
             with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
                 assert self._count_frames(s, w, virtual_channel.key, n) == n
 
-    def test_downsample_negative(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        with pytest.raises(
-            sy.ValidationError,
-            match="downsample_factor must be between 0 and 4294967295",
-        ):
-            with client.open_streamer(virtual_channel.key, downsample_factor=-1):
-                ...
-
     @pytest.mark.multi_node
     def test_multi_node_stream_case_1(self) -> None:
         client = _connect_to_node(9090)
@@ -456,42 +388,18 @@ def _assert_streams_across_nodes(reader: sy.Synnax, writer: sy.Synnax) -> None:
 @pytest.mark.framer
 class TestAsyncStreamer:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("downsample_factor", "expected"),
-        [
-            (1, SAMPLES),
-            (2, [1.0, 3.0, 5.0, 7.0, 9.0]),
-            (10, [1.0]),
-            (20, [1.0]),
-        ],
-    )
-    async def test_basic_stream(
-        self,
-        downsample_factor: int,
-        expected: list[float],
-        virtual_channel: sy.Channel,
-        client: sy.Synnax,
-    ) -> None:
-        """Should downsample a streamed frame by the given factor."""
-        with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
-            async with await client.open_async_streamer(
-                virtual_channel.key, downsample_factor=downsample_factor
-            ) as s:
-                w.write(pd.DataFrame({virtual_channel.key: SAMPLES}))
-                async with asyncio.timeout(READ_TIMEOUT):
-                    frame = await s.read()
-                assert np.array_equal(frame[virtual_channel.key], expected)
-
-    @pytest.mark.asyncio
-    async def test_downsample_negative(
+    async def test_downsample(
         self, virtual_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        """Should reject a negative downsample factor."""
-        with pytest.raises(
-            sy.ValidationError,
-            match="downsample_factor must be between 0 and 4294967295",
-        ):
-            await client.open_async_streamer(virtual_channel.key, downsample_factor=-1)
+        """Should keep every downsample_factor-th sample of a written frame."""
+        with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
+            async with await client.open_async_streamer(
+                virtual_channel.key, downsample_factor=2
+            ) as s:
+                w.write({virtual_channel.key: SAMPLES})
+                async with asyncio.timeout(READ_TIMEOUT):
+                    frame = await s.read()
+                assert np.array_equal(frame[virtual_channel.key], SAMPLES[::2])
 
     @pytest.mark.asyncio
     async def test_timed_out_reads_lose_no_frame(
@@ -518,7 +426,7 @@ class TestAsyncStreamer:
         """Should stream the new channels after an update."""
         with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
             async with await client.open_async_streamer([]) as s:
-                await s.update_channels(virtual_channel.key)
+                await s.update(virtual_channel.key)
                 frame: sy.Frame | None = None
                 # The Core applies the update at some time after the call returns.
                 async with asyncio.timeout(READ_TIMEOUT):
@@ -532,7 +440,7 @@ class TestAsyncStreamer:
         """Should raise NotFoundError for a channel that does not exist."""
         async with await client.open_async_streamer([]) as s:
             with pytest.raises(sy.NotFoundError):
-                await s.update_channels([123])
+                await s.update([123])
 
 
 @pytest.mark.framer
@@ -552,432 +460,207 @@ class TestAsyncStreamerClose:
         await asyncio.sleep(0.1)
         await s.close()
 
-
-# The response that acknowledges an open, and a frame with no samples.
-_EMPTY: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-
-
-class _FakeStream[S: BaseModel]:
-    """Replays responses as the Core sends them."""
-
-    def __init__(
-        self,
-        res_t: type[S],
-        responses: list[dict[str, Any]],
-        sent: list[BaseModel],
-    ) -> None:
-        self._res_t = res_t
-        self._responses = responses
-        self._sent = sent
-
-    def send(self, request: BaseModel) -> None:
-        self._sent.append(request)
-
-    def receive(self, *, timeout: float | None = None) -> S:
-        if len(self._responses) == 0:
-            raise TimeoutError
-        return self._res_t.model_validate(self._responses.pop(0))
-
-    def received(self) -> bool:
-        return False
-
-    def close_send(self) -> None:
-        pass
-
-    def close(self) -> None:
-        pass
-
-
-class _FakeAsyncStream[S: BaseModel]:
-    """Replays responses as the Core sends them."""
-
-    def __init__(
-        self,
-        res_t: type[S],
-        responses: list[dict[str, Any]],
-        sent: list[BaseModel],
-    ) -> None:
-        self._res_t = res_t
-        self._responses = responses
-        self._sent = sent
-
-    async def send(self, request: BaseModel) -> None:
-        self._sent.append(request)
-
-    async def receive(self, *, timeout: float | None = None) -> S:
-        if len(self._responses) == 0:
-            raise TimeoutError
-        return self._res_t.model_validate(self._responses.pop(0))
-
-    def received(self) -> bool:
-        return False
-
-    async def close_send(self) -> None:
-        pass
-
-    async def close(self) -> None:
-        pass
-
-
-class _FakeAsyncStreamClient:
-    def __init__(self, responses: list[dict[str, Any]]) -> None:
-        self._responses = responses
-        self.sent: list[BaseModel] = []
-
-    def use(self, *middleware: AsyncMiddleware) -> None:
-        pass
-
-    def with_codec(self, codec: Codec) -> "_FakeAsyncStreamClient":
-        return self
-
-    async def stream[Q: BaseModel, R: BaseModel](
-        self, target: str, req_t: type[Q], res_t: type[R]
-    ) -> AsyncStream[Q, R]:
-        return _FakeAsyncStream(res_t, self._responses, self.sent)
-
-
-class _FakeStreamClient:
-    def __init__(self, responses: list[dict[str, Any]]) -> None:
-        self._responses = responses
-        self.sent: list[BaseModel] = []
-
-    def use(self, *middleware: Middleware) -> None:
-        pass
-
-    def with_codec(self, codec: Codec) -> "_FakeStreamClient":
-        return self
-
-    def stream[Q: BaseModel, R: BaseModel](
-        self, target: str, req_t: type[Q], res_t: type[R]
-    ) -> Stream[Q, R]:
-        return _FakeStream(res_t, self._responses, self.sent)
-
-
-class _BlockedUnaryClient:
-    """Answers a channel retrieve with the channels of its keys. A retrieve of channel 1
-    sets started, then waits for release.
-    """
-
-    def __init__(self) -> None:
-        self.started = threading.Event()
-        self.release = threading.Event()
-
-    def use(self, *middleware: Middleware) -> None:
-        pass
-
-    def send[Q: BaseModel, R: BaseModel](
-        self,
-        target: str,
-        req: Q,
-        res_t: type[R],
-        *,
-        params: dict[str, str] | None = None,
-    ) -> R:
-        keys = req.model_dump()["where"]["key"]["in_"]
-        if 1 in keys:
-            self.started.set()
-            assert self.release.wait(READ_TIMEOUT)
-        return res_t.model_validate(
-            {
-                "channels": [
-                    {"key": k, "name": f"ch{k}", "data_type": "float64"} for k in keys
-                ]
-            }
-        )
-
-
-def _fake_framer_client(
-    responses: list[dict[str, Any]], unary: UnaryClient | None = None
-) -> FramerClient:
-    return framer_client(
-        stream_client=_FakeStreamClient(responses),
-        async_client=_FakeAsyncStreamClient(responses),
-        unary=unary or FakeUnaryClient(),
-    )
-
-
-@pytest.mark.framer
-@pytest.mark.streamer
-class TestAsyncStreamerOpen:
     @pytest.mark.asyncio
-    async def test_slow_channel_retrieve(self) -> None:
-        """Should keep the event loop running while the channel retrieve waits."""
-        empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        unary = SlowUnaryClient()
-        client = _fake_framer_client([empty], unary)
-        await client.open_async_streamer(1)
-        assert unary.answers == [True]
-
-    @pytest.mark.asyncio
-    async def test_canceled_open(self) -> None:
-        """Should free the connection at once when the open is canceled while the Core
-        hangs."""
-        async with _serve_streamer(hang=True) as (s, server):
-            opening = asyncio.create_task(s._open())
-            async with asyncio.timeout(5):
-                await server.hung.wait()
-            opening.cancel()
-            # Less than the time that the closing handshake waits for the Core.
-            _, waiting = await asyncio.wait([opening], timeout=5)
-            server.resume()
-            assert not waiting
-            assert opening.cancelled()
-            async with asyncio.timeout(5):
-                await server.closed.wait()
-
-
-@pytest.mark.framer
-@pytest.mark.streamer
-@pytest.mark.asyncio
-class TestAsyncStreamerOptions:
-    async def _open(
-        self, responses: list[dict[str, Any]], unary: UnaryClient | None = None
-    ) -> tuple[AsyncStreamer, _FakeAsyncStreamClient]:
-        client = _FakeAsyncStreamClient(responses)
-        s = AsyncStreamer(
-            client=client,
-            adapter=ReadFrameAdapter(Retriever(client=unary or SlowUnaryClient())),
-            downsample_factor=2,
-            throttle_rate=5,
-            exclude_groups=[3],
-        )
-        await s._open()
-        return s, client
-
-    async def test_read_timeout(self) -> None:
-        """Should return None when no frame arrives within the timeout."""
-        s, _ = await self._open([_EMPTY, _EMPTY])
-        assert await s.read(timeout=1) is not None
-        assert await s.read(timeout=0) is None
-
-    async def test_read_timeout_after_missed(self) -> None:
-        """Should return None when only a missed marker arrives."""
-        s, _ = await self._open([_EMPTY, {**_EMPTY, "missed": True}])
-        assert await s.read(timeout=10 * sy.TimeSpan.MILLISECOND) is None
-
-    async def test_close_timeout(self) -> None:
-        """Should raise TimeoutError when the Core does not acknowledge the close."""
-        s, _ = await self._open([_EMPTY])
-        with pytest.raises(TimeoutError):
-            await s.close(timeout=0.1)
-
-    async def test_update_channels(self) -> None:
-        """Should send the new channels with the same options, and keep the event loop
-        running while the channel retrieve waits."""
-        unary = SlowUnaryClient()
-        s, client = await self._open([_EMPTY], unary)
-        await s.update_channels(1)
-        assert unary.answers == [True]
-        opened, updated = (r.model_dump() for r in client.sent)
-        assert updated == {**opened, "keys": [1], "missed_requested": False}
-
-    async def test_overlapping_updates(self) -> None:
-        """Should apply overlapping updates in call order when the first retrieve is
-        slower."""
-        unary = _BlockedUnaryClient()
-        s, client = await self._open([_EMPTY], unary)
-        first = asyncio.create_task(s.update_channels(1))
-        assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
-        second = asyncio.create_task(s.update_channels(2))
-        # Gives the second update time to overtake the first.
-        await asyncio.sleep(0.1)
-        unary.release.set()
-        await asyncio.gather(first, second)
-        assert [r.model_dump()["keys"] for r in client.sent] == [[], [1], [2]]
-
-    async def test_canceled_update(self) -> None:
-        """Should leave the channels as they are when an update is canceled, and let the
-        next update run."""
-        unary = _BlockedUnaryClient()
-        s, client = await self._open([_EMPTY], unary)
-        update = asyncio.create_task(s.update_channels(1))
-        assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
-        update.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await update
-        async with asyncio.timeout(READ_TIMEOUT):
-            await s.update_channels(2)
-        unary.release.set()
-        assert [r.model_dump()["keys"] for r in client.sent] == [[], [2]]
-
-    async def test_read_and_close_during_update(self) -> None:
-        """Should read and close while an update waits for its retrieve."""
-        unary = _BlockedUnaryClient()
-        s, _ = await self._open([_EMPTY, _EMPTY], unary)
-        update = asyncio.create_task(s.update_channels(1))
-        assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
-        async with asyncio.timeout(1):
-            assert await s.read() is not None
-            with pytest.raises(TimeoutError):
-                await s.close(timeout=0.1)
-        assert not update.done()
-        unary.release.set()
-        await update
-
-    async def test_read_after_update(self) -> None:
-        """Should drop the channels of a frame that the Core sent before it applied the
-        update."""
-        late = {
-            "frame": {
-                "keys": [1, 2],
-                "series": [
-                    {"data_type": "float64", "data": sy.Series([float(k)]).data}
-                    for k in (1, 2)
-                ],
-            }
-        }
-        s, _ = await self._open([_EMPTY, late])
-        await s.update_channels(1)
-        frame = await s.read()
-        assert frame.channels == [1]
-        assert list(frame[1]) == [1]
-
-
-class _StreamServer:
-    """Plays the Core for one streamer that gets no frames. With hang, it stops at the
-    first request and sets hung."""
-
-    def __init__(self, *, hang: bool) -> None:
-        self._hang = hang
-        self.hung = asyncio.Event()
-        self.closed = asyncio.Event()
-        self._ws: ServerConnection | None = None
-
-    async def handle(self, ws: ServerConnection) -> None:
-        self._ws = ws
-        # A client that drops the connection fails the next send.
-        with suppress(ConnectionClosed):
-            await self._answer(ws)
-        await ws.wait_closed()
-        self.closed.set()
-
-    async def _answer(self, ws: ServerConnection) -> None:
-        await self._send(ws, {"type": "open"})
-        async for msg in ws:
-            if json.loads(msg)["type"] == "close":
-                await self._send(ws, {"type": "close", "payload": _EMPTY})
-                break
-            if self._hang:
-                self.stall()
-                self.hung.set()
-                return
-            await self._send(ws, {"type": "data", "payload": _EMPTY})
-
-    def stall(self) -> None:
-        """Stops the server from reading, as a Core that hangs does."""
-        assert self._ws is not None
-        self._ws.transport.pause_reading()
-
-    def resume(self) -> None:
-        assert self._ws is not None
-        self._ws.transport.resume_reading()
-
-    async def _send(self, ws: ServerConnection, msg: dict[str, Any]) -> None:
-        await ws.send(bytes([LOW_PERF_SPECIAL_CHAR]) + json.dumps(msg).encode())
-
-
-@asynccontextmanager
-async def _serve_streamer(
-    *, hang: bool = False
-) -> AsyncGenerator[tuple[AsyncStreamer, _StreamServer]]:
-    """Opens an async streamer on a _StreamServer. With hang, the caller opens it."""
-    server = _StreamServer(hang=hang)
-    async with serve(server.handle, "127.0.0.1", 0) as srv:
-        port = next(iter(srv.sockets)).getsockname()[1]
-        s = AsyncStreamer(
-            client=AsyncWebsocketClient(
-                encoder=JSONCodec(),
-                registry=Registry(),
-                base_url=URL(host="127.0.0.1", port=port),
-            ),
-            adapter=ReadFrameAdapter(Retriever(client=FakeUnaryClient())),
-            downsample_factor=1,
-        )
-        if not hang:
-            await s._open()
-        yield s, server
-
-
-@pytest.mark.framer
-@pytest.mark.streamer
-@pytest.mark.asyncio
-class TestAsyncStreamerCloseDuringRead:
-    async def test_waiting_read(self) -> None:
-        """Should raise EOF from the waiting read, and free the connection."""
-        async with _serve_streamer() as (s, server):
-            reader = asyncio.create_task(s.read())
-            await asyncio.sleep(0.05)
-            async with asyncio.timeout(5):
-                await s.close()
-                with pytest.raises(EOF):
-                    await reader
-                await server.closed.wait()
-                await s.close()
-
-    async def test_waiting_loop(self) -> None:
-        """Should end an async for loop that waits for a frame."""
-        async with _serve_streamer() as (s, _):
-
-            async def read() -> int:
-                return len([f async for f in s])
-
-            reader = asyncio.create_task(read())
-            await asyncio.sleep(0.05)
-            async with asyncio.timeout(5):
-                await s.close()
-                assert await reader == 0
-
-    async def test_canceled_read(self) -> None:
-        """Should close while a canceled read has not stopped yet."""
-        async with _serve_streamer() as (s, server):
-            reader = asyncio.create_task(s.read())
-            await asyncio.sleep(0.05)
-            reader.cancel()
-            async with asyncio.timeout(5):
-                await s.close()
-                await server.closed.wait()
-            with pytest.raises(asyncio.CancelledError):
-                await reader
-
     async def test_timeout(self) -> None:
-        """Should keep the timeout, free the connection, and end the waiting read when
-        the Core does not answer."""
-        async with _serve_streamer() as (s, server):
-            reader = asyncio.create_task(s.read())
-            await asyncio.sleep(0.05)
-            server.stall()
+        """Should raise TimeoutError when the Core does not acknowledge the close and no
+        read waits."""
+        async with _open() as (s, core):
+            core.stall()
             # Less than the time that the closing handshake waits for the Core.
             async with asyncio.timeout(5):
                 with pytest.raises(TimeoutError):
                     await s.close(timeout=0.1)
-                with pytest.raises(EOF):
-                    await reader
-                await s.close()
-                server.resume()
-                await server.closed.wait()
+            core.resume()
 
-    async def test_canceled_close(self) -> None:
-        """Should free the connection and end the waiting read when the close is
-        canceled."""
-        async with _serve_streamer() as (s, server):
-            reader = asyncio.create_task(s.read())
-            await asyncio.sleep(0.05)
-            server.stall()
-            close = asyncio.create_task(s.close())
-            await asyncio.sleep(0.05)
-            close.cancel()
-            _, waiting = await asyncio.wait([close, reader], timeout=5)
-            server.resume()
-            assert not waiting
-            assert close.cancelled()
-            with pytest.raises(EOF):
-                await reader
+
+_EMPTY: dict[str, Any] = {"frame": {"keys": [], "series": []}}
+_MISSED = {**_EMPTY, "missed": True}
+
+
+class _StreamerCore(FakeCore):
+    """Answers the open of a streamer with responses. An open with no response waits."""
+
+    def __init__(
+        self, *responses: dict[str, Any] | sy.Frame, keys: Sequence[int] = (1,)
+    ) -> None:
+        super().__init__(keys)
+        self._responses = responses
+
+    @override
+    def end(self) -> dict[str, Any]:
+        return _EMPTY
+
+    @override
+    async def answer(self, request: dict[str, Any]) -> None:
+        if len(self.requests) == 1:
+            for response in self._responses:
+                if isinstance(response, sy.Frame):
+                    await self.send_frame(response)
+                else:
+                    await self.send(response)
+
+
+@asynccontextmanager
+async def _open(
+    *responses: dict[str, Any], unary: ChannelUnaryClient | None = None
+) -> AsyncGenerator[tuple[AsyncStreamer, _StreamerCore]]:
+    """Opens an async streamer on no channel, whose Core sends responses."""
+    core = _StreamerCore(_EMPTY, *responses)
+    async with connect(core, unary) as client:
+        yield await client.open_async_streamer([]), core
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
+class TestAsyncStreamerOpen:
+    """Specs that need no Core."""
+
+    async def test_slow_channel_retrieve(self) -> None:
+        """Should keep the event loop running while the channel retrieve waits."""
+        unary = SlowUnaryClient()
+        async with connect(_StreamerCore(_EMPTY), unary) as client:
+            async with await client.open_async_streamer(1):
+                assert unary.answers == [True]
+
+    async def test_canceled_open(self) -> None:
+        """Should free the connection at once when the open is canceled while the Core
+        hangs."""
+        core = _StreamerCore()
+        async with connect(core) as client:
+            opening = asyncio.create_task(client.open_async_streamer([]))
             async with asyncio.timeout(5):
-                await server.closed.wait()
+                await core.opened.wait()
+            core.stall()
+            opening.cancel()
+            # Less than the time that the closing handshake waits for the Core.
+            _, waiting = await asyncio.wait([opening], timeout=5)
+            core.resume()
+            assert not waiting
+            assert opening.cancelled()
+            async with asyncio.timeout(5):
+                await core.closed.wait()
+
+    @pytest.mark.parametrize("factor", [0, 1, 2**32 - 1])
+    async def test_options(self, factor: int) -> None:
+        """Should send its options with the open and with each update."""
+        core = _StreamerCore(_EMPTY)
+        options: dict[str, Any] = {
+            "downsample_factor": factor,
+            "throttle_rate": 5,
+            "exclude_groups": [3],
+        }
+        async with connect(core) as client:
+            async with await client.open_async_streamer([], **options) as s:
+                await s.update(1)
+        opened, updated = core.requests
+        assert opened == {"keys": [], **options, "missed_requested": True}
+        assert updated == {"keys": [1], **options, "missed_requested": False}
+
+    @pytest.mark.parametrize("factor", [-1, -2, 2**32])
+    async def test_downsample_out_of_range(self, factor: int) -> None:
+        """Should refuse a factor that the unsigned wire field would read as another
+        one."""
+        refused = pytest.raises(
+            sy.ValidationError,
+            match="downsample_factor must be between 0 and 4294967295",
+        )
+        async with connect(_StreamerCore(_EMPTY)) as client:
+            with refused:
+                client.open_streamer([], downsample_factor=factor)
+            with refused:
+                await client.open_async_streamer([], downsample_factor=factor)
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
+class TestAsyncStreamerUpdate:
+    """Specs that need no Core."""
+
+    async def test_slow_channel_retrieve(self) -> None:
+        """Should keep the event loop running while the channel retrieve waits."""
+        unary = SlowUnaryClient()
+        async with _open(unary=unary) as (s, _), s:
+            await s.update(1)
+            assert unary.answers == [True]
+
+    async def test_overlapping_updates(self) -> None:
+        """Should apply overlapping updates in call order when the first retrieve is
+        slower."""
+        unary = HeldUnaryClient(1)
+        async with _open(unary=unary) as (s, core):
+            async with s:
+                first = asyncio.create_task(s.update(1))
+                assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
+                second = asyncio.create_task(s.update(2))
+                # Gives the second update time to overtake the first.
+                await asyncio.sleep(0.1)
+                unary.release.set()
+                await asyncio.gather(first, second)
+        assert [r["keys"] for r in core.requests] == [[], [1], [2]]
+
+    async def test_canceled_update(self) -> None:
+        """Should leave the channels as they are when an update is canceled, and let the
+        next update run."""
+        unary = HeldUnaryClient(1)
+        async with _open(unary=unary) as (s, core):
+            async with s:
+                update = asyncio.create_task(s.update(1))
+                assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
+                update.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await update
+                async with asyncio.timeout(READ_TIMEOUT):
+                    await s.update(2)
+                unary.release.set()
+        assert [r["keys"] for r in core.requests] == [[], [2]]
+
+    async def test_read_and_close_during_update(self) -> None:
+        """Should read and close while an update waits for its retrieve."""
+        unary = HeldUnaryClient(1)
+        async with _open(_EMPTY, unary=unary) as (s, core):
+            update = asyncio.create_task(s.update(1))
+            assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
+            async with asyncio.timeout(1):
+                assert await s.read() is not None
+                await s.close()
+                await core.closed.wait()
+            assert not update.done()
+            unary.release.set()
+            with pytest.raises(EOF):
+                await update
+
+    async def test_read_after_update(self) -> None:
+        """Should drop the channels of a frame that the Core sent before it applied the
+        update."""
+        frame = sy.Frame({1: sy.Series([1.0]), 2: sy.Series([2.0])})
+        core = _StreamerCore(_EMPTY, frame, keys=[1, 2])
+        async with connect(core, SlowUnaryClient("a", "b")) as client:
+            async with await client.open_async_streamer([1, 2]) as s:
+                await s.update(1)
+                read = await s.read()
+        assert read.channels == [1]
+        assert list(read[1]) == [1]
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
+class TestAsyncStreamerRead:
+    """Specs that need no Core."""
+
+    @pytest.mark.parametrize("timeout", [0, 10 * sy.TimeSpan.MILLISECOND])
+    async def test_timeout(self, timeout: sy.CrudeTimeSpan) -> None:
+        """Should return None when no frame arrives within the timeout, or only a missed
+        marker."""
+        async with _open(_EMPTY, _MISSED) as (s, _), s:
+            assert await s.read(timeout=1) is not None
+            assert await s.read(timeout=timeout) is None
 
     async def test_overlapping_reads(self) -> None:
         """Should count the wait for another read against the timeout."""
-        async with _serve_streamer() as (s, _):
+        async with _open() as (s, _):
             reader = asyncio.create_task(s.read())
             await asyncio.sleep(0.05)
             async with asyncio.timeout(5):
@@ -990,79 +673,122 @@ class TestAsyncStreamerCloseDuringRead:
 
 @pytest.mark.framer
 @pytest.mark.streamer
+@pytest.mark.asyncio
+class TestAsyncStreamerCloseDuringRead:
+    """Specs that need no Core."""
+
+    async def test_waiting_read(self) -> None:
+        """Should raise EOF from the waiting read, and free the connection."""
+        async with _open() as (s, core):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            async with asyncio.timeout(5):
+                await s.close()
+                with pytest.raises(EOF):
+                    await reader
+                await core.closed.wait()
+                await s.close()
+
+    async def test_waiting_loop(self) -> None:
+        """Should end an async for loop that waits for a frame."""
+        async with _open() as (s, _):
+
+            async def read() -> int:
+                return len([f async for f in s])
+
+            reader = asyncio.create_task(read())
+            await asyncio.sleep(0.05)
+            async with asyncio.timeout(5):
+                await s.close()
+                assert await reader == 0
+
+    async def test_canceled_read(self) -> None:
+        """Should close while a canceled read has not stopped yet."""
+        async with _open() as (s, core):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            reader.cancel()
+            async with asyncio.timeout(5):
+                await s.close()
+                await core.closed.wait()
+            with pytest.raises(asyncio.CancelledError):
+                await reader
+
+    async def test_timeout(self) -> None:
+        """Should keep the timeout, free the connection, and end the waiting read when
+        the Core does not answer."""
+        async with _open() as (s, core):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            core.stall()
+            # Less than the time that the closing handshake waits for the Core.
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError):
+                    await s.close(timeout=0.1)
+                with pytest.raises(EOF):
+                    await reader
+                await s.close()
+                core.resume()
+                await core.closed.wait()
+
+    async def test_canceled_close(self) -> None:
+        """Should free the connection and end the waiting read when the close is
+        canceled."""
+        async with _open() as (s, core):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            core.stall()
+            close = asyncio.create_task(s.close())
+            await asyncio.sleep(0.05)
+            close.cancel()
+            _, waiting = await asyncio.wait([close, reader], timeout=5)
+            core.resume()
+            assert not waiting
+            assert close.cancelled()
+            with pytest.raises(EOF):
+                await reader
+            async with asyncio.timeout(5):
+                await core.closed.wait()
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
 class TestStreamerMissed:
-    def test_open_streamer_on_missed(self) -> None:
-        """Should pass on_missed from open_streamer to the streamer."""
-        empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        on_missed = Mock()
-        client = _fake_framer_client([empty, {**empty, "missed": True}, empty])
-        s = client.open_streamer([], on_missed=on_missed)
-        assert s.read(timeout=1) is not None
-        on_missed.assert_called_once()
+    """Specs that need no Core."""
 
-    @pytest.mark.asyncio
-    async def test_open_async_streamer_on_missed(self) -> None:
-        """Should pass on_missed from open_async_streamer to the streamer."""
-        empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        on_missed = Mock()
-        client = _fake_framer_client([empty, {**empty, "missed": True}, empty])
-        s = await client.open_async_streamer([], on_missed=on_missed)
-        await s.read()
-        on_missed.assert_called_once()
-
-    def test_missed_marker(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Should warn and call on_missed for a missed marker, then keep reading."""
-        empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        missed = 0
-
-        def on_missed() -> None:
-            nonlocal missed
-            missed += 1
-
-        client = _FakeStreamClient([empty, {**empty, "missed": True}, empty])
-        s = sy.Streamer(
-            client=client,
-            adapter=ReadFrameAdapter(Retriever(client=FakeUnaryClient())),
-            on_missed=on_missed,
-        )
-        assert client.sent[0].model_dump()["missed_requested"] is True
-        with caplog.at_level(logging.WARNING):
-            assert s.read(timeout=1) is not None
-        assert missed == 1
-        assert "fell behind" in caplog.text
-        assert s.read(timeout=0) is None
-
-    def test_missed_marker_without_callback(
-        self, caplog: pytest.LogCaptureFixture
+    @pytest.mark.parametrize("is_async", [False, True])
+    @pytest.mark.parametrize("callback", [False, True])
+    async def test_missed_marker(
+        self, is_async: bool, callback: bool, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """Should only warn for a missed marker when no callback is set."""
-        empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        s = sy.Streamer(
-            client=_FakeStreamClient([empty, {**empty, "missed": True}, empty]),
-            adapter=ReadFrameAdapter(Retriever(client=FakeUnaryClient())),
-        )
+        """Should ask for the markers, warn and call on_missed for each one, and give
+        the frame after it."""
+        on_missed = Mock() if callback else None
+        sent = sy.Frame({1: sy.Series([1.0])})
+        core = _StreamerCore(_EMPTY, _MISSED, sent)
+
+        def read(client: sy.framer.Client) -> None:
+            with client.open_streamer(1, on_missed=on_missed) as s:
+                frame = s.read(timeout=READ_TIMEOUT)
+                assert frame is not None
+                assert list(frame[1]) == [1]
+                assert s.read(timeout=0) is None
+
         with caplog.at_level(logging.WARNING):
-            assert s.read(timeout=1) is not None
-        assert "fell behind" in caplog.text
-
-    @pytest.mark.asyncio
-    async def test_async_missed_marker(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Should warn and call on_missed for a missed marker on an async streamer."""
-        empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        missed = 0
-
-        def on_missed() -> None:
-            nonlocal missed
-            missed += 1
-
-        s = AsyncStreamer(
-            client=_FakeAsyncStreamClient([empty, {**empty, "missed": True}, empty]),
-            adapter=ReadFrameAdapter(Retriever(client=FakeUnaryClient())),
-            downsample_factor=1,
-            on_missed=on_missed,
-        )
-        await s._open()
-        with caplog.at_level(logging.WARNING):
-            await s.read()
-        assert missed == 1
-        assert "fell behind" in caplog.text
+            async with connect(core, SlowUnaryClient("a")) as client:
+                if is_async:
+                    async with await client.open_async_streamer(
+                        1, on_missed=on_missed
+                    ) as s:
+                        frame = await s.read(timeout=READ_TIMEOUT)
+                        assert frame is not None
+                        assert list(frame[1]) == [1]
+                        assert await s.read(timeout=0) is None
+                else:
+                    await asyncio.to_thread(read, client)
+        assert core.requests[0]["missed_requested"] is True
+        (warning,) = caplog.records
+        assert "fell behind" in warning.message
+        if on_missed is not None:
+            on_missed.assert_called_once_with()

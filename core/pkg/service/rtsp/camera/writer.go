@@ -16,10 +16,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
@@ -49,10 +51,20 @@ func (w Writer) prepare(ctx context.Context, c Camera) error {
 	if err := validateFields(c); err != nil {
 		return err
 	}
-	if err := w.checkRack(ctx, c); err != nil {
+	if err := hardware.CheckRack(
+		ctx,
+		w.tx,
+		w.racks,
+		c.Rack,
+		rack.IntegrationRTSP,
+	); err != nil {
 		return err
 	}
-	return w.checkClientCertificate(ctx, c)
+	t, ok := c.Transport.Variant.(tls.TLSTransport)
+	if !ok {
+		return nil
+	}
+	return hardware.CheckClientCertificate(ctx, w.tx, w.certs, t.TLS)
 }
 
 func (w Writer) setStatus(ctx context.Context, c Camera) error {

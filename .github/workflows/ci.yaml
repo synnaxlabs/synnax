@@ -1069,10 +1069,11 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus and the CAN session run on their own threads, a streamer can set its
-  # channels while it reads, and the Arc loop wakes from another thread, so their suites
-  # also run under TSan. The GCC TSan runtime on the build bots aborts on the kernel's
-  # address randomization, so the tests run with it off.
+  # The EtherCAT bus and the CAN session run on their own threads, libplctag calls back
+  # from its own thread, a streamer can set its channels while it reads, and the Arc loop
+  # wakes from another thread, so their suites also run under TSan. The GCC TSan runtime
+  # on the build bots aborts on the kernel's address randomization, so the tests run with
+  # it off.
   driver-tsan:
     name: Driver (TSan)
     needs: [changes, core-image]
@@ -1087,7 +1088,8 @@ jobs:
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
         //driver/can:sender_test //driver/can:session_test //driver/can:socketcan_test
-        //driver/can:tasks_test //driver/ethercat/...
+        //driver/can:tasks_test //driver/ethercat/... //driver/logix/browse/...
+        //driver/logix/connection/... //driver/logix/tags/...
       test_flags: --config=tsan-no-aslr
       test_tags: -hardware
     secrets:
@@ -1862,8 +1864,8 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # Checks the spelling of the files that the change adds or edits. An unknown word that
-  # is real goes in cspell-words.txt.
+  # Checks the spelling of the lines that the change adds. An unknown word that is real
+  # goes in cspell-words.txt.
   spelling:
     name: Spelling
     needs: changes
@@ -1883,11 +1885,7 @@ jobs:
       - name: Check spelling
         env:
           BASE: ${{ needs.changes.outputs.base }}
-        run: |
-          git diff --name-only --diff-filter=d "$BASE" HEAD |
-            pnpm check-spelling --file-list stdin ||
-            { echo "::error::Fix the spelling, or add a real word to cspell-words.txt."
-              exit 1; }
+        run: python3 .github/scripts/check_spelling.py "$BASE"
 
   studio:
     name: Studio

@@ -1,0 +1,780 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, table } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fireDragEvent } from "@synnaxlabs/lyra/testutil";
+import { box, DataType, id } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
+import { fireEvent } from "@testing-library/react";
+import { type ReactElement, Suspense, useEffect, useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+import { Channel } from "@/channel";
+import { Table } from "@/table";
+import { table as aetherTable } from "@/table/aether";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
+import { value } from "@/vis/value/aether";
+
+const client = createTestClient();
+
+const BINDINGS = {
+  [Table.BOLD_COMMAND]: ["Mod+B"],
+  [Table.SELECT_VARIANT_COMMAND]: ["Mod+Alt+A"],
+};
+
+const MENU = (
+  <>
+    <Table.Menu.ClipboardItems />
+    <Table.Menu.SelectSameTypeItem />
+    <Table.Menu.SelectAllItem />
+    <Table.Menu.DeleteItems />
+  </>
+);
+
+/** Starts a drag of the items, as an item of a list does. */
+const Source = ({ items }: Pick<Haul.DraggingState, "items">): ReactElement => {
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: "Spec" });
+  return (
+    <div
+      className="source"
+      draggable
+      onDragStart={(event) => startDrag({ event, items, preview: "" })}
+      onDragEnd={onDragEnd}
+    />
+  );
+};
+
+const get = (selector: string): Element => {
+  const el = document.querySelector(selector);
+  assertDefined(el, `${selector} did not render`);
+  return el;
+};
+const cellOf = (key: string): Element => get(`#${key}`);
+
+interface SetupOptions extends Partial<Table.TableProps> {
+  start?: string[];
+  /** What a drag of the source holds. */
+  items?: Haul.Item[];
+  /** The channel of b1. */
+  channel?: channel.Key;
+}
+
+const READOUT = [Table.Cell.createHaulItem("readout")];
+
+// Three rows of text, two of readouts in the last column: a1 b1, a2 b2, a3 b3.
+const setup = async ({
+  start = [],
+  items = READOUT,
+  channel = 0,
+  ...props
+}: SetupOptions = {}) => {
+  const project = await client.projects.create({ name: id.create() });
+  const { key } = await client.tables.create({
+    project: project.key,
+    name: "editing",
+    rows: [1, 2, 3].map((row) => ({
+      key: `r${row}`,
+      size: 40,
+      cells: [
+        { key: `a${row}`, config: { variant: "text", value: `text ${row}` } },
+        {
+          key: `b${row}`,
+          config: {
+            variant: "readout",
+            units: `u${row}`,
+            channel: row === 1 ? channel : 0,
+          },
+        },
+      ],
+    })),
+    columns: [{ size: 100 }, { size: 100 }],
+  });
+  const Synnax = await createAsyncSynnaxWrapper({
+    client,
+    additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
+    telemFactories: [],
+    renderContext: canvasTest.record(),
+  });
+  const onSelectionChange = vi.fn<(cells: string[]) => void>();
+  const onChangeVariant = vi.fn();
+  const Editor = (): ReactElement => {
+    const [selected, setSelected] = useState(start);
+    const [editable, setEditable] = useState(true);
+    return (
+      <>
+        <button className="view" onClick={() => setEditable(false)} />
+        <Table.Table
+          visible
+          editable={editable}
+          menu={MENU}
+          selected={selected}
+          onSelectionChange={(cells) => {
+            onSelectionChange(cells);
+            setSelected(cells);
+          }}
+          onChangeVariant={onChangeVariant}
+          {...props}
+        />
+      </>
+    );
+  };
+  const statuses = vi.fn<() => unknown[]>().mockReturnValue([]);
+  const Statuses = (): null => {
+    const { statuses: shown } = Status.useNotifications();
+    useEffect(() => void statuses.mockReturnValue(shown), [shown]);
+    return null;
+  };
+  await renderThemed(
+    <Synnax>
+      <Statuses />
+      <Shortcut.Provider bindings={BINDINGS} os="Windows">
+        <Haul.Provider>
+          <Suspense>
+            <Source items={items} />
+            <div style={{ width: 600, height: 400 }}>
+              <Table.Suspended tableKey={key}>
+                <Editor />
+              </Table.Suspended>
+            </div>
+          </Suspense>
+        </Haul.Provider>
+      </Shortcut.Provider>
+    </Synnax>,
+  );
+  await expect.poll(() => document.querySelector("#a1")).not.toBeNull();
+  const retrieve = async (): Promise<table.Table> =>
+    await client.tables.retrieve({ key });
+  const stored = async (cell: string): Promise<table.Cell> => {
+    const t = await retrieve();
+    const found = t.rows.flatMap(({ cells }) => cells).find((c) => c.key === cell);
+    assertDefined(found, `${cell} is not in the table`);
+    return found;
+  };
+  return { key, onSelectionChange, onChangeVariant, stored, retrieve, statuses };
+};
+
+const startDrag = () =>
+  fireEvent.dragStart(get(".source"), { dataTransfer: new DataTransfer() });
+const dragOver = (target: Element) => {
+  const at = box.center(box.construct(target));
+  fireEvent.dragEnter(target);
+  fireDragEvent(target, "dragOver", at);
+  return at;
+};
+
+const openMenu = async (cell: string) =>
+  await userEvent.click(cellOf(cell), { button: "right" });
+const choose = async (name: string) =>
+  await userEvent.click(page.getByRole("menuitem", { name }));
+
+describe("Table editing", () => {
+  describe("clipboard from the menu", () => {
+    it("should copy a cell and paste it over another", async () => {
+      const { stored } = await setup();
+      await openMenu("a1");
+      await choose("Copy");
+      await openMenu("a3");
+      await choose("Paste");
+      await expect
+        .poll(async () => (await stored("a3")).config)
+        .toMatchObject({ value: "text 1" });
+      expect((await stored("a1")).config).toMatchObject({ value: "text 1" });
+    });
+
+    it("should erase the cells that it cuts", async () => {
+      const { stored } = await setup();
+      await openMenu("a1");
+      await choose("Cut");
+      await expect
+        .poll(async () => (await stored("a1")).config)
+        .toMatchObject({ variant: "text", value: "" });
+      await openMenu("a2");
+      await choose("Paste");
+      await expect
+        .poll(async () => (await stored("a2")).config)
+        .toMatchObject({ value: "text 1" });
+    });
+  });
+
+  describe("menu", () => {
+    it("should open nothing without a menu", async () => {
+      await setup({ menu: undefined });
+      await openMenu("a1");
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it("should act on the selection only over the table", async () => {
+      await setup({ start: ["a1"] });
+      await openMenu("a1");
+      await expect.element(page.getByText("Delete row 1")).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      const position = { x: 500, y: 350 };
+      const blank = get(".pluto-table-surface__scroll");
+      await userEvent.click(blank, { button: "right", position });
+      await expect.element(page.getByText("Select all")).toBeVisible();
+      expect(document.body.textContent).not.toContain("Delete row 1");
+    });
+
+    it("should act on the row whose number it opens on", async () => {
+      const { onSelectionChange } = await setup({ start: ["a1"] });
+      await openMenu("resizer-y-r2");
+      await expect.element(page.getByText("Delete row 2")).toBeVisible();
+      expect(document.body.textContent).not.toContain("Delete column");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a2", "b2"]);
+    });
+
+    it("should select every cell of the types in the selection", async () => {
+      const { onSelectionChange } = await setup();
+      await openMenu("b2");
+      await choose("Select same type");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b1", "b2", "b3"]);
+    });
+  });
+
+  describe("keys", () => {
+    const weights = async (stored: (cell: string) => Promise<table.Cell>) =>
+      await Promise.all(
+        ["a1", "a2"].map(async (key) => {
+          const { config } = await stored(key);
+          return config.variant === "text" ? config.weight : null;
+        }),
+      );
+
+    it("should make text bold, and regular once all of it is bold", async () => {
+      const { stored } = await setup();
+      await clickInPage(cellOf("a1"));
+      await userEvent.keyboard("{Control>}b{/Control}");
+      await expect.poll(async () => await weights(stored)).toEqual([600, 400]);
+      fireEvent.click(cellOf("a2"), { shiftKey: true });
+      await userEvent.keyboard("{Control>}b{/Control}");
+      await expect.poll(async () => await weights(stored)).toEqual([600, 600]);
+      await userEvent.keyboard("{Control>}b{/Control}");
+      await expect.poll(async () => await weights(stored)).toEqual([400, 400]);
+    });
+
+    it("should leave a readout as it is", async () => {
+      const { stored } = await setup();
+      const before = await stored("b1");
+      await clickInPage(cellOf("b1"));
+      await userEvent.keyboard("{Control>}b{/Control}");
+      fireEvent.click(cellOf("a1"), { shiftKey: true });
+      await userEvent.keyboard("{Control>}b{/Control}");
+      await expect.poll(async () => await weights(stored)).toEqual([600, 400]);
+      expect(await stored("b1")).toEqual(before);
+    });
+  });
+
+  describe("a drag of a cell type", () => {
+    const overlay = (): Element | null => document.querySelector(".pluto-table-drop");
+    const targets = (): Element[] => [
+      ...document.querySelectorAll(".pluto-table-drop__target"),
+    ];
+    const over = (cell: string) => dragOver(cellOf(cell));
+
+    it("should light the cells while it can land, and the one under it more", async () => {
+      await setup();
+      expect(overlay()).toBeNull();
+      startDrag();
+      await expect.poll(overlay).not.toBeNull();
+      expect(targets()).toHaveLength(0);
+      const light = get(".pluto-table-drop");
+      expect(computed(light, "background-color")).toBe(
+        resolve("var(--haul-background)"),
+      );
+      const [topLeft, bottomRight] = [
+        "border-top-left-radius",
+        "border-bottom-right-radius",
+      ];
+      expect(computed(light, topLeft)).toBe(computed(cellOf("a1"), topLeft));
+      expect(computed(light, bottomRight)).toBe(computed(cellOf("b3"), bottomRight));
+      over("b2");
+      await expect.poll(targets).toHaveLength(1);
+      const [target] = targets();
+      expect(box.construct(target)).toEqual(box.construct(cellOf("b2")));
+      expect(computed(target, "background-color")).toBe(
+        resolve("var(--haul-over-background)"),
+      );
+    });
+
+    it("should light a selected block as one box", async () => {
+      await setup({ start: ["a1", "b1", "a2", "b2"] });
+      startDrag();
+      over("b2");
+      await expect.poll(targets).toHaveLength(1);
+      const { left, top } = cellOf("a1").getBoundingClientRect();
+      const { right, bottom } = cellOf("b2").getBoundingClientRect();
+      expect(targets()[0].getBoundingClientRect()).toMatchObject({
+        left,
+        top,
+        right,
+        bottom,
+      });
+    });
+
+    it("should light each cell of a selection with gaps", async () => {
+      await setup({ start: ["a1", "b3"] });
+      startDrag();
+      over("a1");
+      await expect.poll(targets).toHaveLength(2);
+    });
+
+    it("should change the cell that it lands on and select it", async () => {
+      const { onChangeVariant, onSelectionChange } = await setup({ start: ["a1"] });
+      startDrag();
+      fireDragEvent(cellOf("a3"), "drop", over("a3"));
+      expect(onChangeVariant).toHaveBeenCalledExactlyOnceWith(["a3"], "readout");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a3"]);
+      expect(document.activeElement).toBe(get(".pluto-table"));
+      await expect.poll(overlay).toBeNull();
+    });
+
+    it("should change the whole selection when it lands on a part of it", async () => {
+      const selected = ["a1", "a2"];
+      const { onChangeVariant } = await setup({ start: selected });
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", over("a2"));
+      expect(onChangeVariant).toHaveBeenCalledExactlyOnceWith(selected, "readout");
+    });
+
+    it.each([
+      ["in view mode", { editable: false }],
+      ["without a handler", { onChangeVariant: undefined }],
+    ])("should not land %s", async (_, props) => {
+      const { onChangeVariant } = await setup(props);
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", over("a2"));
+      expect(overlay()).toBeNull();
+      expect(onChangeVariant).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the fill handle", () => {
+    const HANDLE = ".pluto-table-frame__fill-handle";
+    const createChannels = async (...numbers: number[]) => {
+      // A name counts up each of its numbers, so the ID keeps only its letters.
+      const base = `fill_${id.create().replaceAll(/\d/g, "")}`;
+      return await client.channels.create(
+        numbers.map((n) => ({
+          name: `${base}_${n}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        })),
+      );
+    };
+    const previews = (): HTMLElement[] => [
+      ...document.querySelectorAll<HTMLElement>(".pluto-table-preview__cell"),
+    ];
+    const texts = () => previews().map(({ textContent }) => textContent);
+    const pointer = (type: "Down" | "Move" | "Up", target: Element, y: number) => {
+      const { x } = box.center(box.construct(get(HANDLE)));
+      fireEvent[`pointer${type}`](target, {
+        pointerId: 1,
+        isPrimary: true,
+        button: 0,
+        clientX: x,
+        clientY: y,
+      });
+    };
+    // Presses the handle and moves it to the middle of the row count below its block.
+    const dragBy = (count: number): number => {
+      const { y } = box.center(box.construct(get(HANDLE)));
+      const to = y + (count - 0.5) * 40;
+      pointer("Down", get(HANDLE), y);
+      pointer("Move", document.body, y + 10);
+      pointer("Move", document.body, to);
+      return to;
+    };
+
+    it("should sit on the corner of a selected block", async () => {
+      await setup({ start: ["a1", "b1", "a2", "b2"] });
+      const { x, y } = box.center(box.construct(get(HANDLE)));
+      const { right, bottom } = cellOf("b2").getBoundingClientRect();
+      // A cell reaches one pixel over the line that it shares with the next.
+      expect(Math.abs(x - right)).toBeLessThanOrEqual(1);
+      expect(Math.abs(y - bottom)).toBeLessThanOrEqual(1);
+      expect(document.elementFromPoint(right + 4, bottom + 4)).toBe(get(HANDLE));
+    });
+
+    it.each([
+      ["with a selection that is no block", { start: ["a1", "b2"] }],
+      ["in view mode", { start: ["a1"], editable: false }],
+      ["with no selection", {}],
+    ])("should not show %s", async (_, options) => {
+      await setup(options);
+      expect(document.querySelector(HANDLE)).toBeNull();
+    });
+
+    it("should draw what each cell gets, and fill the cells on release", async () => {
+      const [first, second, third] = await createChannels(1, 2, 3);
+      const { onSelectionChange, retrieve } = await setup({
+        start: ["a1", "b1"],
+        channel: first.key,
+      });
+      const to = dragBy(2);
+      await expect.poll(texts).toEqual(["text 2", "text 3", second.name, third.name]);
+      expect(box.construct(previews()[2])).toEqual(box.construct(cellOf("b2")));
+      pointer("Up", document.body, to);
+      await expect
+        .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[1].config))
+        .toMatchObject([
+          { units: "u1", channel: first.key },
+          { units: "u1", channel: second.key },
+          { units: "u1", channel: third.key },
+        ]);
+      await expect.poll(previews).toHaveLength(0);
+      expect(onSelectionChange).toHaveBeenLastCalledWith([
+        "a1",
+        "b1",
+        "a2",
+        "a3",
+        "b2",
+        "b3",
+      ]);
+    });
+
+    it("should warn about a channel that it does not find", async () => {
+      const [first, second] = await createChannels(1, 2);
+      const { retrieve, statuses } = await setup({ start: ["b1"], channel: first.key });
+      const to = dragBy(2);
+      await expect.poll(texts).toEqual([second.name, "No channel"]);
+      pointer("Up", document.body, to);
+      await expect
+        .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[1].config))
+        .toMatchObject([
+          { channel: first.key },
+          { channel: second.key },
+          { channel: 0 },
+        ]);
+      const missing = `${first.name.slice(0, -1)}3`;
+      await expect.poll(statuses).toMatchObject([
+        {
+          variant: "warning",
+          message: "1 channel not set",
+          description: `There is no single match for \`${missing}\`. Set the channels of these cells by hand.`,
+        },
+      ]);
+    });
+
+    it("should add rows past the end of the table", async () => {
+      const { retrieve } = await setup({ start: ["a2", "a3"] });
+      const to = dragBy(2);
+      await expect.poll(texts).toEqual(["text 4", "text 5"]);
+      pointer("Up", document.body, to);
+      await expect
+        .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[0].config))
+        .toMatchObject([1, 2, 3, 4, 5].map((n) => ({ value: `text ${n}` })));
+    });
+
+    it("should fill nothing when editing turns off during the drag", async () => {
+      const { onSelectionChange, retrieve } = await setup({ start: ["a1"] });
+      const before = await retrieve();
+      const to = dragBy(2);
+      await expect.poll(previews).toHaveLength(2);
+      await clickInPage(get(".view"));
+      expect(previews()).toHaveLength(0);
+      fireEvent.pointerUp(document.body, { pointerId: 1, clientY: to });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await retrieve()).toEqual(before);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should fill from the table as it was at the release", async () => {
+      const [first, second, , , fifth] = await createChannels(1, 2, 3, 4, 5);
+      const { key, stored } = await setup({ start: ["b1"], channel: first.key });
+      const to = dragBy(1);
+      await expect.poll(texts).toEqual([second.name]);
+      const { config } = await stored("b1");
+      const retrieve = client.channels.retrieve.bind(client.channels);
+      // Another person changes the source while the fill looks up its channels.
+      const spy = vi
+        .spyOn(client.channels, "retrieve")
+        .mockImplementationOnce(async () => {
+          const changed = { ...config, channel: fifth.key } as Table.Cell.Config;
+          await client.tables.dispatch(key, [
+            table.setCell({ cell: { key: "b1", config: changed } }),
+          ]);
+          return await retrieve([first.key]);
+        });
+      pointer("Up", document.body, to);
+      await expect
+        .poll(async () => (await stored("b2")).config)
+        .toMatchObject({ units: "u1", channel: second.key });
+      spy.mockRestore();
+    });
+
+    describe("while the fill looks up its channels", () => {
+      // Releases a drag over one cell, and holds its first lookup until land is called.
+      const release = async () => {
+        const [first, second] = await createChannels(1, 2);
+        const rendered = await setup({ start: ["b1"], channel: first.key });
+        const to = dragBy(1);
+        await expect.poll(texts).toEqual([second.name]);
+        const retrieve = client.channels.retrieve.bind(client.channels);
+        const { promise: held, resolve: land } = Promise.withResolvers<void>();
+        const spy = vi
+          .spyOn(client.channels, "retrieve")
+          .mockImplementationOnce(async () => {
+            await held;
+            return await retrieve([first.key]);
+          });
+        pointer("Up", document.body, to);
+        await expect.poll(() => spy.mock.calls.length).toBeGreaterThan(0);
+        const channelOf = async () => (await rendered.stored("b2")).config;
+        return { ...rendered, second, land, channelOf };
+      };
+
+      afterEach(() => void vi.restoreAllMocks());
+
+      it("should keep the preview and let no other drag start", async () => {
+        const { second, land, channelOf } = await release();
+        expect(texts()).toEqual([second.name]);
+        expect(document.querySelector(HANDLE)).toBeNull();
+        land();
+        await expect.poll(channelOf).toMatchObject({ channel: second.key });
+        await expect.poll(previews).toHaveLength(0);
+        expect(document.querySelector(HANDLE)).not.toBeNull();
+      });
+
+      it("should fill nothing after Escape", async () => {
+        const { land, channelOf, onSelectionChange } = await release();
+        await userEvent.keyboard("{Escape}");
+        expect(previews()).toHaveLength(0);
+        expect(document.querySelector(HANDLE)).not.toBeNull();
+        land();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(await channelOf()).toMatchObject({ channel: 0 });
+        expect(onSelectionChange).not.toHaveBeenCalled();
+      });
+
+      it("should keep a selection that a person makes", async () => {
+        const { second, land, channelOf, onSelectionChange } = await release();
+        await userEvent.click(cellOf("a3"));
+        expect(previews()).toHaveLength(0);
+        land();
+        await expect.poll(channelOf).toMatchObject({ channel: second.key });
+        await expect.poll(() => document.querySelector(HANDLE)).not.toBeNull();
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a3"]);
+      });
+    });
+
+    it("should keep the focus of the table and select no text", async () => {
+      const { onSelectionChange } = await setup({ start: ["a1"] });
+      await userEvent.click(cellOf("a1"));
+      const el = get(".pluto-table");
+      expect(document.activeElement).toBe(el);
+      let dragged = "";
+      const read = () => (dragged = window.getSelection()?.toString() ?? "");
+      window.addEventListener("pointerup", read, { once: true, capture: true });
+      await userEvent.dragAndDrop(
+        page.elementLocator(get(HANDLE)),
+        page.elementLocator(cellOf("b3")),
+      );
+      await expect
+        .poll(() => onSelectionChange.mock.lastCall)
+        .toEqual([["a1", "a2", "a3"]]);
+      expect(dragged).toBe("");
+      expect(document.activeElement).toBe(el);
+      await userEvent.click(page.elementLocator(get(HANDLE)));
+      expect(document.activeElement).toBe(el);
+      expect(computed(get(HANDLE), "touch-action")).toBe("none");
+    });
+
+    it("should leave the table and the selection when Escape cancels it", async () => {
+      const { onSelectionChange, retrieve } = await setup({ start: ["a1"] });
+      const before = await retrieve();
+      const to = dragBy(2);
+      await expect.poll(previews).toHaveLength(2);
+      await userEvent.keyboard("{Escape}");
+      expect(previews()).toHaveLength(0);
+      pointer("Move", document.body, to + 10);
+      pointer("Up", document.body, to);
+      expect(previews()).toHaveLength(0);
+      expect(await retrieve()).toEqual(before);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a drag of channels", () => {
+    const createChannels = async (...suffixes: string[]) => {
+      const base = `drop_${id.create()}`;
+      const channels = await client.channels.create(
+        suffixes.map((suffix) => ({
+          name: `${base}${suffix}`,
+          dataType: DataType.UINT8,
+          virtual: true,
+        })),
+      );
+      return {
+        channels,
+        items: channels.map(({ key }) => Channel.createHaulItem(key)),
+      };
+    };
+    const allow = () => vi.fn<Table.ConfirmLosses>().mockResolvedValue(true);
+    const previews = (): HTMLElement[] => [
+      ...document.querySelectorAll<HTMLElement>(".pluto-table-preview__cell"),
+    ];
+    const blank = (): Element => get(".pluto-table-surface__scroll");
+
+    it("should draw each cell that a drop fills, new rows included", async () => {
+      const { channels, items } = await createChannels("_a", "_b");
+      await setup({ items, confirmLosses: allow() });
+      startDrag();
+      dragOver(cellOf("b3"));
+      await expect.poll(previews).toHaveLength(3);
+      const [first, second, name] = previews();
+      expect(box.construct(first)).toEqual(box.construct(cellOf("b3")));
+      expect(first.textContent).toBe(channels[0].name);
+      // The new row has nothing in it, so its first column takes the name.
+      expect(second.textContent).toBe("Readout");
+      expect(name.textContent).toBe(channels[1].name);
+      const { bottom } = cellOf("b3").getBoundingClientRect();
+      expect(name.getBoundingClientRect().top).toBeCloseTo(bottom);
+      expect(second.getBoundingClientRect().left).toBeCloseTo(
+        name.getBoundingClientRect().right,
+      );
+    });
+
+    it("should keep a name that is too long for its cell inside it", async () => {
+      const { items, channels } = await createChannels("_a_name_wider_than_its_cell");
+      await setup({ items, confirmLosses: allow() });
+      startDrag();
+      dragOver(cellOf("b2"));
+      await expect.poll(previews).toHaveLength(1);
+      const [preview] = previews();
+      expect(preview.textContent).toBe(channels[0].name);
+      const text = preview.querySelector(".lyra-text");
+      assertDefined(text);
+      expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+      const [inner, outer] = [text, preview].map((el) => el.getBoundingClientRect());
+      expect(inner.left).toBeGreaterThanOrEqual(outer.left);
+      expect(inner.right).toBeLessThanOrEqual(outer.right);
+    });
+
+    it("should cover the values that the canvas draws", async () => {
+      const { items } = await createChannels("_a");
+      await setup({ items, confirmLosses: allow() });
+      startDrag();
+      dragOver(cellOf("b2"));
+      await expect.poll(previews).toHaveLength(1);
+      // The frame is a layer of its own, below the canvas.
+      const preview = get(".pluto-table-preview");
+      expect(preview.closest(".pluto-table-frame")).toBeNull();
+      const { container } = await renderThemed(
+        <div className="pluto-canvas-container">
+          <canvas className="pluto-canvas pluto-canvas--upper2d" />
+        </div>,
+      );
+      const canvas = container.querySelector("canvas");
+      assertDefined(canvas);
+      expect(computed(canvas, "position")).toBe("absolute");
+      expect(Number(computed(preview, "z-index"))).toBeGreaterThan(
+        Number(computed(canvas, "z-index")),
+      );
+      expect(box.construct(previews()[0])).toEqual(box.construct(cellOf("b2")));
+    });
+
+    it("should fill the cells that it drew and select them", async () => {
+      const { channels, items } = await createChannels("_a", "_b");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      startDrag();
+      fireDragEvent(cellOf("b2"), "drop", dragOver(cellOf("b2")));
+      await expect
+        .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[1].config))
+        .toMatchObject([
+          { units: "u1", channel: 0 },
+          { units: "u2", channel: channels[0].key },
+          { units: "u3", channel: channels[1].key },
+        ]);
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b2", "b3"]);
+      expect(previews()).toHaveLength(0);
+    });
+
+    it("should add a row below the table, with the name of the channel", async () => {
+      const { channels, items } = await createChannels("_a");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      startDrag();
+      const at = dragOver(blank());
+      await expect.poll(previews).toHaveLength(2);
+      fireDragEvent(blank(), "drop", at);
+      await expect.poll(async () => (await retrieve()).rows.length).toBe(4);
+      const { cells } = (await retrieve()).rows[3];
+      expect(cells.map(({ config }) => config)).toMatchObject([
+        { variant: "text", value: channels[0].name },
+        { variant: "readout", channel: channels[0].key, units: "" },
+      ]);
+      const [name, readout] = cells.map(({ key }) => key);
+      expect(onSelectionChange).toHaveBeenLastCalledWith([readout, name]);
+    });
+
+    it("should show a name in one line in the column that it widens", async () => {
+      // The widest letters, so a width that counts letters is too small.
+      const { items, channels } = await createChannels(`_${"W".repeat(8)}`);
+      const { retrieve } = await setup({ items, confirmLosses: allow() });
+      startDrag();
+      fireDragEvent(blank(), "drop", dragOver(blank()));
+      await expect.poll(async () => (await retrieve()).rows.length).toBe(4);
+      const [{ key }] = (await retrieve()).rows[3].cells;
+      await expect.poll(() => document.querySelector(`#${key}`)).not.toBeNull();
+      const text = cellOf(key).querySelector(".lyra-text");
+      assertDefined(text);
+      expect(text.textContent).toBe(channels[0].name);
+      const lines = document.createRange();
+      lines.selectNodeContents(text);
+      expect(lines.getClientRects()).toHaveLength(1);
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    });
+
+    it("should tell what a drop removes, and keep the table without a yes", async () => {
+      const { items } = await createChannels("_a");
+      const confirmLosses = vi
+        .fn<Table.ConfirmLosses>()
+        .mockImplementation(async (read) => {
+          expect(read()).toMatchObject([{ x: 0, y: 1, lost: ["text"] }]);
+          return await Promise.resolve(false);
+        });
+      const { key, onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses,
+      });
+      const before = await client.tables.retrieve({ key });
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", dragOver(cellOf("a2")));
+      await expect.poll(() => confirmLosses).toHaveResolvedWith(false);
+      expect(await retrieve()).toEqual(before);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["in view mode", { editable: false }],
+      ["with nothing to ask first", { confirmLosses: undefined }],
+    ])("should not land %s", async (_, props) => {
+      const { items } = await createChannels("_a");
+      const confirmLosses = allow();
+      await setup({ items, confirmLosses, ...props });
+      startDrag();
+      fireDragEvent(cellOf("b2"), "drop", dragOver(cellOf("b2")));
+      expect(previews()).toHaveLength(0);
+      expect(document.querySelector(".pluto-table-drop")).toBeNull();
+      expect(confirmLosses).not.toHaveBeenCalled();
+    });
+  });
+});

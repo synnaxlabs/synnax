@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import {
+  type connection,
+  installation,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import {
@@ -40,7 +44,6 @@ import {
   mockLatestCore,
   mockUpdater,
   renderProvider,
-  RESOURCE_ID,
 } from "@/platform/version/testutil";
 import { createTestClientWithGrants } from "@/testutil";
 
@@ -338,7 +341,7 @@ describe("version useInfoModal", () => {
   describe("newest release past the Core", () => {
     const openBreaking = async (): Promise<IPC> => {
       const granted = await createTestClientWithGrants(client, {
-        update: [RESOURCE_ID],
+        update: [installation.RESOURCE_ID],
       });
       const ipc = mockUpdater({ served: "1.5.0", latest: "1.6.0" });
       await openModal({ client: granted });
@@ -370,7 +373,7 @@ describe("version useInfoModal", () => {
 
     it("should not download it when the Core changes before the user confirms", async () => {
       const granted = await createTestClientWithGrants(client, {
-        update: [RESOURCE_ID],
+        update: [installation.RESOURCE_ID],
       });
       const ipc = mockUpdater({ served: "1.5.0", latest: "1.6.0" });
       const setStatus = await renderBadge(granted);

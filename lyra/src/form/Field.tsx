@@ -247,9 +247,9 @@ export const TimeSpanField = ({
   const name = label ?? strings.toSentence(deep.element(String(path), -1));
   const check = (span: TimeSpan): string | null => {
     if (bounds?.lower != null && span.lessThan(bounds.lower))
-      return `${name} must be ${Input.formatTimeSpan(bounds.lower)} or more`;
+      return `${name} must be ${bounds.lower.toString()} or more`;
     if (bounds?.upper != null && span.greaterThan(bounds.upper))
-      return `${name} must be ${Input.formatTimeSpan(bounds.upper)} or less`;
+      return `${name} must be ${bounds.upper.toString()} or less`;
     return null;
   };
   return (

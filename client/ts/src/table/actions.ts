@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { map, patch } from "@synnaxlabs/x";
+import { map, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -36,7 +36,8 @@ import {
   tableZ,
 } from "@/table/types.gen";
 
-const MIN_CELL_DIM = 32;
+/** The least size in px of a row or a column. */
+export const MIN_CELL_DIM = 32;
 // baseRow and baseCol are the entries an action gives the opposing axis when it
 // bootstraps that axis on an empty table. Both take their size from the schema.
 const baseRow = (key: string) => rowZ.parse({ key });
@@ -50,9 +51,6 @@ const deriveKey = (base: string, index: number): string => {
   return base.slice(0, 32) + suffix;
 };
 
-const findIndex = (items: Array<{ key: string }>, key: string): number =>
-  items.findIndex((item) => item.key === key);
-
 // move relocates the element at from to index to, shifting the elements between them by
 // one.
 const move = <T>(items: T[], from: number, to: number): void => {
@@ -60,23 +58,38 @@ const move = <T>(items: T[], from: number, to: number): void => {
 };
 
 // expandTemplate returns count replicas of template with keys derived via deriveKey.
-// Each replica holds its own copy of the config, as an edit to one changes it in place.
+// Each replica is its own copy, as an edit to one changes it in place.
 const expandTemplate = (template: Cell, count: number): Cell[] =>
   Array.from({ length: count }, (_, i) => ({
+    ...structuredClone(template),
     key: deriveKey(template.key, i),
-    config: structuredClone(template.config),
   }));
+
+// fitCells returns the cells for a new row or column across an axis of count entries. A
+// template fills the entries that cells does not reach, and with one, extra cells are
+// dropped. Another client can change the axis after the cells were made.
+const fitCells = (cells: Cell[], template: Cell | undefined, count: number): Cell[] =>
+  template == null
+    ? cells
+    : [
+        ...cells.slice(0, count),
+        ...expandTemplate(template, Math.max(0, count - cells.length)),
+      ];
 
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
+const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders"]);
 
-// A path into the rows goes into the config of one cell. The result targets the cell.
+// A path into the rows goes into the config, fill, or borders of one cell. The result
+// targets the cell.
 const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => {
   const path = patch.pathOf(action);
   if (path[0] !== ROWS_FIELD) return actions.applyPath(state, action, tableZ);
-  if (path.length < 5 || path[2] !== CELLS_FIELD || path[4] !== CONFIG_FIELD)
-    throw new Error("[Table] - a path into rows must go into the config of one cell");
+  if (path.length < 5 || path[2] !== CELLS_FIELD || !CELL_FIELDS.has(path[4]))
+    throw new Error(
+      "[Table] - a path into rows must go into the config, fill, or borders of one cell",
+    );
   const result = actions.applyPath(state, action, tableZ);
   if (result.inverse.length === 0) return result;
   return { ...result, targets: [path[3]] };
@@ -92,7 +105,7 @@ const setConfig = (
   config: CellConfig,
 ): CellConfig | undefined => {
   for (const row of state.rows) {
-    const i = findIndex(row.cells, key);
+    const i = record.indexOfKey(row.cells, key);
     if (i === -1) continue;
     const prev = actions.snapshotDraft(row.cells[i].config);
     row.cells[i].config = config;
@@ -120,14 +133,12 @@ const handlers: Handlers = {
   },
 
   addRow: (state, payload) => {
-    const cells = payload.cellTemplate
-      ? expandTemplate(
-          payload.cellTemplate,
-          state.columns.length === 0 && state.rows.length === 0
-            ? 1
-            : state.columns.length,
-        )
-      : payload.cells;
+    const isEmpty = state.columns.length === 0 && state.rows.length === 0;
+    const cells = fitCells(
+      payload.cells,
+      payload.cellTemplate,
+      isEmpty ? Math.max(1, payload.cells.length) : state.columns.length,
+    );
     const inverse: Action[] = [removeRow({ key: payload.key })];
     if (state.columns.length === 0 && cells.length > 0)
       for (let i = 0; i < cells.length; i++) {
@@ -152,7 +163,7 @@ const handlers: Handlers = {
   },
 
   removeRow: (state, { key }) => {
-    const index = findIndex(state.rows, key);
+    const index = record.indexOfKey(state.rows, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const { size, cells } = actions.snapshotDraft(state.rows[index]);
     state.rows.splice(index, 1);
@@ -163,12 +174,12 @@ const handlers: Handlers = {
   },
 
   addCol: (state, payload) => {
-    const cells = payload.cellTemplate
-      ? expandTemplate(
-          payload.cellTemplate,
-          state.rows.length === 0 && state.columns.length === 0 ? 1 : state.rows.length,
-        )
-      : payload.cells;
+    const isEmpty = state.columns.length === 0 && state.rows.length === 0;
+    const cells = fitCells(
+      payload.cells,
+      payload.cellTemplate,
+      isEmpty ? Math.max(1, payload.cells.length) : state.rows.length,
+    );
     const inverse: Action[] = [removeCol({ key: payload.key })];
     if (state.rows.length === 0 && cells.length > 0)
       for (let i = 0; i < cells.length; i++) {
@@ -197,7 +208,7 @@ const handlers: Handlers = {
   },
 
   removeCol: (state, { key }) => {
-    const index = findIndex(state.columns, key);
+    const index = record.indexOfKey(state.columns, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const { size } = state.columns[index];
     state.columns.splice(index, 1);
@@ -210,7 +221,7 @@ const handlers: Handlers = {
   },
 
   resizeRow: (state, { key, size }) => {
-    const index = findIndex(state.rows, key);
+    const index = record.indexOfKey(state.rows, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const oldSize = state.rows[index].size;
     state.rows[index].size = Math.max(size, MIN_CELL_DIM);
@@ -218,7 +229,7 @@ const handlers: Handlers = {
   },
 
   resizeCol: (state, { key, size }) => {
-    const index = findIndex(state.columns, key);
+    const index = record.indexOfKey(state.columns, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const oldSize = state.columns[index].size;
     state.columns[index].size = Math.max(size, MIN_CELL_DIM);
@@ -226,14 +237,14 @@ const handlers: Handlers = {
   },
 
   moveRow: (state, { key, to }) => {
-    const from = findIndex(state.rows, key);
+    const from = record.indexOfKey(state.rows, key);
     if (from === -1) return actions.NO_OP_RESULT;
     move(state.rows, from, Math.min(to, state.rows.length - 1));
     return { inverse: [moveRow({ key, to: from })], targets: [key] };
   },
 
   moveCol: (state, { key, to }) => {
-    const from = findIndex(state.columns, key);
+    const from = record.indexOfKey(state.columns, key);
     if (from === -1) return actions.NO_OP_RESULT;
     const clamped = Math.min(to, state.columns.length - 1);
     move(state.columns, from, clamped);
@@ -346,8 +357,8 @@ export const encode = (state: Table, action: Action): Action => {
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.table : undefined;
 
-const cellOf = (action: Action): string | undefined => {
-  if (action.type === "set_cell") return action.setCell.cell.key;
+// editedCellOf returns the key of the cell whose field the action writes.
+const editedCellOf = (action: Action): string | undefined => {
   if (action.type !== "set" && action.type !== "remove") return undefined;
   const [root, , , cell] = patch.pathOf(action);
   return root === ROWS_FIELD ? cell : undefined;
@@ -355,16 +366,17 @@ const cellOf = (action: Action): string | undefined => {
 
 // kindOf classifies an action batch for the undoable store's per-kind coalesce window.
 // Continuous resize gestures (a stream of resize_row or resize_col actions) collapse
-// into a single undo step; successive edits to the same cell coalesce per-cell so
+// into a single undo step; successive edits to the fields of one cell coalesce, so
 // typing inside one cell collapses to one undo step but switching cells starts a fresh
-// entry; everything else is treated as a discrete user action.
+// entry; everything else, such as a paste that replaces a cell, is treated as a
+// discrete user action.
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
   if (actions.every((a) => a.type === "resize_row" || a.type === "resize_col"))
     return "resize";
-  const cell = cellOf(actions[0]);
-  if (cell != null && actions.every((a) => cellOf(a) === cell))
-    return `set_cell:${cell}`;
+  const cell = editedCellOf(actions[0]);
+  if (cell != null && actions.every((a) => editedCellOf(a) === cell))
+    return `edit_cell:${cell}`;
   if (actions.length === 1) return actions[0].type;
   return "transaction";
 };

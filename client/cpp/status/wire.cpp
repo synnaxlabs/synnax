@@ -15,6 +15,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/status/proto.gen.h"
+#include "client/cpp/status/text.h"
 #include "client/cpp/status/wire.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -25,6 +26,7 @@
 namespace synnax::status::wire {
 x::errors::Error set(SetClient &client, Status<x::json::json> &status) {
     grpc::status::SetRequest req;
+    make_displayable(status);
     auto [pb, pb_err] = status.to_proto();
     if (pb_err) return pb_err;
     *req.add_statuses() = std::move(pb);
@@ -41,7 +43,8 @@ std::pair<std::size_t, x::errors::Error>
 set(SetClient &client, std::vector<Status<x::json::json>> &statuses) {
     grpc::status::SetRequest req;
     req.mutable_statuses()->Reserve(static_cast<int>(statuses.size()));
-    for (const auto &s: statuses) {
+    for (auto &s: statuses) {
+        make_displayable(s);
         auto [pb, pb_err] = s.to_proto();
         if (pb_err) return {0, {pb_err, "status " + s.key + ": " + pb_err.data()}};
         *req.add_statuses() = std::move(pb);

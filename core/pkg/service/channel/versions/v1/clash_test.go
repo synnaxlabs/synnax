@@ -371,10 +371,9 @@ var _ = Describe("TextRename", func() {
 				db,
 				named(map[v1.Key]string{3: "Metrics_2", 7: "Metrics_3", 9: "pt"}),
 			))
-			to, ok := rename.Rename("Metrics")
-			Expect(ok).To(BeTrue())
+			to := MustBeOK(rename.Rename("Metrics"))
 			Expect(to).To(Equal("Metrics_3"))
-			_, ok = rename.Rename("pt")
+			_, ok := rename.Rename("pt")
 			Expect(ok).To(BeFalse())
 		})
 
@@ -397,11 +396,9 @@ var _ = Describe("TextRename", func() {
 				db,
 				named(map[v1.Key]string{3: "cafe_2", 7: "café"}),
 			))
-			to, ok := rename.Rename("cafe\u0301")
-			Expect(ok).To(BeTrue())
+			to := MustBeOK(rename.Rename("cafe\u0301"))
 			Expect(to).To(Equal("cafe_2"))
-			to, ok = rename.Rename("café")
-			Expect(ok).To(BeTrue())
+			to = MustBeOK(rename.Rename("café"))
 			Expect(to).To(Equal("café"))
 		})
 
@@ -413,10 +410,14 @@ var _ = Describe("TextRename", func() {
 		Expect(v1.TextRename(db, named(map[v1.Key]string{3: "pt"}))).To(BeNil())
 	})
 
-	It("Should find no channel by key", func(ctx SpecContext) {
+	It("Should find a channel by key", func(ctx SpecContext) {
 		stage(ctx, v1.StagedRename{ID: id(3), From: "pt"})
 		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt_2"})))
-		Expect(rename.ResolveKey(ctx, 3)).Error().To(MatchError(query.ErrNotFound))
+		Expect(rename.ResolveKey(ctx, 3)).To(And(
+			HaveField("Name", "pt_2"),
+			HaveField("ID", 3),
+		))
+		Expect(rename.ResolveKey(ctx, 4)).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return no rename when the upgrade staged none", func() {
