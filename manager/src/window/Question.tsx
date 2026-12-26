@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -194,11 +194,7 @@ const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement =>
 export const Question = ({ question, close }: QuestionProps): ReactElement => {
   const core = Native.useCore();
   const { message, detail } = Core.describeQuestion(question, core);
-  // The tasks that a person must start again come first, so a long list hides none.
-  const activities = Core.listInterrupted(question, core).toSorted(
-    (a, b) =>
-      Number(installation.staysStopped(b)) - Number(installation.staysStopped(a)),
-  );
+  const activities = installation.sortActivities(Core.listInterrupted(question, core));
   const interrupts = activities.length > 0;
   const diskFull = Core.isDiskFull(core);
   return (
