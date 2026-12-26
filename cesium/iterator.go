@@ -194,8 +194,8 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 }
 
 // startCall starts a public seek, Next, Prev, or chunk read as enterRead does, after it
-// checks that no Delete took a channel of the read. A Delete during the call takes
-// effect at the next call.
+// checks that no Delete took a channel of the read. load checks again after the first
+// load of the call. A Delete after that takes effect at the next call.
 func (i *Iterator) startCall() (*appendGate, error) {
 	if !i.closed && i.gone == nil {
 		i.checkChannels()
@@ -224,13 +224,11 @@ func (i *Iterator) checkChannels() {
 	}
 }
 
-// load loads the state of a call that startCall started, and checks the channels again.
-// The load lacks a channel that a Delete took after the first check, so the read would
-// end there with no error. A later load of the call keeps such a channel.
+// load loads the state for a call that startCall started, and checks the channels
+// again. A Delete between the first check and this load leaves its channel out of the
+// load, and the read would end early with no error. Later loads of the call keep each
+// channel that this one holds.
 func (i *Iterator) load() error {
-	if i.view == nil || len(i.internal) == 0 {
-		return nil
-	}
 	i.view.load()
 	i.checkChannels()
 	return i.gone
