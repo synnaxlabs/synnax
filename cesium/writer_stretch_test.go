@@ -327,8 +327,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	)
 
 	// openAt opens the DB again with a clock that reads at. A writer with no start
-	// opens
-	// at that time, and seals a segment whose first sample is too old by then.
+	// opens at that time, and seals a segment whose first sample is too old by then.
 	openAt := func(ctx context.Context, at telem.TimeStamp) {
 		GinkgoHelper()
 		stop()
@@ -379,6 +378,32 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			[]telem.TimeStamp{second(10)}, []telem.TimeStamp{second(12)},
 			[]telem.TimeStamp{second(14)}),
 	)
+
+	It("Should leave the time before a session with no start free when the session "+
+		"gets its clock from a writer that closes", func(ctx SpecContext) {
+		openAt(ctx, second(100))
+		cfg := cesium.WriterConfig{
+			Types:      types,
+			Channels:   keys,
+			Clock:      idx,
+			Inheriting: true,
+		}
+		first := MustSucceed(db.OpenWriter(ctx, cfg))
+		next := MustSucceed(db.OpenWriter(ctx, cfg))
+		write(ctx, first, second(10), second(40))
+		MustSucceed2(first.Commit(ctx, nil))
+		Expect(first.Close(ctx)).To(Succeed())
+		write(ctx, next, second(70))
+		MustSucceed2(next.Commit(ctx, nil))
+		late := bounded(ctx, second(50))
+		write(ctx, late, second(50), second(60))
+		MustSucceed2(late.Commit(ctx, nil))
+		Expect(late.Close(ctx)).To(Succeed())
+		Expect(next.Close(ctx)).To(Succeed())
+		of := alignments(ctx)
+		Expect(of).To(HaveLen(5))
+		expectNew(of, second(40), second(70))
+	})
 
 	DescribeTable(
 		"Should store each late sample before the first one of a session with no start",

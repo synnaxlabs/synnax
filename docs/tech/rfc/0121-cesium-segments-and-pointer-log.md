@@ -1154,17 +1154,18 @@ through the log (`cesium/internal/state/writer.go:554-565`).
   gap that a session goes on over, and a gap with no step before it, but never a gap
   that breaks a stretch. One missed sample makes a gap two steps long, so the claimed
   gap holds no time at which a steady producer owed a sample, and a later write of a
-  missed sample finds its time free. A producer with uneven steps can miss a sample in a
-  gap shorter than 1.5 times each step so far, and a later write of that sample is
-  refused. So a session with no start never goes on with a stretch: it claims no time
-  until its first write, and the time before that write stays free. A Driver opens its
-  live writers so, and stores the samples of an outage behind them. After a backfill, a
-  live session fails the gap. A close keeps its stretch only when its last stamp is
-  after the one that the clock keeps. A range delete of the stretch's tail and a Seal of
-  the clock's segment (§5.1) both end the stretch, since no open pointer then ends it:
-  the next session takes a new number. A reader draws one line through a stretch, so the
-  gap rule keeps a task stop out of a line, and a loop at a steady rate stays in one.
-  The state owner keeps the last number, the next index, the last stamp, and the step of
+  missed sample finds its time free. A producer with uneven steps, or with one sample in
+  each session, can miss a sample in a gap shorter than 1.5 times each step so far, and
+  a later write of that sample is refused. So a session with no start never goes on with
+  a stretch, also not on a clock that a pause moves its keys to: it claims no time until
+  its first write, and the time before that write stays free. A Driver opens its live
+  writers so, and stores the samples of an outage behind them. After a backfill, a live
+  session fails the gap. A close keeps its stretch only when its last stamp is after the
+  one that the clock keeps. A range delete of the stretch's tail and a Seal of the
+  clock's segment (§5.1) both end the stretch, since no open pointer then ends it: the
+  next session takes a new number. A reader draws one line through a stretch, so the gap
+  rule keeps a task stop out of a line, and a loop at a steady rate stays in one. The
+  state owner keeps the last number, the next index, the last stamp, and the step of
   each clock in memory only, so after a restart each clock takes a new number at its
   next session. So a `client.write` loop of one stamp per call, which always gives a
   start, takes a number at its first two calls, at the two calls from a break on, and at

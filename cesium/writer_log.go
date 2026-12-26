@@ -124,9 +124,13 @@ type logWriter struct {
 	// idle is true until the first write of a writer with no start, which starts its
 	// claims.
 	idle bool
-	// fresh is true until the first stretch of the session, which may go on with the
-	// stretch that the clock kept.
+	// fresh is true until the first stretch of the session. That stretch may go on with
+	// the stretch that the clock kept only when started is true.
 	fresh bool
+	// started is true for a session that opened with a start. One with no start leaves
+	// the time before its first write free for samples that come late, such as those
+	// that a Driver stored while it had no Core.
+	started bool
 	// The uncommitted range: the index of its first sample, its first and last stamps,
 	// and its sample count.
 	from       uint32
@@ -409,6 +413,7 @@ func (db *DB) newLogGroup(
 		lastCommit: cfg.Start,
 		start:      cfg.Start,
 		fresh:      true,
+		started:    !cfg.Start.IsZero(),
 	}
 	w.skipHeldKeys = w.heldOrSkipped
 	stateCfg, err := db.readLogChannels(w, cfg, i, source, clocks)
@@ -868,9 +873,8 @@ func (w *logWriter) claim(ctx context.Context) error {
 		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
 			return err
 		}
-		return w.startAt(w.in.first)
-	}
-	if w.st != nil && w.stamps == nil && w.in.first < w.start {
+		w.idle, w.start = false, w.in.first
+	} else if w.st != nil && w.stamps == nil && w.in.first < w.start {
 		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
 			return err
 		}
@@ -905,19 +909,10 @@ func (w *logWriter) claimRoom(ctx context.Context) error {
 		}
 	}
 	w.room = room
-	if w.idle {
-		return w.startAt(first)
+	if w.idle || first < w.start {
+		w.idle, w.start = false, first
 	}
-	w.start = min(w.start, first)
 	return nil
-}
-
-// startAt starts w, which opened with no start, at first. Such a writer goes on with no
-// kept stretch, so the time before first stays free for samples that come late, such as
-// those that a Driver stored while it had no Core.
-func (w *logWriter) startAt(first telem.TimeStamp) error {
-	w.idle, w.start = false, first
-	return w.dropKept()
 }
 
 // write writes the series of fr, the checked frame, for the keys of w, except the keys
@@ -1050,8 +1045,9 @@ func (w *logWriter) advance(first, last telem.TimeStamp, step telem.TimeSpan) {
 // stretch makes room for n samples from the stamp first in the stretch of w. It starts
 // a new stretch when w has none, or when n samples would pass the 2^32 - 1 samples of
 // one, after a commit of the uncommitted range with skip. The first stretch of a
-// session goes on with the stretch that the clock kept when the state allows it and the
-// kept stretch has room for n samples. It returns true when skip refuses that commit.
+// session with a start goes on with the stretch that the clock kept when the state
+// allows it and the kept stretch has room for n samples. It returns true when skip
+// refuses that commit.
 func (w *logWriter) stretch(
 	ctx context.Context,
 	n int64,
@@ -1075,8 +1071,9 @@ func (w *logWriter) stretch(
 		w.number = a.DomainIndex()
 		return false, err
 	}
-	if w.fresh {
-		w.fresh = false
+	goesOn := w.fresh && w.started
+	w.fresh = false
+	if goesOn {
 		kept, continues, err := w.st.Continue(first, n)
 		if err != nil {
 			return false, err
@@ -2050,8 +2047,9 @@ func (w *logWriter) checkClockFree(
 }
 
 // claimFree claims each of wanted that no other writer claims, and goes on with its
-// open segment. A writer that claims its clock goes on with the stretch that the clock
-// kept. It returns the refusal of the first of wanted that another writer claims.
+// open segment. A writer with a start that claims its clock goes on with the stretch
+// that the clock kept. It returns the refusal of the first of wanted that another
+// writer claims.
 func (w *logWriter) claimFree(ctx context.Context) error {
 	claimed, err := w.st.ClaimFree(ctx, w.wanted)
 	if err != nil {
