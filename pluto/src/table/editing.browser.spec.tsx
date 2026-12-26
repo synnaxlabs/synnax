@@ -188,6 +188,14 @@ describe("Table editing", () => {
       expect(document.body.textContent).not.toContain("Delete row 1");
     });
 
+    it("should act on the row whose number it opens on", async () => {
+      const { onSelectionChange } = await setup({ start: ["a1"] });
+      await openMenu("resizer-y-r2");
+      await expect.element(page.getByText("Delete row 2")).toBeVisible();
+      expect(document.body.textContent).not.toContain("Delete column");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a2", "b2"]);
+    });
+
     it("should select every cell of the types in the selection", async () => {
       const { onSelectionChange } = await setup();
       await openMenu("b2");
