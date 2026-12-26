@@ -86,26 +86,9 @@ func (w *markWalker) walk(ref resolution.TypeRef, path string) error {
 		if path != "" {
 			at = path + "." + at
 		}
-		marked := domain.GetStringFromField(f, "go", "imex") == omitMarker
-		same, other := w.kept, w.marked
-		if marked {
-			same, other = other, same
-		}
-		if other.Contains(at) {
-			return errors.Newf(
-				"%s: only some variants mark the field %s with @go imex omit",
-				w.root, at,
-			)
-		}
-		again := same.Contains(at)
-		same.Add(at)
-		if !marked {
-			err := w.walk(resolution.SubstituteTypeRef(f.Type, args), at)
-			if err != nil {
-				return err
-			}
-		} else if !again {
-			w.paths = append(w.paths, at)
+		f.Type = resolution.SubstituteTypeRef(f.Type, args)
+		if err := w.visit(f, at); err != nil {
+			return err
 		}
 	}
 	if w.recursive.Contains(typ.QualifiedName) && len(w.paths) > before {
@@ -113,6 +96,30 @@ func (w *markWalker) walk(ref resolution.TypeRef, path string) error {
 			"%s: @go imex omit at %s is inside %s, which holds itself",
 			w.root, w.paths[before], typ.QualifiedName,
 		)
+	}
+	return nil
+}
+
+// visit records whether f, the field at the path at, has a mark. It walks the fields
+// below a field that has none.
+func (w *markWalker) visit(f resolution.Field, at string) error {
+	marked := domain.GetStringFromField(f, "go", "imex") == omitMarker
+	same, other := w.kept, w.marked
+	if marked {
+		same, other = other, same
+	}
+	if other.Contains(at) {
+		return errors.Newf(
+			"%s: only some variants mark the field %s with @go imex omit", w.root, at,
+		)
+	}
+	again := same.Contains(at)
+	same.Add(at)
+	if !marked {
+		return w.walk(f.Type, at)
+	}
+	if !again {
+		w.paths = append(w.paths, at)
 	}
 	return nil
 }
