@@ -51,8 +51,8 @@ export interface ResourceTab {
 
 /**
  * Creates a single-leaf panel holding one resource tab for the given resource, so the
- * panel scope hooks a mounted tab content reads (useTabResource) resolve to it. Pass the
- * project of the resource, unless it belongs to the whole Core.
+ * panel scope hooks a mounted tab content reads (useTabResource) resolve to it. Pass
+ * the project of the resource, unless the resource is global.
  */
 export const createResourceTab = async (
   client: Synnax,
