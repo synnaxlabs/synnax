@@ -1015,7 +1015,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
-						"Should not allow deletion of any channel while there is a writer that could write over it",
+						"Should delete stored data that an open writer could write over",
 						func(ctx SpecContext) {
 							Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 								[]cesium.ChannelKey{index, data},
@@ -1040,20 +1040,8 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data},
 								nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
-							)).To(matchHeld(
-								data,
-								(9 * telem.SecondTS).Range(11*telem.SecondTS),
-							))
-
-							By("Closing the writer and asserting we can now delete")
+							)).To(Succeed())
 							Expect(w.Close(ctx)).To(Succeed())
-							Expect(
-								db.DeleteTimeRange(
-									ctx,
-									[]cesium.ChannelKey{data},
-									nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
-								),
-							).To(Succeed())
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 
 							Expect(
@@ -1130,7 +1118,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
-						"Should not allow deletion of an index channel when there is a data channel with a writer open before the time range",
+						"Should delete stored stamps of an index channel that an open writer could write over",
 						func(ctx SpecContext) {
 							Expect(
 								writeSeries(
@@ -1153,24 +1141,16 @@ var _ = Describe("Delete", func() {
 								),
 							)
 
-							// A writer of the data writes its clock, so it claims the
-							// index.
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{index},
-								nil, (8 * telem.SecondTS).Range(10*telem.SecondTS),
-							)).To(matchHeld(
-								index,
-								(9 * telem.SecondTS).Range(10*telem.SecondTS),
+								nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
+							)).To(Succeed())
+							Expect(SeriesAt(
+								MustSucceed(db.Read(ctx, telem.TimeRangeMax, index)), 0,
+							)).To(MatchSeriesDataV(
+								11*telem.SecondTS, 12*telem.SecondTS, 13*telem.SecondTS,
 							))
-
-							Expect(
-								db.DeleteTimeRange(
-									ctx,
-									[]cesium.ChannelKey{index},
-									nil, (8 * telem.SecondTS).Range(9*telem.SecondTS),
-								),
-							).To(Succeed())
 							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
@@ -1230,7 +1210,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
-						"Should delete nothing when a writer controls a later channel",
+						"Should keep the newest sample of the channel of the call that a writer records",
 						func(ctx SpecContext) {
 							data2 := GenerateChannelKey()
 							chs = append(chs, testutil.Channel{
@@ -1256,14 +1236,17 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data, data2},
 								nil, (11 * telem.SecondTS).Range(16*telem.SecondTS),
-							)).To(matchHeld(
-								data2,
-								(15 * telem.SecondTS).Range(16*telem.SecondTS),
-							))
+							)).To(Succeed())
 							Expect(w.Close(ctx)).To(Succeed())
-							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-							Expect(f.Get(data).Series[0]).To(MatchSeriesData(
-								telem.NewSeriesV[int64](100, 101, 102, 103, 104),
+							f := MustSucceed(
+								db.Read(ctx, telem.TimeRangeMax, data, data2),
+							)
+							Expect(f.Get(data).Series).To(HaveExactElements(
+								MatchSeriesDataV[int64](100),
+							))
+							Expect(f.Get(data2).Series).To(HaveExactElements(
+								MatchSeriesDataV[int64](200),
+								MatchSeriesDataV[int64](204),
 							))
 						},
 					)

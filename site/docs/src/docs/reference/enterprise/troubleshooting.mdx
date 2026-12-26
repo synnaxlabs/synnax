@@ -30,7 +30,10 @@ sets:
   `sudo synnax service status` for the last errors.
 - **Other** -> the terminal, or the file that `--log-file-path` sets.
 
-For more detail, start the Core with `--verbose`.
+For more detail, start the Core with `--verbose`. For a service, the **Core** page in
+the Console's **Settings** also shows the recent log, and a
+[support file](/reference/enterprise/service#get-help-with-a-problem) holds what someone
+else needs to find the problem.
 
 <Divider.Divider x />
 
@@ -202,9 +205,11 @@ See [when an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 <Problem.Cause>
 
 With 1 GB of free space left, or 5 % of a disk under 20 GB, the Core stops saving
-telemetry, and the Console shows "Not saving" in the top bar. Live values and control go
-on. If other software fills the rest of the disk, the Core can stop with "no space left
-on device".
+telemetry, and the Console shows "Not saving" in the top bar. For a Core that runs as a
+service, the **Core** page in **Settings** names the folder on the full disk. On Windows
+and macOS, the Synnax Core tool and `synnax service status` name it too. Live values and
+control go on. If other software fills the rest of the disk, the Core can stop with "no
+space left on device".
 
 </Problem.Cause>
 <Problem.Fix>
@@ -234,8 +239,66 @@ The Console cannot reach the Core. Hover over the status to see the reason, such
 <Problem.Fix>
 
 Check that the Core runs, the host and port are correct, and a firewall allows the port.
-For a Core with TLS, set **Security** to **TLS**, and
-[install its certificate](/reference/enterprise/certificates) if it is self-signed.
+For a Core with TLS, set **Security** to **TLS**. A new Core from the Windows or macOS
+installer does not answer other computers until you
+[let them connect](/reference/enterprise/service#let-other-computers-connect).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The Core shows as Not trusted
+
+<Problem.Body>
+<Problem.Cause>
+
+The desktop Console does not trust the certificate of the Core. Hover over the status to
+see the reason. **The certificate of the Core changed** means that the Core did not send
+the CA certificate that you accepted: someone gave the Core a new one, or another
+computer answers at its address.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Find out why the certificate changed. Then edit the Core, click **Forget** beside the
+code, and
+[compare the new code](/reference/enterprise/console#compare-the-certificate-code). A
+Core that does not send its CA certificate has no code:
+[install `ca.crt`](/reference/enterprise/certificates) on the computer of the Console.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The date of this computer is before the CA certificate was made
+
+<Problem.Body>
+<Problem.Cause>
+
+The log of the Core, `synnax service status`, or the Synnax Core window shows this
+message. The clock of the Core computer is behind, often because its battery is empty.
+The Core still records data, but no client can connect with TLS.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Correct the date and time of the Core computer. The clients can then connect, with no
+restart of the Core. For a CA certificate that ended, see
+[Replace the CA](/reference/enterprise/tls#replace-the-ca).
+
+</Problem.Fix>
+</Problem.Body>
+
+### failed to change the firewall
+
+<Problem.Body>
+<Problem.Cause>
+
+On Windows, the Core cannot change its firewall rules while the Windows Firewall service
+is off, so **Let other computers connect** does not change.
+
+</Problem.Cause>
+<Problem.Fix>
+
+In **Services**, start **Windows Defender Firewall**. Then change the setting again.
 
 </Problem.Fix>
 </Problem.Body>

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -45,8 +46,14 @@ type Listener struct {
 	// Loopback binds the Listener to the loopback interface only. A Listener with the
 	// host localhost also binds the IPv6 loopback interface when the machine has one,
 	// because clients can resolve localhost to ::1 first. When false, the Listener
-	// binds the port on every interface.
+	// binds the port on every interface. On macOS and Windows it then also binds the
+	// addresses of this computer that Address stands for on their own, because another
+	// program could take their connections.
 	Loopback bool
+	// PlainLoopback also serves a connection from a loopback address without TLS. The
+	// address of the peer decides, never what the client sends. Every other connection
+	// needs TLS. It changes nothing in insecure mode.
+	PlainLoopback bool
 }
 
 const (
@@ -199,13 +206,13 @@ func Open(ctx context.Context, cfgs ...Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{Config: cfg}
-	if err := s.bind(ctx); err != nil {
+	if err := s.bindAll(ctx); err != nil {
 		return nil, errors.Combine(err, s.closeListeners())
 	}
 	return s, nil
 }
 
-func (s *Server) bind(ctx context.Context) error {
+func (s *Server) bindAll(ctx context.Context) error {
 	s.L.Info("starting server", zap.Int("listeners", len(s.Listeners)))
 	s.L.Debug("config", s.Report().ZapFields()...)
 	s.initBranches()
@@ -216,7 +223,7 @@ func (s *Server) bind(ctx context.Context) error {
 		return err
 	}
 	for i, l := range s.Listeners {
-		bound, err := listen(ctx, s.Listen, l, taken[i])
+		bound, kept, err := s.bind(ctx, l, taken[i])
 		if err != nil {
 			return err
 		}
@@ -230,11 +237,46 @@ func (s *Server) bind(ctx context.Context) error {
 			Host: l.Address.Host,
 			Port: new(uint16(tcpAddr.Port)),
 		})
+		for _, k := range kept {
+			s.bound = append(s.bound, boundListener{
+				Listener: l,
+				lis:      &sharedListener{Listener: k},
+			})
+		}
 		if l.bindsIPv6Loopback() {
 			s.bindIPv6Loopback(ctx, l, tcpAddr.Port)
 		}
 	}
 	return nil
+}
+
+// bind binds the port of l, and the addresses that the Server keeps for itself with it.
+func (s *Server) bind(
+	ctx context.Context,
+	l Listener,
+	taken bool,
+) (bound net.Listener, kept []net.Listener, err error) {
+	addresses, err := s.keptAddresses(l)
+	if err != nil {
+		return nil, nil, err
+	}
+	return listen(ctx, s.Listen, l, addresses, taken)
+}
+
+// keptAddresses returns the keptAddresses of l that no other Listener of the Server
+// binds itself.
+func (s *Server) keptAddresses(l Listener) ([]string, error) {
+	addresses, err := l.keptAddresses()
+	if err != nil {
+		return nil, err
+	}
+	return lo.Reject(addresses, func(address string, _ int) bool {
+		return slices.ContainsFunc(s.Listeners, func(other Listener) bool {
+			return other.Loopback && (other.bindAddress() == address ||
+				(other.bindsIPv6Loopback() &&
+					ipv6LoopbackAddress(int(*other.Address.Port)) == address))
+		})
+	}), nil
 }
 
 // bindIPv6Loopback binds the IPv6 loopback interface on the port the Listener bound
@@ -356,13 +398,17 @@ func (l *sharedListener) Close() error {
 }
 
 func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
+	if l.PlainLoopback {
+		// This multiplexer comes first, so no other one gets its connections.
+		s.servePlainLoopback(sCtx, l, root)
+	}
 	var (
 		insecure = newMux(root.Match(cmux.HTTP1Fast()))
 		secure   = newMux(tls.NewListener(root.Match(cmux.Any()), l.TLS))
 	)
 
-	s.startBranches(sCtx, l, secure /*insecureMux*/, false)
-	s.startBranches(sCtx, l, insecure /*insecureMux*/, true)
+	s.startBranches(sCtx, l, secure, connKindTLS)
+	s.startBranches(sCtx, l, insecure, connKindPlain)
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(secure.Serve())
@@ -384,7 +430,7 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 }
 
 func (s *Server) serveInsecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
-	s.startBranches(sCtx, l, root /*insecureMux*/, true)
+	s.startBranches(sCtx, l, root, connKindPlain)
 	return filterCloserError(root.Serve())
 }
 
@@ -399,10 +445,10 @@ func (s *Server) startBranches(
 	sCtx signal.Context,
 	l Listener,
 	mux cmux.CMux,
-	insecureMux bool,
+	kind connKind,
 ) {
 	branches := lo.Filter(s.Branches, func(b Branch, _ int) bool {
-		return b.Routing().Policy.ShouldServe(*s.Security.Insecure, insecureMux)
+		return b.Routing().Policy.serves(*s.Security.Insecure, kind)
 	})
 	if len(branches) == 0 {
 		return
@@ -412,7 +458,7 @@ func (s *Server) startBranches(
 		"starting branches",
 		zap.String("listener", xnet.HostPort(l.Address, 0)),
 		zap.Strings("branches", branchKeys(branches)),
-		zap.Bool("insecure_mux", insecureMux),
+		zap.Bool("tls", kind == connKindTLS),
 	)
 
 	listeners := make([]net.Listener, len(branches))
@@ -435,6 +481,7 @@ func (s *Server) startBranches(
 		matchedSettings = matchedSettings || len(r.SettingsMatchers) > 0
 	}
 	bc := s.baseBranchContext(l)
+	bc.PlainLoopback = kind == connKindPlainLoopback
 	for i, b := range branches {
 		bc := bc
 		bc.Lis = listeners[i]

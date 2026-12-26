@@ -153,10 +153,13 @@ default. A Core with more than one
 [listener](/reference/enterprise/cli-reference#multiple-listeners) uses one port for
 each listener. A standalone Driver opens no ports. It connects to the Core.
 
-A Core listens on its port on every network interface of the computer, whatever host
-`--listen` names. To limit a listener to the computer itself, set `loopback` on it in
-the [configuration file](/reference/enterprise/cli-reference#configuration-files), or
-block the port with a firewall.
+A Core that you start with flags listens on its port on every network interface of the
+computer, whatever host `--listen` names. To limit a listener to the computer itself,
+set `loopback` on it in the
+[configuration file](/reference/enterprise/cli-reference#configuration-files), or block
+the port with a firewall. A new Core from the Windows or macOS installer accepts only
+its own computer until you
+[let other computers connect](/reference/enterprise/service#let-other-computers-connect).
 
 To estimate bandwidth, add the write rate to the read rate of each Console or script
 that streams data, then multiply by 16 bytes for each sample. For example, a Core that

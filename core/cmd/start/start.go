@@ -79,12 +79,16 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL] - Defaults to os.Stderr
 	Stderr io.Writer
-	// Reporter gets each step of the start, and what a stop interrupts while the Core
-	// serves. The caller closes it with the result of Run.
+	// Reporter gets each step of the start, whether the disk is full, and what a stop
+	// interrupts while the Core serves. The caller closes it with the result of Run.
 	//
 	// [OPTIONAL] - Defaults to nil, which reports nothing.
 	Reporter *installation.Reporter
-	insecure *bool
+	// Installation is the service that runs this Core, for its administrators.
+	//
+	// [OPTIONAL] - Defaults to nil, for a Core that does not run as a service.
+	Installation *installation.Service
+	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -146,19 +150,6 @@ func defaultCoreConfig() CoreConfig {
 
 // driverEnabled reports whether the embedded Driver starts with this Core.
 func (c CoreConfig) driverEnabled() bool { return c.noDriver != nil && !*c.noDriver }
-
-// DriverTrustAnchors returns the PEM certificates the embedded Driver verifies the
-// Core against: the Core CA and the node certificate. It returns nil in insecure mode.
-func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
-	if insecure {
-		return nil, nil
-	}
-	l, err := cert.NewLoader(lc)
-	if err != nil {
-		return nil, err
-	}
-	return l.TrustAnchorsPEM()
-}
 
 func (c CoreConfig) Validate() error {
 	v := validate.New()
@@ -256,6 +247,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.ServiceReady != nil,
 		),
 		Reporter:        override.Nil(c.Reporter, other.Reporter),
+		Installation:    override.Nil(c.Installation, other.Installation),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -676,7 +668,10 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 	b.cfg.Reporter.Step(installation.StepData)
 	// The storage and service layers report faults before the status service opens, so
 	// the reporter holds them until the service layer binds it.
-	b.faults = fault.New(fault.Config{Instrumentation: b.cfg.Child("fault")})
+	b.faults = fault.New(fault.Config{
+		Instrumentation: b.cfg.Child("fault"),
+		OnDiskFull:      b.cfg.Reporter.DiskFull,
+	})
 	b.clockLease, err = channel.NewClockLease(channel.ClockLeaseConfig{
 		ErrorHandler: b.faults.Handle,
 	})
@@ -756,7 +751,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 func (b *boot) reportRootPassword(password string) error {
 	_, err := fmt.Fprintf(
 		b.cfg.Stderr,
-		"generated root password for %s: %s\n"+
+		installation.GeneratedPassword+" for %s: %s\n"+
 			"The Core keeps its data in memory, so this password is lost when it "+
 			"stops. Use --password to set a fixed password.\n",
 		b.cfg.rootCredentials.Username,
@@ -771,23 +766,51 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
-	b.announce()
+	b.reportAuthority()
 	b.cfg.Reporter.Running(lo.Map(
 		b.addresses,
-		func(a net.Address, _ int) installation.Address {
+		func(a net.Address, i int) installation.Address {
 			return installation.Address{
-				Host:   a.Host,
-				Port:   lo.FromPtr(a.Port),
-				Secure: !*b.cfg.insecure,
+				Host:          a.Host,
+				Port:          lo.FromPtr(a.Port),
+				Secure:        !*b.cfg.insecure,
+				Loopback:      b.listeners[i].Loopback,
+				PlainLoopback: b.listeners[i].PlainLoopback,
 			}
 		},
 	))
+	b.announce()
 	close(ready)
 	select {
 	case <-ctx.Done():
 	case <-b.lifetimes.Failed():
 	}
 	return nil
+}
+
+// reportAuthority reports the CA that signs the certificates of the Core, and logs what
+// is wrong with its dates. The Core serves without it, so an error only logs a warning.
+func (b *boot) reportAuthority() {
+	if b.ca == nil {
+		return
+	}
+	cas, err := b.ca.LoadCAs()
+	if err != nil {
+		b.cfg.L.Warn(
+			"failed to read the certificate authority, so the management tool "+
+				"cannot show its code",
+			zap.Error(err),
+		)
+		return
+	}
+	if len(cas) == 0 {
+		return
+	}
+	authority := installation.NewAuthority(cas[0])
+	b.cfg.Reporter.Authority(authority)
+	if warning := authority.Warning(time.Now()); warning != "" {
+		b.cfg.L.Warn(warning)
+	}
 }
 
 // warnRefusals logs what the next release refuses. With FIPS mode from --fips or the
@@ -850,6 +873,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 		Distribution:    b.distribution,
 		Errors:          errs,
 		RootUsername:    b.cfg.rootCredentials.Username,
+		Installation:    b.cfg.Installation,
 	})
 	if err != nil {
 		return nil, err
@@ -873,7 +897,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 		return nil, err
 	}
 
-	embeddedConsole, err := console.New(console.Config{Insecure: b.cfg.insecure})
+	embeddedConsole, err := console.New()
 	if err != nil {
 		return nil, err
 	}
@@ -907,9 +931,8 @@ func (b *boot) listen(ctx context.Context) error {
 
 func (b *boot) openDriver(ctx context.Context) error {
 	b.cfg.Reporter.Step(installation.StepDriver)
-	// The embedded Driver dials the advertised listener, which does not always serve
-	// the node certificate.
-	driverTrustAnchors, err := DriverTrustAnchors(
+	connection, err := b.cfg.listeners.DriverConnection(
+		b.advertised,
 		*b.cfg.insecure,
 		b.cfg.certFactoryConfig.LoaderConfig,
 	)
@@ -921,21 +944,21 @@ func (b *boot) openDriver(ctx context.Context) error {
 		ctx,
 		driver.Config{
 			Enabled:  new(!*b.cfg.noDriver),
-			Insecure: b.cfg.insecure,
+			Insecure: &connection.Insecure,
 			License:  b.service.License,
 
 			EnabledIntegrations:  b.cfg.enabledIntegrations,
 			DisabledIntegrations: b.cfg.disabledIntegrations,
 
 			Instrumentation:     b.cfg.Child("driver"),
-			Address:             b.advertised,
+			Address:             connection.Address,
 			RackKey:             b.service.Rack.EmbeddedKey,
 			Keys:                b.service.APIKey,
 			DB:                  b.distribution.DB,
 			KeyDirname:          lo.Ternary(*b.cfg.memBacked, "", b.cfg.dataPath),
 			SecretsDir:          b.cfg.secretsDir,
 			Debug:               b.cfg.debug,
-			TrustAnchorsPEM:     driverTrustAnchors,
+			TrustAnchorsPEM:     connection.TrustAnchorsPEM,
 			ParentDirname:       b.workDir,
 			BinaryDirname:       filepath.Join(b.cacheDir, "driver"),
 			TaskWorkerCount:     b.cfg.taskWorkerCount,

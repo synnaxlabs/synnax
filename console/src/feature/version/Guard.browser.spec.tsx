@@ -9,7 +9,7 @@
 
 import { connection, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -104,7 +104,7 @@ describe("Version.Guard", () => {
     mocks.engine = "tauri";
     mockWindows("main");
     // A dev build version skips the update check.
-    mockIPC((cmd) => (cmd === "plugin:app|version" ? "0.0.0" : undefined));
+    mockUpdater({ version: "0.0.0" });
   });
 
   afterEach(clearUpdater);

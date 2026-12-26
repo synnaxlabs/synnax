@@ -9,36 +9,52 @@
 
 import "@/activity/List.css";
 
-import type { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
-import { Core } from "@/core";
 import { CSS } from "@/css";
 
-interface ItemProps {
+interface NoteProps {
   activity: installation.Activity;
   markStaysStopped: boolean;
+  diskFull: boolean;
 }
 
-const Item = ({ activity, markStaysStopped }: ItemProps): ReactElement => (
-  <Text.Text el="li" color={10} gap="medium" className={CSS.BE("activity", "item")}>
-    <Icon.Database className={CSS.BE("activity", "icon")} />
-    <Text.Text el="span" color={10} overflow="fade" grow>
-      {activity.name}
-    </Text.Text>
-    {markStaysStopped && Core.staysStopped(activity) ? (
+const Note = ({ activity, markStaysStopped, diskFull }: NoteProps): ReactElement => {
+  if (markStaysStopped && installation.staysStopped(activity))
+    return (
       <Text.Text el="span" level="small" status="warning">
         Stays stopped
       </Text.Text>
+    );
+  if (diskFull)
+    return (
+      <Text.Text el="span" level="small" status="error">
+        Not saved
+      </Text.Text>
+    );
+  return (
+    <Telem.Text.TimeSpanSince el="span" level="small" color={9} format="semantic">
+      {activity.started}
+    </Telem.Text.TimeSpanSince>
+  );
+};
+
+const Item = (props: NoteProps): ReactElement => (
+  <Text.Text el="li" color={10} gap="medium" className={CSS.BE("activity", "item")}>
+    {props.diskFull ? (
+      <Icon.DatabaseOff />
     ) : (
-      <Telem.Text.TimeSpanSince el="span" level="small" color={9} format="semantic">
-        {activity.started}
-      </Telem.Text.TimeSpanSince>
+      <Icon.Database className={CSS.BE("activity", "icon")} />
     )}
+    <Text.Text el="span" color={10} overflow="fade" grow>
+      {props.activity.name}
+    </Text.Text>
+    <Note {...props} />
   </Text.Text>
 );
 
@@ -46,12 +62,15 @@ export interface ListProps extends Omit<Flex.BoxProps<"ul">, "el" | "children"> 
   activities: installation.Activity[];
   /** Whether to mark each task that a person must start again after a stop. */
   markStaysStopped?: boolean;
+  /** Whether the Core saves nothing of what the activities record. */
+  diskFull?: boolean;
 }
 
 /** Lists what a stop of the Core interrupts, or says that nothing records. */
 export const List = ({
   activities,
   markStaysStopped = false,
+  diskFull = false,
   className,
   ...rest
 }: ListProps): ReactElement => (
@@ -59,7 +78,7 @@ export const List = ({
     el="ul"
     y
     empty
-    aria-label="Recording now"
+    aria-label={diskFull ? "Not being saved" : "Recording now"}
     className={CSS.cls(CSS.B("activity"), className)}
     {...rest}
   >
@@ -68,6 +87,7 @@ export const List = ({
         key={`${activity.type}:${activity.name}:${activity.started.toString()}`}
         activity={activity}
         markStaysStopped={markStaysStopped}
+        diskFull={diskFull}
       />
     ))}
     {activities.length === 0 && (
