@@ -369,11 +369,8 @@ var _ = Describe("Group", func() {
 			sc                   schematic.Schematic
 		)
 		BeforeEach(func(ctx SpecContext) {
-			from, to = project.Project{
-				Name: uuid.New().String(),
-			}, project.Project{
-				Name: "To",
-			}
+			from = project.Project{Name: uuid.New().String()}
+			to = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Project.NewWriter(tx).Create(ctx, &from)
 			})).To(Succeed())
