@@ -14,7 +14,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Telem } from "@synnaxlabs/pluto";
-import { DataType, type deep, telem } from "@synnaxlabs/x";
+import { DataType, deep, telem } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { Controller } from "@/feature/logix/controller";
@@ -94,6 +94,7 @@ export const createForm = <C extends Channel>({
 }: CreateFormParams<C>): FC => {
   const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
     const entry = path[itemKey];
+    const fields = deep.widen<Channel>(entry);
     const channel = PForm.useFieldValue<C>(entry);
     const planned = Task.usePlannedName(channel.key);
     const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
@@ -106,10 +107,10 @@ export const createForm = <C extends Channel>({
         defaultName={planned ?? name}
       >
         <List.Cell>
-          <TagField path={entry} />
+          <TagField path={fields} />
         </List.Cell>
         <List.Cell>
-          <DataTypeField path={entry} />
+          <DataTypeField path={fields} />
         </List.Cell>
       </Task.Views.ListChannelItem>
     );

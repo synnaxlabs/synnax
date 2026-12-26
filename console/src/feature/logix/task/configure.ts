@@ -141,10 +141,13 @@ export const configure = async <C extends Channel, Cfg extends Config<C>>(
   const { channels, creates } = await Task.planChannels(client, (planner) =>
     planChannels(planner, controller, config.channels, side),
   );
-  const missing = config.channels.filter(({ key }) => creates.has(key));
+  const missing = config.channels.flatMap(({ key, dataType }) => {
+    const name = creates.get(key);
+    return name == null ? [] : [{ key, name, dataType }];
+  });
   await Task.withNewChannels(client, async (create) => {
     const created = await create(
-      missing.map(({ key, dataType }) => ({ name: creates.get(key), dataType })),
+      missing.map(({ name, dataType }) => ({ name, dataType })),
     );
     created.forEach(({ key }, i) => channels.set(missing[i].key, key));
     const wanted: Binding[] = [];
