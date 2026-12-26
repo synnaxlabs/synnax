@@ -12,7 +12,6 @@
 package framer
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -444,10 +443,10 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 			"a read cannot take latest or earliest with a reduction",
 		)
 	}
-	ranges, err := mergeTimeRanges(req.TimeRanges)
-	if err != nil {
+	if err := checkTimeRanges(req.TimeRanges); err != nil {
 		return nil, err
 	}
+	ranges := telem.MergeTimeRanges(req.TimeRanges)
 	if len(ranges) > 1 && (req.Latest > 0 || req.Earliest > 0) {
 		return nil, errors.Wrap(
 			validate.ErrValidation,
@@ -475,37 +474,25 @@ func replyClocks(channels []channel.Channel, picked framer.PickedClocks) channel
 	return clocks
 }
 
-// mergeTimeRanges returns ranges sorted by start, with each run of ranges that overlap
-// or touch merged into one. It returns a validation error when ranges is empty or holds
-// a range that ends before it starts.
-func mergeTimeRanges(ranges []telem.TimeRange) ([]telem.TimeRange, error) {
+// checkTimeRanges returns a validation error when the ranges of a read are empty or
+// hold a range that ends before it starts.
+func checkTimeRanges(ranges []telem.TimeRange) error {
 	if len(ranges) == 0 {
-		return nil, errors.Wrap(
+		return errors.Wrap(
 			validate.ErrValidation,
 			"a read must take at least one time range",
 		)
 	}
 	for _, tr := range ranges {
 		if !tr.Valid() {
-			return nil, errors.Wrapf(
+			return errors.Wrapf(
 				validate.ErrValidation,
 				"a read cannot take time range %s, which ends before it starts",
 				tr,
 			)
 		}
 	}
-	sorted := slices.SortedFunc(slices.Values(ranges), func(a, b telem.TimeRange) int {
-		return cmp.Compare(a.Start, b.Start)
-	})
-	merged := sorted[:1]
-	for _, tr := range sorted[1:] {
-		if last := &merged[len(merged)-1]; tr.Start <= last.End {
-			last.End = max(last.End, tr.End)
-			continue
-		}
-		merged = append(merged, tr)
-	}
-	return merged, nil
+	return nil
 }
 
 // enforceRetrieve reports whether subject may retrieve every given channel and every

@@ -322,7 +322,7 @@ type Layer struct {
 	Update *Update
 	// disk is nil when nothing watches the free space.
 	disk   *disk
-	tsSize *sizeWatch
+	tsSize sizeWatch
 	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
@@ -463,7 +463,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
 	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
-	l.tsSize = newSizeWatch(cfg, ts)
+	l.tsSize.ins, l.tsSize.clock = cfg.Instrumentation, cfg.Clock
 	return l, nil
 }
 
@@ -477,7 +477,7 @@ func (s *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return s.TS.Run(ctx) })
 	g.Go(func() error { return s.Gorp.Run(ctx) })
-	g.Go(func() error { return s.tsSize.run(ctx) })
+	g.Go(func() error { return s.tsSize.run(ctx, s.TS) })
 	if s.disk != nil {
 		g.Go(func() error { return s.disk.run(ctx) })
 	}

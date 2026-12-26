@@ -29,30 +29,24 @@ const (
 	sizeRest = 100
 )
 
-// sizeWatch measures the files of the time-series engine.
+// sizeWatch measures the files of the time-series engine. The zero value is ready to
+// use.
 type sizeWatch struct {
-	ins   alamos.Instrumentation
-	ts    *cesium.DB
+	ins alamos.Instrumentation
+	// clock is nil for the clock of the OS.
 	clock xtime.Clock
 	// size is the last measure, or nil before the first.
 	size atomic.Pointer[telem.Size]
 }
 
-func newSizeWatch(cfg LayerConfig, ts *cesium.DB) *sizeWatch {
-	return &sizeWatch{
-		ins:   cfg.Instrumentation,
-		ts:    ts,
-		clock: cmp.Or(cfg.Clock, xtime.Real),
-	}
-}
-
-// run measures the files on an interval until ctx ends.
-func (w *sizeWatch) run(ctx context.Context) error {
+// run measures the files of ts on an interval until ctx ends.
+func (w *sizeWatch) run(ctx context.Context, ts *cesium.DB) error {
+	clock := cmp.Or(w.clock, xtime.Real)
 	due := make(chan struct{}, 1)
 	failed := false
 	for {
-		start := w.clock.Now()
-		size, err := w.ts.DiskSize(ctx)
+		start := clock.Now()
+		size, err := ts.DiskSize(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -62,8 +56,8 @@ func (w *sizeWatch) run(ctx context.Context) error {
 			w.ins.L.Error("failed to measure the size of the telemetry", zap.Error(err))
 		}
 		failed = err != nil
-		now := w.clock.Now()
-		timer := w.clock.RunAt(
+		now := clock.Now()
+		timer := clock.RunAt(
 			now.Add(max(sizeInterval, sizeRest*now.Sub(start))),
 			func() { due <- struct{}{} },
 		)
