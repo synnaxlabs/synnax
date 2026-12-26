@@ -7,150 +7,98 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { destructor } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import type { telem } from "@/telem/aether";
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 
-const createMockTelem = (): telem.Telem => ({
-  cleanup: () => {},
-});
+const factory = new telemTest.TestFactory();
+
+/** Creates a sink and its spec. */
+const sink =
+  <V>(specOf: (sink: telemTest.TestSink<V>) => telem.Spec) =>
+  () => {
+    const instance = telemTest.sink<V>();
+    onTestFinished(() => instance.cleanup());
+    return { instance, spec: specOf(instance) };
+  };
+
+/** Creates a source of the value, and its spec. */
+const source =
+  <V>(specOf: (source: telemTest.TestSource<V>) => telem.Spec, value: V) =>
+  () => {
+    const instance = telemTest.source(value);
+    onTestFinished(() => instance.cleanup());
+    return { instance, spec: specOf(instance) };
+  };
 
 describe("TestFactory", () => {
-  describe("registerTestInstance and unregisterTestInstance", () => {
-    it("should register an instance that can be retrieved by factory", () => {
-      const instance = createMockTelem();
-      const id = "test-id-1";
-
-      const unregister = telemTest.registerInstance(id, instance);
-
-      const factory = new telemTest.TestFactory();
-      const result = factory.create({
-        type: "test-sink",
-        valueType: "any",
-        variant: "source",
-        props: { testId: id },
-      });
-
-      expect(result).toBe(instance);
-
-      unregister();
-    });
-
-    it("should unregister an instance so factory returns null", () => {
-      const instance = createMockTelem();
-      const id = "test-id-2";
-
-      const unregister = telemTest.registerInstance(id, instance);
-      unregister();
-
-      const factory = new telemTest.TestFactory();
-      const result = factory.create({
-        type: "test-sink",
-        valueType: "any",
-        variant: "source",
-        props: { testId: id },
-      });
-
-      expect(result).toBeNull();
-    });
+  it("should have the test type", () => {
+    expect(factory.type).toEqual("test");
   });
 
-  describe("create", () => {
-    let factory: telemTest.TestFactory;
-    const destructors: destructor.Destructor[] = [];
-
-    beforeEach(() => {
-      factory = new telemTest.TestFactory();
-    });
-
-    afterEach(() => {
-      destructors.forEach((destructor) => destructor());
-    });
-
-    const registerAndTrack = (
-      id: string,
-      instance: telem.Telem,
-    ): destructor.Destructor => {
-      const unregister = telemTest.registerInstance(id, instance);
-      destructors.push(unregister);
-      return unregister;
-    };
-
-    it("should return null for spec without testId", () => {
-      const result = factory.create({
-        type: "test-sink",
-        valueType: "any",
-        variant: "sink",
-        props: {},
+  it.each([
+    ["sink", "boolean", sink(telemTest.booleanSinkSpec)],
+    ["sink", "number", sink(telemTest.numberSinkSpec)],
+    ["sink", "string", sink(telemTest.stringSinkSpec)],
+    ["source", "boolean", source(telemTest.booleanSourceSpec, true)],
+    ["source", "number", source(telemTest.numberSourceSpec, 1)],
+    ["source", "string", source(telemTest.stringSourceSpec, "a")],
+  ])(
+    "should find each %s by its %s spec until its cleanup",
+    (variant, valueType, create) => {
+      const [a, b] = [create(), create()];
+      expect(a.spec).toEqual({
+        type: `test-${variant}`,
+        variant,
+        valueType,
+        props: { testId: a.instance.id },
       });
-      expect(result).toBeNull();
-    });
+      expect(factory.create(a.spec)).toBe(a.instance);
+      a.instance.cleanup();
+      expect(factory.create(a.spec)).toBeNull();
+      expect(factory.create(b.spec)).toBe(b.instance);
+    },
+  );
 
-    it("should return null for spec without props", () => {
-      const result = factory.create({
-        type: "test-sink",
-        valueType: "any",
-        variant: "sink",
-        props: {},
-      });
-      expect(result).toBeNull();
-    });
+  it.each([
+    ["no test ID", { props: {} }],
+    ["no props", { props: undefined }],
+    ["an ID that no instance has", { props: { testId: "none" } }],
+    ["another type", { type: "other" }],
+  ])("should create nothing from a spec with %s", (_, override) => {
+    const { spec } = sink(telemTest.numberSinkSpec)();
+    expect(factory.create({ ...spec, ...override })).toBeNull();
+  });
+});
 
-    it("should return null for unregistered testId", () => {
-      const result = factory.create({
-        type: "test-sink",
-        valueType: "any",
-        variant: "sink",
-        props: { testId: "non-existent" },
-      });
-      expect(result).toBeNull();
-    });
+describe("TestSink", () => {
+  it("should hold each value it is set to, and notify once for each call", () => {
+    const { instance } = sink(telemTest.numberSinkSpec)();
+    const listener = vi.fn();
+    instance.onChange(listener);
+    expect(instance.values).toEqual([]);
+    expect(instance.lastValue).toBeUndefined();
+    instance.set(1);
+    expect(instance.lastValue).toEqual(1);
+    instance.set(2, 3);
+    expect(instance.values).toEqual([1, 2, 3]);
+    expect(instance.lastValue).toEqual(3);
+    expect(listener).toHaveBeenCalledTimes(2);
+    instance.clear();
+    expect(instance.values).toEqual([]);
+    expect(instance.lastValue).toBeUndefined();
+  });
+});
 
-    it("should return registered instance for valid testId", () => {
-      const instance = createMockTelem();
-      const unregister = registerAndTrack("valid-id", instance);
-
-      const result = factory.create({
-        type: "test-sink",
-        valueType: "any",
-        variant: "sink",
-        props: { testId: "valid-id" },
-      });
-
-      expect(result).toBe(instance);
-      unregister();
-    });
-
-    it("should handle multiple instances independently", () => {
-      const instance1 = createMockTelem();
-      const instance2 = createMockTelem();
-      const unregister1 = registerAndTrack("id-1", instance1);
-      const unregister2 = registerAndTrack("id-2", instance2);
-
-      const result1 = factory.create({
-        type: "test-sink",
-        valueType: "any",
-        variant: "source",
-        props: { testId: "id-1" },
-      });
-      const result2 = factory.create({
-        type: "test-sink",
-        valueType: "any",
-        variant: "source",
-        props: { testId: "id-2" },
-      });
-
-      expect(result1).toBe(instance1);
-      expect(result2).toBe(instance2);
-      expect(result1).not.toBe(result2);
-      unregister1();
-      unregister2();
-    });
-
-    it("should have type property set to 'test'", () => {
-      expect(factory.type).toBe("test");
-    });
+describe("TestSource", () => {
+  it("should give its value, and notify when it changes", () => {
+    const { instance } = source<number>(telemTest.numberSourceSpec, 1)();
+    const listener = vi.fn();
+    instance.onChange(listener);
+    expect(instance.value()).toMatchObject({ data: 1, status: telem.SUCCESS_STATUS });
+    instance.setValue(2);
+    expect(instance.value().data).toEqual(2);
+    expect(listener).toHaveBeenCalledOnce();
   });
 });
