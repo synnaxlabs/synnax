@@ -79,13 +79,11 @@ var _ = Describe("Keys", func() {
 				GenerateChannelKey()
 			writeSamples(ctx, db, 1, index, data)
 			writeSamples(ctx, db, 1, other)
-			// The read keeps the directory of data until it closes.
 			read := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data},
 			}))
 			Expect(read.SeekFirst(ctx)).To(BeTrue())
-			deleteKeys(db, data)
 			held, freed := make(chan struct{}), make(chan struct{})
 			free := sync.OnceFunc(func() { close(freed) })
 			DeferCleanup(free)
@@ -96,19 +94,23 @@ var _ = Describe("Keys", func() {
 				<-freed
 				return errRemoveRefused
 			})
-			closed, deleted := make(chan error, 1), make(chan error, 1)
-			go func() { closed <- read.Close() }()
+			// The call holds the directory of data, so its removal comes after the
+			// call.
+			Expect(read.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+				deleteKeys(db, data)
+				return nil
+			})).To(BeTrue())
 			Eventually(held).Should(BeClosed())
-			waiting := serial.waiting()
+			waiting, deleted := serial.waiting(), make(chan error, 1)
 			go func() { deleted <- db.Delete([]cesium.ChannelKey{other}) }()
 			// The Delete holds the lock of the keys once its log step waits for the
 			// thread.
 			Eventually(serial.waiting).Should(BeNumerically(">", waiting))
 			free()
 			Eventually(deleted).Should(Receive(BeNil()))
-			Eventually(closed).Should(Receive(BeNil()))
 			Eventually(db.Keys).Should(ContainElement(cesium.StoredKey{Key: data}))
 			Expect(errs.sent()).To(ConsistOf(beMarked(cesium.ErrRemoveFailed)))
+			Expect(read.Close()).To(Succeed())
 		},
 	)
 
