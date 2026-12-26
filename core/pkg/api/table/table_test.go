@@ -217,9 +217,9 @@ var _ = Describe("Dispatch", func() {
 		return dispatch(AuthedCtx(ctx, u), apitable.DispatchRequest{
 			Key: t.Key,
 			Actions: []table.Action{
-				table.NewSetAction(
-					table.SetPayload{Path: []string{"name"}, Value: "Renamed"},
-				),
+				table.NewSetAction(table.SetPayload{
+					Path: []string{"name"}, Value: "Renamed " + t.Key.String(),
+				}),
 			},
 		})
 	}
@@ -234,7 +234,7 @@ var _ = Describe("Dispatch", func() {
 	It("Should apply the actions with update on the table", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
 		MustSucceed(dispatchAs(ctx))
-		Expect(retrieveTable(ctx, t.Key).Name).To(Equal("Renamed"))
+		Expect(retrieveTable(ctx, t.Key).Name).To(Equal("Renamed " + t.Key.String()))
 	})
 })
 

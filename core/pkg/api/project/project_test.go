@@ -351,19 +351,24 @@ var _ = Describe("Create", func() {
 })
 
 var _ = Describe("Dispatch", func() {
-	rename := []project.Action{project.NewSetAction(project.SetPayload{
-		Path:  []string{"name"},
-		Value: "Renamed",
-	})}
+	rename := func(p project.Project) apiproject.DispatchRequest {
+		return apiproject.DispatchRequest{
+			Key: p.Key,
+			Actions: []project.Action{project.NewSetAction(project.SetPayload{
+				Path:  []string{"name"},
+				Value: "Renamed " + p.Key.String(),
+			})},
+		}
+	}
 	It("Should refuse the dispatch without update on the project", func(
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
 		p := createProject(ctx, "Dispatch denied")
-		Expect(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
-			Key:     p.Key,
-			Actions: rename,
-		})).Error().To(Denied(u, access.ActionUpdate, p.ResourceID()))
+		Expect(
+			dispatch(AuthedCtx(ctx, u), rename(p)),
+		).Error().
+			To(Denied(u, access.ActionUpdate, p.ResourceID()))
 		Expect(retrieveProject(ctx, p.Key).Name).To(Equal("Dispatch denied"))
 	})
 	It("Should apply the actions with update on the project", func(
@@ -372,11 +377,9 @@ var _ = Describe("Dispatch", func() {
 		u := createUser(ctx)
 		p := createProject(ctx, "Dispatch granted")
 		grantOn(ctx, u.ResourceID(), access.ActionUpdate, p.ResourceID())
-		MustSucceed(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
-			Key:     p.Key,
-			Actions: rename,
-		}))
-		Expect(retrieveProject(ctx, p.Key).Name).To(Equal("Renamed"))
+		MustSucceed(dispatch(AuthedCtx(ctx, u), rename(p)))
+		Expect(retrieveProject(ctx, p.Key).Name).
+			To(Equal("Renamed " + p.Key.String()))
 	})
 })
 
