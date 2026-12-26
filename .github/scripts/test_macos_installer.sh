@@ -95,7 +95,10 @@ install_fails() {
     [ "$code" != 0 ] || fail "$2, but the install exited with 0"
 }
 
-install_errors() { sudo grep "Error: " "$INSTALL_LOG" | tail -3; }
+# Prints the last errors of the package scripts. Other programs write to this log too.
+install_errors() {
+    sudo grep "package_script_service.* Error: " "$INSTALL_LOG" | tail -3
+}
 
 # Waits until the log of the installer has an error with the text $1. macOS can write
 # the output of a script to the log after the installer exits.
@@ -207,6 +210,17 @@ uninstall_core() {
     done
     ! launchctl print system/com.synnaxlabs.core > /dev/null 2>&1 \
         || fail "launchd still has the job of the Core"
+}
+
+# Installer finds the format of a page from its text, as textutil does with no file name.
+pages() {
+    local page text
+    pkgutil --expand "$NEW" "$WORK/pages"
+    for page in "$WORK/pages/Resources/"{welcome,conclusion}.html; do
+        text=$(textutil -convert txt -stdin -stdout < "$page")
+        [ -n "$text" ] || fail "$(basename "$page") is empty"
+        ! grep -F "<" <<< "$text" || fail "$(basename "$page") shows as code"
+    done
 }
 
 fresh_install() {
@@ -442,6 +456,7 @@ if [ -e "$DIR" ] || [ -e "$LINK" ] || [ -e "$TOOL" ]; then
     fail "This Mac has a Core or its data. Use a throwaway Mac."
 fi
 
+check "Installer shows its pages as text" pages
 check "A fresh install starts the service" fresh_install
 check "A new Core encrypts connections, and serves only this Mac" encrypted
 check "The first setup replaces the password" first_setup

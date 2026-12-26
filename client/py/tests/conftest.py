@@ -160,6 +160,12 @@ def rack(client: sy.Synnax) -> sy.Rack:
 
 
 @pytest.fixture
+def logix_rack(client: sy.Synnax) -> sy.Rack:
+    """A new rack that runs Logix, as the Core needs for a Logix controller."""
+    return client.racks.create(sy.Rack(name=random_name(), integrations=["logix"]))
+
+
+@pytest.fixture
 def create_routing_key(client: sy.Synnax) -> Callable[[], UUID]:
     """Returns a function that creates a secret for a PagerDuty routing key and returns
     its key. A task config can only name a secret that exists."""

@@ -65,9 +65,10 @@ class Client:
 
         :param name: The name of the group.
         :param scope: The type of resource the group holds. Required when the group
-            has no parent.
-        :param parent: The group, project, or rack to nest the group under. The group
-            takes its scope from the parent.
+            has no parent, and for a group of colors or symbols directly under a
+            project.
+        :param parent: The group, project, or rack to nest the group under. A group
+            with no scope takes the scope of the parent.
         :param key: The key to give the group. The Core makes one when it is None.
         :returns: The created group.
         """

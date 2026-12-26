@@ -67,7 +67,8 @@ type Config struct {
 	NewRoot func() *symbol.Symbol
 	// NewDocumentRoot builds the root and the check of each analysis of the document at
 	// doc, in place of NewRoot. A nil Check checks nothing, and an error becomes one
-	// error diagnostic. Completion and hover never call it.
+	// error diagnostic. Completion of an import path takes the modules of the root and
+	// offers none on an error. Other completion and hover never call it.
 	//
 	// [OPTIONAL] - Defaults to NewRoot and no check.
 	NewDocumentRoot func(ctx context.Context, doc uri.URI) (*symbol.Symbol, Check, error)

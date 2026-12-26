@@ -59,19 +59,16 @@ impl Source {
     /// Returns the Core of this computer. A pretend Core comes from the folder `pretend`,
     /// and no change of it reaches the system.
     fn new(pretend: Option<PathBuf>) -> Self {
-        match pretend {
-            Some(dir) => Self {
-                dir,
-                observe: service::observe,
-                change: |_, _, _| Err(Refusal::Failed("this Core is a pretend one".into())),
-                is_firewall_open: service::is_firewall_open,
-            },
-            None => Self {
-                dir: service::state_dir(),
-                observe: service::observe,
-                change: service::change,
-                is_firewall_open: service::is_firewall_open,
-            },
+        let change: fn(Change, bool, Input) -> Answer = if pretend.is_some() {
+            |_, _, _| Err(Refusal::Failed("this Core is a pretend one".into()))
+        } else {
+            service::change
+        };
+        Self {
+            dir: pretend.unwrap_or_else(service::state_dir),
+            observe: service::observe,
+            change,
+            is_firewall_open: service::is_firewall_open,
         }
     }
 }
@@ -453,6 +450,10 @@ impl Inner {
             .as_ref()
             .is_some_and(|value| value["phase"] == "failed");
         self.failure = updated.filter(|_| failed);
+        self.snapshot.refused = value
+            .as_ref()
+            .filter(|value| value["refused"] == true)
+            .and_then(|value| value["to"].as_str()?.parse().ok());
         let dismissed = self.failure.is_some() && self.failure == self.dismissed;
         self.snapshot.update = value.filter(|_| !dismissed);
         updating
@@ -595,7 +596,7 @@ mod tests {
                 "core.json",
                 &json!({
                     "phase": phase,
-                    "step": "driver",
+                    "step": "serve",
                     "process": process,
                     "started": "1700000000000000000",
                     "addresses": addresses,
@@ -652,12 +653,37 @@ mod tests {
         assert!(!inner.show_update(update("failed", 5), false, Some("0.63.0")));
         assert_eq!(phase(&inner), Some(&json!("failed")));
         assert_eq!(inner.failure, Some(5));
+        assert_eq!(inner.snapshot.refused, None);
         inner.dismissed = inner.failure;
         inner.show_update(update("failed", 5), false, Some("0.63.0"));
         assert_eq!(phase(&inner), None);
         // The next update fails too.
         inner.show_update(update("failed", 6), false, Some("0.63.0"));
         assert_eq!(phase(&inner), Some(&json!("failed")));
+    }
+
+    #[test]
+    fn offers_no_refused_version_after_the_person_dismissed_its_failure() {
+        // The specs of the Core check this file too.
+        let refused = || {
+            let sample = include_str!("../../../core/testdata/manager/update_refused.json");
+            let value: Value = serde_json::from_str(sample).unwrap();
+            let update = serde_json::from_value(value.clone()).unwrap();
+            UpdateFile { value, update }
+        };
+        let mut inner = inner();
+        inner.snapshot.latest = "0.64.0".parse().ok();
+        assert_eq!(inner.snapshot.offer(), inner.snapshot.latest);
+        for dismissed in [None, Some(refused().update.updated)] {
+            inner.dismissed = dismissed;
+            inner.show_update(Some(refused()), false, Some("0.63.0"));
+            assert_eq!(inner.snapshot.update.is_none(), dismissed.is_some());
+            assert_eq!(inner.snapshot.refused, inner.snapshot.latest);
+            assert_eq!(inner.snapshot.offer(), None);
+        }
+        // An administrator allows the version again, which removes the file.
+        inner.show_update(None, false, Some("0.63.0"));
+        assert_eq!(inner.snapshot.offer(), inner.snapshot.latest);
     }
 
     #[test]

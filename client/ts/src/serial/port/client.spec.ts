@@ -19,6 +19,7 @@ import {
   describeNameOrder,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -350,6 +351,13 @@ describe("Serial port", async () => {
         key,
         id: serial.port.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a port into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.serial.ports, key });
     });
   });
 });

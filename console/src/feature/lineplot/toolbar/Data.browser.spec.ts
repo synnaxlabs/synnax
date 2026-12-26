@@ -463,9 +463,10 @@ describe("lineplot/toolbar/Data", () => {
         await create(TimeSpan.hours(-1), TimeSpan.hours(1)),
         await create(TimeSpan.hours(1), TimeSpan.hours(2)),
       ]);
+      // Each tag reads its range on its own, so each icon arrives on its own.
       expect(await screen.findByLabelText("Completed")).toBeDefined();
-      expect(screen.getByLabelText("In progress")).toBeDefined();
-      expect(screen.getByLabelText("To do")).toBeDefined();
+      expect(await screen.findByLabelText("In progress")).toBeDefined();
+      expect(await screen.findByLabelText("To do")).toBeDefined();
     });
 
     it("names a key reference's tag after the Core range", async () => {

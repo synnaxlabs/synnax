@@ -79,6 +79,7 @@ var _ = Describe("Clash checks", func() {
 			Space:  group.SiblingSpace(resource.TypeChannel),
 			Holder: gorp.NewTarget("channel", stored.Key()),
 			Value:  group.Sibling{Name: first.Name},
+			Held:   group.Sibling{Name: first.Name},
 		}))
 	})
 

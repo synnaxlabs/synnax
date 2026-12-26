@@ -125,7 +125,17 @@ var _ = Describe("Pointer log recovery breaker", func() {
 		full := MustSucceed(disk.Crash(fault.CrashConfig{
 			Image: fault.Config{Capacity: used + 64<<10},
 		}))
-		cycle(ctx, full, nil)
+		// A Restart that finds no room stays pending, and then no writer opens.
+		cycle(ctx, full, func(db *cesium.DB) {
+			Expect(commitOn(
+				ctx,
+				db,
+				9,
+				10*telem.SecondTS,
+				map[cesium.ChannelKey]telem.DataType{9: telem.TimestampT},
+				telem.UnaryFrame(cesium.ChannelKey(9), telem.NewSeriesSecondsTSV(10)),
+			)).To(Succeed())
+		})
 	})
 
 	It("Should open after a crash that left head 1 created and not yet sized", func(
