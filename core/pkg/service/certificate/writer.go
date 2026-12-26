@@ -287,9 +287,12 @@ func (w Writer) ownsKey(
 		return false, nil
 	}
 	uses, err := w.secrets.Uses(ctx, w.tx, *c.PrivateKey)
+	if err != nil {
+		return false, err
+	}
 	return !slices.ContainsFunc(uses, func(id resource.ID) bool {
 		return id != ResourceID(c.Key)
-	}), err
+	}), nil
 }
 
 func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string) error {

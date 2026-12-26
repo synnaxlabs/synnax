@@ -57,13 +57,13 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	It("Should refuse a file with a private key and not repeat the key", func(
 		ctx SpecContext,
 	) {
-		file := read(1, `,"source":"stored","pem":"","private_key_pem":"MIGH"`)
+		file := read(1, `,"source":"stored","pem":"","private_key_pem":"hunter2"`)
 		Expect(versions.DecodeImExEnvelope(ctx, file)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
 				"private_key_pem: a file cannot hold a private key",
 			)),
-			Not(MatchError(ContainSubstring("MIGH"))),
+			Not(MatchError(ContainSubstring("hunter2"))),
 		))
 	})
 })
