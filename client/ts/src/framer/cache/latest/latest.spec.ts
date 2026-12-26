@@ -31,7 +31,7 @@ import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { AccessDeniedError, UnsupportedError } from "@/index";
-import { SyntheticCore } from "@/testutil";
+import { SyntheticCore, type SyntheticCoreProps } from "@/testutil";
 
 const START = TimeStamp.seconds(1_000_000);
 const POLL = { timeout: 5000, interval: 5 };
@@ -39,9 +39,7 @@ const RATE = Rate.hz(100);
 const PERIOD = RATE.period.valueOf();
 const TENTH = TimeSpan.milliseconds(100);
 
-const createCore = (
-  props: Partial<ConstructorParameters<typeof SyntheticCore>[0]> = {},
-): SyntheticCore =>
+const createCore = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
   new SyntheticCore({
     rate: RATE,
     start: START,
@@ -188,7 +186,7 @@ const timesOf = (latest: cacheLatest.Latest): bigint[] | undefined => {
 };
 
 /** Waits until each of count held samples has its time, one period apart. */
-const timed = async (latest: cacheLatest.Latest, count: number): Promise<void> => {
+const holdsTimed = async (latest: cacheLatest.Latest, count: number): Promise<void> => {
   await holds(latest, count);
   await expect.poll(() => timesOf(latest)?.length, POLL).toBe(count);
   const times = timesOf(latest)!;
@@ -220,9 +218,10 @@ describe("Latest", () => {
 
     it("should stay the same for an update to an equal window and count", async () => {
       await using h = createLatest();
-      const latest = await h.load();
+      const createWindow = () => dynamicWindow(TimeSpan.seconds(10));
+      const latest = await h.load({ window: createWindow() });
       const before = latest.value();
-      latest.update(undefined, 100);
+      latest.update(createWindow(), 100);
       expect(latest.value()).toBe(before);
       expect(h.reads()).toBe(1);
     });
@@ -529,7 +528,7 @@ describe("Latest", () => {
     it("should read a window that ended and its time with no stream", async () => {
       await using h = createLatest();
       const latest = await h.load({ count: 17, window: ENDED });
-      await timed(latest, 17);
+      await holdsTimed(latest, 17);
       expect(h.core.streams(h.core.data[0].key)).toBe(false);
       expect(h.core.streams(h.core.index.key)).toBe(false);
     });
@@ -545,7 +544,7 @@ describe("Latest", () => {
       await streams(h.core, key);
     });
 
-    it("should stream and time samples while an update moves the window to now", async () => {
+    it("should stream and time samples only while its window reaches now", async () => {
       await using h = createLatest();
       const { key } = h.core.data[0];
       const latest = await h.load({ count: 17, window: ENDED });
@@ -555,7 +554,7 @@ describe("Latest", () => {
       // The end is just past the newest sample, one period before now.
       const end = h.core.now().sub(RATE.period).valueOf() + 1n;
       await expect.poll(() => latest.value().end?.valueOf(), POLL).toBe(end);
-      await timed(latest, latest.value().series.length);
+      await holdsTimed(latest, latest.value().series.length);
       latest.update(ENDED, 17);
       await streams(h.core, key, false);
     });
@@ -575,7 +574,7 @@ describe("Latest", () => {
         timeRange: at(seconds).spanRange(TimeSpan.nanoseconds(length)),
       });
 
-    const createVirtual = (setup: Setup = {}) => {
+    const createVirtual = (setup: Omit<Setup, "core"> = {}) => {
       const core = createCore({ derived: true });
       const h = createLatest({ core, ...setup });
       const { key } = core.virtual!;
@@ -853,6 +852,23 @@ describe("Latest", () => {
   });
 
   describe("the time of a channel on a clock", () => {
+    // Returns count stamps of the clock from start, one millisecond apart.
+    const createStamps = (
+      clock: number,
+      alignment: bigint,
+      start: TimeStamp,
+      count: number,
+    ): Series =>
+      new Series({
+        data: BigInt64Array.from({ length: count }, (_, i) =>
+          start.add(TimeSpan.milliseconds(i)).valueOf(),
+        ),
+        dataType: DataType.TIMESTAMP,
+        alignment,
+        timeRange: start.spanRange(TimeSpan.milliseconds(count)),
+        clock,
+      });
+
     it.each([
       ["an index", {}, true],
       ["a clock that is not an index", { clockOnly: true }, true],
@@ -889,15 +905,15 @@ describe("Latest", () => {
     it("should come with the samples an update adds", async () => {
       await using h = createLatest();
       const latest = await h.load({ count: 10 });
-      await timed(latest, 10);
+      await holdsTimed(latest, 10);
       latest.update(undefined, 200);
-      await timed(latest, 200);
+      await holdsTimed(latest, 200);
     });
 
     it("should be null for a sample it does not hold", async () => {
       await using h = createLatest();
       const latest = await h.load({ count: 10 });
-      await timed(latest, 10);
+      await holdsTimed(latest, 10);
       expect(latest.timeAt(0n)).toBeNull();
       const [{ alignment }] = seriesOf(latest);
       h.core.advance(TimeSpan.seconds(1));
@@ -927,23 +943,6 @@ describe("Latest", () => {
       await expect.poll(() => latest.timeAt(own), POLL).toEqual(start);
       expect(latest.timeAt(own + 1n)).toEqual(start.add(TimeSpan.milliseconds(1)));
     });
-
-    // Returns count stamps of the clock from start, one millisecond apart.
-    const createStamps = (
-      clock: number,
-      alignment: bigint,
-      start: TimeStamp,
-      count: number,
-    ): Series =>
-      new Series({
-        data: BigInt64Array.from({ length: count }, (_, i) =>
-          start.add(TimeSpan.milliseconds(i)).valueOf(),
-        ),
-        dataType: DataType.TIMESTAMP,
-        alignment,
-        timeRange: start.spanRange(TimeSpan.milliseconds(count)),
-        clock,
-      });
 
     describe("stamps that stream after their samples", () => {
       const LATE = 7n << 32n;
@@ -1103,7 +1102,7 @@ describe("Latest", () => {
         expect(growing).toHaveLength(length + 10);
         release();
         await expect.poll(() => latest.timeAt(alignment), POLL).not.toBeNull();
-        await timed(latest, 120);
+        await holdsTimed(latest, 120);
       });
     });
 
@@ -1111,7 +1110,7 @@ describe("Latest", () => {
       const REFUSED = new UnsupportedError("time read refused");
 
       // Opens a request whose read held no time, with the hooks of the reads after it.
-      const openUntimed = async (after: Setup = {}) => {
+      const openUntimed = async (after: Pick<Setup, "onRead" | "timed">) => {
         let opened = false;
         const notify = vi.fn();
         const h = createLatest({

@@ -34,12 +34,14 @@ import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { tile as cacheTile } from "@/framer/cache/tile";
 import { AccessDeniedError, UnsupportedError, ValidationError } from "@/index";
-import { SyntheticCore } from "@/testutil";
+import { SyntheticCore, type SyntheticCoreProps } from "@/testutil";
 
 // More points than any window here holds samples, so every sample draws.
 const EXACT = 2 ** 20;
 
 const START = TimeStamp.seconds(1_000_000);
+const RATE = Rate.hz(100);
+const PERIOD = RATE.period.valueOf();
 const POLL = { timeout: 5000, interval: 5 };
 // Long enough for a read that should not start to start.
 const QUIET = TimeSpan.milliseconds(50);
@@ -81,8 +83,6 @@ const isTile = (tr: TimeRange): boolean => {
   );
 };
 
-const PERIOD = Rate.hz(100).period.valueOf();
-
 // Checks that each sample is the Core's value of the channel at its stamp.
 const expectPair = (key: channel.Key, data: Series, time: Series): void =>
   expect(Array.from(data)).toEqual(
@@ -114,11 +114,9 @@ const largestGap = (points: cachePlot.Plot): bigint => {
   return gap;
 };
 
-const createCore = (
-  props: Partial<ConstructorParameters<typeof SyntheticCore>[0]> = {},
-): SyntheticCore =>
+const createCore = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
   new SyntheticCore({
-    rate: Rate.hz(100),
+    rate: RATE,
     start: START,
     now: START.add(TimeSpan.minutes(10)),
     ...props,
@@ -528,9 +526,16 @@ describe("Plot", () => {
       await loads(points);
       expect(points.value().end).toBeUndefined();
       expect(h.latest).toEqual([new TimeRange(START, TimeStamp.MAX), next]);
-      const other = h.subscribe(core.data[0].key, staticWindow(next), TILED);
-      await loads(other);
-      expect(other.value().end).toBeUndefined();
+    });
+
+    it("should load a static window that opens past the newest stored sample", async () => {
+      const core = createIdle();
+      await using h = createPlot(core);
+      const next = new TimeRange(END.add(TimeSpan.minutes(10)), TimeStamp.MAX);
+      const points = h.subscribe(core.data[0].key, staticWindow(next), TILED);
+      await loads(points);
+      expect(points.value().end).toBeUndefined();
+      expect(h.latest).toEqual([next]);
     });
 
     it("should drop the newest sample once the clock passes the end", async () => {
@@ -605,6 +610,11 @@ describe("Plot", () => {
       });
       const points = h.subscribe(core.data[0].key, LIVE, RAW);
       await expect.poll(() => points.value().status, POLL).toMatchObject(DENIED);
+      // Only a stopped channel keeps the failure once its window stops streaming.
+      points.update(staticWindow(minutes(0, 1)), TILED);
+      await sleep.sleep(QUIET);
+      expect(points.value().status).toMatchObject(DENIED);
+      expect(h.latest).toHaveLength(1);
     });
   });
 
@@ -970,7 +980,7 @@ describe("Plot", () => {
       expect(retrieves).toBe(2);
     });
 
-    it("should read a window that stops streaming while its read waits", async () => {
+    it("should read a window that ended once the Core comes back", async () => {
       const core = createCore();
       await using h = createPlot(core);
       const live = staticWindow(minutes(8, 11));
@@ -1211,8 +1221,9 @@ describe("Plot", () => {
       core.advance(TimeSpan.milliseconds(100));
       await expect.poll(() => h.servesBuffer(points), POLL).toBe(true);
       const { series, time } = points.value();
-      const [{ length }, grown] = [series, time?.series.at(-1)];
-      const stamps = grown!.length;
+      const { length } = series;
+      const grown = time!.series.at(-1)!;
+      const stamps = grown.length;
       core.advance(TimeSpan.milliseconds(100));
       await expect.poll(() => points.value().series.length, POLL).toBe(length + 10);
       expect(points.value().series).toBe(series);
@@ -1276,9 +1287,12 @@ describe("Plot", () => {
       await h.joined(points.key);
       core.advance(TimeSpan.milliseconds(100));
       await expect.poll(() => h.servesBuffer(points), POLL).toBe(true);
-      const { length } = points.value().series;
+      const { series } = points.value();
+      const { length } = series;
       core.advance(TimeSpan.milliseconds(100));
-      await expect.poll(() => points.value().series.length, POLL).toBe(length + 10);
+      // A poll of the value would retry a throw, so this one polls the held series.
+      await expect.poll(() => series.length, POLL).toBe(length + 10);
+      expect(points.value().series).toBe(series);
       expect(points.value().time).toBeUndefined();
     });
 
@@ -1309,9 +1323,8 @@ describe("Plot", () => {
     );
     const BETWEEN = { ...TILED, view: between };
     // One sample every 2 s, as the Core's metrics write them.
-    const createSparse = (
-      props: Parameters<typeof createCore>[0] = {},
-    ): SyntheticCore => createCore({ rate: Rate.hz(0.5), ...props });
+    const createSparse = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
+      createCore({ rate: Rate.hz(0.5), ...props });
     const stamps = (points: cachePlot.Plot): bigint[] =>
       Array.from(points.value().series, (s) => s as bigint);
     // Waits until the plot draws only the samples of the numbers.
