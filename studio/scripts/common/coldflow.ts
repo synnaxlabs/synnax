@@ -89,13 +89,10 @@ export const startColdflow = async (
   await session.waitFor(diagram);
   await session.settle(1500);
 
-  // Indicators show while editing, so editing goes off before they hide.
   const table = leaf("Thermocouples").locator(".console-table").first();
-  for (const option of ["Disable editing", "Hide indicators", "Center table"]) {
-    await capture.contextMenu(session, table, option);
-    session.endZoom();
-    await session.settle(300);
-  }
+  await capture.contextMenu(session, table, "Disable editing");
+  session.endZoom();
+  await session.settle(300);
 
   // Replace the idle fuel plot with the Arc sequence that runs the stand.
   const fuel = leaf("Fuel Pressures");

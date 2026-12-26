@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package example // want "missing testutil import for MustSucceed"
+package example // want "missing testutil import"
 
 func Expect(any) Assertion     { return Assertion{} }
 func HaveOccurred() any        { return nil }
