@@ -816,6 +816,7 @@ symtestutil
 syncdir
 syncer
 synchron
+synctest
 synnax
 synnax's
 synnaxlabs

@@ -15,7 +15,7 @@ import (
 	"syscall"
 )
 
-func syncDir(name string) error {
+func (*syncer) syncDir(name string) error {
 	info, err := os.Stat(filepath.Clean(name))
 	if err != nil {
 		return err
