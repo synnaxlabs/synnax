@@ -674,11 +674,8 @@ const layout = (
   };
   const [x0, x1] = fit(box.x0, box.x1);
   const [y0, y1] = fit(box.y0, box.y1);
-  const [w, h] = [x1 - x0, y1 - y0];
-  const at = (x: number, y: number) => ({
-    x: n(((x * k - x0) / w) * 1e6) / 1e6,
-    y: n(((y * k - y0) / h) * 1e6) / 1e6,
-  });
+  const frame: Box = { x0, x1, y0, y1 };
+  const at = (x: number, y: number) => Sketch.shareOf(frame, [x * k, y * k]);
   const handles: schematic.symbol.Handle[] = b.ports.map(([a, key]) => {
     const rad = Sketch.rad(a);
     const role = a === 180 ? "in" : a === 0 && b.ports.length === 2 ? "out" : undefined;
@@ -712,13 +709,9 @@ const layout = (
         });
     }
   }
-  const scaled = k === 1 ? "" : ` scale(${n(k * 1e4) / 1e4})`;
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}">` +
-    `<g transform="translate(${n(-x0)} ${n(-y0)})${scaled}">${shapes}</g></svg>`;
   return {
     spec: Custom.createBuiltin({
-      svg,
+      svg: Sketch.svgOf(frame, shapes, k),
       handles,
       family,
       padding: {
@@ -730,7 +723,7 @@ const layout = (
       },
       ...looksOf(family, shapes),
     }),
-    dimensions: { width: n(w), height: n(h) },
+    dimensions: { width: n(x1 - x0), height: n(y1 - y0) },
     anchor: at(0, 0),
   };
 };

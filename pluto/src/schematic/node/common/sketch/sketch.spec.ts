@@ -148,6 +148,35 @@ describe("Sketch", () => {
     });
   });
 
+  describe("svgOf", () => {
+    const box = { x0: -10, x1: 20, y0: -5, y1: 7.00004 };
+
+    it("should put the top left of the box at the origin of the view", () => {
+      expect(Sketch.svgOf(box, "<path />")).toBe(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 12">' +
+          '<g transform="translate(10 5)"><path /></g></svg>',
+      );
+    });
+
+    it("should scale the shapes, and not the box", () => {
+      expect(Sketch.svgOf(box, "<path />", 1.375)).toBe(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 12">' +
+          '<g transform="translate(10 5) scale(1.375)"><path /></g></svg>',
+      );
+    });
+  });
+
+  describe("shareOf", () => {
+    it("should measure a point from the top left of the box", () => {
+      const box = { x0: -10, x1: 20, y0: -5, y1: 7 };
+      expect(Sketch.shareOf(box, [-10, -5])).toEqual({ x: 0, y: 0 });
+      expect(Sketch.shareOf(box, [20, 7])).toEqual({ x: 1, y: 1 });
+      const { x, y } = Sketch.shareOf(box, [0, 1]);
+      expect(x).toBeCloseTo(1 / 3, 6);
+      expect(y).toBe(0.5);
+    });
+  });
+
   describe("layout", () => {
     it("should size the drawing to the box of its sketch", () => {
       const { svg, width, height } = Sketch.layout(SQUARE);

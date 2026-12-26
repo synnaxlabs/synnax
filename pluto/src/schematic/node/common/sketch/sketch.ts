@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { dimensions, direction, location } from "@synnaxlabs/x";
+import type { dimensions, direction, location, xy as spatial } from "@synnaxlabs/x";
 
 import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
@@ -678,9 +678,27 @@ export interface Layout
   handles: schematic.symbol.Handle[];
 }
 
-const svgOf = (w: number, h: number, x: number, y: number, shapes: string): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">` +
-  `<g transform="translate(${x} ${y})">${shapes}</g></svg>`;
+/** svgOf returns the markup of a drawing in box, with its shapes drawn at scale times
+ * their size. */
+export const svgOf = (
+  { x0, x1, y0, y1 }: Box,
+  shapes: string,
+  scale: number = 1,
+): string => {
+  const scaled = scale === 1 ? "" : ` scale(${round(scale * 1e4) / 1e4})`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" ` +
+    `viewBox="0 0 ${round(x1 - x0)} ${round(y1 - y0)}">` +
+    `<g transform="translate(${round(-x0)} ${round(-y0)})${scaled}">${shapes}</g></svg>`
+  );
+};
+
+/** shareOf returns a point in box as a share of the size of the box from its top
+ * left. */
+export const shareOf = ({ x0, x1, y0, y1 }: Box, [x, y]: Point): spatial.XY => ({
+  x: round(((x - x0) / (x1 - x0)) * 1e6) / 1e6,
+  y: round(((y - y0) / (y1 - y0)) * 1e6) / 1e6,
+});
 
 /** layout lays out a sketch that keeps one size in its own box, with a handle at each
  * point that the sketch places one. */
@@ -694,17 +712,15 @@ export const layout = ({
   padding,
 }: Sketch): Layout => {
   const [w, h] = [round(x1 - x0), round(y1 - y0)];
+  const box: Box = { x0, x1: x0 + w, y0, y1: y0 + h };
   return {
     padding,
-    svg: svgOf(w, h, round(-x0), round(-y0), shapes),
+    svg: svgOf(box, shapes),
     width: w,
     height: h,
-    handles: handles.map(([key, side, [x, y]]) => ({
+    handles: handles.map(([key, side, at]) => ({
       key,
-      position: {
-        x: round(((x - x0) / w) * 1e6) / 1e6,
-        y: round(((y - y0) / h) * 1e6) / 1e6,
-      },
+      position: shareOf(box, at),
       orientation: side,
     })),
   };
@@ -758,7 +774,7 @@ export const layoutOnLine = (
   const X = Math.max(-x0, x1) + margin;
   const Y = Math.max(-y0, y1) + margin;
   return {
-    svg: svgOf(round(2 * X), round(2 * Y), round(X), round(Y), shapes),
+    svg: svgOf({ x0: -X, x1: X, y0: -Y, y1: Y }, shapes),
     width: 2 * X,
     height: 2 * Y,
     padding: padding ?? paddingOf({ x0, x1, y0, y1 }),

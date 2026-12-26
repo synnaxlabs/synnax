@@ -817,28 +817,22 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
   }
   const hx = Math.max(-x0, x1) + MARGIN;
   const hy = Math.max(-y0, y1) + MARGIN;
-  const at = ([x, y]: Point): { x: number; y: number } => ({
-    x: n(((x + hx) / (2 * hx)) * 1e6) / 1e6,
-    y: n(((y + hy) / (2 * hy)) * 1e6) / 1e6,
-  });
-  const [w, h] = [n(2 * hx * UNIT), n(2 * hy * UNIT)];
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">` +
-    `<g transform="translate(${n(w / 2)} ${n(h / 2)}) scale(${n(UNIT * 1e4) / 1e4})">` +
-    `${pump.markup}</g></svg>`;
+  const box: Sketch.Box = { x0: -hx, x1: hx, y0: -hy, y1: hy };
+  // The recorded origin is half of the rounded size.
+  const [X, Y] = [n(2 * hx * UNIT) / 2, n(2 * hy * UNIT) / 2];
   const rotor: schematic.symbol.Part = {
     ...Sketch.part("rotor", kind.rotor, ROTOR),
-    ...(pump.pivot == null ? {} : { pivot: at(pump.pivot) }),
+    ...(pump.pivot == null ? {} : { pivot: Sketch.shareOf(box, pump.pivot) }),
   };
   const jet = pump.jet === true;
   return Custom.createBuiltin({
-    svg,
+    svg: Sketch.svgOf({ x0: -X, x1: X, y0: -Y, y1: Y }, pump.markup, UNIT),
     padding: Sketch.paddingOf({ x0, x1, y0, y1 }, UNIT),
     family: "pump",
     states: [Custom.createFamilyState("pump"), Flow.RATE],
     handles: SIDES.map((side) => ({
       key: HANDLE_KEYS[side],
-      position: at(pump.ports[side]),
+      position: Sketch.shareOf(box, pump.ports[side]),
       orientation: side,
     })),
     parts: [Custom.SOLID_PART, CASING_PART, rotor],
