@@ -79,6 +79,11 @@
 - The header holds one text button with the section's icon, title, and caret. It
   collapses the box to its bar. An action in the header opens the box again.
 - An empty section shows no box, only one muted "+ Noun" line that adds its first item.
+- A section that lists other records, such as Source on a channel page, SHOULD show
+  each one as a list item, not as labeled fields: the icon, a bold name, a quiet second
+  line, and the state at the right edge. The state is that of the named record, and a
+  click anywhere on the item opens that record. A task looks as it does in the Tasks
+  toolbar. Labeled fields are for facts about the record of the page, such as Details.
 
 ## Settings
 

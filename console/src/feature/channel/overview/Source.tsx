@@ -11,52 +11,83 @@ import { channel, resource, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
-import { Option, Switch, useOption } from "@/feature/channel/overview/options";
 import type { Source as SourceRecord } from "@/feature/channel/overview/sources";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
 import { Search } from "@/platform/search";
+import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
 
-const VALUE_CLASS = CSS.BE("record-page", "field-value");
+const useRecord = (id: resource.ID): resource.Resource | undefined =>
+  Resource.useResultMultiple({ ids: [id] }).data?.[0];
 
-interface RecordProps {
-  id: resource.ID;
+interface PointProps {
+  point: channel.Point;
 }
 
-/** The name of a record. A click opens a record that has a tab or a dialog. */
-const Record = ({ id }: RecordProps): ReactElement | null => {
-  const r = Resource.useResultMultiple({ ids: [id] }).data?.[0];
-  const Item = Tree.useItems()[id.type] ?? Tree.DefaultItem;
-  if (r == null) return null;
+const DeviceName = ({ id }: { id: resource.ID }): string => useRecord(id)?.name ?? "";
+
+/** The device and the port, such as "DAQ left ai0". */
+const Point = ({ point: { device, address, disabled } }: PointProps): ReactElement => (
+  <Text.Text level="small" color={9} overflow="fade">
+    {device != null && <DeviceName id={device} />} {address}
+    {disabled && ", disabled"}
+  </Text.Text>
+);
+
+interface EntryProps {
+  record: resource.Resource;
+  icon: ReactNode;
+  /** Shows right after the name. */
+  mark?: ReactNode;
+  points?: channel.Point[];
+  /** Shows at the right edge. */
+  children: ReactNode;
+}
+
+/** An entry drawn as an item of the Tasks toolbar. A click opens its record. */
+const Entry = ({
+  record,
+  icon,
+  mark,
+  points = [],
+  children,
+}: EntryProps): ReactElement => {
+  const Item = Tree.useItems()[record.id.type] ?? Tree.DefaultItem;
   const content = (
     <>
-      {Item.icon(r)}
-      <Text.Text el="span" overflow="fade">
-        {r.name}
-      </Text.Text>
+      <span className={CSS.BE("channel-overview", "entry-icon")}>{icon}</span>
+      <span className={CSS.BE("channel-overview", "entry-body")}>
+        <span className={CSS.BE("channel-overview", "entry-name")}>
+          <Text.Text el="span" weight={500} color={10} overflow="fade">
+            {record.name}
+          </Text.Text>
+          {mark}
+        </span>
+        {points.map((point, i) => (
+          <Point key={i} point={point} />
+        ))}
+      </span>
+      <span className={CSS.BE("channel-overview", "entry-end")}>{children}</span>
     </>
   );
-  if (!Item.selectable)
-    return (
-      <Text.Text gap="small" className={CSS.BE("channel-overview", "record")}>
-        {content}
-      </Text.Text>
-    );
+  const className = CSS.BE("channel-overview", "entry");
+  if (!Item.selectable) return <div className={className}>{content}</div>;
   return (
     <Item.OnSelect>
       {(open) => (
         <Button.Button
           variant="text"
-          gap="small"
-          tooltip={`Open ${r.name}`}
-          className={CSS.BE("channel-overview", "open")}
-          onClick={() => open(r)}
+          full="x"
+          justify="start"
+          className={className}
+          onClick={() => open(record)}
         >
           {content}
         </Button.Button>
@@ -65,94 +96,74 @@ const Record = ({ id }: RecordProps): ReactElement | null => {
   );
 };
 
-const Point = ({ device, address, disabled }: channel.Point): ReactElement => (
-  <RecordPage.Field
-    name={
-      <RecordPage.FieldName>{device == null ? "Port" : "Device"}</RecordPage.FieldName>
-    }
-  >
-    <div className={CSS.cls(VALUE_CLASS, CSS.BE("channel-overview", "line"))}>
-      {device != null && <Record id={device} />}
-      {address !== "" && (
-        <Text.Text color={9} overflow="fade">
-          {address}
-        </Text.Text>
+/** Marks a task whose changes are not deployed, as the Tasks toolbar does. */
+const Drifted = (): ReactElement => (
+  <Tooltip.Dialog>
+    <Text.Text level="small">Configuration changed since deploy</Text.Text>
+    <Text.Text level="small" status="warning">
+      <Icon.Refresh />
+    </Text.Text>
+  </Tooltip.Dialog>
+);
+
+const TaskEntry = ({ id, points }: SourceRecord): ReactElement | null => {
+  const { getIcon } = PlatformTask.useRegistry();
+  const record = useRecord(id);
+  const tsk = Task.useResult({ key: id.key }).data;
+  if (record == null) return null;
+  const status = tsk?.status;
+  return (
+    <Entry
+      record={record}
+      icon={getIcon(tsk?.type ?? "")}
+      mark={tsk != null && task.drifted(tsk.payload) && <Drifted />}
+      points={points}
+    >
+      {status != null && (
+        // The task shows why it failed, so the entry gives only the state.
+        <Search.TaskState
+          status={{ ...status, description: "" }}
+          running={status.details.running}
+        />
       )}
-      {disabled && <Text.Text color={9}>Disabled in the task</Text.Text>}
-    </div>
-  </RecordPage.Field>
-);
-
-const TaskState = ({ taskKey }: { taskKey: task.Key }): ReactElement | null => {
-  const tsk = Task.useResult({ key: taskKey }).data;
-  if (tsk?.status == null) return null;
-  return (
-    <>
-      <Search.TaskState status={tsk.status} running={tsk.status.details.running} />
-      {task.drifted(tsk.payload) && <Search.Drifted />}
-    </>
+    </Entry>
   );
 };
 
-const TaskField = ({ id }: RecordProps): ReactElement => (
-  <RecordPage.Field name={<RecordPage.FieldName>Task</RecordPage.FieldName>}>
-    <div className={CSS.cls(VALUE_CLASS, CSS.BE("channel-overview", "line"))}>
-      <Record id={id} />
-      <TaskState taskKey={id.key} />
-    </div>
-  </RecordPage.Field>
-);
-
-const LABELS: Partial<Record<resource.Type, string>> = {
-  arc: "Automation",
-  device: "Device",
-};
-
-const RecordField = ({ id }: RecordProps): ReactElement => (
-  <RecordPage.Field
-    name={<RecordPage.FieldName>{LABELS[id.type] ?? "Record"}</RecordPage.FieldName>}
-  >
-    <div className={CSS.cls(VALUE_CLASS, CSS.BE("channel-overview", "line"))}>
-      <Record id={id} />
-    </div>
-  </RecordPage.Field>
-);
-
-const Entry = ({ id, points }: SourceRecord): ReactElement => {
-  if (id.type !== "task") return <RecordField id={id} />;
+const RecordEntry = ({ id }: SourceRecord): ReactElement | null => {
+  const Item = Tree.useItems()[id.type] ?? Tree.DefaultItem;
+  const record = useRecord(id);
+  if (record == null) return null;
   return (
-    <>
-      {points.map((point, i) => (
-        <Point key={i} {...point} />
-      ))}
-      <TaskField id={id} />
-    </>
+    <Entry record={record} icon={Item.icon(record)}>
+      <Text.Text level="small" color={9}>
+        {Item.typeName}
+      </Text.Text>
+    </Entry>
   );
 };
 
-interface HardwareProps {
+interface RecordsProps {
   title: string;
   icon: Icon.ReactElement;
   records: SourceRecord[];
 }
 
-/** The devices and tasks at one end of a channel. */
-export const Records = ({ title, icon, records }: HardwareProps): ReactElement => {
-  const option = useOption();
-  return (
-    <RecordPage.Section title={title} icon={icon} actions={<Switch />}>
-      {option === 0 ? (
-        records.map((record) => (
-          <RecordPage.Fields key={resource.idToString(record.id)}>
-            <Entry {...record} />
-          </RecordPage.Fields>
-        ))
-      ) : (
-        <Option records={records} />
-      )}
-    </RecordPage.Section>
-  );
-};
+/** The tasks and other records at one end of a channel. */
+export const Records = ({ title, icon, records }: RecordsProps): ReactElement => (
+  <RecordPage.Section title={title} icon={icon}>
+    <div className={CSS.BE("channel-overview", "entries")}>
+      {records.map((record) => {
+        const key = resource.idToString(record.id);
+        return record.id.type === "task" ? (
+          <TaskEntry key={key} {...record} />
+        ) : (
+          <RecordEntry key={key} {...record} />
+        );
+      })}
+    </div>
+  </RecordPage.Section>
+);
 
 interface CalculationProps {
   ch: channel.Channel;
