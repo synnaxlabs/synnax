@@ -28,141 +28,110 @@ import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { addTime } from "@/framer/testutil";
 import { NotFoundError, UnexpectedError } from "@/index";
 
-// Returns the stores a streamer writes into, with no join that can wait.
-const createCache = (store: cacheStore.Store = new cacheStore.Store()) => ({
-  store,
-  joins: new join.Joins(store),
-  onWait: () => {},
-});
-
-const createErrorSpy = () => {
-  const instrumentation = new alamos.Instrumentation({
-    key: "test",
-    logger: new alamos.Logger({ filters: [alamos.logThresholdFilter("error")] }),
-  });
-  const errorSpy = vi.spyOn(instrumentation.L, "error").mockImplementation(() => {});
-  return { instrumentation, errorSpy };
-};
-
-class MockStreamer implements framer.Streamer {
+/** Gives its frames, then waits for its close, or ends at once when ends is set. */
+class FakeStream implements framer.Streamer {
   declare [Symbol.dispose]: () => void;
   declare [Symbol.asyncDispose]: () => Promise<void>;
   static {
     disposable.implement(this);
   }
 
-  private keysI: channel.Params[];
-  readonly updateVi = vi.fn();
-  // The untimed keys of each update.
-  readonly untimed: (channel.Key[] | undefined)[] = [];
-  readonly closeVi = vi.fn();
-  readonly iteratorVi = vi.fn();
-  readonly nextVi = vi.fn();
-  readonly reads?: framer.Frame[];
-  readonly nextFn?: () => Promise<IteratorResult<framer.Frame>>;
+  readonly keys: channel.Key[] = [];
+  /** Whether the streamer reads it. */
+  reading = false;
+  private readonly closed = Promise.withResolvers<void>();
+  private readonly frames: framer.Frame[];
+  private readonly ends: boolean;
 
-  constructor(
-    keys: channel.Key[],
-    nextFn?: () => Promise<IteratorResult<framer.Frame>>,
-    reads?: framer.Frame[],
-  ) {
-    this.keysI = [keys];
-    this.reads = reads;
-    this.nextFn = nextFn;
+  constructor(frames: framer.Frame[] = [], ends: boolean = false) {
+    this.frames = [...frames];
+    this.ends = ends;
   }
 
-  get keys(): channel.Key[] {
-    return this.keysI.at(-1) as channel.Key[];
-  }
+  update = vi.fn<framer.Streamer["update"]>(async () => {});
 
-  update(keys: channel.Params, options?: framer.StreamerUpdateOptions): Promise<void> {
-    this.keysI.push(keys);
-    this.untimed.push(options?.untimedKeys);
-    this.updateVi(keys);
-    return Promise.resolve();
-  }
+  close = vi.fn(() => this.closed.resolve());
 
-  close(): void {
-    this.closeVi();
+  /** The keys of each update. */
+  get updates(): channel.Params[] {
+    return this.update.mock.calls.map(([keys]) => keys);
   }
 
   async next(): Promise<IteratorResult<framer.Frame>> {
-    if (this.reads == null && this.nextFn == null)
-      throw new Error("no next function or reads provided");
-    if (this.nextFn != null) return await this.nextFn();
-    const fr = this.reads?.shift();
-    this.nextVi(fr);
-    if (fr == null) return { done: true, value: undefined };
-    return { done: false, value: fr };
+    this.reading = true;
+    const value = this.frames.shift();
+    if (value != null) return { done: false, value };
+    if (!this.ends) await this.closed.promise;
+    return { done: true, value: undefined };
   }
 
   async read(): Promise<framer.Frame> {
-    const res = await this.next();
-    if (res.done) throw new Error("no more frames");
-    return res.value;
+    throw new Error("the streamer iterates, it never reads");
   }
 
   [Symbol.asyncIterator](): AsyncIterator<framer.Frame> {
-    this.iteratorVi();
     return this;
   }
 }
 
-/** A streamer whose read blocks until close(), which ends iteration like a real
- * streamer reporting EOF. */
-const pendingStreamer = (keys: channel.Key[]): MockStreamer => {
-  let closed = false;
-  let resolve: ((r: IteratorResult<framer.Frame>) => void) | null = null;
-  const ms = new MockStreamer(keys, async () => {
-    if (closed) return { done: true, value: undefined };
-    return await new Promise<IteratorResult<framer.Frame>>((r) => (resolve = r));
+interface Setup extends Partial<cacheStreamer.MultiplexedProps> {
+  /** The streams that the opens give, in order. Defaults to one with no frames. */
+  streams?: FakeStream[];
+}
+
+/** Creates a streamer that closes at the end of an await using block. */
+const createStreamer = ({ streams = [new FakeStream()], ...props }: Setup = {}) => {
+  const { store = new cacheStore.Store() } = props;
+  const { joins = new join.Joins(store) } = props;
+  const instrumentation = new alamos.Instrumentation({
+    key: "test",
+    logger: new alamos.Logger({ filters: [alamos.logThresholdFilter("error")] }),
   });
-  const origClose = ms.close.bind(ms);
-  ms.close = () => {
-    closed = true;
-    resolve?.({ done: true, value: undefined });
-    origClose();
+  const logged = vi.spyOn(instrumentation.L, "error").mockImplementation(() => {});
+  const hooks: cacheStreamer.Hooks[] = [];
+  const open: cacheStreamer.HardenedOpener =
+    props.openStreamer ??
+    (async () => {
+      const stream = streams.shift();
+      if (stream == null) throw new Error("no streams left");
+      return stream;
+    });
+  const openStreamer = vi.fn<cacheStreamer.HardenedOpener>(async (config, h) => {
+    hooks.push(h);
+    return await open(config, h);
+  });
+  const streamer = new cacheStreamer.Multiplexed({
+    store,
+    joins,
+    onWait: () => {},
+    instrumentation,
+    ...props,
+    openStreamer,
+  });
+  return {
+    streamer,
+    store,
+    joins,
+    hooks,
+    logged,
+    openStreamer,
+    demand: (
+      keys: channel.Key[],
+      handler: cacheStreamer.FrameHandler = () => {},
+      options?: cacheStreamer.DemandOptions,
+    ) => streamer.demand(keys, handler, options),
+    [Symbol.asyncDispose]: async () => await streamer.close(),
   };
-  return ms;
 };
 
-/** A streamer that delivers one frame, then blocks until close() like
- * {@link pendingStreamer}. */
-const oneFrameStreamer = (keys: channel.Key[], frame: framer.Frame): MockStreamer => {
-  let sent = false;
-  let closed = false;
-  let resolve: ((r: IteratorResult<framer.Frame>) => void) | null = null;
-  const ms = new MockStreamer(keys, async () => {
-    if (!sent) {
-      sent = true;
-      return { done: false, value: frame };
-    }
-    if (closed) return { done: true, value: undefined };
-    return await new Promise<IteratorResult<framer.Frame>>((r) => (resolve = r));
-  });
-  const origClose = ms.close.bind(ms);
-  ms.close = () => {
-    closed = true;
-    resolve?.({ done: true, value: undefined });
-    origClose();
-  };
-  return ms;
-};
+const pass = async (ms: number) => await vi.advanceTimersByTimeAsync(ms);
 
-const createStreamOpener =
-  (
-    streamers: MockStreamer[],
-    hooksOut?: cacheStreamer.Hooks[],
-  ): ((
-    config: framer.StreamerConfig,
-    hooks: cacheStreamer.Hooks,
-  ) => Promise<framer.Streamer>) =>
-  async (_, hooks) => {
-    hooksOut?.push(hooks);
-    const streamer = streamers.shift();
-    if (streamer == null) throw new Error("no streamers left");
-    return streamer;
-  };
+const LOST = new Error("conn lost");
+
+const frameOf = (value: number): framer.Frame =>
+  new framer.Frame({
+    1: new Series({ data: new Float32Array([value]), alignment: BigInt(value) }),
+  });
 
 describe("Multiplexed", () => {
   beforeEach(() => {
@@ -172,1021 +141,428 @@ describe("Multiplexed", () => {
     vi.useRealTimers();
   });
 
-  describe("key rejections", () => {
-    const BAD = 3;
-    const channelsOf = (config: framer.StreamerConfig): channel.Key[] =>
-      (typeof config === "object" && "channels" in config
-        ? config.channels
-        : config) as channel.Key[];
-    const rejectingStreamer = (keys: channel.Key[]): MockStreamer => {
-      const ms = pendingStreamer(keys);
-      ms.update = async (next) => {
-        if ((next as channel.Key[]).includes(BAD))
-          throw new NotFoundError(`channel ${BAD} not found`);
-        ms.updateVi(next);
-      };
-      return ms;
-    };
-
-    it("should stream every other key when the open rejects one", async () => {
-      const opened: channel.Key[][] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: async (config) => {
-          const keys = channelsOf(config);
-          opened.push(keys);
-          if (keys.includes(BAD)) throw new NotFoundError(`channel ${BAD} not found`);
-          return rejectingStreamer(keys);
-        },
-        instrumentation: createErrorSpy().instrumentation,
+  describe("delivery", () => {
+    it("should pass each frame of the stream to the handler", async () => {
+      await using h = createStreamer({
+        streams: [new FakeStream([1, 2, 3].map(frameOf))],
       });
-      const sub = streamer.demand([1, 2, BAD], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(sub.status(1).variant).toEqual("success");
-      expect(sub.status(2).variant).toEqual("success");
-      expect(sub.status(BAD).variant).toEqual("error");
-      const opens = opened.length;
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(opened).toHaveLength(opens);
-      await streamer.close();
-    });
-
-    it("should write a channel streamed on another clock than its join's", async () => {
-      const store = new cacheStore.Store();
-      const joins = new join.Joins(store);
-      joins.join(2, 1);
-      joins.landed(1, joins.waiting(1));
-      const at = TimeStamp.seconds(10).valueOf();
-      const frame = new framer.Frame(
-        [2],
-        [new Series({ data: new Float32Array([1]), clock: 9, alignment: 5n })],
-      );
-      addTime(
-        frame,
-        new Series({
-          data: new BigInt64Array([at]),
-          dataType: DataType.TIMESTAMP,
-          clock: 9,
-          alignment: 5n,
-        }),
-      );
-      const streamer = new cacheStreamer.Multiplexed({
-        store,
-        joins,
-        onWait: () => {},
-        openStreamer: createStreamOpener([oneFrameStreamer([2], frame)]),
-        instrumentation: createErrorSpy().instrumentation,
-      });
-      const handled: channel.Key[][] = [];
-      const sub = streamer.demand([2], (grouped) => handled.push([...grouped.keys()]));
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(sub.status(2).variant).toEqual("success");
-      expect(handled).toEqual([[2]]);
-      const open = store.open(2);
-      const live = open?.buffer?.leadingBuffer;
-      expect(live?.clock).toEqual(9);
-      expect(live?.alignment).toEqual(5n);
-      expect(store.findRaw(9, open!.tile)?.stampsOf(live!)?.data).toEqual(
-        new BigInt64Array([at]),
-      );
-      await streamer.close();
-    });
-
-    it("should stream a key opened after a rejected one", async () => {
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: async (config) => {
-          const keys = channelsOf(config);
-          if (keys.includes(BAD)) throw new NotFoundError(`channel ${BAD} not found`);
-          return rejectingStreamer(keys);
-        },
-        instrumentation: createErrorSpy().instrumentation,
-      });
-      const sub = streamer.demand([BAD, 1], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(sub.status(1).variant).toEqual("success");
-      expect(sub.status(BAD).variant).toEqual("error");
-      await streamer.close();
-    });
-
-    it("should keep a rejected key's error when no other key is demanded", async () => {
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: async () => {
-          throw new NotFoundError(`channel ${BAD} not found`);
-        },
-        instrumentation: createErrorSpy().instrumentation,
-      });
-      const sub = streamer.demand([BAD], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(sub.status(BAD).variant).toEqual("error");
-      await streamer.close();
-    });
-
-    it("should give each opened stream its own abort signal", async () => {
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener(
-          [pendingStreamer([1]), pendingStreamer([1])],
-          hooks,
-        ),
-        removalDelay: TimeSpan.milliseconds(10),
-      });
-      const first = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      first.close();
-      await vi.advanceTimersByTimeAsync(500);
-      streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(hooks).toHaveLength(2);
-      expect(hooks[0].signal).not.toBe(hooks[1].signal);
-      await streamer.close();
-      expect(hooks[0].signal.aborted).toBe(false);
-      expect(hooks[1].signal.aborted).toBe(true);
-    });
-
-    it("should keep streaming when an update adds a rejected key", async () => {
-      const ms = rejectingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms]),
-        instrumentation: createErrorSpy().instrumentation,
-      });
-      const first = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const second = streamer.demand([2, BAD], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(first.status(1).variant).toEqual("success");
-      expect(second.status(2).variant).toEqual("success");
-      expect(second.status(BAD).variant).toEqual("error");
-      expect(ms.updateVi).toHaveBeenLastCalledWith([1, 2]);
-      await streamer.close();
-    });
-
-    it("should narrow a rejected key without waiting between attempts", async () => {
-      const ms = rejectingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms]),
-        instrumentation: createErrorSpy().instrumentation,
-      });
-      streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(1);
-      const sub = streamer.demand([2, 4, 5, BAD], () => {});
-      await vi.advanceTimersByTimeAsync(100);
-      expect(sub.status(2).variant).toEqual("success");
-      expect(sub.status(4).variant).toEqual("success");
-      expect(sub.status(5).variant).toEqual("success");
-      expect(sub.status(BAD).variant).toEqual("error");
-      await streamer.close();
-    });
-
-    describe("deleted channels", () => {
-      const deleted = new Set<channel.Key>();
-      const reject = (keys: channel.Key[]): void => {
-        const gone = keys.filter((k) => deleted.has(k));
-        if (gone.length > 0)
-          throw new NotFoundError(`channels ${gone.join(", ")} not found`);
-      };
-      const deletingStreamer = (keys: channel.Key[]): MockStreamer => {
-        const ms = pendingStreamer(keys);
-        ms.update = async (next) => {
-          reject(next as channel.Key[]);
-          ms.updateVi(next);
-        };
-        return ms;
-      };
-      const opened: channel.Key[][] = [];
-      const createStreamer = (): cacheStreamer.Multiplexed =>
-        new cacheStreamer.Multiplexed({
-          ...createCache(),
-          openStreamer: async (config) => {
-            const keys = channelsOf(config);
-            opened.push(keys);
-            reject(keys);
-            return deletingStreamer(keys);
-          },
-          removalDelay: TimeSpan.milliseconds(10),
-          instrumentation: createErrorSpy().instrumentation,
-        });
-      beforeEach(() => {
-        deleted.clear();
-        opened.length = 0;
-      });
-
-      it("should stream a new key after a streamed key is deleted", async () => {
-        const streamer = createStreamer();
-        const first = streamer.demand([1], () => {});
-        await vi.advanceTimersByTimeAsync(200);
-        deleted.add(1);
-        const second = streamer.demand([2], () => {});
-        await vi.advanceTimersByTimeAsync(1000);
-        expect(second.status(2).variant).toEqual("success");
-        expect(first.status(1).variant).toEqual("error");
-        expect(opened.at(-1)).toEqual([2]);
-        const opens = opened.length;
-        await vi.advanceTimersByTimeAsync(10_000);
-        expect(opened).toHaveLength(opens);
-        await streamer.close();
-      });
-
-      it("should drop a deleted key when another key leaves the stream", async () => {
-        const streamer = createStreamer();
-        const first = streamer.demand([1], () => {});
-        const second = streamer.demand([2], () => {});
-        await vi.advanceTimersByTimeAsync(200);
-        deleted.add(1);
-        second.close();
-        await vi.advanceTimersByTimeAsync(1000);
-        expect(first.status(1).variant).toEqual("error");
-        const opens = opened.length;
-        await vi.advanceTimersByTimeAsync(10_000);
-        expect(opened).toHaveLength(opens);
-        await streamer.close();
-      });
-    });
-
-    it("should retry a rejected key once its demand returns", async () => {
-      let attempts = 0;
-      const ms = rejectingStreamer([1]);
-      const update = ms.update.bind(ms);
-      ms.update = async (next) => {
-        if ((next as channel.Key[]).includes(BAD)) attempts++;
-        await update(next);
-      };
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms]),
-        removalDelay: TimeSpan.milliseconds(10),
-        instrumentation: createErrorSpy().instrumentation,
-      });
-      streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const bad = streamer.demand([BAD], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(attempts).toBe(1);
-      bad.close();
-      await vi.advanceTimersByTimeAsync(1000);
-      const again = streamer.demand([BAD], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(attempts).toBe(2);
-      expect(again.status(BAD).variant).toEqual("error");
-      await streamer.close();
-    });
-  });
-
-  describe("untimed demand", () => {
-    it("should stream a key untimed only while every demand that holds it is untimed", async () => {
-      const configs: framer.StreamerConfig[] = [];
-      const ms = pendingStreamer([1, 2]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        removalDelay: TimeSpan.seconds(1),
-        openStreamer: async (config) => {
-          configs.push(config);
-          return ms;
-        },
-      });
-      streamer.demand([1, 2], () => {}, { untimed: true });
-      await vi.advanceTimersByTimeAsync(200);
-      expect(configs).toHaveLength(1);
-      expect(configs[0]).toMatchObject({ untimedKeys: [1, 2] });
-      const timed = streamer.demand([2], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(ms.untimed.at(-1)).toEqual([1]);
-      timed.close();
-      await vi.advanceTimersByTimeAsync(1200);
-      expect(ms.untimed.at(-1)).toEqual([1, 2]);
-      await streamer.close();
-    });
-  });
-
-  describe("construction", () => {
-    it("should correctly construct a new streamer that operates", () => {
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([new MockStreamer([])]),
-      });
-      expect(streamer).toBeDefined();
-    });
-  });
-
-  describe("basic operation", () => {
-    it("should allow the caller to subscribe to changes from a channel", async () => {
-      let i = 0;
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([
-          new MockStreamer([1], async () => {
-            await sleep.sleep(TimeSpan.milliseconds(5));
-            i++;
-            return {
-              done: false,
-              value: new framer.Frame({
-                1: new Series({
-                  data: new Float32Array([1]),
-                  alignment: BigInt(i),
-                }),
-              }),
-            };
-          }),
-        ]),
-      });
-
-      const frames: Map<channel.Key, Series[]>[] = [];
-      const sub = streamer.demand([1], (frame) => frames.push(frame));
+      const handler = vi.fn();
+      const sub = h.demand([1], handler);
       expect(sub.status(1).variant).toEqual("loading");
-      // Advance through enough 5ms read cycles to get well over 5 frames.
-      await vi.advanceTimersByTimeAsync(200);
-      sub.close();
-
-      expect(frames.length).toBeGreaterThan(5);
-      frames.forEach((f) => expect([...f.keys()]).toEqual([1]));
+      await pass(200);
+      expect(handler.mock.calls.map(([grouped]) => [...grouped.keys()])).toEqual([
+        [1],
+        [1],
+        [1],
+      ]);
       expect(sub.status(1).variant).toEqual("success");
     });
 
     it("should deliver the series of a key a frame repeats together", async () => {
       const frame = new framer.Frame(
         [1, 1],
-        [
-          new Series({ data: new Float32Array([1]), alignment: 0n }),
-          new Series({ data: new Float32Array([2]), alignment: 1n }),
-        ],
+        [...frameOf(0).series, ...frameOf(1).series],
       );
-      let sent = false;
-      let closed = false;
-      let resolve: ((r: IteratorResult<framer.Frame>) => void) | null = null;
-      const ms = new MockStreamer([1], async () => {
-        if (!sent) {
-          sent = true;
-          return { done: false, value: frame };
-        }
-        if (closed) return { done: true, value: undefined };
-        return await new Promise<IteratorResult<framer.Frame>>((r) => (resolve = r));
-      });
-      const origClose = ms.close.bind(ms);
-      ms.close = () => {
-        closed = true;
-        resolve?.({ done: true, value: undefined });
-        origClose();
-      };
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms]),
-      });
-      const frames: Map<channel.Key, Series[]>[] = [];
-      streamer.demand([1], (f) => frames.push(f));
-      await vi.advanceTimersByTimeAsync(200);
-      expect(frames).toHaveLength(1);
-      expect(frames[0].get(1)).toEqual(frame.series);
-      await streamer.close();
+      await using h = createStreamer({ streams: [new FakeStream([frame])] });
+      const handler = vi.fn();
+      h.demand([1], handler);
+      await pass(200);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler.mock.calls[0][0].get(1)).toEqual(frame.series);
     });
   });
 
-  describe("reconcile race", () => {
-    it("should not open two concurrent streamers when demand() is called twice during a slow open", async () => {
-      const ms1 = pendingStreamer([1]);
-      const ms2 = pendingStreamer([1, 2]);
-      const queue = [ms1, ms2];
-      let openCalls = 0;
-      const slowOpener = async (): Promise<framer.Streamer> => {
-        openCalls++;
-        await sleep.sleep(TimeSpan.milliseconds(300));
-        const next = queue.shift();
-        if (next == null) throw new Error("no streamers left");
-        return next;
+  describe("refused keys", () => {
+    const BAD = 3;
+
+    /** Opens streams that refuse each open and update with a key in refused. */
+    const createRefusing = (...keys: channel.Key[]) => {
+      const refused = new Set(keys);
+      const check = (sent: channel.Params): void => {
+        const bad = (sent as channel.Key[]).filter((k) => refused.has(k));
+        if (bad.length > 0) throw new NotFoundError(`channel ${bad.join()} not found`);
       };
+      const opens: channel.Params[] = [];
+      const streams: FakeStream[] = [];
+      const openStreamer: cacheStreamer.HardenedOpener = async (config) => {
+        const { channels } = config as { channels: channel.Key[] };
+        opens.push(channels);
+        check(channels);
+        const stream = new FakeStream();
+        stream.update.mockImplementation(async (sent) => check(sent));
+        streams.push(stream);
+        return stream;
+      };
+      return { refused, opens, streams, openStreamer };
+    };
 
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: slowOpener,
+    it.each([[[1, 2, BAD]], [[BAD, 1, 2]]])(
+      "should stream every other key when the open of %j refuses one",
+      async (keys) => {
+        const { opens, openStreamer } = createRefusing(BAD);
+        await using h = createStreamer({ openStreamer });
+        const sub = h.demand(keys);
+        await pass(1000);
+        expect(sub.status(1).variant).toEqual("success");
+        expect(sub.status(2).variant).toEqual("success");
+        expect(sub.status(BAD).variant).toEqual("error");
+        const { length } = opens;
+        await pass(10_000);
+        expect(opens).toHaveLength(length);
+      },
+    );
+
+    it("should give the refusal of the only key to its status and its wait", async () => {
+      await using h = createStreamer(createRefusing(BAD));
+      const sub = h.demand([BAD]);
+      const wait = expect(h.streamer.waitAcked([BAD])).rejects;
+      const refused = wait.toThrow(`channel ${BAD} not found`);
+      await pass(200);
+      await refused;
+      expect(sub.status(BAD).variant).toEqual("error");
+    });
+
+    it("should find the refused key of an update with no wait between attempts", async () => {
+      const { streams, openStreamer } = createRefusing(BAD);
+      await using h = createStreamer({ openStreamer });
+      const first = h.demand([1]);
+      await pass(1);
+      const second = h.demand([2, 4, 5, BAD]);
+      await pass(100);
+      expect(first.status(1).variant).toEqual("success");
+      [2, 4, 5].forEach((k) => expect(second.status(k).variant).toEqual("success"));
+      expect(second.status(BAD).variant).toEqual("error");
+      expect(streams).toHaveLength(1);
+      expect(streams[0].updates.at(-1)).toEqual([1, 2, 4, 5]);
+    });
+
+    it("should retry a refused key once its demand returns", async () => {
+      const { streams, openStreamer } = createRefusing(BAD);
+      await using h = createStreamer({
+        openStreamer,
+        removalDelay: TimeSpan.milliseconds(10),
       });
+      h.demand([1]);
+      await pass(200);
+      const bad = h.demand([BAD]);
+      await pass(1000);
+      expect(streams[0].updates).toEqual([[1, BAD], [1]]);
+      bad.close();
+      await pass(1000);
+      const again = h.demand([BAD]);
+      await pass(1000);
+      expect(streams[0].updates).toEqual([[1, BAD], [1], [1, BAD], [1]]);
+      expect(again.status(BAD).variant).toEqual("error");
+    });
 
-      const sub1 = streamer.demand([1], () => {});
-      // Advance so reconcile #1 is mid-open (sleep ends at T=300).
-      await vi.advanceTimersByTimeAsync(150);
-      const sub2 = streamer.demand([2], () => {});
-      await vi.advanceTimersByTimeAsync(700);
+    it("should stream a new key after a streamed key is deleted", async () => {
+      const { refused, opens, openStreamer } = createRefusing();
+      await using h = createStreamer({ openStreamer });
+      const first = h.demand([1]);
+      await pass(200);
+      refused.add(1);
+      const second = h.demand([2]);
+      await pass(1000);
+      expect(second.status(2).variant).toEqual("success");
+      expect(first.status(1).variant).toEqual("error");
+      expect(opens.at(-1)).toEqual([2]);
+      const { length } = opens;
+      await pass(10_000);
+      expect(opens).toHaveLength(length);
+    });
 
-      expect(openCalls).toBe(1);
-      // The orphaned second streamer's run loop should never have started.
-      expect(ms2.iteratorVi).not.toHaveBeenCalled();
-      // The single streamer must carry the second subscriber's key.
-      expect(ms1.updateVi).toHaveBeenCalled();
-      expect(ms1.keys.slice().sort()).toEqual([1, 2]);
-
-      sub1.close();
-      sub2.close();
+    it("should drop a deleted key when another key leaves the stream", async () => {
+      const { refused, opens, openStreamer } = createRefusing();
+      await using h = createStreamer({
+        openStreamer,
+        removalDelay: TimeSpan.milliseconds(10),
+      });
+      const first = h.demand([1]);
+      const second = h.demand([2]);
+      await pass(200);
+      refused.add(1);
+      second.close();
+      await pass(1000);
+      expect(first.status(1).variant).toEqual("error");
+      const { length } = opens;
+      await pass(10_000);
+      expect(opens).toHaveLength(length);
     });
   });
 
-  describe("update timing", () => {
-    it("should open the stream on the next task after the first subscription", async () => {
-      const open = vi.fn(createStreamOpener([pendingStreamer([1])]));
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: open,
-      });
-      streamer.demand([1], () => {});
-      expect(open).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(open).toHaveBeenCalledOnce();
-      await streamer.close();
+  it("should stream a key untimed only while every demand that holds it is untimed", async () => {
+    const stream = new FakeStream();
+    await using h = createStreamer({
+      streams: [stream],
+      removalDelay: TimeSpan.seconds(1),
     });
+    const untimed = () => stream.update.mock.lastCall?.[1]?.untimedKeys;
+    h.demand([1, 2], () => {}, { untimed: true });
+    await pass(200);
+    expect(h.openStreamer).toHaveBeenCalledTimes(1);
+    expect(h.openStreamer.mock.calls[0][0]).toMatchObject({ untimedKeys: [1, 2] });
+    const timed = h.demand([2]);
+    await pass(200);
+    expect(untimed()).toEqual([1]);
+    timed.close();
+    await pass(1200);
+    expect(untimed()).toEqual([1, 2]);
+  });
 
-    it("should open one stream with every key subscribed in the same task", async () => {
-      const open = vi.fn(createStreamOpener([pendingStreamer([1, 2, 3])]));
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: open,
-      });
-      streamer.demand([1], () => {});
-      streamer.demand([2], () => {});
-      streamer.demand([3], () => {});
-      await vi.advanceTimersByTimeAsync(1);
-      expect(open).toHaveBeenCalledOnce();
-      expect(open).toHaveBeenCalledWith(
-        expect.objectContaining({ channels: [1, 2, 3] }),
-        expect.anything(),
-      );
-      await streamer.close();
+  describe("open and update", () => {
+    it("should open one stream on the next task, with every key of this one", async () => {
+      await using h = createStreamer();
+      [1, 2, 3].forEach((key) => h.demand([key]));
+      expect(h.openStreamer).not.toHaveBeenCalled();
+      await pass(1);
+      expect(h.openStreamer).toHaveBeenCalledTimes(1);
+      expect(h.openStreamer.mock.calls[0][0]).toMatchObject({ channels: [1, 2, 3] });
     });
 
     it("should update the stream at most once per 100 ms while demand keeps changing", async () => {
-      const ms = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms]),
-      });
-      streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(1);
+      const stream = new FakeStream();
+      await using h = createStreamer({ streams: [stream] });
+      h.demand([1]);
+      await pass(1);
       for (let key = 2; key <= 31; key++) {
-        streamer.demand([key], () => {});
-        await vi.advanceTimersByTimeAsync(10);
+        h.demand([key]);
+        await pass(10);
       }
-      await vi.advanceTimersByTimeAsync(100);
-      expect(ms.updateVi).toHaveBeenCalledTimes(3);
-      expect(ms.updateVi).toHaveBeenLastCalledWith(
+      await pass(100);
+      expect(stream.updates).toHaveLength(3);
+      expect(stream.updates.at(-1)).toEqual(
         Array.from({ length: 31 }, (_, i) => i + 1),
       );
-      await streamer.close();
-    });
-  });
-
-  describe("closed guard", () => {
-    it("should not open a streamer if close() is called before the reconcile fires", async () => {
-      let openCalls = 0;
-      const opener = async (): Promise<framer.Streamer> => {
-        openCalls++;
-        return pendingStreamer([1]);
-      };
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: opener,
-      });
-
-      streamer.demand([1], () => {});
-      await streamer.close();
-      await vi.advanceTimersByTimeAsync(500);
-
-      expect(openCalls).toBe(0);
     });
 
-    it("should close a freshly-opened streamer when close() runs during a slow open", async () => {
-      const ms1 = pendingStreamer([1]);
-      let openCalls = 0;
-      const slowOpener = async (): Promise<framer.Streamer> => {
-        openCalls++;
-        await sleep.sleep(TimeSpan.milliseconds(300));
-        return ms1;
-      };
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: slowOpener,
-      });
-
-      streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(150);
-      // close() must wait for the in-flight reconcile to finish so that it can
-      // observe the newly-assigned streamer and tear it down.
-      const closePromise = streamer.close();
-      await vi.advanceTimersByTimeAsync(500);
-      await closePromise;
-
-      expect(openCalls).toBe(1);
-      expect(ms1.closeVi).toHaveBeenCalled();
-    });
-
-    it("should close the underlying streamer when the last listener disconnects", async () => {
-      const ms1 = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms1]),
-        removalDelay: TimeSpan.milliseconds(50),
-      });
-
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(ms1.closeVi).not.toHaveBeenCalled();
-
-      sub.close();
-      // removalDelay (50ms) + slack so the no-keys branch tears down the streamer.
-      await vi.advanceTimersByTimeAsync(300);
-
-      expect(ms1.closeVi).toHaveBeenCalled();
-    });
-
-    it("should release a subscription closed twice", async () => {
-      const ms1 = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms1]),
-        removalDelay: TimeSpan.milliseconds(50),
-      });
-
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      sub.close();
-      sub.close();
-      await vi.advanceTimersByTimeAsync(300);
-
-      expect(ms1.closeVi).toHaveBeenCalled();
-      await streamer.close();
-    });
-
-    it("should throw when demand() is called after close()", async () => {
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([]),
-      });
-      await streamer.close();
-      expect(() => streamer.demand([1], () => {})).toThrow(UnexpectedError);
-    });
-
-    it("should not report an update that fails because close() ran", async () => {
-      const ms1 = pendingStreamer([1]);
-      let rejectUpdate: ((err: Error) => void) | null = null;
-      ms1.update = async () =>
-        await new Promise<void>((_, reject) => (rejectUpdate = reject));
-      const origClose = ms1.close.bind(ms1);
-      ms1.close = () => {
-        rejectUpdate?.(new EOF());
-        origClose();
-      };
-      const { instrumentation, errorSpy } = createErrorSpy();
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        // The feed closes its stream when the signal aborts.
-        openStreamer: async (_, { signal }) => {
-          signal.addEventListener("abort", () => ms1.close());
-          return ms1;
+    it("should update the one stream when demand changes during a slow open", async () => {
+      const stream = new FakeStream();
+      await using h = createStreamer({
+        openStreamer: async () => {
+          await sleep.sleep(TimeSpan.milliseconds(300));
+          return stream;
         },
-        instrumentation,
       });
-
-      streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const sub = streamer.demand([2], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(rejectUpdate).not.toBeNull();
-      await streamer.close();
-
-      expect(errorSpy).not.toHaveBeenCalled();
-      expect(sub.status(2).variant).toEqual("loading");
+      h.demand([1]);
+      await pass(150);
+      h.demand([2]);
+      await pass(700);
+      expect(h.openStreamer).toHaveBeenCalledTimes(1);
+      expect(stream.updates).toEqual([[1, 2]]);
     });
 
-    it("should not report an open that fails because close() ran", async () => {
-      const { instrumentation, errorSpy } = createErrorSpy();
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: async (_, { signal }) =>
-          await new Promise<framer.Streamer>((_, reject) =>
-            signal.addEventListener("abort", () => reject(new EOF())),
-          ),
-        instrumentation,
-      });
-
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      await streamer.close();
-
-      expect(errorSpy).not.toHaveBeenCalled();
-      expect(sub.status(1).variant).toEqual("loading");
-    });
-  });
-
-  describe("update path", () => {
-    it("should not call update again when the merged key set is unchanged", async () => {
-      const ms1 = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms1]),
-      });
-
-      const sub1 = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(ms1.updateVi).not.toHaveBeenCalled();
-
-      // Second subscriber on the same key: the merged set is still [1], so no
-      // update round trip is issued.
-      const sub2 = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-
-      expect(ms1.updateVi).not.toHaveBeenCalled();
-      sub1.close();
-      sub2.close();
+    it("should not update the stream when the demanded keys stay the same", async () => {
+      const stream = new FakeStream();
+      await using h = createStreamer({ streams: [stream] });
+      h.demand([1]);
+      await pass(200);
+      h.demand([1]);
+      await pass(200);
+      expect(stream.update).not.toHaveBeenCalled();
     });
 
     it("should retry a failed update until it succeeds", async () => {
-      const ms1 = pendingStreamer([1]);
-      const updateErr = new Error("update boom");
-      let updateCalls = 0;
-      ms1.update = vi.fn(async (keys: channel.Params) => {
-        updateCalls++;
-        if (updateCalls === 1) throw updateErr;
-        ms1.updateVi(keys);
-      });
-      const { instrumentation, errorSpy } = createErrorSpy();
-      const rejections: unknown[] = [];
-      const onRejection = (reason: unknown) => rejections.push(reason);
-      process.on("unhandledRejection", onRejection);
-
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms1]),
-        instrumentation,
-      });
-
-      try {
-        const sub1 = streamer.demand([1], () => {});
-        await vi.advanceTimersByTimeAsync(200);
-        const sub2 = streamer.demand([2], () => {});
-        // First update throws; the streamer must back off and retry on its own.
-        await vi.advanceTimersByTimeAsync(2000);
-        expect(updateCalls).toBeGreaterThanOrEqual(2);
-        expect(ms1.updateVi).toHaveBeenCalledWith([1, 2]);
-        expect(sub2.status(2).variant).toEqual("success");
-        sub1.close();
-        sub2.close();
-      } finally {
-        process.off("unhandledRejection", onRejection);
-      }
-
-      expect(errorSpy).toHaveBeenCalledWith("failed to update streamer", {
-        error: updateErr,
-      });
-      expect(rejections).toHaveLength(0);
+      const stream = new FakeStream();
+      const error = new Error("update boom");
+      stream.update.mockRejectedValueOnce(error);
+      await using h = createStreamer({ streams: [stream] });
+      h.demand([1]);
+      await pass(200);
+      const sub = h.demand([2]);
+      await pass(2000);
+      expect(stream.updates).toEqual([
+        [1, 2],
+        [1, 2],
+      ]);
+      expect(sub.status(2).variant).toEqual("success");
+      expect(h.logged).toHaveBeenCalledWith("failed to update streamer", { error });
     });
   });
 
-  describe("repair", () => {
-    it("should reopen the stream when the run loop ends while demand remains", async () => {
-      const frame = new framer.Frame({ 1: new Series(new Float32Array([1])) });
-      // The first streamer delivers one frame and then reports done, simulating a
-      // stream that dies. The streamer must detect the dead loop and reopen.
-      const dying = new MockStreamer([1], undefined, [frame]);
-      const replacement = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([dying, replacement]),
-      });
-
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-
-      expect(replacement.iteratorVi).toHaveBeenCalled();
-      expect(sub.status(1).variant).toEqual("success");
-      sub.close();
-    });
-
-    it("should reopen when the loop ends during a slow update", async () => {
-      const dying = pendingStreamer([1]);
-      const replacement = pendingStreamer([1, 2]);
-      const { promise: updateGate, resolve: releaseUpdate } =
-        Promise.withResolvers<void>();
-      dying.update = async () => await updateGate;
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([dying, replacement]),
-      });
-
-      const sub1 = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const sub2 = streamer.demand([2], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-
-      // The loop dies mid-update, so its repair clears the sent keys before the
-      // update that is still in flight writes the new demand back over them.
-      dying.close();
-      await vi.advanceTimersByTimeAsync(0);
-      releaseUpdate();
-      await vi.advanceTimersByTimeAsync(500);
-
-      expect(replacement.iteratorVi).toHaveBeenCalled();
-      sub1.close();
-      sub2.close();
-    });
-  });
-
-  describe("subscriber isolation", () => {
-    it("should keep the stream alive when a handler throws on live delivery", async () => {
-      let i = 0;
-      let openCalls = 0;
-      const opener = async (): Promise<framer.Streamer> => {
-        openCalls++;
-        return new MockStreamer([1], async () => {
-          await sleep.sleep(TimeSpan.milliseconds(5));
-          i++;
-          return {
-            done: false,
-            value: new framer.Frame({
-              1: new Series({ data: new Float32Array([1]), alignment: BigInt(i) }),
-            }),
-          };
-        });
-      };
-      const { instrumentation, errorSpy } = createErrorSpy();
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: opener,
-        instrumentation,
-      });
-
-      let brokenCalls = 0;
-      const broken = streamer.demand([1], () => {
-        brokenCalls++;
-        throw new Error("broken live handler");
-      });
-      const frames: Map<channel.Key, Series[]>[] = [];
-      const good = streamer.demand([1], (f) => frames.push(f));
-      await vi.advanceTimersByTimeAsync(300);
-      broken.close();
-      good.close();
-
-      expect(brokenCalls).toBeGreaterThan(5);
-      expect(frames.length).toBeGreaterThan(5);
-      expect(openCalls).toBe(1);
-      expect(errorSpy).toHaveBeenCalledWith(
-        "stream handler failed",
-        { error: new Error("broken live handler") },
-        true,
-      );
-    });
-
-    it("should notify remaining status handlers when one throws", async () => {
-      const { instrumentation, errorSpy } = createErrorSpy();
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])]),
-        instrumentation,
-      });
-
-      const broken = streamer.demand([1], () => {});
-      broken.onStatusChange(() => {
-        throw new Error("broken status handler");
-      });
-      const good = streamer.demand([1], () => {});
-      const statuses: string[] = [];
-      good.onStatusChange((_, s) => statuses.push(s.variant));
-      await vi.advanceTimersByTimeAsync(300);
-      broken.close();
-      good.close();
-
-      expect(statuses).toContain("success");
-      expect(errorSpy).toHaveBeenCalledWith(
-        "status handler failed",
-        { error: new Error("broken status handler") },
-        true,
-      );
-    });
-
-    it("should log a failed handler to the console with no instrumentation", async () => {
-      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])]),
-      });
-
-      const broken = streamer.demand([1], () => {});
-      broken.onStatusChange(() => {
-        throw new Error("broken status handler");
-      });
-      await vi.advanceTimersByTimeAsync(300);
-      broken.close();
-
-      expect(consoleSpy).toHaveBeenCalledWith(
-        "status handler failed",
-        new Error("broken status handler"),
-      );
-      consoleSpy.mockRestore();
-    });
-
-    it("should run the remaining drop handlers when one throws", async () => {
-      const hooks: cacheStreamer.Hooks[] = [];
-      const { instrumentation, errorSpy } = createErrorSpy();
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])], hooks),
-        instrumentation,
-      });
-      const broken = streamer.demand([1], () => {});
-      broken.onDrop(() => {
-        throw new Error("broken drop handler");
-      });
-      const good = streamer.demand([1], () => {});
-      let drops = 0;
-      good.onDrop(() => drops++);
-      await vi.advanceTimersByTimeAsync(200);
-      hooks[0].onDrop(new Error("conn lost"));
-
-      expect(drops).toBe(1);
-      expect(errorSpy).toHaveBeenCalledWith(
-        "drop handler failed",
-        { error: new Error("broken drop handler") },
-        true,
-      );
-      broken.close();
-      good.close();
-      await streamer.close();
-    });
-
-    it("should log a failed run loop to the console with no instrumentation", async () => {
-      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const failing = new MockStreamer([1], async () => {
-        throw new Error("read failed");
-      });
-      const replacement = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([failing, replacement]),
-      });
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-
-      expect(consoleSpy).toHaveBeenCalledWith(
-        "streamer run loop failed",
-        new Error("read failed"),
-      );
-      expect(replacement.iteratorVi).toHaveBeenCalled();
-      sub.close();
-      await streamer.close();
-      consoleSpy.mockRestore();
-    });
-  });
-
-  describe("connection health", () => {
-    it("should report reconnecting on drop and streaming on reopen", async () => {
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])], hooks),
-      });
-      const transitions: string[] = [];
-      const sub = streamer.demand([1], () => {});
-      sub.onStatusChange((_, s) => transitions.push(s.variant));
-      await vi.advanceTimersByTimeAsync(200);
-      expect(sub.status(1).variant).toEqual("success");
-
-      hooks[0].onDrop(new Error("conn lost"));
+  describe("drops", () => {
+    it("should report reconnecting on a drop and streaming on a reopen", async () => {
+      await using h = createStreamer();
+      const variants: string[] = [];
+      const sub = h.demand([1]);
+      sub.onStatusChange((_, s) => variants.push(s.variant));
+      await pass(200);
+      h.hooks[0].onDrop(LOST);
       expect(sub.status(1).variant).toEqual("warning");
-      hooks[0].onReopen();
+      h.hooks[0].onReopen();
       expect(sub.status(1).variant).toEqual("success");
-      expect(transitions).toEqual(["success", "warning", "success"]);
-      sub.close();
+      expect(variants).toEqual(["success", "warning", "success"]);
     });
 
-    it("should run the drop handlers of open demands when the stream drops", async () => {
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])], hooks),
-      });
-      const sub = streamer.demand([1], () => {});
-      let drops = 0;
-      sub.onDrop(() => drops++);
-      await vi.advanceTimersByTimeAsync(200);
-      hooks[0].onDrop(new Error("conn lost"));
-      expect(drops).toBe(1);
+    it("should run the drop handlers of open demands only", async () => {
+      await using h = createStreamer();
+      const sub = h.demand([1]);
+      const onDrop = vi.fn();
+      sub.onDrop(onDrop);
+      await pass(200);
+      h.hooks[0].onDrop(LOST);
+      expect(onDrop).toHaveBeenCalledTimes(1);
       sub.close();
-      hooks[0].onDrop(new Error("conn lost"));
-      expect(drops).toBe(1);
-      await streamer.close();
+      h.hooks[0].onDrop(LOST);
+      expect(onDrop).toHaveBeenCalledTimes(1);
     });
 
-    it("should run the drop handlers when the run loop dies", async () => {
-      const frame = new framer.Frame({ 1: new Series(new Float32Array([1])) });
-      const dying = new MockStreamer([1], undefined, [frame]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([dying, pendingStreamer([1])]),
+    it("should run the drop handlers and open a new stream when the stream ends", async () => {
+      const next = new FakeStream();
+      await using h = createStreamer({
+        streams: [new FakeStream([frameOf(1)], true), next],
       });
-      const sub = streamer.demand([1], () => {});
-      let drops = 0;
-      sub.onDrop(() => drops++);
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(drops).toBe(1);
-      sub.close();
-      await streamer.close();
+      const sub = h.demand([1]);
+      const onDrop = vi.fn();
+      sub.onDrop(onDrop);
+      await pass(1000);
+      expect(onDrop).toHaveBeenCalledTimes(1);
+      expect(next.reading).toBe(true);
+      expect(sub.status(1).variant).toEqual("success");
+    });
+
+    it("should open a new stream when the stream ends during a slow update", async () => {
+      const [ending, next] = [new FakeStream(), new FakeStream()];
+      const update = Promise.withResolvers<void>();
+      ending.update.mockReturnValue(update.promise);
+      await using h = createStreamer({ streams: [ending, next] });
+      h.demand([1]);
+      await pass(200);
+      h.demand([2]);
+      await pass(200);
+      // The end clears the sent keys before the update still in flight writes the new
+      // demand back over them.
+      ending.close();
+      await pass(0);
+      update.resolve();
+      await pass(500);
+      expect(next.reading).toBe(true);
     });
   });
 
-  describe("acks", () => {
-    it("should resolve a wait once the stream acks every key", async () => {
-      const ms = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms]),
+  describe("failed handlers", () => {
+    const BROKEN = new Error("broken handler");
+    const fail = (): never => {
+      throw BROKEN;
+    };
+
+    it("should keep the stream when a frame handler throws", async () => {
+      await using h = createStreamer({
+        streams: [new FakeStream([1, 2, 3].map(frameOf))],
       });
-      const first = streamer.demand([1], () => {});
+      const broken = vi.fn(fail);
+      h.demand([1], broken);
+      const good = vi.fn();
+      h.demand([1], good);
+      await pass(300);
+      expect(broken).toHaveBeenCalledTimes(3);
+      expect(good).toHaveBeenCalledTimes(3);
+      expect(h.openStreamer).toHaveBeenCalledTimes(1);
+      const error = { error: BROKEN };
+      expect(h.logged).toHaveBeenCalledWith("stream handler failed", error, true);
+    });
+
+    it("should run the other status and drop handlers when one throws", async () => {
+      await using h = createStreamer();
+      const broken = h.demand([1]);
+      broken.onStatusChange(fail);
+      broken.onDrop(fail);
+      const good = h.demand([1]);
+      const [onStatus, onDrop] = [vi.fn(), vi.fn()];
+      good.onStatusChange((_, s) => onStatus(s.variant));
+      good.onDrop(onDrop);
+      await pass(300);
+      expect(onStatus.mock.calls).toEqual([["success"]]);
+      const error = { error: BROKEN };
+      expect(h.logged).toHaveBeenCalledWith("status handler failed", error, true);
+      h.hooks[0].onDrop(LOST);
+      expect(onDrop).toHaveBeenCalledTimes(1);
+      expect(h.logged).toHaveBeenCalledWith("drop handler failed", error, true);
+    });
+
+    it("should log a failed handler and read to the console with no instrumentation", async () => {
+      using logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failing = new FakeStream();
+      const error = new Error("read failed");
+      failing.next = async () => await Promise.reject(error);
+      const next = new FakeStream();
+      await using h = createStreamer({
+        streams: [failing, next],
+        instrumentation: undefined,
+      });
+      h.demand([1]).onStatusChange(fail);
+      await pass(1000);
+      expect(logged).toHaveBeenCalledWith("status handler failed", BROKEN);
+      expect(logged).toHaveBeenCalledWith("streamer run loop failed", error);
+      expect(next.reading).toBe(true);
+    });
+  });
+
+  describe("waitAcked", () => {
+    it("should resolve once the stream acks every key", async () => {
+      const stream = new FakeStream();
+      await using h = createStreamer({ streams: [stream] });
+      h.demand([1]);
       const waited = vi.fn();
-      void streamer.waitAcked([1, 2]).then(waited);
-      await vi.advanceTimersByTimeAsync(200);
+      void h.streamer.waitAcked([1, 2]).then(waited);
+      await pass(200);
       expect(waited).not.toHaveBeenCalled();
-      const second = streamer.demand([2], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(ms.updateVi).toHaveBeenCalledWith([1, 2]);
+      h.demand([2]);
+      await pass(200);
+      expect(stream.update).toHaveBeenCalledWith([1, 2], {
+        waitForAck: true,
+        untimedKeys: [],
+      });
       expect(waited).toHaveBeenCalled();
-      first.close();
-      second.close();
-      await streamer.close();
     });
 
-    it("should wait again after a drop until the stream reopens", async () => {
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])], hooks),
-      });
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      hooks[0].onDrop(new Error("conn lost"));
+    it("should wait for the reopen after a drop", async () => {
+      await using h = createStreamer();
+      h.demand([1]);
+      await pass(200);
+      h.hooks[0].onDrop(LOST);
       const waited = vi.fn();
-      void streamer.waitAcked([1]).then(waited);
-      await vi.advanceTimersByTimeAsync(200);
+      void h.streamer.waitAcked([1]).then(waited);
+      await pass(200);
       expect(waited).not.toHaveBeenCalled();
-      hooks[0].onReopen();
-      await vi.advanceTimersByTimeAsync(0);
+      h.hooks[0].onReopen();
+      await pass(0);
       expect(waited).toHaveBeenCalled();
-      sub.close();
-      await streamer.close();
     });
 
-    it("should reject a wait with the Core's rejection of a key", async () => {
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: async () => {
-          throw new NotFoundError("channel 3 not found");
-        },
-        instrumentation: createErrorSpy().instrumentation,
-      });
-      const sub = streamer.demand([3], () => {});
-      const waited = streamer.waitAcked([3]);
-      const rejected = expect(waited).rejects.toThrow("channel 3 not found");
-      await vi.advanceTimersByTimeAsync(200);
-      await rejected;
-      sub.close();
-      await streamer.close();
-    });
-
-    it("should remove a wait's abort listener when the wait settles", async () => {
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])]),
-      });
-      const sub = streamer.demand([1], () => {});
+    it("should remove its abort listener when it settles", async () => {
+      await using h = createStreamer();
+      h.demand([1]);
       const { signal } = new AbortController();
       const added = vi.spyOn(signal, "addEventListener");
       const removed = vi.spyOn(signal, "removeEventListener");
-      const waited = streamer.waitAcked([1], signal);
-      await vi.advanceTimersByTimeAsync(200);
+      const waited = h.streamer.waitAcked([1], signal);
+      await pass(200);
       await waited;
       expect(removed).toHaveBeenCalledWith("abort", added.mock.calls[0][1]);
-      sub.close();
-      await streamer.close();
     });
 
-    it("should reject a wait when its signal aborts or the streamer closes", async () => {
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])]),
-      });
+    it("should reject when its signal aborts or the streamer closes", async () => {
+      await using h = createStreamer();
       const abort = new AbortController();
-      const aborted = streamer.waitAcked([1], abort.signal);
+      const aborted = h.streamer.waitAcked([1], abort.signal);
       abort.abort(new UnexpectedError("join left"));
       await expect(aborted).rejects.toThrow("join left");
-      const closed = streamer.waitAcked([1]);
-      await streamer.close();
-      await expect(closed).rejects.toThrow(
-        new UnexpectedError("telemetry streamer is closed"),
+      await expect(h.streamer.waitAcked([1], abort.signal)).rejects.toThrow(
+        "join left",
       );
+      const closed = h.streamer.waitAcked([1]);
+      await h.streamer.close();
+      const error = new UnexpectedError("telemetry streamer is closed");
+      await expect(closed).rejects.toThrow(error);
+      await expect(h.streamer.waitAcked([1])).rejects.toThrow(error);
     });
   });
 
-  describe("buffer flushing", () => {
+  describe("open blocks", () => {
     const TIMES = [10, 11, 12].map((s) => TimeStamp.seconds(s).valueOf());
+    const LOST_RANGE = TimeStamp.seconds(5).range(TimeStamp.seconds(6));
 
-    const createTimestamps = (clock: channel.Key = 1): Series =>
+    const createTimes = (clock: channel.Key): Series =>
       new Series({
         data: new BigInt64Array(TIMES),
         dataType: DataType.TIMESTAMP,
@@ -1195,406 +571,357 @@ describe("Multiplexed", () => {
         clock,
       });
 
-    // Returns the stores a streamer writes into, with a caught-up join of each index
-    // channel, so the stream writes their samples into open blocks.
-    const createJoined = (...indexes: channel.Key[]) => {
-      const cache = createCache();
-      indexes.forEach((k) => {
-        cache.joins.join(k, k);
-        cache.joins.landed(k, cache.joins.waiting(k));
+    /**
+     * Streams one frame with the times of each channel into an open block of a join
+     * that waits for nothing. clocks holds the index of each channel, by key.
+     */
+    const openBlocks = async (
+      clocks: Record<channel.Key, channel.Key> = { 1: 1 },
+      { ends, ...setup }: Setup & { ends?: boolean } = {},
+    ) => {
+      const store = new cacheStore.Store();
+      const joins = new join.Joins(store);
+      const keys = Object.keys(clocks).map(Number);
+      keys.forEach((key) => {
+        joins.join(key, clocks[key]);
+        const dataType = clocks[key] === key ? DataType.TIMESTAMP : DataType.FLOAT32;
+        store.setChannel(
+          new channel.Channel({ key, name: `${key}`, dataType }).payload,
+        );
       });
-      return cache;
-    };
-
-    const setIndex = (store: cacheStore.Store): void =>
-      store.setChannel(
-        new channel.Channel({
-          key: 1,
-          name: "time",
-          dataType: DataType.TIMESTAMP,
-        }).payload,
+      new Set(Object.values(clocks)).forEach((k) => joins.landed(k, joins.waiting(k)));
+      const frame = new framer.Frame(
+        keys,
+        keys.map((key) => createTimes(clocks[key])),
       );
-
-    // Streams one frame of the index channel 1 into an open block, and spies on the
-    // outdates of the block. outdated is the range that an outdate of the block covers.
-    const openIndexStream = async () => {
-      const cache = createJoined(1);
-      const { store, joins } = cache;
-      setIndex(store);
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener(
-          [oneFrameStreamer([1], new framer.Frame({ 1: createTimestamps() }))],
-          hooks,
-        ),
-      });
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const open = store.open(1);
-      expect(open).not.toBeNull();
-      return {
+      const h = createStreamer({
         store,
-        hooks,
-        streamer,
-        sub,
+        joins,
+        streams: [new FakeStream([frame], ends), new FakeStream()],
+        ...setup,
+      });
+      const subs = keys.map((key) => h.demand([key]));
+      await pass(200);
+      return {
+        ...h,
+        subs,
         invalidate: vi.spyOn(joins, "invalidate"),
         restart: vi.spyOn(store, "restartSignals"),
-        outdated: new TimeRange(open?.range.start ?? TimeStamp.MIN, TimeStamp.MAX),
+        /** The range from the start of the open block of key on. */
+        fromOpen: (key: channel.Key) =>
+          new TimeRange(store.open(key)!.range.start, TimeStamp.MAX),
       };
     };
 
-    it("should close a channel's open block when its demand ends", async () => {
-      const cache = createJoined(1);
-      const { store } = cache;
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener([
-          oneFrameStreamer([1], new framer.Frame({ 1: createTimestamps() })),
-        ]),
-        removalDelay: TimeSpan.milliseconds(50),
-      });
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(store.open(1)).not.toBeNull();
-
-      sub.close();
-      await vi.advanceTimersByTimeAsync(300);
-
-      expect(store.open(1)).toBeNull();
-      const block = store.raw(1, 0);
-      expect(block.buffer).toBeNull();
-      expect(block.fetched.flatMap((s) => Array.from(s))).toEqual(TIMES);
-      await streamer.close();
-    });
-
-    it("should outdate only open stored blocks, once per interval, on misses", async () => {
-      const { hooks, streamer, sub, invalidate, restart, outdated } =
-        await openIndexStream();
-      hooks[0].onMissed();
-      hooks[0].onMissed();
-      await vi.advanceTimersByTimeAsync(10);
-      expect(invalidate.mock.calls).toEqual([[1, outdated, true]]);
-      expect(restart).toHaveBeenCalledTimes(1);
-      hooks[0].onMissed();
-      await vi.advanceTimersByTimeAsync(500);
-      expect(restart).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(600);
-      expect(restart).toHaveBeenCalledTimes(2);
-      expect(sub.status(1).variant).toEqual("success");
-      sub.close();
-      await streamer.close();
-    });
-
-    it("should outdate only the span of the samples a marker reports lost", async () => {
-      const cache = createJoined(1, 2);
-      const { store, joins } = cache;
-      [1, 2].forEach((key) =>
-        store.setChannel(
-          new channel.Channel({
-            key,
-            name: `time-${key}`,
-            dataType: DataType.TIMESTAMP,
-          }).payload,
-        ),
-      );
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener(
-          [
-            oneFrameStreamer(
-              [1, 2],
-              new framer.Frame([1, 2], [createTimestamps(1), createTimestamps(2)]),
-            ),
-          ],
-          hooks,
-        ),
-      });
-      const sub = streamer.demand([1, 2], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const open = store.open(2);
-      expect(open).not.toBeNull();
-      const invalidate = vi.spyOn(joins, "invalidate");
-      const lost = new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6));
-      const later = new TimeRange(TimeStamp.seconds(8), TimeStamp.seconds(9));
-      hooks[0].onMissed(new Map([[1, lost]]));
-      await vi.advanceTimersByTimeAsync(10);
-      expect(invalidate.mock.calls).toEqual([[1, lost, true]]);
-      invalidate.mockClear();
-      await vi.advanceTimersByTimeAsync(1100);
-      hooks[0].onMissed(new Map([[1, later]]));
-      hooks[0].onMissed(
-        new Map([
-          [1, lost],
-          [2, TimeRange.ZERO],
-        ]),
-      );
-      await vi.advanceTimersByTimeAsync(1100);
-      expect(invalidate.mock.calls).toEqual([
-        [1, new TimeRange(lost.start, later.end), true],
-        [2, new TimeRange(open?.range.start ?? TimeStamp.MIN, TimeStamp.MAX), true],
-      ]);
-      sub.close();
-      await streamer.close();
-    });
-
-    it("should outdate every channel of an index a marker names one of", async () => {
-      const cache = createCache();
-      const { store, joins } = cache;
-      joins.join(1, 1);
+    it("should hold a channel streamed on another clock than its join's", async () => {
+      const store = new cacheStore.Store();
+      const joins = new join.Joins(store);
       joins.join(2, 1);
       joins.landed(1, joins.waiting(1));
-      setIndex(store);
-      store.setChannel(
-        new channel.Channel({
-          key: 2,
-          name: "data",
-          dataType: DataType.FLOAT32,
-        }).payload,
-      );
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener(
-          [
-            oneFrameStreamer(
-              [1, 2],
-              new framer.Frame([1, 2], [createTimestamps(1), createTimestamps(1)]),
-            ),
-          ],
-          hooks,
-        ),
+      const data = new BigInt64Array([TimeStamp.seconds(10).valueOf()]);
+      const on = { clock: 9, alignment: 5n };
+      const values = new Series({ data: new Float32Array([1]), ...on });
+      const frame = new framer.Frame([2], [values]);
+      addTime(frame, new Series({ data, dataType: DataType.TIMESTAMP, ...on }));
+      await using h = createStreamer({
+        store,
+        joins,
+        streams: [new FakeStream([frame])],
       });
-      const sub = streamer.demand([1, 2], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      const invalidate = vi.spyOn(joins, "invalidate");
-      const lost = new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6));
-      hooks[0].onMissed(new Map([[1, lost]]));
-      await vi.advanceTimersByTimeAsync(10);
-      expect(invalidate.mock.calls).toEqual([
-        [1, lost, true],
-        [2, lost, true],
-      ]);
-      sub.close();
-      await streamer.close();
+      const handler = vi.fn();
+      const sub = h.demand([2], handler);
+      await pass(1000);
+      expect(sub.status(2).variant).toEqual("success");
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect([...handler.mock.calls[0][0].keys()]).toEqual([2]);
+      const open = store.open(2)!;
+      const live = open.buffer!.leadingBuffer!;
+      expect(live).toMatchObject(on);
+      expect(store.findRaw(9, open.tile)?.stampsOf(live)?.data).toEqual(data);
     });
 
-    it("should wake the joins once every span of a marker applies", async () => {
-      const cache = createCache();
-      const { store, joins } = cache;
-      joins.join(2, 1);
-      setIndex(store);
-      store.setChannel(
-        new channel.Channel({
-          key: 2,
-          name: "data",
-          dataType: DataType.FLOAT32,
-        }).payload,
+    it("should close only the blocks of the keys that leave the stream", async () => {
+      await using h = await openBlocks(
+        { 1: 1, 2: 2 },
+        { removalDelay: TimeSpan.milliseconds(50) },
       );
-      const hooks: cacheStreamer.Hooks[] = [];
-      const woken: join.Wait[][] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        onWait: (indexes) => {
-          if (indexes.size > 0) woken.push(joins.waiting(1));
+      expect(h.store.open(1)).not.toBeNull();
+      expect(h.store.open(2)).not.toBeNull();
+      h.subs[1].close();
+      await pass(300);
+      expect(h.store.open(1)).not.toBeNull();
+      expect(h.store.open(2)).toBeNull();
+    });
+
+    it("should keep the samples of a block when its last key leaves the stream", async () => {
+      await using h = await openBlocks(
+        { 1: 1 },
+        { removalDelay: TimeSpan.milliseconds(50) },
+      );
+      expect(h.store.open(1)).not.toBeNull();
+      h.subs[0].close();
+      await pass(300);
+      expect(h.store.open(1)).toBeNull();
+      const block = h.store.raw(1, 0);
+      expect(block.buffer).toBeNull();
+      expect(block.fetched.flatMap((s) => Array.from(s))).toEqual(TIMES);
+    });
+
+    it("should close them when the stream drops", async () => {
+      await using h = await openBlocks();
+      expect(h.store.open(1)).not.toBeNull();
+      h.hooks[0].onDrop(LOST);
+      expect(h.store.open(1)).toBeNull();
+    });
+
+    it("should close them when the stream ends", async () => {
+      await using h = await openBlocks({ 1: 1 }, { ends: true });
+      await pass(800);
+      expect(h.openStreamer).toHaveBeenCalledTimes(2);
+      expect(h.store.open(1)).toBeNull();
+      expect(h.store.raw(1, 0).buffer).toBeNull();
+    });
+
+    describe("missed samples", () => {
+      it("should outdate from the open block on, once per second", async () => {
+        await using h = await openBlocks();
+        const range = h.fromOpen(1);
+        const [{ onMissed }] = h.hooks;
+        onMissed();
+        onMissed();
+        await pass(10);
+        expect(h.invalidate.mock.calls).toEqual([[1, range, true]]);
+        expect(h.restart).toHaveBeenCalledTimes(1);
+        onMissed();
+        await pass(500);
+        expect(h.restart).toHaveBeenCalledTimes(1);
+        await pass(600);
+        expect(h.restart).toHaveBeenCalledTimes(2);
+        expect(h.subs[0].status(1).variant).toEqual("success");
+      });
+
+      it("should outdate from the block that was open at the marker", async () => {
+        await using h = await openBlocks();
+        const range = h.fromOpen(1);
+        h.hooks[0].onMissed();
+        // The stream moves past the block before the throttled outdate runs.
+        h.store.flush(1);
+        expect(h.store.open(1)).toBeNull();
+        await pass(10);
+        expect(h.invalidate.mock.calls).toEqual([[1, range, true]]);
+        expect(h.restart).toHaveBeenCalledTimes(1);
+        expect(h.subs[0].status(1).variant).toEqual("success");
+      });
+
+      it("should outdate an index that streamed no sample yet", async () => {
+        await using h = createStreamer();
+        const index = { key: 1, name: "time", dataType: DataType.TIMESTAMP };
+        h.store.setChannel(new channel.Channel(index).payload);
+        h.demand([1]);
+        await pass(200);
+        const invalidate = vi.spyOn(h.joins, "invalidate");
+        h.hooks[0].onMissed(new Map([[1, LOST_RANGE]]));
+        await pass(10);
+        expect(invalidate.mock.calls).toEqual([[1, LOST_RANGE, true]]);
+      });
+
+      it("should outdate only the ranges that markers name", async () => {
+        await using h = await openBlocks({ 1: 1, 2: 2 });
+        const fromOpen = h.fromOpen(2);
+        const later = TimeStamp.seconds(8).range(TimeStamp.seconds(9));
+        const [{ onMissed }] = h.hooks;
+        onMissed(new Map([[1, LOST_RANGE]]));
+        await pass(10);
+        expect(h.invalidate.mock.calls).toEqual([[1, LOST_RANGE, true]]);
+        h.invalidate.mockClear();
+        await pass(1100);
+        onMissed(new Map([[1, later]]));
+        onMissed(
+          new Map([
+            [1, LOST_RANGE],
+            [2, TimeRange.ZERO],
+          ]),
+        );
+        await pass(1100);
+        expect(h.invalidate.mock.calls).toEqual([
+          [1, new TimeRange(LOST_RANGE.start, later.end), true],
+          [2, fromOpen, true],
+        ]);
+      });
+
+      it("should outdate every channel of the index a marker names", async () => {
+        await using h = await openBlocks({ 1: 1, 2: 1 });
+        h.hooks[0].onMissed(new Map([[1, LOST_RANGE]]));
+        await pass(10);
+        expect(h.invalidate.mock.calls).toEqual([
+          [1, LOST_RANGE, true],
+          [2, LOST_RANGE, true],
+        ]);
+      });
+
+      it("should outdate from the open block on when a marker lacks one range of its index", async () => {
+        await using h = await openBlocks({ 1: 1, 2: 1 });
+        const range = h.fromOpen(1);
+        h.hooks[0].onMissed(
+          new Map([
+            [1, LOST_RANGE],
+            [2, TimeRange.ZERO],
+          ]),
+        );
+        await pass(10);
+        expect(h.invalidate.mock.calls[0]).toEqual([1, range, true]);
+      });
+
+      it("should wake the joins once every range of a marker applies", async () => {
+        const woken: join.Wait[][] = [];
+        let joins: join.Joins | null = null;
+        await using h = await openBlocks(
+          { 1: 1, 2: 1 },
+          {
+            onWait: (indexes) => {
+              if (joins != null && indexes.size > 0) woken.push(joins.waiting(1));
+            },
+          },
+        );
+        joins = h.joins;
+        h.hooks[0].onMissed(new Map([[1, LOST_RANGE]]));
+        await pass(10);
+        expect(joins.waiting(1)).not.toHaveLength(0);
+        expect(woken).toEqual([joins.waiting(1)]);
+      });
+    });
+  });
+
+  describe("close", () => {
+    it("should open no stream when it runs before the open", async () => {
+      await using h = createStreamer();
+      h.demand([1]);
+      await h.streamer.close();
+      await pass(500);
+      expect(h.openStreamer).not.toHaveBeenCalled();
+    });
+
+    it("should close the stream of an open that is slow", async () => {
+      const stream = new FakeStream();
+      await using h = createStreamer({
+        openStreamer: async () => {
+          await sleep.sleep(TimeSpan.milliseconds(300));
+          return stream;
         },
-        openStreamer: createStreamOpener([pendingStreamer([1, 2])], hooks),
       });
-      const sub = streamer.demand([1, 2], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      hooks[0].onMissed(
-        new Map([[1, new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6))]]),
-      );
-      await vi.advanceTimersByTimeAsync(10);
-      expect(woken).toEqual([joins.waiting(1)]);
-      sub.close();
-      await streamer.close();
+      h.demand([1]);
+      await pass(150);
+      const closed = h.streamer.close();
+      await pass(500);
+      await closed;
+      expect(h.openStreamer).toHaveBeenCalledTimes(1);
+      expect(stream.close).toHaveBeenCalled();
     });
 
-    it("should outdate from the block a marker found after the block closes", async () => {
-      const { store, hooks, streamer, sub, invalidate, restart, outdated } =
-        await openIndexStream();
-      hooks[0].onMissed();
-      // The stream moves past the block before the throttled outdate runs.
-      store.flush(1);
-      expect(store.open(1)).toBeNull();
-      await vi.advanceTimersByTimeAsync(10);
-      expect(invalidate.mock.calls).toEqual([[1, outdated, true]]);
-      expect(restart).toHaveBeenCalledTimes(1);
-      expect(sub.status(1).variant).toEqual("success");
-      sub.close();
-      await streamer.close();
+    it.each([1, 2])(
+      "should close the stream when its last demand closes %i times",
+      async (times) => {
+        const stream = new FakeStream();
+        await using h = createStreamer({
+          streams: [stream],
+          removalDelay: TimeSpan.milliseconds(50),
+        });
+        const sub = h.demand([1]);
+        await pass(200);
+        expect(stream.close).not.toHaveBeenCalled();
+        for (let i = 0; i < times; i++) sub.close();
+        await pass(300);
+        expect(stream.close).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("should abort only the signal of the stream it has open", async () => {
+      await using h = createStreamer({
+        streams: [new FakeStream(), new FakeStream()],
+        removalDelay: TimeSpan.milliseconds(10),
+      });
+      const first = h.demand([1]);
+      await pass(200);
+      first.close();
+      await pass(500);
+      h.demand([1]);
+      await pass(200);
+      await h.streamer.close();
+      expect(h.hooks.map(({ signal }) => signal.aborted)).toEqual([false, true]);
     });
 
-    it("should close only the blocks of the keys that left the stream", async () => {
-      const cache = createJoined(1, 2);
-      const { store } = cache;
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener([
-          oneFrameStreamer(
-            [1, 2],
-            new framer.Frame([1, 2], [createTimestamps(1), createTimestamps(2)]),
+    it("should refuse a demand after it", async () => {
+      await using h = createStreamer();
+      await h.streamer.close();
+      expect(() => h.demand([1])).toThrow(UnexpectedError);
+    });
+
+    it("should not report an update that it ends", async () => {
+      const stream = new FakeStream();
+      const update = Promise.withResolvers<void>();
+      stream.update.mockReturnValue(update.promise);
+      await using h = createStreamer({
+        // The feed closes its stream when the signal aborts.
+        openStreamer: async (_, { signal }) => {
+          signal.addEventListener("abort", () => {
+            update.reject(new EOF());
+            stream.close();
+          });
+          return stream;
+        },
+      });
+      h.demand([1]);
+      await pass(200);
+      const sub = h.demand([2]);
+      await pass(200);
+      expect(stream.update).toHaveBeenCalled();
+      await h.streamer.close();
+      expect(h.logged).not.toHaveBeenCalled();
+      expect(sub.status(2).variant).toEqual("loading");
+    });
+
+    it("should not report an open that it ends", async () => {
+      await using h = createStreamer({
+        openStreamer: async (_, { signal }) =>
+          await new Promise<framer.Streamer>((_, reject) =>
+            signal.addEventListener("abort", () => reject(new EOF())),
           ),
-        ]),
-        removalDelay: TimeSpan.milliseconds(50),
       });
-      const sub1 = streamer.demand([1], () => {});
-      const sub2 = streamer.demand([2], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(store.open(1)).not.toBeNull();
-      expect(store.open(2)).not.toBeNull();
-
-      sub2.close();
-      await vi.advanceTimersByTimeAsync(300);
-
-      expect(store.open(1)).not.toBeNull();
-      expect(store.open(2)).toBeNull();
-      sub1.close();
-      await streamer.close();
+      const sub = h.demand([1]);
+      await pass(200);
+      await h.streamer.close();
+      expect(h.logged).not.toHaveBeenCalled();
+      expect(sub.status(1).variant).toEqual("loading");
     });
 
-    it("should close open blocks when the stream drops", async () => {
-      const cache = createJoined(1);
-      const { store } = cache;
-      const hooks: cacheStreamer.Hooks[] = [];
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener(
-          [oneFrameStreamer([1], new framer.Frame({ 1: createTimestamps() }))],
-          hooks,
-        ),
-      });
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(store.open(1)).not.toBeNull();
-
-      hooks[0].onDrop(new Error("conn lost"));
-
-      expect(store.open(1)).toBeNull();
+    it("should cancel the open and the removal that wait", async () => {
+      await using opening = createStreamer();
+      const timers = vi.getTimerCount();
+      opening.demand([1]);
+      expect(vi.getTimerCount()).toBeGreaterThan(timers);
+      await opening.streamer.close();
+      expect(vi.getTimerCount()).toBe(timers);
+      await using removing = createStreamer();
+      const sub = removing.demand([1]);
+      await pass(200);
       sub.close();
-      await streamer.close();
+      expect(vi.getTimerCount()).toBeGreaterThan(timers);
+      await removing.streamer.close();
+      expect(vi.getTimerCount()).toBe(timers);
     });
 
-    it("should close open blocks when the run loop dies", async () => {
-      const cache = createJoined(1);
-      const { store } = cache;
-      const dying = new MockStreamer([1], undefined, [
-        new framer.Frame({ 1: createTimestamps() }),
-      ]);
-      const replacement = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...cache,
-        openStreamer: createStreamOpener([dying, replacement]),
+    it("should log a stream that fails to close, and still be closed", async () => {
+      const stream = new FakeStream();
+      const error = new Error("close boom");
+      stream.close.mockImplementation(() => {
+        throw error;
       });
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-
-      expect(replacement.iteratorVi).toHaveBeenCalled();
-      expect(store.open(1)).toBeNull();
-      expect(store.raw(1, 0).buffer).toBeNull();
-      sub.close();
-      await streamer.close();
-    });
-  });
-
-  describe("liveness", () => {
-    it("should not block new subscriptions while a streamer teardown is stuck draining", async () => {
-      let reads = 0;
-      const stuck = new MockStreamer([1], async () => {
-        reads++;
-        if (reads === 1) {
-          await sleep.sleep(TimeSpan.milliseconds(5));
-          return {
-            done: false,
-            value: new framer.Frame({ 1: new Series(new Float32Array([1])) }),
-          };
-        }
-        // A streamer whose read never returns: the run loop can never drain, so the
-        // teardown await hangs.
-        return await new Promise<IteratorResult<framer.Frame>>(() => {});
-      });
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([stuck, pendingStreamer([2])]),
-        removalDelay: TimeSpan.milliseconds(50),
-      });
-
-      const sub1 = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-
-      // Last listener leaves: the no-keys teardown closes the streamer and awaits
-      // the stuck run loop, holding the connection lock indefinitely.
-      sub1.close();
-      await vi.advanceTimersByTimeAsync(200);
-
-      // A fresh subscription must still register even though the connection lock is
-      // held by the stuck teardown.
-      const sub2 = streamer.demand([2], () => {});
-      expect(sub2.status(2).variant).toEqual("loading");
-      sub2.close();
-    });
-  });
-
-  describe("close path", () => {
-    it("should cancel a pending removal timer on close", async () => {
-      const ms1 = pendingStreamer([1]);
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([ms1]),
-        removalDelay: TimeSpan.seconds(5),
-      });
-      const baseline = vi.getTimerCount();
-      const sub = streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      sub.close();
-      expect(vi.getTimerCount()).toBeGreaterThan(baseline);
-      await streamer.close();
-      expect(vi.getTimerCount()).toEqual(baseline);
-    });
-
-    it("should cancel a pending stream update on close", async () => {
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: createStreamOpener([pendingStreamer([1])]),
-      });
-      const baseline = vi.getTimerCount();
-      streamer.demand([1], () => {});
-      expect(vi.getTimerCount()).toBeGreaterThan(baseline);
-      await streamer.close();
-      expect(vi.getTimerCount()).toEqual(baseline);
-    });
-
-    it("should log an error when streamer.close throws and still mark the streamer closed", async () => {
-      const ms1 = pendingStreamer([1]);
-      const closeErr = new Error("close boom");
-      ms1.closeVi.mockImplementation(() => {
-        throw closeErr;
-      });
-      const { instrumentation, errorSpy } = createErrorSpy();
-
-      let openCalls = 0;
-      const opener = async (): Promise<framer.Streamer> => {
-        openCalls++;
-        return ms1;
-      };
-      const streamer = new cacheStreamer.Multiplexed({
-        ...createCache(),
-        openStreamer: opener,
-        instrumentation,
-      });
-
-      streamer.demand([1], () => {});
-      await vi.advanceTimersByTimeAsync(200);
-      expect(openCalls).toBe(1);
-
-      await streamer.close();
-
-      expect(errorSpy).toHaveBeenCalledWith("failed to close streamer", {
-        error: closeErr,
-      });
-      expect(() => streamer.demand([2], () => {})).toThrow(UnexpectedError);
+      await using h = createStreamer({ streams: [stream] });
+      h.demand([1]);
+      await pass(200);
+      await h.streamer.close();
+      expect(h.logged).toHaveBeenCalledWith("failed to close streamer", { error });
+      expect(() => h.demand([2])).toThrow(UnexpectedError);
     });
   });
 });
