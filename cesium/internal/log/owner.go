@@ -467,18 +467,18 @@ func (l *Log) refusal() error {
 // with it, and Run goes on.
 func (l *Log) Run(ctx context.Context) error {
 	l.cfg.Prepare(l.gen + 1)
-	err := l.loop.Run(ctx, func() {
+	l.loop.Run(ctx, func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		l.mu.closing = true
 	})
-	return errors.Join(err, l.failure(), l.file.Close())
+	return errors.Join(l.failure(), l.file.Close())
 }
 
 // step is one step of the owner: it writes the queued entries, then a switch that a
-// Switch asked for and a mark when the log is idle, or the last mark. It returns no
-// error, since a failed log goes on.
-func (l *Log) step() error {
+// Switch asked for and a mark when the log is idle, or the last mark. It never ends the
+// loop, since a failed log goes on.
+func (l *Log) step() bool {
 	queue, closing := l.take()
 	l.write(queue)
 	if closing {
@@ -489,7 +489,7 @@ func (l *Log) step() error {
 			l.mark(false)
 		}
 	}
-	return nil
+	return false
 }
 
 func (l *Log) take() ([]pending, bool) {

@@ -15,19 +15,19 @@ import "context"
 // Loop runs a step each time Wake asks for one, one step at a time.
 type Loop struct {
 	step    func()
-	stepped chan error
+	stepped chan bool
 	wake    chan struct{}
 	exec    func(f func())
 	after   <-chan struct{}
 }
 
-// New returns the loop of step. The executor exec, which must run every function that
-// it gets, runs each step. A nil exec runs it on the goroutine of Run. Once the context
-// of Run is done, the loop goes on until after closes. A nil after stops the loop as
-// soon as the context is done.
-func New(step func() error, exec func(f func()), after <-chan struct{}) *Loop {
+// New returns the loop of step, which returns true to end the loop at once. The
+// executor exec, which must run every function that it gets, runs each step. A nil exec
+// runs it on the goroutine of Run. Once the context of Run is done, the loop goes on
+// until after closes. A nil after stops the loop as soon as the context is done.
+func New(step func() bool, exec func(f func()), after <-chan struct{}) *Loop {
 	l := &Loop{
-		stepped: make(chan error, 1),
+		stepped: make(chan bool, 1),
 		wake:    make(chan struct{}, 1),
 		exec:    exec,
 		after:   after,
@@ -46,10 +46,9 @@ func (l *Loop) Wake() {
 }
 
 // Run runs a step after a Wake, and one step can serve several Wakes. Once ctx is done
-// and after closes, it calls stop, runs a last step, and returns nil. A step that
-// returns an error, also the last one, ends Run at once with that error, so stop may
-// never be called. Call Run once.
-func (l *Loop) Run(ctx context.Context, stop func()) error {
+// and after closes, it calls stop, runs a last step, and returns. When a step ends the
+// loop, stop may never be called. Call Run once.
+func (l *Loop) Run(ctx context.Context, stop func()) {
 	var (
 		done  = ctx.Done()
 		after <-chan struct{}
@@ -74,9 +73,8 @@ func (l *Loop) Run(ctx context.Context, stop func()) error {
 		} else {
 			l.exec(l.step)
 		}
-		if err := <-l.stepped; err != nil {
-			return err
+		if <-l.stepped {
+			return
 		}
 	}
-	return nil
 }
