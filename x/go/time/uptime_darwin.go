@@ -12,16 +12,16 @@ package time
 import (
 	"time"
 
+	"github.com/samber/lo"
 	"golang.org/x/sys/unix"
 )
 
 // Uptime returns the time since the host started. It counts the time that the host
 // slept, and a change of the wall clock or its rate does not affect it. Only two values
-// of one host compare. It returns zero when the host cannot tell.
+// of one host compare. It is safe for concurrent use.
 func Uptime() time.Duration {
 	var ts unix.Timespec
-	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC_RAW, &ts); err != nil {
-		return 0
-	}
+	// Every macOS that Go supports has this clock.
+	lo.Must0(unix.ClockGettime(unix.CLOCK_MONOTONIC_RAW, &ts))
 	return time.Duration(ts.Nano())
 }

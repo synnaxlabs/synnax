@@ -14,11 +14,11 @@
 
 namespace x::telem {
 namespace {
-bool read(const clockid_t clock, std::int64_t &ns) {
+std::int64_t read(const clockid_t clock) {
     timespec ts{};
-    if (clock_gettime(clock, &ts) != 0) return false;
-    ns = static_cast<std::int64_t>(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec;
-    return true;
+    // Linux has each of the clocks below since 2.6.39, so this cannot fail.
+    clock_gettime(clock, &ts);
+    return static_cast<std::int64_t>(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec;
 }
 }
 
@@ -26,12 +26,9 @@ TimeSpan uptime() {
     // The raw clock ignores the rate changes of NTP but stops in a sleep. The other two
     // differ by the time slept. In this order, a pause between two reads still gives a
     // time within the call.
-    std::int64_t raw = 0;
-    std::int64_t awake = 0;
-    std::int64_t total = 0;
-    if (!read(CLOCK_MONOTONIC_RAW, raw) || !read(CLOCK_MONOTONIC, awake) ||
-        !read(CLOCK_BOOTTIME, total))
-        return TimeSpan(0);
+    const auto raw = read(CLOCK_MONOTONIC_RAW);
+    const auto awake = read(CLOCK_MONOTONIC);
+    const auto total = read(CLOCK_BOOTTIME);
     return TimeSpan(raw + total - awake);
 }
 }
