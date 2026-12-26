@@ -80,10 +80,10 @@ var _ = Describe("Control", func() {
 		db   *testDB
 		disk *Interceptor
 		rec  *controlRecorder
-		// opened holds the open writers by name.
+		// opened holds the writers of openWriter by name, until a closes step.
 		opened map[string]*writer.Writer
-		// second is the time of the next sample.
-		second telem.TimeStamp
+		// nextSecond is the time of the next sample.
+		nextSecond telem.TimeStamp
 		// seen counts the updates that a step has checked.
 		seen       int
 		s1, s2, s3 = channel.NewKey(1, 1), channel.NewKey(1, 2), channel.NewKey(1, 3)
@@ -105,7 +105,7 @@ var _ = Describe("Control", func() {
 		)).To(Succeed())
 		rec = &controlRecorder{}
 		DeferCleanup(db.svc.OnControlUpdate(rec.record))
-		opened, second, seen = make(map[string]*writer.Writer), 10, 0
+		opened, nextSecond, seen = make(map[string]*writer.Writer), 10, 0
 	})
 	openWriter := func(ctx context.Context, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
@@ -115,6 +115,8 @@ var _ = Describe("Control", func() {
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 		return w
 	}
+	// holder returns s as "name@authority", or "none". It asserts that the subject has
+	// a key and a name alone, with no group.
 	holder := func(s *writer.ControlState) string {
 		GinkgoHelper()
 		if s == nil {
@@ -154,22 +156,16 @@ var _ = Describe("Control", func() {
 		maps.DeleteFunc(held, func(_, h string) bool { return h == "none" })
 		return all, held
 	}
-	// updates returns the transfers of recorded. It asserts that the last holders are
-	// the control states, so it needs every delivery to be complete.
-	updates := func() [][]string {
+	// taken returns the updates since its last call. It asserts that the last holders
+	// are the control states, so it needs every delivery to be complete.
+	taken := func() [][]string {
 		GinkgoHelper()
 		all, held := recorded()
 		Expect(states()).To(Equal(held), "after %v", all)
-		return all
-	}
-	AfterEach(func() { updates() })
-	// taken returns the updates since its last call.
-	taken := func() [][]string {
-		GinkgoHelper()
-		all := updates()
 		defer func() { seen = len(all) }()
 		return all[seen:]
 	}
+	AfterEach(func() { taken() })
 
 	at := func(auths ...control.Authority) []control.Authority { return auths }
 	open := func(name string, auths []control.Authority, keys ...channel.Key) controlStep {
@@ -201,8 +197,8 @@ var _ = Describe("Control", func() {
 		if key == v1 || key == v2 {
 			return frame.NewUnary(key, telem.NewSeriesV[int64](1))
 		}
-		defer func() { second++ }()
-		return clockedFrame(w, channel.Keys{key}, second)
+		defer func() { nextSecond++ }()
+		return clockedFrame(w, channel.Keys{key}, nextSecond)
 	}
 	// onlyWrites is a step in which each open writer writes to key, and only those of
 	// names have control.
@@ -406,13 +402,15 @@ var _ = Describe("Control", func() {
 		MatchError(ContainSubstring("overlaps with existing data")),
 	)
 
-	// "b" holds the channels of held at 3 when "a" opens keys at auth. s3 has a sample
-	// at the start of "a".
+	// "b" holds the channel held, unless it is 0, at 3 when "a" opens keys at auth. s3
+	// has a sample at the start of "a".
 	DescribeTable(
 		"Should send no update for an open that fails, and free its channels, when",
 		func(
 			ctx SpecContext,
-			held, keys, free channel.Keys,
+			held channel.Key,
+			keys channel.Keys,
+			free channel.Key,
 			auth control.Authority,
 			refusal types.GomegaMatcher,
 		) {
@@ -421,58 +419,58 @@ var _ = Describe("Control", func() {
 			_, authorized := MustSucceed2(store.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(store.Close()).To(Succeed())
-			if len(held) > 0 {
-				openWriter(ctx, controlConfig("b", 3, held...))
+			if held != 0 {
+				openWriter(ctx, controlConfig("b", 3, held))
 			}
 			taken()
 			cfg := controlConfig("a", auth, keys...)
 			cfg.ErrOnUnauthorized = new(true)
 			Expect(db.svc.Open(ctx, cfg)).Error().To(refusal)
 			Expect(taken()).To(BeEmpty())
-			cfg = controlConfig("c", 1, free...)
+			cfg = controlConfig("c", 1, free)
 			cfg.ErrOnUnauthorized = new(true)
 			c := openWriter(ctx, cfg)
 			Expect(taken()).To(HaveExactElements(
-				HaveExactElements(labels[free[0]] + " none -> c@1"),
+				HaveExactElements(labels[free] + " none -> c@1"),
 			))
-			Expect(c.Write(sample(c, free[0]))).To(BeTrue())
+			Expect(c.Write(sample(c, free))).To(BeTrue())
 			_, authorized = MustSucceed2(c.Commit())
 			Expect(authorized).To(BeTrue())
-			for _, key := range held {
+			if held != 0 {
 				Expect(opened["b"].Close()).To(Succeed())
 				Expect(taken()).To(HaveExactElements(
-					HaveExactElements(labels[key] + " b@3 -> none"),
+					HaveExactElements(labels[held] + " b@3 -> none"),
 				))
 			}
 		},
 		Entry(
 			"another writer holds the virtual channel",
-			channel.Keys{v1}, channel.Keys{s1, v1}, channel.Keys{s1},
+			v1, channel.Keys{s1, v1}, s1,
 			control.Authority(1), refused(v1),
 		),
 		Entry(
 			"another writer holds the second virtual channel",
-			channel.Keys{v2}, channel.Keys{v1, v2}, channel.Keys{v1},
+			v2, channel.Keys{v1, v2}, v1,
 			control.Authority(1), refused(v2),
 		),
 		Entry(
 			"another writer holds the second stored channel at the same authority",
-			channel.Keys{s2}, channel.Keys{s1, s2}, channel.Keys{s1},
+			s2, channel.Keys{s1, s2}, s1,
 			control.Authority(3), refused(s2),
 		),
 		Entry(
 			"data overlaps, and nothing holds the virtual channel",
-			nil, channel.Keys{v1, s3}, channel.Keys{v1},
+			channel.Key(0), channel.Keys{v1, s3}, v1,
 			control.Authority(2), overlaps,
 		),
 		Entry(
 			"data overlaps, and another writer holds the virtual channel below",
-			channel.Keys{v1}, channel.Keys{v1, s1, s3}, channel.Keys{s1},
+			v1, channel.Keys{v1, s1, s3}, s1,
 			control.Authority(4), overlaps,
 		),
 	)
 
-	Describe("Answers without control as core/v0.62.0", func() {
+	Describe("Answers of a writer as core/v0.62.0", func() {
 		// write writes one sample to s1 at second through w.
 		write := func(w *writer.Writer, second telem.TimeStamp) (bool, error) {
 			GinkgoHelper()
@@ -485,7 +483,9 @@ var _ = Describe("Control", func() {
 			Expect(gotEnd).To(Equal(end))
 			Expect(gotAuthorized).To(Equal(authorized))
 		}
-		// flow starts the stream of cfg and returns its ends.
+		// flow starts the stream of cfg and returns its ends. wait closes the stream
+		// and
+		// returns its error.
 		flow := func(ctx context.Context, cfg writer.Config) (
 			clocks writer.PickedClocks,
 			requests confluence.Inlet[writer.Request],
@@ -570,7 +570,7 @@ var _ = Describe("Control", func() {
 			"error", func(ctx SpecContext) {
 			clocks, requests, responses, wait := flow(ctx, controlConfig("a", 1, s1))
 			keys := channel.Keys{clocks[s1], s1}
-			write := func(second int, value telem.Series) writer.Request {
+			writeRequest := func(second int, value telem.Series) writer.Request {
 				return writer.Request{
 					Command: writer.CommandWrite,
 					Frame: frame.NewMulti(keys, []telem.Series{
@@ -578,7 +578,7 @@ var _ = Describe("Control", func() {
 					}),
 				}
 			}
-			requests.Inlet() <- write(10, telem.NewSeriesV[float64](1))
+			requests.Inlet() <- writeRequest(10, telem.NewSeriesV[float64](1))
 			res := receive(ctx, responses.Outlet())
 			Expect(res.Command).To(Equal(writer.CommandWrite))
 			Expect(res.Authorized).To(BeFalse())
@@ -593,7 +593,7 @@ var _ = Describe("Control", func() {
 					Command: writer.CommandEndDomain,
 					Config:  writer.Config{Keys: keys[:1]},
 				},
-				write(11, telem.NewSeriesV[int64](1)),
+				writeRequest(11, telem.NewSeriesV[int64](1)),
 			} {
 				requests.Inlet() <- req
 				res := receive(ctx, responses.Outlet())
@@ -692,16 +692,16 @@ var _ = Describe("Control", func() {
 		}
 
 		It("Should let a handler read the control states", func(ctx SpecContext) {
-			var seen atomic.Int64
+			var count atomic.Int64
 			DeferCleanup(db.svc.OnControlUpdate(
 				func(context.Context, writer.ControlUpdate) {
-					seen.Store(int64(len(db.svc.ControlStates())))
+					count.Store(int64(len(db.svc.ControlStates())))
 				},
 			))
 			a := receive(ctx, start(ctx, controlConfig("a", 1, v1)))
-			Expect(seen.Load()).To(BeEquivalentTo(1))
+			Expect(count.Load()).To(BeEquivalentTo(1))
 			Expect(a.Close()).To(Succeed())
-			Expect(seen.Load()).To(BeZero())
+			Expect(count.Load()).To(BeZero())
 		})
 
 		It("Should send no update to a handler that disconnected",
