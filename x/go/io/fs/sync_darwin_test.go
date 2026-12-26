@@ -25,9 +25,11 @@ var _ = Describe("Sync on macOS", func() {
 	// The scheduler counts a goroutine as not in Go only when the system call told it,
 	// and only then can it give the processor to another goroutine.
 	It("Should give its processor back while the disk syncs", func() {
-		fs := MustSucceed(xfs.Default.Sub(GinkgoT().TempDir()))
+		dir := GinkgoT().TempDir()
 		files := make([]xfs.File, 8)
 		for i := range files {
+			// Files of one FS share a flush, so each file gets its own.
+			fs := MustSucceed(xfs.NewDefault(0o755, 0o644).Sub(dir))
 			files[i] = MustOpen(fs.Open(strconv.Itoa(i), os.O_CREATE|os.O_RDWR))
 		}
 		stop := make(chan struct{})
@@ -55,5 +57,43 @@ var _ = Describe("Sync on macOS", func() {
 			metrics.Read(s)
 			return s[0].Value.Uint64()
 		}).Should(BeNumerically(">", 4))
+	})
+
+	// Each round closes half of the files while their syncs wait, so a flush that the
+	// others share can belong to a closed file.
+	It("Should sync a file when another file closes during the sync", func() {
+		fs := MustSucceed(xfs.Default.Sub(GinkgoT().TempDir()))
+		const files = 16
+		for range 20 {
+			var wg sync.WaitGroup
+			for i := range files {
+				f := MustSucceed(fs.Open(strconv.Itoa(i), os.O_CREATE|os.O_RDWR))
+				MustSucceed(f.Write([]byte("tacocat")))
+				if i%2 == 0 {
+					wg.Go(func() {
+						defer GinkgoRecover()
+						Expect(f.Sync()).To(Succeed())
+						Expect(f.Close()).To(Succeed())
+					})
+					continue
+				}
+				wg.Go(func() {
+					defer GinkgoRecover()
+					Expect(f.Sync()).To(Or(Succeed(), MatchError(os.ErrClosed)))
+				})
+				wg.Go(func() {
+					defer GinkgoRecover()
+					Expect(f.Close()).To(Succeed())
+				})
+			}
+			wg.Wait()
+		}
+	})
+
+	It("Should return ErrClosed for a closed file", func() {
+		fs := MustSucceed(xfs.Default.Sub(GinkgoT().TempDir()))
+		f := MustSucceed(fs.Open("f", os.O_CREATE|os.O_RDWR))
+		Expect(f.Close()).To(Succeed())
+		Expect(f.Sync()).To(MatchError(os.ErrClosed))
 	})
 })
