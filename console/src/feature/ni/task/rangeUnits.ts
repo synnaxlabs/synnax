@@ -15,6 +15,7 @@ import type {
   AIChannelType,
   AOChannel,
   AOChannelType,
+  CIChannel,
   TemperatureUnits,
 } from "@/feature/ni/task/types";
 
@@ -75,8 +76,27 @@ const AO_FIXED_UNIT_SYMBOLS: Partial<Record<AOChannelType, string>> = {
   ao_voltage: "V",
 };
 
+type CIUnits = Extract<CIChannel, { units: unknown }>["units"];
+
+// The symbol and the mathjs unit of each counter units option. Ticks and RPM have no
+// mathjs unit.
+const CI_UNITS = {
+  Hz: { units: "Hz", unit: "Hz" },
+  Seconds: { units: "s", unit: "s" },
+  Ticks: { units: "ticks" },
+  "m/s": { units: "m/s", unit: "m/s" },
+  "in/s": { units: "in/s", unit: "in/s" },
+  RPM: { units: "RPM" },
+  "Radians/s": { units: "rad/s", unit: "rad/s" },
+  "Degrees/s": { units: "°/s", unit: "deg/s" },
+  Meters: { units: "m", unit: "m" },
+  Inches: { units: "in", unit: "in" },
+  Degrees: { units: "°", unit: "deg" },
+  Radians: { units: "rad", unit: "rad" },
+} as const satisfies Record<CIUnits, RangeUnits>;
+
 // A custom scale sets the range in its scaled units, which are free text.
-const scaledUnits = (channel: AIChannel | AOChannel): RangeUnits | null =>
+const scaledUnits = (channel: AIChannel | AOChannel | CIChannel): RangeUnits | null =>
   "customScale" in channel && channel.customScale.type !== "none"
     ? { units: channel.customScale.scaledUnits }
     : null;
@@ -101,6 +121,16 @@ export const aiRangeUnits = (channel: AIChannel): RangeUnits => {
 /** @returns the units of an analog output channel's range. */
 export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
   scaledUnits(channel) ?? fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
+
+/** @returns the units of a counter input channel's range. */
+export const ciRangeUnits = (
+  channel: Extract<CIChannel, { range: unknown }>,
+): RangeUnits => {
+  // The range of a duty cycle channel is the frequency of the signal, which a custom
+  // scale does not change.
+  if (channel.type === "ci_duty_cycle") return CI_UNITS.Hz;
+  return scaledUnits(channel) ?? CI_UNITS[channel.units];
+};
 
 type RangesField =
   "aiCurrentRanges" | "aiVoltageRanges" | "aoCurrentRanges" | "aoVoltageRanges";
