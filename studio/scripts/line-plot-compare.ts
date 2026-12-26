@@ -76,7 +76,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       (p) => p.name === PROJECT,
     );
     if (project == null) throw new Error(`no project named "${PROJECT}"`);
-    await client.lineplots.create({
+    await client.linePlots.create({
       name: PLOT,
       project: project.key,
       channels: { y1: [data.key] },

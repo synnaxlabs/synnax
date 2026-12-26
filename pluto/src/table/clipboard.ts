@@ -118,7 +118,7 @@ export const useClipboard = ({
     if (text != null && text.length > 0) return [];
     const t = getTable();
     if (t == null) return [];
-    const rows = layoutOf(t.rows);
+    const rows = layoutOf(t);
     const shown = Borders.shown(t.rows);
     const keys: string[] = [];
     const copied: CellPayload[] = [];
@@ -173,7 +173,7 @@ export const useClipboard = ({
     const sel = selectedRef.current;
     const t = getTable();
     if (t == null) return;
-    const layout = layoutOf(t.rows);
+    const layout = layoutOf(t);
     const block = blockOf(layout, sel);
     const start = block?.start ?? findCellPosition(layout, sel.at(-1) ?? "");
     if (start == null) return;

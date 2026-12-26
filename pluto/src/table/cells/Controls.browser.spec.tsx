@@ -22,6 +22,7 @@ import { userEvent } from "vitest/browser";
 import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
+import { TestCell } from "@/table/cells/testutil";
 import {
   click,
   createControl,
@@ -88,7 +89,7 @@ const setup = async (
     client = null,
   }: Options = {},
 ) => {
-  const onSelect = vi.fn();
+  const onClick = vi.fn();
   const control = createControl();
   const { factory, sources, sinks } = TelemTest.createChannels(values);
   const { Counted, counts, reset } = createRenderCounter();
@@ -116,25 +117,20 @@ const setup = async (
     telemFactories: [factory],
     renderContext: canvasTest.record(),
   });
-  const { Cell: Component, schema } = Cell.resolveSpec(config.variant);
   const { container, unmount } = await renderThemed(
     <Wrapper>
       <TestProvider>
         <div className="pluto-table-frame">
-          <table className="pluto-table">
+          <table className="pluto-table" onClick={onClick}>
             <tbody>
               <tr className="pluto-table__row">
                 <Counted id="c1">
-                  <Component
-                    {...schema.parse({ commandChannel: COMMAND, ...config })}
-                    cellKey="c1"
+                  <TestCell
+                    config={{ commandChannel: COMMAND, ...config }}
                     box={box.construct(0, 0, width, 36)}
                     fill={fill}
                     borderRadius={borderRadius}
-                    selected={false}
                     editable={editable}
-                    onSelect={onSelect}
-                    onChange={vi.fn()}
                   />
                 </Counted>
               </tr>
@@ -151,7 +147,7 @@ const setup = async (
     container,
     unmount,
     control,
-    onSelect,
+    onClick,
     find: (selector: string): Element => {
       const el = container.querySelector(selector);
       if (el == null) throw new Error(`expected ${selector}`);
@@ -622,7 +618,7 @@ describe("control cells", () => {
   );
 
   it.each(["button", "switch", "setpoint", "select"] as const)(
-    "should select a %s in edit mode, and send nothing",
+    "should pass a click on a %s to the table in edit mode, and send nothing",
     async (variant) => {
       const s = await setup({ variant }, { values, editable: true });
       const control = box.construct(s.find(".pluto-table__control"));
@@ -633,7 +629,7 @@ describe("control cells", () => {
           y: box.center(control).y - box.top(cell),
         },
       });
-      expect(s.onSelect).toHaveBeenCalledOnce();
+      expect(s.onClick).toHaveBeenCalledOnce();
       expect(s.sent()).toEqual([]);
       expect(s.queryByRole("menuitem")).toBeNull();
     },

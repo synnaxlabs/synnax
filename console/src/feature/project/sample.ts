@@ -247,10 +247,10 @@ export const create = async (client: Synnax, programs: Programs): Promise<void> 
     client.arcs.delete([KEYS.simulator, KEYS.sequence]),
     client.panels.delete(KEYS.panel),
     client.schematics.delete(KEYS.schematic),
-    client.lineplots.delete(KEYS.linePlot),
+    client.linePlots.delete(KEYS.linePlot),
   ]);
   await client.schematics.create({ ...createSchematic(ch), project: KEYS.project });
-  await client.lineplots.create({ ...createLinePlot(ch), project: KEYS.project });
+  await client.linePlots.create({ ...createLinePlot(ch), project: KEYS.project });
   await client.arcs.create([
     {
       key: KEYS.simulator,

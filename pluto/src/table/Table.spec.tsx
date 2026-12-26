@@ -213,8 +213,8 @@ describe("Table", () => {
       const b = lastCellBox();
       const origin = { x: Indicator.SIZE, y: Indicator.SIZE };
       expect(drawnAt()).toEqual(xy.translate(offset, origin));
-      // The cell keeps its box while the table moves, so it does not render again.
-      expect(box.topLeft(b)).toEqual(origin);
+      // The table places the cell, so a cell that moves does not render again.
+      expect(box.topLeft(b)).toEqual(xy.ZERO);
       expect(box.dims(b)).toEqual({ width: COL_SIZE, height: rowSize });
     });
 
@@ -779,20 +779,23 @@ describe("Table", () => {
     };
 
     // The table hides its indicators, so all four of its corners are round. Returns the
-    // keys of the cells that render for each new set of props.
-    const renderCounted = async (props: Partial<Table.TableProps>) => {
+    // keys of the cells whose content renders for each new set of props.
+    const renderCounted = async (
+      props: Partial<Table.TableProps>,
+      variant: "text" | "readout" = "text",
+    ) => {
       const project = await client.projects.create({ name: "renders" });
       const { key: tableKey } = await client.tables.create({
         project: project.key,
         name: "renders_table",
         rows: INDICES.map((y) => ({
           size: ROW_SIZE,
-          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant: "text" } })),
+          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant } })),
         })),
         columns: INDICES.map(() => ({ size: COL_SIZE })),
       });
       await loadTable(wrapper, tableKey);
-      const cell = vi.spyOn(Cell.REGISTRY.text, "Cell");
+      const cell = vi.spyOn(Cell.REGISTRY[variant], "Content");
       const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
       const element = (props: Partial<Table.TableProps>): ReactElement => (
         <Haul.Provider>
@@ -812,7 +815,7 @@ describe("Table", () => {
     };
 
     it.each([false, true])(
-      "should render only the cells that the selection takes or leaves with editable %s",
+      "should render the content of no cell when the selection moves with editable %s",
       async (editable) => {
         const props = {
           editable,
@@ -820,9 +823,17 @@ describe("Table", () => {
           onSelectionChange: vi.fn(),
         };
         const rerender = await renderCounted({ ...props, selected: ["11"] });
-        expect(rerender({ ...props, selected: ["12"] })).toEqual(["11", "12"]);
+        expect(rerender({ ...props, selected: ["12"] })).toEqual([]);
+        expect(document.querySelector(".pluto-table__cell.lyra--selected")?.id).toEqual(
+          "12",
+        );
       },
     );
+
+    it("should render no readout when editing starts", async () => {
+      const rerender = await renderCounted({ editable: false }, "readout");
+      expect(rerender({ editable: true })).toEqual([]);
+    });
 
     it("should render no cell when the table moves in its container", async () => {
       const rerender = await renderCounted({ centered: false });
@@ -831,7 +842,7 @@ describe("Table", () => {
 
     it("should render no cell while a cell type drags over the table", async () => {
       await renderCounted({ editable: true, onChangeVariant: vi.fn() });
-      const cell = vi.mocked(Cell.REGISTRY.text.Cell);
+      const cell = vi.mocked(Cell.REGISTRY.text.Content);
       cell.mockClear();
       fireEvent.click(screen.getByText("Drag"));
       ["00", "11"].forEach((key, x) => {
@@ -1172,11 +1183,14 @@ describe("Table", () => {
       );
       // The left edges of the cells and the bars the next render draws, ascending.
       const drawn = (): number[] => {
-        const before = scissors().length;
+        const { calls } = recorder.upper2d.raw;
+        const before = { calls: calls.length, scissors: scissors().length };
         pumpRender();
+        // Each draw moves the canvas to its cell, then clips to its box in the cell.
+        const places = calls.slice(before.calls).filter((c) => c.op === "setTransform");
         return scissors()
-          .slice(before)
-          .map((s) => box.topLeft(s.args[0] as box.Box).x)
+          .slice(before.scissors)
+          .map((s, i) => Number(places[i].args[4]) + box.left(s.args[0] as box.Box))
           .sort((a, b) => a - b);
       };
       const edges = (i: number): number[] => {
@@ -1388,6 +1402,16 @@ describe("Table", () => {
       c.press("ArrowDown");
       c.expectSelected("a2");
     });
+
+    it("should light the corner only while every cell is selected", async () => {
+      const c = await renderSelectable();
+      const corner = c.container.querySelector(".pluto-table__select-all");
+      assertDefined(corner);
+      fireEvent.click(corner);
+      expect(corner.classList.contains("lyra--selected")).toBe(true);
+      fireEvent.click(c.getByText("cell a1"), { ctrlKey: true });
+      expect(corner.classList.contains("lyra--selected")).toBe(false);
+    });
   });
 
   describe("resizing rows and columns", () => {
@@ -1461,6 +1485,29 @@ describe("Table", () => {
       await drag(c.getByLabelText("Resize row 2"), 50);
       await c.expectSizes([100, 200, 50], [60, 90, 80]);
     });
+
+    it.each([
+      ["column B", ["b0", "b1", "b2"]],
+      ["row 2", ["a1", "b1", "c1"]],
+    ])(
+      "should render only the cells of %s while a drag resizes it",
+      async (name, of) => {
+        const content = vi.spyOn(Cell.REGISTRY.text, "Content");
+        const c = await renderSizes([]);
+        const handle = c.getByLabelText(`Resize ${name}`);
+        await press(handle, 20);
+        // Spec files share one Core, so a named color from another file can render all
+        // cells once. A later move shows what the drag alone renders.
+        let position = 320;
+        await waitFor(async () => {
+          content.mockClear();
+          fireEvent.pointerMove(window, at(++position));
+          await act(scheduler.nextFrame);
+          const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
+          expect(new Set(rendered)).toEqual(new Set(of));
+        });
+      },
+    );
 
     it("should stop the group when its smallest column reaches the floor", async () => {
       const c = await renderSizes(A_AND_B);

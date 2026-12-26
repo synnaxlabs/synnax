@@ -72,10 +72,9 @@ const NONE_HIDDEN: string[] = [];
 const REGULAR = 400;
 const BOLD = 600;
 
-// keysAt returns the keys of the rows or columns at the indices. Until the Core refuses
-// an undo, a row can hold more cells than the table has columns.
+// keysAt returns the keys of the rows or columns at the indices.
 const keysAt = (items: Sized[], indices: number[]): string[] =>
-  items.flatMap(({ key }, i) => (indices.includes(i) ? [key] : []));
+  indices.map((i) => items[i].key);
 
 // displacedCells returns the keys of the cells a move shifts out of place.
 const displacedCells = (
@@ -88,7 +87,7 @@ const displacedCells = (
   rows.forEach((row, y) =>
     row.cells.forEach((cellKey, x) => {
       if ((rowShifts?.[y] ?? 0) !== 0 || (colShifts?.[x] ?? 0) !== 0)
-        keys.push(cellKey, Cell.redlineKey(cellKey), Cell.stateKey(cellKey));
+        keys.push(cellKey);
     }),
   );
   return keys;
@@ -333,10 +332,12 @@ export const Table = ({
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
     type: aetherTable.Table.TYPE,
     schema: aetherTable.Table.stateZ,
-    initialState: { region: box.ZERO, visible },
+    initialState: { region: box.ZERO, visible, rows, columns },
   });
 
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
+  // Each cell sends its box in a layout effect, so its place goes out with it.
+  useLayoutEffect(() => setState((s) => ({ ...s, rows, columns })), [rows, columns]);
 
   // The browser reports a size right before it paints. React renders a store change
   // before that paint and a state update after it, so state would draw a centered table
@@ -356,7 +357,7 @@ export const Table = ({
   const rowsRef = useSyncedRef(rows);
   const columnsRef = useSyncedRef(columns);
 
-  const { whole } = coverageOf(rows, selected);
+  const { touched, whole } = coverageOf(rows, selected);
   const selectedRows = keysAt(rows, whole.rows);
   const selectedCols = keysAt(columns, whole.columns);
 
@@ -427,6 +428,9 @@ export const Table = ({
   // ends.
   const hidden = displacedCells(rows, rowShifts, colShifts);
   useEffect(() => setState((s) => ({ ...s, hidden })), [hidden]);
+
+  const filling = fill.extent?.count === 0 ? null : fill.extent;
+  const previewing = filling != null || drop.hover != null;
 
   const tableHasFocus = (): boolean =>
     tableElRef.current?.contains(document.activeElement) === true;
@@ -518,20 +522,18 @@ export const Table = ({
   const { x: offsetX, y: offsetY } = offset;
   // The canvas moves the whole table, so a new offset renders no cell again.
   useLayoutEffect(
-    () => setState((s) => ({ ...s, offset: { x: offsetX, y: offsetY } })),
-    [offsetX, offsetY],
+    () =>
+      setState((s) => ({
+        ...s,
+        offset: { x: offsetX + indicatorSize, y: offsetY + indicatorSize },
+      })),
+    [offsetX, offsetY, indicatorSize],
   );
   const frameStyle =
     offset.x === 0 && offset.y === 0
       ? undefined
       : { transform: `translate(${offset.x}px, ${offset.y}px)` };
 
-  const rowYs: number[] = [];
-  let rowYCursor = indicatorSize;
-  for (const row of rows) {
-    rowYs.push(rowYCursor);
-    rowYCursor += row.size;
-  }
   return (
     <div
       className={CSS.cls(CSS.B("table-surface"), className)}
@@ -574,6 +576,7 @@ export const Table = ({
             CSS.B("table-frame"),
             CSS.editable(editable),
             (rowShifts != null || colShifts != null) && CSS.BM("table-frame", "moving"),
+            previewing && CSS.BM("table-frame", "previewing"),
           )}
           style={frameStyle}
           onPointerDown={handlePointerDown}
@@ -587,52 +590,56 @@ export const Table = ({
               onCopy={onCopy}
               onCut={onCut}
               onPaste={editable ? onPaste : undefined}
+              onClick={selection.onClick}
+              onContextMenu={selection.onClick}
               onPointerDown={selection.onPointerDown}
               onKeyDown={selection.onKeyDown}
               tabIndex={-1}
             >
               <tbody>
                 <Aether.Composite path={path}>
-                  <Selection.Context value={selected}>
-                    {showIndicators && (
-                      <Indicator.Columns
-                        columns={columns}
-                        rows={rows}
-                        selected={selected}
-                        editable={editable}
-                        onSelect={handleColSelect}
-                        onSelectAll={selection.selectAll}
-                        onResizeStart={handleColResizeStart}
-                        onFit={handleColFit}
-                        onMovePress={editable ? colMove.press : undefined}
-                        shifts={colShifts}
-                      />
-                    )}
-                    {rows.map((row, rowIndex) => (
-                      <Row
-                        key={row.key}
-                        index={rowIndex}
-                        itemKey={row.key}
-                        resourceKey={key}
-                        cells={row.cells}
-                        columns={colSizes}
-                        x={indicatorSize}
-                        y={rowYs[rowIndex]}
-                        size={row.size}
-                        editable={editable}
-                        last={rowIndex === rows.length - 1}
-                        corners={corners}
-                        bottomInsets={bottomInsets[rowIndex]}
-                        showIndicator={showIndicators}
-                        onSelect={handleRowSelect}
-                        onResizeStart={handleRowResizeStart}
-                        onCellSelect={selection.selectCell}
-                        onMovePress={editable ? rowMove.press : undefined}
-                        shift={rowShifts?.[rowIndex]}
-                        colShifts={colShifts}
-                      />
-                    ))}
-                  </Selection.Context>
+                  <Cell.Editable value={editable}>
+                    <Selection.Context value={selected}>
+                      {showIndicators && (
+                        <Indicator.Columns
+                          columns={columns}
+                          selected={touched.columns}
+                          allSelected={
+                            rows.length > 0 && whole.rows.length === rows.length
+                          }
+                          editable={editable}
+                          onSelect={handleColSelect}
+                          onSelectAll={selection.selectAll}
+                          onResizeStart={handleColResizeStart}
+                          onFit={handleColFit}
+                          onMovePress={editable ? colMove.press : undefined}
+                          shifts={colShifts}
+                        />
+                      )}
+                      {rows.map((row, rowIndex) => (
+                        <Row
+                          key={row.key}
+                          index={rowIndex}
+                          itemKey={row.key}
+                          resourceKey={key}
+                          cells={row.cells}
+                          columns={columns}
+                          size={row.size}
+                          selected={touched.rows.includes(rowIndex)}
+                          editable={editable}
+                          last={rowIndex === rows.length - 1}
+                          corners={corners}
+                          bottomInsets={bottomInsets[rowIndex]}
+                          showIndicator={showIndicators}
+                          onSelect={handleRowSelect}
+                          onResizeStart={handleRowResizeStart}
+                          onMovePress={editable ? rowMove.press : undefined}
+                          shift={rowShifts?.[rowIndex]}
+                          colShifts={colShifts}
+                        />
+                      ))}
+                    </Selection.Context>
+                  </Cell.Editable>
                 </Aether.Composite>
               </tbody>
             </table>
@@ -706,9 +713,9 @@ export const Table = ({
             </>
           )}
         </div>
-        {fill.extent != null && fill.extent.count !== 0 && (
+        {filling != null && (
           <Fill.Preview
-            extent={fill.extent}
+            extent={filling}
             selected={selected}
             origin={xy.translate(offset, { x: indicatorSize, y: indicatorSize })}
           />
