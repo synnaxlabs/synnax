@@ -794,6 +794,20 @@ var _ = Describe("Update", func() {
 			Expect(h.calls).To(BeEmpty())
 		})
 
+		It("Should not write over a file that does not read", func(ctx SpecContext) {
+			Expect(release(ctx, "0.61.0", true)).To(Succeed())
+			path := filepath.Join(h.cfg.StateDir, "update.json")
+			Expect(os.WriteFile(path, []byte("{"), 0o600)).To(Succeed())
+			Expect(release(ctx, "0.61.0", false)).To(MatchError(ContainSubstring(
+				"update.json",
+			)))
+			Expect(os.ReadFile(filepath.Clean(path))).To(Equal([]byte("{")))
+			Expect(h.calls).To(BeEmpty())
+			h.cfg.Detached = false
+			Expect(release(ctx, "0.61.0", false)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(done)))
+		})
+
 		It("Should not write over an update that goes on", func(ctx SpecContext) {
 			path := filepath.Join(h.cfg.StateDir, "update.json")
 			h.cfg.Stop = func() error {

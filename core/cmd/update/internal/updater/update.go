@@ -117,8 +117,12 @@ func (u Updater) update(ctx context.Context, r request) (err error) {
 		WhenIdle: r.whenIdle,
 		Step:     installation.UpdateStepDownload,
 	})
-	// A file that does not read shows no update that waits.
 	if c.last, err = u.last(); err != nil {
+		if u.cfg.Detached {
+			// The file can hold an update that waits.
+			return err
+		}
+		// An update by a person replaces a file that does not read.
 		c.last = nil
 	}
 	waits := c.last != nil && c.last.Phase == installation.UpdatePhaseWaiting
