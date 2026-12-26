@@ -90,7 +90,8 @@ var _ = Describe("Core", func() {
 			"address":  occupier.Addr().String(),
 			"loopback": true,
 		}})
-		Expect(newCore().Run(ctx)).To(MatchError(ContainSubstring("bind")))
+		inUse := MustBeOK(errors.AsType[*server.PortInUseError](newCore().Run(ctx)))
+		Expect(occupier.Addr().String()).To(HaveSuffix(":%d", inUse.Port))
 	})
 
 	It("Should not be valid without a service readiness", func() {
