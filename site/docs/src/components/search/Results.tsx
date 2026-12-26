@@ -47,6 +47,7 @@ const ICONS: Record<string, Icon.ReactElement> = {
   ...Nav.SECTION_ICONS,
   blog: <Icon.Guide />,
   releases: <Icon.Release />,
+  "allen-bradley": <Icon.Logo.Rockwell />,
   ni: <Icon.Logo.NI />,
   labjack: <Icon.Logo.LabJack />,
   modbus: <Icon.Logo.Modbus />,

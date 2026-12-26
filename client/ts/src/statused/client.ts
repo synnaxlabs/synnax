@@ -41,6 +41,15 @@ export interface Config {
 type Request = query.Params & { includeStatus?: boolean };
 
 /**
+ * RequestZ is the schema that reads keys, or a request in either of its two forms. The
+ * declaration of each client names it, so it does not write out what it infers.
+ */
+export interface RequestZ<R extends z.ZodType, FilterOut, FilterIn> extends z.ZodType<
+  ReturnType<typeof query.keysRequest<Key>> | z.output<R> | FilterOut,
+  Key[] | z.input<R> | FilterIn
+> {}
+
+/**
  * @returns the schemas that read the retrieve params of a resource that owns a status:
  * the schemas of {@link util.createStatusRetrieveSchemas}, and multiZ, which reads keys
  * or a request.
@@ -48,28 +57,26 @@ type Request = query.Params & { includeStatus?: boolean };
  * top from the members of request but where.
  */
 export const createSchemas = <
-  Shape extends z.ZodRawShape & { where: z.ZodType },
+  R extends z.ZodObject<z.ZodRawShape & { where: z.ZodType }>,
   FilterOut,
   FilterIn,
 >(
   key: z.ZodType<Key, Key>,
-  request: z.ZodObject<Shape>,
-  fields: (members: Omit<Shape, "where">) => z.ZodType<FilterOut, FilterIn>,
-) => {
-  const { where: _, ...members } = request.shape;
-  const schemas = util.createStatusRetrieveSchemas({
+  request: R & z.ZodType<z.output<R>, z.input<R>>,
+  fields: (members: Omit<R["shape"], "where">) => z.ZodType<FilterOut, FilterIn>,
+): Schemas<RequestZ<R, FilterOut, FilterIn>> => {
+  const shape: R["shape"] = request.shape;
+  const { where: _, ...members } = shape;
+  const { requestParamsZ, ...schemas } = util.createStatusRetrieveSchemas({
     key,
     request,
     filter: fields(members),
   });
-  return {
-    ...schemas,
-    multiZ: z.union([query.keysRequestZ(key), schemas.requestParamsZ]),
-  };
+  return { ...schemas, multiZ: z.union([query.keysRequestZ(key), requestParamsZ]) };
 };
 
 /** Schemas are the schemas that {@link createSchemas} returns. */
-export interface Schemas<Z extends z.ZodType<Request>> {
+export interface Schemas<Z extends z.ZodType> {
   retrieveParamsZ: z.ZodType;
   singleQueryZ: z.ZodType<
     util.SingleStatusParams<Key>,

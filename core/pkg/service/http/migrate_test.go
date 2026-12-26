@@ -336,7 +336,8 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should move the staged fields of each config into an ICD named after its task",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Tank farm")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v5.StagedFieldsKVKey(key))).Error().
@@ -351,7 +352,7 @@ var _ = Describe("ICDMigration", func() {
 				Where(icd.MatchKeys(*ep.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Tank farm"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(2))
 			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
 			Expect(ic.Messages[1].Name).To(Equal("GET /level response"))
@@ -621,7 +622,8 @@ var _ = Describe("WriteICDMigration", func() {
 
 	It("Should move the staged channel and fields of each config into an ICD",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Valves")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v5.StagedWriteFieldsKVKey(key))).Error().
@@ -634,7 +636,7 @@ var _ = Describe("WriteICDMigration", func() {
 				Where(icd.MatchKeys(*ep.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("PUT /setpoint"))
 			Expect(ic.Messages[0].HTTP.Method).To(Equal(xhttp.MethodPut))
@@ -657,11 +659,12 @@ var _ = Describe("WriteICDMigration", func() {
 
 	It("Should store a write with a header name that is not a token, which a later "+
 		"edit keeps and a new config refuses", func(ctx SpecContext) {
-		key := stage(ctx, "Valves")
+		name := uuid.New().String()
+		key := stage(ctx, name)
 		Expect(run(ctx)).To(Succeed())
 		data := MustSucceed(svc.Write.Read(ctx, db, key))
-		MustSucceed2(svc.Write.Edit(ctx, db, key, "Valves", resetEndpoints(data)))
-		Expect(svc.Write.Prepare(ctx, db, uuid.New(), "Valves", data)).Error().
+		MustSucceed2(svc.Write.Edit(ctx, db, key, name, resetEndpoints(data)))
+		Expect(svc.Write.Prepare(ctx, db, uuid.New(), name, data)).Error().
 			To(MatchError(ContainSubstring(`header name "X Key" must be a token`)))
 	})
 

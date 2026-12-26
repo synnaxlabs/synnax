@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -47,6 +48,10 @@ var probes = map[string]probe{
 	http.ScanTaskType: {target: resource.TypeHTTPServer, fromArgs: httpFromArgs},
 	kafka.ScanTaskType: {
 		target:   resource.TypeKafkaCluster,
+		fromArgs: isType("test_connection"),
+	},
+	logix.ScanTaskType: {
+		target:   resource.TypeLogixController,
 		fromArgs: isType("test_connection"),
 	},
 	modbus.ScanTaskType: {

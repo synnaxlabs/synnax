@@ -1,0 +1,121 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/logix_controller"
+import "schemas/synnax/task"
+import "schemas/x/telem"
+
+@cpp output "client/cpp/logix"
+@go output  "core/pkg/service/logix"
+@py output  "client/py/synnax/logix"
+@ts output  "client/ts/src/logix"
+
+BaseChannel struct {
+    key       string = create {
+        @doc value "uniquely identifies the channel within the task."
+        @key
+    }
+    name      string = "" {
+        @doc value "is the human-readable channel name."
+    }
+    disabled  bool = false {
+        @doc value "is true when the channel is excluded from the task."
+    }
+    tag       string = "" {
+        @doc value """
+            is the name of the tag as Studio 5000 shows it: a controller tag, or
+            Program:<name>.<tag> for a program tag. Members follow a dot, array indexes
+            go in brackets, and a bit number comes last, as in Flags.4.
+        """
+    }
+    data_type telem.NumericDataType = float32 {
+        @doc value "is the data type of the Synnax channel."
+    }
+
+    @doc value  "carries the fields every Logix channel shares."
+    @go marshal
+}
+
+ReadChannel struct extends BaseChannel {
+    channel channel.Key = 0 {
+        @doc value     "is the Synnax channel that samples are written to."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is a single tag the task reads."
+    @go marshal
+}
+
+WriteChannel struct extends BaseChannel {
+    cmd_channel channel.Key = 0 {
+        @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is a single tag the task writes."
+    @go marshal
+}
+
+ReadConfig struct extends task.ReadConfig {
+    device           logix_controller.Key? {
+        @doc value     "is the key of the Logix controller the task reads from, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    channels         ReadChannel[]         {
+        @doc value "are the tags the task acquires."
+    }
+    nan_fill_enabled bool = false {
+        @doc value """
+            is true when a bad value of a float channel is written as NaN. When false, a
+            bad value skips the read for every channel that shares its index.
+        """
+    }
+
+    @doc value           "configures a Logix read task."
+    @go entry            "logix_read_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+WriteConfig struct extends task.StartConfig {
+    device   logix_controller.Key? {
+        @doc value     "is the key of the Logix controller the task writes to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    channels WriteChannel[]        {
+        @doc value "are the tags the task drives."
+    }
+
+    @doc value           "configures a Logix write task."
+    @go entry            "logix_write_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+ScanConfig struct extends task.ScanConfig {
+    @doc value  "configures a Logix scan task."
+    @go entry   "logix_scan_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+    @patch
+}

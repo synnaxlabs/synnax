@@ -174,7 +174,7 @@ var _ = Describe("Service", Ordered, func() {
 		})
 	})
 
-	Describe("PrepareRename", func() {
+	Describe("Prepare of Rename", func() {
 		It("Should return no pass when it fails to read the text of a holder", func(
 			ctx SpecContext,
 		) {
@@ -214,7 +214,9 @@ var _ = Describe("Service", Ordered, func() {
 				TextHolders: map[resource.Type]tree.TextHolder{id.Type: holder},
 			}))
 			failing.Store(true)
-			Expect(failingSvc.PrepareRename(ctx, ch.Key(), UniqueChannelName())).
+			Expect(failingSvc.Prepare(
+				ctx, failingSvc.Rename(ch.Key(), UniqueChannelName()),
+			)).
 				Error().To(MatchError(errRead))
 		})
 	})

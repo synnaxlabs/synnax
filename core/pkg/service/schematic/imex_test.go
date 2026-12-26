@@ -136,7 +136,8 @@ var _ = Describe("ImEx", func() {
 				Where(enumeration.MatchKeys(*sel.Enumeration)).
 				Entry(&states).
 				Exec(ctx, db)).To(Succeed())
-			Expect(states.Name).To(Equal("Select: Mode"))
+			// Other specs import the same file, so the name can hold a number.
+			Expect(states.Name).To(HavePrefix("Select: Mode"))
 			Expect(states.Entries).To(HaveLen(2))
 		})
 
@@ -172,7 +173,7 @@ var _ = Describe("ImEx", func() {
 					Where(enumeration.MatchKeys(*light.States[0].Enumeration)).
 					Entry(&states).
 					Exec(ctx, db)).To(Succeed())
-				Expect(states.Name).To(Equal("Light: Pump"))
+				Expect(states.Name).To(HavePrefix("Light: Pump"))
 				Expect(states.Entries[1].Color).To(Equal(&servicecolor.Ref{
 					Variant: servicecolor.FixedRef{Value: color.Color{B: 255, A: 255}},
 				}))

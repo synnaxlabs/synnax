@@ -45,7 +45,7 @@ func createEnumeration(ctx SpecContext, name string) enumeration.Enumeration {
 	GinkgoHelper()
 	e := enumeration.Enumeration{
 		Name:    name,
-		Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: uuid.New().String()}},
+		Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return createOne(ctx, svc.Enumeration.NewWriter(tx), &e)

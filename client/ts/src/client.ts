@@ -65,6 +65,7 @@ import { labjack } from "@/labjack";
 import { license } from "@/license";
 import { lineplot } from "@/lineplot";
 import { log } from "@/log";
+import { logix } from "@/logix";
 import { modbus } from "@/modbus";
 import { mqtt } from "@/mqtt";
 import { ni } from "@/ni";
@@ -347,6 +348,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   lineplot: changes(lineplot.SET_CHANNEL_NAME, lineplot.DELETE_CHANNEL_NAME),
   log: changes(log.SET_CHANNEL_NAME, log.DELETE_CHANNEL_NAME),
+  logix_controller: changes(
+    logix.controller.SET_CHANNEL_NAME,
+    logix.controller.DELETE_CHANNEL_NAME,
+  ),
   modbus_server: changes(
     modbus.server.SET_CHANNEL_NAME,
     modbus.server.DELETE_CHANNEL_NAME,
@@ -433,6 +438,7 @@ export default class Synnax extends framer.Client {
   readonly labjack: labjack.Client;
   readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
+  readonly logix: logix.Client;
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
   readonly rtsp: rtsp.Client;
@@ -692,6 +698,8 @@ export default class Synnax extends framer.Client {
         labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
         lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        logix_controller: (keys, to) =>
+          this.logix.controllers.setGroupRequest(keys, to),
         modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
         mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
         ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
@@ -792,6 +800,7 @@ export default class Synnax extends framer.Client {
       tasks: this.tasks,
     });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.logix = new logix.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.rtsp = new rtsp.Client({ unary, cache, statuses: this.statuses });
