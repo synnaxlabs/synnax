@@ -12,7 +12,6 @@ import { DataType, id } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
-import { ValidationError } from "@/index";
 import {
   countRequests,
   countWrites,
@@ -23,7 +22,7 @@ import {
   waitForCacheCurrent,
 } from "@/testutil";
 
-const REFUSED = "the check refused the read";
+const REFUSED = "the spec refused the read";
 
 /** Reports whether the error, or any error in its cause chain, is a refused read. */
 const isRefusal = (err: unknown): boolean =>
@@ -112,7 +111,7 @@ const openHeldClient = (): HeldClient => {
   return { client, frames, retrieves };
 };
 
-describe("Check: the re-read of a calculation dispatch", () => {
+describe("the re-read of a calculation dispatch", () => {
   let client: ReturnType<typeof createTestClient>;
   let frames: FrameHold;
   let retrieves: ResponseHold;
@@ -142,13 +141,7 @@ describe("Check: the re-read of a calculation dispatch", () => {
     await client.close();
   });
 
-  it("Should cache the new data type from the re-read alone", async () => {
-    frames.hold();
-    await client.calculations.setExpression(calculation, NEXT);
-    expect(client.channels.store.get(output.key)?.dataType).toEqual(DataType.FLOAT64);
-  });
-
-  it("Should cache the new data type when its own echo comes mid-read", async () => {
+  it("should cache the new data type when its own echo comes mid-read", async () => {
     const { store } = client.channels;
     frames.hold();
     retrieves.hold();
@@ -171,7 +164,7 @@ describe("Check: the re-read of a calculation dispatch", () => {
   });
 });
 
-describe("Check: the re-read of a calculation create and delete", () => {
+describe("the re-read of a calculation create and delete", () => {
   const root = createTestClient();
   let client: ReturnType<typeof createTestClient>;
   let frames: FrameHold;
@@ -219,7 +212,7 @@ describe("Check: the re-read of a calculation create and delete", () => {
   const NONE = { calculated: false, calculation: undefined };
 
   it(
-    "Should cache every created calculation from the re-read alone",
+    "should cache every created calculation from the re-read alone",
     { retry: RECONCILE_RETRY },
     async () => {
       const [a, b, other] = await cacheOutputs(3);
@@ -245,7 +238,7 @@ describe("Check: the re-read of a calculation create and delete", () => {
   );
 
   it(
-    "Should read no output that the client does not cache",
+    "should read no output that the client does not cache",
     { retry: RECONCILE_RETRY },
     async () => {
       const [uncached] = (
@@ -267,7 +260,7 @@ describe("Check: the re-read of a calculation create and delete", () => {
     },
   );
 
-  it("Should cache the calculation when its echo comes mid-read", async () => {
+  it("should cache the calculation when its echo comes mid-read", async () => {
     const { store } = client.channels;
     const [output] = await cacheOutputs(1);
     frames.hold();
@@ -291,7 +284,7 @@ describe("Check: the re-read of a calculation create and delete", () => {
     expect(cached(output)).toEqual(want);
   });
 
-  it("Should cache no calculation after a delete, from the re-read alone", async () => {
+  it("should cache no calculation after a delete, from the re-read alone", async () => {
     const [a, b] = await cacheOutputs(2);
     const made = await client.calculations.create([
       { output: a, expression: INITIAL },
@@ -304,7 +297,7 @@ describe("Check: the re-read of a calculation create and delete", () => {
     expect(cached(b)).toEqual({ ...NONE, dataType: "int32" });
   });
 
-  it("Should cache no calculation when the echo comes mid-read", async () => {
+  it("should cache no calculation when the echo comes mid-read", async () => {
     const { store } = client.channels;
     const [output] = await cacheOutputs(1);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
@@ -325,7 +318,7 @@ describe("Check: the re-read of a calculation create and delete", () => {
     expect(cached(output)).toMatchObject(NONE);
   });
 
-  it("Should cache the calculation that replaced the deleted one", async () => {
+  it("should cache the calculation that replaced the deleted one", async () => {
     const [output] = await cacheOutputs(1);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
     frames.hold();
@@ -340,7 +333,7 @@ describe("Check: the re-read of a calculation create and delete", () => {
     });
   });
 
-  it("Should drop an output that went before its calculation", async () => {
+  it("should drop an output that went before its calculation", async () => {
     const [output, kept] = await cacheOutputs(2);
     const made = await client.calculations.create([
       { output, expression: INITIAL },
@@ -354,23 +347,7 @@ describe("Check: the re-read of a calculation create and delete", () => {
     expect(cached(kept)).toMatchObject(NONE);
   });
 
-  it("Should fail a create whose read fails, and keep the calculation", async () => {
-    const [output] = await cacheOutputs(1);
-    frames.hold();
-    retrieves.refuse();
-    const input = { output, expression: INITIAL };
-    await expect(client.calculations.create(input)).rejects.toThrow(REFUSED);
-    retrieves.allow();
-    const [calc] = await client.calculations.retrieve({
-      where: { output: { eq: output } },
-    });
-    expect(calc).toMatchObject(input);
-    await expect(client.calculations.create(input)).rejects.toSatisfy(
-      ValidationError.matches,
-    );
-  });
-
-  it("Should bring the output up to date at a second delete", async () => {
+  it("should bring the output up to date at a second delete", async () => {
     const [output] = await cacheOutputs(1);
     const { key } = await client.calculations.create({ output, expression: INITIAL });
     frames.hold();

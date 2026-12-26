@@ -40,6 +40,7 @@ import {
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
 import { Drop } from "@/table/drop";
+import { Fill } from "@/table/fill";
 import { useFit } from "@/table/fit";
 import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
@@ -405,6 +406,15 @@ export const Table = ({
         ),
       ),
   });
+  const fill = Fill.use({
+    rows,
+    columns,
+    inset: indicatorSize,
+    selected,
+    enabled: editable,
+    ref: tableElRef,
+    onSelect: selection.select,
+  });
   // A method call would make the whole move object, new on each render, a dependency.
   const consumeRowMoved = rowMove.consumeMoved;
   const consumeColMoved = colMove.consumeMoved;
@@ -641,6 +651,15 @@ export const Table = ({
               inset={indicatorSize}
             />
           )}
+          {fill.block != null && movedRows == null && movedCols == null && (
+            <Fill.Handle
+              block={fill.block}
+              rowSizes={rowSizes}
+              colSizes={colSizes}
+              inset={indicatorSize}
+              onPointerDown={fill.press}
+            />
+          )}
           {drop.droppable && (
             <Drop.Overlay
               rows={rows}
@@ -684,6 +703,13 @@ export const Table = ({
             </>
           )}
         </div>
+        {fill.extent != null && fill.extent.count !== 0 && (
+          <Fill.Preview
+            extent={fill.extent}
+            selected={selected}
+            origin={xy.translate(offset, { x: indicatorSize, y: indicatorSize })}
+          />
+        )}
         {drop.hover != null && (
           <Drop.Preview
             {...drop.hover}
