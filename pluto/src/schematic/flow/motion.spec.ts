@@ -37,7 +37,8 @@ describe("line motion", () => {
   it("should ease from motion to rest without a jump and release the loop", () => {
     const m = new Flow.Motion(),
       t = createTrack();
-    const offset = () => Number(t.marks.getAttribute("stroke-dashoffset"));
+    const offset = () =>
+      Number(t.marks.firstElementChild?.getAttribute("stroke-dashoffset"));
     expect(m.update(t, sample, false)).toBe(true);
     m.step(0);
     const initial = offset();
@@ -51,6 +52,20 @@ describe("line motion", () => {
     for (let i = 3; i < 30; i++) m.step(i * 100);
     expect(m.step(3000)).toBe(false);
     expect(t.marks.getAttribute("opacity")).toBe("0");
+  });
+  it("should move each layer by itself, so none inherits a value that changes", () => {
+    const t = createTrack();
+    t.marks.append(t.marks.children[0].cloneNode());
+    const m = new Flow.Motion();
+    m.update(t, sample, false);
+    m.step(0);
+    m.step(100);
+    expect(t.marks.hasAttribute("stroke-dashoffset")).toBe(false);
+    const offsets = [...t.marks.children].map((l) =>
+      l.getAttribute("stroke-dashoffset"),
+    );
+    expect(Number(offsets[0])).toBeLessThan(0);
+    expect(offsets).toEqual([offsets[0], offsets[0]]);
   });
   it("should discard motion when the line loses data", () => {
     const m = new Flow.Motion(),

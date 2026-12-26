@@ -209,7 +209,11 @@ export class Motion {
     }
     const forward = this.velocity > 0;
     if (this.packets == null) {
-      marks.setAttribute("stroke-dashoffset", String(-phase));
+      // Chromium caches a style for each value that an element inherits. On the group,
+      // an offset that changes each frame fills that cache and makes each frame slower.
+      const shift = String(-phase);
+      for (const layer of marks.children)
+        layer.setAttribute("stroke-dashoffset", shift);
       if (this.forward === forward) return;
       this.forward = forward;
     }
@@ -217,7 +221,7 @@ export class Motion {
     for (let i = 0; i < count; i++) {
       const length = (pattern.length * (i + 1)) / count;
       const gap = PERIOD - length;
-      // A zero dash puts the gap first. Every layer then shares the group's offset.
+      // A zero dash puts the gap first. Every layer then takes the same offset.
       const dashes =
         this.packets?.dashes(length, total) ??
         (forward ? `0 ${gap} ${length} 0` : `${length} ${gap}`);
