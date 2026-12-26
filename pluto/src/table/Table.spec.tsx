@@ -1130,13 +1130,17 @@ describe("Table", () => {
       await expectStored(tableKey, [CELLS[2], CELLS[0], CELLS[1]]);
     });
 
-    it("should drop a move when the pointer is cancelled", async () => {
+    it.each([
+      ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+      ["a lost pointer", () => fireEvent.pointerCancel(window, at({ x: 200, y: 5 }))],
+    ])("should drop a move on %s", async (_, cancel) => {
       const tableKey = await createGrid();
       const onSelectionChange = vi.fn();
       const c = await renderGrid(tableKey, true, onSelectionChange);
       press(c.getByText("A"), { x: 200, y: 5 });
       await frame();
-      fireEvent.pointerCancel(window, at({ x: 200, y: 5 }));
+      cancel();
+      fireEvent.pointerUp(window, at({ x: 200, y: 5 }));
       expect(c.container.querySelector(".pluto-table-frame--moving")).toBeNull();
       expect(onSelectionChange).not.toHaveBeenCalled();
       await expectStored(tableKey, CELLS);
@@ -1394,10 +1398,14 @@ describe("Table", () => {
       clientY: p,
     });
 
-    const drag = async (handle: HTMLElement, by: number): Promise<void> => {
+    const press = async (handle: HTMLElement, by: number): Promise<void> => {
       fireEvent.pointerDown(handle, at(300));
       fireEvent.pointerMove(window, at(300 + by));
       await act(scheduler.nextFrame);
+    };
+
+    const drag = async (handle: HTMLElement, by: number): Promise<void> => {
+      await press(handle, by);
       fireEvent.pointerUp(window, at(300 + by));
     };
 
@@ -1430,7 +1438,9 @@ describe("Table", () => {
           expect(stored.columns.map(({ size }) => size)).toEqual(columns);
           expect(stored.rows.map(({ size }) => size)).toEqual(rows);
         });
-      return { ...c, expectSizes };
+      const width = (): string | undefined =>
+        c.container.querySelector<HTMLElement>(".pluto-table")?.style.width;
+      return { ...c, tableKey, expectSizes, width };
     };
 
     const A_AND_B = ["a0", "a1", "a2", "b0", "b1", "b2"];
@@ -1458,6 +1468,32 @@ describe("Table", () => {
       const c = await renderSizes(A_AND_B);
       await drag(c.getByLabelText("Resize column C"), 30);
       await c.expectSizes([100, 200, 80], [40, 60, 80]);
+    });
+
+    it("should send one resize, on the release, however long the drag takes", async () => {
+      const c = await renderSizes(A_AND_B);
+      const send = spyOnSend(client);
+      await press(c.getByLabelText("Resize column A"), 20);
+      fireEvent.pointerMove(window, at(350));
+      await act(scheduler.nextFrame);
+      expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(0);
+      fireEvent.pointerUp(window, at(350));
+      await c.expectSizes([150, 300, 50], [40, 60, 80]);
+      expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(1);
+    });
+
+    it("should go back on Escape and leave nothing to undo", async () => {
+      const c = await renderSizes(A_AND_B);
+      const before = c.width();
+      await press(c.getByLabelText("Resize column A"), 50);
+      await waitFor(() => expect(c.width()).not.toBe(before));
+      fireEvent.keyDown(window, { key: "Escape" });
+      fireEvent.pointerUp(window, at(350));
+      await waitFor(() => expect(c.width()).toBe(before));
+      expect(client.tables.hasUndo(c.tableKey)).toBe(false);
+      // A later resize reaches the Core, so an earlier one would have too.
+      await drag(c.getByLabelText("Resize row 1"), 10);
+      await c.expectSizes([100, 200, 50], [50, 60, 80]);
     });
 
     it("should resize one column alone when only some of its cells are selected", async () => {

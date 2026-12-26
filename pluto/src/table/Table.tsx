@@ -177,7 +177,7 @@ export const Table = ({
   const key = useKey();
   const rows = useRows({ key });
   const columns = useColumns({ key });
-  const { dispatch } = useDispatch();
+  const { dispatch, beginTransaction } = useDispatch();
   const formats = useFormats({ key });
   const gridlines = useGridlines({ key });
   const { sizes } = Theming.use();
@@ -439,6 +439,26 @@ export const Table = ({
     if (!consumeColMoved()) selection.selectColumn(index, e);
   };
 
+  // The transaction only shows the sizes. A release sends the last ones as one undo
+  // step, and a cancel leaves no step.
+  const startResize = (
+    actionsOf: (size: number) => table.Action[],
+  ): Indicator.Resize => {
+    const tx = beginTransaction({ key });
+    let last: table.Action[] = [];
+    return {
+      show: (size) => {
+        last = actionsOf(size);
+        tx.add(last);
+      },
+      commit: () => {
+        tx.abort();
+        if (last.length > 0) dispatch({ key, actions: last });
+      },
+      cancel: tx.abort,
+    };
+  };
+
   // A drag on the edge of one of several selected rows or columns resizes all of them.
   // Both read the table at the press, so a new selection makes no new handlers.
   const handleRowResizeStart = (rowKey: string) => {
@@ -447,8 +467,7 @@ export const Table = ({
     const selected = keysAt(start, whole.rows);
     const group = selected.includes(rowKey) ? selected : [rowKey];
     const sizes = start.filter(({ key }) => group.includes(key));
-    return (size: number) =>
-      dispatch({ key, actions: scale(sizes, rowKey, size).map(table.resizeRow) });
+    return startResize((size) => scale(sizes, rowKey, size).map(table.resizeRow));
   };
 
   // An edge of a selected column acts on every selected column.
@@ -460,8 +479,7 @@ export const Table = ({
   const handleColResizeStart = (colKey: string) => {
     const group = colsOfEdge(colKey);
     const sizes = columnsRef.current.filter(({ key }) => group.includes(key));
-    return (size: number) =>
-      dispatch({ key, actions: scale(sizes, colKey, size).map(table.resizeCol) });
+    return startResize((size) => scale(sizes, colKey, size).map(table.resizeCol));
   };
 
   const handleColFit = (colKey: string): void => fit(colsOfEdge(colKey));
