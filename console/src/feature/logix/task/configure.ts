@@ -33,8 +33,8 @@ export const newChannelName = <C extends Channel>(tag: string, side: Side<C>): s
 /**
  * Plans the channel of each enabled task channel that names a tag. It keeps its own
  * channel while the controller binds it to the tag, else it takes a stored channel that
- * the controller binds to the tag, else deploying creates one. It never keeps a channel
- * of another data type, and never takes one that another task channel holds.
+ * the controller binds to the tag, else deploying creates one. It never takes a channel
+ * that another task channel holds.
  */
 export const planChannels = <C extends Channel>(
   planner: Task.Planner,
@@ -50,19 +50,17 @@ export const planChannels = <C extends Channel>(
     .map((c) => {
       const own = side.get(c);
       const bound = boundTo.get(tagKey(c.tag)) ?? [];
-      const suits = (ch: channel.Channel | null): ch is channel.Channel =>
-        ch?.dataType.toString() === c.dataType;
       return {
         task: c,
         name: newChannelName(c.tag, side),
         own: [own]
           .filter((key) => bound.includes(key))
           .map(planner.retrieve)
-          .filter(suits),
+          .filter((ch) => ch != null),
         others: bound
           .filter((key) => key !== own)
           .map(planner.retrieveVisible)
-          .filter(suits)
+          .filter((ch) => ch != null)
           .filter(({ virtual }) => !virtual),
       };
     });

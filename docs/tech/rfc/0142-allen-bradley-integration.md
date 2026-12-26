@@ -85,9 +85,10 @@ Controller struct {
   `modbus.Server` does for an address. Two reads of one tag are fine, because two tasks
   can sample it at different rates. Logix tag names are not case sensitive (1756-PM004),
   so tags compare without case, and the record keeps the case that the user typed.
-- **Which channel a deploy takes**: One that the controller binds to the same tag, with
-  the data type of the task channel. With no such channel, the Console creates one, so a
-  new data type makes a new channel. Python takes the data type from the channel itself.
+- **Which channel a deploy takes**: One that the controller binds to the same tag. With
+  no such channel, the Console creates one. A channel that exists keeps its data type,
+  and the task form shows and edits that type on the channel itself, as it does the
+  name. So a new data type changes the channel (RFC 0120 §4.6), and its plots go on.
 - **No setting for timeouts or connections**: The Driver picks both (§3.2, §3.4). Either
   can become an optional field later with no migration.
 
@@ -104,10 +105,11 @@ WriteChannel { key, name, disabled, tag, data_type = "float32", cmd_channel }
 
 `tag` is one string: a tag, `Program:<name>.<tag>`, structure members after dots, array
 indexes in brackets, and a bit number last (`Flags.4`). `data_type` is the type of the
-channel that a deploy creates. The type of the tag is not stored, because the controller
-reports it with every read. The Driver converts each value to the type of the channel,
-as OPC UA does: a value out of range is a bad value, and a `DINT` above 2^24 rounds in a
-`float32` channel. The docs tell the user to match the types.
+channel that a deploy creates: a number type or `boolean`, which a `BOOL` tag gets. The
+type of the tag is not stored, because the controller reports it with every read. The
+Driver converts each value to the type of the channel, as OPC UA does: a value out of
+range is a bad value, and a `DINT` above 2^24 rounds in a `float32` channel. The docs
+tell the user to match the types.
 
 Supported tags are `BOOL`, `SINT`, `INT`, `DINT`, `LINT`, their unsigned forms, `REAL`,
 and `LREAL`. A `STRING` or a whole structure fails with an error that names the tag and

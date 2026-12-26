@@ -9,14 +9,14 @@
 
 import "@/feature/logix/task/Task.css";
 
-import { logix } from "@synnaxlabs/client";
+import { channel, logix } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
-import { Telem } from "@synnaxlabs/pluto";
+import { Access, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
 import { DataType, deep } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -60,20 +60,37 @@ const TagField = ({ path }: FieldProps): ReactElement => {
   );
 };
 
-const dataTypeZ = logix.readChannelZ.shape.dataType;
-
 const UNSUPPORTED_DATA_TYPES = DataType.ALL.filter(
-  (d) => !dataTypeZ.safeParse(d.toString()).success,
+  (d) => !logix.dataTypeZ.safeParse(d.toString()).success,
 );
 
 const TRIGGER_PROPS: Select.SingleTriggerProps = { variant: "shadow" };
 
-const DataTypeField = ({ path }: FieldProps): ReactElement => {
+interface DataTypeFieldProps extends FieldProps {
+  /** The channel of the tag, or 0 before deploying creates it. */
+  channel: channel.Key;
+}
+
+/**
+ * Picks the data type of the channel that deploying creates. Once the channel exists,
+ * it shows the data type of the channel, and a pick changes the channel itself.
+ */
+const DataTypeField = ({ path, channel: key }: DataTypeFieldProps): ReactElement => {
   const field = PForm.useField(path.dataType);
+  const bound = PChannel.useResultDataType(key === 0 ? null : { key }).data;
+  const { update } = PChannel.useEdit();
+  const canUpdate = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
+  const handleChange = (picked: string) => {
+    const dataType = logix.dataTypeZ.parse(picked);
+    // A new tag gets a new channel, which takes the last pick.
+    field.onChange(dataType);
+    if (bound != null) update({ key, dataType });
+  };
   return (
     <Telem.SelectDataType
-      value={field.value}
-      onChange={(dataType: string) => field.onChange(dataTypeZ.parse(dataType))}
+      value={bound?.toString() ?? field.value}
+      onChange={handleChange}
+      disabled={bound != null && !canUpdate}
       preview={field.preview}
       hideDataTypes={UNSUPPORTED_DATA_TYPES}
       location="bottom"
@@ -125,7 +142,7 @@ export const createForm = <C extends Channel>({
           <TagField path={fields} />
         </List.Cell>
         <List.Cell>
-          <DataTypeField path={fields} />
+          <DataTypeField path={fields} channel={side.get(channel)} />
         </List.Cell>
       </Task.Views.ListChannelItem>
     );
