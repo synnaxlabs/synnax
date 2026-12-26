@@ -348,6 +348,14 @@ check it. The analyzer requires two required number fields, a required `T[]` fie
 when a flag is named, a required bool field of that name in each struct item or in each
 variant of a union item.
 
+`@validate clamp_max <field>` on a number field lowers it to another required number
+field of the same type in its struct when it is above that field, such as a stream rate
+above its sample rate. It rewrites, never rejects. Every struct that extends the struct
+takes the rule, after its own defaults: Go in its decode hooks, Zod with an
+`.overwrite`, Pydantic with a model validator, and C++ in `parse`. Zod cannot omit
+fields from a schema with a refinement, so a child that overrides a field of such a
+parent uses `.safeExtend`.
+
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
 optional field only when present. Go, Zod, Pydantic, and C++ check it, and Zod with the
 `u` flag. The analyzer allows only syntax that RE2, JavaScript in `u` mode, the Rust

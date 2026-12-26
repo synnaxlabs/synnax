@@ -4340,12 +4340,24 @@ func (a *AnalogReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
 func (a *AnalogReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain AnalogReadConfig
 	if reflect.ValueOf(*a).IsZero() {
 		a.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(a))
+	if err := json.UnmarshalDecode(dec, (*plain)(a)); err != nil {
+		return err
+	}
+	if a.StreamRate > a.SampleRate &&
+		a.StreamRate >= 0 &&
+		a.StreamRate <= 1000000000 &&
+		a.SampleRate > 0 &&
+		a.SampleRate <= 1000000000 {
+		a.StreamRate = a.SampleRate
+	}
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
@@ -4354,7 +4366,17 @@ func (a *AnalogReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if reflect.ValueOf(*a).IsZero() {
 		a.SetDefaults()
 	}
-	return dec.Decode((*plain)(a))
+	if err := dec.Decode((*plain)(a)); err != nil {
+		return err
+	}
+	if a.StreamRate > a.SampleRate &&
+		a.StreamRate >= 0 &&
+		a.StreamRate <= 1000000000 &&
+		a.SampleRate > 0 &&
+		a.SampleRate <= 1000000000 {
+		a.StreamRate = a.SampleRate
+	}
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -4383,12 +4405,24 @@ func (c *CounterReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
 func (c *CounterReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain CounterReadConfig
 	if reflect.ValueOf(*c).IsZero() {
 		c.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(c))
+	if err := json.UnmarshalDecode(dec, (*plain)(c)); err != nil {
+		return err
+	}
+	if c.StreamRate > c.SampleRate &&
+		c.StreamRate >= 0 &&
+		c.StreamRate <= 1000000000 &&
+		c.SampleRate > 0 &&
+		c.SampleRate <= 1000000000 {
+		c.StreamRate = c.SampleRate
+	}
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
@@ -4397,7 +4431,17 @@ func (c *CounterReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if reflect.ValueOf(*c).IsZero() {
 		c.SetDefaults()
 	}
-	return dec.Decode((*plain)(c))
+	if err := dec.Decode((*plain)(c)); err != nil {
+		return err
+	}
+	if c.StreamRate > c.SampleRate &&
+		c.StreamRate >= 0 &&
+		c.StreamRate <= 1000000000 &&
+		c.SampleRate > 0 &&
+		c.SampleRate <= 1000000000 {
+		c.StreamRate = c.SampleRate
+	}
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -4472,12 +4516,24 @@ func (d *DigitalReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
 func (d *DigitalReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain DigitalReadConfig
 	if reflect.ValueOf(*d).IsZero() {
 		d.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(d))
+	if err := json.UnmarshalDecode(dec, (*plain)(d)); err != nil {
+		return err
+	}
+	if d.StreamRate > d.SampleRate &&
+		d.StreamRate >= 0 &&
+		d.StreamRate <= 1000000000 &&
+		d.SampleRate > 0 &&
+		d.SampleRate <= 1000000000 {
+		d.StreamRate = d.SampleRate
+	}
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
@@ -4486,7 +4542,17 @@ func (d *DigitalReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if reflect.ValueOf(*d).IsZero() {
 		d.SetDefaults()
 	}
-	return dec.Decode((*plain)(d))
+	if err := dec.Decode((*plain)(d)); err != nil {
+		return err
+	}
+	if d.StreamRate > d.SampleRate &&
+		d.StreamRate >= 0 &&
+		d.StreamRate <= 1000000000 &&
+		d.SampleRate > 0 &&
+		d.SampleRate <= 1000000000 {
+		d.StreamRate = d.SampleRate
+	}
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

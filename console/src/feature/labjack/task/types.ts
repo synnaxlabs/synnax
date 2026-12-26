@@ -104,17 +104,15 @@ const deployReadChannelZ = z.discriminatedUnion("type", [
 
 const deviceKeyZ = Task.deviceKeyZ.pipe(labjack.device.keyZ);
 
-export const deployReadConfigZ = labjack.readConfigZ
-  .safeExtend({
-    device: deviceKeyZ,
-    channels: z
-      .array(deployReadChannelZ)
-      .check(Task.validateReadChannels)
-      .check(Task.validateEnabledChannel),
-    sampleRate: z.number().positive().max(50000),
-    streamRate: z.number().positive().max(50000),
-  })
-  .check(Task.validateStreamRate);
+export const deployReadConfigZ = labjack.readConfigZ.safeExtend({
+  device: deviceKeyZ,
+  channels: z
+    .array(deployReadChannelZ)
+    .check(Task.validateReadChannels)
+    .check(Task.validateEnabledChannel),
+  sampleRate: z.number().positive().max(50000),
+  streamRate: z.number().positive().max(50000),
+});
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

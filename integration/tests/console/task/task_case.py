@@ -209,15 +209,18 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
         )
         self.assert_not_deployed(page, label="no enabled channel")
 
-    def assert_rates_rejected(self, page: TaskPage) -> None:
-        """Deploy with a stream rate above the sample rate; the form blocks it."""
-        page.set_parameters(sample_rate=10, stream_rate=100)
-        page.deploy(expect=None)
-        message = page.field_help_text("Stream rate")
-        assert "less than or equal to the sample rate" in message, (
-            f"Stream rate field should report the rate conflict, got '{message}'"
+    def assert_stream_rate_lowered(self, page: TaskPage) -> None:
+        """Deploy with a stream rate above the sample rate; the task saves and runs
+        with the stream rate lowered to the sample rate. Stops the task after."""
+        sample_rate = 10
+        page.set_parameters(sample_rate=sample_rate, stream_rate=100)
+        page.deploy()
+        self.console.tasks.wait_for_state(page.page_name, "running")
+        stored = self.retrieve_task(page.page_name).config.get("stream_rate")
+        assert stored == sample_rate, (
+            f"Stored stream rate should be {sample_rate}, got {stored!r}"
         )
-        self.assert_not_deployed(page, label="invalid rates")
+        self.stop(page)
 
     def assert_driver_rejects(self, page: TaskPage, *, label: str) -> None:
         """Deploy; the Driver rejects the task with an error or warning status."""

@@ -389,17 +389,15 @@ const deployStateRateZ = z.number().positive().max(50000);
 
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
-export const deployAnalogReadConfigZ = ni.analogReadConfigZ
-  .safeExtend({
-    ...deployReadRateShape,
-    channels: z
-      .array(ni.aiChannelZ)
-      .check(validateScales)
-      .check(Task.validateReadChannels)
-      .check(Task.validateEnabledChannel)
-      .check(Task.validateChannelDevices),
-  })
-  .check(Task.validateStreamRate);
+export const deployAnalogReadConfigZ = ni.analogReadConfigZ.safeExtend({
+  ...deployReadRateShape,
+  channels: z
+    .array(ni.aiChannelZ)
+    .check(validateScales)
+    .check(Task.validateReadChannels)
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
+});
 
 export const ANALOG_READ_TYPE = `${PREFIX}_analog_read`;
 
@@ -413,17 +411,15 @@ export type AnalogReadSchemas = typeof ANALOG_READ_SCHEMAS;
 
 export const counterReadConfigZ = ni.counterReadConfigZ;
 
-export const deployCounterReadConfigZ = ni.counterReadConfigZ
-  .safeExtend({
-    ...deployReadRateShape,
-    channels: z
-      .array(ni.ciChannelZ)
-      .check(validateScales)
-      .check(Task.validateReadChannels)
-      .check(Task.validateEnabledChannel)
-      .check(Task.validateChannelDevices),
-  })
-  .check(Task.validateStreamRate);
+export const deployCounterReadConfigZ = ni.counterReadConfigZ.safeExtend({
+  ...deployReadRateShape,
+  channels: z
+    .array(ni.ciChannelZ)
+    .check(validateScales)
+    .check(Task.validateReadChannels)
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
+});
 
 export const COUNTER_READ_TYPE = `${PREFIX}_counter_read`;
 
@@ -469,16 +465,14 @@ export type AnalogWriteSchemas = typeof ANALOG_WRITE_SCHEMAS;
 
 export const digitalReadConfigZ = ni.digitalReadConfigZ;
 
-export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
-  .safeExtend({
-    ...deployReadRateShape,
-    channels: z
-      .array(ni.diChannelZ)
-      .check(Task.validateReadChannels)
-      .check(Task.validateEnabledChannel)
-      .check(Task.validateChannelDevices),
-  })
-  .check(Task.validateStreamRate);
+export const deployDigitalReadConfigZ = ni.digitalReadConfigZ.safeExtend({
+  ...deployReadRateShape,
+  channels: z
+    .array(ni.diChannelZ)
+    .check(Task.validateReadChannels)
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
+});
 
 export const DIGITAL_READ_TYPE = `${PREFIX}_digital_read`;
 

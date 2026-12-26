@@ -92,6 +92,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         std::vector<ReadChannel>{}
     );
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
+    if (!parser.field_has_err("stream_rate") && !parser.field_has_err("sample_rate") &&
+        result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
     if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
         !parser.field_has_err("channels"))
         x::json::check_samples_per_read(
