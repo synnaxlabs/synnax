@@ -406,11 +406,18 @@ func (x *TimeGroup) GetKeys() []uint32 {
 }
 
 type WriterRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Command       int32                  `protobuf:"varint,1,opt,name=command,proto3" json:"command,omitempty"`
-	Config        *WriterConfig          `protobuf:"bytes,2,opt,name=config,proto3" json:"config,omitempty"`
-	Frame         *pb.Frame              `protobuf:"bytes,3,opt,name=frame,proto3" json:"frame,omitempty"`
-	Buffer        []byte                 `protobuf:"bytes,4,opt,name=buffer,proto3" json:"buffer,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Command int32                  `protobuf:"varint,1,opt,name=command,proto3" json:"command,omitempty"`
+	Config  *WriterConfig          `protobuf:"bytes,2,opt,name=config,proto3" json:"config,omitempty"`
+	Frame   *pb.Frame              `protobuf:"bytes,3,opt,name=frame,proto3" json:"frame,omitempty"`
+	Buffer  []byte                 `protobuf:"bytes,4,opt,name=buffer,proto3" json:"buffer,omitempty"`
+	// sent is the uptime of the client's host when it sent the request, in nanoseconds.
+	// The uptime must count sleep and ignore changes of the wall clock. The Core compares
+	// it only with the sent of other requests of the stream. Zero means unknown.
+	Sent int64 `protobuf:"varint,5,opt,name=sent,proto3" json:"sent,omitempty"`
+	// ages holds, by channel key, the nanoseconds from the event that caused the samples
+	// to sent. A channel with no entry has an age of zero.
+	Ages          map[uint32]int64 `protobuf:"bytes,6,rep,name=ages,proto3" json:"ages,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -469,6 +476,20 @@ func (x *WriterRequest) GetFrame() *pb.Frame {
 func (x *WriterRequest) GetBuffer() []byte {
 	if x != nil {
 		return x.Buffer
+	}
+	return nil
+}
+
+func (x *WriterRequest) GetSent() int64 {
+	if x != nil {
+		return x.Sent
+	}
+	return 0
+}
+
+func (x *WriterRequest) GetAges() map[uint32]int64 {
+	if x != nil {
+		return x.Ages
 	}
 	return nil
 }
@@ -891,12 +912,17 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\t\x10\n" +
 	"\"\x1f\n" +
 	"\tTimeGroup\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\rR\x04keys\"\x9d\x01\n" +
+	"\x04keys\x18\x01 \x03(\rR\x04keys\"\xa4\x02\n" +
 	"\rWriterRequest\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x121\n" +
 	"\x06config\x18\x02 \x01(\v2\x19.grpc.framer.WriterConfigR\x06config\x12'\n" +
 	"\x05frame\x18\x03 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x16\n" +
-	"\x06buffer\x18\x04 \x01(\fR\x06buffer\"\xa4\x02\n" +
+	"\x06buffer\x18\x04 \x01(\fR\x06buffer\x12\x12\n" +
+	"\x04sent\x18\x05 \x01(\x03R\x04sent\x128\n" +
+	"\x04ages\x18\x06 \x03(\v2$.grpc.framer.WriterRequest.AgesEntryR\x04ages\x1a7\n" +
+	"\tAgesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xa4\x02\n" +
 	"\x0eWriterResponse\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x18\n" +
 	"\acounter\x18\x03 \x01(\x05R\acounter\x12'\n" +
@@ -949,7 +975,7 @@ func file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_framer_framer_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_core_pkg_transport_grpc_framer_framer_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_core_pkg_transport_grpc_framer_framer_proto_goTypes = []any{
 	(*IteratorRequest)(nil),   // 0: grpc.framer.IteratorRequest
 	(*IteratorResponse)(nil),  // 1: grpc.framer.IteratorResponse
@@ -961,34 +987,36 @@ var file_core_pkg_transport_grpc_framer_framer_proto_goTypes = []any{
 	(*StreamerRequest)(nil),   // 7: grpc.framer.StreamerRequest
 	(*StreamerResponse)(nil),  // 8: grpc.framer.StreamerResponse
 	nil,                       // 9: grpc.framer.WriterConfig.DataTypesEntry
-	(*pb.TimeRange)(nil),      // 10: x.telem.pb.TimeRange
-	(*pb.Frame)(nil),          // 11: x.telem.pb.Frame
-	(*errors.PBPayload)(nil),  // 12: errors.PBPayload
-	(*pb1.WriterSubject)(nil), // 13: x.control.pb.WriterSubject
+	nil,                       // 10: grpc.framer.WriterRequest.AgesEntry
+	(*pb.TimeRange)(nil),      // 11: x.telem.pb.TimeRange
+	(*pb.Frame)(nil),          // 12: x.telem.pb.Frame
+	(*errors.PBPayload)(nil),  // 13: errors.PBPayload
+	(*pb1.WriterSubject)(nil), // 14: x.control.pb.WriterSubject
 }
 var file_core_pkg_transport_grpc_framer_framer_proto_depIdxs = []int32{
-	10, // 0: grpc.framer.IteratorRequest.bounds:type_name -> x.telem.pb.TimeRange
-	11, // 1: grpc.framer.IteratorResponse.frame:type_name -> x.telem.pb.Frame
-	12, // 2: grpc.framer.IteratorResponse.error:type_name -> errors.PBPayload
+	11, // 0: grpc.framer.IteratorRequest.bounds:type_name -> x.telem.pb.TimeRange
+	12, // 1: grpc.framer.IteratorResponse.frame:type_name -> x.telem.pb.Frame
+	13, // 2: grpc.framer.IteratorResponse.error:type_name -> errors.PBPayload
 	3,  // 3: grpc.framer.WriterConfig.time_groups:type_name -> grpc.framer.TimeGroup
 	9,  // 4: grpc.framer.WriterConfig.data_types:type_name -> grpc.framer.WriterConfig.DataTypesEntry
-	13, // 5: grpc.framer.WriterConfig.control_subject:type_name -> x.control.pb.WriterSubject
+	14, // 5: grpc.framer.WriterConfig.control_subject:type_name -> x.control.pb.WriterSubject
 	2,  // 6: grpc.framer.WriterRequest.config:type_name -> grpc.framer.WriterConfig
-	11, // 7: grpc.framer.WriterRequest.frame:type_name -> x.telem.pb.Frame
-	12, // 8: grpc.framer.WriterResponse.error:type_name -> errors.PBPayload
-	6,  // 9: grpc.framer.WriterResponse.late:type_name -> grpc.framer.LateSamples
-	11, // 10: grpc.framer.StreamerResponse.frame:type_name -> x.telem.pb.Frame
-	0,  // 11: grpc.framer.FrameIteratorService.Exec:input_type -> grpc.framer.IteratorRequest
-	4,  // 12: grpc.framer.FrameWriterService.Exec:input_type -> grpc.framer.WriterRequest
-	7,  // 13: grpc.framer.FrameStreamerService.Exec:input_type -> grpc.framer.StreamerRequest
-	1,  // 14: grpc.framer.FrameIteratorService.Exec:output_type -> grpc.framer.IteratorResponse
-	5,  // 15: grpc.framer.FrameWriterService.Exec:output_type -> grpc.framer.WriterResponse
-	8,  // 16: grpc.framer.FrameStreamerService.Exec:output_type -> grpc.framer.StreamerResponse
-	14, // [14:17] is the sub-list for method output_type
-	11, // [11:14] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	12, // 7: grpc.framer.WriterRequest.frame:type_name -> x.telem.pb.Frame
+	10, // 8: grpc.framer.WriterRequest.ages:type_name -> grpc.framer.WriterRequest.AgesEntry
+	13, // 9: grpc.framer.WriterResponse.error:type_name -> errors.PBPayload
+	6,  // 10: grpc.framer.WriterResponse.late:type_name -> grpc.framer.LateSamples
+	12, // 11: grpc.framer.StreamerResponse.frame:type_name -> x.telem.pb.Frame
+	0,  // 12: grpc.framer.FrameIteratorService.Exec:input_type -> grpc.framer.IteratorRequest
+	4,  // 13: grpc.framer.FrameWriterService.Exec:input_type -> grpc.framer.WriterRequest
+	7,  // 14: grpc.framer.FrameStreamerService.Exec:input_type -> grpc.framer.StreamerRequest
+	1,  // 15: grpc.framer.FrameIteratorService.Exec:output_type -> grpc.framer.IteratorResponse
+	5,  // 16: grpc.framer.FrameWriterService.Exec:output_type -> grpc.framer.WriterResponse
+	8,  // 17: grpc.framer.FrameStreamerService.Exec:output_type -> grpc.framer.StreamerResponse
+	15, // [15:18] is the sub-list for method output_type
+	12, // [12:15] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_framer_framer_proto_init() }
@@ -1002,7 +1030,7 @@ func file_core_pkg_transport_grpc_framer_framer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_framer_framer_proto_rawDesc), len(file_core_pkg_transport_grpc_framer_framer_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

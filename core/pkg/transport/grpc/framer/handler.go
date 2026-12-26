@@ -13,6 +13,7 @@ package framer
 
 import (
 	"context"
+	"time"
 
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -24,11 +25,16 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
+	xtime "github.com/synnaxlabs/x/time"
 	"google.golang.org/grpc"
 )
 
 type (
-	frameWriterRequestTranslator    struct{ codec *codec.Codec }
+	frameWriterRequestTranslator struct {
+		codec *codec.Codec
+		// delay measures the extra delay of the requests of the stream.
+		delay *xtime.Delay
+	}
 	frameWriterResponseTranslator   struct{}
 	frameIteratorRequestTranslator  struct{ codec *codec.Codec }
 	frameIteratorResponseTranslator struct {
@@ -84,6 +90,32 @@ var (
 
 func (t frameWriterRequestTranslator) Backward(
 	_ context.Context,
+	msg *WriterRequest,
+) (framer.WriterRequest, error) {
+	r, err := t.translate(msg)
+	if err != nil || msg.Sent == 0 {
+		return r, err
+	}
+	if now := xtime.Uptime(); now != 0 {
+		arrived := now - t.delay.Observe(time.Duration(msg.Sent), now)
+		setEventTimes(r.Frame, telem.TimeSpan(arrived), msg.Ages)
+	}
+	return r, nil
+}
+
+// setEventTimes sets the event time of each series of fr to its age in ages before
+// arrived.
+func setEventTimes(fr framer.Frame, arrived telem.TimeSpan, ages map[uint32]int64) {
+	for i, s := range fr.RawSeries() {
+		s.EventTime = arrived
+		if len(ages) > 0 {
+			s.EventTime -= telem.TimeSpan(max(ages[uint32(fr.RawKeyAt(i))], 0))
+		}
+		fr.SetRawSeriesAt(i, s)
+	}
+}
+
+func (t frameWriterRequestTranslator) translate(
 	msg *WriterRequest,
 ) (framer.WriterRequest, error) {
 	r := framer.WriterRequest{Command: framer.WriterCommand(msg.Command)}
@@ -330,7 +362,10 @@ func New(
 					fgrpc.ForwardTranslator[framer.WriterResponse, *WriterResponse],
 				) {
 					codec := codec.NewDynamic(channelResolver)
-					return frameWriterRequestTranslator{codec: codec},
+					return frameWriterRequestTranslator{
+							codec: codec,
+							delay: &xtime.Delay{},
+						},
 						frameWriterResponseTranslator{}
 				},
 				ServiceDesc: &FrameWriterService_ServiceDesc,

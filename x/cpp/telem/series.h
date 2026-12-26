@@ -149,6 +149,10 @@ public:
     std::uint32_t alignment_multiple = 0;
     /// @brief the key of the clock that timed the samples. Zero means no clock.
     std::uint32_t clock = 0;
+    /// @brief the uptime() at the event that caused the samples, such as the write of a
+    /// command. It stays in the process, and holds in the copies of a series. Zero
+    /// means unknown.
+    TimeSpan event_time = TimeSpan(0);
 
 private:
     /// @brief validates that the count samples from index are within the series. A
@@ -186,7 +190,8 @@ private:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {
+        clock(other.clock),
+        event_time(other.event_time) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
 
@@ -203,7 +208,8 @@ private:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {}
+        clock(other.clock),
+        event_time(other.event_time) {}
 
     /// @brief division that wraps a signed minimum divided by -1, which would
     /// otherwise raise SIGFPE on x86-64. The caller handles a zero divisor.
@@ -594,7 +600,8 @@ public:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {
+        clock(other.clock),
+        event_time(other.event_time) {
         other.buffer = nullptr;
     }
 
@@ -611,6 +618,7 @@ public:
             alignment = other.alignment;
             alignment_multiple = other.alignment_multiple;
             clock = other.clock;
+            event_time = other.event_time;
             other.buffer = nullptr;
         }
         return *this;
@@ -1784,6 +1792,7 @@ public:
         out.time_range = this->time_range;
         out.alignment_multiple = this->alignment_multiple;
         out.clock = this->clock;
+        out.event_time = this->event_time;
         return out;
     }
 
@@ -1842,6 +1851,7 @@ public:
         this->alignment = src.alignment;
         this->alignment_multiple = src.alignment_multiple;
         this->clock = src.clock;
+        this->event_time = src.event_time;
     }
 
     void resize(size_t new_size) {

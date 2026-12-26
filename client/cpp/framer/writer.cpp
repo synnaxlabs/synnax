@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -19,6 +20,7 @@
 
 #include "client/cpp/framer/framer.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/telem/uptime.h"
 
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 
@@ -26,6 +28,32 @@ namespace synnax::framer {
 namespace {
 std::int32_t command(const WriterCommand cmd) {
     return static_cast<std::int32_t>(cmd);
+}
+
+/// @brief the age that a write must reach before the request names it.
+constexpr auto MIN_AGE = 100 * x::telem::MILLISECOND;
+
+/// @brief sets the send time of req, and the ages of fr when one of them reaches
+/// MIN_AGE. A channel with more than one series takes the age of the newest event.
+void set_ages(const x::telem::Frame &fr, grpc::framer::WriterRequest &req) {
+    const auto now = x::telem::uptime();
+    req.set_sent(now.nanoseconds());
+    req.clear_ages();
+    const auto age = [now](const x::telem::Series &s) {
+        return s.event_time.nanoseconds() == 0 ? x::telem::TimeSpan(0)
+                                               : now - s.event_time;
+    };
+    if (now.nanoseconds() == 0 || fr.series == nullptr ||
+        std::ranges::none_of(*fr.series, [&age](const auto &s) {
+            return age(s) >= MIN_AGE;
+        }))
+        return;
+    auto &ages = *req.mutable_ages();
+    for (const auto &[key, s]: fr) {
+        const auto ns = age(s).nanoseconds();
+        const auto [it, added] = ages.try_emplace(key, ns);
+        if (!added) it->second = std::min(it->second, ns);
+    }
 }
 }
 
@@ -222,6 +250,7 @@ x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
         this->codec_data.data(),
         this->codec_data.size()
     );
+    set_ages(fr, *this->cached_write_req);
     return x::errors::NIL;
 }
 

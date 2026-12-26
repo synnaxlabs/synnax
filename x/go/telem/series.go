@@ -50,6 +50,11 @@ type Series struct {
 	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty"`
 	// Clock is the key of the clock that timed the samples. Zero means no clock.
 	Clock uint32 `json:"clock,omitzero"`
+	// EventTime is the uptime of this host at the event that caused the samples, such
+	// as
+	// the write of a command. It stays in the process, and holds in the copies of a
+	// series. Zero means unknown.
+	EventTime TimeSpan `json:"-"`
 }
 
 // Multiple returns the number of alignment steps between consecutive samples.

@@ -37,6 +37,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/fs/file.h"
 #include "x/cpp/sync/list.h"
+#include "x/cpp/telem/uptime.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -1084,6 +1085,38 @@ TEST(ForwarderTest, ReusesSentFramesForCopies) {
     EXPECT_EQ(server->writes->at(6).at<float>(1, 0), 30.0f);
     ASSERT_EQ(two.size(), 2);
     EXPECT_EQ(two.at<float>(2, 0), 20.0f);
+}
+
+/// @brief it should count the age of a series from its write, unless the caller set the
+/// time of its event, and leave the caller's frame unchanged.
+TEST(ForwarderTest, GivesEachSeriesAnEventTime) {
+    const auto server = factory();
+    Forwarder forwarder(server, {.channels = {1, 2}});
+    const auto before = x::telem::uptime();
+    const auto event = before - 3 * x::telem::SECOND;
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.0f));
+    fr.emplace(2, x::telem::Series(2.0f));
+    fr.series->at(1).event_time = event;
+    const auto &shared = fr;
+    // The second write reuses the first frame once the Core has it.
+    ASSERT_NIL(forwarder.write(shared));
+    ASSERT_AWAITED_SAME(server->writes->size(), 1);
+    ASSERT_NIL(forwarder.write(shared));
+    const auto after = x::telem::uptime();
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->size(), 2);
+    for (size_t i = 0; i < 2; i++) {
+        const auto &written = *server->writes->at(i).series;
+        EXPECT_GE(written.at(0).event_time, before);
+        EXPECT_LE(written.at(0).event_time, after);
+        EXPECT_EQ(written.at(1).event_time, event);
+    }
+    EXPECT_GE(
+        server->writes->at(1).series->at(0).event_time,
+        server->writes->at(0).series->at(0).event_time
+    );
+    EXPECT_EQ(fr.series->at(0).event_time, x::telem::TimeSpan(0));
 }
 
 /// @brief it should give a frame that it takes the cleared vectors of a frame that

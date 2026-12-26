@@ -1331,8 +1331,8 @@ var _ = Describe("Series", func() {
 	})
 
 	Describe("Clock", func() {
-		It("Should keep the series at 72 bytes", func() {
-			Expect(unsafe.Sizeof(telem.Series{})).To(Equal(uintptr(72)))
+		It("Should keep the series at 80 bytes", func() {
+			Expect(unsafe.Sizeof(telem.Series{})).To(Equal(uintptr(80)))
 		})
 
 		DescribeTable("Should carry the clock into a derived series",
