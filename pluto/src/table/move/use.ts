@@ -77,7 +77,7 @@ export const displaced = (
   byRow: number[] | undefined,
   byColumn: number[] | undefined,
 ): string[] => {
-  // One array for no move, so a resize sets the state of the worker only once a frame.
+  // One array for no move, so a resize does not check the table's state twice a frame.
   if (byRow == null && byColumn == null) return NONE;
   return rows.flatMap(({ cells }, y) =>
     cells.filter((_, x) => (byRow?.[y] ?? 0) !== 0 || (byColumn?.[x] ?? 0) !== 0),
