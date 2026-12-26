@@ -41,11 +41,10 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
   const { form, variant, save } = Channel.useForm({
     query: null,
     initialValues: { ...Channel.ZERO_FORM_VALUES, group },
-    afterSave: ({ reset, get }) => {
+    afterSave: ({ reset, value }) => {
       capture("channel_created", { calculated: false });
-      // The next channel goes into the same folder.
-      if (createMore)
-        reset({ ...Channel.ZERO_FORM_VALUES, group: get(path.group).value });
+      // The next channel copies the saved one, except its name.
+      if (createMore) reset({ ...value(), key: 0, name: "" });
       else close();
     },
   });

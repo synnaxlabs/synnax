@@ -94,8 +94,8 @@ class ChannelClient(ResourceClient):
     ) -> None:
         """Fills the fields of the open create modal for one channel."""
         self.layout.locator("input[placeholder='Channel name']").fill(name)
-        if virtual:
-            self._select_kind("Virtual")
+        # After "Create more", the modal shows the kind of the saved channel.
+        self._select_kind("Virtual" if virtual else "Data")
         self.layout.click_btn("Data type")
         self.layout.select_from_dropdown(
             str(sy.DataType(data_type)), placeholder="Search Data Types", exact=True
