@@ -291,7 +291,14 @@ export const Browser = <N extends BrowserNode>({
   const refreshRef = useSyncedRef(refresh);
   useEffect(() => refreshRef.current(), [refreshRef]);
   let content: ReactElement;
-  if (failure != null) content = <Status.Summary center status={failure} />;
+  if (failure != null)
+    content = (
+      <Status.Summary
+        center
+        status={failure}
+        className={CSS.BE("device-browser", "failure")}
+      />
+    );
   else if (loading)
     content = (
       <Flex.Box center>
