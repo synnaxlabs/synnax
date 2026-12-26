@@ -18,13 +18,13 @@ export interface Sized {
 }
 
 /** The rows and the columns that hold some cells. */
-export interface Lines {
+export interface Extent {
   rows: Table.RowLayout[];
   columns: table.Column[];
 }
 
 /** @returns the rows and the columns that hold the cells. */
-export const useLines = (cellKeys: string[]): Lines => {
+export const useExtent = (cellKeys: string[]): Extent => {
   const selected = new Set(cellKeys);
   const rows = Table.useRows().filter(({ cells }) =>
     cells.some((k) => selected.has(k)),
@@ -35,8 +35,8 @@ export const useLines = (cellKeys: string[]): Lines => {
   return { rows, columns };
 };
 
-/** @returns the lines, all at their mean size. */
-export const equalize = (lines: Sized[]): Sized[] => {
-  const size = Math.round(math.sum(lines.map(({ size }) => size)) / lines.length);
-  return lines.map(({ key }) => ({ key, size }));
+/** @returns the rows or columns, all at their mean size. */
+export const equalize = (items: Sized[]): Sized[] => {
+  const size = Math.round(math.sum(items.map(({ size }) => size)) / items.length);
+  return items.map(({ key }) => ({ key, size }));
 };
