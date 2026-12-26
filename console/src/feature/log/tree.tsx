@@ -14,6 +14,7 @@ import { Log as Base } from "@synnaxlabs/pluto";
 import { ContextMenu } from "@/feature/log/ContextMenu";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 
 const tree = Group.createPanelTree({
   type: "log",
@@ -23,6 +24,10 @@ const tree = Group.createPanelTree({
   useUpdate: Base.useRename,
   ContextMenu,
   retriever: (client) => client.logs,
+  delete: async ({ client, store, keys }) => {
+    store.dispatch(Session.Log.remove({ keys }));
+    await client.logs.delete(keys);
+  },
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

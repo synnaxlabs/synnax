@@ -23,6 +23,7 @@ const tree = Group.createPanelTree({
   useUpdate: Base.useRename,
   ContextMenu,
   retriever: (client) => client.videos,
+  delete: async ({ client, keys }) => await client.videos.delete(keys),
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;
