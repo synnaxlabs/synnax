@@ -81,6 +81,7 @@ arraydimensions
 asname
 assetsv
 asyncua
+authenticode
 authtestutil
 authv
 autocapture
@@ -196,6 +197,7 @@ curlu
 curlupart
 dacl
 daqmx
+dasio
 dataless
 dbirth
 ddeath
@@ -330,6 +332,7 @@ githubcli
 gleak
 globex
 glog
+goback
 gocognit
 gocoverdir
 gofips
@@ -766,6 +769,7 @@ stlstrings
 stltest
 stltestutil
 stltime
+storagetest
 storagetestutil
 straightenable
 stratifier
@@ -938,6 +942,7 @@ valtype
 valuerank
 vcan
 versionless
+versiontest
 vmihailenco
 vmsgpack
 vxcan
