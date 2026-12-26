@@ -11,7 +11,16 @@ import { connection, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+import { page } from "vitest/browser";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
 
@@ -39,6 +48,7 @@ import {
 import {
   createTestClientWithGrants,
   INCOMPATIBLE_UNLICENSED_STATUS,
+  getBySelector,
   renderWithStatus,
   type StatusHarness,
 } from "@/testutil";
@@ -160,6 +170,25 @@ describe("Version.Guard", () => {
       "https://docs.synnaxlabs.com/reference/enterprise/upgrade#update-the-console-and-drivers",
     );
     expect(link.getAttribute("target")).toBe("_blank");
+  });
+
+  it("should scroll the whole card only in a window too short for it", async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    await page.viewport(1280, 800);
+    await renderGuard(INCOMPATIBLE_STATUS);
+    const card = getBySelector<HTMLElement>(document, ".console-shell__card");
+    expect(card.scrollHeight).toBe(card.clientHeight);
+    await page.viewport(1280, 425);
+    expect(card.scrollHeight).toBeGreaterThan(card.clientHeight);
+    const mark = getBySelector(card, ".lyra-logo-mark");
+    const top = (): number => card.getBoundingClientRect().top;
+    expect(mark.getBoundingClientRect().top).toBeGreaterThanOrEqual(top());
+    card.scrollTop = card.scrollHeight;
+    const button = findButton("Choose another Core");
+    expect(button.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      card.getBoundingClientRect().bottom,
+    );
   });
 
   it("should show the Cores list to choose another Core", async () => {

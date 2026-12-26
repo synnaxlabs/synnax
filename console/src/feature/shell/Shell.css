@@ -63,7 +63,7 @@
     width: 420px;
     height: 700px;
     max-height: calc(100vh - 16rem);
-    overflow: hidden;
+    overflow: hidden auto;
     border-radius: var(--pluto-border-radius-huge);
     transition: width 0.25s ease;
 }
@@ -73,8 +73,10 @@
     padding-top: 8rem;
 }
 
-/* Keeps sub-250ms transients faint by fading them in. */
+/* Keeps sub-250ms transients faint by fading them in. A body taller than the card keeps
+   its height, so the card scrolls. */
 .console-shell__card > * {
+    flex-shrink: 0;
     animation: console-shell-reveal 0.25s ease;
 }
 
