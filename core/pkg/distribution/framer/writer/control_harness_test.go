@@ -664,21 +664,6 @@ func (w *storageWriter) SetAuthority(cfg storageConfig) error {
 	})
 }
 
-// EndDomain ends the domains of clocks.
-func (w *storageWriter) EndDomain(
-	_ context.Context,
-	clocks ...cesium.ChannelKey,
-) error {
-	authorized, err := w.w.EndDomain(channel.KeysFromUint32(clocks))
-	if err != nil {
-		return err
-	}
-	if !authorized {
-		return errors.Wrap(xcontrol.ErrUnauthorized, "end domain refused")
-	}
-	return nil
-}
-
 // Close closes the writer.
 func (w *storageWriter) Close() error { return w.w.Close() }
 
