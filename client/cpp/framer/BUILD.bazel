@@ -89,6 +89,7 @@ cc_test(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:channel_grpc",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
         "@nlohmann_json//:json",
@@ -119,6 +120,7 @@ cc_test(
     deps = [
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:channel_grpc",
         "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/testutil",

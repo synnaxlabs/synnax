@@ -28,6 +28,8 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
+
 namespace synnax::framer {
 namespace {
 /// @returns a series of samples with the given alignment and time range.

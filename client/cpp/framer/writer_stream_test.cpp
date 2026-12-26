@@ -28,6 +28,7 @@
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
