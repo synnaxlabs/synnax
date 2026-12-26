@@ -138,6 +138,7 @@ TEST(MergedGroups, ReturnsTheChannelsOfEachTimeGroup) {
     EXPECT_EQ(merged[0], std::vector<types::ChannelKey>({1, 3}));
     EXPECT_EQ(merged[1], std::vector<types::ChannelKey>({2, 4, 5}));
 }
+
 TEST(ChannelModuleTest, CreateSourceNode) {
     OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T}});
     const auto &node = source.node;

@@ -24,9 +24,9 @@
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/types/types.h"
 
 namespace arc::stl::testutil {
