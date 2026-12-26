@@ -5,8 +5,8 @@ go 1.27.5
 replace github.com/synnaxlabs/x => ../../x/go
 
 require (
-	github.com/onsi/ginkgo/v2 v2.38.0
-	github.com/onsi/gomega v1.46.0
+	github.com/onsi/ginkgo/v2 v2.39.1
+	github.com/onsi/gomega v1.47.1
 	github.com/samber/lo v1.53.0
 	github.com/synnaxlabs/x v0.0.0
 	go.opentelemetry.io/otel v1.48.0
