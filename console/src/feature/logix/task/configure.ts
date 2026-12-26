@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { channel, logix, type rack, type Synnax } from "@synnaxlabs/client";
-import { primitive } from "@synnaxlabs/x";
+import { map, primitive } from "@synnaxlabs/x";
 
 import type { Side } from "@/feature/logix/task/side";
-import { type Channel, isSameTag } from "@/feature/logix/task/types";
+import { type Channel, tagKey } from "@/feature/logix/task/types";
 import { Task } from "@/platform/task";
 
 export interface Plan {
@@ -37,13 +37,14 @@ export const planChannels = <C extends Channel>(
   channels: C[],
   side: Side<C>,
 ): Plan => {
+  const boundTo = new Map<string, channel.Key[]>();
+  for (const { tag, channel } of controller[side.bindings])
+    map.getOrInsert(boundTo, tagKey(tag), () => []).push(channel);
   const planned = channels
     .filter(({ disabled, tag }) => !disabled && tag !== "")
     .map((c) => {
       const own = side.get(c);
-      const bound = controller[side.bindings]
-        .filter(({ tag }) => isSameTag(tag, c.tag))
-        .map((b) => b.channel);
+      const bound = boundTo.get(tagKey(c.tag)) ?? [];
       const suits = (ch: channel.Channel | null): ch is channel.Channel =>
         ch?.dataType.toString() === c.dataType;
       return {
@@ -104,7 +105,8 @@ const bind = async (
   for (const { tag, channel } of wanted) {
     if (bindings.some((b) => b.channel === channel && b.tag === tag)) continue;
     const replaced = bindings.filter(
-      (b) => b.channel === channel || (list === "writes" && isSameTag(b.tag, tag)),
+      (b) =>
+        b.channel === channel || (list === "writes" && tagKey(b.tag) === tagKey(tag)),
     );
     // The Core keys a binding by its channel. A remove of a missing key does nothing,
     // and one of the channel clears a binding stored since the controller was read.

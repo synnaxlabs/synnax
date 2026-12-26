@@ -21,9 +21,8 @@ export type WriteChannel = logix.WriteChannel;
 /** A channel of a read or a write task. */
 export type Channel = ReadChannel | WriteChannel;
 
-/** @returns whether two names are of one tag. A controller ignores their case. */
-export const isSameTag = (a: string, b: string): boolean =>
-  a.toLowerCase() === b.toLowerCase();
+/** @returns a key that two names of one tag share. A controller ignores their case. */
+export const tagKey = (tag: string): string => tag.toLowerCase();
 
 const validateTags = ({ value: channels, issues }: z.core.ParsePayload<Channel[]>) =>
   channels.forEach(({ disabled, tag }, i) => {
@@ -40,11 +39,15 @@ const validateTags = ({ value: channels, issues }: z.core.ParsePayload<Channel[]
 const validateUniqueTags = ({
   value: channels,
   issues,
-}: z.core.ParsePayload<WriteChannel[]>) =>
+}: z.core.ParsePayload<WriteChannel[]>) => {
+  const written = new Set<string>();
   channels.forEach(({ disabled, tag }, i) => {
     if (disabled || tag === "") return;
-    const earlier = channels.slice(0, i);
-    if (!earlier.some((c) => !c.disabled && isSameTag(c.tag, tag))) return;
+    const key = tagKey(tag);
+    if (!written.has(key)) {
+      written.add(key);
+      return;
+    }
     issues.push({
       continue: true,
       code: "custom",
@@ -53,6 +56,7 @@ const validateUniqueTags = ({
       input: channels,
     });
   });
+};
 
 export const READ_TYPE = `${PREFIX}_read`;
 
