@@ -205,7 +205,7 @@ const ENTRIES: Array<[string, Entry]> = [
   ]),
   ...symbolEntries(Box.spec, schematic.boxNodeConfigZ, [
     ["stroke", "strokeColor", symbolColor, symbolColor],
-    ["fill", "fillColor", tankFill, tankFill],
+    ["fill", "fillColor", svgFill, svgFill],
   ]),
   ...symbolEntries(Cylinder.spec, schematic.cylinderNodeConfigZ, [
     ["stroke", "strokeColor", symbolColor, symbolColor],

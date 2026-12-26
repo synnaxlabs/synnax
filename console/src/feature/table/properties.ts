@@ -88,7 +88,7 @@ export const useClipboard = (): Clipboard => {
     copy: (cellKeys) => {
       const current = getCurrent();
       if (current == null) return;
-      const block = Table.blockOf(Table.layoutOf(current.rows), cellKeys);
+      const block = Table.blockOf(Table.layoutOf(current), cellKeys);
       if (block == null) return;
       const { start, end } = block;
       const borders = Table.Borders.shown(current.rows);
@@ -106,7 +106,7 @@ export const useClipboard = (): Clipboard => {
       const current = getCurrent();
       if (copied == null || current == null) return;
       const { rows } = current;
-      const sources = assign(copied, Table.layoutOf(rows), cellKeys);
+      const sources = assign(copied, Table.layoutOf(current), cellKeys);
       const actions = setChanged(
         rows.flatMap(({ cells }) =>
           cells.flatMap(({ key, config: base }) => {

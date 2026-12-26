@@ -2798,7 +2798,7 @@ type ICD struct {
 	// Uses are the tasks that use the ICD and that the caller can read, filled only
 	// when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
-	// Project is the project that holds the ICD. Absent when Core-wide.
+	// Project is the project that holds the ICD. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

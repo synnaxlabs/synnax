@@ -26,7 +26,7 @@ export interface ProjectMoveParams<K> {
 }
 
 /**
- * Moves the Core-wide record into a new project and back out. The record shows the
+ * Moves the global record into a new project and back out. The record shows the
  * project, and retrieval by project agrees.
  */
 export const expectProjectMove = async <K>({

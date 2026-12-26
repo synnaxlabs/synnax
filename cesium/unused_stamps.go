@@ -148,15 +148,7 @@ func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 	for _, clock := range clocks {
 		uses[clock] = &stampUse{}
 	}
-	var keys []ChannelKey
-	db.engine.keys.RLock()
-	for key := range db.engine.state.Keys() {
-		if !db.engine.deleteRunning(key) {
-			keys = append(keys, key)
-		}
-	}
-	db.engine.keys.RUnlock()
-	slices.Sort(keys)
+	keys := db.liveKeys()
 	// The registered count keeps the parts that failed for mayUse.
 	count := db.engine.register()
 	defer db.engine.unregister(count)
