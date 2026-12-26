@@ -30,7 +30,6 @@ import {
   mountCanvasText,
   preloadTab,
   queryLayer,
-  readMenuLabels,
   renderSchematic,
   retrieveNames,
   SchematicBench,
@@ -44,6 +43,7 @@ import {
   dragOnto,
   getIconButton,
   HaulProvider,
+  readMenuLabels,
   type TestStore,
 } from "@/testutil";
 

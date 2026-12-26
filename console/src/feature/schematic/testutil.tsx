@@ -402,46 +402,6 @@ export const getPane = (): HTMLElement => {
 export const isControlPinned = (control: Element): boolean =>
   control.closest(`.${Vis.CONTROLS_PINNED_CLASS}`) != null;
 
-/** An item of an open menu: its label, and whether it leads with an icon. */
-export interface MenuItem {
-  label: string;
-  icon: boolean;
-}
-
-/**
- * Reads the open context menu, or the open submenu named title, as its groups: the
- * items between the dividers that show.
- */
-export const readMenu = (title?: string): MenuItem[][] => {
-  const surface =
-    title == null
-      ? document.querySelector<HTMLElement>(".lyra-menu-context")
-      : screen.getByRole("dialog", { name: title, hidden: true });
-  assertDefined(surface, "no open menu");
-  const groups: MenuItem[][] = [[]];
-  for (const child of Array.from(surface.children)) {
-    if (child.classList.contains("lyra-menu__divider")) {
-      if (getComputedStyle(child).display !== "none") groups.push([]);
-      continue;
-    }
-    const item = child.matches('[role="menuitem"]')
-      ? child
-      : child.querySelector('[role="menuitem"]');
-    if (item == null) continue;
-    const label = item.cloneNode(true) as Element;
-    label.querySelector('[aria-label="shortcut"]')?.remove();
-    groups[groups.length - 1].push({
-      label: (label.textContent ?? "").trim(),
-      icon: item.querySelector(":scope > svg:first-child") != null,
-    });
-  }
-  return groups;
-};
-
-/** Reads the labels of the open context menu or submenu, by group. */
-export const readMenuLabels = (title?: string): string[][] =>
-  readMenu(title).map((group) => group.map(({ label }) => label));
-
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
 export const getOverlayHandles = (
   container: ParentNode,

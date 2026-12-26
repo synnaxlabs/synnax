@@ -1,0 +1,413 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  type color as clientColor,
+  DataType,
+  panel,
+  project as clientProject,
+  table,
+} from "@synnaxlabs/client";
+import { MAIN_WINDOW } from "@synnaxlabs/drift";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
+import { Table as PTable } from "@synnaxlabs/pluto";
+import { color } from "@synnaxlabs/x";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement, type ReactElement } from "react";
+import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { Table } from "@/feature/table";
+import {
+  cellOf,
+  client,
+  createPreloadedState,
+  preloadTab,
+  project,
+  renderTable,
+  STUB_REGISTRY,
+} from "@/feature/table/testutil";
+import { Command } from "@/platform/command";
+import {
+  createControlRegistry,
+  inPointer,
+  POINTER_REGISTRY,
+} from "@/platform/vis/testutil";
+import { Session } from "@/session";
+import { documentIn } from "@/session/window/testutil";
+import {
+  createTestClientWithGrants,
+  openContextMenu,
+  openSubmenu,
+  readMenu,
+  readMenuLabels,
+  SHORTCUT_OS,
+} from "@/testutil";
+
+const { Content } = Table.TABS[table.TYPE_RESOURCE_ID.type];
+
+const RED: clientColor.Ref = { type: "fixed", value: color.construct("#ff0000") };
+const LINE: table.Line = { style: "solid", width: 3, color: RED };
+const KEYS = ["a", "b", "c", "d", "e", "f"];
+const SIZES = [60, 100, 140];
+
+type Cell = Partial<Omit<table.Cell, "config">> & {
+  config?: Partial<PTable.Cell.ConfigOf<"text">> | PTable.Cell.Config;
+};
+
+/** Two rows of three text cells, with nothing in them: "a" to "c" above "d" to "f". */
+const createGrid = (
+  cells: Record<string, Cell> = {},
+): Pick<table.New, "rows" | "columns"> => ({
+  rows: [KEYS.slice(0, 3), KEYS.slice(3)].map((keys, y) => ({
+    key: `r${y}`,
+    size: 36 + y * 20,
+    cells: keys.map((key) => ({
+      key,
+      borders: {},
+      ...cells[key],
+      config: table.cellConfigZ.parse({ variant: "text", ...cells[key]?.config }),
+    })),
+  })),
+  columns: SIZES.map((size, x) => ({ key: `c${x}`, size })),
+});
+
+const BINDINGS = Command.createBindings(Table.COMMANDS);
+
+const Tab = (): ReactElement =>
+  createElement(
+    Shortcut.Provider,
+    { bindings: BINDINGS, os: SHORTCUT_OS },
+    createElement(Content),
+  );
+
+const EDIT_ITEMS = [
+  ["Cut", "Copy", "Paste", "Copy properties", "Select all"],
+  ["Add row above", "Add row below", "Add column left", "Add column right"],
+  ["Arrange", "Change cell type", "Select same type"],
+  ["Undo", "Redo"],
+  ["Delete row 1", "Delete column A", "Erase cell"],
+  ["Disable editing", "Align table to top left"],
+  ["Reload Console"],
+];
+
+await preloadTab();
+
+describe("Table cell menu", () => {
+  const renderMenu = async (
+    selectedCells: string[],
+    body: Partial<table.New> = createGrid(),
+    { editable = true, as = client }: { editable?: boolean; as?: typeof client } = {},
+  ) => {
+    const { key, store } = await renderTable(inPointer(Tab), {
+      as,
+      table: body,
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          editable,
+          selectedCells,
+          lastSelected: selectedCells.at(-1) ?? null,
+        }),
+      additionalRegistry: {
+        ...POINTER_REGISTRY,
+        ...createControlRegistry(),
+        ...STUB_REGISTRY,
+      },
+    });
+    const elOf = (cell: string): HTMLElement => {
+      const el = document.getElementById(cell);
+      assertDefined(el);
+      return el;
+    };
+    await waitFor(() => elOf(KEYS[0]));
+    const open = async (cell: string): Promise<void> =>
+      await openContextMenu(() => elOf(cell));
+    const choose = async (item: string): Promise<void> => {
+      fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+    };
+    const select = (cells: string[]): void =>
+      act(() => void store.dispatch(Session.Table.setSelectedCells({ key, cells })));
+    const state = () => {
+      const doc = documentIn(store.getState()[Session.Table.SLICE_NAME], key);
+      assertDefined(doc);
+      return doc;
+    };
+    const retrieve = async (): Promise<table.Table> =>
+      await client.tables.retrieve(key);
+    const cells = async (...keys: string[]): Promise<table.Cell[]> => {
+      const t = await retrieve();
+      return keys.map((key) => {
+        const cell = cellOf(t, key);
+        assertDefined(cell);
+        return cell;
+      });
+    };
+    return { key, store, open, choose, select, state, retrieve, cells, elOf };
+  };
+
+  it("should offer the edits of a cell in the order of a schematic", async () => {
+    const { open } = await renderMenu(["a"]);
+    await open("a");
+    await waitFor(() =>
+      expect(readMenuLabels().slice(0, 6)).toEqual(EDIT_ITEMS.slice(0, 6)),
+    );
+    expect(
+      readMenu()
+        .flat()
+        .filter(({ icon }) => !icon),
+    ).toEqual([]);
+  });
+
+  it("should offer no edit outside edit mode", async () => {
+    const { open } = await renderMenu([], createGrid(), { editable: false });
+    await open("a");
+    await waitFor(() =>
+      expect(readMenuLabels()[0]).toEqual([
+        "Enable editing",
+        "Show indicators",
+        "Align table to top left",
+      ]),
+    );
+  });
+
+  it("should offer no edit mode to a person who cannot change the table", async () => {
+    const as = await createTestClientWithGrants(client, {
+      retrieve: [
+        panel.TYPE_RESOURCE_ID,
+        clientProject.TYPE_RESOURCE_ID,
+        table.TYPE_RESOURCE_ID,
+      ],
+    });
+    const { open } = await renderMenu(["a"], createGrid(), { as });
+    await open("a");
+    expect(await screen.findByText("Show indicators")).toBeDefined();
+    const items = readMenuLabels().flat();
+    expect(items).not.toContain("Enable editing");
+    expect(items).not.toContain("Disable editing");
+    expect(items).not.toContain("Cut");
+  });
+
+  it("should end edit mode from the menu", async () => {
+    const { open, choose, state } = await renderMenu(["a"]);
+    await open("a");
+    await choose("Disable editing");
+    await waitFor(() => expect(state().editable).toBe(false));
+  });
+
+  it("should open the cell types in the toolbar to change the cells", async () => {
+    const { open, choose, state, store } = await renderMenu(["a", "b"]);
+    await open("a");
+    await choose("Change cell type");
+    expect(state()).toMatchObject({
+      toolbarTab: "cells",
+      changing: true,
+      selectedCells: ["a", "b"],
+    });
+    expect(store.getState()[Session.Nav.SLICE_NAME].windows).toMatchObject({
+      [MAIN_WINDOW]: { bottom: { visible: true } },
+    });
+  });
+
+  describe("Open line plot", () => {
+    it("should plot the numeric channels that the cells read", async () => {
+      const name = uniqueName("Heaters");
+      const [number, words] = await client.channels.create(
+        [DataType.FLOAT32, DataType.STRING].map((dataType) => ({
+          name: uniqueName("table_menu"),
+          dataType,
+          virtual: true,
+        })),
+      );
+      const read = (channel: number): Cell => ({
+        config: { ...PTable.Cell.defaultConfig("readout"), channel },
+      });
+      const { open, choose, store } = await renderMenu(["a", "b"], {
+        name,
+        ...createGrid({ a: read(number.key), b: read(words.key) }),
+      });
+      store.dispatch(Session.Project.select(await project()));
+      await open("a");
+      await choose("Open line plot");
+      await waitFor(async () => {
+        const [plot] = await client.lineplots.retrieve({ searchTerm: name });
+        expect(plot?.name).toBe(name);
+        expect(plot?.channels.y1).toEqual([number.key]);
+      });
+    });
+  });
+
+  describe("Arrange", () => {
+    const sizesOf = ({ rows, columns }: table.Table) => ({
+      rows: rows.map(({ size }) => size),
+      columns: columns.map(({ size }) => size),
+    });
+
+    it("should offer only the fit for one cell", async () => {
+      const { open } = await renderMenu(["a"]);
+      await open("a");
+      await openSubmenu("Arrange");
+      expect(readMenuLabels("Arrange")).toEqual([["Fit column to content"]]);
+    });
+
+    it("should give the selected columns one width", async () => {
+      const { open, choose, retrieve } = await renderMenu(["a", "c"]);
+      await open("a");
+      await openSubmenu("Arrange");
+      expect(readMenuLabels("Arrange")).toEqual([
+        ["Make columns equal", "Fit columns to content"],
+      ]);
+      await choose("Make columns equal");
+      await waitFor(async () =>
+        expect(sizesOf(await retrieve())).toEqual({
+          rows: [36, 56],
+          columns: [100, 100, 100],
+        }),
+      );
+    });
+
+    it("should give the selected rows one height", async () => {
+      const { open, choose, retrieve } = await renderMenu(["a", "d"]);
+      await open("a");
+      await openSubmenu("Arrange");
+      await choose("Make rows equal");
+      await waitFor(async () =>
+        expect(sizesOf(await retrieve())).toEqual({ rows: [46, 46], columns: SIZES }),
+      );
+    });
+
+    it("should fit a column to its content", async () => {
+      const { open, choose, retrieve } = await renderMenu(
+        ["a"],
+        createGrid({ a: { config: { value: "A much longer cell than the column" } } }),
+      );
+      await open("a");
+      await openSubmenu("Arrange");
+      await choose("Fit column to content");
+      await waitFor(async () => {
+        const { columns } = sizesOf(await retrieve());
+        expect(columns[0]).toBeGreaterThan(SIZES[0]);
+        expect(columns.slice(1)).toEqual(SIZES.slice(1));
+      });
+    });
+  });
+
+  describe("properties", () => {
+    const STYLED = {
+      a: { fillColor: RED, config: { value: "A", textColor: RED, level: "h2" } },
+      b: { borders: { bottom: LINE }, config: { value: "B", weight: 700 } },
+    } as const satisfies Record<string, Cell>;
+
+    const copyFrom = async (
+      menu: Awaited<ReturnType<typeof renderMenu>>,
+      from: string,
+      onto: string[],
+    ): Promise<void> => {
+      await menu.open(from);
+      await menu.choose("Copy properties");
+      menu.select(onto);
+    };
+
+    it("should paste a style and keep what the cells say", async () => {
+      const menu = await renderMenu(
+        ["a"],
+        createGrid({ ...STYLED, d: { config: { value: "D" } } }),
+      );
+      await copyFrom(menu, "a", ["d"]);
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      expect(readMenuLabels("Paste properties")).toEqual([["All"], ["Style"]]);
+      await menu.choose("Style");
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        expect(d).toMatchObject({
+          fillColor: RED,
+          config: { value: "D", textColor: RED, level: "h2" },
+        });
+      });
+    });
+
+    it("should repeat a block over a larger selection, in one step", async () => {
+      const menu = await renderMenu(["a"], createGrid(STYLED));
+      await copyFrom(menu, "a", ["d", "e", "f"]);
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("All");
+      await waitFor(async () => {
+        const cells = await menu.cells("d", "e", "f");
+        expect(cells.map(({ fillColor }) => fillColor)).toEqual([RED, RED, RED]);
+      });
+      await menu.open("d");
+      await menu.choose("Undo");
+      await waitFor(async () => {
+        const cells = await menu.cells("a", "d", "e", "f");
+        expect(cells.map(({ fillColor }) => fillColor)).toEqual([
+          RED,
+          undefined,
+          undefined,
+          undefined,
+        ]);
+      });
+    });
+
+    it("should lay a whole block out from one cell, with its lines", async () => {
+      const menu = await renderMenu(["a", "b"], createGrid(STYLED));
+      await copyFrom(menu, "a", ["d"]);
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("All");
+      await waitFor(async () => {
+        const [d, e, f] = await menu.cells("d", "e", "f");
+        expect(d).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+        expect(e).toMatchObject({
+          borders: { bottom: LINE },
+          config: { value: "", weight: 700 },
+        });
+        expect(f.fillColor).toBeUndefined();
+        expect(f.borders).toEqual({});
+      });
+    });
+
+    it("should clear a fill and a line that the copied cell does not have", async () => {
+      const menu = await renderMenu(
+        ["c"],
+        createGrid({ d: { fillColor: RED, borders: { left: LINE } } }),
+      );
+      await copyFrom(menu, "c", ["d"]);
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        expect(d.fillColor).toBeUndefined();
+        expect(d.borders).toEqual({});
+      });
+    });
+
+    it("should copy no properties of cells that do not fill a block", async () => {
+      const { open } = await renderMenu(["a", "e"]);
+      await open("a");
+      await screen.findByText("Select all");
+      expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste", "Select all"]);
+    });
+
+    it("should copy and paste them with the keys", async () => {
+      const menu = await renderMenu(["b"], createGrid(STYLED));
+      await clickInPage(menu.elOf("a"));
+      await userEvent.keyboard("{Control>}{Alt>}c{/Alt}{/Control}");
+      await clickInPage(menu.elOf("f"));
+      await userEvent.keyboard("{Control>}{Alt>}v{/Alt}{/Control}");
+      await waitFor(async () => {
+        const [f] = await menu.cells("f");
+        expect(f).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+      });
+    });
+  });
+});

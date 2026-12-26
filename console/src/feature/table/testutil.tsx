@@ -101,7 +101,7 @@ export const createPreloadedState = (
   tableState: Partial<Session.Table.State> = {},
 ): ConsolePreloadedState => {
   const toolbarTab: Session.Table.ToolbarTab =
-    tableState.selectedCells == null ? "cells" : "properties";
+    (tableState.selectedCells ?? []).length === 0 ? "cells" : "properties";
   const state = { ...Session.Table.ZERO_STATE, toolbarTab, ...tableState };
   return {
     [Session.Table.SLICE_NAME]: {
@@ -117,8 +117,18 @@ class TableStub extends aether.Composite<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-/** Stands in for the worker side of a table, which draws nothing in a spec. */
-export const STUB_REGISTRY: aether.ComponentRegistry = { Table: TableStub };
+class CellStub extends aether.Leaf<typeof stubStateZ> {
+  override schema = stubStateZ;
+}
+
+// The published ether entry does not export the workers that cells draw through.
+const CELL_WORKERS = ["value", "StringValue", "StateIndicator", "Button", "Setpoint"];
+
+/** Stands in for the workers of a table and its cells, which draw nothing in a spec. */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  Table: TableStub,
+  ...Object.fromEntries(CELL_WORKERS.map((type) => [type, CellStub])),
+};
 
 export interface RenderTableOptions {
   table?: Partial<table.New>;
