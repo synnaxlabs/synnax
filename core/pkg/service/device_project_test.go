@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	logix "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
@@ -165,6 +166,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		// These types refuse a rack that does not run their integration.
 		r := rack.Rack{Name: "Fridge", Integrations: []rack.Integration{
 			rack.IntegrationKafka,
+			rack.IntegrationLogix,
 			rack.IntegrationMqtt,
 			rack.IntegrationRTSP,
 			rack.IntegrationSift,
@@ -354,6 +356,30 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			query: func(p project.Key) labjack.Retrieve {
 				return layer.LabJack.Devices.NewRetrieve().
 					Where(labjack.MatchProjects(p))
+			},
+		}),
+		Entry("Logix controller", &deviceCalls[
+			logix.Key, logix.Controller, logix.Writer, logix.Retrieve,
+		]{
+			record: func(p *project.Key) logix.Controller {
+				return defaults.Fill(logix.Controller{
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Address: address,
+				})
+			},
+			writer: func(tx gorp.Tx) logix.Writer {
+				return layer.Logix.Controllers.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w logix.Writer, key logix.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, logix.NewSetAction(logix.SetPayload(s)))
+			},
+			query: func(p project.Key) logix.Retrieve {
+				return layer.Logix.Controllers.NewRetrieve().
+					Where(logix.MatchProjects(p))
 			},
 		}),
 		Entry("Modbus server", &deviceCalls[
