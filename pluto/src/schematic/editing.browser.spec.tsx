@@ -7502,6 +7502,29 @@ describe("Schematic editing", () => {
       expect(width()).toBeCloseTo(before);
     });
 
+    it.each([
+      ["pipe", 18, '.react-flow__edge[data-id="jb"] .react-flow__edge-interaction'],
+      ["drawn line", 16, `.${CSS.BE("line", "hit")}`],
+      ["box", 8, `.${CSS.B("box-frame")} rect`],
+    ])(
+      "should hold for the press band of a %s after a zoom",
+      async (_, width, part) => {
+        const box: NewNode = {
+          key: "x",
+          position: { x: 300, y: 300 },
+          config: { variant: "box", dimensions: { width: 100, height: 60 } },
+        };
+        await renderSchematic([...NODES, box], EDGES);
+        await zoomOut({ x: 700, y: 450 }, 40);
+        const zoom = new DOMMatrix(viewOf()).a;
+        expect(zoom).toBeLessThan(0.9);
+        await waitFor(() => {
+          const band = parseFloat(getComputedStyle(query(part)).strokeWidth);
+          expect(band * zoom).toBeCloseTo(width, 1);
+        });
+      },
+    );
+
     it("should hold for the ports of the symbol under the pointer", async () => {
       await renderSchematic(NODES, EDGES);
       const symbol = query('.react-flow__node[data-id="b"]');

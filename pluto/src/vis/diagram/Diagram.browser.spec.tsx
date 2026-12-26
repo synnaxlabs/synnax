@@ -52,7 +52,7 @@ import { Legend } from "@/vis/legend";
 const NodeView = ({ id }: NodeProps): ReactElement => (
   <div>
     {id}
-    <span className="nodrag" data-testid={`handle-${id}`} />
+    <span className={`nodrag ${Diagram.ZOOM_CLASS}`} data-testid={`handle-${id}`} />
   </div>
 );
 
@@ -632,7 +632,7 @@ describe("Diagram", () => {
       expect(event.defaultPrevented).toBe(true);
     });
 
-    const handleScale = (el: HTMLElement): string =>
+    const handleScale = (el: Element): string =>
       getComputedStyle(el).getPropertyValue("--pluto-diagram-handle-scale");
 
     it("should keep handles their size on screen up to 100% and grow them above it", async () => {
@@ -660,7 +660,25 @@ describe("Diagram", () => {
         ["0.5", "1"],
       ]);
       expect(handleScale(live)).toBe("0.5");
-      expect(live.getAttribute("style")).toBe("");
+    });
+
+    it("should write no zoom on the root, whose style every part inherits", async () => {
+      await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+      expect(handleScale(flowRoot())).toBe("");
+    });
+
+    it("should give a part that mounts later the zoom", async () => {
+      await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+      const late = document.createElement("div");
+      late.innerHTML = `<i class="${Diagram.ZOOM_CLASS}"></i>`;
+      flowRoot().append(late);
+      const [inside] = late.children;
+      await waitFor(() => expect(handleScale(inside)).toBe("0.5"));
+      late.remove();
     });
 
     it("should give every part the zoom of a fit at once", async () => {
@@ -681,8 +699,7 @@ describe("Diagram", () => {
         </>,
       );
       const live = screen.getByTestId("live");
-      // The zoom that the diagram opens at settles first.
-      await waitFor(() => expect(live.getAttribute("style")).toBe(""));
+      await waitFor(() => expect(handleScale(live)).not.toBe(""));
       const onWrite = vi.fn();
       const styles = new MutationObserver(onWrite);
       onTestFinished(() => styles.disconnect());
