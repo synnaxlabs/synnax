@@ -174,22 +174,42 @@ describe("HardenedStreamer", () => {
   });
 
   describe("reconnect", () => {
+    it("should log a failed open and wait about a second when it has no options", async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const opener = createOpener(
+        new FakeStreamer([DOWN]),
+        DOWN,
+        new FakeStreamer([A]),
+      );
+      const hardened = await framer.HardenedStreamer.open(opener, { channels: [1] });
+      onTestFinished(() => hardened.close());
+      const read = hardened.read();
+      await vi.advanceTimersByTimeAsync(700);
+      expect(opener).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(opener).toHaveBeenCalledTimes(2);
+      // The second wait is twice the first.
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(await read).toBe(A);
+      expect(opener).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
       ["the Core ends the stream", new EOF()],
       ["a read fails", DOWN],
     ])("should open again when %s", async (_, error) => {
       const [onDrop, onReopen, onRetry] = [vi.fn(), vi.fn(), vi.fn()];
-      const opener = createOpener(
-        new FakeStreamer([A, error]),
-        DOWN,
-        DOWN,
-        new FakeStreamer([B]),
-      );
+      const [first, second] = [new FakeStreamer([A, error]), new FakeStreamer([B])];
+      const opener = createOpener(first, DOWN, DOWN, second);
       const hardened = await open(opener, { onDrop, onReopen, onRetry });
       expect(await hardened.read()).toBe(A);
       expect(onDrop).not.toHaveBeenCalled();
       expect(onReopen).not.toHaveBeenCalled();
       expect(await hardened.read()).toBe(B);
+      expect(second.read).toHaveBeenCalledTimes(1);
       expect(opener).toHaveBeenCalledTimes(4);
       expect(onRetry).toHaveBeenCalledTimes(2);
       expect(onDrop).toHaveBeenCalledExactlyOnceWith(error);
@@ -372,7 +392,7 @@ describe("ObservableStreamer", () => {
   });
 
   it("should close its stream at the end of an await using block, and report no failure", async () => {
-    const streamer = new FakeStreamer();
+    const streamer = new FakeStreamer([A]);
     const onDead = vi.fn();
     {
       await using _ = new framer.ObservableStreamer(streamer, undefined, onDead);
@@ -389,13 +409,15 @@ describe("ObservableStreamer", () => {
     ],
     ["an end of its stream that nobody asked for", new EOF(), EOF],
   ])("should report %s", async (_, error, type) => {
-    const onDead = vi.fn();
-    await using _observable = new framer.ObservableStreamer(
+    const [onDead, onChange] = [vi.fn(), vi.fn()];
+    await using observable = new framer.ObservableStreamer(
       new FakeStreamer([error]),
       undefined,
       onDead,
     );
+    observable.onChange(onChange);
     await expect.poll(() => onDead.mock.calls.length).toBe(1);
+    expect(onChange).not.toHaveBeenCalled();
     expect(type.matches(onDead.mock.calls[0][0])).toBe(true);
   });
 });
