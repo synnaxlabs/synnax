@@ -57,7 +57,11 @@ const showTab = ({ store }: StatusHarness, tabKey: string): void =>
   act(() => {
     store.dispatch(Session.Panel.select({ key: PANEL }));
     store.dispatch(
-      Session.Panel.internalSelectTab({ key: PANEL, tabKey, otherTabKeys: [] }),
+      Session.Panel.internalSelectTab({
+        key: PANEL,
+        tabKey,
+        otherTabKeys: [TAB, OTHER_TAB],
+      }),
     );
   });
 
