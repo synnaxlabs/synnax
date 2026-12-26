@@ -109,16 +109,18 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   // One key press can run both the field's handler and the submit command, before a
   // render shows the create as loading.
   const creating = useRef(false);
-  const handleCreate = (): void => {
-    if (creating.current || !loaded || empty || customError != null) return;
-    creating.current = true;
-    void updateAsync({
+  const create = async (): Promise<void> => {
+    await updateAsync({
       subject,
       name: name.trim(),
       expiry: Expiry.resolve(expiry, customAt),
-    }).finally(() => {
-      creating.current = false;
     });
+    creating.current = false;
+  };
+  const handleCreate = (): void => {
+    if (creating.current || !loaded || empty || customError != null) return;
+    creating.current = true;
+    void create();
   };
   return (
     <>
