@@ -504,8 +504,7 @@ var _ = Describe("Control", func() {
 			Expect(gotAuthorized).To(Equal(authorized))
 		}
 		// flow starts the stream of cfg and returns its ends. wait closes the stream
-		// and
-		// returns its error.
+		// and returns its error.
 		flow := func(ctx context.Context, cfg writer.Config) (
 			clocks writer.PickedClocks,
 			requests confluence.Inlet[writer.Request],
