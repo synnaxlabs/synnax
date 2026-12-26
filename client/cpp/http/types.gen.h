@@ -85,8 +85,9 @@ struct ReadConfig : public ::synnax::task::PersistConfig {
     /// @brief endpoints contains the endpoints to poll.
     std::vector<ReadEndpoint> endpoints;
     /// @brief nan_fill_enabled is true when a float field that is missing or fails to
-    /// convert is written as NaN. When false, the task skips every field that shares
-    /// the endpoint and index channel with it.
+    /// convert is written as NaN. When false, the task skips every field of the
+    /// response that writes a stored channel, or only the field when it writes a
+    /// virtual channel.
     bool nan_fill_enabled = false;
 
     static ReadConfig parse(x::json::Parser parser);

@@ -70,7 +70,7 @@ Policy struct {
     @doc value       """
         is an access control policy that defines which actions are permitted on which
         resources. Each policy belongs to one role, and a subject holds the policies of
-        each role in its roles.
+        its role.
     """
     @go entry
     @go marshal

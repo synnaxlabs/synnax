@@ -25,8 +25,8 @@ import (
 type Key = v1.Key
 
 // Policy is an access control policy that defines which actions are permitted on which
-// resources. Each policy belongs to one role, and a subject holds the policies of each
-// role in its roles.
+// resources. Each policy belongs to one role, and a subject holds the policies of its
+// role.
 type Policy struct {
 	// Key is the unique identifier for this policy.
 	Key Key `json:"key" msgpack:"key"`

@@ -117,7 +117,7 @@ export class Client {
 
   /**
    * Opens a new iterator over the given channels within the provided time range.
-   * @param channels - A list of channels (by name or key) to iterate over.
+   * @param channels - The channels to iterate over, as channels, keys, or names.
    * @param opts - see {@link IteratorConfig}
    * @returns a new {@link Iterator}.
    */
@@ -147,8 +147,8 @@ export class Client {
 
   /**
    * Opens a new streamer with the provided configuration.
-   * @param config - The channels to stream values from, as a key, name, list of keys,
-   * or list of names, or a full {@link StreamerConfig}.
+   * @param config - The channels to stream values from, as a channel, a key, a name,
+   * or a list of them, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
     return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
@@ -284,7 +284,7 @@ export class Client {
   /**
    * Reads every sample in the time range from the given channels.
    *
-   * @returns a {@link MultiSeries} for one channel, or a {@link Frame} for several.
+   * @returns a {@link MultiSeries} for one key or name, or a {@link Frame} otherwise.
    * @throws {NotFoundError} if a channel does not exist.
    */
   async read(
@@ -302,9 +302,9 @@ export class Client {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The
    * samples of every range arrive in time order.
-   * @param channels - the channels to read, by key or by name.
+   * @param channels - the channels to read, as channels, keys, or names.
    * @param opts - see {@link ReadOptions}.
-   * @returns a MultiSeries when a single channel is given, a Frame otherwise.
+   * @returns a MultiSeries when channels is one key or name, a Frame otherwise.
    */
   async read(
     tr: CrudeTimeRange | CrudeTimeRange[],
@@ -327,7 +327,7 @@ export class Client {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The CSV
    * has one header, then the rows of every range in time order.
-   * @param channels - the channels to read, by key or by name.
+   * @param channels - the channels to read, as channels, keys, or names.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
@@ -350,7 +350,7 @@ export class Client {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The file
    * holds the samples of every range in time order.
-   * @param channels - the channels to read, by key or by name.
+   * @param channels - the channels to read, as channels, keys, or names.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
@@ -381,11 +381,10 @@ export class Client {
   /**
    * Reads the latest n samples from the given channel(s). If fewer than n samples are
    * available, returns only the samples that exist.
-   * @param channels - A single channel key/name or an array of channel keys/names.
+   * @param channels - A channel, a key, a name, or a list of them.
    * @param n - The maximum number of samples to read. Defaults to 1.
    * @param opts - see {@link channel.ProjectOptions}.
-   * @returns A MultiSeries when a single channel is provided, or a Frame when multiple
-   * channels are provided.
+   * @returns A MultiSeries when channels is one key or name, or a Frame otherwise.
    */
   async readLatest(
     channels: channel.Params,

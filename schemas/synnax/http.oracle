@@ -128,8 +128,8 @@ ReadConfig struct extends task.PersistConfig {
     nan_fill_enabled bool = false {
         @doc value """
             is true when a float field that is missing or fails to convert is written as
-            NaN. When false, the task skips every field that shares the endpoint and
-            index channel with it.
+            NaN. When false, the task skips every field of the response that writes a
+            stored channel, or only the field when it writes a virtual channel.
         """
     }
 

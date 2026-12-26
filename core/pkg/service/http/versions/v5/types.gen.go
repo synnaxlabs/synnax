@@ -152,8 +152,8 @@ type ReadConfig struct {
 	// Endpoints contains the endpoints to poll.
 	Endpoints []ReadEndpoint `json:"endpoints" msgpack:"endpoints"`
 	// NaNFillEnabled is true when a float field that is missing or fails to convert is
-	// written as NaN. When false, the task skips every field that shares the endpoint
-	// and index channel with it.
+	// written as NaN. When false, the task skips every field of the response that
+	// writes a stored channel, or only the field when it writes a virtual channel.
 	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
 }
 
