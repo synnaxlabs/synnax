@@ -477,7 +477,8 @@ line in every client, and Go calls `Match<Line>` once per value of the operator.
 `nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
 
 `@request <name> "<doc>"` on a filter adds a retrieve option to its request: a bool that
-is false by default, with doc as its doc comment.
+is false by default, with doc as its doc comment. `@request <name> <Type> "<doc>"` adds
+an optional field of that type instead, such as a key.
 
 `@search secondary` on a field puts its text in a second text function: a match in it
 ranks below the same match in the other `@search` fields, and an empty value indexes

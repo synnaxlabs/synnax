@@ -117,12 +117,22 @@ const (
 )
 
 // unreachedTypes are the resource types a bundle can hold that the walk over the
-// project's members never reaches, since no project holds a task or an Arc. A panel tab
-// is the only way one enters a bundle, and an import leaves each where its importer put
-// it rather than under the directory that held it.
+// project's members skips, so an export leaves out a task or an Arc of the project that
+// no panel shows. A panel tab is the only way one enters a bundle, and an import leaves
+// each where its importer put it rather than under the directory that held it.
 var unreachedTypes = set.New(
 	resource.TypeTask,
 	resource.TypeArc,
+)
+
+// sharedTypes are the resource types that can also be Core-wide. A bundle leaves out
+// the ones that the project holds: an import creates only folders of views, which
+// cannot hold them.
+var sharedTypes = set.New(
+	resource.TypeColor,
+	resource.TypeEnumeration,
+	resource.TypeICD,
+	resource.TypeSchematicSymbol,
 )
 
 // Export serializes the project identified by key, as snap holds it, and the groups and
@@ -134,13 +144,13 @@ var unreachedTypes = set.New(
 // or the raw key of a channel that readable refuses or that sits in a group that
 // readable refuses.
 //
-// A child that is not a panel, a group, or a type the leaf registry exports is skipped,
-// along with every panel tab that references it. The tasks and Arcs a panel's tabs
-// reference export into the panel's directory, since the walk never reaches them
-// otherwise. A group with no exported descendants is dropped. Two members of one
-// directory that resolve to one filename, or a member claiming a reserved root
-// filename, keep distinct names through a numeric suffix. It returns query.ErrNotFound
-// if no project has key.
+// A child that is a shared item, or that is not a panel, a group, or a type the leaf
+// registry exports, is skipped, along with every panel tab that references it. The
+// tasks and Arcs a panel's tabs reference export into the panel's directory, since the
+// walk never reaches them otherwise. A group with no exported descendants is dropped.
+// Two members of one directory that resolve to one filename, or a member claiming a
+// reserved root filename, keep distinct names through a numeric suffix. It returns
+// query.ErrNotFound if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -271,7 +281,8 @@ func (w *bundleWalk) directory(
 			if err := w.panel(ctx, child, prefix, claims); err != nil {
 				return err
 			}
-		case w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
+		case !sharedTypes.Contains(child.ID.Type) &&
+			w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
 			file, err := claims.File(child.Name, w.ext)
 			if err != nil {
 				return err
@@ -361,7 +372,8 @@ func (w *bundleWalk) children(
 	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
 }
 
-// ungrouped returns the groups and ungrouped members of the project with id.
+// ungrouped returns the groups and ungrouped members of the project with id, less those
+// of unreachedTypes.
 func (w *bundleWalk) ungrouped(
 	ctx context.Context,
 	id resource.ID,
@@ -376,7 +388,7 @@ func (w *bundleWalk) ungrouped(
 	}
 	var ids []resource.ID
 	for _, dep := range deps {
-		if !w.grouped.Contains(dep) {
+		if !w.grouped.Contains(dep) && !unreachedTypes.Contains(dep.Type) {
 			ids = append(ids, dep)
 		}
 	}

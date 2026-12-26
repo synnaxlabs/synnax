@@ -47,7 +47,7 @@ export class NoopVideoPlayer extends NoopVideoSource implements VideoPlayer {
   readonly seeking = false;
   readonly speed = 1;
 
-  hold(): void {}
+  pauseAt(): void {}
 
   seek(): void {}
 

@@ -9,11 +9,15 @@
 
 import { type channel, schematic } from "@synnaxlabs/client";
 import { primitive } from "@synnaxlabs/x";
-import type { ComponentPropsWithoutRef, ReactElement } from "react";
+import type { ComponentPropsWithoutRef, PropsWithChildren, ReactElement } from "react";
 
 import { Control } from "@/schematic/control";
 import { Keepout } from "@/schematic/keepout";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
+import { Label } from "@/schematic/node/common/label";
+import type { NodeProps } from "@/schematic/node/spec";
 import { Control as BaseControl } from "@/telem/control";
 
 export const { usePart } = BaseControl.Parts;
@@ -70,3 +74,67 @@ export const State = Grid.createItem<State>(
   },
 );
 State.displayName = "Control.State";
+
+type FrameConfig = Pick<
+  schematic.InputNodeConfig,
+  "label" | "control" | "places" | "inlineSize"
+>;
+
+export interface FrameProps
+  extends
+    Pick<
+      NodeProps<FrameConfig>,
+      "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected"
+    >,
+    PropsWithChildren {
+  config: FrameConfig;
+  /** channels are the channels that the symbol sends commands to. */
+  channels: channel.Key[];
+  /** deleted is true when the Core deleted a channel of the symbol. */
+  deleted: boolean;
+  /** stale is true when the value that the symbol reads back is stale. */
+  stale: boolean;
+}
+
+/**
+ * Frame is the grid of a symbol that sends commands and reads back a value, with its
+ * control state, its stale and deleted marks, and its label. A drag changes the
+ * inline size of the symbol.
+ */
+export const Frame = ({
+  nodeKey,
+  name,
+  onNameChange,
+  onConfigChange,
+  selected,
+  config: { label, control, places, inlineSize },
+  channels,
+  deleted,
+  stale,
+  children,
+}: FrameProps): ReactElement => {
+  const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
+    onConfigChange({ inlineSize }),
+  );
+  return (
+    <Grid.Grid
+      nodeKey={nodeKey}
+      allowRotate={false}
+      editable={selected}
+      places={places}
+      onPlacesChange={onConfigChange}
+      {...resize}
+    >
+      <State nodeKey={nodeKey} config={control} channels={channels} deleted={deleted} />
+      <Indicator.Corner stale={stale} />
+      {deleted && <Deleted.Item />}
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
+      {children}
+    </Grid.Grid>
+  );
+};

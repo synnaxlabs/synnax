@@ -64,6 +64,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        name: Selects by name.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -72,6 +73,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    name: filter.String | None = None
 
 
 # WhereInput is a Where written as a partial record.
@@ -83,6 +85,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "name": filter.StringInput,
     },
     total=False,
 )

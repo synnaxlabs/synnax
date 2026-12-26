@@ -11,6 +11,10 @@
 
 set -e
 
+# Environment: ORACLE_INSTALL_TMPDIR (optional) names the directory of the lock and the
+# temp logs, and ORACLE_INSTALL_LOCK_TIMEOUT (optional) the seconds to wait for another
+# install.
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Configuration
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -19,7 +23,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORACLE_ROOT="$SCRIPT_DIR"
 EXTENSION_DIR="$ORACLE_ROOT/lsp/extensions/vscode"
 INSTALL_DIR="$HOME/.local/bin"
-LOCK_FILE="/tmp/oracle-install.lock"
+TMP_DIR="${ORACLE_INSTALL_TMPDIR:-/tmp}"
+LOCK_FILE="$TMP_DIR/oracle-install.lock"
+TAKEOVER_FILE="$TMP_DIR/oracle-install.takeover"
+LOCK_TIMEOUT="${ORACLE_INSTALL_LOCK_TIMEOUT:-300}"
 START_TIME=$(date +%s)
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -99,7 +106,7 @@ run() {
     local msg=$1
     shift
     local logfile
-    logfile=$(mktemp /tmp/oracle-install-XXXXXX.log)
+    logfile=$(mktemp "$TMP_DIR/oracle-install.XXXXXX")
     "$@" > "$logfile" 2>&1 &
     local pid=$!
     spinner $pid "$msg"
@@ -134,19 +141,42 @@ elapsed() {
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 acquire_lock() {
-    if [ -f "$LOCK_FILE" ]; then
-        local pid=$(cat "$LOCK_FILE" 2> /dev/null)
-        if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then
-            fail "Another installation is running (PID: $pid)"
+    local start pid waiting=""
+    start=$(date +%s)
+    until (set -o noclobber && echo $$ > "$LOCK_FILE") 2> /dev/null; do
+        pid=$(cat "$LOCK_FILE" 2> /dev/null) || true
+        # An empty lock is one that its holder has made but not yet written.
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; then
+            # Only the install that makes the takeover file deletes a stale lock, so
+            # two installs cannot both delete it and then each make a new one.
+            if (set -o noclobber && echo $$ > "$TAKEOVER_FILE") 2> /dev/null; then
+                if [ "$(cat "$LOCK_FILE" 2> /dev/null)" = "$pid" ]; then
+                    rm -f "$LOCK_FILE"
+                fi
+                rm -f "$TAKEOVER_FILE"
+                continue
+            fi
+        elif [ -n "$pid" ] && [ "$pid" != "$waiting" ]; then
+            info "Waiting for install PID $pid"
+            waiting=$pid
+            start=$(date +%s)
+        fi
+        if [ $(($(date +%s) - start)) -ge "$LOCK_TIMEOUT" ]; then
+            fail "Timed out after ${LOCK_TIMEOUT}s waiting for another installation"
+            info "If no installation is running, delete $LOCK_FILE and $TAKEOVER_FILE"
             exit 1
         fi
-        rm -f "$LOCK_FILE"
-    fi
-    echo $$ > "$LOCK_FILE"
+        sleep 1
+    done
 }
 
 release_lock() {
-    rm -f "$LOCK_FILE"
+    local file
+    for file in "$LOCK_FILE" "$TAKEOVER_FILE"; do
+        if [ "$(cat "$file" 2> /dev/null)" = "$$" ]; then
+            rm -f "$file"
+        fi
+    done
 }
 
 trap release_lock EXIT
@@ -326,7 +356,7 @@ if $INSTALL_EXTENSION; then
 
     ((STEP += 1))
     step $STEP $TOTAL "Package Extension"
-    vsix_log=$(mktemp /tmp/oracle-install-XXXXXX.log)
+    vsix_log=$(mktemp "$TMP_DIR/oracle-install.XXXXXX")
     if ! yes 2> /dev/null | pnpm exec vsce package --allow-missing-repository \
         --no-dependencies -o oracle-language.vsix > "$vsix_log" 2>&1; then
         fail "Failed to create package"

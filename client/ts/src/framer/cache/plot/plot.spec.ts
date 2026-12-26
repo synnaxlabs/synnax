@@ -34,13 +34,17 @@ import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { tile as cacheTile } from "@/framer/cache/tile";
 import { AccessDeniedError, UnsupportedError, ValidationError } from "@/index";
-import { SyntheticCore } from "@/testutil";
+import { SyntheticCore, type SyntheticCoreProps } from "@/testutil";
 
 // More points than any window here holds samples, so every sample draws.
 const EXACT = 2 ** 20;
 
 const START = TimeStamp.seconds(1_000_000);
+const RATE = Rate.hz(100);
+const PERIOD = RATE.period.valueOf();
 const POLL = { timeout: 5000, interval: 5 };
+// Long enough for a read that should not start to start.
+const QUIET = TimeSpan.milliseconds(50);
 const DEBOUNCE = TimeSpan.milliseconds(5);
 const BREAKER: breaker.Config = {
   baseInterval: TimeSpan.milliseconds(10),
@@ -56,6 +60,19 @@ const TILED: framer.PlotLimit = {
   count: 100,
   aggregation: "min_max",
 };
+const DENIED = {
+  variant: "error",
+  message: "Failed to read channel data",
+  description: "You do not have permission to do that. no read access",
+};
+
+/** Returns the range between two times in minutes after the start. */
+const minutes = (start: number, end: number): TimeRange =>
+  new TimeRange(START.add(TimeSpan.minutes(start)), START.add(TimeSpan.minutes(end)));
+
+// A live window that draws raw samples, and a static one that draws tiles.
+const LIVE = dynamicWindow(TimeSpan.seconds(30));
+const HOME = staticWindow(minutes(0, 8));
 
 // Returns true when the range is one whole tile of the grid.
 const isTile = (tr: TimeRange): boolean => {
@@ -66,19 +83,20 @@ const isTile = (tr: TimeRange): boolean => {
   );
 };
 
-const PERIOD = Rate.hz(100).period.valueOf();
+// Checks that each sample is the Core's value of the channel at its stamp.
+const expectPair = (key: channel.Key, data: Series, time: Series): void =>
+  expect(Array.from(data)).toEqual(
+    Array.from(time, (t) => {
+      const i = Number(((t as bigint) - START.valueOf()) / PERIOD);
+      return Math.fround(Math.sin(i / 1000 + key));
+    }),
+  );
 
-// Returns true when each sample of the data series is the Core's value of the channel
-// at the stamp in the same position of the time series.
-const pairs = (key: channel.Key, data: Series, time: Series): boolean =>
-  data.length === time.length &&
-  Array.from(time).every((t, j) => {
-    const i = Number(((t as bigint) - START.valueOf()) / PERIOD);
-    return data.at(j) === Math.fround(Math.sin(i / 1000 + key));
-  });
-
-const leadingOf = (store: cacheStore.Store, key: channel.Key): Series | null =>
-  store.open(key)?.buffer?.leadingBuffer ?? null;
+// Checks that each series has the stamps of its raw samples.
+const expectTimed = (key: channel.Key, { series, time }: framer.Snapshot): void => {
+  expect(time?.series).toHaveLength(series.series.length);
+  series.series.forEach((s, i) => expectPair(key, s, time!.series[i]));
+};
 
 // Returns the largest span inside the snapshot that no series draws.
 const largestGap = (points: cachePlot.Plot): bigint => {
@@ -96,29 +114,80 @@ const largestGap = (points: cachePlot.Plot): bigint => {
   return gap;
 };
 
-const createCore = (): SyntheticCore =>
+const createCore = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
   new SyntheticCore({
-    rate: Rate.hz(100),
+    rate: RATE,
     start: START,
     now: START.add(TimeSpan.minutes(10)),
+    ...props,
   });
 
-// Wires points to the Core as a feed does. Each points pulls a value on every change,
-// as a consumer does.
+// Streams a tenth of a second on each step, and waits the pause after it.
+const streamOn = async (
+  core: SyntheticCore,
+  steps: number,
+  pause: TimeSpan,
+  onStep: () => void = () => {},
+): Promise<void> => {
+  for (let i = 0; i < steps; i++) {
+    core.advance(TimeSpan.milliseconds(100));
+    onStep();
+    await sleep.sleep(pause);
+  }
+};
+
+interface Read {
+  tr: TimeRange;
+  keys: channel.Key[];
+  reduction?: Parameters<cacheReader.Remote>[2];
+  /** The samples of the read, once it lands. */
+  frame?: framer.Frame;
+}
+
+interface Setup {
+  store?: cacheStore.Props;
+  /** Whether a read of tiles holds the time of its samples. */
+  timed?: boolean;
+  /** Runs before each read of a range. */
+  onRead?: (read: Read) => void | Promise<void>;
+  /** Runs once a read of newest samples has them, before it lands. */
+  onLatest?: () => void | Promise<void>;
+  /** Runs once a read of oldest samples has them, before it lands. */
+  onEarliest?: () => void | Promise<void>;
+  maxRetries?: number;
+}
+
+/**
+ * Wires plots to the Core as a feed does, and records their reads. Each plot pulls a
+ * value on every change, as a consumer does.
+ */
 const createPlot = (
   core: SyntheticCore,
-  readRemote: cacheReader.Remote = async (tr, keys, reduction) =>
-    await core.readTimed(tr, keys, reduction),
-  storeProps: cacheStore.Props = {},
-  pointsBreaker: breaker.Config = BREAKER,
-  readLatest: cachePlot.Props["readLatest"] = async (keys, count, tr) =>
-    await core.readLatestTimed(keys, count, tr),
-  readEarliest: cachePlot.Props["readEarliest"] = async (keys, count, tr) =>
-    await core.readEarliestTimed(keys, count, tr),
+  {
+    store: storeProps,
+    timed = true,
+    onRead = () => {},
+    onLatest = () => {},
+    onEarliest = () => {},
+    maxRetries,
+  }: Setup = {},
 ) => {
   const store = new cacheStore.Store({ now: core.now, ...storeProps });
   const joins = new join.Joins(store);
   const { retrieveChannels, now } = core;
+  const reads: Read[] = [];
+  const readRemote: cacheReader.Remote = async (tr, keys, reduction) => {
+    const read: Read = { tr, keys, reduction };
+    reads.push(read);
+    await onRead(read);
+    read.frame =
+      timed || reduction == null
+        ? await core.readTimed(tr, keys, reduction)
+        : core.read(tr, keys, reduction);
+    return read.frame;
+  };
+  const latest: TimeRange[] = [];
+  const earliest: TimeRange[] = [];
   const reader = new cacheReader.Reader({
     readRemote,
     retrieveChannels,
@@ -126,11 +195,10 @@ const createPlot = (
     batchDebounce: DEBOUNCE,
     now,
   });
-  const tiles = new cacheTile.Reader({
+  const reduced = cacheReader.createReduced({
     readRemote,
-    store,
     batchDebounce: DEBOUNCE,
-    now,
+    paired: true,
   });
   const streamer = new cacheStreamer.Multiplexed({
     store,
@@ -145,14 +213,24 @@ const createPlot = (
     store,
     joins,
     reader,
-    tiles,
+    tiles: new cacheTile.Reader({ reduced, store, now }),
     streamer,
     joiner,
     retrieveChannels,
-    readLatest,
-    readEarliest,
+    readLatest: async (keys, count, tr) => {
+      latest.push(tr);
+      const frame = await core.readLatestTimed(keys, count, tr);
+      await onLatest();
+      return frame;
+    },
+    readEarliest: async (keys, count, tr) => {
+      earliest.push(tr);
+      const frame = await core.readEarliestTimed(keys, count, tr);
+      await onEarliest();
+      return frame;
+    },
     now,
-    breaker: pointsBreaker,
+    breaker: maxRetries == null ? BREAKER : { ...BREAKER, maxRetries },
   };
   const open = new Set<cachePlot.Plot>();
   const subscribe = (
@@ -173,57 +251,67 @@ const createPlot = (
     open.delete(points);
     points.close();
   };
-  const close = async (): Promise<void> => {
-    open.forEach(unsubscribe);
-    joiner.close();
-    await streamer.close();
-    await reader.close();
-    tiles.close();
-    joins.close();
-    store.close();
+  return {
+    store,
+    joins,
+    subscribe,
+    unsubscribe,
+    reads,
+    /** Returns the reads of tiles. */
+    tileReads: () => reads.filter(({ reduction }) => reduction != null),
+    /** The ranges of the reads of newest, and of oldest, samples. */
+    latest,
+    earliest,
+    /** Waits until the stream of the channel holds each sample from its join on. */
+    joined: async (key: channel.Key): Promise<void> =>
+      await expect.poll(() => joins.joined(key), POLL).toBe(true),
+    /** Whether the newest series that the plot draws is the buffer of the stream. */
+    servesBuffer: (points: cachePlot.Plot): boolean =>
+      points.value().series.series.at(-1) ===
+      (store.open(points.key)?.buffer?.leadingBuffer ?? null),
+    [Symbol.asyncDispose]: async () => {
+      open.forEach(unsubscribe);
+      joiner.close();
+      await streamer.close();
+      await reader.close();
+      reduced.close();
+      joins.close();
+      store.close();
+    },
   };
-  return { store, joins, subscribe, unsubscribe, close };
 };
+
+const loads = async (points: cachePlot.Plot): Promise<void> =>
+  await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+
+// Waits until the plot ends at a time.
+const endsAt = async (points: cachePlot.Plot, end: TimeStamp): Promise<void> =>
+  await expect.poll(() => points.value().end?.valueOf(), POLL).toBe(end.valueOf());
 
 describe("Plot", () => {
   describe("snapshot", () => {
-    const window = dynamicWindow(TimeSpan.seconds(30));
-
     it("should return the same snapshot while nothing changes", async () => {
       const core = createCore();
-      const { subscribe, close } = createPlot(core);
-      const range = new TimeRange(START, START.add(TimeSpan.minutes(8)));
-      const points = subscribe(core.data[0].key, staticWindow(range), TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value()).toBe(points.value());
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const points = h.subscribe(core.data[0].key, HOME, TILED);
+      await loads(points);
+      expect(points.value().series.length).toBeGreaterThan(0);
+      expect(points.value()).toBe(points.value());
     });
 
     it("should return the same snapshot for a channel it cannot find", async () => {
       const core = createCore();
-      const { subscribe, close } = createPlot(core);
-      const points = subscribe(12_345, window, RAW);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("error");
-        expect(points.value()).toBe(points.value());
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const points = h.subscribe(12_345, LIVE, RAW);
+      await expect.poll(() => points.value().status.variant, POLL).toBe("error");
+      expect(points.value()).toBe(points.value());
     });
 
     it("should keep the snapshot while the view moves inside its tiles", async () => {
       const core = createCore();
-      let tileReads = 0;
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        if (reduction != null) tileReads++;
-        return core.read(tr, keys, reduction);
-      });
-      const range = new TimeRange(START, START.add(TimeSpan.minutes(8)));
+      await using h = createPlot(core);
       const span = TimeSpan.minutes(2);
-      const level = grid.level(new TimeRange(START, START.add(span)));
+      const level = grid.level(minutes(0, 2));
       const tile = grid.tileRange({
         level,
         tile: grid.tileAt(START.add(span.mult(2)), level),
@@ -233,729 +321,443 @@ describe("Plot", () => {
         view: new TimeRange(end.sub(span), end),
       });
       let end = tile.start.add(TimeSpan.seconds(10));
-      const points = subscribe(core.data[0].key, staticWindow(range), limitAt(end));
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const before = points.value();
-        const reads = tileReads;
-        for (let i = 0; i < 10; i++) {
-          end = end.add(TimeSpan.milliseconds(1));
-          points.update(staticWindow(range), limitAt(end));
-          expect(points.value()).toBe(before);
-        }
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(tileReads).toBe(reads);
-        points.update(staticWindow(range), limitAt(tile.end.add(TimeSpan.seconds(1))));
-        expect(points.value()).not.toBe(before);
-        await expect.poll(() => tileReads, POLL).toBeGreaterThan(reads);
-      } finally {
-        await close();
+      const points = h.subscribe(core.data[0].key, HOME, limitAt(end));
+      await loads(points);
+      const before = points.value();
+      const reads = h.tileReads().length;
+      for (let i = 0; i < 10; i++) {
+        end = end.add(TimeSpan.milliseconds(1));
+        points.update(HOME, limitAt(end));
+        expect(points.value()).toBe(before);
       }
+      await sleep.sleep(QUIET);
+      expect(h.tileReads()).toHaveLength(reads);
+      points.update(HOME, limitAt(tile.end.add(TimeSpan.seconds(1))));
+      expect(points.value()).not.toBe(before);
+      await expect.poll(() => h.tileReads().length, POLL).toBeGreaterThan(reads);
     });
 
     it("should draw a settling view from held tiles and read none", async () => {
       const core = createCore();
-      let tileReads = 0;
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        if (reduction != null) tileReads++;
-        return core.read(tr, keys, reduction);
-      });
-      const window = staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8))));
-      const points = subscribe(core.data[0].key, window, TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const reads = tileReads;
-        const view = new TimeRange(
-          START.add(TimeSpan.minutes(2)),
-          START.add(TimeSpan.minutes(3)),
-        );
-        points.update(window, { ...TILED, view, settling: true });
-        expect(points.value().series.length).toBeGreaterThan(0);
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(tileReads).toBe(reads);
-        points.update(window, { ...TILED, view });
-        points.value();
-        await expect.poll(() => tileReads, POLL).toBeGreaterThan(reads);
-      } finally {
-        await close();
-      }
-    });
-
-    it("should change the series when a tile lands", async () => {
-      const core = createCore();
-      const { subscribe, close } = createPlot(core);
-      const range = new TimeRange(START, START.add(TimeSpan.minutes(8)));
-      const points = subscribe(core.data[0].key, staticWindow(range), TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().series.length).toBeGreaterThan(0);
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const points = h.subscribe(core.data[0].key, HOME, TILED);
+      await loads(points);
+      const reads = h.tileReads().length;
+      const view = minutes(2, 3);
+      points.update(HOME, { ...TILED, view, settling: true });
+      expect(points.value().series.length).toBeGreaterThan(0);
+      await sleep.sleep(QUIET);
+      expect(h.tileReads()).toHaveLength(reads);
+      points.update(HOME, { ...TILED, view });
+      points.value();
+      await expect.poll(() => h.tileReads().length, POLL).toBeGreaterThan(reads);
     });
 
     it("should keep the series and move the end as the stream grows", async () => {
       const core = createCore();
-      const { store, joins, subscribe, close } = createPlot(core);
-      const key = core.index.key;
-      const points = subscribe(key, window, RAW);
-      const servesBuffer = () =>
-        points.value().series.series.at(-1) === leadingOf(store, key);
-      try {
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(servesBuffer, POLL).toBe(true);
-        const before = points.value();
-        const { length } = before.series;
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => points.value().series.length, POLL).toBe(length + 10);
-        const after = points.value();
-        expect(after).not.toBe(before);
-        expect(after.series).toBe(before.series);
-        expect(after.end?.valueOf()).toBe(
-          before.end!.add(TimeSpan.milliseconds(100)).valueOf(),
-        );
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const points = h.subscribe(core.index.key, LIVE, RAW);
+      await h.joined(points.key);
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => h.servesBuffer(points), POLL).toBe(true);
+      const before = points.value();
+      const { length } = before.series;
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => points.value().series.length, POLL).toBe(length + 10);
+      const after = points.value();
+      expect(after).not.toBe(before);
+      expect(after.series).toBe(before.series);
+      expect(after.end).toEqual(before.end!.add(TimeSpan.milliseconds(100)));
     });
 
-    it("should keep the end of a waiting join's samples when the status changes", async () => {
+    it("should end its stream when it closes", async () => {
+      const core = createCore();
+      await using h = createPlot(core);
+      const key = core.data[0].key;
+      const points = h.subscribe(key, LIVE, RAW);
+      await h.joined(key);
+      expect(core.streams(key)).toBe(true);
+      h.unsubscribe(points);
+      await expect.poll(() => core.streams(key), POLL).toBe(false);
+    });
+
+    it("should draw a waiting join's samples, and keep them as the status changes", async () => {
       const core = createCore();
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        if (reduction == null) await gate;
-        return core.read(tr, keys, reduction);
+      await using h = createPlot(core, {
+        onRead: async ({ reduction }) => {
+          if (reduction == null) await gate;
+        },
       });
       const key = core.data[0].key;
-      const points = subscribe(key, window, RAW);
+      const points = h.subscribe(key, LIVE, RAW);
       try {
         await expect.poll(() => core.streams(key), POLL).toBe(true);
         await expect.poll(() => points.value().end, POLL).toBeDefined();
         core.advance(TimeSpan.seconds(2));
         await expect.poll(() => points.value().series.length, POLL).toBe(200);
         const before = points.value();
+        expectTimed(key, before);
         core.disconnect();
         await expect
           .poll(() => points.value().status.variant, POLL)
           .not.toBe(before.status.variant);
         const after = points.value();
         expect(after.series).toBe(before.series);
-        expect(after.end?.valueOf()).toBe(before.end?.valueOf());
+        expect(after.end).toEqual(before.end);
       } finally {
         release();
-        await close();
       }
     });
 
-    it("should serve the new buffer when the stream fills one", async () => {
+    it.each([
+      ["the stream fills one", { dynamicBufferSize: 20 }, 0.3, 0],
+      ["the stream crosses a block edge", {}, 4, 1],
+    ])("should serve the new buffer when %s", async (_, store, seconds, blocks) => {
       const core = createCore();
-      const { store, joins, subscribe, close } = createPlot(core, undefined, {
-        dynamicBufferSize: 20,
-      });
-      const key = core.index.key;
-      const points = subscribe(key, window, RAW);
-      const servesBuffer = () =>
-        points.value().series.series.at(-1) === leadingOf(store, key);
-      try {
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(servesBuffer, POLL).toBe(true);
-        const filled = leadingOf(store, key);
-        core.advance(TimeSpan.milliseconds(300));
-        await expect.poll(() => leadingOf(store, key) !== filled, POLL).toBe(true);
-        expect(servesBuffer()).toBe(true);
-      } finally {
-        await close();
-      }
-    });
-    it("should serve the new block when the stream crosses a block edge", async () => {
-      const core = createCore();
-      const { store, joins, subscribe, close } = createPlot(core);
-      const key = core.index.key;
-      const points = subscribe(key, window, RAW);
-      const servesBuffer = () =>
-        points.value().series.series.at(-1) === leadingOf(store, key);
-      try {
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(servesBuffer, POLL).toBe(true);
-        const block = cacheBlock.rawTile(core.now());
-        core.advance(TimeSpan.seconds(4));
-        await expect.poll(() => store.open(key)?.tile, POLL).toBe(block + 1);
-        expect(servesBuffer()).toBe(true);
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core, { store });
+      const points = h.subscribe(core.index.key, LIVE, RAW);
+      const open = () => h.store.open(points.key);
+      await h.joined(points.key);
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => h.servesBuffer(points), POLL).toBe(true);
+      const filled = open()?.buffer?.leadingBuffer;
+      const block = cacheBlock.rawTile(core.now());
+      core.advance(TimeSpan.seconds(seconds));
+      await expect.poll(() => open()?.buffer?.leadingBuffer, POLL).not.toBe(filled);
+      expect(open()?.tile).toBe(block + blocks);
+      expect(h.servesBuffer(points)).toBe(true);
     });
   });
 
   describe("newest stored sample", () => {
-    const window = dynamicWindow(TimeSpan.seconds(30));
     const END = START.add(TimeSpan.minutes(5));
     // The end of the span of the last sample before END.
     const LAST = END.sub(TimeSpan.milliseconds(10)).add(TimeSpan.nanoseconds(1));
+    // A static window that streams.
+    const OPEN = staticWindow(new TimeRange(START, TimeStamp.MAX));
     // A Core whose writer stopped at END, an hour before its clock.
-    const createIdle = (end: TimeStamp = END): SyntheticCore =>
-      new SyntheticCore({
-        rate: Rate.hz(100),
-        start: START,
-        now: END.add(TimeSpan.hours(1)),
-        end,
-      });
+    const createIdle = (): SyntheticCore =>
+      createCore({ now: END.add(TimeSpan.hours(1)), end: END });
 
-    it("should end a dynamic window at the newest stored sample", async () => {
-      const core = createIdle();
-      const { subscribe, close } = createPlot(core);
-      const points = subscribe(core.data[0].key, window, RAW);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().series.length).toBe(0);
-        expect(points.value().end?.valueOf()).toBe(LAST.valueOf());
-      } finally {
-        await close();
-      }
-    });
-
-    it("should report loading until the newest stored sample is read", async () => {
+    it("should end a dynamic window at the newest stored sample once it is read", async () => {
       const core = createIdle();
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        {},
-        BREAKER,
-        async (keys, count, tr) => {
-          await gate;
-          return core.readLatest(keys, count, tr);
-        },
-      );
-      const points = subscribe(core.data[0].key, window, RAW);
-      try {
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(points.value().status.variant).toBe("loading");
-        expect(points.value().end).toBeUndefined();
-        release();
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().end?.valueOf()).toBe(LAST.valueOf());
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core, { onLatest: async () => await gate });
+      const points = h.subscribe(core.data[0].key, LIVE, RAW);
+      await sleep.sleep(QUIET);
+      expect(points.value().status.variant).toBe("loading");
+      expect(points.value().end).toBeUndefined();
+      release();
+      await loads(points);
+      expect(points.value().series.length).toBe(0);
+      expect(points.value().end).toEqual(LAST);
     });
 
-    it("should read the newest stored sample again after a history change", async () => {
-      const core = createIdle();
-      const { store, subscribe, close } = createPlot(core);
-      const key = core.data[0].key;
-      const points = subscribe(key, window, RAW);
-      try {
-        await expect
-          .poll(() => points.value().end?.valueOf(), POLL)
-          .toBe(LAST.valueOf());
+    it.each([
+      ["dynamic", LIVE, RAW],
+      ["static", OPEN, TILED],
+    ])(
+      "should read the newest sample of a %s window again after a history change",
+      async (_, window, limit) => {
+        const core = createIdle();
+        await using h = createPlot(core);
+        const key = core.data[0].key;
+        const points = h.subscribe(key, window, limit);
+        await endsAt(points, LAST);
+        expect(points.value().streaming).toBe(true);
         const from = END.sub(TimeSpan.minutes(1));
         core.truncate(from);
-        store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
-        await expect
-          .poll(() => points.value().end?.valueOf(), POLL)
-          .toBe(LAST.sub(TimeSpan.minutes(1)).valueOf());
-      } finally {
-        await close();
-      }
-    });
+        h.store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
+        await endsAt(points, LAST.sub(TimeSpan.minutes(1)));
+      },
+    );
 
-    it("should report no end for a channel that stores no samples", async () => {
-      const core = createIdle(START);
-      const { subscribe, close } = createPlot(core);
-      const points = subscribe(core.data[0].key, window, RAW);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().end).toBeUndefined();
-      } finally {
-        await close();
-      }
-    });
-
-    it("should join the clock of the first series the stream brings", async () => {
-      const core = new SyntheticCore({ rate: Rate.hz(100), start: START, now: START });
-      const { joins, subscribe, close } = createPlot(core);
+    it("should join the clock of the first series that a channel with no samples streams", async () => {
+      const core = createCore({ now: START });
+      await using h = createPlot(core);
       const { key } = core.data[0];
-      const points = subscribe(key, window, RAW);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(joins.has(key)).toBe(false);
-        expect(points.value().series.length).toBe(0);
-        core.advance(TimeSpan.seconds(1));
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.seconds(1));
-        await expect.poll(() => points.value().series.length, POLL).toBeGreaterThan(0);
-        points
-          .value()
-          .series.series.forEach((s) => expect(s.clock).toBe(core.index.key));
-      } finally {
-        await close();
-      }
+      const points = h.subscribe(key, LIVE, RAW);
+      await loads(points);
+      expect(h.joins.has(key)).toBe(false);
+      expect(points.value().series.length).toBe(0);
+      expect(points.value().end).toBeUndefined();
+      core.advance(TimeSpan.seconds(1));
+      await h.joined(key);
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => points.value().series.length, POLL).toBeGreaterThan(0);
+      points.value().series.series.forEach((s) => expect(s.clock).toBe(core.index.key));
     });
 
-    it("should not read the newest stored sample for a static window that ended", async () => {
+    it("should read no newest sample for a static window that ended, until it turns dynamic", async () => {
       const core = createIdle();
-      let reads = 0;
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        {},
-        BREAKER,
-        async (keys, count, tr) => {
-          reads++;
-          return core.readLatest(keys, count, tr);
-        },
-      );
-      const range = new TimeRange(START, START.add(TimeSpan.minutes(1)));
-      const points = subscribe(core.data[0].key, staticWindow(range), TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().end).toBeUndefined();
-        expect(points.value().streaming).toBe(false);
-        expect(reads).toBe(0);
-      } finally {
-        await close();
-      }
-    });
-
-    it("should end a static window that streams at its newest stored sample", async () => {
-      const core = createIdle();
-      const { subscribe, close } = createPlot(core);
-      const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
-      const points = subscribe(core.data[0].key, open, TILED);
-      try {
-        await expect
-          .poll(() => points.value().end?.valueOf(), POLL)
-          .toBe(LAST.valueOf());
-        expect(points.value().streaming).toBe(true);
-      } finally {
-        await close();
-      }
-    });
-
-    it("should read the newest stored sample only inside a static window", async () => {
-      const core = createIdle();
-      const ranges: TimeRange[] = [];
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        {},
-        BREAKER,
-        async (keys, count, tr) => {
-          ranges.push(tr);
-          return core.readLatest(keys, count, tr);
-        },
-      );
-      const range = new TimeRange(END.add(TimeSpan.minutes(10)), TimeStamp.MAX);
-      const points = subscribe(core.data[0].key, staticWindow(range), TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().end).toBeUndefined();
-        expect(ranges).toEqual([range]);
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const points = h.subscribe(core.data[0].key, staticWindow(minutes(0, 1)), TILED);
+      await loads(points);
+      expect(points.value().end).toBeUndefined();
+      expect(points.value().streaming).toBe(false);
+      expect(h.latest).toEqual([]);
+      points.update(LIVE, TILED);
+      await endsAt(points, LAST);
     });
 
     it("should size the tiles of a static window that streams by the span up to now", async () => {
       const core = createIdle();
-      const limits: number[] = [];
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        if (reduction?.variant === "limit") limits.push(reduction.pointLimit);
-        return core.read(tr, keys, reduction);
+      await using h = createPlot(core);
+      const points = h.subscribe(core.data[0].key, OPEN, TILED);
+      await loads(points);
+      const view = new TimeRange(START, core.now());
+      const level = grid.level(view);
+      const coarsest = grid.pointLimit({
+        tile: { level, tile: grid.tileAt(START, level) },
+        view,
+        points: TILED.count,
+        drawn: "min_max",
+        aggregation: "min_max",
       });
-      const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
-      const points = subscribe(core.data[0].key, open, TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const view = new TimeRange(START, core.now());
-        const level = grid.level(view);
-        const coarsest = grid.pointLimit({
-          tile: { level, tile: grid.tileAt(START, level) },
-          view,
-          points: TILED.count,
-          drawn: "min_max",
-          aggregation: "min_max",
-        });
-        expect(Math.max(...limits)).toBe(coarsest);
-      } finally {
-        await close();
-      }
+      const limits = h
+        .tileReads()
+        .map(({ reduction: r }) => (r?.variant === "limit" ? r.pointLimit : 0));
+      expect(Math.max(...limits)).toBe(coarsest);
     });
 
-    it("should read the newest stored sample when a static window turns dynamic", async () => {
-      const core = createIdle();
-      const { subscribe, close } = createPlot(core);
-      const range = new TimeRange(START, START.add(TimeSpan.minutes(1)));
-      const points = subscribe(core.data[0].key, staticWindow(range), RAW);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        points.update(window, RAW);
-        await expect
-          .poll(() => points.value().end?.valueOf(), POLL)
-          .toBe(LAST.valueOf());
-      } finally {
-        await close();
-      }
-    });
-
-    it("should read the newest stored sample of a new window", async () => {
+    it("should read the newest stored sample only inside a new static window", async () => {
       const core = createIdle();
       let release = (): void => {};
       let gate: Promise<void> = Promise.resolve();
-      const ranges: TimeRange[] = [];
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        {},
-        BREAKER,
-        async (keys, count, tr) => {
-          ranges.push(tr);
-          await gate;
-          return core.readLatest(keys, count, tr);
-        },
-      );
-      const first = new TimeRange(START, TimeStamp.MAX);
-      const points = subscribe(core.data[0].key, staticWindow(first), TILED);
-      try {
-        await expect
-          .poll(() => points.value().end?.valueOf(), POLL)
-          .toBe(LAST.valueOf());
-        gate = new Promise<void>((resolve) => (release = resolve));
-        const next = new TimeRange(END.add(TimeSpan.minutes(10)), TimeStamp.MAX);
-        points.update(staticWindow(next), TILED);
-        expect(points.value().status.variant).toBe("loading");
-        expect(points.value().end).toBeUndefined();
-        release();
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().end).toBeUndefined();
-        expect(ranges).toEqual([first, next]);
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core, { onLatest: async () => await gate });
+      const points = h.subscribe(core.data[0].key, OPEN, TILED);
+      await endsAt(points, LAST);
+      gate = new Promise<void>((resolve) => (release = resolve));
+      const next = new TimeRange(END.add(TimeSpan.minutes(10)), TimeStamp.MAX);
+      points.update(staticWindow(next), TILED);
+      expect(points.value().status.variant).toBe("loading");
+      expect(points.value().end).toBeUndefined();
+      release();
+      await loads(points);
+      expect(points.value().end).toBeUndefined();
+      expect(h.latest).toEqual([new TimeRange(START, TimeStamp.MAX), next]);
     });
 
-    it("should reread a static window's newest sample after invalidation", async () => {
+    it("should load a static window that opens past the newest stored sample", async () => {
       const core = createIdle();
-      const { store, subscribe, close } = createPlot(core);
-      const key = core.data[0].key;
-      const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
-      const points = subscribe(key, open, TILED);
-      try {
-        await expect
-          .poll(() => points.value().end?.valueOf(), POLL)
-          .toBe(LAST.valueOf());
-        const from = END.sub(TimeSpan.minutes(1));
-        core.truncate(from);
-        store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
-        await expect
-          .poll(() => points.value().end?.valueOf(), POLL)
-          .toBe(LAST.sub(TimeSpan.minutes(1)).valueOf());
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const next = new TimeRange(END.add(TimeSpan.minutes(10)), TimeStamp.MAX);
+      const points = h.subscribe(core.data[0].key, staticWindow(next), TILED);
+      await loads(points);
+      expect(points.value().end).toBeUndefined();
+      expect(h.latest).toEqual([next]);
     });
 
     it("should drop the newest sample once the clock passes the end", async () => {
       const core = createIdle();
-      const { subscribe, close } = createPlot(core);
+      await using h = createPlot(core);
       const range = new TimeRange(START, core.now().add(TimeSpan.seconds(5)));
-      const points = subscribe(core.data[0].key, staticWindow(range), RAW);
-      try {
-        await expect
-          .poll(() => points.value().end?.valueOf(), POLL)
-          .toBe(LAST.valueOf());
-        expect(points.value().streaming).toBe(true);
-        core.advance(TimeSpan.minutes(1));
-        await expect.poll(() => points.value().streaming, POLL).toBe(false);
-        expect(points.value().end).toBeUndefined();
-      } finally {
-        await close();
-      }
+      const points = h.subscribe(core.data[0].key, staticWindow(range), RAW);
+      await endsAt(points, LAST);
+      expect(points.value().streaming).toBe(true);
+      core.advance(TimeSpan.minutes(1));
+      await expect.poll(() => points.value().streaming, POLL).toBe(false);
+      expect(points.value().end).toBeUndefined();
     });
 
     it("should stop a failing read once the window stops streaming", async () => {
       const core = createIdle();
-      let reads = 0;
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        {},
-        BREAKER,
-        async () => {
-          reads++;
+      await using h = createPlot(core, {
+        onLatest: () => {
           throw new Error("connection reset");
         },
-      );
-      const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
-      const points = subscribe(core.data[0].key, open, TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("error");
-        const ended = new TimeRange(START, START.add(TimeSpan.minutes(1)));
-        points.update(staticWindow(ended), TILED);
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const settled = reads;
-        await sleep.sleep(TimeSpan.milliseconds(100));
-        expect(reads).toBe(settled);
-        expect(points.value().status.variant).toBe("success");
-        expect(points.value().series.length).toBeGreaterThan(0);
-      } finally {
-        await close();
-      }
+      });
+      const points = h.subscribe(core.data[0].key, OPEN, TILED);
+      await expect.poll(() => points.value().status.variant, POLL).toBe("error");
+      points.update(staticWindow(minutes(0, 1)), TILED);
+      await loads(points);
+      const reads = h.latest.length;
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      expect(h.latest).toHaveLength(reads);
+      expect(points.value().status.variant).toBe("success");
+      expect(points.value().series.length).toBeGreaterThan(0);
     });
 
     it("should report no stored sample when the Core cannot read the channel", async () => {
       const core = createIdle();
-      let reads = 0;
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        {},
-        BREAKER,
-        async () => {
-          reads++;
+      await using h = createPlot(core, {
+        onLatest: () => {
           throw new UnsupportedError("cannot open iterator on virtual channel");
         },
-      );
-      const points = subscribe(core.data[0].key, window, RAW);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().end).toBeUndefined();
-        await sleep.sleep(TimeSpan.milliseconds(100));
-        expect(reads).toBe(1);
-      } finally {
-        await close();
-      }
+      });
+      const points = h.subscribe(core.data[0].key, LIVE, RAW);
+      await loads(points);
+      expect(points.value().end).toBeUndefined();
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      expect(h.latest).toHaveLength(1);
     });
 
     it("should clear the failure once a retried read lands", async () => {
       const core = createIdle();
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-      let reads = 0;
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        {},
-        BREAKER,
-        async (keys, count, tr) => {
+      await using h = createPlot(core, {
+        onLatest: async () => {
           // The first read fails after every other read landed, so none clears it.
-          if (reads++ === 0) {
-            await gate;
-            throw new Error("connection reset");
-          }
-          return core.readLatest(keys, count, tr);
+          if (h.latest.length > 1) return;
+          await gate;
+          throw new Error("connection reset");
         },
-      );
-      const points = subscribe(core.data[0].key, window, RAW);
-      try {
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        release();
-        await expect.poll(() => reads, POLL).toBe(2);
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().end?.valueOf()).toBe(LAST.valueOf());
-      } finally {
-        await close();
-      }
+      });
+      const points = h.subscribe(core.data[0].key, LIVE, RAW);
+      await sleep.sleep(QUIET);
+      release();
+      await expect.poll(() => h.latest.length, POLL).toBe(2);
+      await loads(points);
+      expect(points.value().end).toEqual(LAST);
     });
 
     it("should stop the channel when the read is denied", async () => {
       const core = createIdle();
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        {},
-        BREAKER,
-        async () => {
+      await using h = createPlot(core, {
+        onLatest: () => {
           throw new AccessDeniedError("no read access");
         },
-      );
-      const points = subscribe(core.data[0].key, window, RAW);
-      try {
-        await expect
-          .poll(() => points.value().status, POLL)
-          .toMatchObject({
-            variant: "error",
-            message: "Failed to read channel data",
-            description: "You do not have permission to do that. no read access",
-          });
-      } finally {
-        await close();
-      }
+      });
+      const points = h.subscribe(core.data[0].key, LIVE, RAW);
+      await expect.poll(() => points.value().status, POLL).toMatchObject(DENIED);
+      // Only a stopped channel keeps the failure once its window stops streaming.
+      points.update(staticWindow(minutes(0, 1)), TILED);
+      await sleep.sleep(QUIET);
+      expect(points.value().status).toMatchObject(DENIED);
+      expect(h.latest).toHaveLength(1);
     });
   });
 
   describe("long window", () => {
+    const MONTH = dynamicWindow(TimeSpan.days(30));
+    const RAW_SPAN = grid.tileSpan(cacheBlock.RAW_LEVEL);
+    const createSlow = (): SyntheticCore =>
+      createCore({ rate: Rate.hz(0.5), now: START.add(TimeSpan.days(31)) });
+
     it("should read raw samples only at the live edge", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(0.5),
-        start: START,
-        now: START.add(TimeSpan.days(31)),
-      });
-      const raw: TimeRange[] = [];
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        if (reduction == null) raw.push(tr);
-        return await core.readTimed(tr, keys, reduction);
-      });
-      const window = dynamicWindow(TimeSpan.days(30));
-      const points = subscribe(core.data[0].key, window, TILED);
-      try {
-        await expect.poll(() => raw.length, POLL).toBeGreaterThan(0);
-        const edge = core.now().sub(grid.tileSpan(cacheBlock.RAW_LEVEL).mult(2));
-        raw.forEach((tr) =>
-          expect(tr.start.valueOf()).toBeGreaterThanOrEqual(edge.valueOf()),
-        );
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().series.series.length).toBeLessThan(64);
-      } finally {
-        await close();
-      }
+      const core = createSlow();
+      await using h = createPlot(core);
+      const points = h.subscribe(core.data[0].key, MONTH, TILED);
+      const raw = () => h.reads.filter(({ reduction }) => reduction == null);
+      await expect.poll(() => raw().length, POLL).toBeGreaterThan(0);
+      await loads(points);
+      const edge = core.now().sub(RAW_SPAN.mult(2));
+      raw().forEach(({ tr }) =>
+        expect(tr.start.valueOf()).toBeGreaterThanOrEqual(edge.valueOf()),
+      );
+      expect(points.value().series.series.length).toBeLessThan(64);
     });
 
     it("should read each tile once as the edge moves", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(0.5),
-        start: START,
-        now: START.add(TimeSpan.days(31)),
-      });
-      const reduced: TimeRange[] = [];
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        if (reduction != null) reduced.push(tr);
-        return await core.readTimed(tr, keys, reduction);
-      });
-      const window = dynamicWindow(TimeSpan.days(30));
-      const points = subscribe(core.data[0].key, window, TILED);
-      const block = grid.tileSpan(cacheBlock.RAW_LEVEL);
-      try {
-        for (let i = 0; i < 8; i++) {
-          await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-          core.advance(block);
-          points.value();
-        }
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(reduced.filter((tr) => !isTile(tr))).toEqual([]);
-        const ranges = reduced.map((tr) => `${tr.start.valueOf()}/${tr.end.valueOf()}`);
-        expect(new Set(ranges).size).toBe(ranges.length);
-      } finally {
-        await close();
+      const core = createSlow();
+      await using h = createPlot(core);
+      const points = h.subscribe(core.data[0].key, MONTH, TILED);
+      for (let i = 0; i < 8; i++) {
+        await loads(points);
+        core.advance(RAW_SPAN);
+        points.value();
       }
+      await loads(points);
+      const tiles = h.tileReads().map(({ tr }) => tr);
+      expect(tiles.filter((tr) => !isTile(tr))).toEqual([]);
+      const ranges = tiles.map((tr) => `${tr.start.valueOf()}/${tr.end.valueOf()}`);
+      expect(new Set(ranges).size).toBe(ranges.length);
     });
 
     it("should draw only min_max tiles as the edge moves when it keeps extremes", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(0.5),
-        start: START,
-        now: START.add(TimeSpan.days(31)),
-      });
-      // The series of each tile read that drops extremes.
-      const averaged = new Set<Series>();
+      const core = createSlow();
       let slow = false;
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        const frame = await core.readTimed(tr, keys, reduction);
-        if (reduction?.variant !== "limit") return frame;
-        if (reduction.aggregation !== "min_max")
-          keys.forEach((k) => frame.get(k).series.forEach((s) => averaged.add(s)));
+      await using h = createPlot(core, {
         // A slow min_max read leaves time for a stand-in to draw.
-        else if (slow) await sleep.sleep(TimeSpan.milliseconds(50));
-        return frame;
+        onRead: async ({ reduction: r }) => {
+          if (slow && r?.variant === "limit" && r.aggregation === "min_max")
+            await sleep.sleep(TimeSpan.milliseconds(50));
+        },
       });
-      const window = dynamicWindow(TimeSpan.days(30));
-      const points = subscribe(core.data[0].key, window, {
+      // Returns the series of each tile read that drops extremes.
+      const averaged = (): Series[] =>
+        h.reads.flatMap(({ reduction: r, frame }) =>
+          r?.variant === "limit" && r.aggregation !== "min_max"
+            ? (frame?.series ?? [])
+            : [],
+        );
+      const points = h.subscribe(core.data[0].key, MONTH, {
         ...TILED,
         aggregation: "average",
         extremesKept: true,
       });
-      const block = grid.tileSpan(cacheBlock.RAW_LEVEL);
       let drawn = 0;
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        slow = true;
-        for (let i = 0; i < 8; i++) {
-          core.advance(block);
-          for (let j = 0; j < 30; j++) {
-            const { series } = points.value().series;
-            drawn += series.filter((s) => averaged.has(s)).length;
-            await sleep.sleep(TimeSpan.milliseconds(5));
-          }
+      await loads(points);
+      slow = true;
+      for (let i = 0; i < 8; i++) {
+        core.advance(RAW_SPAN);
+        for (let j = 0; j < 30; j++) {
+          const dropped = averaged();
+          const { series } = points.value().series;
+          drawn += series.filter((s) => dropped.includes(s)).length;
+          await sleep.sleep(TimeSpan.milliseconds(5));
         }
-        expect(drawn).toBe(0);
-      } finally {
-        await close();
       }
+      expect(drawn).toBe(0);
     });
   });
 
   describe("calculation", () => {
+    // Streams half a second at a time until the Core commits the time.
+    const streamPast = async (core: SyntheticCore, time: TimeStamp): Promise<void> => {
+      const committed = time.add(cacheReader.CALCULATION_COMMIT_MARGIN);
+      while (!core.now().after(committed)) {
+        core.advance(TimeSpan.milliseconds(500));
+        await sleep.sleep(TimeSpan.milliseconds(5));
+      }
+    };
+
     it("should draw a calculation's streamed samples until history refills the block the stream left", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(100),
-        start: START,
-        now: START.add(TimeSpan.minutes(10)),
-        derived: true,
-      });
-      const calc = core.calculated!;
+      const core = createCore({ derived: true });
+      const { key } = core.calculated!;
       let stalled = false;
-      const stalls: Array<() => void> = [];
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       const refills: TimeRange[] = [];
-      const { joins, store, subscribe, close } = createPlot(
-        core,
-        async (tr, keys, reduction) => {
-          if (stalled && reduction == null && keys.includes(calc.key)) {
-            refills.push(tr);
-            await new Promise<void>((resolve) => stalls.push(resolve));
-          }
-          return await core.readTimed(tr, keys, reduction);
+      await using h = createPlot(core, {
+        onRead: async ({ tr, keys, reduction }) => {
+          if (!stalled || reduction != null || !keys.includes(key)) return;
+          refills.push(tr);
+          await gate;
         },
-      );
-      const points = subscribe(calc.key, dynamicWindow(TimeSpan.seconds(30)), RAW);
-      try {
-        await expect.poll(() => joins.joined(calc.key), POLL).toBe(true);
-        const left = cacheBlock.rawTile(core.now());
-        const leftRange = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: left });
-        stalled = true;
-        // The block gives way to history once the commit point passes it.
-        const committed = leftRange.end.add(cacheReader.CALCULATION_COMMIT_MARGIN);
-        while (!core.now().after(committed)) {
-          core.advance(TimeSpan.milliseconds(500));
-          await sleep.sleep(TimeSpan.milliseconds(5));
-        }
-        await expect
-          .poll(() => refills.some((tr) => tr.start.equals(leftRange.start)), POLL)
-          .toBe(true);
-        expect(store.raw(calc.key, left).covers(leftRange)).toBe(false);
-        // The window reaches 30 s back, into the block that refills.
-        const reach = leftRange.end.sub(TimeSpan.seconds(20));
-        const firstDrawn = (): TimeStamp =>
-          points
-            .value()
-            .series.series.reduce(
-              (first, s) => TimeStamp.min(first, s.timeRange.start),
-              TimeStamp.MAX,
-            );
-        expect(firstDrawn().before(reach)).toBe(true);
-        expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
-        // Each drawn series keeps its stamps while the read waits.
+      });
+      const points = h.subscribe(key, LIVE, RAW);
+      // Each drawn series keeps its stamps, and the series leave no gap from 20 s
+      // before the end of the block on.
+      const expectWhole = (reach: TimeStamp): void => {
         const { series, time } = points.value();
+        const starts = series.series.map((s) => s.timeRange.start);
+        expect(TimeStamp.min(...starts).before(reach)).toBe(true);
+        expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
         expect(time?.series.map((t) => t.length)).toEqual(
           series.series.map((s) => s.length),
         );
-        stalled = false;
-        stalls.forEach((resolve) => resolve());
+      };
+      try {
+        await h.joined(key);
+        const left = cacheBlock.rawTile(core.now());
+        const range = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: left });
+        const reach = range.end.sub(TimeSpan.seconds(20));
+        stalled = true;
+        // The block gives way to history once the commit point passes it.
+        await streamPast(core, range.end);
         await expect
-          .poll(() => store.raw(calc.key, left).coveredEnd.equals(leftRange.end), POLL)
+          .poll(() => refills.some((tr) => tr.start.equals(range.start)), POLL)
           .toBe(true);
-        // The read of the calculation keeps the stamps of its clock.
-        const refilled = points.value();
-        expect(refilled.time?.series.map((t) => t.length)).toEqual(
-          refilled.series.series.map((s) => s.length),
-        );
-        expect(firstDrawn().before(reach)).toBe(true);
-        expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
+        const block = h.store.raw(key, left);
+        expect(block.covers(range)).toBe(false);
+        expectWhole(reach);
+        stalled = false;
+        release();
+        await expect.poll(() => block.coveredEnd.equals(range.end), POLL).toBe(true);
+        expectWhole(reach);
       } finally {
-        stalls.forEach((resolve) => resolve());
-        await close();
+        release();
       }
     });
 
@@ -964,50 +766,41 @@ describe("Plot", () => {
       const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
       // The catch-up read fills the block up to the clock, past the commit point, and
       // the stream writes none of the block.
-      const core = new SyntheticCore({
-        rate: Rate.hz(100),
-        start: START,
+      const core = createCore({
         now: end.sub(TimeSpan.milliseconds(500)),
         derived: true,
       });
-      const calc = core.calculated!;
-      const { joins, subscribe, close } = createPlot(core);
-      const points = subscribe(calc.key, dynamicWindow(TimeSpan.seconds(30)), RAW);
+      const { key } = core.calculated!;
+      await using h = createPlot(core);
+      const points = h.subscribe(key, LIVE, RAW);
       const trusted = new TimeRange(end.sub(TimeSpan.milliseconds(1500)), end);
-      // Returns the drawn values whose stamps are in tr.
-      const drawnIn = (tr: TimeRange): number[] => {
+      // Returns the drawn values whose stamps are in the trusted range.
+      const drawn = (): number[] => {
         const { series, time } = points.value();
         return series.series.flatMap((s, i) =>
-          Array.from(time?.series[i] ?? [])
-            .map((t, j) => ({ t: new TimeStamp(t as bigint), v: s.at(j) as number }))
-            .filter(({ t }) => tr.contains(t))
-            .map(({ v }) => v),
+          Array.from(s, Number).filter((_, j) => {
+            const stamp = time?.series[i].at(j) as bigint | undefined;
+            return stamp != null && trusted.contains(new TimeStamp(stamp));
+          }),
         );
       };
-      try {
-        await expect.poll(() => joins.joined(calc.key), POLL).toBe(true);
-        await expect
-          .poll(() => drawnIn(trusted).length, POLL)
-          .toBeGreaterThanOrEqual(99);
-        const count = drawnIn(trusted).length;
-        core.pause([calc.key], TimeSpan.milliseconds(500));
-        // An input that arrives late changes the history of the trusted samples.
-        core.rewrite(calc.key, trusted, 1000);
-        while (!core.now().after(end.add(cacheReader.CALCULATION_COMMIT_MARGIN))) {
-          core.advance(TimeSpan.milliseconds(500));
-          await sleep.sleep(TimeSpan.milliseconds(5));
-        }
-        await expect
-          .poll(() => drawnIn(trusted).filter((v) => v > 500).length, POLL)
-          .toBe(count);
-      } finally {
-        await close();
-      }
+      await h.joined(key);
+      await expect.poll(() => drawn().length, POLL).toBeGreaterThanOrEqual(99);
+      const count = drawn().length;
+      core.pause([key], TimeSpan.milliseconds(500));
+      // An input that arrives late changes the history of the trusted samples.
+      core.rewrite(key, trusted, 1000);
+      await streamPast(core, end);
+      await expect.poll(() => drawn().filter((v) => v > 500).length, POLL).toBe(count);
     });
   });
 
   describe("high rate", () => {
     const LIVE_SAMPLES = 2 ** 14;
+    const PAUSE = TimeSpan.milliseconds(5);
+    const GAP = TimeSpan.milliseconds(10).valueOf();
+    const createFast = (rate: number = 2000): SyntheticCore =>
+      createCore({ rate: Rate.hz(rate), now: START.add(TimeSpan.minutes(1)) });
 
     // Returns the raw samples the store holds of the channel near the clock.
     const heldSamples = (
@@ -1015,935 +808,566 @@ describe("Plot", () => {
       key: channel.Key,
       now: TimeStamp,
     ): number => {
-      let sum = 0;
-      for (let i = cacheBlock.rawTile(now) - 2; i <= cacheBlock.rawTile(now); i++)
-        store
-          .findRaw(key, i)
-          ?.seriesIn(TimeRange.MAX)
-          .forEach((s) => (sum += s.length));
-      return sum;
+      const last = cacheBlock.rawTile(now);
+      return math.sum(
+        [last - 2, last - 1, last].flatMap(
+          (i) =>
+            store
+              .findRaw(key, i)
+              ?.seriesIn(TimeRange.MAX)
+              .map((s) => s.length) ?? [],
+        ),
+      );
     };
 
     it("should keep the held and drawn samples bounded", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(2000),
-        start: START,
-        now: START.add(TimeSpan.minutes(1)),
-      });
-      const { store, joins, subscribe, close } = createPlot(core, undefined, {
-        liveSamples: LIVE_SAMPLES,
-      });
-      const span = TimeSpan.seconds(30);
-      const window = dynamicWindow(span);
+      const core = createFast();
+      await using h = createPlot(core, { store: { liveSamples: LIVE_SAMPLES } });
       const keys = [core.index.key, core.data[0].key];
-      const points = keys.map((key) => subscribe(key, window, TILED));
-      try {
-        await expect.poll(() => keys.every((k) => joins.joined(k)), POLL).toBe(true);
-        for (let i = 0; i < 200; i++) {
-          core.advance(TimeSpan.milliseconds(100));
-          await sleep.sleep(TimeSpan.milliseconds(5));
-        }
-        await expect
-          .poll(() => points.every((p) => p.value().status.variant === "success"), POLL)
-          .toBe(true);
-        for (const key of keys)
-          expect(heldSamples(store, key, core.now())).toBeLessThanOrEqual(LIVE_SAMPLES);
-        const floor = store.floor(core.index.key);
-        expect(floor).toBeDefined();
-        points.forEach((p) => {
-          const { series } = p.value();
-          expect(series.length).toBeLessThanOrEqual(LIVE_SAMPLES);
-          expect(series.series[0].timeRange.start.valueOf()).toBeLessThanOrEqual(
-            core.now().sub(span).add(TimeSpan.seconds(1)).valueOf(),
-          );
-          const raw = series.series.filter((s) =>
-            s.timeRange.start.equals(floor!.start),
-          );
-          expect(raw).toHaveLength(1);
-        });
-        // A pair reads its tiles together, so their spans match.
-        const [x, y] = points.map((p) =>
-          p
-            .value()
-            .series.series.filter((s) => !s.timeRange.end.after(floor!.start))
-            .map((s) => s.timeRange.toString()),
-        );
-        expect(x.length).toBeGreaterThan(0);
-        expect(y).toEqual(x);
-      } finally {
-        await close();
-      }
+      const points = keys.map((key) => h.subscribe(key, LIVE, TILED));
+      await Promise.all(keys.map(h.joined));
+      await streamOn(core, 200, PAUSE);
+      await Promise.all(points.map(loads));
+      for (const key of keys)
+        expect(heldSamples(h.store, key, core.now())).toBeLessThanOrEqual(LIVE_SAMPLES);
+      const floor = h.store.floor(core.index.key);
+      expect(floor).toBeDefined();
+      const reach = core.now().sub(TimeSpan.seconds(29)).valueOf();
+      points.forEach((p) => {
+        const { series } = p.value();
+        expect(series.length).toBeLessThanOrEqual(LIVE_SAMPLES);
+        expect(series.series[0].timeRange.start.valueOf()).toBeLessThanOrEqual(reach);
+        const raw = series.series.filter((s) => s.timeRange.start.equals(floor!.start));
+        expect(raw).toHaveLength(1);
+      });
+      // A pair reads its tiles together, so their spans match.
+      const [x, y] = points.map((p) =>
+        p
+          .value()
+          .series.series.filter((s) => !s.timeRange.end.after(floor!.start))
+          .map((s) => s.timeRange.toString()),
+      );
+      expect(x.length).toBeGreaterThan(0);
+      expect(y).toEqual(x);
     });
 
     it("should draw the samples the store drops until their tiles land", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(2000),
-        start: START,
-        now: START.add(TimeSpan.minutes(1)),
-      });
+      const core = createFast();
       let stalled = false;
-      const stalls: Array<() => void> = [];
-      const { joins, store, subscribe, close } = createPlot(
-        core,
-        async (tr, keys, reduction) => {
-          if (reduction != null && stalled)
-            await new Promise<void>((resolve) => stalls.push(resolve));
-          return core.read(tr, keys, reduction);
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+      await using h = createPlot(core, {
+        store: { liveSamples: LIVE_SAMPLES },
+        onRead: async ({ reduction }) => {
+          if (reduction != null && stalled) await gate;
         },
-        { liveSamples: LIVE_SAMPLES },
-      );
+      });
       const key = core.index.key;
-      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), TILED);
+      const points = h.subscribe(key, LIVE, TILED);
       try {
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        for (let i = 0; i < 100; i++) {
-          core.advance(TimeSpan.milliseconds(100));
-          await sleep.sleep(TimeSpan.milliseconds(5));
-        }
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        await h.joined(key);
+        await streamOn(core, 100, PAUSE);
+        await loads(points);
         stalled = true;
-        const kept = store.floor(key)?.kept;
-        for (let i = 0; i < 100; i++) {
-          core.advance(TimeSpan.milliseconds(100));
-          await sleep.sleep(TimeSpan.milliseconds(5));
-        }
-        expect(store.floor(key)?.kept?.after(kept!)).toBe(true);
-        expect(largestGap(points)).toBeLessThanOrEqual(
-          TimeSpan.milliseconds(10).valueOf(),
-        );
+        const kept = h.store.floor(key)?.kept;
+        await streamOn(core, 100, PAUSE);
+        expect(h.store.floor(key)?.kept?.after(kept!)).toBe(true);
+        expect(largestGap(points)).toBeLessThanOrEqual(GAP);
       } finally {
-        stalls.forEach((resolve) => resolve());
-        await close();
+        release();
       }
     });
 
     it("should draw a data channel's samples the store drops until their tiles land", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(5000),
-        start: START,
-        now: START.add(TimeSpan.minutes(1)),
-      });
-      const { joins, subscribe, close } = createPlot(core);
-      const window = dynamicWindow(TimeSpan.seconds(30));
+      const core = createFast(5000);
+      await using h = createPlot(core);
       const index = core.index.key;
       const data = core.data[0].key;
-      subscribe(index, window, TILED);
-      await expect.poll(() => joins.joined(index), POLL).toBe(true);
+      h.subscribe(index, LIVE, TILED);
+      await h.joined(index);
       // A later join reads further, so the data channel's first series crosses a
       // series edge of the index, where the floor moves.
       core.advance(TimeSpan.milliseconds(20));
       await sleep.sleep(TimeSpan.milliseconds(1));
-      const points = subscribe(data, window, TILED);
-      try {
-        await expect.poll(() => joins.joined(data), POLL).toBe(true);
-        let largest = 0n;
-        for (let i = 0; i < 90; i++) {
-          core.advance(TimeSpan.milliseconds(100));
-          await sleep.sleep(TimeSpan.milliseconds(1));
-          const gap = largestGap(points);
-          if (gap > largest) largest = gap;
-        }
-        expect(largest).toBeLessThanOrEqual(TimeSpan.milliseconds(10).valueOf());
-      } finally {
-        await close();
+      const points = h.subscribe(data, LIVE, TILED);
+      await h.joined(data);
+      const gaps: bigint[] = [];
+      for (let i = 0; i < 90; i++) {
+        await streamOn(core, 1, TimeSpan.milliseconds(1));
+        gaps.push(largestGap(points));
       }
+      expect(gaps.filter((gap) => gap > GAP)).toEqual([]);
     });
 
     it("should move past the samples of a floor once its tiles land", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(2000),
-        start: START,
-        now: START.add(TimeSpan.minutes(1)),
-      });
-      let stalls: Array<{ tr: TimeRange; resolve: () => void }> = [];
+      const core = createFast();
+      let stalls: { tr: TimeRange; resolve: () => void }[] = [];
       let stalled = false;
-      const { joins, store, subscribe, close } = createPlot(
-        core,
-        async (tr, keys, reduction) => {
+      await using h = createPlot(core, {
+        store: { liveSamples: LIVE_SAMPLES },
+        onRead: async ({ tr, reduction }) => {
           if (reduction != null && stalled)
             await new Promise<void>((resolve) => stalls.push({ tr, resolve }));
-          return core.read(tr, keys, reduction);
         },
-        { liveSamples: LIVE_SAMPLES },
-      );
+      });
       const key = core.index.key;
-      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), TILED);
+      const points = h.subscribe(key, LIVE, TILED);
       // Lands the tiles of each floor once the floor after it moves, so the tiles of
       // the newest floor are always missing.
       const release = (): void => {
-        const kept = store.floor(key)?.kept;
+        const kept = h.store.floor(key)?.kept;
         if (kept == null) return;
         const landed = stalls.filter(({ tr }) => !tr.end.after(kept));
         stalls = stalls.filter((s) => !landed.includes(s));
         landed.forEach(({ resolve }) => resolve());
       };
       try {
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
+        await h.joined(key);
         stalled = true;
-        for (let i = 0; i < 300; i++) {
-          core.advance(TimeSpan.milliseconds(100));
-          release();
-          await sleep.sleep(TimeSpan.milliseconds(5));
-        }
-        const kept = store.floor(key)!.kept!;
-        const before = math.sum(
-          points
-            .value()
-            .series.series.filter((s) => s.timeRange.start.before(kept))
-            .map((s) => s.length),
-        );
-        expect(before).toBeLessThan(LIVE_SAMPLES);
-        expect(largestGap(points)).toBeLessThanOrEqual(
-          TimeSpan.milliseconds(10).valueOf(),
-        );
+        await streamOn(core, 300, PAUSE, release);
+        const kept = h.store.floor(key)!.kept!;
+        const before = points
+          .value()
+          .series.series.filter((s) => s.timeRange.start.before(kept));
+        expect(math.sum(before.map((s) => s.length))).toBeLessThan(LIVE_SAMPLES);
+        expect(largestGap(points)).toBeLessThanOrEqual(GAP);
       } finally {
         stalled = false;
         stalls.forEach(({ resolve }) => resolve());
-        await close();
       }
     });
-  });
 
-  it("should read raw samples again after a failed read", async () => {
-    const core = createCore();
-    let failures = 1;
-    const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-      if (failures-- > 0) throw new Error("stream closed unexpectedly");
-      return await core.readTimed(tr, keys, reduction);
+    it("should reduce the tile that raw samples cut at the group size of the tile before it", async () => {
+      const core = createCore({
+        rate: Rate.hz(5000),
+        now: START.add(TimeSpan.minutes(4)),
+      });
+      await using h = createPlot(core);
+      const window = dynamicWindow(TimeSpan.minutes(4));
+      const points = h.subscribe(core.data[0].key, window, TILED);
+      await h.joined(points.key);
+      // Moves the floor into a raw block, so the tile before it is cut.
+      await streamOn(core, 150, TimeSpan.milliseconds(1));
+      const [whole, cut] = points
+        .value()
+        .series.series.filter((s) => s.alignmentMultiple > 1n)
+        .sort((a, b) => TimeRange.sort(a.timeRange, b.timeRange))
+        .slice(-2);
+      const blockSpan = grid.tileSpan(cacheBlock.RAW_LEVEL);
+      expect(cut.timeRange.span.lessThan(blockSpan)).toBe(true);
+      const ratio = Number(cut.alignmentMultiple) / Number(whole.alignmentMultiple);
+      expect(ratio).toBeGreaterThan(0.9);
     });
-    const window = dynamicWindow(TimeSpan.minutes(2));
-    const points = subscribe(core.data[0].key, window, RAW);
-    try {
-      await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-      expect(failures).toBeLessThan(0);
-      expect(points.value().series.length).toBeGreaterThanOrEqual(12_000);
-    } finally {
-      await close();
-    }
   });
 
-  it("should stop finding a channel once its retries run out", async () => {
-    const core = createCore();
-    let retrieves = 0;
-    core.retrieveChannels = async () => {
-      retrieves++;
-      throw new Error("stream closed unexpectedly");
-    };
-    const { subscribe, close } = createPlot(
-      core,
-      undefined,
-      {},
-      {
-        ...BREAKER,
-        maxRetries: 1,
-      },
-    );
-    const points = subscribe(
-      core.data[0].key,
-      dynamicWindow(TimeSpan.seconds(30)),
-      RAW,
-    );
-    try {
+  describe("failed reads", () => {
+    it("should read raw samples again after a failed read", async () => {
+      const core = createCore();
+      await using h = createPlot(core, {
+        onRead: () => {
+          if (h.reads.length === 1) throw new Error("stream closed unexpectedly");
+        },
+      });
+      const window = dynamicWindow(TimeSpan.minutes(2));
+      const points = h.subscribe(core.data[0].key, window, RAW);
+      await loads(points);
+      expect(h.reads.length).toBeGreaterThan(1);
+      expect(points.value().series.length).toBeGreaterThanOrEqual(12_000);
+    });
+
+    it("should stop finding a channel once its retries run out", async () => {
+      const core = createCore();
+      let retrieves = 0;
+      core.retrieveChannels = async () => {
+        retrieves++;
+        throw new Error("stream closed unexpectedly");
+      };
+      await using h = createPlot(core, { maxRetries: 1 });
+      const points = h.subscribe(core.data[0].key, LIVE, RAW);
       await expect
         .poll(() => points.value().status, POLL)
         .toMatchObject({ variant: "error", description: "stream closed unexpectedly" });
       await sleep.sleep(TimeSpan.milliseconds(100));
       points.value();
       expect(retrieves).toBe(2);
-    } finally {
-      await close();
-    }
-  });
+    });
 
-  it("should read a window that stops streaming while its read waits", async () => {
-    const core = createCore();
-    const { subscribe, close } = createPlot(core);
-    const now = core.now();
-    const live = new TimeRange(
-      now.sub(TimeSpan.minutes(2)),
-      now.add(TimeSpan.minutes(1)),
-    );
-    const points = subscribe(core.data[0].key, staticWindow(live), RAW);
-    try {
+    it("should read a window that ended once the Core comes back", async () => {
+      const core = createCore();
+      await using h = createPlot(core);
+      const live = staticWindow(minutes(8, 11));
+      const points = h.subscribe(core.data[0].key, live, RAW);
       await expect.poll(() => points.value().series.length, POLL).toBeGreaterThan(0);
       core.disconnect();
       await sleep.sleep(TimeSpan.milliseconds(100));
-      const past = new TimeRange(START, START.add(TimeSpan.minutes(2)));
-      points.update(staticWindow(past), RAW);
+      points.update(staticWindow(minutes(0, 2)), RAW);
       points.value();
       core.reconnect();
       await expect
         .poll(() => points.value().series.length, POLL)
         .toBeGreaterThanOrEqual(12_000);
-    } finally {
-      await close();
-    }
-  });
+    });
 
-  it("should draw the other channels when the Core refuses one", async () => {
-    const core = new SyntheticCore({
-      rate: Rate.hz(100),
-      start: START,
-      now: START.add(TimeSpan.minutes(10)),
-      channels: 2,
-    });
-    const [allowed, refused] = core.data.map(({ key }) => key);
-    const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-      if (keys.includes(refused)) throw new AccessDeniedError("no read access");
-      return await core.readTimed(tr, keys, reduction);
-    });
-    const [a, b] = [allowed, refused].map((key) =>
-      subscribe(key, dynamicWindow(TimeSpan.minutes(8)), TILED),
-    );
-    try {
-      await expect.poll(() => a.value().status.variant, POLL).toBe("success");
+    it("should draw the other channels when the Core refuses one", async () => {
+      const core = createCore({ channels: 2 });
+      const [allowed, refused] = core.data.map(({ key }) => key);
+      await using h = createPlot(core, {
+        onRead: ({ keys }) => {
+          if (keys.includes(refused)) throw new AccessDeniedError("no read access");
+        },
+      });
+      const [a, b] = [allowed, refused].map((key) =>
+        h.subscribe(key, dynamicWindow(TimeSpan.minutes(8)), TILED),
+      );
+      await loads(a);
       expect(a.value().series.length).toBeGreaterThan(0);
-      await expect
-        .poll(() => b.value().status, POLL)
-        .toMatchObject({
-          variant: "error",
-          description: "You do not have permission to do that. no read access",
-        });
-    } finally {
-      await close();
-    }
-  });
-
-  it("should stop reading raw samples after a definitive failure", async () => {
-    const core = createCore();
-    let reads = 0;
-    const { subscribe, close } = createPlot(core, async () => {
-      reads++;
-      throw new AccessDeniedError("no read access");
+      await expect.poll(() => b.value().status, POLL).toMatchObject(DENIED);
     });
-    const points = subscribe(core.data[0].key, dynamicWindow(TimeSpan.minutes(2)), RAW);
-    try {
-      await expect
-        .poll(() => points.value().status, POLL)
-        .toMatchObject({
-          variant: "error",
-          message: "Failed to read channel data",
-          description: "You do not have permission to do that. no read access",
-        });
-      await sleep.sleep(TimeSpan.milliseconds(100));
-      const settled = reads;
-      await sleep.sleep(TimeSpan.milliseconds(100));
-      expect(reads).toBe(settled);
-    } finally {
-      await close();
-    }
-  });
 
-  it("should keep a rejected tile's error until the request changes", async () => {
-    const core = createCore();
-    let reduced = 0;
-    const { store, subscribe, close } = createPlot(
-      core,
-      async (tr, keys, reduction) => {
-        if (reduction != null && reduced++ === 0)
-          throw new ValidationError("reduction rejected");
-        return core.read(tr, keys, reduction);
-      },
-    );
-    const key = core.data[0].key;
-    const window = staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8))));
-    const points = subscribe(key, window, TILED);
-    const failure = {
-      variant: "error",
-      message: "Failed to read channel data",
-      description: "reduction rejected",
-    };
-    try {
-      await expect.poll(() => points.value().status, POLL).toMatchObject(failure);
-      // A history change reads the other tiles again, and the reads succeed.
-      const before = reduced;
-      store.invalidate(key);
-      await expect.poll(() => reduced, POLL).toBeGreaterThan(before);
-      await sleep.sleep(TimeSpan.milliseconds(50));
-      expect(points.value().status).toMatchObject(failure);
-      points.update(window, { ...TILED, count: 200 });
-      await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-    } finally {
-      await close();
-    }
-  });
-
-  it("should keep a rejected tile stopped while the view moves", async () => {
-    const core = createCore();
-    let rejected = 0;
-    const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-      if (reduction != null && rejected++ === 0)
-        throw new ValidationError("reduction rejected");
-      return core.read(tr, keys, reduction);
+    it("should stop reading raw samples after a definitive failure", async () => {
+      const core = createCore();
+      await using h = createPlot(core, {
+        onRead: () => {
+          throw new AccessDeniedError("no read access");
+        },
+      });
+      const window = dynamicWindow(TimeSpan.minutes(2));
+      const points = h.subscribe(core.data[0].key, window, RAW);
+      await expect.poll(() => points.value().status, POLL).toMatchObject(DENIED);
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      const { length } = h.reads;
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      expect(h.reads).toHaveLength(length);
     });
-    const range = new TimeRange(START, START.add(TimeSpan.minutes(8)));
-    const window = staticWindow(range);
-    const points = subscribe(core.data[0].key, window, TILED);
-    try {
-      await expect
-        .poll(() => points.value().status.description, POLL)
-        .toBe("reduction rejected");
-      points.update(window, { ...TILED, view: range });
-      await sleep.sleep(TimeSpan.milliseconds(50));
-      expect(points.value().status).toMatchObject({
+
+    it("should keep a rejected tile's error until the request changes", async () => {
+      const core = createCore();
+      await using h = createPlot(core, {
+        onRead: () => {
+          if (h.reads.length === 1) throw new ValidationError("reduction rejected");
+        },
+      });
+      const points = h.subscribe(core.data[0].key, HOME, TILED);
+      const failure = {
         variant: "error",
         message: "Failed to read channel data",
         description: "reduction rejected",
-      });
-    } finally {
-      await close();
-    }
+      };
+      await expect.poll(() => points.value().status, POLL).toMatchObject(failure);
+      // A history change reads the other tiles again, and the reads succeed.
+      const { length } = h.reads;
+      h.store.invalidate(points.key);
+      await expect.poll(() => h.reads.length, POLL).toBeGreaterThan(length);
+      await sleep.sleep(QUIET);
+      expect(points.value().status).toMatchObject(failure);
+      const [{ tr }] = h.reads;
+      expect(h.reads.filter((r) => r.tr.equals(tr))).toHaveLength(1);
+      points.update(HOME, { ...TILED, view: minutes(0, 8) });
+      await sleep.sleep(QUIET);
+      expect(points.value().status).toMatchObject(failure);
+      points.update(HOME, { ...TILED, count: 200 });
+      await loads(points);
+    });
   });
 
-  it.each([
-    ["a zoomed view", { view: new TimeRange(START, START.add(TimeSpan.minutes(1))) }],
-    ["kept extremes", { aggregation: "average", extremesKept: true }],
-  ] as const)("should finish loading the tiles of %s", async (_, limit) => {
-    const core = createCore();
-    const { subscribe, close } = createPlot(core);
-    const window = staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8))));
-    const points = subscribe(core.data[0].key, window, { ...TILED, ...limit });
-    try {
-      await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+  describe("view", () => {
+    it.each([
+      ["a zoomed view", { view: minutes(0, 1) }],
+      ["kept extremes", { aggregation: "average", extremesKept: true }],
+    ] as const)("should finish loading the tiles of %s", async (_, limit) => {
+      const core = createCore();
+      await using h = createPlot(core);
+      const points = h.subscribe(core.data[0].key, HOME, { ...TILED, ...limit });
+      await loads(points);
       expect(points.value().series.length).toBeGreaterThan(0);
-    } finally {
-      await close();
-    }
-  });
+    });
 
-  it("should draw a view that reaches past a static window", async () => {
-    const core = createCore();
-    const { subscribe, close } = createPlot(core);
-    const range = new TimeRange(
-      START.add(TimeSpan.minutes(4)),
-      START.add(TimeSpan.minutes(6)),
-    );
-    const view = new TimeRange(
-      START.add(TimeSpan.minutes(2)),
-      START.add(TimeSpan.minutes(8)),
-    );
-    const points = subscribe(core.index.key, staticWindow(range), { ...TILED, view });
-    try {
-      await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+    it("should draw the whole window at once when a zoomed view leaves", async () => {
+      const core = createCore();
+      await using h = createPlot(core);
+      const points = h.subscribe(core.index.key, HOME, TILED);
+      await loads(points);
+      const whole = points.value().series.bounds;
+      points.update(HOME, { ...TILED, view: minutes(0, 1) });
+      expect(points.value().status.variant).toBe("loading");
+      await loads(points);
+      points.update(HOME, TILED);
+      expect(points.value().series.bounds).toEqual(whole);
+    });
+
+    it("should draw a view that reaches past a static window", async () => {
+      const core = createCore();
+      await using h = createPlot(core);
+      const range = minutes(4, 6);
+      const limit = { ...TILED, view: minutes(2, 8) };
+      const points = h.subscribe(core.index.key, staticWindow(range), limit);
+      await loads(points);
       const { lower, upper } = points.value().series.bounds;
       expect(lower).toBeLessThan(Number(range.start.valueOf()));
       expect(upper).toBeGreaterThan(Number(range.end.valueOf()));
-    } finally {
-      await close();
-    }
-  });
-
-  describe("bound", () => {
-    const range = new TimeRange(
-      START.add(TimeSpan.minutes(4)),
-      START.add(TimeSpan.minutes(6)),
-    );
-    const view = new TimeRange(START, START.add(TimeSpan.minutes(10)));
-    const bound = new TimeRange(START, START.add(TimeSpan.minutes(1)));
+    });
 
     it("should draw only the tiles that overlap its bound, each whole", async () => {
       const core = createCore();
-      const { subscribe, close } = createPlot(core);
-      const points = subscribe(core.index.key, staticWindow(range), {
-        ...TILED,
+      await using h = createPlot(core);
+      const window = staticWindow(minutes(4, 6));
+      const view = minutes(0, 10);
+      const bound = minutes(0, 1);
+      const points = h.subscribe(core.index.key, window, { ...TILED, view, bound });
+      await loads(points);
+      const level = grid.level(view);
+      const last = grid.tileRange({ level, tile: grid.tileAt(bound.end, level) });
+      const { upper } = points.value().series.bounds;
+      expect(upper).toBeGreaterThan(Number(bound.end.valueOf()));
+      expect(upper).toBeLessThan(Number(last.end.valueOf()));
+      // A bound that moves inside a tile reads none again.
+      const { length } = h.reads;
+      const moved = new TimeRange(bound.start, bound.end.add(TimeSpan.seconds(1)));
+      points.update(window, { ...TILED, view, bound: moved });
+      expect(points.value().status.variant).toBe("success");
+      await sleep.sleep(QUIET);
+      expect(h.reads).toHaveLength(length);
+    });
+  });
+
+  describe("pins", () => {
+    const span = TimeSpan.minutes(4);
+    const level = grid.level(minutes(0, 4));
+    const tile = grid.tileAt(START, level) + 1;
+    const { start } = grid.tileRange({ level, tile });
+    const home = new TimeRange(start, start.add(span));
+    // Returns the point limit of the tile, or of its part from a time on.
+    const pointLimit = (view: TimeRange, from?: TimeStamp): number =>
+      grid.pointLimit({
+        tile: { level, tile, ...(from != null && { start: from }) },
         view,
-        bound,
-      });
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const level = grid.level(view);
-        const last = grid.tileRange({ level, tile: grid.tileAt(bound.end, level) });
-        const { upper } = points.value().series.bounds;
-        expect(upper).toBeGreaterThan(Number(bound.end.valueOf()));
-        expect(upper).toBeLessThan(Number(last.end.valueOf()));
-      } finally {
-        await close();
-      }
-    });
-
-    it("should read no tile again when its bound moves inside a tile", async () => {
-      const core = createCore();
-      let reads = 0;
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        reads++;
-        return core.read(tr, keys, reduction);
-      });
-      const window = staticWindow(range);
-      const points = subscribe(core.index.key, window, { ...TILED, view, bound });
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const settled = reads;
-        const moved = new TimeRange(bound.start, bound.end.add(TimeSpan.seconds(1)));
-        points.update(window, { ...TILED, view, bound: moved });
-        expect(points.value().status.variant).toBe("success");
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(reads).toBe(settled);
-      } finally {
-        await close();
-      }
-    });
-  });
-
-  it("should evict the tiles it unpins past the budget", async () => {
-    const core = createCore();
-    const { store, subscribe, unsubscribe, close } = createPlot(core, undefined, {
-      budget: Size.bytes(1),
-    });
-    const key = core.data[0].key;
-    const span = TimeSpan.minutes(4);
-    const level = grid.level(new TimeRange(START, START.add(span)));
-    const at = grid.tileAt(START, level) + 1;
-    const { start } = grid.tileRange({ level, tile: at });
-    const home = new TimeRange(start, start.add(span));
-    const pointLimit = grid.pointLimit({
-      tile: { level, tile: at },
-      view: home,
-      points: TILED.count,
-      drawn: TILED.aggregation,
-      aggregation: TILED.aggregation,
-    });
-    const tile = cacheTile.storeKey({
-      key,
-      level,
-      tile: at,
-      pointLimit,
-      aggregation: TILED.aggregation,
-    });
-    try {
-      const points = subscribe(key, staticWindow(home), TILED);
-      await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-      expect(store.get(tile)?.pins).toBe(1);
-      unsubscribe(points);
-      expect(store.get(tile)).toBeUndefined();
-    } finally {
-      await close();
-    }
-  });
-
-  it("should release the raw blocks the window moves past", async () => {
-    const core = createCore();
-    const { store, subscribe, close } = createPlot(core, undefined, {
-      budget: Size.bytes(1),
-    });
-    const key = core.index.key;
-    const span = TimeSpan.seconds(10);
-    const first = cacheBlock.rawTile(core.now().sub(span));
-    const points = subscribe(key, dynamicWindow(span), RAW);
-    try {
-      await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-      expect(store.findRaw(key, first)).toBeDefined();
-      for (let i = 0; i < 6; i++) {
-        core.advance(TimeSpan.seconds(30));
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-      }
-      await expect.poll(() => store.findRaw(key, first), POLL).toBeUndefined();
-    } finally {
-      await close();
-    }
-  });
-
-  it("should reduce the tile that raw samples cut at the group size of the tile before it", async () => {
-    const core = new SyntheticCore({
-      rate: Rate.hz(5000),
-      start: START,
-      now: START.add(TimeSpan.minutes(4)),
-    });
-    const { joins, subscribe, close } = createPlot(core);
-    const key = core.data[0].key;
-    const points = subscribe(key, dynamicWindow(TimeSpan.minutes(4)), TILED);
-    try {
-      await expect.poll(() => joins.joined(key), POLL).toBe(true);
-      // Moves the floor into a raw block, so the tile before it is cut.
-      for (let i = 0; i < 150; i++) {
-        core.advance(TimeSpan.milliseconds(100));
-        await sleep.sleep(TimeSpan.milliseconds(1));
-      }
-      const [whole, cut] = points
-        .value()
-        .series.series.filter((s) => s.alignmentMultiple > 1n)
-        .sort((a, b) => TimeRange.sort(a.timeRange, b.timeRange))
-        .slice(-2);
-      expect(cut.timeRange.span.lessThan(grid.tileSpan(cacheBlock.RAW_LEVEL))).toBe(
-        true,
-      );
-      const ratio = Number(cut.alignmentMultiple) / Number(whole.alignmentMultiple);
-      expect(ratio).toBeGreaterThan(0.9);
-    } finally {
-      await close();
-    }
-  });
-
-  it("should never pin a cached tile for a cut tile at its position", async () => {
-    const core = createCore();
-    const { store, subscribe, unsubscribe, close } = createPlot(core);
-    const key = core.data[0].key;
-    const span = TimeSpan.minutes(4);
-    const level = grid.level(new TimeRange(START, START.add(span)));
-    const at = grid.tileAt(START, level) + 1;
-    const { start } = grid.tileRange({ level, tile: at });
-    const home = new TimeRange(start, start.add(span));
-    const pointLimit = grid.pointLimit({
-      tile: { level, tile: at },
-      view: home,
-      points: TILED.count,
-      drawn: TILED.aggregation,
-      aggregation: TILED.aggregation,
-    });
-    const uncut = cacheTile.storeKey({
-      key,
-      level,
-      tile: at,
-      pointLimit,
-      aggregation: TILED.aggregation,
-    });
-    try {
-      const whole = subscribe(key, staticWindow(home), TILED);
-      await expect.poll(() => whole.value().status.variant, POLL).toBe("success");
-      unsubscribe(whole);
-      expect(store.get(uncut)?.pins).toBe(0);
-      const shift = TimeSpan.seconds(1);
-      const shifted = new TimeRange(home.start.add(shift), home.end.add(shift));
-      // The cut keeps the whole tile's key, so only the cut check stops the pin.
-      const cutLimit = grid.pointLimit({
-        tile: { level, tile: at, start: shifted.start },
-        view: shifted,
         points: TILED.count,
         drawn: TILED.aggregation,
         aggregation: TILED.aggregation,
       });
-      expect(cutLimit).toBe(pointLimit);
-      const cut = subscribe(key, staticWindow(shifted), TILED);
-      await expect.poll(() => cut.value().status.variant, POLL).toBe("success");
-      expect(store.get(uncut)?.pins).toBe(0);
-    } finally {
-      await close();
-    }
+    const tileKey = (key: channel.Key): string =>
+      cacheTile.storeKey({
+        key,
+        level,
+        tile,
+        pointLimit: pointLimit(home),
+        aggregation: TILED.aggregation,
+      });
+
+    it("should evict the tiles it unpins past the budget", async () => {
+      const core = createCore();
+      await using h = createPlot(core, { store: { budget: Size.bytes(1) } });
+      const points = h.subscribe(core.data[0].key, staticWindow(home), TILED);
+      await loads(points);
+      expect(h.store.get(tileKey(points.key))?.pins).toBe(1);
+      h.unsubscribe(points);
+      expect(h.store.get(tileKey(points.key))).toBeUndefined();
+    });
+
+    it("should release the raw blocks the window moves past", async () => {
+      const core = createCore();
+      await using h = createPlot(core, { store: { budget: Size.bytes(1) } });
+      const key = core.index.key;
+      const window = TimeSpan.seconds(10);
+      const first = cacheBlock.rawTile(core.now().sub(window));
+      const points = h.subscribe(key, dynamicWindow(window), RAW);
+      await loads(points);
+      expect(h.store.findRaw(key, first)).toBeDefined();
+      for (let i = 0; i < 6; i++) {
+        core.advance(TimeSpan.seconds(30));
+        await loads(points);
+      }
+      await expect.poll(() => h.store.findRaw(key, first), POLL).toBeUndefined();
+    });
+
+    it("should never pin a cached tile for a cut tile at its position", async () => {
+      const core = createCore();
+      await using h = createPlot(core);
+      const key = core.data[0].key;
+      const whole = h.subscribe(key, staticWindow(home), TILED);
+      await loads(whole);
+      h.unsubscribe(whole);
+      expect(h.store.get(tileKey(key))?.pins).toBe(0);
+      const shift = TimeSpan.seconds(1);
+      const shifted = new TimeRange(home.start.add(shift), home.end.add(shift));
+      // The cut keeps the whole tile's key, so only the cut check stops the pin.
+      expect(pointLimit(shifted, shifted.start)).toBe(pointLimit(home));
+      const cut = h.subscribe(key, staticWindow(shifted), TILED);
+      await loads(cut);
+      expect(h.store.get(tileKey(key))?.pins).toBe(0);
+    });
   });
 
   describe("time", () => {
-    const home = new TimeRange(START, START.add(TimeSpan.minutes(8)));
-    const raw = new TimeRange(START, START.add(TimeSpan.seconds(30)));
-
-    it("should give each raw series the stamps of its samples", async () => {
-      const core = createCore();
-      const { joins, subscribe, close } = createPlot(core);
-      const key = core.data[0].key;
-      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), RAW);
-      try {
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.seconds(1));
-        // The newest sample's span ends 1ns after its stamp, a period before now.
-        const newest = core.now().valueOf() - PERIOD + 1n;
-        await expect.poll(() => points.value().end?.valueOf(), POLL).toBe(newest);
-        const { series, time } = points.value();
-        expect(series.length).toBeGreaterThan(100);
-        expect(time?.series).toHaveLength(series.series.length);
-        series.series.forEach((s, i) =>
-          expect(pairs(key, s, time!.series[i])).toBe(true),
-        );
-      } finally {
-        await close();
-      }
+    it.each([
+      ["an index", false],
+      ["a clock that is not an index", true],
+    ])("should give each raw sample its stamp on %s", async (_, clockOnly) => {
+      const core = createCore({ clockOnly });
+      await using h = createPlot(core);
+      const { key } = core.data[0];
+      const points = h.subscribe(key, LIVE, RAW);
+      await h.joined(key);
+      const read = points.value().series.length;
+      core.advance(TimeSpan.seconds(1));
+      // The newest sample's span ends 1 ns after its stamp, a period before now.
+      const newest = core.now().valueOf() - PERIOD;
+      await endsAt(points, new TimeStamp(newest + 1n));
+      const { series, time } = points.value();
+      expect(series.length).toBeGreaterThan(Math.max(read, 100));
+      series.series.forEach((s) => expect(s.clock).toBe(core.index.key));
+      expectTimed(key, points.value());
+      expect(time?.series.at(-1)?.at(-1)).toBe(newest);
     });
 
     it("should grow the time of the series that the stream grows", async () => {
       const core = createCore();
-      const { store, joins, subscribe, close } = createPlot(core);
+      await using h = createPlot(core);
       const key = core.data[0].key;
-      const window = dynamicWindow(TimeSpan.seconds(30));
       // The index joins first, so the data's buffer starts inside the index's buffer.
-      subscribe(core.index.key, window, RAW);
-      const servesBuffer = (points: cachePlot.Plot): boolean =>
-        points.value().series.series.at(-1) === leadingOf(store, key);
-      try {
-        await expect.poll(() => joins.joined(core.index.key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        const points = subscribe(key, window, RAW);
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => servesBuffer(points), POLL).toBe(true);
-        const before = points.value();
-        core.advance(TimeSpan.milliseconds(100));
-        await expect
-          .poll(() => points.value().series.length, POLL)
-          .toBe(before.series.length + 10);
-        const { series, time } = points.value();
-        expect(series).toBe(before.series);
-        series.series.forEach((s, i) =>
-          expect(pairs(key, s, time!.series[i])).toBe(true),
-        );
-      } finally {
-        await close();
-      }
+      h.subscribe(core.index.key, LIVE, RAW);
+      await h.joined(core.index.key);
+      core.advance(TimeSpan.milliseconds(100));
+      const points = h.subscribe(key, LIVE, RAW);
+      await h.joined(key);
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => h.servesBuffer(points), POLL).toBe(true);
+      const { series, time } = points.value();
+      const { length } = series;
+      const grown = time!.series.at(-1)!;
+      const stamps = grown.length;
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => points.value().series.length, POLL).toBe(length + 10);
+      expect(points.value().series).toBe(series);
+      expect(points.value().time?.series.at(-1)).toBe(grown);
+      expect(grown).toHaveLength(stamps + 10);
+      expectTimed(key, points.value());
     });
 
-    it("should keep the time of the series that the stream grows", async () => {
+    it.each([
+      ["raw samples", staticWindow(minutes(0, 0.5)), RAW],
+      ["tiles", HOME, TILED],
+    ])("should time an index channel by its own %s", async (_, window, limit) => {
       const core = createCore();
-      const { store, joins, subscribe, close } = createPlot(core);
-      const key = core.data[0].key;
-      const window = dynamicWindow(TimeSpan.seconds(30));
-      // The index joins first, so the data's buffer starts inside the index's buffer.
-      subscribe(core.index.key, window, RAW);
-      const servesBuffer = (points: cachePlot.Plot): boolean =>
-        points.value().series.series.at(-1) === leadingOf(store, key);
-      try {
-        await expect.poll(() => joins.joined(core.index.key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        const points = subscribe(key, window, RAW);
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => servesBuffer(points), POLL).toBe(true);
-        const before = points.value().time?.series.at(-1);
-        expect(before).toBeDefined();
-        core.advance(TimeSpan.milliseconds(100));
-        await expect
-          .poll(() => points.value().time?.series.at(-1)?.length, POLL)
-          .toBe(before!.length + 10);
-        expect(points.value().time?.series.at(-1)).toBe(before);
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const [index, data] = [core.index.key, core.data[0].key].map((key) =>
+        h.subscribe(key, window, limit),
+      );
+      await expect
+        .poll(() => [index, data].map((p) => p.value().status.variant), POLL)
+        .toEqual(["success", "success"]);
+      const { series, time } = index.value();
+      expect(series.length).toBeGreaterThan(0);
+      expect(time?.series).toHaveLength(series.series.length);
+      time!.series.forEach((t, i) => expect(t).toBe(series.series[i]));
+      expect(Array.from(data.value().time!)).toEqual(Array.from(series));
     });
 
-    it("should time an index channel by its own series", async () => {
-      const core = createCore();
-      const { subscribe, close } = createPlot(core);
-      const points = subscribe(core.index.key, staticWindow(raw), RAW);
-      try {
-        await expect.poll(() => points.value().series.length, POLL).toBe(3000);
-        const { series, time } = points.value();
-        expect(time?.series).toHaveLength(series.series.length);
-        time!.series.forEach((t, i) => expect(t).toBe(series.series[i]));
-      } finally {
-        await close();
-      }
-    });
-
-    it("should give each tile series the stamps that its read reduced with it", async () => {
-      const core = createCore();
-      const { subscribe, close } = createPlot(core);
-      const data = subscribe(core.data[0].key, staticWindow(home), TILED);
-      const index = subscribe(core.index.key, staticWindow(home), TILED);
-      try {
-        await expect.poll(() => data.value().status.variant, POLL).toBe("success");
-        await expect.poll(() => index.value().status.variant, POLL).toBe("success");
-        const { series, time, stretches } = data.value();
-        expect(series.length).toBeGreaterThan(0);
-        expect(time?.series.map((t) => t.length)).toEqual(
-          series.series.map((s) => s.length),
-        );
-        expect(Array.from(time!)).toEqual(Array.from(index.value().series));
-        expect(stretches).toEqual(series.series.map(() => 1n));
-      } finally {
-        await close();
-      }
+    it.each([
+      ["an index", false],
+      ["a clock that is not an index", true],
+    ])("should give each tile sample its stamp on %s", async (_, clockOnly) => {
+      const core = createCore({ clockOnly });
+      await using h = createPlot(core);
+      const points = h.subscribe(core.data[0].key, HOME, TILED);
+      await loads(points);
+      const { series, time, stretches } = points.value();
+      expect(series.series.some((s) => s.alignmentMultiple > 1n)).toBe(true);
+      series.series.forEach((s) => expect(s.clock).toBe(core.index.key));
+      expect(stretches).toEqual(series.series.map(() => 1n));
+      expect(time?.series.map((t) => t.length)).toEqual(
+        series.series.map((s) => s.length),
+      );
+      // The Core reduces the stamps of the clock with each tile of the channel.
+      const stamps = h
+        .tileReads()
+        .flatMap(({ tr, reduction }) => [
+          ...core.read(tr, [core.index.key], reduction).get(core.index.key),
+        ]);
+      expect(Array.from(time!)).toEqual(stamps.sort((a, b) => Number(a) - Number(b)));
     });
 
     it("should leave out the time of a tile whose read is untimed", async () => {
       const core = createCore();
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) =>
-        core.read(tr, keys, reduction),
+      await using h = createPlot(core, { timed: false });
+      const points = h.subscribe(
+        core.data[0].key,
+        dynamicWindow(TimeSpan.minutes(8)),
+        TILED,
       );
-      const points = subscribe(core.data[0].key, staticWindow(home), TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().series.length).toBeGreaterThan(0);
-        expect(points.value().time).toBeUndefined();
-      } finally {
-        await close();
-      }
+      await loads(points);
+      await h.joined(points.key);
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => h.servesBuffer(points), POLL).toBe(true);
+      const { series } = points.value();
+      const { length } = series;
+      core.advance(TimeSpan.milliseconds(100));
+      // A poll of the value would retry a throw, so this one polls the held series.
+      await expect.poll(() => series.length, POLL).toBe(length + 10);
+      expect(points.value().series).toBe(series);
+      expect(points.value().time).toBeUndefined();
     });
 
-    it("should give a waiting join's held samples their stamps", async () => {
-      const core = createCore();
-      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-      const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
-        if (reduction == null) await gate;
-        return await core.readTimed(tr, keys, reduction);
-      });
-      const key = core.data[0].key;
-      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), RAW);
-      try {
-        await expect.poll(() => core.streams(key), POLL).toBe(true);
-        core.advance(TimeSpan.seconds(2));
-        await expect.poll(() => points.value().series.length, POLL).toBe(200);
-        const { series, time } = points.value();
-        expect(time?.series).toHaveLength(series.series.length);
-        series.series.forEach((s, i) =>
-          expect(pairs(key, s, time!.series[i])).toBe(true),
-        );
-      } finally {
-        release();
-        await close();
-      }
-    });
-  });
-
-  describe("clock that is not an index", () => {
-    const createClockOnly = (): SyntheticCore =>
-      new SyntheticCore({
-        rate: Rate.hz(100),
-        start: START,
-        now: START.add(TimeSpan.minutes(10)),
-        clockOnly: true,
-      });
-
-    it("should draw history and streamed samples with the stamps of their clock", async () => {
-      const core = createClockOnly();
-      const { joins, subscribe, close } = createPlot(core);
-      const { key } = core.data[0];
-      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), RAW);
-      try {
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        const read = points.value().series.length;
-        core.advance(TimeSpan.seconds(1));
-        await expect
-          .poll(() => points.value().series.length, POLL)
-          .toBeGreaterThan(read);
-        const { series, time } = points.value();
-        expect(time?.length).toBe(series.length);
-        series.series.forEach((s, i) => {
-          expect(s.clock).toBe(core.index.key);
-          expect(pairs(key, s, time!.series[i])).toBe(true);
-        });
-        expect(Number(time!.series.at(-1)!.at(-1))).toBe(
-          Number(core.now().valueOf() - PERIOD),
-        );
-      } finally {
-        await close();
-      }
-    });
-  });
-
-  describe("alignment space", () => {
-    it("should name the space of reduced tiles by their clock and number", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(100),
-        start: START,
-        now: START.add(TimeSpan.minutes(10)),
-        clockOnly: true,
-      });
-      const { subscribe, close } = createPlot(core);
-      const range = new TimeRange(START, START.add(TimeSpan.minutes(8)));
-      const points = subscribe(core.data[0].key, staticWindow(range), TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const { series, stretches } = points.value();
-        expect(series.series.some((s) => s.alignmentMultiple > 1n)).toBe(true);
-        expect(series.series.map((s) => s.clock)).toEqual(
-          series.series.map(() => core.index.key),
-        );
-        expect(stretches).toEqual(series.series.map(() => 1n));
-      } finally {
-        await close();
-      }
-    });
-  });
-
-  describe("stretches", () => {
     it("should start a new stretch where a new writer starts", async () => {
       const core = createCore();
-      const { joins, subscribe, close } = createPlot(core);
+      await using h = createPlot(core);
       const key = core.data[0].key;
-      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), RAW);
-      try {
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.seconds(1));
-        core.restart();
-        core.advance(TimeSpan.seconds(1));
-        await expect.poll(() => points.value().stretches?.at(-1), POLL).toBe(2n);
-        const { series, stretches, time } = points.value();
-        expect(stretches).toHaveLength(series.series.length);
-        expect(stretches?.[0]).toBe(1n);
-        expect(stretches).toEqual([...stretches!].sort((a, b) => Number(a - b)));
-        series.series.forEach((s, i) =>
-          expect(pairs(key, s, time!.series[i])).toBe(true),
-        );
-      } finally {
-        await close();
-      }
+      const points = h.subscribe(key, LIVE, RAW);
+      await h.joined(key);
+      core.advance(TimeSpan.seconds(1));
+      core.restart();
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => points.value().stretches?.at(-1), POLL).toBe(2n);
+      const { series, stretches } = points.value();
+      expect(stretches).toHaveLength(series.series.length);
+      expect(stretches?.[0]).toBe(1n);
+      expect(stretches).toEqual([...stretches!].sort((a, b) => Number(a - b)));
+      expectTimed(key, points.value());
     });
   });
 
   describe("neighbors", () => {
-    // One sample every 2 s, as the Core's metrics write them.
-    const createSparse = (): SyntheticCore =>
-      new SyntheticCore({
-        rate: Rate.hz(0.5),
-        start: START,
-        now: START.add(TimeSpan.minutes(10)),
-      });
     const at = (i: number): TimeStamp => START.add(TimeSpan.seconds(2 * i));
-    const home = staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8))));
     // A view between samples 100 and 101 that no tile of its level holds a sample of.
     const between = new TimeRange(
       at(100).add(TimeSpan.milliseconds(500)),
       at(100).add(TimeSpan.milliseconds(1500)),
     );
+    const BETWEEN = { ...TILED, view: between };
+    // One sample every 2 s, as the Core's metrics write them.
+    const createSparse = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
+      createCore({ rate: Rate.hz(0.5), ...props });
     const stamps = (points: cachePlot.Plot): bigint[] =>
       Array.from(points.value().series, (s) => s as bigint);
-    // Counts the reads of the samples nearest the tiles, which no other read of a
-    // window that does not stream makes.
-    const createCounted = (core: SyntheticCore) => {
-      const reads = { latest: 0, earliest: 0 };
-      const points = createPlot(
-        core,
-        undefined,
-        undefined,
-        undefined,
-        async (keys, count, tr) => {
-          reads.latest++;
-          return await core.readLatestTimed(keys, count, tr);
-        },
-        async (keys, count, tr) => {
-          reads.earliest++;
-          return await core.readEarliestTimed(keys, count, tr);
-        },
-      );
-      return { ...points, reads };
-    };
+    // Waits until the plot draws only the samples of the numbers.
+    const draws = async (points: cachePlot.Plot, ...samples: number[]): Promise<void> =>
+      await expect
+        .poll(() => stamps(points), POLL)
+        .toEqual(samples.map((i) => at(i).valueOf()));
 
-    it("should draw the samples on each side of a view between two samples", async () => {
+    it("should draw the values, times, and stretch of the samples on each side", async () => {
       const core = createSparse();
-      const { subscribe, close } = createPlot(core);
-      const points = subscribe(core.index.key, home, { ...TILED, view: between });
-      try {
-        await expect
-          .poll(() => stamps(points), POLL)
-          .toEqual([at(100).valueOf(), at(101).valueOf()]);
-      } finally {
-        await close();
-      }
-    });
-
-    it("should draw the values, times, and stretch of a data channel's samples", async () => {
-      const core = createSparse();
-      const { subscribe, close } = createPlot(core);
+      await using h = createPlot(core);
       const { key } = core.data[0];
-      const points = subscribe(key, home, { ...TILED, view: between });
-      try {
-        await expect.poll(() => points.value().series.length, POLL).toBe(2);
-        const { series, time, stretches } = points.value();
-        const stored = core.read(new TimeRange(at(100), at(102)), [key]).get(key);
-        expect(Array.from(series)).toEqual(Array.from(stored));
-        expect(Array.from(time!, (t) => t as bigint)).toEqual([
-          at(100).valueOf(),
-          at(101).valueOf(),
-        ]);
-        const stretch = cacheBlock.domainOf(stored.series[0].alignment);
-        expect(stretches).toEqual([stretch, stretch]);
-        series.series.forEach((s, i) => {
-          expect(s.timeRange).toEqual(time!.series[i].timeRange);
-          expect(s.timeRange.span.valueOf()).toBe(1n);
-        });
-      } finally {
-        await close();
-      }
+      const points = h.subscribe(key, HOME, BETWEEN);
+      await expect.poll(() => points.value().series.length, POLL).toBe(2);
+      const { series, time, stretches } = points.value();
+      const stored = core.read(new TimeRange(at(100), at(102)), [key]).get(key);
+      expect(Array.from(series)).toEqual(Array.from(stored));
+      expect(Array.from(time!, (t) => t as bigint)).toEqual([
+        at(100).valueOf(),
+        at(101).valueOf(),
+      ]);
+      const stretch = cacheBlock.domainOf(stored.series[0].alignment);
+      expect(stretches).toEqual([stretch, stretch]);
+      series.series.forEach((s, i) => {
+        expect(s.timeRange).toEqual(time!.series[i].timeRange);
+        expect(s.timeRange.span.valueOf()).toBe(1n);
+      });
     });
 
     it("should join the tiles to the nearest samples past them", async () => {
       const core = createCore();
-      const { subscribe, close } = createPlot(core);
+      await using h = createPlot(core);
       const { key } = core.data[0];
       const view = new TimeRange(
         START.add(TimeSpan.seconds(123)),
@@ -1955,312 +1379,184 @@ describe("Plot", () => {
         level,
         tile: grid.tileAt(view.end.sub(TimeSpan.nanoseconds(1)), level),
       });
+      const index = core.index.key;
       const before = core
-        .readLatest([core.index.key], 1, new TimeRange(TimeStamp.MIN, first.start))
-        .get(core.index.key)
+        .readLatest([index], 1, new TimeRange(TimeStamp.MIN, first.start))
+        .get(index)
         .at(-1) as bigint;
       const after = core
-        .readEarliest([core.index.key], 1, new TimeRange(last.end, TimeStamp.MAX))
-        .get(core.index.key)
+        .readEarliest([index], 1, new TimeRange(last.end, TimeStamp.MAX))
+        .get(index)
         .at(0) as bigint;
-      const range = new TimeRange(START, START.add(TimeSpan.minutes(8)));
-      const points = subscribe(key, staticWindow(range), { ...TILED, view });
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const { series, time } = points.value();
-        const times = time!.series;
-        expect(Array.from(times[0], (t) => t as bigint)).toEqual([before]);
-        expect(Array.from(times.at(-1)!, (t) => t as bigint)).toEqual([after]);
-        expect(before).toBeLessThan(first.start.valueOf());
-        expect(after).toBeGreaterThanOrEqual(last.end.valueOf());
-        expect(pairs(key, series.series[0], times[0])).toBe(true);
-        expect(pairs(key, series.series.at(-1)!, times.at(-1)!)).toBe(true);
-      } finally {
-        await close();
-      }
+      expect(before).toBeLessThan(first.start.valueOf());
+      expect(after).toBeGreaterThanOrEqual(last.end.valueOf());
+      const points = h.subscribe(key, HOME, { ...TILED, view });
+      await loads(points);
+      const { series, time } = points.value();
+      expect(Array.from(time!.series[0])).toEqual([before]);
+      expect(Array.from(time!.series.at(-1)!)).toEqual([after]);
+      expectPair(key, series.series[0], time!.series[0]);
+      expectPair(key, series.series.at(-1)!, time!.series.at(-1)!);
     });
 
     it("should read the nearest samples once while the view moves inside its tiles", async () => {
       const core = createSparse();
-      const { subscribe, reads, close } = createCounted(core);
+      await using h = createPlot(core);
       const limitAt = (offset: TimeSpan): framer.PlotLimit => ({
         ...TILED,
         view: new TimeRange(between.start.add(offset), between.end.add(offset)),
       });
-      const points = subscribe(core.index.key, home, limitAt(TimeSpan.ZERO));
-      try {
-        await expect.poll(() => stamps(points).length, POLL).toBe(2);
-        expect(reads).toEqual({ latest: 1, earliest: 1 });
-        const value = points.value();
-        for (let i = 1; i <= 10; i++) {
-          points.update(home, limitAt(TimeSpan.microseconds(i)));
-          expect(points.value()).toBe(value);
-        }
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(reads).toEqual({ latest: 1, earliest: 1 });
-        points.update(home, limitAt(TimeSpan.seconds(10)));
-        await expect
-          .poll(() => stamps(points), POLL)
-          .toEqual([at(105).valueOf(), at(106).valueOf()]);
-        expect(reads).toEqual({ latest: 2, earliest: 2 });
-      } finally {
-        await close();
+      const points = h.subscribe(core.index.key, HOME, BETWEEN);
+      await draws(points, 100, 101);
+      const value = points.value();
+      for (let i = 1; i <= 10; i++) {
+        points.update(HOME, limitAt(TimeSpan.microseconds(i)));
+        expect(points.value()).toBe(value);
       }
+      await sleep.sleep(QUIET);
+      expect([h.latest.length, h.earliest.length]).toEqual([1, 1]);
+      points.update(HOME, limitAt(TimeSpan.seconds(10)));
+      await draws(points, 105, 106);
+      expect([h.latest.length, h.earliest.length]).toEqual([2, 2]);
     });
 
     it("should read no nearest samples for a static window with no view", async () => {
       const core = createSparse();
-      const { subscribe, reads, close } = createCounted(core);
-      const points = subscribe(core.index.key, home, TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(reads).toEqual({ latest: 0, earliest: 0 });
-        expect(stamps(points)[0]).toBe(START.valueOf());
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const points = h.subscribe(core.index.key, HOME, TILED);
+      await loads(points);
+      await sleep.sleep(QUIET);
+      expect([...h.latest, ...h.earliest]).toEqual([]);
+      expect(stamps(points)[0]).toBe(START.valueOf());
     });
 
     it("should read no nearest samples for a live window with no view", async () => {
       // An xy line sends no view. One sample an hour, so the window reaches past the
       // raw samples at its edge, and the sample before its first tile is an hour old.
       const newest = START.add(TimeSpan.hours(9));
-      const core = new SyntheticCore({
+      const core = createCore({
         rate: Rate.hz(1 / 3600),
-        start: START,
         now: newest.add(TimeSpan.minutes(5)),
       });
-      // The newest stored sample of a dynamic window reads over all time.
-      const reads: TimeRange[] = [];
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        undefined,
-        undefined,
-        async (keys, count, tr) => {
-          if (!tr.equals(TimeRange.MAX)) reads.push(tr);
-          return await core.readLatestTimed(keys, count, tr);
-        },
-        async (keys, count, tr) => {
-          reads.push(tr);
-          return await core.readEarliestTimed(keys, count, tr);
-        },
-      );
-      const points = subscribe(core.index.key, dynamicWindow(TimeSpan.minutes(10)), {
+      await using h = createPlot(core);
+      const points = h.subscribe(core.index.key, dynamicWindow(TimeSpan.minutes(10)), {
         ...TILED,
         aggregation: "decimate",
       });
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(reads).toEqual([]);
-        expect(stamps(points)).toEqual([newest.valueOf()]);
-      } finally {
-        await close();
-      }
+      await loads(points);
+      await sleep.sleep(QUIET);
+      // The newest stored sample of a dynamic window reads over all time.
+      expect(h.latest).toEqual([TimeRange.MAX]);
+      expect(h.earliest).toEqual([]);
+      expect(stamps(points)).toEqual([newest.valueOf()]);
     });
 
     it("should draw no nearest sample from outside the bound", async () => {
       const core = createSparse();
-      const { subscribe, reads, close } = createCounted(core);
+      await using h = createPlot(core);
       const boundFrom = (start: TimeStamp): framer.PlotLimit => ({
-        ...TILED,
-        view: between,
+        ...BETWEEN,
         bound: new TimeRange(start, between.end),
       });
-      const points = subscribe(core.index.key, home, boundFrom(at(100)));
-      try {
-        await expect.poll(() => stamps(points), POLL).toEqual([at(100).valueOf()]);
-        // The bound moves inside the tiles, so the sample before them leaves it.
-        points.update(home, boundFrom(at(100).add(TimeSpan.milliseconds(1))));
-        expect(stamps(points)).toEqual([]);
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(reads).toEqual({ latest: 1, earliest: 1 });
-      } finally {
-        await close();
-      }
+      const points = h.subscribe(core.index.key, HOME, boundFrom(at(100)));
+      await draws(points, 100);
+      // The bound moves inside the tiles, so the sample before them leaves it.
+      points.update(HOME, boundFrom(at(100).add(TimeSpan.milliseconds(1))));
+      expect(stamps(points)).toEqual([]);
+      await sleep.sleep(QUIET);
+      expect([h.latest.length, h.earliest.length]).toEqual([1, 1]);
     });
 
     it("should read a nearest sample again after a history change", async () => {
       const core = createSparse();
-      const { store, subscribe, close } = createPlot(core);
-      const key = core.index.key;
-      const points = subscribe(key, home, { ...TILED, view: between });
-      try {
-        await expect
-          .poll(() => stamps(points), POLL)
-          .toEqual([at(100).valueOf(), at(101).valueOf()]);
-        const from = at(101);
-        core.truncate(from);
-        store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
-        await expect.poll(() => stamps(points), POLL).toEqual([at(100).valueOf()]);
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const points = h.subscribe(core.index.key, HOME, BETWEEN);
+      await draws(points, 100, 101);
+      core.truncate(at(101));
+      h.store.invalidate(points.key, new TimeRange(at(101), TimeStamp.MAX));
+      await draws(points, 100);
     });
 
     it("should read a nearest sample again after a history change during its read", async () => {
       const core = createSparse();
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-      let reads = 0;
-      const { store, subscribe, close } = createPlot(
-        core,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        async (keys, count, tr) => {
-          // The first read gets the samples from before the change, as a read that
-          // the change races does.
-          const first = ++reads === 1;
-          const frame = await core.readEarliestTimed(keys, count, tr);
-          if (first) await gate;
-          return frame;
+      await using h = createPlot(core, {
+        // The first read holds the samples from before the change, as a read that the
+        // change races does.
+        onEarliest: async () => {
+          if (h.earliest.length === 1) await gate;
         },
-      );
-      const key = core.index.key;
-      const points = subscribe(key, home, { ...TILED, view: between });
-      try {
-        await expect.poll(() => reads, POLL).toBe(1);
-        const from = at(101);
-        core.truncate(from);
-        store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
-        release();
-        await expect.poll(() => stamps(points), POLL).toEqual([at(100).valueOf()]);
-        expect(reads).toBe(2);
-      } finally {
-        await close();
-      }
+      });
+      const points = h.subscribe(core.index.key, HOME, BETWEEN);
+      await expect.poll(() => h.earliest.length, POLL).toBe(1);
+      await sleep.sleep(DEBOUNCE);
+      core.truncate(at(101));
+      h.store.invalidate(points.key, new TimeRange(at(101), TimeStamp.MAX));
+      release();
+      await draws(points, 100);
+      expect(h.earliest).toHaveLength(2);
     });
 
     it("should read no nearest sample while the view settles", async () => {
       const core = createSparse();
-      const { subscribe, reads, close } = createCounted(core);
-      const points = subscribe(core.index.key, home, {
-        ...TILED,
-        view: between,
-        settling: true,
-      });
-      try {
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(reads).toEqual({ latest: 0, earliest: 0 });
-        points.update(home, { ...TILED, view: between });
-        await expect
-          .poll(() => stamps(points), POLL)
-          .toEqual([at(100).valueOf(), at(101).valueOf()]);
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const points = h.subscribe(core.index.key, HOME, { ...BETWEEN, settling: true });
+      await sleep.sleep(QUIET);
+      expect([...h.latest, ...h.earliest]).toEqual([]);
+      points.update(HOME, BETWEEN);
+      await draws(points, 100, 101);
     });
 
     it("should draw the nearest samples in a read that keeps extremes", async () => {
       const core = createSparse();
-      const { subscribe, close } = createPlot(core);
-      const points = subscribe(core.data[0].key, home, {
-        ...TILED,
-        view: between,
-        extremesKept: true,
-      });
-      try {
-        await expect.poll(() => points.value().series.length, POLL).toBe(2);
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core);
+      const limit = { ...BETWEEN, extremesKept: true };
+      const points = h.subscribe(core.data[0].key, HOME, limit);
+      await expect.poll(() => points.value().series.length, POLL).toBe(2);
     });
 
     it("should draw the nearest samples once a failed read retries", async () => {
       const core = createSparse();
-      let failed = false;
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        async (keys, count, tr) => {
-          if (!failed) {
-            failed = true;
-            throw new Error("connection reset");
-          }
-          return await core.readEarliestTimed(keys, count, tr);
+      await using h = createPlot(core, {
+        onEarliest: () => {
+          if (h.earliest.length === 1) throw new Error("connection reset");
         },
-      );
-      const points = subscribe(core.index.key, home, { ...TILED, view: between });
-      try {
-        await expect
-          .poll(() => stamps(points), POLL)
-          .toEqual([at(100).valueOf(), at(101).valueOf()]);
-        expect(failed).toBe(true);
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-      } finally {
-        await close();
-      }
+      });
+      const points = h.subscribe(core.index.key, HOME, BETWEEN);
+      await draws(points, 100, 101);
+      expect(h.earliest).toHaveLength(2);
+      await loads(points);
     });
 
     it("should draw no nearest sample of a channel the Core cannot read", async () => {
       const core = createSparse();
-      const reads = { latest: 0, earliest: 0 };
-      const unsupported = (side: keyof typeof reads) => async (): Promise<never> => {
-        reads[side]++;
+      const refuse = (): never => {
         throw new UnsupportedError("cannot open iterator on virtual channel");
       };
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        undefined,
-        undefined,
-        unsupported("latest"),
-        unsupported("earliest"),
-      );
-      const points = subscribe(core.index.key, home, { ...TILED, view: between });
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(stamps(points)).toEqual([]);
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(reads).toEqual({ latest: 1, earliest: 1 });
-      } finally {
-        await close();
-      }
+      await using h = createPlot(core, { onLatest: refuse, onEarliest: refuse });
+      const points = h.subscribe(core.index.key, HOME, BETWEEN);
+      await loads(points);
+      expect(stamps(points)).toEqual([]);
+      await sleep.sleep(QUIET);
+      expect([h.latest.length, h.earliest.length]).toEqual([1, 1]);
     });
 
     it("should stop reading a nearest sample once a read is denied", async () => {
       const core = createSparse();
-      let reads = 0;
-      const { subscribe, close } = createPlot(
-        core,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        async () => {
-          reads++;
+      await using h = createPlot(core, {
+        onEarliest: () => {
           throw new AccessDeniedError("no read access");
         },
-      );
-      const points = subscribe(core.index.key, home, { ...TILED, view: between });
-      try {
-        await expect
-          .poll(() => points.value().status, POLL)
-          .toMatchObject({
-            variant: "error",
-            message: "Failed to read channel data",
-            description: "You do not have permission to do that. no read access",
-          });
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(reads).toBe(1);
-        expect(stamps(points)).toEqual([at(100).valueOf()]);
-        // A new point count lets a rejected read run again.
-        points.update(home, { ...TILED, view: between, count: 200 });
-        await expect
-          .poll(() => {
-            points.value();
-            return reads;
-          }, POLL)
-          .toBe(2);
-      } finally {
-        await close();
-      }
+      });
+      const points = h.subscribe(core.index.key, HOME, BETWEEN);
+      await expect.poll(() => points.value().status, POLL).toMatchObject(DENIED);
+      await sleep.sleep(QUIET);
+      expect(h.earliest).toHaveLength(1);
+      expect(stamps(points)).toEqual([at(100).valueOf()]);
+      // A new point count lets a rejected read run again.
+      points.update(HOME, { ...BETWEEN, count: 200 });
+      points.value();
+      await expect.poll(() => h.earliest.length, POLL).toBe(2);
     });
 
     it("should take no nearest sample from where raw samples start", async () => {
@@ -2270,36 +1566,26 @@ describe("Plot", () => {
       const gapStart = grid
         .tileRange({ level, tile: grid.tileAt(at(250), level) + 1 })
         .start.sub(TimeSpan.seconds(10));
-      const core = new SyntheticCore({
-        rate: Rate.hz(0.5),
-        start: START,
-        now: gapStart,
-      });
+      const core = createSparse({ now: gapStart });
       core.pause(
         [core.index.key, ...core.data.map((c) => c.key)],
         TimeSpan.seconds(20),
       );
       core.advance(TimeSpan.seconds(20));
-      const { subscribe, close } = createPlot(core);
+      await using h = createPlot(core);
       const view = new TimeRange(
         gapStart.add(TimeSpan.seconds(1)),
         gapStart.add(TimeSpan.seconds(5)),
       );
-      const points = subscribe(core.index.key, dynamicWindow(TimeSpan.minutes(8)), {
-        ...RAW,
-        view,
-      });
-      try {
-        await expect
-          .poll(() => stamps(points).some((t) => t > gapStart.valueOf()), POLL)
-          .toBe(true);
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const served = stamps(points);
-        expect(served[0]).toBeLessThan(gapStart.valueOf());
-        served.slice(1).forEach((t, i) => expect(t).toBeGreaterThan(served[i]));
-      } finally {
-        await close();
-      }
+      const window = dynamicWindow(TimeSpan.minutes(8));
+      const points = h.subscribe(core.index.key, window, { ...RAW, view });
+      await expect
+        .poll(() => stamps(points).some((t) => t > gapStart.valueOf()), POLL)
+        .toBe(true);
+      await loads(points);
+      const served = stamps(points);
+      expect(served[0]).toBeLessThan(gapStart.valueOf());
+      served.slice(1).forEach((t, i) => expect(t).toBeGreaterThan(served[i]));
     });
   });
 });

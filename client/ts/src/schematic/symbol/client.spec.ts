@@ -351,6 +351,31 @@ describe("Symbol Client", () => {
     });
   });
 
+  describe("projects", () => {
+    it("should move a symbol into the project of its new group", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const inProject = await client.groups.create({
+        name: "Valves",
+        scope: "schematic_symbol",
+        parent: { type: "project", key: project.key },
+      });
+      const symbol = await client.schematics.symbols.create({
+        name: "Relief valve",
+        data: SYMBOL_DATA,
+        group: symbolGroup.key,
+      });
+      expect(symbol.project).toBeUndefined();
+      await client.schematics.symbols.setGroup(symbol.key, inProject.key);
+      expect((await client.schematics.symbols.retrieve(symbol.key)).project).toEqual(
+        project.key,
+      );
+      const retrieved = await createTestClient().schematics.symbols.retrieve({
+        projects: [project.key],
+      });
+      expect(retrieved.map((s) => s.key)).toEqual([symbol.key]);
+    });
+  });
+
   describe("rename", () => {
     it("should rename a symbol", async () => {
       const symbol = await client.schematics.symbols.create({

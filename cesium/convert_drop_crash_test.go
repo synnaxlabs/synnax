@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -226,13 +227,13 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 		var (
 			mu     sync.Mutex
 			images []*fault.FS
-			armed  bool
 			failed error
 		)
-		snaps := &snapFS{inner: disk, onEvent: func() {
+		fs := fstestutil.Intercept(disk)
+		take := func() {
 			mu.Lock()
 			defer mu.Unlock()
-			if !armed || failed != nil {
+			if failed != nil {
 				return
 			}
 			for _, cfg := range crashAt {
@@ -243,17 +244,13 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 				}
 				images = append(images, image)
 			}
-		}}
-		db, closeDB := openConverted(ctx, stepRemoveFS{FS: snaps})
+		}
+		db, closeDB := openConverted(ctx, stepRemoveFS{FS: fs})
 		Expect(afterOrphans(ctx, db)).To(Succeed())
-		mu.Lock()
-		armed = true
-		mu.Unlock()
+		rule := fs.After(fstestutil.Changes, take)
 		Expect(db.Delete(deleted)).To(Succeed())
 		Expect(db.WaitRemoved(ctx, deleted)).To(Succeed())
-		mu.Lock()
-		armed = false
-		mu.Unlock()
+		rule.Stop()
 		closeDB()
 		Expect(failed).ToNot(HaveOccurred())
 		held := 0

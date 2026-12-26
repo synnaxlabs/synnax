@@ -12,7 +12,7 @@
 package v5
 
 import (
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v0"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
