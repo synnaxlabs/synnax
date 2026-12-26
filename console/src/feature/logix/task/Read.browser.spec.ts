@@ -43,7 +43,7 @@ const createChannel = (
 
 const createDraft = async (
   client: Synnax,
-  device: logix.controller.Key,
+  device: logix.controller.Key | undefined,
   channels: Logix.Task.ReadChannel[],
 ) =>
   await client.tasks.create(
@@ -85,6 +85,14 @@ const retrieveReads = async (key: logix.controller.Key) =>
   }));
 
 describe("Logix read task form", () => {
+  it("should ask for a controller before it shows the channels", async () => {
+    await createController(client);
+    const draft = await createDraft(client, undefined, [createChannel("Rate")]);
+    await renderRead(draft.key);
+    expect(await screen.findByText("No device selected")).toBeTruthy();
+    expect(screen.queryByLabelText("Tag")).toBeNull();
+  });
+
   it("should create a channel for each tag and bind them in order", async () => {
     const controller = await createController(client);
     const prefix = uniqueName("Rate");
@@ -221,7 +229,7 @@ describe("Logix read task form", () => {
     expect(args).toEqual({ keys: [channel] });
   });
 
-  it("should name the controller in the redeploy tooltip", async () => {
+  it("should offer a redeploy after the task or its device changed", async () => {
     const controller = await createController(client);
     const draft = await createDraft(client, controller.key, []);
     await renderRead(draft.key);

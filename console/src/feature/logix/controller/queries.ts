@@ -12,8 +12,6 @@ import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { Device as PlatformDevice } from "@/platform/device";
-
 const RESOURCE_NAME = "Allen-Bradley controller";
 
 const BASE_QUERY = { includeStatus: true } as const;
@@ -32,9 +30,6 @@ export const { use, useResult: useRetrieve } = Flux.createRetrieve<
     client.logix.controllers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.logix.controllers.watch(query).getCached(),
 });
-
-/** The controller of the task form, or undefined with none. */
-export const useFromConfig = PlatformDevice.createUseFromConfig(useRetrieve);
 
 /** The Logix controllers that match the query, with their statuses. */
 export const { use: useMultiple } = Flux.createRetrieve<

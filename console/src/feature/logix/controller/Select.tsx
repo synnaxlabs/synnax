@@ -14,7 +14,7 @@ import { Location } from "@synnaxlabs/pluto";
 
 import { NETWORK, useConnectModal } from "@/feature/logix/controller/Connect";
 import { formatLocation } from "@/feature/logix/controller/location";
-import { useMultiple } from "@/feature/logix/controller/queries";
+import { use, useMultiple } from "@/feature/logix/controller/queries";
 import { Device } from "@/platform/device";
 
 const SelectList = Device.createTypedList<
@@ -47,4 +47,10 @@ export const { Select, useNoneSelected } = Device.createSelect({
   resource: logix.controller.TYPE_RESOURCE_ID,
   useConnectModal,
   useMultiple,
+});
+
+/** The controller with the key, which a task form can always render against. */
+export const useConfigured = (query: { key: logix.controller.Key }) => ({
+  ...use(query),
+  configured: true,
 });

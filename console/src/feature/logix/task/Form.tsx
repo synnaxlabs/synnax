@@ -21,6 +21,7 @@ import { Controller } from "@/feature/logix/controller";
 import { newChannelName, planChannels } from "@/feature/logix/task/configure";
 import type { Side } from "@/feature/logix/task/side";
 import type { Channel } from "@/feature/logix/task/types";
+import { Device } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const COLUMNS: List.Column[] = [
@@ -117,13 +118,13 @@ export const createForm = <C extends Channel>({
   };
   const listItem = Component.renderProp(ChannelListItem);
 
-  const Form = (): ReactElement => {
-    const controller = Controller.useFromConfig();
+  const Content = ({
+    device: controller,
+  }: Device.TaskFormContentProps<logix.controller.Controller>): ReactElement => {
     const channels = PForm.useFieldValue<C[]>(path);
     const [plan] = Task.useChannelPlans(
-      [{ key: controller?.key, bindings: controller?.[side.bindings], channels }],
-      (planner) =>
-        controller == null ? [] : [planChannels(planner, controller, channels, side)],
+      [{ key: controller.key, bindings: controller[side.bindings], channels }],
+      (planner) => [planChannels(planner, controller, channels, side)],
     );
     const resolve = (c: C): Partial<C> | null =>
       plan == null || c.disabled ? null : side.set(plan.channels.get(c.key) ?? 0);
@@ -142,7 +143,13 @@ export const createForm = <C extends Channel>({
       </Task.PlannedNames>
     );
   };
-  return Form;
+  return Device.wrapTaskForm({
+    use: Controller.useConfigured,
+    resourceID: logix.controller.resourceID,
+    useConfigure: Controller.useConnectModal,
+    useNoneSelected: Controller.useNoneSelected,
+    Content,
+  });
 };
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
