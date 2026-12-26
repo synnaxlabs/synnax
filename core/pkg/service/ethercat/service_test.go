@@ -711,4 +711,103 @@ var _ = Describe("Service", func() {
 			"execution_rate",
 		),
 	)
+
+	Describe("Points", func() {
+		var channels channel.Keys
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 4),
+			)
+		})
+
+		It("Should return the entry that a read task reads each channel from", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{
+					map[string]any{
+						"type":      "entry",
+						"key":       "a",
+						"index":     0x6000,
+						"sub_index": 1,
+						"data_type": "int16",
+						"device":    typed("slave"),
+						"channel":   channels[0],
+					},
+					map[string]any{
+						"type":      "entry",
+						"key":       "b",
+						"index":     0x1A,
+						"sub_index": 0x1F,
+						"data_type": "int16",
+						"device":    typed("el1008"),
+						"channel":   channels[1],
+						"disabled":  true,
+					},
+					map[string]any{
+						"type":     "unresolved",
+						"key":      "c",
+						"pdo":      "Input",
+						"channel":  channels[2],
+						"disabled": true,
+					},
+					map[string]any{
+						"type":      "entry",
+						"key":       "d",
+						"index":     0x6010,
+						"sub_index": 1,
+						"data_type": "int16",
+					},
+				},
+			}))
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{
+					Channel: channels[0],
+					Device:  slave.ResourceID(device.TypedKey("slave")),
+					Address: "0x6000:01",
+				},
+				{
+					Channel:  channels[1],
+					Device:   slave.ResourceID(device.TypedKey("el1008")),
+					Address:  "0x001A:1F",
+					Disabled: true,
+				},
+				{Channel: channels[2], Address: "Input", Disabled: true},
+				{Address: "0x6010:01"},
+			}))
+		})
+
+		It("Should return the entry that a write task drives for the command channel "+
+			"and the state channel", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"channels": []any{
+					map[string]any{
+						"type":          "entry",
+						"key":           "a",
+						"index":         0x7000,
+						"sub_index":     1,
+						"data_type":     "int16",
+						"device":        typed("slave"),
+						"cmd_channel":   channels[0],
+						"state_channel": channels[1],
+					},
+					map[string]any{
+						"type":          "unresolved",
+						"key":           "b",
+						"pdo":           "Output",
+						"cmd_channel":   channels[2],
+						"state_channel": channels[3],
+						"disabled":      true,
+					},
+				},
+			}))
+			id := slave.ResourceID(device.TypedKey("slave"))
+			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "0x7000:01"},
+				{Channel: channels[1], Device: id, Address: "0x7000:01"},
+				{Channel: channels[2], Address: "Output", Disabled: true},
+				{Channel: channels[3], Address: "Output", Disabled: true},
+			}))
+		})
+	})
 })

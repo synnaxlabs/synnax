@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export { DescriptionInput } from "@/platform/channel/DescriptionField";
+export { FolderSelect } from "@/platform/channel/FolderSelect";
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
-export * from "@/platform/channel/useEditModal";

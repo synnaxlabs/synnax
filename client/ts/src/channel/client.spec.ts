@@ -352,6 +352,7 @@ describe("channel.Client", () => {
     const reader = (key: string): channel.Use => ({
       id: { type: "schematic", key },
       direction: "read",
+      points: [],
     });
     const change = (stream: PushStreamer, key = RENAMED.key) =>
       stream.push(

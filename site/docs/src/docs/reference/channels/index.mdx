@@ -307,11 +307,11 @@ The toolbar has buttons to open the channel explorer, to
 
 ### Can I change the data type of a channel?
 
-Yes, for a data channel or a virtual channel. In the Console, right-click the channel
-and select **Edit channel**. Samples that are already stored keep their data type, and a
-running task writes the new type after its next deploy. For a calculated channel, Synnax
-sets the type from the expression and operations. An edit of the calculation can change
-that type.
+Yes, for a data channel or a virtual channel. In the Console, right-click the channel,
+select **Open**, and pick the type under **Details**. Samples that are already stored
+keep their data type, and a running task writes the new type after its next deploy. For
+a calculated channel, Synnax sets the type from the expression and operations. An edit
+of the calculation can change that type.
 
 A running Arc automation reads and writes the old type until you deploy or start it
 again. It also takes the new type when the Driver or Core that runs it restarts. When an

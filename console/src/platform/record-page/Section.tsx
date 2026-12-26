@@ -16,7 +16,7 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { CSS } from "@/platform/css";
 import { Section as PlatformSection } from "@/platform/section";
 
-interface SectionProps {
+export interface SectionProps {
   title: string;
   icon: Icon.ReactElement;
   actions?: ReactNode;
@@ -41,7 +41,7 @@ export const Section = ({
       y
       empty
       className={CSS.cls(
-        !open && CSS.BEM("range-overview", "section", "collapsed"),
+        !open && CSS.BEM("record-page", "section", "collapsed"),
         className,
       )}
     >
@@ -61,7 +61,7 @@ export const Section = ({
           <Text.Text el="span" weight={500} color={10}>
             {title}
           </Text.Text>
-          <Text.Text el="span" color={8} className={CSS.BE("range-overview", "caret")}>
+          <Text.Text el="span" color={8} className={CSS.BE("record-page", "caret")}>
             <Icon.Caret.Down />
           </Text.Text>
         </Button.Button>
@@ -76,7 +76,7 @@ export const Section = ({
   );
 };
 
-interface AddButtonProps {
+export interface AddButtonProps {
   tooltip: string;
   onClick: () => void;
 }
@@ -95,7 +95,7 @@ export const AddButton = ({ tooltip, onClick }: AddButtonProps): ReactElement =>
   </Button.Button>
 );
 
-interface AddLineProps {
+export interface AddLineProps {
   onClick: () => void;
   children: string;
 }
@@ -107,7 +107,7 @@ export const AddLine = ({ onClick, children }: AddLineProps): ReactElement => (
     size="small"
     textColor={9}
     gap="small"
-    className={CSS.BE("range-overview", "add")}
+    className={CSS.BE("record-page", "add")}
     onClick={onClick}
   >
     <Icon.Add />
@@ -115,7 +115,7 @@ export const AddLine = ({ onClick, children }: AddLineProps): ReactElement => (
   </Button.Button>
 );
 
-interface FieldProps {
+export interface FieldProps {
   name: ReactNode;
   children: ReactNode;
   /** Shows at the end of the field on hover and focus. */
@@ -123,11 +123,11 @@ interface FieldProps {
 }
 
 export const Field = ({ name, children, actions }: FieldProps): ReactElement => (
-  <div className={CSS.BE("range-overview", "field")}>
+  <div className={CSS.BE("record-page", "field")}>
     {name}
     {children}
     {actions != null && (
-      <Flex.Box x align="center" className={CSS.BE("range-overview", "field-actions")}>
+      <Flex.Box x align="center" className={CSS.BE("record-page", "field-actions")}>
         {actions}
       </Flex.Box>
     )}
@@ -135,39 +135,12 @@ export const Field = ({ name, children, actions }: FieldProps): ReactElement => 
 );
 
 export const FieldName = ({ children }: { children: ReactNode }): ReactElement => (
-  <Text.Text
-    color={9}
-    overflow="fade"
-    className={CSS.BE("range-overview", "field-name")}
-  >
+  <Text.Text color={9} overflow="fade" className={CSS.BE("record-page", "field-name")}>
     {children}
   </Text.Text>
 );
 
-interface ActionButtonProps {
-  onClick: () => void;
-}
-
-export const SaveButton = ({ onClick }: ActionButtonProps): ReactElement => (
-  <Button.Button
-    variant="text"
-    size="small"
-    textColor={9}
-    tooltip="Save"
-    onClick={onClick}
-  >
-    <Icon.Check />
-  </Button.Button>
-);
-
-export const RemoveButton = ({ onClick }: ActionButtonProps): ReactElement => (
-  <Button.Button
-    variant="text"
-    size="small"
-    textColor={9}
-    tooltip="Remove"
-    onClick={onClick}
-  >
-    <Icon.Close />
-  </Button.Button>
+/** The fields of a section, one under the other. */
+export const Fields = ({ children }: { children: ReactNode }): ReactElement => (
+  <div className={CSS.BE("record-page", "fields")}>{children}</div>
 );

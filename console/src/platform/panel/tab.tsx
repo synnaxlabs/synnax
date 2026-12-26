@@ -234,11 +234,18 @@ export const editTabName = (tabKey: string): void => {
 export interface EditableTabNameService {
   useEnsure: (args: { key: string }) => void;
   useName: (args: { key: string }) => string;
-  useRename: () => { update: (args: { key: string; name: string }) => void };
+  useRename: () => {
+    /** Renames the resource. A false resolve shows the old name again. */
+    update: (args: { key: string; name: string }) => void | Promise<boolean>;
+  };
+  /** Whether the resource keeps its name whatever the user's access. */
+  useIsNameFixed?: (args: { key: string }) => boolean;
 }
 
+const notFixed = (): boolean => false;
+
 export const createEditableTabName = (
-  { useEnsure, useName, useRename }: EditableTabNameService,
+  { useEnsure, useName, useRename, useIsNameFixed = notFixed }: EditableTabNameService,
   icon: Icon.ReactElement,
 ): TabName => {
   const Name: TabName = ({ allowRename = true, ...rest }) => {
@@ -248,7 +255,8 @@ export const createEditableTabName = (
     useEnsure({ key });
     const name = useName({ key });
     const { update } = useRename();
-    const canRename = Access.useUpdateGranted(resource);
+    const canUpdate = Access.useUpdateGranted(resource);
+    const canRename = !useIsNameFixed({ key }) && canUpdate;
     return (
       <>
         {icon}

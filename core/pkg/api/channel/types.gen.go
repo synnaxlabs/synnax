@@ -80,12 +80,37 @@ func (c Channel) Validate() error {
 	return v.Error()
 }
 
+// Point is a place where a task reads or writes a channel.
+type Point struct {
+	// Device is the device. Absent when the task names none, or when the caller cannot
+	// retrieve it.
+	Device *resource.ID `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Address names the place on the device, such as a port, a register, or a topic.
+	// Empty when the task names only the device.
+	Address string `json:"address" msgpack:"address"`
+	// Disabled is whether the task skips the point.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p Point) Validate() error {
+	v := validate.New()
+	if p.Device != nil {
+		v.Exec(func() error { return validate.PathedError(p.Device.Validate(), "device") })
+	}
+	return v.Error()
+}
+
 // Use is a record that reads or writes a channel.
 type Use struct {
 	// ID is the record that uses the channel.
 	ID resource.ID `json:"id" msgpack:"id"`
 	// Direction is how the record uses the channel.
 	Direction servicechannel.Direction `json:"direction" msgpack:"direction"`
+	// Points are the places where the record, a task, uses the channel, in the order of
+	// its config. Empty for a record that names no place, such as a line plot.
+	Points []Point `json:"points" msgpack:"points"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -94,6 +119,9 @@ func (u Use) Validate() error {
 	v := validate.New()
 	v.Ternaryf("direction", !u.Direction.IsValid(), "invalid direction: %v", u.Direction)
 	v.Exec(func() error { return validate.PathedError(u.ID.Validate(), "id") })
+	for i := range u.Points {
+		v.Exec(func() error { return validate.PathedError(u.Points[i].Validate(), "points", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 

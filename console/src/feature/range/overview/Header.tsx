@@ -15,7 +15,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
 import { color } from "@synnaxlabs/x";
@@ -26,6 +25,7 @@ import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
 import { Label } from "@/platform/label";
 import { Range } from "@/platform/range";
+import { RecordPage } from "@/platform/record-page";
 import { Session } from "@/session";
 
 const path = Ranger.formPath;
@@ -45,29 +45,24 @@ const Crumbs = ({ rangeKey }: RangeKeyProps): ReactElement | null => {
       {range.parent != null && (
         <>
           <Crumbs rangeKey={range.parent} />
-          <Icon.Caret.Right className={CSS.BE("range-overview", "separator")} />
+          <RecordPage.CrumbSeparator />
         </>
       )}
-      <Button.Button
-        variant="text"
-        size="small"
-        textColor={9}
-        gap="small"
-        className={CSS.BE("range-overview", "crumb")}
+      <RecordPage.Crumb
+        icon={
+          <span
+            className={CSS.BE("range-overview", "crumb-color")}
+            style={
+              crumb == null
+                ? undefined
+                : ({ "--console-range-color": color.hex(crumb) } as CSSProperties)
+            }
+          />
+        }
         onClick={() => open(range.key)}
       >
-        <span
-          className={CSS.BE("range-overview", "crumb-color")}
-          style={
-            crumb == null
-              ? undefined
-              : ({ "--console-range-color": color.hex(crumb) } as CSSProperties)
-          }
-        />
-        <Text.Text el="span" overflow="fade" weight={500}>
-          {range.name}
-        </Text.Text>
-      </Button.Button>
+        {range.name}
+      </RecordPage.Crumb>
     </>
   );
 };
@@ -225,85 +220,79 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
     });
   return (
     <Form.Form<typeof Ranger.formSchema> {...form}>
-      <div className={CSS.BE("range-overview", "header")}>
-        {range.parent != null && (
-          <Flex.Box x align="center" className={CSS.BE("range-overview", "crumbs")}>
-            <Crumbs rangeKey={range.parent} />
-          </Flex.Box>
-        )}
-        <Flex.Box
-          x
-          align="center"
-          gap="small"
-          className={CSS.BE("range-overview", "actions")}
-        >
-          {canPlot && (
-            <>
-              <Button.Button
-                variant="outlined"
-                gap="small"
-                onClick={() => plot([rangeKey])}
+      <RecordPage.Header
+        crumbs={range.parent == null ? undefined : <Crumbs rangeKey={range.parent} />}
+        actions={
+          <>
+            {canPlot && (
+              <>
+                <Button.Button
+                  variant="outlined"
+                  gap="small"
+                  onClick={() => plot([rangeKey])}
+                >
+                  <Icon.LinePlot />
+                  Plot
+                </Button.Button>
+                <Divider.Divider y />
+              </>
+            )}
+            <Flex.Box
+              x
+              align="center"
+              gap="small"
+              className={CSS.BE("range-overview", "exports")}
+            >
+              <Button.Copy
+                text={python}
+                tooltip="Copy Python code"
+                tooltipLocation="bottom"
+                variant="text"
+                textColor={9}
               >
-                <Icon.LinePlot />
-                Plot
+                <Icon.Python />
+              </Button.Copy>
+              <Button.Copy
+                text={typescript}
+                tooltip="Copy TypeScript code"
+                tooltipLocation="bottom"
+                variant="text"
+                textColor={9}
+              >
+                <Icon.TypeScript />
+              </Button.Copy>
+              <Button.Button
+                tooltip="Download data"
+                tooltipLocation="bottom"
+                variant="text"
+                textColor={9}
+                onClick={handleDownload}
+              >
+                <Icon.DownloadData />
               </Button.Button>
-              <Divider.Divider y />
-            </>
-          )}
-          <Flex.Box
-            x
-            align="center"
-            gap="small"
-            className={CSS.BE("range-overview", "exports")}
-          >
-            <Button.Copy
-              text={python}
-              tooltip="Copy Python code"
-              tooltipLocation="bottom"
-              variant="text"
-              textColor={9}
-            >
-              <Icon.Python />
-            </Button.Copy>
-            <Button.Copy
-              text={typescript}
-              tooltip="Copy TypeScript code"
-              tooltipLocation="bottom"
-              variant="text"
-              textColor={9}
-            >
-              <Icon.TypeScript />
-            </Button.Copy>
-            <Button.Button
-              tooltip="Download data"
-              tooltipLocation="bottom"
-              variant="text"
-              textColor={9}
-              onClick={handleDownload}
-            >
-              <Icon.DownloadData />
-            </Button.Button>
-            <Core.CopyLinkToolbarButton
+              <Core.CopyLinkToolbarButton
+                name={name}
+                resourceID={ranger.resourceID(rangeKey)}
+                tooltip="Copy link"
+                tooltipLocation="bottom"
+                textColor={9}
+              />
+            </Flex.Box>
+            <More
+              rangeKey={rangeKey}
               name={name}
-              resourceID={ranger.resourceID(rangeKey)}
-              tooltip="Copy link"
-              tooltipLocation="bottom"
-              textColor={9}
+              python={python}
+              typescript={typescript}
+              onDownload={handleDownload}
             />
-          </Flex.Box>
-          <More
-            rangeKey={rangeKey}
-            name={name}
-            python={python}
-            typescript={typescript}
-            onDownload={handleDownload}
-          />
-          <Range.FavoriteButton range={range} size="medium" />
-        </Flex.Box>
+            <Range.FavoriteButton range={range} size="medium" />
+          </>
+        }
+      >
         <Form.TextField
           path={path.name}
           showLabel={false}
-          className={CSS.BE("range-overview", "name")}
+          className={CSS.BE("record-page", "name")}
           inputProps={{
             variant: "text",
             level: "h1",
@@ -328,7 +317,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
           <Swatch range={range} preview={!canEdit} />
           <Labels rangeKey={rangeKey} preview={!canEdit} />
         </Flex.Box>
-      </div>
+      </RecordPage.Header>
     </Form.Form>
   );
 };

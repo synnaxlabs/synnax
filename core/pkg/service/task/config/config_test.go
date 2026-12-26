@@ -1474,13 +1474,15 @@ var _ = Describe("With a detach reference", func() {
 					detached []uuid.UUID
 					arcKeys  []any
 				)
-				svc.OnRewrite(func(ctx context.Context, tx gorp.Tx, k uuid.UUID) error {
-					detached = append(detached, k)
-					arcKeys = append(
-						arcKeys,
-						MustSucceed(svc.Read(ctx, tx, k))["arc_key"],
-					)
-					return nil
+				svc.SetHooks(config.Hooks{
+					OnRewrite: func(ctx context.Context, tx gorp.Tx, k uuid.UUID) error {
+						detached = append(detached, k)
+						arcKeys = append(
+							arcKeys,
+							MustSucceed(svc.Read(ctx, tx, k))["arc_key"],
+						)
+						return nil
+					},
 				})
 				Expect(deleteTarget(ctx, ldb)).To(Succeed())
 				Expect(detached).To(Equal([]uuid.UUID{key}))
@@ -1489,8 +1491,10 @@ var _ = Describe("With a detach reference", func() {
 		)
 
 		It("Should fail the delete when the hook fails", func(ctx SpecContext) {
-			svc.OnRewrite(func(context.Context, gorp.Tx, uuid.UUID) error {
-				return errors.New("hook failed")
+			svc.SetHooks(config.Hooks{
+				OnRewrite: func(context.Context, gorp.Tx, uuid.UUID) error {
+					return errors.New("hook failed")
+				},
 			})
 			Expect(deleteTarget(ctx, ldb)).To(MatchError("hook failed"))
 			Expect(targets.NewRetrieve().
@@ -1620,13 +1624,13 @@ var _ = Describe("With a detach reference", func() {
 					set    []uuid.UUID
 					hashes []string
 				)
-				svc.OnTargetSet(
-					func(ctx context.Context, tx gorp.Tx, k uuid.UUID) error {
+				svc.SetHooks(config.Hooks{
+					OnTargetSet: func(ctx context.Context, tx gorp.Tx, k uuid.UUID) error {
 						set = append(set, k)
 						hashes = append(hashes, MustSucceed(svc.Hash(ctx, tx, k)))
 						return nil
 					},
-				)
+				})
 				before := MustSucceed(svc.Hash(ctx, ldb, key))
 				setTarget(ctx, "b")
 				Expect(set).To(Equal([]uuid.UUID{key}))
@@ -1635,8 +1639,10 @@ var _ = Describe("With a detach reference", func() {
 		)
 
 		It("Should fail the write when the target hook fails", func(ctx SpecContext) {
-			svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
-				return errors.New("hook failed")
+			svc.SetHooks(config.Hooks{
+				OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+					return errors.New("hook failed")
+				},
 			})
 			t.Name = "b"
 			Expect(targets.NewCreate().Entry(&t).Exec(ctx, ldb)).
@@ -1653,8 +1659,10 @@ var _ = Describe("With a detach reference", func() {
 			It("Should return the error of the check references hook", func(
 				ctx SpecContext,
 			) {
-				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
-					return nil
+				svc.SetHooks(config.Hooks{
+					OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+						return nil
+					},
 				})
 				setTarget(ctx, "broken")
 				Expect(svc.Check(ctx, ldb, key)).To(SatisfyAll(
@@ -1673,8 +1681,10 @@ var _ = Describe("With a detach reference", func() {
 
 		Describe("Prepare and Edit", func() {
 			BeforeEach(func() {
-				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
-					return nil
+				svc.SetHooks(config.Hooks{
+					OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+						return nil
+					},
 				})
 			})
 
@@ -1725,8 +1735,10 @@ var _ = Describe("With a detach reference", func() {
 				return detached, err
 			}
 			BeforeEach(func() {
-				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
-					return nil
+				svc.SetHooks(config.Hooks{
+					OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+						return nil
+					},
 				})
 			})
 

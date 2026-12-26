@@ -49,16 +49,20 @@ class CommandStatePair(BaseModel):
     state: Key | None = Field(default=None, ge=0, le=4294967295)
 
 
-class Use(BaseModel):
-    """Is a record that reads or writes a channel.
+class Point(BaseModel):
+    """Is a place where a task reads or writes a channel.
 
     Attributes:
-        id: Is the record that uses the channel.
-        direction: Is how the record uses the channel.
+        device: Is the device. Absent when the task names none, or when the caller
+            cannot retrieve it.
+        address: Names the place on the device, such as a port, a register, or a topic.
+            Empty when the task names only the device.
+        disabled: Is whether the task skips the point.
     """
 
-    id: resource.ID
-    direction: Direction
+    device: resource.ID | None = None
+    address: str = ""
+    disabled: bool = False
 
 
 class CountLimitedResponse(BaseModel):
@@ -173,6 +177,57 @@ class Cursor(BaseModel):
     name: Name | None = None
 
 
+class Use(BaseModel):
+    """Is a record that reads or writes a channel.
+
+    Attributes:
+        id: Is the record that uses the channel.
+        direction: Is how the record uses the channel.
+        points: Are the places where the record, a task, uses the channel, in the order
+            of its config. Empty for a record that names no place, such as a line plot.
+    """
+
+    id: resource.ID
+    direction: Direction
+    points: list[Point] = Field(default_factory=list)
+
+
+class RetrieveRequest(BaseModel):
+    """Is a request to retrieve channels.
+
+    Attributes:
+        where: Selects the channels to retrieve. An absent where selects all of them.
+        search_term: Keeps the channels that match the term, closest match first.
+        order: Sorts the channels. An absent order returns them in no set order.
+        after: Starts the channels strictly past this position in their order.
+        limit: Is the most channels to return.
+        include_uses: Includes the uses of each record.
+        include_path: Includes the path of each record.
+        project: Is the project to read each path of the where in, and each name of a
+            strict where: from the top of the project and of the Global tier. An absent
+            project reads them in every project. A project that does not exist fails as
+            not found.
+        strict: Looks up each key, name, and path of the where as the Core does: a name
+            is the channel of that name at the top level, and a missing one fails as not
+            found. A strict where holds only key, name, and path matches, at the top
+            level or as the branches of one or. A strict retrieve takes no search term,
+            order, cursor, or limit. A name or path at which several projects hold a
+            channel fails.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    where: Where | None = None
+    search_term: str = ""
+    order: Order | None = None
+    after: Cursor | None = None
+    limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
+    include_path: bool = False
+    project: project_.Key | None = None
+    strict: bool = False
+
+
 class Payload(BaseModel):
     """Is a logical collection of samples emitted by or representing values from a
     single source. Channels are the fundamental unit of telemetry storage and streaming
@@ -219,42 +274,6 @@ class Payload(BaseModel):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-
-class RetrieveRequest(BaseModel):
-    """Is a request to retrieve channels.
-
-    Attributes:
-        where: Selects the channels to retrieve. An absent where selects all of them.
-        search_term: Keeps the channels that match the term, closest match first.
-        order: Sorts the channels. An absent order returns them in no set order.
-        after: Starts the channels strictly past this position in their order.
-        limit: Is the most channels to return.
-        include_uses: Includes the uses of each record.
-        include_path: Includes the path of each record.
-        project: Is the project to read each path of the where in, and each name of a
-            strict where: from the top of the project and of the Global tier. An absent
-            project reads them in every project. A project that does not exist fails as
-            not found.
-        strict: Looks up each key, name, and path of the where as the Core does: a name
-            is the channel of that name at the top level, and a missing one fails as not
-            found. A strict where holds only key, name, and path matches, at the top
-            level or as the branches of one or. A strict retrieve takes no search term,
-            order, cursor, or limit. A name or path at which several projects hold a
-            channel fails.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    where: Where | None = None
-    search_term: str = ""
-    order: Order | None = None
-    after: Cursor | None = None
-    limit: int | None = Field(default=None, ge=0, le=4294967295)
-    include_uses: bool = False
-    include_path: bool = False
-    project: project_.Key | None = None
-    strict: bool = False
 
 
 class New(Payload):

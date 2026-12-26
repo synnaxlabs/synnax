@@ -35,7 +35,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.searchPalette(session, "My Range");
   // A range with no metadata shows one line in place of the section.
   const line = page
-    .locator(".console-range-overview__add")
+    .locator(".console-record-page__add")
     .filter({ hasText: /^Metadata$/ })
     .first();
   await session.waitFor(line);

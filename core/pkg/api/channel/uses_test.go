@@ -21,11 +21,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,15 +35,18 @@ import (
 
 var _ = Describe("Uses", func() {
 	var (
-		u   user.User
-		ch  channel.Channel
-		tsk task.Task
-		sch schematic.Schematic
+		u     user.User
+		ch    channel.Channel
+		dev   server.Server
+		devID resource.ID
+		tsk   task.Task
+		sch   schematic.Schematic
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, layer)
 		ch = createChannel(ctx, telem.Float32T)
-		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		dev = modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		devID = server.ResourceID(dev.Key)
 		sch = createSchematic(ctx, ch.Key())
 		tsk = modbustestutil.NewReadTask(dev.Key, ch.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -61,19 +66,26 @@ var _ = Describe("Uses", func() {
 		GrantRetrieve(ctx, db, layer, u, ids...)
 	}
 
-	retrieve := func(ctx SpecContext, uses bool) apichannel.Channel {
+	retrieveKey := func(
+		ctx SpecContext,
+		key channel.Key,
+		uses bool,
+	) apichannel.Channel {
 		GinkgoHelper()
 		res := MustSucceed(retrieveChannels(
 			AuthedCtx(ctx, u),
 			apichannel.RetrieveRequest{
-				Where: &channel.Where{
-					Key: &filter.Set[channel.Key]{Eq: new(ch.Key())},
-				},
+				Where:       &channel.Where{Key: &filter.Set[channel.Key]{Eq: &key}},
 				IncludeUses: uses,
 			},
 		))
 		Expect(res.Channels).To(HaveLen(1))
 		return res.Channels[0]
+	}
+
+	retrieve := func(ctx SpecContext, uses bool) apichannel.Channel {
+		GinkgoHelper()
+		return retrieveKey(ctx, ch.Key(), uses)
 	}
 
 	It(
@@ -83,11 +95,134 @@ var _ = Describe("Uses", func() {
 		) {
 			grant(ctx, resource.TypeChannel, resource.TypeTask, resource.TypeSchematic)
 			Expect(retrieve(ctx, true).Uses).To(ConsistOf(
-				apichannel.Use{ID: tsk.ResourceID(), Direction: channel.DirectionWrite},
-				apichannel.Use{ID: sch.ResourceID(), Direction: channel.DirectionRead},
+				apichannel.Use{
+					ID:        tsk.ResourceID(),
+					Direction: channel.DirectionWrite,
+					Points:    []apichannel.Point{{Address: "Coil 0"}},
+				},
+				apichannel.Use{
+					ID:        sch.ResourceID(),
+					Direction: channel.DirectionRead,
+					Points:    []apichannel.Point{},
+				},
 			))
 		},
 	)
+
+	Describe("Points", func() {
+		var (
+			// repeated is on two registers of plant, with single between them.
+			repeated, single channel.Channel
+			plant            task.Task
+		)
+		BeforeEach(func(ctx SpecContext) {
+			repeated = createChannel(ctx, telem.Float32T)
+			single = createChannel(ctx, telem.Float32T)
+			plant = task.Task{
+				Name: "plant",
+				Type: "modbus_write",
+				Config: msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{
+						map[string]any{
+							"type":     "holding_register",
+							"key":      "a",
+							"address":  40,
+							"channel":  repeated.Key(),
+							"disabled": true,
+						},
+						map[string]any{
+							"type":    "holding_register",
+							"key":     "b",
+							"address": 7,
+							"channel": single.Key(),
+						},
+						map[string]any{
+							"type":    "coil",
+							"key":     "c",
+							"address": 3,
+							"channel": repeated.Key(),
+						},
+					},
+				},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Task.NewWriter(tx).Create(ctx, &plant)
+			})).To(Succeed())
+		})
+
+		It(
+			"Should give a use by a task each point of the channel, in the order of the "+
+				"config",
+			func(ctx SpecContext) {
+				grant(ctx, resource.TypeChannel, resource.TypeTask, devID.Type)
+				Expect(retrieveKey(ctx, repeated.Key(), true).Uses).To(ConsistOf(
+					apichannel.Use{
+						ID:        plant.ResourceID(),
+						Direction: channel.DirectionRead,
+						Points: []apichannel.Point{
+							{
+								Device:   &devID,
+								Address:  "Holding register 40",
+								Disabled: true,
+							},
+							{Device: &devID, Address: "Coil 3"},
+						},
+					},
+				))
+			},
+		)
+
+		It("Should give each channel of a page its own points", func(ctx SpecContext) {
+			grant(ctx, resource.TypeChannel, resource.TypeTask, devID.Type)
+			res := MustSucceed(retrieveChannels(
+				AuthedCtx(ctx, u),
+				apichannel.RetrieveRequest{
+					Where: &channel.Where{Key: &filter.Set[channel.Key]{
+						In: channel.Keys{ch.Key(), single.Key(), repeated.Key()},
+					}},
+					IncludeUses: true,
+				},
+			))
+			points := make(map[channel.Key][]string, len(res.Channels))
+			for _, c := range res.Channels {
+				for _, use := range c.Uses {
+					for _, p := range use.Points {
+						points[c.Key] = append(points[c.Key], p.Address)
+					}
+				}
+			}
+			Expect(points).To(Equal(map[channel.Key][]string{
+				ch.Key():       {"Coil 0"},
+				single.Key():   {"Holding register 7"},
+				repeated.Key(): {"Holding register 40", "Coil 3"},
+			}))
+		})
+
+		It("Should leave out a device the caller cannot retrieve and keep the address",
+			func(ctx SpecContext) {
+				other := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				grant(ctx, resource.TypeChannel, resource.TypeTask)
+				GrantRetrieve(ctx, db, layer, u, server.ResourceID(other.Key))
+				Expect(retrieveKey(ctx, single.Key(), true).Uses).To(ConsistOf(
+					apichannel.Use{
+						ID:        plant.ResourceID(),
+						Direction: channel.DirectionRead,
+						Points:    []apichannel.Point{{Address: "Holding register 7"}},
+					},
+				))
+			},
+		)
+
+		It("Should leave out a task the caller cannot retrieve, though its device is "+
+			"readable", func(ctx SpecContext) {
+			grant(ctx, resource.TypeChannel, devID.Type)
+			Expect(retrieveKey(ctx, single.Key(), true).Uses).To(BeEmpty())
+		})
+	})
 
 	It("Should list an Arc and its deployed task, through its drift record, as uses",
 		func(ctx SpecContext) {
@@ -119,10 +254,15 @@ var _ = Describe("Uses", func() {
 				layer.Rack.EmbeddedKey,
 			))
 			Expect(retrieve(ctx, true).Uses).To(ContainElements(
-				apichannel.Use{ID: a.ResourceID(), Direction: channel.DirectionRead},
+				apichannel.Use{
+					ID:        a.ResourceID(),
+					Direction: channel.DirectionRead,
+					Points:    []apichannel.Point{},
+				},
 				apichannel.Use{
 					ID:        deployed.ResourceID(),
 					Direction: channel.DirectionRead,
+					Points:    []apichannel.Point{},
 				},
 			))
 		})
@@ -130,7 +270,11 @@ var _ = Describe("Uses", func() {
 	It("Should leave out a record the caller cannot retrieve", func(ctx SpecContext) {
 		grant(ctx, resource.TypeChannel, resource.TypeTask)
 		Expect(retrieve(ctx, true).Uses).To(ConsistOf(
-			apichannel.Use{ID: tsk.ResourceID(), Direction: channel.DirectionWrite},
+			apichannel.Use{
+				ID:        tsk.ResourceID(),
+				Direction: channel.DirectionWrite,
+				Points:    []apichannel.Point{{Address: "Coil 0"}},
+			},
 		))
 	})
 
@@ -138,19 +282,9 @@ var _ = Describe("Uses", func() {
 		ctx SpecContext,
 	) {
 		grant(ctx, resource.TypeChannel)
-		unused := createChannel(ctx, telem.Float32T)
-		res := MustSucceed(retrieveChannels(
-			AuthedCtx(ctx, u),
-			apichannel.RetrieveRequest{
-				Where: &channel.Where{
-					Key: &filter.Set[channel.Key]{Eq: new(unused.Key())},
-				},
-				IncludeUses: true,
-			},
-		))
-		Expect(res.Channels).To(HaveLen(1))
-		Expect(res.Channels[0].Uses).ToNot(BeNil())
-		Expect(res.Channels[0].Uses).To(BeEmpty())
+		unused := retrieveKey(ctx, createChannel(ctx, telem.Float32T).Key(), true)
+		Expect(unused.Uses).ToNot(BeNil())
+		Expect(unused.Uses).To(BeEmpty())
 	})
 
 	It("Should leave uses out when the request does not ask for them", func(

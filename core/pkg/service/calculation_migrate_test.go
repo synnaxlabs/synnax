@@ -149,6 +149,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			Channel:     l.Channel,
 			Calculation: l.Calculation,
 			Holders:     l.TaskHolders,
+			TaskPoints:  l.TaskPoints,
 			Impact:      l.Impact,
 			Tree:        l.Tree,
 		}))

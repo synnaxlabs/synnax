@@ -926,6 +926,17 @@ export class Client extends query.Retriever<
     };
   }
 
+  /**
+   * Refetches the uses that tasks hold, whose points can change while their links to
+   * channels stay.
+   * @internal
+   */
+  refreshTaskUses(tasks: ReadonlySet<string>): void {
+    this.uses.refresh((uses) =>
+      uses.some(({ id }) => id.type === "task" && tasks.has(id.key)),
+    );
+  }
+
   /** Fetches channel payloads. Missing channels are omitted, not thrown. */
   private async execRetrieve(request: RetrieveRequest): Promise<query.Answer<Payload>> {
     const res = await this.cfg.unary.send(

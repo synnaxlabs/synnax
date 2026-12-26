@@ -1745,6 +1745,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:     cfg.Service.Channel,
 		Calculation: cfg.Service.Calculation,
 		Holders:     cfg.Service.TaskHolders,
+		TaskPoints:  cfg.Service.TaskPoints,
 		Impact:      cfg.Service.Impact,
 		Tree:        cfg.Service.Tree,
 	}); err != nil {

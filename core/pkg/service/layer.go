@@ -445,6 +445,8 @@ type Layer struct {
 	Arc *arc.Service
 	// TaskHolders names the tables whose records stand for a task.
 	TaskHolders *taskconfig.Holders
+	// TaskPoints finds where a task uses each of its channels.
+	TaskPoints taskconfig.PointsFunc
 	// Metrics is used for collecting host machine metrics and publishing them over
 	// channels
 	Metrics *metrics.Service
@@ -1627,6 +1629,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	l.TaskPoints = taskConfigs.Points
 	if l.Task, err = task.OpenService(ctx, task.ServiceConfig{
 		Instrumentation: cfg.Child("task"),
 		DB:              cfg.Distribution.DB,

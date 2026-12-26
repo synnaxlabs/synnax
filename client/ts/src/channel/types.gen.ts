@@ -52,17 +52,25 @@ export interface CommandStatePairZ extends CommandStatePairZSchema {}
 /** CommandStatePair is the pair of channels that writes to one port. */
 export const commandStatePairZ: CommandStatePairZ = commandStatePairZSchema;
 export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
-const useZSchema = z.object({
-  /** id is the record that uses the channel. */
-  id: resource.idZ,
-  /** direction is how the record uses the channel. */
-  direction: directionZ,
+const pointZSchema = z.object({
+  /**
+   * device is the device. Absent when the task names none, or when the caller cannot
+   * retrieve it.
+   */
+  device: resource.idZ.optional(),
+  /**
+   * address names the place on the device, such as a port, a register, or a topic.
+   * Empty when the task names only the device.
+   */
+  address: z.string().default(""),
+  /** disabled is whether the task skips the point. */
+  disabled: z.boolean().default(false),
 });
-type UseZSchema = typeof useZSchema;
-export interface UseZ extends UseZSchema {}
-/** Use is a record that reads or writes a channel. */
-export const useZ: UseZ = useZSchema;
-export interface Use extends z.infer<typeof useZ> {}
+type PointZSchema = typeof pointZSchema;
+export interface PointZ extends PointZSchema {}
+/** Point is a place where a task reads or writes a channel. */
+export const pointZ: PointZ = pointZSchema;
+export interface Point extends z.infer<typeof pointZ> {}
 const countLimitedResponseZSchema = z.object({
   /** count is how many channels count against the license channel limit. */
   count: z.uint32(),
@@ -147,6 +155,36 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
+const useZSchema = z.object({
+  /** id is the record that uses the channel. */
+  id: resource.idZ,
+  /** direction is how the record uses the channel. */
+  direction: directionZ,
+  /**
+   * points are the places where the record, a task, uses the channel, in the order of
+   * its config. Empty for a record that names no place, such as a line plot.
+   */
+  points: pointZ.array().default(() => []),
+});
+type UseZSchema = typeof useZSchema;
+export interface UseZ extends UseZSchema {}
+/** Use is a record that reads or writes a channel. */
+export const useZ: UseZ = useZSchema;
+export interface Use extends z.infer<typeof useZ> {}
+const cursorZSchema = z.object({
+  /** key is the key of the channel at the position. */
+  key: keyZ,
+  /** name is the name of the channel at the position, when the order sorts by it. */
+  name: nameZ.optional(),
+});
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of channels: the sort value and the key of a
+ * channel.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
+export interface Cursor extends z.infer<typeof cursorZ> {}
 const payloadZSchema = z.object({
   /**
    * key is the unique identifier for this channel, automatically assigned by Synnax.
@@ -215,29 +253,6 @@ export interface PayloadZ extends PayloadZSchema {}
  */
 export const payloadZ: PayloadZ = payloadZSchema;
 export interface Payload extends z.infer<typeof payloadZ> {}
-const cursorZSchema = z.object({
-  /** key is the key of the channel at the position. */
-  key: keyZ,
-  /** name is the name of the channel at the position, when the order sorts by it. */
-  name: nameZ.optional(),
-});
-type CursorZSchema = typeof cursorZSchema;
-export interface CursorZ extends CursorZSchema {}
-/**
- * Cursor is a position in an order of channels: the sort value and the key of a
- * channel.
- */
-export const cursorZ: CursorZ = cursorZSchema;
-export interface Cursor extends z.infer<typeof cursorZ> {}
-const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
-  /** channels are the channels the request selects. */
-  channels: payloadZ.array().default(() => []),
-});
-type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
-export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
-/** RetrieveResponse holds the channels a RetrieveRequest selects. */
-export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
-export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the channels that match the term, closest match first. */
   searchTerm: z.string().optional(),
@@ -269,6 +284,15 @@ export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
 /** RetrieveRequest is a request to retrieve channels. */
 export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
+  /** channels are the channels the request selects. */
+  channels: payloadZ.array().default(() => []),
+});
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the channels a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
+export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("channel");
 export const TYPE_RESOURCE_ID = resourceID(0);

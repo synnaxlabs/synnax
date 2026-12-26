@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -1768,5 +1769,141 @@ var _ = Describe("Service", func() {
 			ctx, svc.Scan.Version()-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
+
+	Describe("Points", func() {
+		var (
+			broker mqttbroker.Broker
+			chs    []channel.Channel
+		)
+		BeforeEach(func(ctx SpecContext) {
+			broker = createBroker(ctx, uuid.New())
+			chs = lo.Times(4, func(int) channel.Channel {
+				return channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+					Virtual:  true,
+				}
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+		})
+		disabled := func(entry map[string]any) map[string]any {
+			entry["disabled"] = true
+			return entry
+		}
+
+		// createReading creates an ICD that holds a message of two floats.
+		createReading := func(ctx context.Context) (icd.ICD, icd.Message) {
+			GinkgoHelper()
+			m := jsonMessage("Reading", nil,
+				jsonField("level", "/level", icd.FloatJSONField{}),
+				jsonField("flow", "/flow", icd.FloatJSONField{}),
+			)
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			return ic, m
+		}
+
+		It("Should return the topic or tag that a read task reads each channel from",
+			func(ctx SpecContext) {
+				ic, m := createReading(ctx)
+				unbound := tagEntry("plant", "line1", "", "speed", channel.Channel{})
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": broker.Key,
+					"entries": []any{
+						icdEntry("plant/tank", ic, readMessage(
+							m, binding(m, 0, chs[0]), binding(m, 1, chs[1]),
+						)),
+						disabled(tagEntry("plant", "line1", "pump", "speed", chs[2])),
+						tagEntry("plant", "line1", "", "speed", chs[3]),
+						disabled(unbound),
+					},
+				}))
+				id := mqttbroker.ResourceID(broker.Key)
+				Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: chs[0].Key(), Device: id, Address: "plant/tank"},
+					{Channel: chs[1].Key(), Device: id, Address: "plant/tank"},
+					{
+						Channel:  chs[2].Key(),
+						Device:   id,
+						Address:  "plant/line1/pump/speed",
+						Disabled: true,
+					},
+					{Channel: chs[3].Key(), Device: id, Address: "plant/line1/speed"},
+					{Device: id, Address: "plant/line1/speed", Disabled: true},
+				}))
+			},
+		)
+
+		It("Should return the topic or tag that a write task writes each channel to, "+
+			"and nothing for a value or a tag with no command", func(
+			ctx SpecContext,
+		) {
+			ic, m := createReading(ctx)
+			unbound := tagTarget("plant", "line1", "pump", "mode", "double", chs[0])
+			unbound["command"] = map[string]any{"type": "none"}
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": broker.Key,
+				"targets": []any{
+					messageTarget(
+						"plant/tank",
+						ic,
+						m,
+						channelBinding(m, 0, chs[0]),
+						valueBinding(
+							m,
+							1,
+							map[string]any{"type": "float", "value": 1.5},
+						),
+					),
+					tagTarget("plant", "line1", "", "speed", "double", chs[1]),
+					disabled(
+						tagTarget("plant", "line1", "pump", "speed", "double", chs[2]),
+					),
+					unbound,
+				},
+			}))
+			id := mqttbroker.ResourceID(broker.Key)
+			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: chs[0].Key(), Device: id, Address: "plant/tank"},
+				{Channel: chs[1].Key(), Device: id, Address: "plant/line1/speed"},
+				{
+					Channel:  chs[2].Key(),
+					Device:   id,
+					Address:  "plant/line1/pump/speed",
+					Disabled: true,
+				},
+			}))
+		})
+
+		It("Should return the tag that an edge task publishes each channel as, with "+
+			"the command channel of the tag first", func(ctx SpecContext) {
+			command := edgeTag("setpoint", chs[1], "double")
+			command["command"] = map[string]any{
+				"type": "channel", "channel": chs[0].Key(),
+			}
+			key := MustSucceed(tasks.Create(ctx, svc.Edge, edgeConfig(
+				broker,
+				command,
+				edgeTag("speed", chs[2], "double"),
+				disabled(edgeTag("pump/flow", chs[3], "double")),
+			)))
+			id := mqttbroker.ResourceID(broker.Key)
+			Expect(svc.Edge.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: chs[0].Key(), Device: id, Address: "plant/line1/setpoint"},
+				{Channel: chs[1].Key(), Device: id, Address: "plant/line1/setpoint"},
+				{Channel: chs[2].Key(), Device: id, Address: "plant/line1/speed"},
+				{
+					Channel:  chs[3].Key(),
+					Device:   id,
+					Address:  "plant/line1/pump/flow",
+					Disabled: true,
+				},
+			}))
+		})
 	})
 })
