@@ -722,6 +722,8 @@ schematicversions
 scpi
 scrollport
 sddl
+sdset
+sdshow
 secrettestutil
 secretversions
 sectestutil

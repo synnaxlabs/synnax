@@ -733,6 +733,34 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert (-not $rules) "the uninstaller left the firewall rules"
 }
 
+Test-Check "An uninstall that cannot remove the service exits with an error" {
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    Wait-Tool $newVersion
+    $null = Invoke-Core "service", "stop"
+    # A Core that starts reports the failure itself, before the uninstaller tries.
+    Edit-Core { Set-Content $synnax "no program" }
+    $rights = (-join (sc.exe sdshow $name)).Trim()
+    # This lets nobody delete the service.
+    $denied = $rights -replace "^D:([A-Z]*)", 'D:$1(D;;SD;;;WD)'
+    $null = sc.exe sdset $name $denied
+    Assert ($LASTEXITCODE -eq 0) "Windows did not change the rights of the service"
+    try {
+        # With _?=, the uninstaller makes no copy of itself, so it gives its exit code.
+        $code = (Start-Process "$program\uninstall.exe" -Wait -PassThru `
+            -ArgumentList "/S _?=$program").ExitCode
+    } finally { $null = sc.exe sdset $name $rights }
+    Assert ($code -ne 0) "the uninstaller left the service, but the exit code is 0"
+    Assert ($null -ne (Get-Core)) "the check did not keep the service"
+    foreach ($path in $synnax, "$program\uninstall.exe", $listed) {
+        Assert (Test-Path $path) "the uninstaller that failed removed $path"
+    }
+    Uninstall-Core
+    Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+    Assert-NoTool
+}
+
 Test-Check "A fresh silent install does not read the old default config file" {
     if (Test-Path $program) { Uninstall-Core }
     $unread = "$env:SystemDrive\usr\local\synnax\config.yaml"
