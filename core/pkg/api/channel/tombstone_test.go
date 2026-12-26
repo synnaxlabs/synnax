@@ -23,19 +23,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Tombstone", func() {
-	tombstones := func(ctx SpecContext, ch channel.Key) []channel.Tombstone {
-		GinkgoHelper()
-		var held []channel.Tombstone
-		Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+	tombstone := func(ctx SpecContext, ch channel.Key) (channel.Tombstone, error) {
+		var t channel.Tombstone
+		err := gorp.BindValue(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
 			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch)),
-			&held).
-			Exec(ctx, db)).To(Succeed())
-		return held
+			&t).
+			Exec(ctx, db)
+		return t, err
 	}
 
 	It("Should delete a channel that a schematic shows and keep its path", func(
@@ -53,7 +53,7 @@ var _ = Describe("Tombstone", func() {
 			AuthedCtx(ctx, author),
 			apichannel.DeleteRequest{Keys: channel.Keys{ch.Key()}},
 		))
-		Expect(tombstones(ctx, ch.Key())).To(ConsistOf(HaveField("Name", ch.Name)))
+		Expect(MustSucceed(tombstone(ctx, ch.Key())).Name).To(Equal(ch.Name))
 	})
 
 	// taker puts a channel at the path of dead for the subject, and returns its key.
@@ -155,7 +155,7 @@ var _ = Describe("Tombstone", func() {
 					return channelSvc.NewWriter(tx).Delete(ctx, dead.Key(), false)
 				})).To(Succeed())
 				before = named(ctx)
-				Expect(tombstones(ctx, dead.Key())).To(HaveLen(1))
+				MustSucceed(tombstone(ctx, dead.Key()))
 			})
 			// expectRefused checks that a refused take moved no channel and no link.
 			expectRefused := func(ctx SpecContext) {
@@ -176,7 +176,8 @@ var _ = Describe("Tombstone", func() {
 					key := MustSucceed(take(ctx))
 					Expect(shown(ctx)).To(Equal(key))
 					Expect(retrieveChannel(ctx, key).Group).To(Equal(dead.Group))
-					Expect(tombstones(ctx, dead.Key())).To(BeEmpty())
+					Expect(tombstone(ctx, dead.Key())).
+						Error().To(MatchError(query.ErrNotFound))
 				},
 			)
 
