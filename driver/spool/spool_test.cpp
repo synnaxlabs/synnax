@@ -1541,7 +1541,7 @@ class CutTailTest : public SpoolTest,
                     public ::testing::WithParamInterface<std::string> {};
 
 /// @brief it should cut the tail that a crash can leave from a segment when it opens,
-/// count its bytes once, and end each reader at the frame before it.
+/// count its bytes, and end each reader at the frame before it.
 TEST_P(CutTailTest, CutsTheTailAtOpen) {
     const auto path = this->write_segment();
     const auto size = std::filesystem::file_size(path);
@@ -1562,6 +1562,31 @@ INSTANTIATE_TEST_SUITE_P(
     CutTailTest,
     ::testing::Values(std::string("\x40\x00\x00", 3), std::string(16, '\0'))
 );
+
+/// @brief it should count a damaged tail once when two readers find it in a segment
+/// that a failed writer left without a close record.
+TEST_F(SpoolTest, CountsATailThatTwoReadersFindOnce) {
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .on_sync = [](const x::errors::Error &) {
+                    return x::errors::Error("test.disk", "disk failed");
+                },
+            }
+        )
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    ASSERT_NIL(writer->write(frame_of(1)));
+    ASSERT_OCCURRED_AS(writer->close(), x::errors::Error("test.disk", ""));
+    append_file(this->dir / "0.seg", std::string("\x40\x00\x00", 3));
+    for (int i = 0; i < 2; i++) {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
+        EXPECT_EQ(spool->cut(), 3);
+    }
+}
 
 /// @brief it should delete a removed segment from disk.
 TEST_F(SpoolTest, RemovesSegment) {

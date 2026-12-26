@@ -516,7 +516,8 @@ class Spool {
     /// @returns the closed segment, or nullptr when the spool does not list it.
     /// Requires mu.
     Segment *find(std::uint64_t key);
-    /// @brief drops a closed segment from closed. Requires mu.
+    /// @brief drops a segment from closed, which must list it. Requires offset_mu, so
+    /// open_reader never loses the segment that it opens, and mu.
     void forget(std::uint64_t key);
     /// @brief renames a segment file that failed its checks for cause, and its read
     /// offset.

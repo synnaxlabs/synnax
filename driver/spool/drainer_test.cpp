@@ -293,6 +293,22 @@ protected:
         });
     }
 
+    /// @brief opens the spool again with a hook that fails the first commit of the
+    /// segment.
+    /// @returns a flag that is true once the commit failed.
+    std::shared_ptr<std::atomic<bool>> fail_first_commit(const std::uint64_t key) {
+        auto failed = std::make_shared<std::atomic<bool>>(false);
+        this->reopen({
+            .on_create = [name = std::to_string(key) + ".offset",
+                          failed](const std::filesystem::path &path) {
+                if (path.filename() != name || failed->exchange(true))
+                    return x::errors::NIL;
+                return x::errors::Error("test.disk", "disk failed");
+            },
+        });
+        return failed;
+    }
+
     /// @brief the most that drained waits. It is far above any slow runner, so only a
     /// stall reaches it, and it ends well before the Bazel test timeout.
     static constexpr std::chrono::seconds DRAIN_LIMIT{120};
@@ -1015,16 +1031,7 @@ TEST_F(DrainerTest, CountsNoDeletedSamplesBeforeTheirReadOffsetMoves) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const std::vector times{start, start + x::telem::SECOND};
     this->write_deleted_segment(times);
-    const auto key = this->spool->segments().at(0);
-    const auto failed = std::make_shared<std::atomic<bool>>(false);
-    this->reopen({
-        .on_create = [name = std::to_string(key) + ".offset",
-                      failed](const std::filesystem::path &path) {
-            if (path.filename() != name || failed->exchange(true))
-                return x::errors::NIL;
-            return x::errors::Error("test.disk", "disk failed");
-        },
-    });
+    const auto failed = this->fail_first_commit(this->spool->segments().at(0));
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
     ASSERT_TRUE(failed->load());
@@ -1032,6 +1039,17 @@ TEST_F(DrainerTest, CountsNoDeletedSamplesBeforeTheirReadOffsetMoves) {
     // when they come again.
     ASSERT_EQ(drainer->lost().frames, 0);
     ASSERT_EQ(drainer->lost().deleted_samples, 2 * times.size());
+}
+
+/// @brief it should count a refused frame once when it fails to commit the read offset
+/// after the frame, since the Core refuses the frame again.
+TEST_F(DrainerTest, CountsARefusedFrameOnceWhenItsReadOffsetFails) {
+    this->write_refused_segment({x::telem::Timestamp::now() - x::telem::HOUR}, {0});
+    const auto failed = this->fail_first_commit(this->spool->segments().at(0));
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_TRUE(failed->load());
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
 }
 
 /// @brief it should close its writer and open one on the channels that the

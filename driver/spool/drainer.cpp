@@ -482,9 +482,10 @@ class Drainer::Delivery {
         return this->finish(i, i + 1, lost);
     }
 
-    /// @brief sends the frames from from to to in groups, each through its own writer.
-    /// When the Core refuses a group, it halves the group until it finds the refused
-    /// frame, which finish_alone takes. The groups then grow again from one frame.
+    /// @brief sends the frames from from to to in groups, each through its own writer,
+    /// and finishes each group, so a retry starts after it. When the Core refuses a
+    /// group, it halves the group until it finds the refused frame, which finish_alone
+    /// takes. The groups then grow again from one frame.
     /// @param refused true when the Core already refused these frames in one group.
     x::errors::Error
     send_groups(const std::size_t from, const std::size_t to, const bool refused) {
@@ -625,8 +626,8 @@ public:
     Delivery &operator=(const Delivery &) = delete;
 
     /// @brief sends the segment. Stops before the first frame later than bound.
-    /// @returns the time of the frame it stopped at, and an error that is_bad accepts
-    /// when it sent the frames before a damaged one.
+    /// @returns the time of the frame it stopped at, and the error that ended it. An
+    /// error that is_bad accepts comes after it sent the frames before the damaged one.
     std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
     run(const std::optional<x::telem::Timestamp> bound) {
         // The channels that the authority filter dropped from the last frame. A change
