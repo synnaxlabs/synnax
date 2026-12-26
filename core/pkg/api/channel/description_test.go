@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
-	channelpb "github.com/synnaxlabs/synnax/pkg/api/channel/pb"
+	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -40,7 +40,7 @@ var _ = Describe("Description", func() {
 		Name:        "pt_01",
 		DataType:    telem.Float32T,
 		Virtual:     true,
-		Description: "Druck am Einlass é\U0001F600",
+		Description: "Inlet pressure é\U0001F600",
 	}
 
 	var u user.User
@@ -87,9 +87,9 @@ var _ = Describe("Description", func() {
 	}
 
 	It("Should keep the description through a proto round trip on its field", func() {
-		pb := MustSucceed(channelpb.ChannelToPB(ch))
-		desc := pb.ProtoReflect().Descriptor().Fields().ByName("description")
-		b := MustSucceed(proto.Marshal(pb))
+		msg := MustSucceed(pb.ChannelToPB(ch))
+		desc := msg.ProtoReflect().Descriptor().Fields().ByName("description")
+		b := MustSucceed(proto.Marshal(msg))
 		var found bool
 		for len(b) > 0 {
 			num, typ, n := protowire.ConsumeTag(b)
@@ -108,9 +108,9 @@ var _ = Describe("Description", func() {
 			b = b[m:]
 		}
 		Expect(found).To(BeTrue())
-		var decoded channelpb.Channel
-		Expect(proto.Unmarshal(MustSucceed(proto.Marshal(pb)), &decoded)).To(Succeed())
-		back := MustSucceed(channelpb.ChannelFromPB(&decoded))
+		var decoded pb.Channel
+		Expect(proto.Unmarshal(MustSucceed(proto.Marshal(msg)), &decoded)).To(Succeed())
+		back := MustSucceed(pb.ChannelFromPB(&decoded))
 		Expect(back.Description).To(Equal(ch.Description))
 	})
 
