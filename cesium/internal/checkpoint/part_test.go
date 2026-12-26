@@ -654,6 +654,43 @@ var _ = Describe("Parts", func() {
 		))
 	})
 
+	DescribeTable("Should refuse a part that passes its checksums, but where",
+		func(record, field uint64, value uint32) {
+			switchTo(2, wide(300, 10), partFile)
+			b := fileBytes(fs, partFile)
+			put32(b, layoutOf(b, 4).offs[1]+32*record+field, value)
+			Expect(
+				xfs.WriteFile(fs, partFile, resealAs(b, place.Part)),
+			).To(Succeed())
+			head := fileBytes(fs, checkpoint.Name(2))
+			put32(
+				head,
+				at(head, sectionParts, 0, 44),
+				binary.LittleEndian.Uint32(b[sectorCRC:]),
+			)
+			Expect(xfs.WriteFile(fs, checkpoint.Name(2), reseal(head))).To(Succeed())
+			h, s := MustSucceed2(checkpoint.Read(fs, 2))
+			cache, x := readParts(fs, h, s)
+			refused := And(
+				MatchError(checkpoint.ErrPartReadFailed),
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("is out of order in part 1")),
+			)
+			Expect(partRecords(cache, 1, x.Parts(), 1, 1, nil)).Error().To(refused)
+			ch := &state.Channel{Key: 1, Parts: x.Parts(), Oldest: 1, Newest: 1}
+			Expect(cache.Reaching(
+				&state.Preload{},
+				ch,
+				telem.TimeStampMin,
+				telem.TimeStampMax,
+				false,
+			)).Error().To(refused)
+		},
+		Entry("a key names a segment twice", uint64(1), uint64(0), uint32(1)),
+		Entry("the pointers of a segment start before those of the segment before it",
+			uint64(2), uint64(20), uint32(0)),
+	)
+
 	Describe("ReadPart", func() {
 		It("Should read a part with no head", func() {
 			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)

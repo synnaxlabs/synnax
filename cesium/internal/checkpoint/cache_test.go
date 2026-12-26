@@ -1018,6 +1018,14 @@ var _ = Describe("Part cache", func() {
 				Entry("spans chunks", wide(300, 10)),
 				Entry("has more segments than a batch", wide(300, 30)),
 				Entry("has one key with more segments than a batch", wide(1, 9_000)),
+				Entry("has older segments in a later key", func() *state.Snapshot {
+					s := wide(300, 10)
+					for i, ch := range s.Channels {
+						ch.Key = uint32(len(s.Channels) - i)
+					}
+					slices.Reverse(s.Channels)
+					return s
+				}()),
 				Entry("has segments with more pointers than a batch",
 					long(1, 70_000, 40_000, 30_000, 2)),
 			)
