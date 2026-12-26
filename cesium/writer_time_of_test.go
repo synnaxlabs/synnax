@@ -931,6 +931,8 @@ var _ = Describe("Writers timed by a source", func() {
 		}
 		add(10, 11, 12, 13, 14, 15, 16, 17)
 		Expect(w.Sync(ctx)).To(Succeed())
+		old := segments(mem, video)
+		Expect(old).To(HaveLen(1))
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{video},
@@ -938,14 +940,15 @@ var _ = Describe("Writers timed by a source", func() {
 			sec(10).Range(sec(14)),
 		)).To(Succeed())
 		add(20)
-		Eventually(func() []int {
-			files := videoFiles(mem, video)
-			starts := make([]int, 0, len(files))
-			for _, f := range files {
-				starts = append(starts, f[0].n)
-			}
-			return starts
-		}).Should(ConsistOf(14, 20))
+		// The old file goes once its copy is complete.
+		Eventually(func() []string { return segments(mem, video) }).
+			ShouldNot(ContainElement(old[0]))
+		files := videoFiles(mem, video)
+		starts := make([]int, 0, len(files))
+		for _, f := range files {
+			starts = append(starts, f[0].n)
+		}
+		Expect(starts).To(ConsistOf(14, 20))
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(reports).ToNot(Receive())
 	})

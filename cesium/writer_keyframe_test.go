@@ -737,6 +737,7 @@ var _ = Describe("Video files", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			before := expectFiles(video, frames)
 			Expect(len(before[0])).To(BeNumerically(">", 20))
+			old := segments(fs, video)
 			switchHead(clock, taken.logs)
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -748,12 +749,15 @@ var _ = Describe("Video files", func() {
 			left := slices.Delete(slices.Clone(frames), 3, 11)
 			Expect(stored(ctx, db, video)).To(Equal(left))
 			copied := slices.Delete(slices.Clone(before[0]), 3, 11)
-			Eventually(func(g Gomega) {
+			// The old file goes once its copy is complete.
+			Eventually(func() []string {
 				clock.Advance(48 * time.Hour)
-				files := videoFiles(fs, video)
-				g.Expect(files).To(ContainElement(copied))
-				g.Expect(files).To(HaveLen(len(before)))
-			}).Should(Succeed())
+				return segments(fs, video)
+			}).Should(SatisfyAll(
+				HaveLen(len(before)),
+				Not(ContainElement(old[0])),
+			))
+			Expect(videoFiles(fs, video)).To(ContainElement(copied))
 			Expect(stored(ctx, db, video)).To(Equal(left))
 		})
 
