@@ -10,12 +10,15 @@
 import { connection } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { Panel } from "@synnaxlabs/pluto";
+import { uuid } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Core } from "@/feature/core";
 import { answerAsService, createInfo, json } from "@/feature/core/testutil";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 import {
   captureBrowserDownloads,
   renderWithStatus,
@@ -31,14 +34,30 @@ const CONNECTED: connection.Status = {
 /** Longer than the wait between two reads, in milliseconds. */
 const READ_AGAIN = 6_000;
 
-const renderService = async (): Promise<StatusHarness> =>
+const PANEL = uuid.create();
+const TAB = uuid.create();
+const OTHER_TAB = uuid.create();
+
+/** @param tabKey - The tab that holds the page. None by default. */
+const renderService = async (tabKey?: string): Promise<StatusHarness> =>
   await renderWithStatus(
     <>
-      <Core.Service />
+      <Panel.TabScope.Provider value={tabKey}>
+        <Core.Service />
+      </Panel.TabScope.Provider>
       <Modals.Stack />
     </>,
     { client: createTestClient(), status: CONNECTED },
   );
+
+/** Makes the tab the only one that the window shows. */
+const showTab = ({ store }: StatusHarness, tabKey: string): void =>
+  act(() => {
+    store.dispatch(Session.Panel.select({ key: PANEL }));
+    store.dispatch(
+      Session.Panel.internalSelectTab({ key: PANEL, tabKey, otherTabKeys: [] }),
+    );
+  });
 
 /** Drops the connection for a moment, so the Console reads from the Core again. */
 const reconnect = ({ setStatus }: StatusHarness): void => {
@@ -159,6 +178,26 @@ describe("Core.Service", () => {
     });
     expect(await screen.findByText("test-cell-3:9090")).toBeTruthy();
     expect(screen.queryByText("test-cell-2:9090")).toBeNull();
+  });
+
+  it("should read nothing while its tab is hidden", async () => {
+    const { retrieve, retrieveLog } = answerAsService();
+    const harness = await renderService(TAB);
+    showTab(harness, OTHER_TAB);
+    reconnect(harness);
+    await act(async () => {});
+    expect(retrieve).not.toHaveBeenCalled();
+    showTab(harness, TAB);
+    expect(await screen.findByText("Running")).toBeTruthy();
+    await waitFor(() => expect(retrieveLog).toHaveResolved());
+    showTab(harness, OTHER_TAB);
+    retrieve.mockClear();
+    retrieveLog.mockClear();
+    reconnect(harness);
+    await act(async () => {});
+    expect(retrieve).not.toHaveBeenCalled();
+    expect(retrieveLog).not.toHaveBeenCalled();
+    expect(screen.getByText("Running")).toBeTruthy();
   });
 
   it("should show nothing of the last Core after a change of the Core", async () => {
