@@ -17,7 +17,6 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Panel as PlutoPanel, Schematic } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
@@ -64,85 +63,6 @@ const NotEditableContent = (): ReactElement => {
     />
   );
 };
-
-interface SymbolSummaryProps {
-  name: string;
-  changing: boolean;
-  onChangingChange: (changing: boolean) => void;
-  /** Opens the symbol in the editor, for a symbol that the user made. */
-  onEdit?: () => void;
-}
-
-const SymbolSummary = ({
-  name,
-  changing,
-  onChangingChange,
-  onEdit,
-}: SymbolSummaryProps): ReactElement => (
-  <Flex.Box x align="center" gap="small" className={CSS.BE("schematic", "symbol")}>
-    {changing ? (
-      <>
-        <Flex.Box
-          x
-          align="center"
-          gap="small"
-          className={CSS.BE("schematic", "change")}
-        >
-          <Text.Text level="small" weight={500} color={11}>
-            Changing {name}
-          </Text.Text>
-          <Text.Text level="small" color={9}>
-            Click a symbol to change to it
-          </Text.Text>
-        </Flex.Box>
-        <Button.Button
-          variant="outlined"
-          size="small"
-          aria-label="Cancel symbol change"
-          onClick={() => onChangingChange(false)}
-        >
-          Cancel
-        </Button.Button>
-      </>
-    ) : (
-      <>
-        <Text.Text level="small" color={9}>
-          Symbol
-        </Text.Text>
-        <Text.Text
-          level="p"
-          weight={500}
-          color={10}
-          className={CSS.BE("schematic", "symbol-name")}
-        >
-          {name}
-        </Text.Text>
-        <Button.Button
-          variant="text"
-          size="small"
-          textColor="var(--pluto-primary-p1)"
-          aria-label="Change symbol"
-          tooltip="Change to another symbol"
-          onClick={() => onChangingChange(true)}
-        >
-          Change
-        </Button.Button>
-        {onEdit != null && (
-          <Button.Button
-            variant="text"
-            size="small"
-            textColor="var(--pluto-primary-p1)"
-            aria-label="Edit symbol"
-            tooltip="Edit the symbol for every node that draws it"
-            onClick={onEdit}
-          >
-            Edit
-          </Button.Button>
-        )}
-      </>
-    )}
-  </Flex.Box>
-);
 
 const Internal = (): ReactElement => {
   const key = Schematic.useKey();
@@ -221,16 +141,25 @@ const Internal = (): ReactElement => {
               <SymbolSearch value={symbolSearch} onChange={setSymbolSearch} />
             )}
             {isCurrentlyEditable && changeable.size > 0 && (
-              <SymbolSummary
+              <Base.Change
+                noun="symbol"
                 name={current.name}
                 changing={changing}
                 onChangingChange={setChanging}
-                onEdit={
-                  current.custom == null
-                    ? undefined
-                    : () => openEditor({ symbolKey: current.custom })
-                }
-              />
+              >
+                {current.custom != null && (
+                  <Button.Button
+                    variant="text"
+                    size="small"
+                    textColor="var(--pluto-primary-p1)"
+                    aria-label="Edit symbol"
+                    tooltip="Edit the symbol for every node that draws it"
+                    onClick={() => openEditor({ symbolKey: current.custom })}
+                  >
+                    Edit
+                  </Button.Button>
+                )}
+              </Base.Change>
             )}
           </Flex.Box>
           <Flex.Box x align="center" empty>

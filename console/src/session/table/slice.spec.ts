@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Table as PTable } from "@synnaxlabs/pluto";
 import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -203,6 +204,103 @@ describe("Table Slice", () => {
     });
   });
 
+  describe("selectToolbarTab", () => {
+    it("should open the tab", () => {
+      act(() => {
+        store.dispatch(Table.create({ key: KEY }));
+        store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "properties" }));
+      });
+      expect(doc().toolbarTab).toBe("properties");
+    });
+
+    it("should start a change when the cell types open with a selection", () => {
+      act(() => {
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
+        store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "cells" }));
+      });
+      expect(doc()).toMatchObject({ toolbarTab: "cells", changing: true });
+    });
+
+    it("should start no change with no selection", () => {
+      act(
+        () => void store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "cells" })),
+      );
+      expect(doc()).toMatchObject({ toolbarTab: "cells", changing: false });
+    });
+
+    it("should end a change when the properties open", () => {
+      act(() => {
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
+        store.dispatch(Table.setChanging({ key: KEY, changing: true }));
+        store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "properties" }));
+      });
+      expect(doc()).toMatchObject({ toolbarTab: "properties", changing: false });
+    });
+
+    it("should keep the cell types open when a drop makes the selection", () => {
+      act(
+        () =>
+          void store.dispatch(
+            Table.setSelectedCells({ key: KEY, cells: ["a"], placed: true }),
+          ),
+      );
+      expect(doc()).toMatchObject({
+        selectedCells: ["a"],
+        toolbarTab: "cells",
+        changing: false,
+      });
+    });
+
+    it("should follow the selection", () => {
+      act(() => void store.dispatch(Table.create({ key: KEY })));
+      act(
+        () => void store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] })),
+      );
+      expect(doc().toolbarTab).toBe("properties");
+      act(() => void store.dispatch(Table.setSelectedCells({ key: KEY, cells: [] })));
+      expect(doc().toolbarTab).toBe("cells");
+    });
+  });
+
+  describe("setChanging", () => {
+    beforeEach(() => {
+      act(() => {
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
+        store.dispatch(Table.setChanging({ key: KEY, changing: true }));
+      });
+    });
+
+    it("should open the cell types while a change is on", () => {
+      expect(doc()).toMatchObject({ toolbarTab: "cells", changing: true });
+    });
+
+    it("should return to the properties when the change ends", () => {
+      act(() => void store.dispatch(Table.setChanging({ key: KEY, changing: false })));
+      expect(doc()).toMatchObject({ toolbarTab: "properties", changing: false });
+    });
+
+    it("should end when the selection changes", () => {
+      act(
+        () => void store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["b"] })),
+      );
+      expect(doc().changing).toBe(false);
+    });
+
+    it("should end when editing ends", () => {
+      act(() => void store.dispatch(Table.setEditable({ key: KEY, editable: false })));
+      expect(doc().changing).toBe(false);
+    });
+  });
+
+  describe("copyProperties", () => {
+    it("should keep the cells copied last, for every window and table", () => {
+      const cells = [[{ config: PTable.Cell.defaultConfig("text"), borders: {} }]];
+      expect(store.getState()[Table.SLICE_NAME].copied).toBeNull();
+      act(() => void store.dispatch(Table.copyProperties({ cells })));
+      expect(store.getState()[Table.SLICE_NAME].copied).toEqual(cells);
+    });
+  });
+
   describe("setPropertiesTab", () => {
     it("should leave the properties tab unset by default", () => {
       act(() => void store.dispatch(Table.create({ key: KEY })));
@@ -263,6 +361,8 @@ describe("Table Slice", () => {
         lastSelected: null,
         indicatorsVisible: false,
         position: "center",
+        toolbarTab: "cells",
+        changing: false,
         controlStatus: "released",
       });
     });
@@ -307,7 +407,10 @@ describe("persistence", () => {
   const persist = (state: Table.State): Table.State | undefined => {
     const stored = {
       ...DRIFT_STATE,
-      [Table.SLICE_NAME]: { version: 0 as const, windows: inWindow({ [KEY]: state }) },
+      [Table.SLICE_NAME]: {
+        ...Table.ZERO_SLICE_STATE,
+        windows: inWindow({ [KEY]: state }),
+      },
     };
     Table.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
     return documentIn(stored[Table.SLICE_NAME], KEY);
@@ -323,6 +426,18 @@ describe("persistence", () => {
     });
     expect(purged?.selectedCells).toEqual([]);
     expect(purged?.lastSelected).toBeNull();
+  });
+
+  it("should not store the copied properties", () => {
+    const stored = {
+      ...DRIFT_STATE,
+      [Table.SLICE_NAME]: {
+        ...Table.ZERO_SLICE_STATE,
+        copied: [[{ config: PTable.Cell.defaultConfig("text"), borders: {} }]],
+      },
+    };
+    Table.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
+    expect(stored[Table.SLICE_NAME].copied).toBeNull();
   });
 
   it("should not store that the table has control", () => {

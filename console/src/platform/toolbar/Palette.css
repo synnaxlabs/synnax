@@ -1,0 +1,52 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+.console-toolbar__palette {
+    height: 100%;
+    min-height: 0;
+
+    &.console--changing {
+        outline: var(--pluto-border-width) solid var(--pluto-selected-border-color);
+        outline-offset: calc(-1 * var(--pluto-border-width));
+
+        .console-toolbar__palette-item {
+            --pluto-hover-border-color: var(--pluto-selected-border-color);
+        }
+    }
+}
+
+.console-toolbar__palette-list {
+    overflow: auto;
+    height: 100%;
+
+    --pluto-focus-ring-offset: var(--pluto-focus-ring-inset);
+
+    /* Lines of items keep their own height and do not spread out. */
+    &:has(.console-toolbar__palette-item) > * {
+        height: fit-content;
+    }
+}
+
+.console-toolbar__palette-item {
+    flex-shrink: 0;
+    align-items: stretch;
+    width: 110px;
+    height: 100px;
+    padding: 1rem;
+    border-radius: 0;
+
+    & > small {
+        height: calc(var(--pluto-small-line-height) * 2);
+        color: var(--pluto-gray-l9) !important;
+        font-weight: 450;
+        text-align: center;
+        white-space: wrap;
+    }
+}

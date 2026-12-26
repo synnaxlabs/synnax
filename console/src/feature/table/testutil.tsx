@@ -95,17 +95,21 @@ export const cellOf = (t: table.Table, key: string): table.Cell | undefined =>
 export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
   cellOf(t, key)?.config;
 
+/** @returns the state of a table. As in the Console, a selection opens Properties. */
 export const createPreloadedState = (
   key: string,
   tableState: Partial<Session.Table.State> = {},
-): ConsolePreloadedState => ({
-  [Session.Table.SLICE_NAME]: {
-    ...Session.Table.ZERO_SLICE_STATE,
-    windows: {
-      [MAIN_WINDOW]: { [key]: { ...Session.Table.ZERO_STATE, ...tableState } },
+): ConsolePreloadedState => {
+  const toolbarTab: Session.Table.ToolbarTab =
+    tableState.selectedCells == null ? "cells" : "properties";
+  const state = { ...Session.Table.ZERO_STATE, toolbarTab, ...tableState };
+  return {
+    [Session.Table.SLICE_NAME]: {
+      ...Session.Table.ZERO_SLICE_STATE,
+      windows: { [MAIN_WINDOW]: { [key]: state } },
     },
-  },
-});
+  };
+};
 
 const stubStateZ = z.looseObject({});
 

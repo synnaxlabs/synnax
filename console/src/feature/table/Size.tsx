@@ -14,19 +14,14 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Table } from "@synnaxlabs/pluto";
-import { math } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import type { SelectionProps } from "@/feature/table/Format";
+import { equalize, type Sized, useLines } from "@/feature/table/lines";
 import { MultiEdit } from "@/platform/multiedit";
 
 // A twentieth of the default drag speed sideways, and a quarter of it up or down.
 const DRAG_SCALE = { x: 0.5, y: 0.25 };
-
-interface Sized {
-  key: string;
-  size: number;
-}
 
 interface SizeFieldProps {
   label: string;
@@ -72,9 +67,7 @@ const SizeField = ({
           tooltip={several ? `Make ${noun} equal` : `Select two or more ${noun}`}
           aria-label={`Make ${noun} equal`}
           disabled={!several}
-          onClick={() =>
-            setAll(Math.round(math.sum(items.map(({ size }) => size)) / items.length))
-          }
+          onClick={() => onChange(equalize(items))}
         >
           <EqualIcon />
         </Button.Button>
@@ -111,13 +104,7 @@ const SizeField = ({
 
 /** Edits the sizes of the rows and columns that hold the cells. */
 export const SizeSection = ({ cellKeys }: SelectionProps): ReactElement => {
-  const selected = new Set(cellKeys);
-  const rows = Table.useRows().filter(({ cells }) =>
-    cells.some((k) => selected.has(k)),
-  );
-  const columns = Table.useColumns().filter((_, x) =>
-    rows.some(({ cells }) => selected.has(cells[x])),
-  );
+  const { rows, columns } = useLines(cellKeys);
   const dispatch = Table.useSingleDispatch();
   const fit = Table.useFit();
   const handleFit = (): void => fit(columns.map(({ key }) => key));

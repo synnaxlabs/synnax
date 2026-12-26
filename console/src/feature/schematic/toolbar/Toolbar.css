@@ -14,12 +14,6 @@
     width: 72px;
 }
 
-.console-schematic__symbol {
-    margin-left: 1rem;
-    padding-left: 2rem;
-    border-left: var(--pluto-border-l6);
-}
-
 .console-schematic__control {
     padding: 1.5rem 2rem;
 }
@@ -29,9 +23,6 @@
 }
 
 .console-schematic__symbols {
-    height: 100%;
-    min-height: 0;
-
     /* The groups run down the left edge and scroll on their own, above the pinned New
        group button; the symbols of the picked group fill the rest. */
     .console-schematic__symbols-groups {
@@ -74,64 +65,6 @@
     .console-schematic__symbols-empty {
         padding: 2rem;
         min-width: 30rem;
-    }
-
-    .console-schematic__symbols-group {
-        overflow: auto;
-        height: 100%;
-
-        --pluto-focus-ring-offset: var(--pluto-focus-ring-inset);
-
-        & > .lyra-list__virtualizer {
-            height: fit-content;
-        }
-    }
-
-    .console-schematic-symbols__button {
-        padding: 1rem;
-        align-items: stretch;
-        border-radius: 0;
-
-        & > small {
-            height: calc(var(--pluto-small-line-height) * 2);
-            color: var(--pluto-gray-l9) !important;
-            font-weight: 450;
-            text-align: center;
-            white-space: wrap;
-        }
-
-        /* The cell that ends a custom group's grid has the size of a symbol cell. */
-        &.console-schematic-symbols__new {
-            width: 110px;
-            height: 100px;
-            flex-shrink: 0;
-        }
-
-        &.lyra-list__item {
-            width: 90px;
-            min-height: 100px;
-            max-height: 100px;
-            min-width: 110px;
-            max-width: 110px;
-        }
-    }
-}
-
-/* The chip and frame set a symbol change apart from adding symbols. */
-.console-schematic__change {
-    height: var(--pluto-height-small);
-    padding: 0 1.5rem;
-    border-radius: var(--pluto-border-radius-small);
-    background: var(--pluto-selected-bg);
-    border: var(--pluto-border-width) solid var(--pluto-selected-border-color);
-}
-
-.console-schematic__symbols.console--changing {
-    outline: var(--pluto-border-width) solid var(--pluto-selected-border-color);
-    outline-offset: calc(-1 * var(--pluto-border-width));
-
-    .console-schematic-symbols__button {
-        --pluto-hover-border-color: var(--pluto-selected-border-color);
     }
 }
 

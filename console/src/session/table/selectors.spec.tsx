@@ -24,6 +24,8 @@ const customState: Table.State = {
   lastSelected: "b",
   indicatorsVisible: true,
   position: "top_left",
+  toolbarTab: "properties",
+  changing: true,
   propertiesTab: "style",
   controlStatus: "acquired",
 };
@@ -50,7 +52,7 @@ const wrapperFor = (
 };
 
 const createCustomStore = () =>
-  storeWith({ version: 0, windows: inWindow({ [KEY]: customState }) });
+  storeWith({ ...Table.ZERO_SLICE_STATE, windows: inWindow({ [KEY]: customState }) });
 
 describe("table selector hooks", () => {
   it("should resolve the key from the surrounding scope", () => {
@@ -155,7 +157,7 @@ describe("table selector stability under dispatch", () => {
 
   it("should re-point the selector when its key dependency changes", () => {
     const s = storeWith({
-      version: 0,
+      ...Table.ZERO_SLICE_STATE,
       windows: inWindow({
         [KEY]: customState,
         "table-2": { ...Table.ZERO_STATE, selectedCells: ["z"] },

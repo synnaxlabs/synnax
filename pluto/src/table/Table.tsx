@@ -158,6 +158,11 @@ export interface TableProps
    */
   menu?: ReactElement;
   /**
+   * The caller's own `Shortcut.Handler`s. The table provides them while cells are
+   * selected in edit mode, and their keys act only while it has the focus.
+   */
+  commands?: ReactElement;
+  /**
    * Receives a cell type that a person drops in edit mode, and the cells it landed on,
    * which the table selects first. Without it, the table takes no cell type.
    */
@@ -171,6 +176,7 @@ export const Table = ({
   showIndicators = true,
   centered = false,
   menu,
+  commands,
   onChangeVariant,
   visible,
   className,
@@ -533,6 +539,7 @@ export const Table = ({
                 command={SELECT_VARIANT_COMMAND}
                 onRun={selectVariant}
               />
+              {commands}
             </Shortcut.Area>
           )}
         </>

@@ -39,10 +39,6 @@
       "lyra-list__item",
       "lyra-list__virtualizer"
     ],
-    "console/src/feature/schematic/toolbar/Toolbar.css": [
-      "lyra-list__item",
-      "lyra-list__virtualizer"
-    ],
     "console/src/feature/task/Toolbar.css": ["lyra-icon", "lyra-list__item"],
     "console/src/feature/theme/Modal.css": ["lyra-modal__body"],
     "console/src/platform/channel/CalculatedModal.css": [

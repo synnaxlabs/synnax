@@ -12,7 +12,13 @@ export * from "@/table/cells";
 export * from "@/table/clipboard";
 export * from "@/table/commands";
 export { useFit } from "@/table/fit";
-export { type CellFormat, type RowFormat, setFill, setGridlines } from "@/table/format";
+export {
+  type CellFormat,
+  type RowFormat,
+  setCellFill,
+  setFill,
+  setGridlines,
+} from "@/table/format";
 export * from "@/table/Icons";
 export { Menu } from "@/table/menu";
 export * from "@/table/queries";

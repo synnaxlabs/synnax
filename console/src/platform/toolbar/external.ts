@@ -7,5 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/platform/toolbar/Change";
 export * from "@/platform/toolbar/Header";
+export * from "@/platform/toolbar/Palette";
 export * from "@/platform/toolbar/Title";
