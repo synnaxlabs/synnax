@@ -196,7 +196,7 @@ const updateZSchema = z.object({
    * is back as it was, and the Core refuses this version until an administrator of the
    * computer allows it again.
    */
-  refused: z.boolean(),
+  refused: z.boolean().default(false),
   /** process is the ID of the process of the updater. */
   process: z.uint32(),
   /** started is when that process started. */

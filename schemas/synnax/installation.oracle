@@ -327,7 +327,7 @@ Update struct {
     undo      bool            {
         @doc value "is whether the Core goes back to the version before an update."
     }
-    refused   bool            {
+    refused   bool = false {
         @doc value """
             is whether the update failed after the new Core opened the data. The data is
             back as it was, and the Core refuses this version until an administrator of
