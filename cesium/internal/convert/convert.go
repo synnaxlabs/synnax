@@ -24,7 +24,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -32,6 +31,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/migrate"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/encoding"
@@ -421,19 +421,13 @@ type dir struct {
 // list reads the channel of each directory that a key names, then the old pointers of
 // each channel whose index Read keeps, readWidth directories at a time.
 func (r *reader) list() error {
-	infos, err := r.FS.List("")
+	keys, err := names.ListDirs(r.FS)
 	if err != nil {
 		return err
 	}
-	var dirs []dir
-	for _, info := range infos {
-		// The old layout names the directory of key K exactly as FormatUint writes K,
-		// so a name such as 07 is not a channel directory.
-		key, err := strconv.ParseUint(info.Name(), 10, 32)
-		if err == nil && info.IsDir() &&
-			strconv.FormatUint(key, 10) == info.Name() {
-			dirs = append(dirs, dir{key: uint32(key)})
-		}
+	dirs := make([]dir, len(keys))
+	for i, key := range keys {
+		dirs[i].key = key
 	}
 	if err = each(
 		len(dirs),
@@ -510,7 +504,7 @@ func (r *reader) keep(dirs []dir) {
 // readMeta reads the channel of d. It marks d invalid for a meta.json that the old
 // layout's Open skips as invalid.
 func (r *reader) readMeta(d *dir) (err error) {
-	name := path.Join(strconv.FormatUint(uint64(d.key), 10), meta.File)
+	name := path.Join(names.Dir(d.key), meta.File)
 	ok, err := r.FS.Exists(name)
 	if d.missing = !ok; !ok || err != nil {
 		return err
@@ -556,7 +550,7 @@ func (r *reader) channel(
 			meta.ErrInvalid,
 		)
 	}
-	sub, err := r.FS.Sub(strconv.FormatUint(uint64(key), 10))
+	sub, err := r.FS.Sub(names.Dir(key))
 	if err != nil {
 		return channel.Channel{}, "", false, err
 	}
