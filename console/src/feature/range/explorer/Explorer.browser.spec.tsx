@@ -39,7 +39,12 @@ import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
-import { createTabWrapper, openFilterProperty } from "@/platform/view/testutil";
+import {
+  createTabWrapper,
+  expectNarrowToolbar,
+  openFilterProperty,
+  openSortMenu,
+} from "@/platform/view/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
@@ -1087,6 +1092,22 @@ describe("range/explorer/Explorer", () => {
       await findItem(child.name);
       fireEvent.click(screen.getByRole("button", { name: /List/ }));
       await waitFor(() => expect(listed()).toEqual(names));
+    });
+  });
+
+  describe("sort", () => {
+    it("should center the icons of the filter and the sort in a narrow pane", async () => {
+      await renderExplorer(client, { width: "270px" });
+      await expectNarrowToolbar();
+    });
+
+    it("should offer the three sorts of ranges", async () => {
+      await renderExplorer();
+      expect(await openSortMenu("Newest first")).toEqual([
+        "Newest first",
+        "Oldest first",
+        "Name",
+      ]);
     });
   });
 

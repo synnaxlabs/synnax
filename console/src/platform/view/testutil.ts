@@ -10,7 +10,7 @@
 import type { panel, Synnax } from "@synnaxlabs/client";
 import { createPanelProject } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type FC, type PropsWithChildren, Suspense } from "react";
 import { expect } from "vitest";
 
@@ -93,6 +93,33 @@ export const openFilterProperty = async (name: string): Promise<HTMLElement> => 
   fireEvent.click(await waitFor(() => getIconButton(document.body, "filter")));
   fireEvent.click(await screen.findByRole("menuitem", { name }));
   return await screen.findByRole("dialog", { name });
+};
+
+/** Opens the sort menu that shows the sort with the name, and returns its options. */
+export const openSortMenu = async (name: string): Promise<(string | null)[]> => {
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(name) }));
+  // The rows of a view can be options too, so only the list of the menu counts.
+  const option = await screen.findByRole("option", { name });
+  const menu = option.closest<HTMLElement>("[role='listbox']");
+  if (menu == null) throw new Error(`the ${name} option is not in a list`);
+  return within(menu)
+    .getAllByRole("option")
+    .map((el) => el.textContent);
+};
+
+/** Expects a square button with its icon in the middle, as in a narrow toolbar. */
+const expectIconButton = (button: HTMLElement): void => {
+  const box = button.getBoundingClientRect();
+  const icon = getBySelector(button, "svg").getBoundingClientRect();
+  expect(box.width).toBeCloseTo(box.height, 0);
+  expect(icon.x + icon.width / 2).toBeCloseTo(box.x + box.width / 2, 0);
+  expect(icon.y + icon.height / 2).toBeCloseTo(box.y + box.height / 2, 0);
+};
+
+/** Waits for the filter and sort buttons, and expects each to be a centered icon. */
+export const expectNarrowToolbar = async (): Promise<void> => {
+  expectIconButton(await findToolbarIconButton("filter"));
+  expectIconButton(getBySelector(document.body, ".console-view__sort-trigger"));
 };
 
 /**

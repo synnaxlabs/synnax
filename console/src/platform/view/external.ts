@@ -17,6 +17,7 @@ export * from "@/platform/view/filter";
 export * from "@/platform/view/Form";
 export * from "@/platform/view/Frame";
 export * from "@/platform/view/Items";
+export * from "@/platform/view/SortSelect";
 export * from "@/platform/view/tab";
 export * from "@/platform/view/Toolbar";
 export * from "@/platform/view/tooltip";
