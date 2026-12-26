@@ -1371,6 +1371,45 @@ var _ = Describe("Graph", func() {
 			Expect(g.CalculatedKeys().Slice()).To(ConsistOf(high.Key()))
 		})
 
+		It("Should refuse a new input that reads a dependent that waits", func(
+			ctx SpecContext,
+		) {
+			raw := channel.Channel{
+				Name:     "via_raw",
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &raw)
+			})).To(Succeed())
+			low := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "via_low",
+				Expression: "return via_raw * 2.0",
+			}))
+			high := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "via_high",
+				Expression: "return f64(via_low) * 2.0",
+			}))
+			Expect(add(ctx, g, low)).To(Succeed())
+			Expect(add(ctx, g, high)).To(Succeed())
+			// low now reads high through mid, which the graph does not hold yet.
+			setExpression(ctx, &high, "return via_raw")
+			mid := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "via_mid",
+				Expression: "return via_high * 2.0",
+			}))
+			setExpression(ctx, &low, "return f32(via_mid)")
+			Expect(update(ctx, g, low)).To(MatchError(graph.ErrCycle))
+			Expect(g.CalculatedKeys().Slice()).To(ConsistOf(low.Key(), high.Key()))
+			Expect(update(ctx, g, high)).To(Succeed())
+			Expect(update(ctx, g, low)).To(Succeed())
+			Expect(g.CalculatedKeys().Slice()).To(ConsistOf(
+				low.Key(),
+				mid.Key(),
+				high.Key(),
+			))
+		})
+
 		It("Should update a channel when an input of another member is deleted", func(
 			ctx SpecContext,
 		) {
