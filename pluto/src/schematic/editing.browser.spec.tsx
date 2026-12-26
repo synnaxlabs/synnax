@@ -553,6 +553,7 @@ const renderSchematic = async (
     },
     renderContext: recorder,
     telemFactories,
+    controlled: control == null,
   });
   const Undo = (): ReactElement => {
     const { undo } = Schematic.useUndo();

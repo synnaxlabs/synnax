@@ -21,7 +21,7 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control as aetherControl } from "@/telem/control/aether";
 import { Input as InputTelem } from "@/vis/input";
 import { StringValue } from "@/vis/stringValue";
 
@@ -80,7 +80,7 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
     },
   } = props;
   const resolve = Color.useResolve();
-  const sink = Command.stringSink(commandChannel);
+  const sink = aetherControl.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
   const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);

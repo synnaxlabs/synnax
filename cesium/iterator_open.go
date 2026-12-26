@@ -33,8 +33,8 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	if err = validateTimed(cfg); err != nil {
 		return nil, err
 	}
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	var internal []*unary.Iterator
 	it := db.newIterator(cfg)
 	defer func() {
@@ -49,8 +49,8 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	}()
 	for _, key := range cfg.Channels {
-		if db.mu.skippedDirs.Contains(key) || db.deleteRunning(key) {
-			return nil, db.noChannelError(key)
+		if err := db.engine.usable(key); err != nil {
+			return nil, err
 		}
 	}
 	internal = make([]*unary.Iterator, 0, len(cfg.Channels))
@@ -136,7 +136,8 @@ func validateTimed(cfg IteratorConfig) error {
 }
 
 // openLog opens the iterator of key in the view of i, with clock, the clock of its
-// newest segment, and the Reads that readsAt gave key. The caller holds db.mu.
+// newest segment, and the Reads that readsAt gave key. The caller holds the lock of the
+// keys.
 func (i *Iterator) openLog(
 	key, clock ChannelKey,
 	cfg unary.IteratorConfig,
@@ -192,7 +193,7 @@ func (p lateParts) err() error {
 // load, which it leaves in the view and whose publish count it returns, no key that
 // stays pending holds a sample. The count holds also with an error: err only joins the
 // errors of keys that stay pending. It reads the parts of a key that only parts hold
-// without db.mu, and only when a part can hold a stamp in the bounds.
+// without the lock of the keys, and only when a part can hold a stamp in the bounds.
 func (i *Iterator) takeLoaded(parts lateParts) (count uint64, err error) {
 	i.untaken = false
 	for {
@@ -224,8 +225,8 @@ func (i *Iterator) takeOnce(
 	parts lateParts,
 ) (count uint64, unread []ChannelKey, joined bool, err error) {
 	db := i.db
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	chs, count := i.view.fill(i.pending)
 	for n, key := range i.pending {
 		if _, _, parted := db.readsAt(key, chs[n]); parted {

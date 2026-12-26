@@ -332,6 +332,7 @@ githubcli
 gleak
 globex
 glog
+goacme
 goback
 gocognit
 gocoverdir
@@ -374,6 +375,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+headerimage
 headerless
 healthpb
 hectosecond
@@ -874,6 +876,7 @@ unacked
 unactivated
 unaries
 unban
+unbitmap
 unbuilt
 unclip
 unclocked
@@ -896,6 +899,7 @@ ungroups
 unheld
 unhold
 unhover
+unicon
 unindexed
 unkeyed
 unlayered
@@ -953,6 +957,7 @@ wazero
 webglcontextlost
 webglcontextrestored
 websocketserver
+welcomefinishpage
 werror
 wordmark
 wrapf
