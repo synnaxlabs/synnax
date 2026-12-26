@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package loop runs the steps of the owner of a state until its stop.
+// Package loop runs the steps of an owner, one at a time, until the owner stops.
 package loop
 
 import "context"
