@@ -457,6 +457,31 @@ TEST(CodecTests, KeyNamedTwiceCountsOnce) {
     ASSERT_EQ(encoded, from_hex("BF 01000000 01 09 01000000 0000803F"));
 }
 
+/// @brief it should give each key its type in any order of the keys.
+TEST(CodecTests, KeysInAnyOrder) {
+    const auto encode = [](const std::vector<channel::Key> &keys,
+                           const std::vector<x::telem::DataType> &types) {
+        Codec enc(keys, types);
+        std::vector<uint8_t> encoded;
+        const auto frame = frame_of({1, 2}, series<float>({1}), series<double>({2}));
+        EXPECT_NIL(enc.encode(frame, encoded));
+        return encoded;
+    };
+    ASSERT_EQ(
+        encode({2, 1}, {x::telem::FLOAT64_T, x::telem::FLOAT32_T}),
+        encode({1, 2}, {x::telem::FLOAT32_T, x::telem::FLOAT64_T})
+    );
+}
+
+/// @brief it should flag series without alignments whose lengths differ.
+TEST(CodecTests, FlagsZeroAlignmentsAndUnequalLengths) {
+    Codec enc({1, 2}, {x::telem::FLOAT32_T, x::telem::FLOAT32_T});
+    std::vector<uint8_t> encoded;
+    const auto frame = frame_of({1, 2}, series<float>({1}), series<float>({1, 2}));
+    ASSERT_NIL(enc.encode(frame, encoded));
+    ASSERT_EQ(encoded.front(), 0b10110111);
+}
+
 /// @brief it should label an int64 series on a timestamp key, and a timestamp series on
 /// an int64 key, with the type of the key and no override.
 TEST(CodecTests, TimestampAndInt64NeedNoOverride) {
