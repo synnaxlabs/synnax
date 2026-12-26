@@ -34,7 +34,6 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -375,11 +374,7 @@ func (s *Service) NumberDuplicateNames(
 	}
 	statuses := s.cfg.Status.NewWriter(tx)
 	for _, r := range renames {
-		// The status API can delete the status of a task that still exists.
-		if err := errors.Skip(
-			statuses.RenameOwned(ctx, r.ID, r.To),
-			query.ErrNotFound,
-		); err != nil {
+		if err := renameStatus(ctx, statuses, r.ID, r.To); err != nil {
 			return nil, err
 		}
 	}
