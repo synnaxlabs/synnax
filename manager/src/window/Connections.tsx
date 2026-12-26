@@ -53,12 +53,14 @@ const Setting = ({
   );
 };
 
+type ConsoleUpdatesProps = Pick<installation.State, "consoleUpdates" | "addresses">;
+
 /** Whether the Console can update the Core. The change interrupts nothing. */
-const ConsoleUpdates = (): ReactElement | null => {
+const ConsoleUpdates = ({
+  consoleUpdates,
+  addresses,
+}: ConsoleUpdatesProps): ReactElement => {
   const { change } = Native.useBridge();
-  const core = Native.useCore();
-  if (core.condition !== "running" || core.state == null) return null;
-  const { consoleUpdates, addresses } = core.state;
   return (
     <>
       <Setting
@@ -125,7 +127,8 @@ export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null =>
   const core = Native.useCore();
   const connections = Core.readConnections(core);
   const authority = Core.readAuthority(core);
-  if (core.condition !== "running") return null;
+  if (core.condition !== "running" || core.state == null) return null;
+  const { consoleUpdates, addresses } = core.state;
   return (
     <Group>
       {connections != null && (
@@ -156,7 +159,7 @@ export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null =>
           )}
         </>
       )}
-      <ConsoleUpdates />
+      <ConsoleUpdates consoleUpdates={consoleUpdates} addresses={addresses} />
       {authority != null && <Certificate authority={authority} />}
     </Group>
   );

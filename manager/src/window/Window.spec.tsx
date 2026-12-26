@@ -407,6 +407,12 @@ describe("Window", () => {
       expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
     });
 
+    it("should leave no empty group for a Core that gives no details", () => {
+      renderWindow({ ...pretendSnapshot(), state: undefined });
+      expect(screen.queryByLabelText(UPDATES)).toBeNull();
+      expect(document.querySelector(".manager-window__group:empty")).toBeNull();
+    });
+
     it("should keep the settings away from a Core that a person must set up", () => {
       const state = { setup: { username: "synnax" }, activities: [] };
       renderWindow(pretendSnapshot("running", { state }));
