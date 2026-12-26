@@ -400,8 +400,9 @@ func (e *engine) reaching(
 
 // usersOf returns the keys other than clock with a segment of snap, or a record in the
 // parts of the last head, that names clock as its clock. It can also return a deleted
-// key, or one with no sample left on clock, until the next checkpoint. Call it between
-// a register and its unregister. It returns the errors of checkpoint.Cache.Users.
+// key, or one with no sample left on clock, until a checkpoint marks its records dead.
+// Call it between a register and its unregister. It returns the errors of
+// checkpoint.Cache.Users.
 func (e *engine) usersOf(
 	snap *state.Snapshot,
 	clock ChannelKey,
@@ -675,8 +676,8 @@ func (c *checker) tombstones(
 	spans []badSpan,
 	tr telem.TimeRange,
 ) ([]*log.Tombstone, error) {
-	// The state can lack key here, since a Drop does not wait for the claim of the cut.
-	// Then key holds no sample.
+	// The state can lack key here: a removal that checked the claims before the cut
+	// began can still log its Drop. Then key holds no sample.
 	segs, _, err := c.e.reaching(key, tr.Start, tr.End-1)
 	if err != nil {
 		return nil, channel.Wrap(key, err)
