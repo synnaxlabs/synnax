@@ -390,11 +390,7 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
 
   override value(): Result<number> {
     const result = super.value();
-    if (
-      this.props.rollingAverage < 2 ||
-      isNaN(result.data) ||
-      this.window.length === 0
-    )
+    if (this.props.rollingAverage < 2 || isNaN(result.data) || this.window.length === 0)
       return result;
     return { ...result, data: math.mean(this.window) };
   }

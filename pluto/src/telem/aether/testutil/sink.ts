@@ -9,12 +9,7 @@
 
 import { type destructor, id, observe } from "@synnaxlabs/x";
 
-import type {
-  NumberSinkSpec,
-  Sink,
-  StringSinkSpec,
-  Telem,
-} from "@/telem/aether/telem";
+import type { NumberSinkSpec, Sink, StringSinkSpec, Telem } from "@/telem/aether/telem";
 import { registerInstance, TEST_SINK_TYPE } from "@/telem/aether/testutil/factory";
 
 export class TestSink<V> implements Sink<V>, Telem {

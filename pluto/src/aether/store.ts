@@ -385,15 +385,8 @@ export class Store {
     StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
     Methods extends aether.MethodsSchema,
   >(params: StageParams<StateSchema, Methods>): Handle<StateSchema, Methods> {
-    const {
-      type,
-      path,
-      schema,
-      initialState,
-      methodsSchema,
-      invokeTimeout,
-      parent,
-    } = params;
+    const { type, path, schema, initialState, methodsSchema, invokeTimeout, parent } =
+      params;
     if (path.length === 0 || path[path.length - 1].length === 0)
       throw new ValidationError(
         `[aether.store] received empty path or leaf key when registering component of type ${type}`,
