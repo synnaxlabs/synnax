@@ -406,28 +406,6 @@ void State::append_write(
     append_series(buf, data);
 }
 
-#define IMPL_WRITE_CHANNEL(suffix, cpptype, dt_const)                                  \
-    void State::write_channel_##suffix(                                                \
-        const types::ChannelKey key,                                                   \
-        const cpptype value                                                            \
-    ) {                                                                                \
-        this->write_channel_typed(key, dt_const, value);                               \
-    }
-
-IMPL_WRITE_CHANNEL(u8, uint8_t, x::telem::UINT8_T)
-IMPL_WRITE_CHANNEL(u16, uint16_t, x::telem::UINT16_T)
-IMPL_WRITE_CHANNEL(u32, uint32_t, x::telem::UINT32_T)
-IMPL_WRITE_CHANNEL(u64, uint64_t, x::telem::UINT64_T)
-IMPL_WRITE_CHANNEL(i8, int8_t, x::telem::INT8_T)
-IMPL_WRITE_CHANNEL(i16, int16_t, x::telem::INT16_T)
-IMPL_WRITE_CHANNEL(i32, int32_t, x::telem::INT32_T)
-IMPL_WRITE_CHANNEL(i64, int64_t, x::telem::INT64_T)
-IMPL_WRITE_CHANNEL(f32, float, x::telem::FLOAT32_T)
-IMPL_WRITE_CHANNEL(f64, double, x::telem::FLOAT64_T)
-IMPL_WRITE_CHANNEL(bool, bool, x::telem::BOOLEAN_T)
-
-#undef IMPL_WRITE_CHANNEL
-
 Read State::read_series(const types::ChannelKey key) {
     Read read;
     const auto it = this->reads.find(key);

@@ -106,8 +106,6 @@ func (n *nodeImpl) call(ctx context.Context) ([]result, error) {
 	return n.outputValues, nil
 }
 
-func (n *nodeImpl) Init(node.Context) {}
-
 // dataFresh reports whether any input other than $sel has unconsumed data.
 func (n *nodeImpl) dataFresh() bool {
 	for i := range n.ir.Inputs {

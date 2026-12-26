@@ -471,18 +471,6 @@ public:
     [[nodiscard]] x::errors::Error
     conversion_error(types::ChannelKey key, const x::telem::Series &ser) const;
 
-    void write_channel_u8(types::ChannelKey key, uint8_t value);
-    void write_channel_u16(types::ChannelKey key, uint16_t value);
-    void write_channel_u32(types::ChannelKey key, uint32_t value);
-    void write_channel_u64(types::ChannelKey key, uint64_t value);
-    void write_channel_i8(types::ChannelKey key, int8_t value);
-    void write_channel_i16(types::ChannelKey key, int16_t value);
-    void write_channel_i32(types::ChannelKey key, int32_t value);
-    void write_channel_i64(types::ChannelKey key, int64_t value);
-    void write_channel_f32(types::ChannelKey key, float value);
-    void write_channel_f64(types::ChannelKey key, double value);
-    void write_channel_bool(types::ChannelKey key, bool value);
-
     /// @brief returns the buffered reads of key, and the writer of each series.
     Read read_series(types::ChannelKey key);
 

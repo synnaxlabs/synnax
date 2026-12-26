@@ -989,8 +989,8 @@ TEST(ChannelStateTest, WriteChannelTyped_WritesTimestamp) {
         std::vector<Digest>{{.key = 5, .data_type = ::x::telem::INT32_T}}
     );
 
-    channel_state.write_channel_i32(5, 10);
-    channel_state.write_channel_i32(5, 20);
+    channel_state.write_channel_typed(5, ::x::telem::INT32_T, 10);
+    channel_state.write_channel_typed(5, ::x::telem::INT32_T, 20);
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1007,8 +1007,8 @@ TEST(ChannelStateTest, WriteChannelTyped_WritesOnlyData) {
         std::vector<Digest>{{.key = 7, .data_type = ::x::telem::FLOAT64_T}}
     );
 
-    channel_state.write_channel_f64(7, 1.5);
-    channel_state.write_channel_f64(7, 2.5);
+    channel_state.write_channel_typed(7, ::x::telem::FLOAT64_T, 1.5);
+    channel_state.write_channel_typed(7, ::x::telem::FLOAT64_T, 2.5);
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1891,9 +1891,9 @@ TEST(ChannelStateTest, StampWrites_OneSamplePerDataSample) {
     auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}}
     );
-    channel_state.write_channel_f32(1, 1.0f);
-    channel_state.write_channel_f32(1, 2.0f);
-    channel_state.write_channel_f32(1, 3.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 3.0f);
 
     x::telem::Frame out;
     const auto highest = channel_state.flush_into(out, FLUSH_NOW);
@@ -1910,7 +1910,7 @@ TEST(ChannelStateTest, StampWrites_FirstBodyWriteAtANowBelowZero) {
     auto state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}}
     );
-    state.write_channel_f32(1, 1.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
     x::telem::Frame out;
     state.flush_into(out, x::telem::Timestamp(-100));
     EXPECT_EQ(time_in(out).at<int64_t>(0), -100);
@@ -1924,10 +1924,10 @@ TEST(ChannelStateTest, StampWrites_GroupMembersStartTogether) {
         },
         {{1, 3}}
     );
-    channel_state.write_channel_f32(1, 1.0f);
-    channel_state.write_channel_f32(1, 2.0f);
-    channel_state.write_channel_f32(3, 3.0f);
-    channel_state.write_channel_f32(3, 4.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
+    channel_state.write_channel_typed(3, ::x::telem::FLOAT32_T, 3.0f);
+    channel_state.write_channel_typed(3, ::x::telem::FLOAT32_T, 4.0f);
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1966,7 +1966,7 @@ TEST(ChannelStateTest, StampWrites_SkipsVirtualChannelWithNoIndex) {
             {.key = 7, .data_type = ::x::telem::FLOAT64_T, .is_virtual = true}
         }
     );
-    channel_state.write_channel_f64(7, 1.5);
+    channel_state.write_channel_typed(7, ::x::telem::FLOAT64_T, 1.5);
 
     x::telem::Frame out;
     const auto highest = channel_state.flush_into(out, FLUSH_NOW);
@@ -2010,7 +2010,7 @@ const int64_t LATER = FLUSH_NOW.nanoseconds() + 5 * x::telem::SECOND.nanoseconds
 TEST(ChannelStateTest, MixedWrites_FlowWriteFirst) {
     auto state = alone();
     write_stamped(state, 1, 1.0f, SUPPLIED);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<float>(1, 0), 1.0f);
@@ -2022,7 +2022,7 @@ TEST(ChannelStateTest, MixedWrites_FlowWriteFirst) {
 
 TEST(ChannelStateTest, MixedWrites_BodyWriteFirst) {
     auto state = alone();
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     write_stamped(state, 1, 1.0f, SUPPLIED);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
@@ -2036,7 +2036,7 @@ TEST(ChannelStateTest, MixedWrites_BodyWriteFirst) {
 TEST(ChannelStateTest, MixedWrites_BodyBeforeSuppliedStampLaterThanNow) {
     auto state = alone();
     write_stamped(state, 1, 1.0f, LATER);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<float>(1, 0), 2.0f);
@@ -2048,7 +2048,7 @@ TEST(ChannelStateTest, MixedWrites_BodyBeforeSuppliedStampLaterThanNow) {
 
 TEST(ChannelStateTest, MixedWrites_KeepsWriteOrderAtNow_BodyWriteFirst) {
     auto state = alone();
-    state.write_channel_f32(1, 0.7f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 0.7f);
     write_stamped(state, 1, 0.0f, FLUSH_NOW.nanoseconds());
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
@@ -2062,7 +2062,7 @@ TEST(ChannelStateTest, MixedWrites_KeepsWriteOrderAtNow_BodyWriteFirst) {
 TEST(ChannelStateTest, MixedWrites_KeepsWriteOrderAtNow_SuppliedWriteFirst) {
     auto state = alone();
     write_stamped(state, 1, 0.0f, FLUSH_NOW.nanoseconds());
-    state.write_channel_f32(1, 0.7f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 0.7f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<float>(1, 0), 0.0f);
@@ -2102,7 +2102,7 @@ TEST(ChannelStateTest, MixedWrites_BodyAfterPreviousFramesLastStamp) {
     write_stamped(state, 1, 1.0f, LATER);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), LATER + 1);
@@ -2120,10 +2120,10 @@ TEST(ChannelStateTest, MixedWrites_GroupStartsAfterItsLastStamp) {
     write_stamped(state, 1, 1.0f, LATER);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 2.0f);
-    state.write_channel_f32(1, 3.0f);
-    state.write_channel_f32(3, 4.0f);
-    state.write_channel_f32(3, 5.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 3.0f);
+    state.write_channel_typed(3, ::x::telem::FLOAT32_T, 4.0f);
+    state.write_channel_typed(3, ::x::telem::FLOAT32_T, 5.0f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), LATER + 1);
@@ -2144,8 +2144,8 @@ TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
     write_stamped(state, 3, 2.0f, LATER);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 3.0f);
-    state.write_channel_f32(3, 4.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 3.0f);
+    state.write_channel_typed(3, ::x::telem::FLOAT32_T, 4.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), LATER + 1);
@@ -2164,7 +2164,7 @@ TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
     write_stamped(state, 3, 2.0f, LATER);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 3.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 3.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), LATER + 1);
@@ -2287,7 +2287,7 @@ TEST(ChannelStateTest, RepeatedStamps_BodyWriteGoesAfterAMovedStamp) {
         x::telem::Frame frame;
         state.flush_into(frame, FLUSH_NOW);
     }
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), FLUSH_NOW.nanoseconds() + 2);
@@ -2305,7 +2305,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowAnEarlierBodyWrite) {
         return time_in(out).at<int64_t>(0);
     };
     cycle(SUPPLIED);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame frame;
     state.flush_into(frame, FLUSH_NOW);
     EXPECT_EQ(cycle(SUPPLIED), now + 1);
@@ -2319,7 +2319,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallAcrossABodyWrite) {
     write_stamped(state, 1, 1.0f, SUPPLIED);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame second;
     state.flush_into(second, FLUSH_NOW);
     write_stamped(state, 1, 3.0f, SUPPLIED - 1);
@@ -2333,8 +2333,8 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallAcrossABodyWrite) {
 TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowAMixedCycle) {
     const auto now = FLUSH_NOW.nanoseconds();
     auto state = alone();
-    state.write_channel_f32(1, 1.0f);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     write_stamped(state, 1, 3.0f, SUPPLIED);
     x::telem::Frame mixed;
     const auto highest = state.flush_into(mixed, FLUSH_NOW);
@@ -2364,7 +2364,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFirstStampOfZero) {
 TEST(ChannelStateTest, RepeatedStamps_KeepsAFirstStampOfZeroBesideABodyWrite) {
     auto state = alone();
     write_stamped(state, 1, 1.0f, 0);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), 0);
@@ -2391,7 +2391,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowASuppliedZero) {
 TEST(ChannelStateTest, RepeatedStamps_MovesAFirstSuppliedStampBelowABodyWrite) {
     const auto now = FLUSH_NOW.nanoseconds();
     auto state = alone();
-    state.write_channel_f32(1, 1.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
     EXPECT_EQ(time_in(first).at<int64_t>(0), now);
@@ -2406,7 +2406,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesAFirstSuppliedStampBelowABodyWrite) {
 TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampMadeAtZeroAsSupplied) {
     const auto zero = x::telem::Timestamp(0);
     auto state = alone();
-    state.write_channel_f32(1, 1.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
     x::telem::Frame first;
     state.flush_into(first, zero);
     EXPECT_EQ(time_in(first).at<int64_t>(0), 0);
@@ -2430,7 +2430,7 @@ TEST(ChannelStateTest, RepeatedStamps_DoesNotReturnARepeatAheadOfNow) {
     for (int64_t i = 0; i < 2; i++) {
         const auto now = FLUSH_NOW + i * x::telem::SECOND;
         write_stamped(state, 1, 1.0f, ahead);
-        state.write_channel_f32(3, 2.0f);
+        state.write_channel_typed(3, ::x::telem::FLOAT32_T, 2.0f);
         x::telem::Frame out;
         const auto highest = state.flush_into(out, now);
         EXPECT_EQ(time_in(out).at<int64_t>(0), ahead + i);
@@ -2524,7 +2524,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowASuppliedZeroInAGroup) {
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
     write_stamped(state, 1, 2.0f, 0);
-    state.write_channel_f32(3, 9.0f);
+    state.write_channel_typed(3, ::x::telem::FLOAT32_T, 9.0f);
     x::telem::Frame second;
     state.flush_into(second, FLUSH_NOW);
     EXPECT_EQ(time_in(second).at<int64_t>(0), 0);
@@ -2565,8 +2565,8 @@ TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowABodyWriteInAGroup) {
         {{1, 3}}
     );
     for (const types::ChannelKey key: {1, 3}) {
-        state.write_channel_f32(key, 1.0f);
-        state.write_channel_f32(key, 2.0f);
+        state.write_channel_typed(key, ::x::telem::FLOAT32_T, 1.0f);
+        state.write_channel_typed(key, ::x::telem::FLOAT32_T, 2.0f);
     }
     x::telem::Frame first;
     const auto highest = state.flush_into(first, FLUSH_NOW);
@@ -2589,8 +2589,8 @@ TEST(ChannelStateTest, RepeatedStamps_MovesRepeatsInAGroupInOneCycle) {
         {{1, 3}}
     );
     for (int64_t i = 0; i < 2; i++) {
-        state.write_channel_f32(3, 3.0f);
-        state.write_channel_f32(3, 4.0f);
+        state.write_channel_typed(3, ::x::telem::FLOAT32_T, 3.0f);
+        state.write_channel_typed(3, ::x::telem::FLOAT32_T, 4.0f);
         write_stamped(state, 1, 1.0f, SUPPLIED);
         write_stamped(state, 1, 2.0f, SUPPLIED);
         x::telem::Frame out;
@@ -2630,7 +2630,7 @@ TEST(ChannelStateTest, StampInvariants_TimeThenWriteOrder) {
             if (order[i] == 'l') stamp = behind++;
             if (order[i] == 'a') stamp = ahead++;
             if (order[i] == 'b')
-                state.write_channel_f32(1, value);
+                state.write_channel_typed(1, ::x::telem::FLOAT32_T, value);
             else
                 write_stamped(state, 1, value, stamp);
             written.emplace_back(stamp, value);
@@ -2669,7 +2669,7 @@ TEST(ChannelStateTest, StampInvariants_TimeThenWriteOrder) {
             );
         ASSERT_EQ(actual_highest.nanoseconds(), highest);
         const auto last = expected.back().first;
-        state.write_channel_f32(1, 0);
+        state.write_channel_typed(1, ::x::telem::FLOAT32_T, 0);
         x::telem::Frame next;
         state.flush_into(next, x::telem::Timestamp(now + 1));
         ASSERT_EQ(time_in(next).at<int64_t>(0), std::max(now + 1, last + 1));
@@ -4185,7 +4185,7 @@ TEST(GroupFlush, GivesTwoOutputsATimeEachInSeparateCycles) {
     EXPECT_EQ(first.times->at(0).group, 0);
     ASSERT_EQ(first.times->at(0).series.size(), 1);
     EXPECT_EQ(first.times->at(0).series.at<int64_t>(0), LATER);
-    s.write_channel_f64(4, 2.0);
+    s.write_channel_typed(4, ::x::telem::FLOAT64_T, 2.0);
     x::telem::Frame second;
     s.flush_into(second, FLUSH_NOW);
     EXPECT_EQ(second.size(), 1);
@@ -4196,7 +4196,7 @@ TEST(GroupFlush, GivesTwoOutputsATimeEachInSeparateCycles) {
     ASSERT_EQ(second.times->at(0).series.size(), 1);
     EXPECT_EQ(second.times->at(0).series.at<int64_t>(0), FLUSH_NOW.nanoseconds())
         << "4 is on its own clock, so the time of 3 does not move it";
-    s.write_channel_f64(3, 3.0);
+    s.write_channel_typed(3, ::x::telem::FLOAT64_T, 3.0);
     x::telem::Frame third;
     s.flush_into(third, FLUSH_NOW);
     EXPECT_EQ(third.size(), 1);
@@ -4217,10 +4217,10 @@ TEST(GroupFlush, StampsTheBodyWritesOfACompiledPairWithOneTime) {
     const auto groups = create_groups(digests, {3, 4}, {{3, 4}});
     ASSERT_EQ(groups, (std::vector<std::vector<types::ChannelKey>>{{3, 4}}));
     State s(digests, groups);
-    s.write_channel_f64(3, 1.0);
-    s.write_channel_f64(3, 2.0);
-    s.write_channel_f64(4, 3.0);
-    s.write_channel_f64(4, 4.0);
+    s.write_channel_typed(3, ::x::telem::FLOAT64_T, 1.0);
+    s.write_channel_typed(3, ::x::telem::FLOAT64_T, 2.0);
+    s.write_channel_typed(4, ::x::telem::FLOAT64_T, 3.0);
+    s.write_channel_typed(4, ::x::telem::FLOAT64_T, 4.0);
     x::telem::Frame out;
     s.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.size(), 2);

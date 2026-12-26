@@ -110,7 +110,6 @@ class Node {
     friend class State;
     State &state;
     std::vector<ir::Edge> inputs;
-    std::vector<ir::Handle> outputs;
     std::vector<size_t> input_source_idx;
     std::vector<size_t> output_idx;
 
@@ -161,7 +160,6 @@ class Node {
     Node(
         State &state,
         std::vector<ir::Edge> inputs,
-        std::vector<ir::Handle> outputs,
         std::vector<size_t> input_source_idx,
         std::vector<size_t> output_idx,
         std::vector<InputEntry> accumulated,
@@ -174,7 +172,6 @@ class Node {
     ):
         state(state),
         inputs(std::move(inputs)),
-        outputs(std::move(outputs)),
         input_source_idx(std::move(input_source_idx)),
         output_idx(std::move(output_idx)),
         accumulated(std::move(accumulated)),

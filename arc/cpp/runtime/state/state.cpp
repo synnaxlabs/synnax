@@ -310,11 +310,9 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
         for (size_t i = num_inputs; i < inputs.size(); i++)
             rearm[i] = Node::Rearm::OnReset;
 
-    std::vector<ir::Handle> output_handles;
     std::vector<size_t> output_idx;
     for (const auto &output_param: ir_node.outputs) {
-        ir::Handle handle(key, output_param.name);
-        output_handles.push_back(handle);
+        const ir::Handle handle(key, output_param.name);
         output_idx.push_back(this->value_index[handle]);
     }
 
@@ -322,7 +320,6 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
         Node(
             *this,
             std::move(inputs),
-            std::move(output_handles),
             std::move(input_source_idx),
             std::move(output_idx),
             std::move(accumulated),

@@ -227,62 +227,6 @@ sample_to_wasm(const x::telem::SampleValue &val, const types::Type &type) {
     }
 }
 
-/// @brief Convert json value to wasmtime::Val using the declared type.
-inline wasmtime::Val json_to_wasm(const x::json::json &val, const types::Type &type) {
-    if (val.is_null()) return wasmtime::Val(0);
-    if (val.is_boolean()) return wasmtime::Val(val.get<bool>() ? 1 : 0);
-    const auto as_double = val.get<double>();
-    switch (type.kind) {
-        case types::Kind::F64:
-            return wasmtime::Val(as_double);
-        case types::Kind::F32:
-            return wasmtime::Val(static_cast<float>(as_double));
-        case types::Kind::I64:
-        case types::Kind::U64:
-            return wasmtime::Val(static_cast<int64_t>(as_double));
-        default:
-            return wasmtime::Val(static_cast<int32_t>(as_double));
-    }
-}
-
-/// Convert wasmtime::Val to SampleValue after WASM function returns
-inline x::telem::SampleValue
-sample_from_wasm(const wasmtime::Val &val, const types::Type &type) {
-    // Check for timestamp (i64 with nanosecond time units)
-    if (type.is_timestamp())
-        return x::telem::SampleValue(x::telem::Timestamp(val.i64()));
-
-    switch (type.kind) {
-        case types::Kind::U8:
-            return x::telem::SampleValue(static_cast<uint8_t>(val.i32()));
-        case types::Kind::U16:
-            return x::telem::SampleValue(static_cast<uint16_t>(val.i32()));
-        case types::Kind::U32:
-            return x::telem::SampleValue(static_cast<uint32_t>(val.i32()));
-        case types::Kind::U64:
-            return x::telem::SampleValue(static_cast<uint64_t>(val.i64()));
-        case types::Kind::I8:
-            return x::telem::SampleValue(static_cast<int8_t>(val.i32()));
-        case types::Kind::I16:
-            return x::telem::SampleValue(static_cast<int16_t>(val.i32()));
-        case types::Kind::I32:
-            return x::telem::SampleValue(val.i32());
-        case types::Kind::I64:
-            return x::telem::SampleValue(val.i64());
-        case types::Kind::F32:
-            return x::telem::SampleValue(val.f32());
-        case types::Kind::F64:
-            return x::telem::SampleValue(val.f64());
-        case types::Kind::String:
-            return x::telem::SampleValue(val.i32());
-        case types::Kind::Bool:
-            return x::telem::SampleValue(static_cast<uint8_t>(val.i32() != 0 ? 1 : 0));
-        default:
-            return x::telem::SampleValue(0);
-    }
-    return x::telem::SampleValue(0);
-}
-
 /// Convert raw memory bits to SampleValue based on Arc type
 inline x::telem::SampleValue
 sample_from_bits(const uint64_t bits, const types::Type &type) {
@@ -738,7 +682,10 @@ public:
             const auto values = result.ok();
             if (!output_vals.empty() && !values.empty())
                 output_vals[0] = Result{
-                    .value = sample_from_wasm(values[0], this->outputs[0].type),
+                    .value = sample_from_bits(
+                        wasm_bits(values[0]),
+                        this->outputs[0].type
+                    ),
                     .changed = true
                 };
             return x::errors::NIL;

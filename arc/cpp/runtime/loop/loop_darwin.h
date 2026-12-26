@@ -48,10 +48,7 @@ public:
         std::shared_ptr<x::thread::rt::Handle> rt_handle = nullptr,
         Arm arm = Arm{}
     ):
-        config(config), rt_handle(std::move(rt_handle)), arm(arm) {
-        if (this->config.memory_locked)
-            LOG(WARNING) << "[arc.loop] Memory locking not fully supported on macOS";
-    }
+        config(config), rt_handle(std::move(rt_handle)), arm(arm) {}
 
     ~Darwin() override { this->close_fds(); }
 

@@ -548,5 +548,3 @@ func (n *now) Next(ctx node.Context) {
 	outputTime.SetValueAt(0, ts)
 	n.Emit(ctx, 0)
 }
-
-func (n *now) Reset(ctx node.Context) { n.State.Reset(ctx) }

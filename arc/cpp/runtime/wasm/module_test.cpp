@@ -24,7 +24,6 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -421,64 +420,6 @@ TEST(SampleToWasmTest, ConvertsTimestamp) {
     EXPECT_EQ(val.i64(), 1000000000);
 }
 
-/// @brief sample_from_wasm converts integer types correctly.
-TEST(SampleFromWasmTest, ConvertsIntegerTypes) {
-    wasmtime::Val i32_wasm(static_cast<int32_t>(42));
-    const auto i32_sample = sample_from_wasm(
-        i32_wasm,
-        arc::types::Type{.kind = arc::types::Kind::I32}
-    );
-    EXPECT_EQ(std::get<int32_t>(i32_sample), 42);
-
-    wasmtime::Val i64_wasm(static_cast<int64_t>(123456789));
-    const auto i64_sample = sample_from_wasm(
-        i64_wasm,
-        arc::types::Type{.kind = arc::types::Kind::I64}
-    );
-    EXPECT_EQ(std::get<int64_t>(i64_sample), 123456789);
-
-    wasmtime::Val u8_wasm(static_cast<int32_t>(255));
-    const auto u8_sample = sample_from_wasm(
-        u8_wasm,
-        arc::types::Type{.kind = arc::types::Kind::U8}
-    );
-    EXPECT_EQ(std::get<uint8_t>(u8_sample), 255);
-
-    wasmtime::Val u64_wasm(static_cast<int64_t>(999));
-    const auto u64_sample = sample_from_wasm(
-        u64_wasm,
-        arc::types::Type{.kind = arc::types::Kind::U64}
-    );
-    EXPECT_EQ(std::get<uint64_t>(u64_sample), 999);
-}
-
-/// @brief sample_from_wasm converts float types correctly.
-TEST(SampleFromWasmTest, ConvertsFloatTypes) {
-    wasmtime::Val f32_wasm(3.14f);
-    const auto f32_sample = sample_from_wasm(
-        f32_wasm,
-        arc::types::Type{.kind = arc::types::Kind::F32}
-    );
-    EXPECT_FLOAT_EQ(std::get<float>(f32_sample), 3.14f);
-
-    wasmtime::Val f64_wasm(2.71828);
-    const auto f64_sample = sample_from_wasm(
-        f64_wasm,
-        arc::types::Type{.kind = arc::types::Kind::F64}
-    );
-    EXPECT_DOUBLE_EQ(std::get<double>(f64_sample), 2.71828);
-}
-
-/// @brief sample_from_wasm converts timestamp correctly.
-TEST(SampleFromWasmTest, ConvertsTimestamp) {
-    wasmtime::Val ts_wasm(static_cast<int64_t>(1000000000));
-    arc::types::Dimensions dims{.time = 1};
-    arc::types::Unit ns_unit{.dimensions = dims, .scale = 1.0, .name = "ns"};
-    arc::types::Type ts_type{.kind = arc::types::Kind::I64, .unit = ns_unit};
-    const auto ts_sample = sample_from_wasm(ts_wasm, ts_type);
-    EXPECT_EQ(std::get<x::telem::Timestamp>(ts_sample).nanoseconds(), 1000000000);
-}
-
 /// @brief sample_from_bits converts integer types correctly.
 TEST(SampleFromBitsTest, ConvertsIntegerTypes) {
     const auto i32_sample = sample_from_bits(
@@ -599,48 +540,6 @@ TEST(SampleToWasmTypedTest, ConvertsI32Default) {
     EXPECT_EQ(result.i32(), 42);
 }
 
-TEST(JsonToWasmTest, ConvertsF64) {
-    x::json::json val = 3.14;
-    arc::types::Type type{.kind = arc::types::Kind::F64};
-    const auto result = json_to_wasm(val, type);
-    EXPECT_DOUBLE_EQ(result.f64(), 3.14);
-}
-
-TEST(JsonToWasmTest, ConvertsF32) {
-    x::json::json val = 3.14;
-    arc::types::Type type{.kind = arc::types::Kind::F32};
-    const auto result = json_to_wasm(val, type);
-    EXPECT_FLOAT_EQ(result.f32(), 3.14f);
-}
-
-TEST(JsonToWasmTest, ConvertsI64) {
-    x::json::json val = 123456789;
-    arc::types::Type type{.kind = arc::types::Kind::I64};
-    const auto result = json_to_wasm(val, type);
-    EXPECT_EQ(result.i64(), 123456789);
-}
-
-TEST(JsonToWasmTest, ConvertsU64) {
-    x::json::json val = 999;
-    arc::types::Type type{.kind = arc::types::Kind::U64};
-    const auto result = json_to_wasm(val, type);
-    EXPECT_EQ(result.i64(), 999);
-}
-
-TEST(JsonToWasmTest, ConvertsI32Default) {
-    x::json::json val = 42;
-    arc::types::Type type{.kind = arc::types::Kind::I32};
-    const auto result = json_to_wasm(val, type);
-    EXPECT_EQ(result.i32(), 42);
-}
-
-TEST(JsonToWasmTest, ReturnsZeroForNull) {
-    x::json::json val = nullptr;
-    arc::types::Type type{.kind = arc::types::Kind::I32};
-    const auto result = json_to_wasm(val, type);
-    EXPECT_EQ(result.i32(), 0);
-}
-
 TEST(SampleToWasmTypedTest, ConvertsBool) {
     arc::types::Type type{.kind = arc::types::Kind::Bool};
     const auto true_val = sample_to_wasm(
@@ -661,35 +560,11 @@ TEST(SampleToWasmTypedTest, NormalizesNonzeroBool) {
     EXPECT_EQ(result.i32(), 1);
 }
 
-TEST(SampleFromWasmTest, ConvertsBool) {
-    arc::types::Type type{.kind = arc::types::Kind::Bool};
-    wasmtime::Val true_wasm(static_cast<int32_t>(1));
-    EXPECT_EQ(std::get<uint8_t>(sample_from_wasm(true_wasm, type)), 1);
-    wasmtime::Val nonzero_wasm(static_cast<int32_t>(42));
-    EXPECT_EQ(std::get<uint8_t>(sample_from_wasm(nonzero_wasm, type)), 1);
-    wasmtime::Val false_wasm(static_cast<int32_t>(0));
-    EXPECT_EQ(std::get<uint8_t>(sample_from_wasm(false_wasm, type)), 0);
-}
-
 TEST(SampleFromBitsTest, ConvertsBool) {
     arc::types::Type type{.kind = arc::types::Kind::Bool};
     EXPECT_EQ(std::get<uint8_t>(sample_from_bits(1, type)), 1);
     EXPECT_EQ(std::get<uint8_t>(sample_from_bits(42, type)), 1);
     EXPECT_EQ(std::get<uint8_t>(sample_from_bits(0, type)), 0);
-}
-
-TEST(JsonToWasmTest, ConvertsBoolTrue) {
-    x::json::json val = true;
-    arc::types::Type type{.kind = arc::types::Kind::Bool};
-    const auto result = json_to_wasm(val, type);
-    EXPECT_EQ(result.i32(), 1);
-}
-
-TEST(JsonToWasmTest, ConvertsBoolFalse) {
-    x::json::json val = false;
-    arc::types::Type type{.kind = arc::types::Kind::Bool};
-    const auto result = json_to_wasm(val, type);
-    EXPECT_EQ(result.i32(), 0);
 }
 
 /// @brief a function and the module that holds it.

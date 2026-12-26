@@ -42,6 +42,4 @@ inline const auto INTERRUPTED = BASE.sub("interrupted");
 inline const auto CLOSED = BASE.sub("closed");
 /// @brief Non-fatal warning base type - execution continues.
 inline const auto WARNING = BASE.sub("warning");
-/// @brief Multiple frames arrived for same channel in one cycle, older data discarded.
-inline const auto DATA_DROPPED = WARNING.sub("data_dropped");
 }
