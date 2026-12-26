@@ -263,7 +263,7 @@ var _ = Describe("NamedTable", func() {
 			})).To(Succeed())
 			var stored []view
 			Expect(
-				views.Table.NewRetrieve().Entries(&stored).Exec(ctx, db),
+				gorp.BindValues(views.Table.NewRetrieve(), &stored).Exec(ctx, db),
 			).To(Succeed())
 			names := make(map[string]string, len(stored))
 			for _, v := range stored {
