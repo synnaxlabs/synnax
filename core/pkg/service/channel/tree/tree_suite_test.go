@@ -18,9 +18,14 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestTree(t *testing.T) {
@@ -50,4 +55,111 @@ func openChannels(
 		Status:  statuses,
 		Group:   groups,
 	}}, cfgs...)...))
+}
+
+// env is a tree service, and the services that it edits, on a store of its own.
+type env struct {
+	db       *gorp.DB
+	groups   *group.Service
+	channels *channel.Service
+	svc      *tree.Service
+}
+
+func openEnv(ctx context.Context) env {
+	GinkgoHelper()
+	node := testutil.NewNode(ctx)
+	e := env{db: DeferClose(gorp.Wrap(memkv.New()))}
+	StartRun(e.db.Run)
+	e.groups = OpenGroups(ctx, e.db)
+	e.channels = openChannels(ctx, node, e.db, e.groups)
+	e.svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+		Channel:     e.channels,
+		Group:       e.groups,
+		RecordOf:    recordOf,
+		DB:          e.db,
+		TextHolders: map[resource.Type]tree.TextHolder{},
+	}))
+	return e
+}
+
+func (e env) create(
+	ctx context.Context,
+	name string,
+	scope resource.Type,
+	parent *group.Group,
+) group.Group {
+	GinkgoHelper()
+	g := group.Group{Name: name, Scope: scope}
+	if parent != nil {
+		g.Parent = new(parent.ResourceID())
+	}
+	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.groups.NewWriter(tx).Create(ctx, &g)
+	})).To(Succeed())
+	return g
+}
+
+func (e env) createGroup(
+	ctx context.Context,
+	scope resource.Type,
+	parent *group.Group,
+) group.Group {
+	GinkgoHelper()
+	return e.create(ctx, UniqueChannelName(), scope, parent)
+}
+
+func (e env) createNamedFolder(
+	ctx context.Context,
+	name string,
+	parent *group.Group,
+) group.Group {
+	GinkgoHelper()
+	return e.create(ctx, name, resource.TypeChannel, parent)
+}
+
+func (e env) createFolder(ctx context.Context, parent *group.Group) group.Group {
+	GinkgoHelper()
+	return e.createGroup(ctx, resource.TypeChannel, parent)
+}
+
+func (e env) createChannel(
+	ctx context.Context,
+	name string,
+	g *group.Group,
+) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+	if g != nil {
+		ch.Group = &g.Key
+	}
+	Create(ctx, e.db, e.channels, &ch)
+	return ch
+}
+
+func (e env) renameChannel(ctx context.Context, k channel.Key, name string) {
+	GinkgoHelper()
+	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channels.NewWriter(tx).Rename(ctx, k, name, false)
+	})).To(Succeed())
+}
+
+func (e env) renameFolder(ctx context.Context, k group.Key, name string) {
+	GinkgoHelper()
+	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.groups.NewWriter(tx).Rename(ctx, k, name)
+	})).To(Succeed())
+}
+
+// records are the folders and the channels of an env.
+type records struct {
+	groups   []group.Group
+	channels []channel.Channel
+}
+
+// stored returns what snap holds.
+func (e env) stored(ctx context.Context, snap gorp.Snapshot) (r records) {
+	GinkgoHelper()
+	Expect(e.groups.NewRetrieve().Entries(&r.groups).Exec(ctx, snap)).To(Succeed())
+	Expect(e.channels.NewRetrieve().Entries(&r.channels).Exec(ctx, snap)).To(Succeed())
+	return r
 }
