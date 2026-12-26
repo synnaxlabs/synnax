@@ -102,6 +102,17 @@ class OldSampleFactory implements telem.Factory {
   }
 }
 
+// Reads if the number of the cell is stale, which the page does not show while its
+// channel is deleted.
+class ProbedValue extends value.Value {
+  static stale: () => boolean = () => false;
+
+  override afterUpdate(ctx: aether.Context): void {
+    super.afterUpdate(ctx);
+    ProbedValue.stale = () => this.state.stale;
+  }
+}
+
 const renderLiveReadout = async (
   channel: number,
   config: Partial<table.ReadoutCellConfig> = {},
@@ -110,7 +121,7 @@ const renderLiveReadout = async (
   const Providers = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
-      ...value.REGISTRY,
+      [value.Value.TYPE]: ProbedValue,
       [CapturingBandStrip.TYPE]: CapturingBandStrip,
     },
     telemFactories,
@@ -156,7 +167,6 @@ const REDLINE: xcolor.Scale = {
 
 describe("Cell.Readout deleted channel", () => {
   it("should show no stale badge beside the text of a deleted channel", async () => {
-    CapturingBandStrip.states.length = 0;
     const ch = await client.channels.create({
       name: `cell_${id.create()}`,
       dataType: DataType.FLOAT32,
@@ -166,7 +176,7 @@ describe("Cell.Readout deleted channel", () => {
     const samples = new OldSampleFactory();
     const { findByText, queryByRole } = await renderLiveReadout(
       ch.key,
-      { stalenessTimeout: TimeSpan.seconds(1).nanoseconds, redline: REDLINE },
+      { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       [samples],
     );
     await findByText("Deleted channel");
@@ -174,7 +184,7 @@ describe("Cell.Readout deleted channel", () => {
       .poll(
         () => {
           samples.send();
-          return CapturingBandStrip.states.at(-1)?.stale;
+          return ProbedValue.stale();
         },
         { timeout: 5000 },
       )
