@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	enumerationv0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumerationv1 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	symbolv4 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v4"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
@@ -234,18 +234,18 @@ var _ = Describe("SymbolNode", func() {
 var _ = Describe("InternLights", func() {
 	var (
 		calls []interned
-		keys  []enumerationv0.Key
+		keys  []enumerationv1.Key
 	)
 	BeforeEach(func() { calls, keys = nil, nil })
 	var intern symbol.Intern = func(
 		_ context.Context,
 		name string,
-		entries []enumerationv0.Entry,
-	) (enumerationv0.Enumeration, error) {
+		entries []enumerationv1.Entry,
+	) (enumerationv1.Enumeration, error) {
 		key := uuid.New()
 		calls = append(calls, interned{name: name, entries: entries})
 		keys = append(keys, key)
-		return enumerationv0.Enumeration{Key: key}, nil
+		return enumerationv1.Enumeration{Key: key}, nil
 	}
 	// lift returns a schematic named Panel with a light for each config, lifted to v14.
 	lift := func(ctx SpecContext, lights ...v13.LightNodeConfig) (v14.Schematic, v13.Schematic) {
@@ -269,7 +269,7 @@ var _ = Describe("InternLights", func() {
 		Expect(calls).To(HaveLen(2))
 		Expect(calls[0].name).To(Equal("Light: Pump"))
 		Expect(calls[1].name).To(Equal("Light: Panel"))
-		Expect(calls[0].entries).To(Equal([]enumerationv0.Entry{
+		Expect(calls[0].entries).To(Equal([]enumerationv1.Entry{
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "on", Value: 1, Name: "On", Color: fixed(1)},
 		}))
@@ -277,6 +277,19 @@ var _ = Describe("InternLights", func() {
 		Expect(ok).To(BeTrue())
 		Expect(n.Spec.Variant).To(Equal(symbol.BuiltinRef{Name: "light"}))
 		Expect(n.States[0].Enumeration).To(HaveValue(Equal(keys[0])))
+	})
+
+	It("Should keep the side of a label that a person moved", func(ctx SpecContext) {
+		pump := defaults.Fill(v13.LightNodeConfig{OnColor: shade(1)})
+		pump.Label.Orientation = spatial.LocationRight
+		s, old := lift(ctx, pump)
+		Expect(v14.InternLights(ctx, &s, old, intern)).To(Succeed())
+		n, ok := s.Nodes[0].Config.Variant.(v14.SymbolNodeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(n.States[0].Enumeration).To(HaveValue(Equal(keys[0])))
+		Expect(n.Places.Items).To(Equal([]v14.PlacedItem{
+			{Item: v14.ItemKindLabel, Side: spatial.LocationRight},
+		}))
 	})
 
 	It("Should leave a light with no on color", func(ctx SpecContext) {
@@ -294,9 +307,9 @@ var _ = Describe("InternLights", func() {
 			Expect(v14.InternLights(ctx, &s, old, func(
 				context.Context,
 				string,
-				[]enumerationv0.Entry,
-			) (enumerationv0.Enumeration, error) {
-				return enumerationv0.Enumeration{}, refused
+				[]enumerationv1.Entry,
+			) (enumerationv1.Enumeration, error) {
+				return enumerationv1.Enumeration{}, refused
 			})).To(And(
 				MatchError(refused),
 				MatchError(ContainSubstring("node pump")),

@@ -171,6 +171,9 @@ func (w *logWriter) moveClock(
 		w.clock = clock
 		return nil
 	}
+	if err := w.sealReclaimable(false); err != nil {
+		return err
+	}
 	if err := w.syncIn(ctx, false, false); err != nil {
 		return err
 	}
@@ -178,7 +181,7 @@ func (w *logWriter) moveClock(
 	for _, lk := range w.keys {
 		if lk.h != nil {
 			err = errors.Join(err, lk.h.Close())
-			lk.h, lk.w = nil, nil
+			lk.h, lk.w, lk.ends = nil, nil, false
 		}
 	}
 	if err != nil {

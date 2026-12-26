@@ -15,10 +15,10 @@ import (
 	"math"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -196,9 +196,9 @@ type orphan struct {
 // name returns the name of the file of o.
 func (o orphan) name() string {
 	if o.aside {
-		return segmentName(o.key, o.id) + unrecoveredSuffix
+		return names.Segment(o.key, o.id) + names.UnrecoveredSuffix
 	}
-	return segmentName(o.key, o.id)
+	return names.Segment(o.key, o.id)
 }
 
 // placement is an orphan that the place search places.
@@ -260,21 +260,20 @@ func (rp *repairer) unrecover(o orphan, reason string) {
 // of key and identity, and lists as unrecovered those that hold a byte and that no
 // later record names.
 func (rp *repairer) orphans(segs map[uint64]held) ([]orphan, error) {
-	keys, err := rp.keyDirs()
+	keys, err := names.ListDirs(rp.fs)
 	if err != nil {
 		return nil, err
 	}
 	var named []orphan
 	for _, key := range keys {
-		infos, err := rp.fs.List(keyToDirName(key))
+		infos, err := rp.fs.List(names.Dir(key))
 		if err != nil {
 			return nil, err
 		}
 		for _, info := range infos {
-			stem, aside := strings.CutSuffix(info.Name(), unrecoveredSuffix)
-			hex, ok := strings.CutSuffix(stem, ".seg")
-			id, err := strconv.ParseUint(hex, 16, 64)
-			if !ok || err != nil {
+			stem, aside := strings.CutSuffix(info.Name(), names.UnrecoveredSuffix)
+			id, ok := names.ParseNumber(stem, ".seg")
+			if !ok {
 				continue
 			}
 			_, isHeld := segs[id]

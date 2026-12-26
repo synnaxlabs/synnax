@@ -10,23 +10,195 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
+import type { channel, schematic } from "@synnaxlabs/client";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { type color, type location, narrow } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { color } from "@synnaxlabs/x";
 import { type Node as RFNode, type NodeProps, ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { commands, server } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { TelemTest } from "@/telem/testutil";
+import { createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
+import { symbolNode } from "@/vis/symbolNode/aether";
+import { value } from "@/vis/value/aether";
 
-const ORIENTATIONS: location.Outer[] = ["left", "right", "top", "bottom"];
-const SCALES = [1, 2];
-const COLOR = "#3e8ef7";
 // General widgets, tanks, and cylinders draw from their config, not a fixed drawing.
 const EXCLUDED_GROUP = "general";
-const EXCLUDED_VARIANTS = new Set(["tank", "cylinder"]);
-const SHAPES = "path, rect, circle, ellipse, line, polyline, polygon, text";
+const EXCLUDED = new Set(["tank", "cylinder"]);
+const SHAPES = "path, rect, circle, ellipse, line, polyline, polygon, text, use";
+// The light theme darkens this color, so a paint shows whether it did.
+const COLOR = color.construct("#a8f0c4");
+// A symbol draws its white as the brightest ink of the theme.
+const LIGHT = theme.themeZ.parse(theme.SYNNAX_THEMES.synnaxLight);
+const INK = theme.legible(color.construct("#ffffff"), LIGHT);
+const PLAIN = "plain";
+const COLORED = "colored";
+const CHANNEL: channel.Key = 1;
+
+type Fields = Pick<
+  Partial<schematic.SymbolNodeConfig>,
+  "color" | "states" | "orientation" | "scale"
+>;
+
+interface Case extends Record<string, unknown> {
+  name: string;
+  look: string;
+  fields: Fields;
+}
+
+interface Shape {
+  geometry: string;
+  paint: string;
+}
+
+interface Frame {
+  size: string;
+  /** matrix places the drawing in its node: it holds the turn and the scale. */
+  matrix: string;
+  handles: Record<string, string>;
+}
+
+interface Drawn {
+  frame: Frame;
+  shapes: Shape[];
+}
+
+type Changes = Record<number, string>;
+
+/** Recorded holds a plain symbol, and what each other look changes in its shapes. */
+interface Recorded extends Frame {
+  shapes: string[];
+  looks: Record<string, Changes>;
+  /** places holds the frame of the symbol in each turn and scale. */
+  places: Record<string, string>;
+}
+
+const aliasesOf = (symbols: string[]): string[] =>
+  [...Node.ALIASES].flatMap(([alias, name]) => (symbols.includes(name) ? [alias] : []));
+
+const FAMILIES = Node.GROUPS.filter(({ key }) => key !== EXCLUDED_GROUP).map(
+  ({ key, symbols }) => ({
+    key,
+    names: [...symbols, ...aliasesOf(symbols)].filter((name) => !EXCLUDED.has(name)),
+  }),
+);
+
+const local = (key: string, v: number): schematic.StateBinding => ({
+  key,
+  source: { type: "local", value: v },
+});
+
+const MEDIUM: Fields = { color: { type: "fixed", value: COLOR } };
+
+const PLACES: Record<string, Fields> = {
+  top: { orientation: "top" },
+  right: { orientation: "right" },
+  bottom: { orientation: "bottom" },
+  "left x2": { scale: 2 },
+  "top x2": { orientation: "top", scale: 2 },
+};
+
+const valuesOf = (state: schematic.symbol.State): number[] =>
+  state.type === "enumeration" ? [0, 1] : [state.bounds.lower, 60, state.bounds.upper];
+
+const casesOf = (name: string): Case[] => {
+  const states = Node.BUILTINS.get(name)?.states;
+  if (states == null) throw new Error(`${name} is not a built-in`);
+  const looks: [string, Fields][] = [
+    [PLAIN, {}],
+    ...Object.entries(PLACES),
+    [COLORED, MEDIUM],
+    ...states.flatMap((state) =>
+      valuesOf(state).map((v): [string, Fields] => [
+        `${state.key} ${v}`,
+        { ...MEDIUM, states: [local(state.key, v)] },
+      ]),
+    ),
+  ];
+  if (states.length > 0)
+    looks.push([
+      "no data",
+      {
+        ...MEDIUM,
+        states: states.map(({ key }) => ({
+          key,
+          source: { type: "channel", key: CHANNEL },
+        })),
+      },
+    ]);
+  return looks.map(([look, fields]) => ({ name, look, fields }));
+};
+
+const NOOP = (): void => {};
+
+const Symbol = ({ id, data }: NodeProps<RFNode<Case>>): ReactElement => (
+  <Node.REGISTRY.symbol.Node
+    nodeKey={id}
+    selected={false}
+    config={Node.createConfig({
+      variant: "symbol",
+      spec: { type: "builtin", name: data.name },
+      motionDisabled: true,
+      ...data.fields,
+    })}
+    name=""
+    onNameChange={NOOP}
+    onConfigChange={NOOP}
+  />
+);
+
+const NODE_TYPES = { symbol: Symbol };
+
+// Its channels hold no data.
+const Wrapper = createSynnaxWrapper({
+  client: null,
+  additionalRegistry: { ...symbolNode.REGISTRY, ...value.REGISTRY },
+  renderContext: canvasTest.record(),
+  telemFactories: [TelemTest.createChannels().factory],
+});
+
+// The browsers can place an element one step of 1/64 px apart. The shift keeps the
+// fractions that a drawing uses away from the edge between two tenths.
+const round = (v: number, step = 0.1): number => {
+  const steps = Math.round(1 / step);
+  // Adding zero turns -0 into 0.
+  return Math.round((v + 0.03) * steps) / steps + 0;
+};
+
+// A color computes to a different text in each browser and theme, so the record holds
+// the name of the token it comes from.
+const TOKENS = [
+  "symbol-display",
+  ...Array.from({ length: 12 }, (_, i) => `gray-l${i}`),
+  "primary-z",
+  "success-z",
+  "warning-z",
+  "error-z",
+];
+
+type Names = Map<string, string>;
+
+const namesIn = (svg: Element): Names => {
+  const probe = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  svg.appendChild(probe);
+  const names: Names = new Map([["none", "none"]]);
+  const add = (name: string, value: string): void => {
+    probe.style.fill = value;
+    const { fill } = getComputedStyle(probe);
+    if (!names.has(fill)) names.set(fill, name);
+  };
+  TOKENS.forEach((token) => add(token, `var(--pluto-${token})`));
+  add("medium", color.cssString(theme.legible(COLOR, LIGHT)));
+  add("medium as stored", color.cssString(COLOR));
+  add("ink", color.cssString(INK));
+  probe.remove();
+  return names;
+};
+
 const GEOMETRY = [
   "d",
   "x",
@@ -43,352 +215,191 @@ const GEOMETRY = [
   "x2",
   "y2",
   "points",
-  "transform",
+  "href",
+  "clip-path",
 ];
-const PAINT = [
-  "stroke",
-  "fill",
-  "stroke-width",
-  "stroke-linecap",
-  "stroke-dasharray",
-  "vector-effect",
-];
-const TEXT = ["font", "text-anchor", "dominant-baseline"];
 
-interface DrawingProps {
-  orientation: location.Outer;
-  scale: number;
-  strokeColor?: color.Crude;
-}
+const attributes = (el: Element, names: string[]): string[] =>
+  names
+    .filter((name) => el.hasAttribute(name))
+    .map((name) => `${name}=${el.getAttribute(name)}`);
 
-interface Case extends Record<string, unknown> {
-  variant: string;
-  name: string;
-  props: DrawingProps;
-}
-
-interface Drawn {
-  box: string;
-  handles: Record<string, string>;
-  shapes: string[];
-}
-
-interface Fingerprint {
-  root: string;
-  geometry: string[];
-  cases: Record<string, Drawn>;
-}
-
-// An alias has no item in the toolbar, but the nodes that store it still draw it.
-const aliasesOf = (symbols: string[]): string[] =>
-  [...Node.ALIASES].flatMap(([alias, name]) => (symbols.includes(name) ? [alias] : []));
-
-const FAMILIES = Node.GROUPS.filter(({ key }) => key !== EXCLUDED_GROUP).map(
-  ({ key, symbols }) => ({
-    key,
-    variants: [...symbols, ...aliasesOf(symbols)].filter(
-      (v) => !EXCLUDED_VARIANTS.has(v),
-    ),
-  }),
-);
-
-const createCases = (variant: string): Case[] =>
-  ORIENTATIONS.flatMap((orientation) =>
-    SCALES.flatMap((scale) =>
-      [undefined, COLOR].map((strokeColor) => ({
-        variant,
-        name: [orientation, `x${scale}`, strokeColor && "colored"]
-          .filter(Boolean)
-          .join(" "),
-        props: { orientation, scale, strokeColor },
-      })),
-    ),
-  );
-
-// A built-in with clicks draws in the button of a toggle.
-const Drawing = ({
-  data: { variant, props },
-}: NodeProps<RFNode<Case>>): ReactElement => {
-  const spec = Node.BUILTINS.get(variant);
-  if (spec == null) throw new Error(`${variant} is not a built-in`);
-  const { orientation, scale, strokeColor } = props;
-  const drawing = (
-    <Node.Custom.Drawing
-      spec={spec}
-      builtin
-      strokeColor={strokeColor}
-      orientation={orientation}
-      scale={scale}
-    />
-  );
-  if (spec.interactions.length === 0)
-    return <Node.Primitive.Div>{drawing}</Node.Primitive.Div>;
-  return <Node.Toggle.Button orientation={orientation}>{drawing}</Node.Toggle.Button>;
+// The transforms and clips from the root of the drawing down to the shape.
+const placed = (el: Element, root: Element): string[] => {
+  const own = attributes(el, ["transform", "clip-path"]);
+  if (el === root || el.parentElement == null) return own;
+  return [...placed(el.parentElement, root), ...own];
 };
 
-const NODE_TYPES = { drawing: Drawing };
-
-const round = (value: number): number => Math.round(value * 100) / 100;
-
-// WebKit bounds an arc a few thousandths of a pixel differently on some hosts, which
-// can round a box one step off. A measured number within one step keeps its recorded
-// value.
-const STEP_TOLERANCE = 0.015;
-const NUMBER = /^-?\d+(?:\.\d+)?$/;
-const PAINT_SEPARATOR = " | ";
-
-/** @returns the measure with each number near its recorded number set to it. */
-const settleMeasure = (now: string, then?: string): string => {
-  if (then == null) return now;
-  const recorded = then.split(" ");
-  return now
-    .split(" ")
-    .map((token, i) =>
-      NUMBER.test(token) &&
-      NUMBER.test(recorded[i] ?? "") &&
-      Math.abs(Number(token) - Number(recorded[i])) <= STEP_TOLERANCE
-        ? recorded[i]
-        : token,
-    )
-    .join(" ");
+const paintOf = (el: Element, names: Names): string[] => {
+  const s = getComputedStyle(el);
+  const name = (paint: string): string => names.get(paint) ?? paint;
+  const paint = [`fill ${name(s.fill)}`];
+  if (s.fillOpacity !== "1") paint.push(`at ${s.fillOpacity}`);
+  paint.push(`stroke ${name(s.stroke)}`);
+  if (s.stroke !== "none") paint.push(s.strokeWidth, s.strokeLinecap, s.strokeLinejoin);
+  if (s.strokeDasharray !== "none") paint.push(`dash ${s.strokeDasharray}`);
+  if (s.vectorEffect !== "none") paint.push(s.vectorEffect);
+  if (s.opacity !== "1") paint.push(`opacity ${s.opacity}`);
+  if (s.display === "none" || s.visibility !== "visible") paint.push("hidden");
+  if (el instanceof SVGTextElement) paint.push(s.fontSize, s.textAnchor);
+  return paint;
 };
 
-// Only the place of a shape is measured. Its paint values are exact.
-const settleShape = (now: string, then?: string): string => {
-  const [place, ...paint] = now.split(PAINT_SEPARATOR);
-  const recorded = then?.split(PAINT_SEPARATOR)[0];
-  return [settleMeasure(place, recorded), ...paint].join(PAINT_SEPARATOR);
+const matrixOf = (svg: Element, origin: DOMRect): string => {
+  const m = svg.querySelector<SVGGElement>(":scope > g")?.getScreenCTM();
+  if (m == null) throw new Error("a drawing has no matrix");
+  const turn = [m.a, m.b, m.c, m.d].map((v) => round(v));
+  // The offset is the least exact measure: the browsers size the drawing first.
+  const offset = [m.e - origin.left, m.f - origin.top].map((v) => round(v, 1));
+  return [...turn, ...offset].join(" ");
 };
 
-const settleDrawn = (now: Drawn, then?: Partial<Drawn>): Drawn => ({
-  box: settleMeasure(now.box, then?.box),
-  handles: Object.fromEntries(
-    Object.entries(now.handles).map(([id, h]) => [
-      id,
-      settleMeasure(h, then?.handles?.[id]),
-    ]),
-  ),
-  shapes: now.shapes.map((s, i) => settleShape(s, then?.shapes?.[i])),
-});
-
-/** Sets each measure of the record near its recorded value to that value. */
-const settle = (
-  record: Record<string, Fingerprint>,
-  recorded: Record<string, Partial<Fingerprint>>,
-): void => {
-  Object.entries(record).forEach(([variant, { cases }]) =>
-    Object.entries(cases).forEach(([name, drawn]) => {
-      cases[name] = settleDrawn(drawn, recorded[variant]?.cases?.[name]);
-    }),
-  );
-};
-
-// The read command resolves a path from the package root, not from this file.
-const readRecord = async (
-  path: string,
-): Promise<Record<string, Partial<Fingerprint>>> => {
-  try {
-    return JSON.parse(await commands.readFile(`src/schematic/node/${path}`));
-  } catch (e) {
-    if (!(e instanceof Error)) throw new Error(String(e), { cause: e });
-    if (e.message.includes("ENOENT")) return {};
-    throw e;
-  }
-};
-
-// A computed color has more digits than its math keeps the same on each platform.
-const roundAll = (text: string): string =>
-  text.replace(/\d+\.\d+/g, (n) => round(Number(n)).toString());
-
-/** @returns the left, top, width, and height of the element from the origin. */
-const box = (el: Element, origin: DOMRect): string => {
-  const { left, top, width, height } = el.getBoundingClientRect();
-  return [left - origin.left, top - origin.top, width, height].map(round).join(" ");
-};
-
-const center = (el: Element, origin: DOMRect): string => {
-  const { left, top, width, height } = el.getBoundingClientRect();
-  const x = left + width / 2 - origin.left;
-  return [x, top + height / 2 - origin.top].map(round).join(" ");
-};
-
-const geometry = (el: Element): string =>
-  [
-    el.tagName,
-    ...GEOMETRY.filter((a) => el.hasAttribute(a)).map(
-      (a) => `${a}=${el.getAttribute(a)}`,
-    ),
-    el.textContent,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-// Font hinting changes glyph widths on each platform, so text records its anchor and
-// the properties that place and size its glyphs, not its box.
-const place = (el: Element, origin: DOMRect, style: CSSStyleDeclaration): string => {
-  if (!(el instanceof SVGTextElement)) return box(el, origin);
-  const matrix = el.getScreenCTM();
-  if (matrix == null) throw new Error("text has no screen matrix");
-  const { x, y } = new DOMPoint(
-    el.x.baseVal.getItem(0).value,
-    el.y.baseVal.getItem(0).value,
-  ).matrixTransform(matrix);
-  const anchor = [x - origin.left, y - origin.top].map(round).join(" ");
-  return [anchor, ...TEXT.map((p) => style.getPropertyValue(p))].join(" ");
-};
-
-const paint = (el: Element, origin: DOMRect): string => {
-  const style = getComputedStyle(el);
-  const values = PAINT.map((p) => roundAll(style.getPropertyValue(p)));
-  return [place(el, origin, style), ...values].join(" | ");
-};
-
-const measure = (node: Element): Omit<Fingerprint, "cases"> & { drawn: Drawn } => {
+const drawnOf = (node: Element): Drawn => {
+  const svg = node.querySelector(".pluto-symbol__drawing");
+  if (svg == null) throw new Error(`node ${node.getAttribute("data-id")} drew nothing`);
+  const names = namesIn(svg);
   const origin = node.getBoundingClientRect();
-  const svg = node.querySelector("svg");
-  if (svg == null || node.firstElementChild == null)
-    throw new Error(`node ${node.getAttribute("data-id")} drew nothing`);
-  const shapes = Array.from(svg.querySelectorAll(SHAPES));
-  const handles = Array.from(node.querySelectorAll(".react-flow__handle"), (h) => [
-    h.getAttribute("data-handleid"),
-    `${h.getAttribute("data-handlepos")} ${center(h, origin)}`,
-  ]);
+  const handles = Array.from(node.querySelectorAll(".react-flow__handle"), (h) => {
+    const { left, top, width, height } = h.getBoundingClientRect();
+    const at = [left + width / 2 - origin.left, top + height / 2 - origin.top];
+    return [
+      h.getAttribute("data-handleid") ?? "",
+      [h.getAttribute("data-handlepos"), ...at.map((v) => round(v))].join(" "),
+    ] as const;
+  });
   return {
-    root: node.firstElementChild.tagName.toLowerCase(),
-    geometry: shapes.map(geometry),
-    drawn: {
-      box: box(svg, origin),
-      handles: Object.fromEntries(handles),
-      shapes: shapes.map((s) => paint(s, origin)),
+    frame: {
+      size: [origin.width, origin.height].map((v) => round(v)).join(" "),
+      matrix: matrixOf(svg, origin),
+      handles: Object.fromEntries(handles.sort(([a], [b]) => (a < b ? -1 : 1))),
     },
+    shapes: Array.from(svg.querySelectorAll(SHAPES), (el) => ({
+      geometry: [
+        ...placed(el, svg),
+        el.tagName,
+        ...attributes(el, GEOMETRY),
+        el.textContent,
+      ]
+        .join(" ")
+        .trim(),
+      paint: paintOf(el, names).join(" "),
+    })),
   };
 };
 
-/** Draws each case as a node of one flow and adds its fingerprint to the record. */
-const draw = async (cases: Case[], record: Record<string, Fingerprint>) => {
-  const nodes = cases.map((data, i) => ({
-    id: i.toString(),
-    type: "drawing",
-    position: { x: 0, y: 0 },
-    data,
-  }));
-  // A sensor's display and core move, so its drawing draws inside a MotionProvider.
+const text = ({ geometry, paint }: Shape): string => `${geometry} | ${paint}`;
+
+const frameText = ({ size, matrix, handles }: Frame): string =>
+  [size, matrix, ...Object.entries(handles).map((h) => h.join(": "))].join(" | ");
+
+// An outline that a scale draws again differs by a hundredth between the browsers.
+const coarseText = ({ geometry, paint }: Shape): string =>
+  text({
+    geometry: geometry.replace(/-?\d+\.\d+/g, (v) => String(round(Number(v)))),
+    paint,
+  });
+
+const changes = (from: Shape[], to: Shape[], write = text): Changes => {
+  const changed: Changes = {};
+  to.forEach((shape, i) => {
+    if (shape.geometry !== from[i]?.geometry) changed[i] = write(shape);
+    else if (shape.paint !== from[i].paint) changed[i] = shape.paint;
+  });
+  for (let i = to.length; i < from.length; i++) changed[i] = "gone";
+  return changed;
+};
+
+const recordOf = (looks: Map<string, Drawn>): Recorded => {
+  const plain = looks.get(PLAIN);
+  const colored = looks.get(COLORED);
+  if (plain == null || colored == null) throw new Error("a look did not draw");
+  const recorded: Recorded = {
+    ...plain.frame,
+    shapes: plain.shapes.map(text),
+    looks: {},
+    places: {},
+  };
+  looks.forEach(({ frame, shapes }, look) => {
+    if (look === PLAIN) return;
+    if (look in PLACES) {
+      recorded.places[look] = frameText(frame);
+      const changed = changes(plain.shapes, shapes, coarseText);
+      if (Object.keys(changed).length > 0) recorded.looks[look] = changed;
+      return;
+    }
+    const from = look === COLORED ? plain : colored;
+    recorded.looks[look] = changes(from.shapes, shapes);
+  });
+  return recorded;
+};
+
+const draw = async (cases: Case[]): Promise<Record<string, Recorded>> => {
   const { container, unmount } = await renderThemed(
-    <Node.Custom.MotionProvider>
+    <Wrapper>
       <div style={{ width: 800, height: 800 }}>
         <ReactFlow
           className={CSS.B("schematic")}
-          nodes={nodes}
+          nodes={cases.map((data, i) => ({
+            id: i.toString(),
+            type: "symbol",
+            position: { x: 0, y: 0 },
+            data,
+          }))}
           nodeTypes={NODE_TYPES}
           defaultViewport={{ x: 0, y: 0, zoom: 1 }}
         />
       </div>
-    </Node.Custom.MotionProvider>,
+    </Wrapper>,
   );
-  const rendered = await vi.waitFor(() => {
-    const els = container.querySelectorAll(".react-flow__node");
-    expect(els).toHaveLength(cases.length);
-    return els;
-  });
-  rendered.forEach((node) => {
-    const { variant, name } = cases[Number(node.getAttribute("data-id"))];
-    const { drawn, ...rest } = measure(node);
-    record[variant] ??= { ...rest, cases: {} };
-    record[variant].cases[name] = drawn;
+  // React Flow hides a node until it has measured it.
+  const nodes = await vi.waitUntil(
+    () => {
+      const found = Array.from(container.querySelectorAll(".react-flow__node"));
+      const shown = found.filter((n) => getComputedStyle(n).visibility === "visible");
+      return shown.length === cases.length ? found : null;
+    },
+    { timeout: 5000 },
+  );
+  const symbols = new Map<string, Map<string, Drawn>>();
+  nodes.forEach((node) => {
+    const { name, look } = cases[Number(node.getAttribute("data-id"))];
+    if (!symbols.has(name)) symbols.set(name, new Map());
+    symbols.get(name)?.set(look, drawnOf(node));
   });
   await unmount();
+  return Object.fromEntries([...symbols].map(([name, l]) => [name, recordOf(l)]));
 };
 
-const sortKeys = (_: string, value: unknown): unknown =>
-  narrow.isObject(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
-    : value;
-
-describe("settle", () => {
-  const drawn = (box: string, shape: string): Drawn => ({
-    box,
-    handles: { 1: `top ${box.split(" ")[0]} 3` },
-    shapes: [shape],
-  });
-
-  it("should keep a recorded measure within one step", () => {
-    const record = {
-      v: { root: "div", geometry: [], cases: { a: drawn("1 39.03", "2.01 | 2px") } },
-    };
-    settle(record, { v: { cases: { a: drawn("1 39.02", "2 | 2px") } } });
-    expect(record.v.cases.a).toEqual(drawn("1 39.02", "2 | 2px"));
-  });
-
-  it("should keep a received measure more than one step off", () => {
-    const record = {
-      v: { root: "div", geometry: [], cases: { a: drawn("1 39.05", "2 | 2px") } },
-    };
-    settle(record, { v: { cases: { a: drawn("1 39.02", "2 | 2px") } } });
-    expect(record.v.cases.a.box).toEqual("1 39.05");
-  });
-
-  it("should keep a received paint value within one step", () => {
-    const shape = "2 | oklch(0.65 0.18 256.52) | 2.01px";
-    const record = {
-      v: { root: "div", geometry: [], cases: { a: drawn("1 2", shape) } },
-    };
-    settle(record, {
-      v: { cases: { a: drawn("1 2", "2 | oklch(0.65 0.19 256.52) | 2px") } },
-    });
-    expect(record.v.cases.a.shapes).toEqual([shape]);
-  });
-
-  it("should keep a measure near its record when another case is new", () => {
-    const record = {
-      v: {
-        root: "div",
-        geometry: [],
-        cases: { a: drawn("1 39.03", "2 | 2px"), b: drawn("5 5", "2 | 2px") },
-      },
-    };
-    settle(record, { v: { cases: { a: drawn("1 39.02", "2 | 2px") } } });
-    expect(record.v.cases.a.box).toEqual("1 39.02");
-    expect(record.v.cases.b.box).toEqual("5 5");
-  });
-
-  it("should read the record of a family", async () => {
-    const path = `__snapshots__/drawings/${FAMILIES[0].key}.${server.browser}.json`;
-    expect(Object.keys(await readRecord(path))).not.toHaveLength(0);
-  });
-});
-
-// The time to draw grows with the number of nodes, so a large family draws in parts,
-// and each part has its own test timeout.
+// A scene of many nodes draws slowly, so a large family draws in parts.
 const PART_SIZE = 24;
 
-const partsOf = (variants: string[]): string[][] =>
-  Array.from({ length: Math.ceil(variants.length / PART_SIZE) }, (_, i) =>
-    variants.slice(i * PART_SIZE, (i + 1) * PART_SIZE),
+const partsOf = (names: string[]): string[][] =>
+  Array.from({ length: Math.ceil(names.length / PART_SIZE) }, (_, i) =>
+    names.slice(i * PART_SIZE, (i + 1) * PART_SIZE),
   );
 
 describe("Drawings", () => {
-  describe.each(FAMILIES)("$key", ({ key, variants }) => {
-    const record: Record<string, Fingerprint> = {};
+  describe.each(FAMILIES)("$key", ({ key, names }) => {
+    const record: Record<string, Recorded> = {};
 
-    it.each(partsOf(variants).map((part) => ({ part, first: part[0] })))(
-      "should draw the variants from $first",
+    it.each(partsOf(names).map((part) => ({ part, first: part[0] })))(
+      "should draw the symbols from $first",
       async ({ part }) => {
-        await draw(
-          part.flatMap((v) => createCases(v)),
-          record,
-        );
+        Object.assign(record, await draw(part.flatMap(casesOf)));
       },
     );
 
-    it("should draw each variant as recorded", async () => {
-      // A part that failed or did not run must not shorten the record on an update.
+    it("should draw each symbol as recorded", async () => {
+      // A part that failed or did not start must not shorten the record on an update.
       expect(Object.keys(record).sort(), "each part must draw first").toEqual(
-        [...variants].sort(),
+        [...names].sort(),
       );
-      const path = `__snapshots__/drawings/${key}.${server.browser}.json`;
-      settle(record, await readRecord(path));
-      await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-        path,
+      const sorted = Object.fromEntries(
+        Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1)),
+      );
+      await expect(`${JSON.stringify(sorted, null, 2)}\n`).toMatchFileSnapshot(
+        `__snapshots__/drawings/${key}.json`,
       );
     });
   });

@@ -77,7 +77,6 @@ const stateZ = z.object({
   legend: legendStateZ.prefault({}),
   toolbar: toolbarStateZ.prefault({}),
   editable: z.boolean().default(true),
-  fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
   lens: lensZ.default("all"),
   viewport: viewportZ.prefault({}),
@@ -207,10 +206,6 @@ export interface SetChangingPayload extends KeyedPayload {
 
 export interface SetEditablePayload extends KeyedPayload {
   editable: boolean;
-}
-
-export interface SetFitViewOnResizePayload extends KeyedPayload {
-  fitViewOnResize: boolean;
 }
 
 export interface SetTooltipsDisabledPayload extends KeyedPayload {
@@ -344,11 +339,6 @@ export const { actions, reducer } = createSlice({
         if (!editable) clearSelection(state);
       },
     ),
-    setFitViewOnResize: withSelectedState<SetFitViewOnResizePayload, SliceState>(
-      (state, { payload: { fitViewOnResize } }) => {
-        state.fitViewOnResize = fitViewOnResize;
-      },
-    ),
     setTooltipsDisabled: withSelectedState<SetTooltipsDisabledPayload, SliceState>(
       (state, { payload: { tooltipsDisabled } }) => {
         state.tooltipsDisabled = tooltipsDisabled;
@@ -412,7 +402,6 @@ export const {
   setPropertiesTab,
   setChanging,
   setEditable,
-  setFitViewOnResize,
   setTooltipsDisabled,
   setLens,
   setSnap,
@@ -456,7 +445,6 @@ export const MIDDLEWARE = [
     setPropertiesTab,
     setChanging,
     setEditable,
-    setFitViewOnResize,
     setTooltipsDisabled,
     setLens,
     setSnap,

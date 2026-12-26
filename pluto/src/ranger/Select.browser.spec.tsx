@@ -32,6 +32,23 @@ describe("Ranger.Select", () => {
     );
   });
 
+  it("should say that the Core deleted the range, and offer to clear it", async () => {
+    const rng = await client.ranges.create({
+      name: `deleted-${id.create()}`,
+      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
+    });
+    await client.ranges.delete(rng.key);
+    const onChange = vi.fn();
+    const c = await render(
+      <Ranger.Select value={rng.key} onChange={onChange} allowNone />,
+      { wrapper },
+    );
+    // The clear button takes the place of the icon while the pointer is over the field.
+    await c.getByText("Deleted range").hover();
+    await c.getByRole("button", { name: /^Clear/ }).click();
+    expect(onChange.mock.lastCall?.[0]).toBeNull();
+  });
+
   it("should fill the drag preview with the named color of the range", async () => {
     const named = await client.colors.create({
       name: `drag-${id.create()}`,

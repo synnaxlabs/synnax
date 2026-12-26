@@ -13,7 +13,6 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/control/control.h"
@@ -94,12 +93,7 @@ stl::testutil::Fixture const_config(const uint8_t value, const uint32_t channel)
 
 /// @brief returns a state used only to buffer authority changes.
 std::shared_ptr<runtime::state::State> auth_state() {
-    return ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = ir::IR{}, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    return ASSERT_NIL_P(runtime::state::State::open(ir::IR{}));
 }
 
 TEST(SetAuthorityModuleTest, ReturnsErrorForNullAuthorityValue) {

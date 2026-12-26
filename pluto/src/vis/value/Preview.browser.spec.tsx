@@ -23,6 +23,8 @@ import { value } from "@/vis/value/aether";
 const SIZE = { width: 400, height: 200 };
 // The lines draw under the number.
 const NUMBER_HEIGHT = 48;
+// The top mark of the lines, at the right, reaches above them.
+const NUMBER_WIDTH = 100;
 
 interface SetupParams {
   /** The span of samples written before now. */
@@ -73,7 +75,7 @@ const rectOf = (screen: Screen, text: string): DOMRect =>
 
 // The colors of the opaque pixels that the preview drew between two heights, left of
 // right.
-const drawnBetween = (top: number, bottom: number, right = SIZE.width): number[][] => {
+const drawnBetween = (top: number, bottom: number, right: number): number[][] => {
   const source = document.querySelector<HTMLCanvasElement>(".pluto-canvas--upper2d");
   if (source == null) throw new Error("the preview has no canvas");
   const { width, height } = SIZE;
@@ -93,7 +95,7 @@ describe("Value.Preview", () => {
   it("should draw the number over a line that starts at its left edge", async () => {
     const { screen } = await setup({ written: TimeSpan.minutes(5) });
     await vi.waitFor(() => {
-      const number = drawnBetween(0, NUMBER_HEIGHT);
+      const number = drawnBetween(0, NUMBER_HEIGHT, NUMBER_WIDTH);
       expect(number.length).toBeGreaterThan(0);
       expect(number.every(isGray)).toBe(true);
       const line = drawnBetween(NUMBER_HEIGHT, SIZE.height, 4);
@@ -138,7 +140,7 @@ describe("Value.Preview", () => {
   it("should draw the number in the warning color when the channel stopped", async () => {
     await setup({ written: TimeSpan.minutes(5), stopped: TimeSpan.minutes(1) });
     await vi.waitFor(() => {
-      const number = drawnBetween(0, NUMBER_HEIGHT);
+      const number = drawnBetween(0, NUMBER_HEIGHT, NUMBER_WIDTH);
       expect(number.length).toBeGreaterThan(0);
       expect(number.some(isGray)).toBe(false);
     });

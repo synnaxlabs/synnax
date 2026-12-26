@@ -10,7 +10,9 @@
 package setup_test
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/pem"
 	"io"
 	"io/fs"
@@ -33,6 +35,7 @@ import (
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/types"
 	"github.com/spf13/viper"
+	. "github.com/synnaxlabs/alamos/testutil"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
@@ -41,6 +44,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	sectestutil "github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
@@ -48,6 +53,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -225,7 +231,28 @@ var _ = Describe("ReadConfig", func() {
 			MatchError(ContainSubstring("failed to read service configuration")),
 		))
 	})
+
+	It("Should not quote a file that it cannot read", func() {
+		write("password: *hunter2\n")
+		Expect(setup.ReadConfig(path, "state")).Error().To(MatchError(And(
+			ContainSubstring("failed to read service configuration"),
+			ContainSubstring("<removed>"),
+			Not(ContainSubstring("hunter2")),
+		)))
+	})
 })
+
+// otherCA returns the certificate of a CA that signed nothing.
+func otherCA() []byte {
+	GinkgoHelper()
+	files := xfs.NewMem()
+	f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+		FS:      files,
+		KeySize: sectestutil.SmallKeySize,
+	}))
+	Expect(f.CreateCAPair()).To(Succeed())
+	return MustSucceed(f.Loader.TrustAnchorsPEM())
+}
 
 var _ = Describe("Finish", func() {
 	const username = "synnax"
@@ -237,6 +264,7 @@ var _ = Describe("Finish", func() {
 		db       *gorp.DB
 		router   http.Handler
 		reporter *installation.Reporter
+		out      *gbytes.Buffer
 	)
 
 	// serve makes the state folder say that the Core serves at the address of server.
@@ -245,9 +273,10 @@ var _ = Describe("Finish", func() {
 		DeferCleanup(server.Close)
 		u := MustSucceed(url.Parse(server.URL))
 		reporter.Running([]installation.Address{{
-			Host:   host,
-			Port:   MustSucceed(netip.ParseAddrPort(u.Host)).Port(),
-			Secure: u.Scheme == "https",
+			Host:          host,
+			Port:          MustSucceed(netip.ParseAddrPort(u.Host)).Port(),
+			Secure:        u.Scheme == "https",
+			PlainLoopback: u.Scheme == "https",
 		}})
 		// The Reporter syncs the file after Running returns, and a busy disk can take
 		// seconds for that.
@@ -280,11 +309,14 @@ var _ = Describe("Finish", func() {
 			},
 		}
 		file = filepath.Join(cfg.DataDir, start.RootPasswordFilename)
+		out = gbytes.NewBuffer()
+		ins := JSONInstrumentation(out)
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		// A new Core has no license.
 		core = MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
-			Distribution: node.Layer,
+			Instrumentation: ins,
+			Distribution:    node.Layer,
 			Security: MustSucceed(security.NewProvider(security.ProviderConfig{
 				Insecure: new(true),
 			})),
@@ -299,11 +331,15 @@ var _ = Describe("Finish", func() {
 		}))
 		made = string(MustSucceed(os.ReadFile(filepath.Clean(file))))
 		errs := api.NewErrorCodec()
-		app := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
+		app := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+			Instrumentation: ins,
+			Errors:          errs,
+		}))
 		thttp.Bind(MustSucceed(api.NewLayer(api.LayerConfig{
-			Service:      core,
-			Distribution: node.Layer,
-			Errors:       errs,
+			Instrumentation: ins,
+			Service:         core,
+			Distribution:    node.Layer,
+			Errors:          errs,
 		})), app)
 		router = app
 		reporter = MustSucceed(installation.OpenReporter(installation.ReporterConfig{
@@ -326,6 +362,51 @@ var _ = Describe("Finish", func() {
 		Expect(sessions).To(BeEmpty())
 		Expect(logIn(ctx, "mine")).To(Succeed())
 		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
+	}, SpecTimeout(time.Minute))
+
+	It("Should keep both passwords out of the log and the support file", func(
+		ctx SpecContext,
+	) {
+		const password = "only-the-person-knows-it"
+		server := httptest.NewServer(router)
+		DeferCleanup(server.Close)
+		address := server.Listener.Addr().String()
+		reporter.Running([]installation.Address{{
+			Port: MustSucceed(netip.ParseAddrPort(address)).Port(),
+		}})
+		reporter.Setup(&installation.Setup{Username: username})
+		// The Reporter syncs the file after Setup returns, and a busy disk can take
+		// seconds for that.
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(cfg.StateDir).
+			Should(And(
+				HaveField("Phase", installation.PhaseRunning),
+				HaveField("Setup", Not(BeNil())),
+			))
+		expectNone := func() {
+			GinkgoHelper()
+			files := MustSucceed(
+				installation.SupportFile(installation.SupportFileConfig{
+					ReadLog:  func(int) ([]byte, error) { return out.Contents(), nil },
+					StateDir: cfg.StateDir,
+					Data:     cfg.DataDir,
+				}),
+			)
+			Expect(files).To(And(
+				HaveLen(3),
+				HaveKey("summary.json"),
+				HaveKey("state/core.json"),
+				HaveKeyWithValue("logs/synnax.log",
+					ContainSubstring("generated the root password")),
+				HaveEach(Not(ContainSubstring(made))),
+				HaveEach(Not(ContainSubstring(password))),
+			))
+		}
+		expectNone()
+		Expect(setup.Finish(ctx, cfg, ask(password))).To(Succeed())
+		expectNone()
+		// A login that fails can also say what it got.
+		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
+		expectNone()
 	}, SpecTimeout(time.Minute))
 
 	Describe("The address of the Core", func() {
@@ -441,15 +522,119 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, "mine")).To(Succeed())
 		}, SpecTimeout(time.Minute))
 
-		It("Should send no password to a server with another certificate", func(
+		It("Should send nothing to a server with a certificate from another CA", func(
 			ctx SpecContext,
 		) {
+			var reached atomic.Bool
 			server.Config.ErrorLog = log.New(io.Discard, "", 0)
+			server.Config.Handler = http.HandlerFunc(
+				func(http.ResponseWriter, *http.Request) { reached.Store(true) },
+			)
+			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
+			serve(ctx, server, "127.0.0.1")
+			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+				ContainSubstring("so it got no password"),
+				ContainSubstring(start.RootPasswordFilename),
+			)))
+			Expect(reached.Load()).To(BeFalse())
+			Expect(file).To(BeAnExistingFile())
+		}, SpecTimeout(time.Minute))
+
+		DescribeTable("Should tell why it cannot trust the CA of the Core",
+			func(ctx SpecContext, age time.Duration) {
+				fc := cert.FactoryConfig{
+					FS:      xfs.NewMem(),
+					KeySize: sectestutil.SmallKeySize,
+				}
+				made := cert.FactoryConfig{
+					Now: func() time.Time { return time.Now().Add(-age) },
+				}
+				Expect(MustSucceed(cert.NewFactory(fc, made)).CreateCAPair()).
+					To(Succeed())
+				f := MustSucceed(cert.NewFactory(fc))
+				server.Close()
+				server = httptest.NewUnstartedServer(router)
+				server.Config.ErrorLog = log.New(io.Discard, "", 0)
+				server.TLS = &tls.Config{Certificates: []tls.Certificate{
+					*MustSucceed(f.SignNodeCert([]string{"127.0.0.1"})),
+				}}
+				server.StartTLS()
+				cfg.TrustAnchorsPEM = MustSucceed(cert.NewLoader(fc.LoaderConfig)).
+					TrustAnchorsPEM
+				serve(ctx, server, "127.0.0.1")
+				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+					ContainSubstring("so it got no password"),
+					ContainSubstring("Check the date and time of this computer"),
+					ContainSubstring("tls#replace-the-ca"),
+				)))
+				Expect(file).To(BeAnExistingFile())
+			},
+			Entry(
+				"while the clock is behind",
+				-365*24*time.Hour,
+				SpecTimeout(time.Minute),
+			),
+			Entry(
+				"after it ended",
+				21*365*24*time.Hour,
+				SpecTimeout(time.Minute),
+			),
+		)
+
+		It("Should not trust the certificates of the operating system", func(
+			ctx SpecContext,
+		) {
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return nil, nil }
 			serve(ctx, server, "127.0.0.1")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).
-				To(MatchError(ContainSubstring("certificate")))
-			Expect(file).To(BeAnExistingFile())
+			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(
+				ContainSubstring(
+					"the certificate folder of the Core holds no certificate",
+				),
+			))
+		}, SpecTimeout(time.Minute))
+
+		It("Should send no password to a silent program at the port", func(
+			ctx SpecContext,
+		) {
+			server.Close()
+			silent := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+			addr, ok := silent.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			got := make(chan []byte, 1)
+			finishing, stop := context.WithCancel(ctx)
+			defer stop()
+			go func() {
+				defer GinkgoRecover()
+				conn := MustSucceed(silent.Accept())
+				hello := bufio.NewReader(conn)
+				MustSucceed(hello.Peek(1))
+				stop()
+				got <- MustSucceed(io.ReadAll(hello))
+				Expect(conn.Close()).To(Succeed())
+			}()
+			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
+			reporter.Running([]installation.Address{{
+				Host:          "localhost",
+				Port:          uint16(addr.Port),
+				Secure:        true,
+				Loopback:      true,
+				PlainLoopback: true,
+			}})
+			Eventually(installation.ReadState).WithContext(ctx).
+				WithArguments(cfg.StateDir).
+				Should(HaveField("Phase", installation.PhaseRunning))
+			Expect(setup.Finish(finishing, cfg, ask("mine"))).
+				To(MatchError(context.Canceled))
+			var hello []byte
+			Eventually(ctx, got).Should(Receive(&hello))
+			// 22 is the type of a TLS handshake record.
+			Expect(hello[0]).To(Equal(byte(22)))
+			Expect(string(hello)).ToNot(Or(
+				ContainSubstring(made),
+				ContainSubstring("mine"),
+				ContainSubstring(username),
+				ContainSubstring("HTTP"),
+			))
 		}, SpecTimeout(time.Minute))
 	})
 

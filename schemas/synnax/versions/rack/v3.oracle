@@ -45,6 +45,9 @@ Integration enum {
     labjack   = "labjack" {
         @doc value "reads and writes LabJack devices."
     }
+    logix     = "logix" {
+        @doc value "reads and writes Allen-Bradley Logix controllers."
+    }
     modbus    = "modbus" {
         @doc value "reads and writes Modbus devices."
     }
