@@ -64,8 +64,6 @@ export const tauri = (): Bridge => ({
   saveCertificate: () => send("save_certificate"),
   openConsole: () => send("open_console"),
   openWindow: (question) => send("open_window", { question }),
-  closeWindow: () => void getCurrentWindow().close().catch(console.error),
-  minimizeWindow: () => void getCurrentWindow().minimize().catch(console.error),
   closePanel: () => send("close_panel"),
   resizePanel: (height) => send("resize_panel", { height }),
   showIcon: () => send("show_icon"),

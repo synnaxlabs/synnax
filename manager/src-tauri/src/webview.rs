@@ -10,7 +10,6 @@
 //! What the tool does on a computer without WebView2, which draws its pages. Only the
 //! icon works there.
 
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
@@ -35,7 +34,7 @@ pub fn explain(app: &AppHandle) {
     if tauri::webview_version().is_ok() {
         match std::env::current_exe() {
             Ok(program) => {
-                app.state::<Successor>().set(Command::new(program));
+                app.state::<Successor>().set(program, true);
                 app.exit(0);
             }
             Err(e) => eprintln!("failed to start the tool again: {e}"),
