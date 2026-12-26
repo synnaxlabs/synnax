@@ -117,7 +117,7 @@ var _ = Describe("Create", func() {
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
-		g := createGroup(ctx, "ungranted-group")
+		g := createGroup(ctx, uuid.New().String())
 		grantCreateOn(ctx, u.ResourceID(), symbolType)
 		Expect(create(AuthedCtx(ctx, u), apisymbol.CreateRequest{
 			Symbols: defaults.Fill([]symbol.Symbol{inGroup("Inlet", g)}),
@@ -506,7 +506,7 @@ var _ = Describe("ExportGroup", func() {
 	It("Should reject the request when retrieve is not granted on the group", func(
 		ctx SpecContext,
 	) {
-		g := createGroup(ctx, "ungranted-group")
+		g := createGroup(ctx, uuid.New().String())
 		sym := createSymbol(ctx, g, "Outlet")
 		grantRetrieveOn(ctx, author.ResourceID(), symbol.ResourceID(sym.Key))
 		Expect(exportGroup(
@@ -517,7 +517,7 @@ var _ = Describe("ExportGroup", func() {
 	It("Should refuse the group before it names the child that is not a symbol", func(
 		ctx SpecContext,
 	) {
-		g := createGroup(ctx, "ungranted-with-nested")
+		g := createGroup(ctx, uuid.New().String())
 		nested := group.Group{Name: "Nested", Parent: new(g.ResourceID())}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &nested)
@@ -530,7 +530,7 @@ var _ = Describe("ExportGroup", func() {
 	It("Should reject the request when retrieve is not granted on a member", func(
 		ctx SpecContext,
 	) {
-		g := createGroup(ctx, "ungranted-member")
+		g := createGroup(ctx, uuid.New().String())
 		createSymbol(ctx, g, "Vent")
 		grantRetrieveOn(ctx, author.ResourceID(), g.ResourceID())
 		Expect(exportGroup(
@@ -561,7 +561,7 @@ var _ = Describe("DeleteGroup", func() {
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
-		g := createGroup(ctx, "ungranted-group")
+		g := createGroup(ctx, uuid.New().String())
 		sym := createSymbol(ctx, g, "Outlet")
 		grantDeleteOn(ctx, u.ResourceID(), symbol.ResourceID(sym.Key))
 		Expect(removeGroup(ctx, u, g)).Error().
@@ -570,7 +570,7 @@ var _ = Describe("DeleteGroup", func() {
 	})
 	It("Should reject the request when a member is not granted", func(ctx SpecContext) {
 		u := createUser(ctx)
-		g := createGroup(ctx, "ungranted-member")
+		g := createGroup(ctx, uuid.New().String())
 		sym := createSymbol(ctx, g, "Vent")
 		grantDeleteOn(ctx, u.ResourceID(), g.ResourceID())
 		Expect(removeGroup(ctx, u, g)).Error().To(denied(
@@ -583,7 +583,7 @@ var _ = Describe("DeleteGroup", func() {
 	It(
 		"Should refuse a group that holds another group before any access check",
 		func(ctx SpecContext) {
-			g := createGroup(ctx, "ungranted-with-nested")
+			g := createGroup(ctx, uuid.New().String())
 			nested := group.Group{Name: "Nested", Parent: new(g.ResourceID())}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &nested)

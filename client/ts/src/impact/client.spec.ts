@@ -22,7 +22,7 @@ import {
   ValidationError,
 } from "@/index";
 import { project } from "@/project";
-import { type query } from "@/query";
+import type { query } from "@/query";
 import { task } from "@/task";
 import {
   createTestClient,
