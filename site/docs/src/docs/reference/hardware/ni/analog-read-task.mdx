@@ -75,12 +75,7 @@ from synnax import ni
 from x import spatial
 
 dev = client.ni.devices.retrieve(key="<device key>")
-time = client.channels.create(
-    name="dev1_ai_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pressure = client.channels.create(
-    name="tank_pressure", index=time.key, data_type=sy.DataType.FLOAT32
-)
+pressure = client.channels.create(name="tank_pressure", data_type=sy.DataType.FLOAT32)
 
 task = ni.AnalogReadTask(
     name="Tank sensors",
@@ -112,14 +107,8 @@ TypeScript does not create channels. Create them first.
 import { ni } from "@synnaxlabs/client";
 
 const dev = await client.ni.devices.retrieve({ key: "<device key>" });
-const time = await client.channels.create({
-  name: "dev1_ai_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const pressure = await client.channels.create({
   name: "tank_pressure",
-  index: time.key,
   dataType: "float32",
 });
 

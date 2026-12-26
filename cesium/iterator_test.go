@@ -264,7 +264,7 @@ var _ = Describe("Iterator Behavior", func() {
 						f.Get(data2Key).Series[0],
 					).To(MatchSeriesDataV[uint16](2, 3))
 					Expect(
-						f.Get(data2Key).TimeRange(),
+						TimeRangeOf(f.Get(data2Key)),
 					).To(Equal((2 * telem.SecondTS).Range(6 * telem.SecondTS)))
 
 					Expect(i.Next(ctx, 20*telem.Second)).To(BeTrue())
@@ -2001,7 +2001,7 @@ var _ = Describe("Iterator Behavior", func() {
 					)
 					Expect(ok).To(BeFalse())
 					Expect(err).To(MatchError(ErrFault))
-					Expect(MustBeOk(xerrors.AsType[cesium.ChannelError](err)).Key).
+					Expect(MustBeOK(xerrors.AsType[cesium.ChannelError](err)).Key).
 						To(Equal(channels[0]))
 					Expect(emitted).To(Equal(1))
 					faulty.SetOptions()

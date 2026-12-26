@@ -12,7 +12,12 @@ import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, type location, xy } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
-import { type CSSProperties, type ReactElement, useState } from "react";
+import {
+  type ComponentProps,
+  type CSSProperties,
+  type ReactElement,
+  useState,
+} from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -31,13 +36,34 @@ interface HostProps extends Partial<Grid.GridProps> {
   initial?: schematic.Places;
   zoom?: number;
   locked?: boolean;
+  /** floating is the key of the item that floats while nobody placed it. */
+  floating?: string;
   onChange?: (places: schematic.Places) => void;
 }
+
+const FLOAT = xy.construct(120, 80);
+const FLOAT_STYLE: CSSProperties = {
+  position: "absolute",
+  left: FLOAT.x,
+  top: FLOAT.y,
+  width: 20,
+  height: 20,
+};
+
+// A floating item puts itself on its spot, as the control icon does.
+const Drawn = ({ id, style, ...rest }: ComponentProps<"div">): ReactElement => (
+  <div
+    {...rest}
+    data-testid={id}
+    style={{ ...(Grid.useSlot().floating ? FLOAT_STYLE : SIZES[id ?? ""]), ...style }}
+  />
+);
 
 const Host = ({
   initial = EMPTY,
   zoom = 1,
   locked = false,
+  floating,
   onChange,
   ...rest
 }: HostProps): ReactElement => {
@@ -64,8 +90,9 @@ const Host = ({
                 key={key}
                 itemKey={key}
                 location={key === "label" ? "top" : "bottom"}
+                floating={key === floating}
               >
-                <div data-testid={key} style={SIZES[key]} />
+                <Drawn id={key} />
               </Grid.Item>
             ))}
             <div data-testid="body" style={BODY} />
@@ -345,6 +372,46 @@ describe("Grid place drag", () => {
       expectAt(boxOf("label"), xy.translate(from, { x: 90, y: 25 }));
     },
   );
+
+  describe("a floating item", () => {
+    const start = async () => {
+      const onChange = vi.fn();
+      await renderThemed(<Host floating="control" onChange={onChange} />);
+      return { onChange, at: box.topLeft(boxOf("control")), readout: boxOf("readout") };
+    };
+
+    it("should follow the pointer and take a side on the drop", async () => {
+      const { onChange, at, readout } = await start();
+      const drag = press("control");
+      await drag.move({ x: -150, y: -60 });
+      expectAt(boxOf("control"), { x: at.x - 150, y: at.y - 60 });
+      expect(hint("rect") ?? hint("line")).not.toBeNull();
+      await drag.drop();
+      expect(itemOf(lastOf(onChange), "control")?.side).toBe("left");
+      expectAt(boxOf("readout"), box.topLeft(readout));
+    });
+
+    it("should go back to its spot on Escape, and store nothing", async () => {
+      const { onChange, at } = await start();
+      const drag = press("control");
+      await drag.move({ x: -150, y: -60 });
+      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      await frame();
+      expectAt(boxOf("control"), at);
+      await drag.drop();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should stay on its spot when a person moves another item", async () => {
+      const { onChange, at } = await start();
+      const drag = press("readout");
+      await drag.move({ x: 120, y: -40 });
+      await drag.drop();
+      expect(itemOf(lastOf(onChange), "readout")?.side).toBe("right");
+      expect(itemOf(lastOf(onChange), "control")).toBeUndefined();
+      expectAt(boxOf("control"), at);
+    });
+  });
 
   it("should store nothing when the symbol goes during a drag", async () => {
     const onChange = vi.fn();

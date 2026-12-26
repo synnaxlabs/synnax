@@ -35,32 +35,29 @@ var _ = Describe("Late samples", func() {
 	const s = telem.MillisecondTS
 	var (
 		db *testDB
-		// clocks and valves hold three indexes and one data channel of each.
-		clocks, valves, keys channel.Keys
+		// valves holds three channels, each in a time group of its own, and groups the
+		// groups.
+		valves channel.Keys
+		groups []channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
-		clocks, valves = make(channel.Keys, 0, 3), make(channel.Keys, 0, 3)
-		keys = make(channel.Keys, 0, 6)
+		valves, groups = make(channel.Keys, 0, 3), make([]channel.Keys, 0, 3)
 		for range 3 {
-			clock, valve := db.createIndexed(ctx, telem.Uint8T)
-			clocks = append(clocks, channel.Key(clock))
-			valves = append(valves, channel.Key(valve))
-			keys = append(keys, channel.Key(clock), channel.Key(valve))
+			valve := channel.Key(db.createStored(ctx, telem.Uint8T))
+			valves = append(valves, valve)
+			groups = append(groups, channel.Keys{valve})
 		}
 	})
 	// at returns a frame with a sample of the first valves at each of stamps, whose
-	// value is the stamp in milliseconds.
-	at := func(stamps ...telem.TimeStamp) frame.Frame {
-		series := make([]telem.Series, 0, 2*len(stamps))
-		for _, stamp := range stamps {
-			series = append(
-				series,
-				telem.NewSeriesV(stamp),
-				telem.NewSeriesV(uint8(stamp/s)),
-			)
+	// value is the stamp in milliseconds. clocks holds the clock of each valve.
+	at := func(clocks writer.PickedClocks, stamps ...telem.TimeStamp) frame.Frame {
+		var fr frame.Frame
+		for i, stamp := range stamps {
+			fr = fr.Append(clocks[valves[i]], telem.NewSeriesV(stamp)).
+				Append(valves[i], telem.NewSeriesV(uint8(stamp/s)))
 		}
-		return frame.NewMulti(keys[:len(series)], series)
+		return fr
 	}
 	stored := func(ctx SpecContext, valve channel.Key) (values []uint8) {
 		GinkgoHelper()
@@ -74,7 +71,7 @@ var _ = Describe("Late samples", func() {
 	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
 		if cfg.Keys == nil {
-			cfg.Keys = keys
+			cfg.Keys, cfg.TimeGroups = valves, groups
 		}
 		if cfg.ControlSubject.Key == "" {
 			cfg.ControlSubject = testSubject
@@ -85,9 +82,10 @@ var _ = Describe("Late samples", func() {
 	DescribeTable("Should store and stream the other clocks of a write, and name the "+
 		"late one in the response",
 		func(ctx SpecContext, sync bool) {
-			w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+			w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, writer.Config{
 				ControlSubject: testSubject,
-				Keys:           keys,
+				Keys:           valves,
+				TimeGroups:     groups,
 				Sync:           new(sync),
 				SkipsLate:      new(true),
 			}))
@@ -96,7 +94,9 @@ var _ = Describe("Late samples", func() {
 			in, out := confluencetestutil.Attach(w, 3)
 			w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			for _, fr := range []frame.Frame{
-				at(10*s, 10*s, 10*s), at(11*s, 9*s, 11*s), at(12*s, 12*s, 12*s),
+				at(clocks, 10*s, 10*s, 10*s),
+				at(clocks, 11*s, 9*s, 11*s),
+				at(clocks, 12*s, 12*s, 12*s),
 			} {
 				in.Inlet() <- writer.Request{Command: writer.CommandWrite, Frame: fr}
 			}
@@ -109,7 +109,7 @@ var _ = Describe("Late samples", func() {
 						want = 0
 					}
 					Expect(rel.Frame.Get(valve).Series).To(HaveLen(want))
-					Expect(rel.Frame.Get(clocks[j]).Series).To(HaveLen(want))
+					Expect(rel.Frame.Get(clocks[valve]).Series).To(HaveLen(want))
 				}
 			}
 			for seq := 1; seq <= 3; seq++ {
@@ -126,7 +126,7 @@ var _ = Describe("Late samples", func() {
 					continue
 				}
 				Expect(res.Late).To(Equal([]writer.Late{{
-					Clock:   clocks[1],
+					Clock:   clocks[valves[1]],
 					Keys:    channel.Keys{valves[1]},
 					Samples: 1,
 					Stamp:   9 * s,
@@ -147,21 +147,21 @@ var _ = Describe("Late samples", func() {
 		ctx SpecContext,
 	) {
 		w := open(ctx, writer.Config{
-			Keys:        keys[:2],
+			Keys:        valves[:1],
 			Authorities: []control.Authority{100},
 			Sync:        new(true),
 			SkipsLate:   new(true),
 		})
-		Expect(w.Write(at(10 * s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks, 10*s))).To(BeTrue())
 		person := open(ctx, writer.Config{
-			Keys:           keys[:2],
+			Keys:           valves[:1],
 			Start:          20 * s,
 			ControlSubject: control.Subject{Key: "person", Name: "person"},
 		})
-		Expect(person.Write(at(20 * s))).To(BeTrue())
+		Expect(person.Write(at(person.Clocks, 20*s))).To(BeTrue())
 		Expect(person.Close()).To(Succeed())
-		Expect(w.Write(at(20 * s))).To(BeTrue())
-		Expect(w.Write(at(21 * s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks, 20*s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks, 21*s))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10, 20, 21}))
 	})
@@ -173,9 +173,9 @@ var _ = Describe("Late samples", func() {
 			fit, want []uint8,
 			late ...writer.Late,
 		) {
-			w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+			w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, writer.Config{
 				ControlSubject: testSubject,
-				Keys:           keys[:2],
+				Keys:           valves[:1],
 				Authorities:    []control.Authority{100},
 				SkipsLate:      new(true),
 			}))
@@ -192,14 +192,14 @@ var _ = Describe("Late samples", func() {
 				}
 				return values
 			}
-			in.Inlet() <- writer.Request{Command: writer.CommandWrite, Frame: at(7 * s)}
+			in.Inlet() <- writer.Request{Command: writer.CommandWrite, Frame: at(clocks, 7*s)}
 			Expect(streamed()).To(Equal([]uint8{7}))
 			person := open(ctx, writer.Config{
-				Keys:           keys[:2],
+				Keys:           valves[:1],
 				Start:          10 * s,
 				ControlSubject: control.Subject{Key: "person", Name: "person"},
 			})
-			Expect(person.Write(at(10 * s))).To(BeTrue())
+			Expect(person.Write(at(person.Clocks, 10*s))).To(BeTrue())
 			Expect(streamed()).To(Equal([]uint8{10}))
 			Expect(person.Close()).To(Succeed())
 			values := make([]uint8, len(write))
@@ -208,13 +208,16 @@ var _ = Describe("Late samples", func() {
 			}
 			in.Inlet() <- writer.Request{
 				Command: writer.CommandWrite,
-				Frame: frame.NewMulti(keys[:2], []telem.Series{
-					telem.NewSeriesV(write...), telem.NewSeriesV(values...),
-				}),
+				Frame: frame.NewMulti(
+					channel.Keys{clocks[valves[0]], valves[0]},
+					[]telem.Series{
+						telem.NewSeriesV(write...), telem.NewSeriesV(values...),
+					},
+				),
 			}
 			Expect(streamed()).To(Equal(fit))
 			for _, l := range late {
-				l.Clock, l.Keys = clocks[0], channel.Keys{valves[0]}
+				l.Clock, l.Keys = clocks[valves[0]], channel.Keys{valves[0]}
 				var res writer.Response
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Err).ToNot(HaveOccurred())
@@ -245,9 +248,10 @@ var _ = Describe("Late samples", func() {
 	It("Should leave out the late sample of each clock of a write", func(
 		ctx SpecContext,
 	) {
-		w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+		w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, writer.Config{
 			ControlSubject: testSubject,
-			Keys:           keys[:4],
+			Keys:           valves[:2],
+			TimeGroups:     groups[:2],
 			SkipsLate:      new(true),
 		}))
 		sCtx, cancel := signal.Isolated()
@@ -256,7 +260,9 @@ var _ = Describe("Late samples", func() {
 		w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		in.Inlet() <- writer.Request{
 			Command: writer.CommandWrite,
-			Frame: frame.NewMulti(keys[:4], []telem.Series{
+			Frame: frame.NewMulti(channel.Keys{
+				clocks[valves[0]], valves[0], clocks[valves[1]], valves[1],
+			}, []telem.Series{
 				telem.NewSeriesV(12*s, 11*s, 14*s),
 				telem.NewSeriesV[uint8](12, 11, 14),
 				telem.NewSeriesV(22*s, 24*s, 23*s),
@@ -278,7 +284,7 @@ var _ = Describe("Late samples", func() {
 			for _, series := range rel.Frame.Get(valves[i]).Series {
 				sent = append(sent, series.Unmarshal[uint8]()...)
 			}
-			for _, series := range rel.Frame.Get(clocks[i]).Series {
+			for _, series := range rel.Frame.Get(clocks[valves[i]]).Series {
 				stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
 			}
 			Expect(sent).To(Equal(values))
@@ -289,11 +295,11 @@ var _ = Describe("Late samples", func() {
 		Expect(res.Err).ToNot(HaveOccurred())
 		Expect(res.Late).To(ConsistOf(
 			writer.Late{
-				Clock: clocks[0], Keys: valves[:1],
+				Clock: clocks[valves[0]], Keys: valves[:1],
 				Samples: 1, Stamp: 11 * s, Last: 12 * s,
 			},
 			writer.Late{
-				Clock: clocks[1], Keys: valves[1:2],
+				Clock: clocks[valves[1]], Keys: valves[1:2],
 				Samples: 1, Stamp: 23 * s, Last: 24 * s,
 			},
 		))
@@ -308,9 +314,9 @@ var _ = Describe("Late samples", func() {
 	It("Should not name a channel that the writer lacks control of as late", func(
 		ctx SpecContext,
 	) {
-		w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+		w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, writer.Config{
 			ControlSubject: testSubject,
-			Keys:           keys[:2],
+			Keys:           valves[:1],
 			Authorities:    []control.Authority{100},
 			Sync:           new(true),
 			SkipsLate:      new(true),
@@ -323,14 +329,13 @@ var _ = Describe("Late samples", func() {
 			GinkgoHelper()
 			in.Inlet() <- writer.Request{
 				Command: writer.CommandWrite,
-				Frame:   at(stamp),
+				Frame:   at(clocks, stamp),
 			}
 			Eventually(ctx, out.Outlet()).Should(Receive(&res))
 			Expect(res.Err).ToNot(HaveOccurred())
 			return res
 		}
 		Expect(write(10 * s).Authorized).To(BeTrue())
-		// The person controls the valve, and w keeps control of the index.
 		person := open(ctx, writer.Config{
 			Keys:           valves[:1],
 			Start:          10 * s,
@@ -342,46 +347,54 @@ var _ = Describe("Late samples", func() {
 			Expect(res.Late).To(BeEmpty())
 		}
 		Expect(person.Close()).To(Succeed())
+		// The refused writes stored no time, so the time is free for the next write.
 		res := write(11 * s)
 		Expect(res.Authorized).To(BeTrue())
+		Expect(res.Late).To(BeEmpty())
+		res = write(11 * s)
+		Expect(res.Authorized).To(BeTrue())
 		Expect(res.Late).To(Equal([]writer.Late{{
-			Clock: clocks[0], Keys: valves[:1], Samples: 1, Stamp: 11 * s, Last: 11 * s,
+			Clock:   clocks[valves[0]],
+			Keys:    valves[:1],
+			Samples: 1,
+			Stamp:   11 * s,
+			Last:    11 * s,
 		}}))
 		in.Close()
 		Expect(sCtx.Wait()).To(Succeed())
-		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10}))
+		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10, 11}))
 	})
 
 	It("Should store and stream samples on both sides of one of another writer", func(
 		ctx SpecContext,
 	) {
 		w := open(ctx, writer.Config{
-			Keys:        keys[:2],
+			Keys:        valves[:1],
 			Authorities: []control.Authority{100},
 			SkipsLate:   new(true),
 		})
-		streamed := func(want telem.TimeStamp) {
+		streamed := func(from *writer.Writer, want telem.TimeStamp) {
 			GinkgoHelper()
 			var rel relay.Response
 			Eventually(ctx, db.writes.Outlet()).Should(Receive(&rel))
 			Expect(rel.Frame.Get(valves[0]).Series).To(HaveLen(1))
-			Expect(rel.Frame.Get(clocks[0]).Series).To(HaveExactElements(
+			Expect(rel.Frame.Get(from.Clocks[valves[0]]).Series).To(HaveExactElements(
 				MatchSeriesDataV(want),
 			))
 		}
-		Expect(w.Write(at(7 * s))).To(BeTrue())
-		streamed(7 * s)
+		Expect(w.Write(at(w.Clocks, 7*s))).To(BeTrue())
+		streamed(w, 7*s)
 		person := open(ctx, writer.Config{
-			Keys:           keys[:2],
+			Keys:           valves[:1],
 			Start:          10 * s,
 			ControlSubject: control.Subject{Key: "person", Name: "person"},
 		})
-		Expect(person.Write(at(10 * s))).To(BeTrue())
-		streamed(10 * s)
+		Expect(person.Write(at(person.Clocks, 10*s))).To(BeTrue())
+		streamed(person, 10*s)
 		Expect(person.Close()).To(Succeed())
 		for _, stamp := range []telem.TimeStamp{8 * s, 9 * s, 11 * s, 12 * s} {
-			Expect(w.Write(at(stamp))).To(BeTrue())
-			streamed(stamp)
+			Expect(w.Write(at(w.Clocks, stamp))).To(BeTrue())
+			streamed(w, stamp)
 		}
 		Expect(w.Close()).To(Succeed())
 		Expect(stored(ctx, valves[0])).To(Equal([]uint8{7, 8, 9, 10, 11, 12}))
@@ -391,10 +404,10 @@ var _ = Describe("Late samples", func() {
 		ctx SpecContext,
 	) {
 		w := open(ctx, writer.Config{Sync: new(true)})
-		Expect(w.Write(at(10*s, 10*s, 10*s))).To(BeTrue())
-		Expect(w.Write(at(11*s, 9*s, 11*s))).Error().
+		Expect(w.Write(at(w.Clocks, 10*s, 10*s, 10*s))).To(BeTrue())
+		Expect(w.Write(at(w.Clocks, 11*s, 9*s, 11*s))).Error().
 			To(MatchError(validate.ErrValidation))
-		Expect(w.Write(at(12*s, 12*s, 12*s))).Error().
+		Expect(w.Write(at(w.Clocks, 12*s, 12*s, 12*s))).Error().
 			To(MatchError(validate.ErrValidation))
 		Expect(w.Close()).To(MatchError(validate.ErrValidation))
 	})
@@ -404,7 +417,7 @@ var _ = Describe("Late samples", func() {
 	) {
 		Expect(db.svc.Open(ctx, writer.Config{
 			ControlSubject: testSubject,
-			Keys:           keys,
+			Keys:           valves,
 			Mode:           writer.ModePersistOnly,
 			SkipsLate:      new(true),
 		})).Error().To(MatchError(ContainSubstring("skips_late: cannot be set")))

@@ -32,10 +32,12 @@ const (
 )
 
 // MirrorTables returns the tables of the records that a channel change writes beside
-// the channel: its tombstones, and the pending drops of a delete. Pass them as
-// bind.ServiceConfig.Mirrors.
+// the channel: its tombstones, the pending drops of a delete, and the retired clock
+// whose event marks a new channel takes. Pass them as bind.ServiceConfig.Mirrors.
 func MirrorTables() []string {
-	return []string{tombstoneTableName, types.Name[PendingDrop]()}
+	return []string{
+		tombstoneTableName, types.Name[PendingDrop](), types.Name[RetiredClock](),
+	}
 }
 
 // path is the folder and the name of a channel.
@@ -101,13 +103,15 @@ func openTombstones(
 }
 
 // hasTombstone reports whether a tombstone holds the path of name in the folder g.
-func (w Writer) hasTombstone(
+func (s *Service) hasTombstone(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	name string,
 	g *group.Key,
 ) (bool, error) {
-	_, found, err := w.svc.tombstones.paths.Key(ctx, w.tx, pathOf(name, g))
-	return found, err
+	return s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(pathOf(name, g))).
+		Exists(ctx, snap)
 }
 
 // DeleteTombstones deletes the tombstones of the channels deleted from groups.

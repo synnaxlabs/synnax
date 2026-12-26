@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // tableName names the Status table for references. Pass it as
@@ -32,6 +33,7 @@ const tableName = "status"
 // instead of relying on package-level state.
 type indexes struct {
 	name   *gorp.SortedIndex[Key, *Status[any], string]
+	time   *gorp.SortedIndex[Key, *Status[any], telem.TimeStamp]
 	labels *gorp.KeyReference[Key, *Status[any], label.Key]
 	owner  *gorp.TargetReference[Key, *Status[any]]
 	search *gorp.SearchIndex[Key, *Status[any]]
@@ -45,6 +47,10 @@ func newIndexes() indexes {
 		name: gorp.NewSortedIndex[Key, *Status[any], string](
 			"name",
 			func(e *Status[any]) string { return compare.TextKey(string(e.Name)) },
+		),
+		time: gorp.NewSortedIndex[Key, *Status[any], telem.TimeStamp](
+			"time",
+			func(e *Status[any]) telem.TimeStamp { return e.Time },
 		),
 		labels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Status[any], label.Key]{
 			Name:     "labels",
@@ -126,6 +132,7 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, *Status[any]] {
 	return []gorp.Index[Key, *Status[any]]{
 		i.name,
+		i.time,
 		i.search,
 	}
 }
@@ -180,5 +187,24 @@ func OrderByNameAfter(
 			compare.TextKey(string(value)),
 			key,
 		)
+	}
+}
+
+// OrderByTime returns an Order by time, then in storage order.
+func OrderByTime(dir gorp.Direction) Order[any] {
+	return func(r Retrieve[any]) gorp.OrderQuery[Key, *Status[any]] {
+		return r.indexes.time.Ordered(dir)
+	}
+}
+
+// OrderByTimeAfter returns an Order like OrderByTime that starts strictly past the
+// position of value and key.
+func OrderByTimeAfter(
+	dir gorp.Direction,
+	value telem.TimeStamp,
+	key Key,
+) Order[any] {
+	return func(r Retrieve[any]) gorp.OrderQuery[Key, *Status[any]] {
+		return r.indexes.time.Ordered(dir).After(value, key)
 	}
 }

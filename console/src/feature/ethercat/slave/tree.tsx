@@ -7,14 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat, status } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { ethercat } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Status } from "@synnaxlabs/pluto";
+import { Access } from "@synnaxlabs/pluto";
 
 import { ContextMenuItems } from "@/feature/ethercat/ContextMenuItems";
 import { HARDWARE } from "@/feature/ethercat/device/hardware";
@@ -82,29 +78,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
-  const { itemKey } = rest;
-  const { data: slave } = useRetrieve({ key: resource.id.key });
-  const highlight = Tree.useHighlight();
-  return (
-    <PTree.Item {...rest}>
-      <Flex.Box x grow align="center">
-        <Icon.Logo.EtherCAT />
-        <Text.MaybeEditable
-          id={List.itemNameID(itemKey)}
-          allowDoubleClick={false}
-          value={resource.name}
-          onChange
-          overflow="fade"
-          status={status.keepVariants(slave?.status?.variant, "disabled")}
-          highlight={highlight}
-        />
-        <Tree.MatchGroup id={resource.id} />
-      </Flex.Box>
-      <Status.Indicator status={slave?.status} />
-    </PTree.Item>
-  );
-};
+const Content = Tree.createStatusContent(useRetrieve);
 
 const TreeItem = Tree.createItem({
   useRename: useRenameSlave,

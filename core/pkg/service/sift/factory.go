@@ -466,12 +466,7 @@ func (f *Factory) configureStreamTask(
 		f.reporter().Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	p, err := f.progress.track(ctx, t.Key, cfg.Channels)
-	if err != nil {
-		f.reporter().Report(ctx, t, cmdKey, err)
-		return nil, err
-	}
-	st, err := newStreamTask(f.cfg, t, cfg, p)
+	st, err := newStreamTask(f.cfg, t, cfg, f.progress.track(t.Key, cfg.Channels))
 	if err != nil {
 		return nil, err
 	}

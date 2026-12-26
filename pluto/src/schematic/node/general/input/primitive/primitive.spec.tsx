@@ -76,7 +76,7 @@ describe("input symbol", () => {
   describe("draft", () => {
     const isDirty = (container: HTMLElement): boolean =>
       container
-        .querySelector(".pluto-input-symbol")
+        .querySelector(".pluto-command-field")
         ?.classList.contains("pluto--dirty") ?? false;
 
     it("should mark the field dirty while an edit differs from the target", () => {
@@ -128,6 +128,14 @@ describe("input symbol", () => {
       fireEvent.click(getByText("Set"));
       expect(onSend).toHaveBeenCalledExactlyOnceWith("");
       expect(isDirty(container)).toBe(false);
+    });
+
+    it("should keep the edit through a new target when the text did not go out", () => {
+      const onSend = vi.fn(() => false);
+      const { container, input, rerender } = sendBye(onSend);
+      rerender(<Primitive.Input value="other" onSend={onSend} />);
+      expect(input.value).toBe("bye");
+      expect(isDirty(container)).toBe(true);
     });
 
     it("should follow the target once it reports another value", () => {

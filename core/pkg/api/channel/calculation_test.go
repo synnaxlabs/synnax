@@ -113,7 +113,6 @@ var _ = Describe("Calculated channels", func() {
 		stored := channel.Channel{
 			Name:     UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &stored)

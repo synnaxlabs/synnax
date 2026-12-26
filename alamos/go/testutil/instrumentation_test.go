@@ -10,9 +10,13 @@
 package testutil_test
 
 import (
+	"bytes"
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -41,6 +45,24 @@ var _ = Describe("Instrumentation", func() {
 		It("Should return a non-zero instrumentation", func() {
 			ins, _ := ObservedInstrumentation(zapcore.InfoLevel)
 			Expect(ins.IsZero()).To(BeFalse())
+		})
+	})
+
+	Describe("JSONInstrumentation", func() {
+		It("Should write each entry as a line of JSON", func() {
+			var out bytes.Buffer
+			ins := JSONInstrumentation(&out)
+			ins.L.Debug("one", zap.String("path", "/data"))
+			ins.L.Error("two")
+			Expect(strings.Split(out.String(), "\n")).To(HaveExactElements(
+				And(
+					ContainSubstring(`"level":"debug"`),
+					ContainSubstring(`"msg":"one"`),
+					ContainSubstring(`"path":"/data"`),
+				),
+				ContainSubstring(`"msg":"two"`),
+				BeEmpty(),
+			))
 		})
 	})
 

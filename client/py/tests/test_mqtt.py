@@ -597,7 +597,8 @@ class TestMQTTBrokerResource:
                         "topic": "plant/valve",
                         "field": field,
                         "channel": 4,
-                    }
+                    },
+                    {"type": "message", "topic": "plant/pump", "channel": 6},
                 ],
                 "edge_commands": [
                     {"group": "Plant", "edge_node": "Synnax", "tag": "Sp", "channel": 5}
@@ -609,6 +610,7 @@ class TestMQTTBrokerResource:
         assert isinstance(broker.reads[1], sy.mqtt.broker.SparkplugRead)
         assert broker.reads[1].device == ""
         assert isinstance(broker.writes[0], sy.mqtt.broker.PlainWrite)
+        assert isinstance(broker.writes[1], sy.mqtt.broker.MessageWrite)
         assert broker.edge_commands[0].channel == 5
 
     def test_parses_tls_and_credentials(self) -> None:

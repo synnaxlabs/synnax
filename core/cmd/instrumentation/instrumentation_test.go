@@ -10,6 +10,7 @@
 package instrumentation_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 
@@ -31,8 +32,38 @@ var _ = Describe("Configure", func() {
 		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
 		dir := GinkgoT().TempDir()
 		GinkgoT().Chdir(dir)
-		MustSucceed(instrumentation.Configure()).L.Info("entry")
+		ins, closeLog := MustSucceed2(instrumentation.Configure())
+		ins.L.Info("entry")
+		Expect(closeLog()).To(Succeed())
 		Expect(MustSucceed(os.ReadDir(dir))).To(BeEmpty())
+	})
+
+	It("Should give each copy the entries of the log file", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		viper.Set(instrumentation.FlagLogFilePath, path)
+		var first, second bytes.Buffer
+		ins, closeLog := MustSucceed2(instrumentation.Configure(&first, &second))
+		ins.L.Info("entry")
+		Expect(closeLog()).To(Succeed())
+		log := MustSucceed(os.ReadFile(filepath.Clean(path)))
+		Expect(log).To(ContainSubstring(`"msg":"entry"`))
+		Expect(first.Bytes()).To(Equal(log))
+		Expect(second.Bytes()).To(Equal(log))
+	})
+
+	It("Should close the log file when the caller calls closeLog", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		viper.Set(instrumentation.FlagLogFilePath, path)
+		ins, closeLog := MustSucceed2(instrumentation.Configure())
+		ins.L.Info("first")
+		Expect(closeLog()).To(Succeed())
+		Expect(os.Remove(path)).To(Succeed())
+		ins.L.Info("second")
+		Expect(closeLog()).To(Succeed())
+		Expect(MustSucceed(os.ReadFile(filepath.Clean(path)))).To(SatisfyAll(
+			ContainSubstring(`"msg":"second"`),
+			Not(ContainSubstring(`"msg":"first"`)),
+		))
 	})
 
 	It("Should fail when it cannot create the folder of the log file", func() {

@@ -18,6 +18,7 @@ import {
   LICENSE,
   PROFILE,
   SECRETS,
+  SERVICE,
   USERS,
 } from "@/app/settings/items";
 import { Account } from "@/feature/account";
@@ -124,6 +125,7 @@ export const GROUPS: Page.Group[] = [
     name: "Core",
     sections: [
       { ...ABOUT, Content: About },
+      { ...SERVICE, Content: Core.Service },
       ...(Session.Runtime.CORE_EMBEDDED ? [] : [{ ...USERS, Content: User.Members }]),
       { ...SECRETS, Content: Secrets },
       { ...CERTIFICATES, Content: Certificates },

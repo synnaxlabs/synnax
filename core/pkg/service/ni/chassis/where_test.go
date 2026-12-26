@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -32,7 +33,7 @@ var _ = Describe("Where", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
-		svc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+		svc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     whereDB,
 			Status: env.Status,
 		}))

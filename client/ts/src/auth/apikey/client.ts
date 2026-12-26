@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { binary, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { binary, TimeSpan, TimeStamp, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import {
@@ -81,7 +81,7 @@ const createReqZ = z.object({
   name: z.string(),
   expiry: expiryZ.default({ type: "longest" }),
 });
-const createResZ = z.object({ token: z.string(), key: apiKeyZ });
+const createResZ = z.object({ token: zod.sensitive(z.string()), key: apiKeyZ });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
 const retrieveResZ = z.object({ keys: apiKeyZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });

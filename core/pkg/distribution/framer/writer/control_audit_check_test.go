@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -34,37 +33,20 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 	var (
 		db     *testDB
 		svc    *writer.Service
-		idxA   = channel.NewKey(1, 1)
-		dataA  = channel.NewKey(1, 2)
-		dataA2 = channel.NewKey(1, 3)
-		shared = channel.NewKey(1, 4)
+		s1     = channel.NewKey(1, 1)
+		s2     = channel.NewKey(1, 2)
 		v      = channel.NewKey(1, 5)
-		labels = map[channel.Key]string{
-			idxA: "idxA", dataA: "dataA", dataA2: "dataA2", shared: "shared", v: "v",
-		}
+		labels = map[channel.Key]string{s1: "s1", s2: "s2", v: "v"}
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		svc = db.svc
-		sharedIndex := indexChannel(shared)
-		sharedIndex.Concurrency = cesiumtestutil.Concurrency(control.ConcurrencyShared)
-		exclusiveVirtual := virtualChannel(uint32(v))
-		exclusiveVirtual.Concurrency = cesiumtestutil.Concurrency(
-			control.ConcurrencyExclusive,
-		)
 		Expect(db.CreateChannel(
 			ctx,
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			dataChannel(dataA2, idxA),
-			sharedIndex,
-			exclusiveVirtual,
+			storedChannel(s1),
+			storedChannel(s2),
+			virtualChannel(uint32(v)),
 		)).To(Succeed())
-		// The record of v says exclusive, as the metadata of v did in core/v0.62.0.
-		Expect(db.Resolve(ctx, channel.Keys{v})).To(HaveKeyWithValue(
-			v,
-			HaveField("Concurrency", control.ConcurrencyExclusive),
-		))
 	})
 	config := func(
 		name string,
@@ -103,49 +85,51 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 		}
 		return out
 	}
-	stamp := func(seconds ...telem.TimeStamp) frame.Frame {
-		return frame.NewUnary(idxA, telem.NewSeriesSecondsTSV(seconds...))
+	// write writes one sample to s1 at second through w.
+	write := func(w *writer.Writer, second telem.TimeStamp) (bool, error) {
+		GinkgoHelper()
+		return w.Write(clockedFrame(w, channel.Keys{s1}, second))
 	}
 
 	Describe("Authority and ties", func() {
 		It("Should keep control with the earlier writer at an equal authority on an "+
 			"exclusive channel", func(ctx SpecContext) {
-			a := open(ctx, "a", channel.Keys{idxA}, 5)
-			b := open(ctx, "b", channel.Keys{idxA}, 5)
-			Expect(a.Write(stamp(10))).To(BeTrue())
-			Expect(b.Write(stamp(11))).To(BeFalse())
-			Expect(states()).To(Equal(map[string]string{"idxA": "a@5"}))
+			a := open(ctx, "a", channel.Keys{s1}, 5)
+			b := open(ctx, "b", channel.Keys{s1}, 5)
+			Expect(write(a, 10)).To(BeTrue())
+			Expect(write(b, 11)).To(BeFalse())
+			Expect(states()).To(Equal(map[string]string{"s1": "a@5"}))
 		})
 
 		It("Should give control of an exclusive channel to a higher authority",
 			func(ctx SpecContext) {
-				a := open(ctx, "a", channel.Keys{idxA}, 5)
-				b := open(ctx, "b", channel.Keys{idxA}, 6)
-				Expect(a.Write(stamp(10))).To(BeFalse())
-				Expect(b.Write(stamp(10))).To(BeTrue())
-				Expect(states()).To(Equal(map[string]string{"idxA": "b@6"}))
+				a := open(ctx, "a", channel.Keys{s1}, 5)
+				b := open(ctx, "b", channel.Keys{s1}, 6)
+				Expect(write(a, 10)).To(BeFalse())
+				Expect(write(b, 10)).To(BeTrue())
+				Expect(states()).To(Equal(map[string]string{"s1": "b@6"}))
 			})
 
 		It("Should release control to the earliest of the next highest writers",
 			func(ctx SpecContext) {
-				a := open(ctx, "a", channel.Keys{idxA}, 9)
-				b := open(ctx, "b", channel.Keys{idxA}, 5)
-				c := open(ctx, "c", channel.Keys{idxA}, 5)
-				d := open(ctx, "d", channel.Keys{idxA}, 4)
+				a := open(ctx, "a", channel.Keys{s1}, 9)
+				b := open(ctx, "b", channel.Keys{s1}, 5)
+				c := open(ctx, "c", channel.Keys{s1}, 5)
+				d := open(ctx, "d", channel.Keys{s1}, 4)
 				Expect(a.Close()).To(Succeed())
-				Expect(states()).To(Equal(map[string]string{"idxA": "b@5"}))
+				Expect(states()).To(Equal(map[string]string{"s1": "b@5"}))
 				Expect(b.Close()).To(Succeed())
-				Expect(states()).To(Equal(map[string]string{"idxA": "c@5"}))
+				Expect(states()).To(Equal(map[string]string{"s1": "c@5"}))
 				Expect(c.Close()).To(Succeed())
-				Expect(states()).To(Equal(map[string]string{"idxA": "d@4"}))
+				Expect(states()).To(Equal(map[string]string{"s1": "d@4"}))
 				Expect(d.Close()).To(Succeed())
 				Expect(states()).To(BeEmpty())
 			})
 
 		It("Should give control to the earlier writer when a set authority makes a "+
 			"tie", func(ctx SpecContext) {
-			a := open(ctx, "a", channel.Keys{idxA}, 5)
-			b := open(ctx, "b", channel.Keys{idxA}, 5)
+			a := open(ctx, "a", channel.Keys{s1}, 5)
+			b := open(ctx, "b", channel.Keys{s1}, 5)
 			set := func(w *writer.Writer, auth control.Authority) {
 				GinkgoHelper()
 				Expect(w.SetAuthority(writer.Config{
@@ -153,13 +137,13 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 				})).To(Succeed())
 			}
 			set(a, 4)
-			Expect(states()).To(Equal(map[string]string{"idxA": "b@5"}))
+			Expect(states()).To(Equal(map[string]string{"s1": "b@5"}))
 			set(a, 5)
-			Expect(states()).To(Equal(map[string]string{"idxA": "a@5"}))
+			Expect(states()).To(Equal(map[string]string{"s1": "a@5"}))
 			set(b, 6)
-			Expect(states()).To(Equal(map[string]string{"idxA": "b@6"}))
+			Expect(states()).To(Equal(map[string]string{"s1": "b@6"}))
 			set(b, 5)
-			Expect(states()).To(Equal(map[string]string{"idxA": "a@5"}))
+			Expect(states()).To(Equal(map[string]string{"s1": "a@5"}))
 		})
 
 		It("Should share a virtual channel whose metadata says exclusive",
@@ -180,70 +164,17 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 				Expect(states()).To(Equal(map[string]string{"v": "a@5"}))
 			})
 
-		It("Should open an index at its own authority", func(ctx SpecContext) {
-			open(ctx, "a", channel.Keys{idxA, dataA}, 1, 5)
-			Expect(states()).To(Equal(map[string]string{"idxA": "a@1", "dataA": "a@5"}))
-			open(ctx, "b", channel.Keys{idxA}, 3)
-			Expect(states()).To(Equal(map[string]string{"idxA": "b@3", "dataA": "a@5"}))
+		It("Should open each channel at its own authority", func(ctx SpecContext) {
+			open(ctx, "a", channel.Keys{s1, s2}, 1, 5)
+			Expect(states()).To(Equal(map[string]string{"s1": "a@1", "s2": "a@5"}))
+			open(ctx, "b", channel.Keys{s1}, 3)
+			Expect(states()).To(Equal(map[string]string{"s1": "b@3", "s2": "a@5"}))
 		})
-
-		It("Should give an added index the highest authority of its data channels",
-			func(ctx SpecContext) {
-				cfg := config("a", channel.Keys{dataA, dataA2}, 3, 7)
-				cfg.AutoIndex = new(true)
-				openCfg(ctx, cfg)
-				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@7", "dataA": "a@3", "dataA2": "a@7",
-				}))
-			})
-
-		It("Should give an added index the one authority of its writer",
-			func(ctx SpecContext) {
-				cfg := config("a", channel.Keys{dataA, dataA2}, 4)
-				cfg.AutoIndex = new(true)
-				openCfg(ctx, cfg)
-				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@4", "dataA": "a@4", "dataA2": "a@4",
-				}))
-			})
-
-		It("Should move a written index to the highest authority of its data "+
-			"channels on a keyed set authority, unless the call names the index",
-			func(ctx SpecContext) {
-				a := open(ctx, "a", channel.Keys{idxA, dataA, dataA2}, 1)
-				set := func(keys channel.Keys, auths ...control.Authority) {
-					GinkgoHelper()
-					Expect(a.SetAuthority(writer.Config{
-						Keys:        keys,
-						Authorities: auths,
-					})).To(Succeed())
-				}
-				set(channel.Keys{dataA}, 5)
-				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@5", "dataA": "a@5", "dataA2": "a@1",
-				}))
-				set(channel.Keys{dataA, idxA}, 6, 2)
-				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@2", "dataA": "a@6", "dataA2": "a@1",
-				}))
-				set(channel.Keys{dataA2}, 4)
-				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@6", "dataA": "a@6", "dataA2": "a@4",
-				}))
-				set(nil, 3)
-				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@3", "dataA": "a@3", "dataA2": "a@3",
-				}))
-				set(channel.Keys{dataA}, 1)
-				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@3", "dataA": "a@1", "dataA2": "a@3",
-				}))
-			})
 
 		It("Should refuse an open with ErrOnUnauthorized below or at the holder of "+
 			"an exclusive channel, and at the holder of a shared one",
 			func(ctx SpecContext) {
-				open(ctx, "a", channel.Keys{idxA, v}, 5)
+				open(ctx, "a", channel.Keys{s1, v}, 5)
 				refuse := func(keys channel.Keys, auth control.Authority) error {
 					GinkgoHelper()
 					cfg := config("b", keys, auth)
@@ -257,7 +188,7 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 				const held = "[b]<b> has no control authority - it is currently held by " +
 					"[a]<a>"
 				for _, auth := range []control.Authority{4, 5} {
-					err := refuse(channel.Keys{idxA}, auth)
+					err := refuse(channel.Keys{s1}, auth)
 					Expect(err).To(MatchError(control.ErrUnauthorized))
 					Expect(err).To(MatchError(ContainSubstring(held)))
 				}
@@ -271,9 +202,9 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 	Describe("Answers without control", func() {
 		It("Should refuse a write and answer the next commit with the session "+
 			"start, unauthorized, and no error", func(ctx SpecContext) {
-			open(ctx, "a", channel.Keys{idxA}, 5)
-			b := open(ctx, "b", channel.Keys{idxA}, 4)
-			Expect(b.Write(stamp(10))).To(BeFalse())
+			open(ctx, "a", channel.Keys{s1}, 5)
+			b := open(ctx, "b", channel.Keys{s1}, 4)
+			Expect(write(b, 10)).To(BeFalse())
 			end, authorized := MustSucceed2(b.Commit())
 			Expect(end).To(Equal(10 * telem.SecondTS))
 			Expect(authorized).To(BeFalse())
@@ -285,20 +216,20 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 		It("Should store nothing on the commit after a refused write, though the "+
 			"writer took control back, and store the frame on the next commit",
 			func(ctx SpecContext) {
-				a := open(ctx, "a", channel.Keys{idxA}, 5)
-				b := open(ctx, "b", channel.Keys{idxA}, 4)
-				Expect(a.Write(stamp(10))).To(BeTrue())
+				a := open(ctx, "a", channel.Keys{s1}, 5)
+				b := open(ctx, "b", channel.Keys{s1}, 4)
+				Expect(write(a, 10)).To(BeTrue())
 				Expect(a.SetAuthority(writer.Config{
 					Authorities: []control.Authority{3},
 				})).To(Succeed())
-				Expect(a.Write(stamp(11))).To(BeFalse())
+				Expect(write(a, 11)).To(BeFalse())
 				Expect(a.SetAuthority(writer.Config{
 					Authorities: []control.Authority{5},
 				})).To(Succeed())
 				stored := func() int64 {
 					GinkgoHelper()
-					fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(idxA)))
-					return fr.Get(uint32(idxA)).Len()
+					fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(s1)))
+					return fr.Get(uint32(s1)).Len()
 				}
 				end, authorized := MustSucceed2(a.Commit())
 				Expect(end).To(Equal(10 * telem.SecondTS))
@@ -313,30 +244,31 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 
 		It("Should answer a commit of samples on a channel that another writer took "+
 			"with end 0, unauthorized, and no error", func(ctx SpecContext) {
-			a := open(ctx, "a", channel.Keys{idxA}, 5)
-			Expect(a.Write(stamp(10))).To(BeTrue())
-			open(ctx, "b", channel.Keys{idxA}, 6)
+			a := open(ctx, "a", channel.Keys{s1}, 5)
+			Expect(write(a, 10)).To(BeTrue())
+			open(ctx, "b", channel.Keys{s1}, 6)
 			end, authorized := MustSucceed2(a.Commit())
 			Expect(end).To(BeZero())
 			Expect(authorized).To(BeFalse())
 		})
 
-		It("Should refuse to end the domain of an index while another writer holds "+
-			"a data channel of it", func(ctx SpecContext) {
-			a := open(ctx, "a", channel.Keys{idxA}, 5)
-			Expect(a.Write(stamp(10))).To(BeTrue())
+		It("Should refuse to end the domain of a clock while another writer holds "+
+			"a channel of it", func(ctx SpecContext) {
+			keys := channel.Keys{s1, s2}
+			a := open(ctx, "a", keys, 5)
+			Expect(a.Write(clockedFrame(a, keys, 10))).To(BeTrue())
 			MustSucceed2(a.Commit())
-			b := open(ctx, "b", channel.Keys{dataA}, 1)
-			Expect(a.EndDomain(channel.Keys{idxA})).To(BeFalse())
+			b := open(ctx, "b", channel.Keys{s2}, 6)
+			Expect(a.EndDomain(clocksOf(a, keys))).To(BeFalse())
 			Expect(b.Close()).To(Succeed())
-			Expect(a.EndDomain(channel.Keys{idxA})).To(BeTrue())
+			Expect(a.EndDomain(clocksOf(a, keys))).To(BeTrue())
 		})
 
 		It("Should authorize a set authority that leaves the writer without control",
 			func(ctx SpecContext) {
-				open(ctx, "a", channel.Keys{idxA}, 5)
+				open(ctx, "a", channel.Keys{s1}, 5)
 				stream := MustSucceed(
-					svc.NewStream(ctx, config("b", channel.Keys{idxA}, 4)),
+					svc.NewStream(ctx, config("b", channel.Keys{s1}, 4)),
 				)
 				sCtx, cancel := signal.Isolated()
 				DeferCleanup(cancel)
@@ -351,7 +283,7 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 				Expect(res.Command).To(Equal(writer.CommandSetAuthority))
 				Expect(res.Authorized).To(BeTrue())
 				Expect(res.Err).ToNot(HaveOccurred())
-				Expect(states()).To(Equal(map[string]string{"idxA": "a@5"}))
+				Expect(states()).To(Equal(map[string]string{"s1": "a@5"}))
 				requests.Close()
 				confluence.Drain(responses)
 				Expect(sCtx.Wait()).To(Succeed())
@@ -362,19 +294,19 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 		It("Should hold the key and name of the subject without its group, the "+
 			"channel, and the authority of each holder at each step",
 			func(ctx SpecContext) {
-				cfg := config("a", channel.Keys{idxA, dataA, v}, 1)
+				cfg := config("a", channel.Keys{s1, s2, v}, 1)
 				cfg.ControlSubject.Group = 7
 				a := openCfg(ctx, cfg)
 				subject := control.Subject{Key: "a", Name: "a"}
 				Expect(svc.ControlStates()).To(ConsistOf(
 					writer.ControlState{
 						Subject:   subject,
-						Resource:  idxA,
+						Resource:  s1,
 						Authority: 1,
 					},
 					writer.ControlState{
 						Subject:   subject,
-						Resource:  dataA,
+						Resource:  s2,
 						Authority: 1,
 					},
 					writer.ControlState{
@@ -385,33 +317,33 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 				))
 				b := open(ctx, "b", channel.Keys{v}, 2)
 				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@1", "dataA": "a@1", "v": "b@2",
+					"s1": "a@1", "s2": "a@1", "v": "b@2",
 				}))
 				Expect(a.SetAuthority(writer.Config{
 					Authorities: []control.Authority{3},
 				})).To(Succeed())
 				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@3", "dataA": "a@3", "v": "a@3",
+					"s1": "a@3", "s2": "a@3", "v": "a@3",
 				}))
 				Expect(b.Close()).To(Succeed())
 				Expect(states()).To(Equal(map[string]string{
-					"idxA": "a@3", "dataA": "a@3", "v": "a@3",
+					"s1": "a@3", "s2": "a@3", "v": "a@3",
 				}))
 				Expect(a.Close()).To(Succeed())
 				Expect(svc.ControlStates()).To(BeEmpty())
 			})
 
 		It("Should show no control for a persist only writer", func(ctx SpecContext) {
-			cfg := config("p", channel.Keys{idxA, dataA})
+			cfg := config("p", channel.Keys{s1, s2})
 			cfg.Mode = writer.ModePersistOnly
 			p := openCfg(ctx, cfg)
 			Expect(svc.ControlStates()).To(BeEmpty())
-			live := config("l", channel.Keys{idxA, dataA}, 1)
+			live := config("l", channel.Keys{s1, s2}, 1)
 			live.Start = 20 * telem.SecondTS
 			openCfg(ctx, live)
-			Expect(states()).To(Equal(map[string]string{"idxA": "l@1", "dataA": "l@1"}))
+			Expect(states()).To(Equal(map[string]string{"s1": "l@1", "s2": "l@1"}))
 			Expect(p.Close()).To(Succeed())
-			Expect(states()).To(Equal(map[string]string{"idxA": "l@1", "dataA": "l@1"}))
+			Expect(states()).To(Equal(map[string]string{"s1": "l@1", "s2": "l@1"}))
 		})
 	})
 })

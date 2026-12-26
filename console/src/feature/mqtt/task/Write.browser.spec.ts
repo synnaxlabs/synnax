@@ -2148,6 +2148,51 @@ describe("MQTT Write form", () => {
   describe("picking targets in the add targets dialog", () => {
     const NODES = [{ group: "plant", edgeNode: "line1", devices: ["ovenA"] }];
 
+    // A listen of plant/pump/set whose messages had /setpoint or /rpm and /mode.
+    const listen = (setpoints: number, rpms: number) => ({
+      topic: "plant/pump/set",
+      payload: '{"rpm": 5, "mode": "auto"}',
+      shapes: [
+        {
+          fields: [
+            {
+              pointer: "/setpoint",
+              type: "number",
+              kind: "float",
+              sample: "1",
+              enumLabels: [],
+              optional: false,
+            },
+          ],
+          present: "/setpoint",
+          count: setpoints,
+        },
+        {
+          fields: [
+            {
+              pointer: "/rpm",
+              type: "number",
+              kind: "float",
+              sample: "5",
+              enumLabels: [],
+              optional: false,
+            },
+            {
+              pointer: "/mode",
+              type: "string",
+              kind: "string",
+              sample: '"auto"',
+              enumLabels: [],
+              optional: false,
+            },
+          ],
+          present: "/rpm",
+          count: rpms,
+        },
+      ],
+      retained: true,
+    });
+
     // Opens the dialog over a broker whose scan task answers the edge nodes, then the
     // tags of the first.
     const openOnTags = async (reply: { tags?: object[]; message?: string }) => {
@@ -2329,49 +2374,7 @@ describe("MQTT Write form", () => {
     });
 
     it("should infer the format of a topic from the shape that the most messages had, and mark it", async () => {
-      const topic = {
-        topic: "plant/pump/set",
-        payload: '{"rpm": 5, "mode": "auto"}',
-        shapes: [
-          {
-            fields: [
-              {
-                pointer: "/setpoint",
-                type: "number",
-                kind: "float",
-                sample: "1",
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            present: "/setpoint",
-            count: 1,
-          },
-          {
-            fields: [
-              {
-                pointer: "/rpm",
-                type: "number",
-                kind: "float",
-                sample: "5",
-                enumLabels: [],
-                optional: false,
-              },
-              {
-                pointer: "/mode",
-                type: "string",
-                kind: "string",
-                sample: '"auto"',
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            present: "/rpm",
-            count: 3,
-          },
-        ],
-        retained: true,
-      };
+      const topic = listen(1, 3);
       const { dev, draft } = await renderWrite();
       const scanner = await openScanner(client, dev.rack);
       const dialog = await openAddTargets();
@@ -2392,49 +2395,6 @@ describe("MQTT Write form", () => {
     });
 
     it("should infer the format of a picked topic from the last listen", async () => {
-      const listen = (setpoints: number, rpms: number) => ({
-        topic: "plant/pump/set",
-        payload: '{"rpm": 5, "mode": "auto"}',
-        shapes: [
-          {
-            fields: [
-              {
-                pointer: "/setpoint",
-                type: "number",
-                kind: "float",
-                sample: "1",
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            present: "/setpoint",
-            count: setpoints,
-          },
-          {
-            fields: [
-              {
-                pointer: "/rpm",
-                type: "number",
-                kind: "float",
-                sample: "5",
-                enumLabels: [],
-                optional: false,
-              },
-              {
-                pointer: "/mode",
-                type: "string",
-                kind: "string",
-                sample: '"auto"',
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            present: "/rpm",
-            count: rpms,
-          },
-        ],
-        retained: true,
-      });
       const { dev, draft } = await renderWrite();
       const scanner = await openScanner(client, dev.rack);
       const dialog = await openAddTargets();
@@ -3012,9 +2972,7 @@ describe("MQTT Write form", () => {
       ]);
       const cmdName = `${dev.name}_plant_line1_ovenA_zone_1_setpoint_cmd`;
       expect(channels[0].name).toBe(cmdName);
-      expect(channels.map(({ index }) => index)).toEqual([0, 0, 0, 0]);
       expect(channels[2].virtual).toBe(true);
-      expect(channels[3].isIndex).toBe(false);
     });
 
     it("should give the command channel the name of the target", async () => {
@@ -3033,7 +2991,6 @@ describe("MQTT Write form", () => {
       if (target.command.type !== "channel") throw new Error("expected a channel");
       const cmdCh = await client.channels.retrieve(target.command.channel);
       expect(cmdCh.name).toBe(name);
-      expect(cmdCh.index).toBe(0);
     });
 
     it("should reuse the command channel of a tag that the device stores", async () => {
@@ -3162,16 +3119,12 @@ describe("MQTT Write form", () => {
       });
       const dev = await createBroker(client);
       const name = `${dev.name}_plant_valve_set_count_cmd`;
-      const index = await client.channels.create({
-        name: `${name}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const old = await client.channels.create({
-        name,
-        dataType: "int64",
-        index: index.key,
-      });
+      const [old] = await client.channels.create([
+        {
+          name,
+          dataType: "int64",
+        },
+      ]);
       // Configure stores each command channel that it gives a field.
       await client.mqtt.brokers.dispatch(
         dev.key,

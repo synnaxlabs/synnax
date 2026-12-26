@@ -17,7 +17,16 @@ from typing import Any
 
 import pytest
 
-from security_osv import FIPS, affecting, main, queries, query_osv, sarif, tag
+from security_osv import (
+    FIPS,
+    OPEN62541,
+    affecting,
+    main,
+    queries,
+    query_osv,
+    sarif,
+    tag,
+)
 
 MODULE = """
 bazel_dep(name = "cpp-httplib", version = "0.46.0")
@@ -132,7 +141,7 @@ class TestQueries:
 
 
 class TestAffecting:
-    """Tests for leaving out vulnerabilities that the FIPS module does not have."""
+    """Tests for leaving out vulnerabilities that cannot affect what ships."""
 
     def test_should_leave_out_only_the_listed_ones(self) -> None:
         """Should keep one that nobody has checked yet."""
@@ -143,6 +152,18 @@ class TestAffecting:
         """Should report a listed one for the OpenSSL that the Driver links."""
         vulns = [{"id": "CVE-2026-124709"}]
         assert affecting("MODULE.bazel", vulns) == vulns
+
+    def test_should_leave_out_the_listed_ones_of_a_submodule(self) -> None:
+        """Should match the path that the submodule query reports."""
+        path = queries(MODULE, BUILD_FIPS, GITLINKS)[-1][0]
+        assert path == OPEN62541
+        kept = [{"id": "X-1"}]
+        assert affecting(path, [{"id": "CVE-2026-155822"}, *kept]) == kept
+
+    def test_should_not_share_a_list_between_dependencies(self) -> None:
+        """Should report an OpenSSL one that is listed for the FIPS module only."""
+        vulns = [{"id": "CVE-2026-124709"}]
+        assert affecting(OPEN62541, vulns) == vulns
 
 
 class TestSarif:

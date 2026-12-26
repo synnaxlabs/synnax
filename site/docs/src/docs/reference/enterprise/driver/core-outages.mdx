@@ -140,8 +140,8 @@ back sooner:
 
 The spool holds 10 GB by default and leaves 1 GB of the disk free. To estimate the size
 you need, multiply the bytes per second of your channels by the longest outage you
-expect. For example, 100 `float32` channels and their index at 1 kHz make about 0.4 MB
-per second, so 10 GB lasts for less than 7 hours.
+expect. For example, 100 `float32` channels and their timestamps at 1 kHz make about 0.4
+MB per second, so 10 GB lasts for less than 7 hours.
 
 To change the size, set `spool_size`. The other outage settings, such as how fast the
 Driver finds a silent network loss, are in the

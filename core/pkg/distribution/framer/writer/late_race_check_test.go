@@ -18,7 +18,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -61,54 +60,36 @@ var _ = Describe("Check: a write while other writers take control", func() {
 			}
 			for range tries {
 				db := mustOpenLogDBOnFS(ctx, fs.NewMem())
-				clock := GenerateChannelKey()
-				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-					Key: clock, IsIndex: true, DataType: telem.TimestampT,
-				})).To(Succeed())
-				keys := append(make(channel.Keys, 0, 3), channel.Key(clock))
-				for range 2 {
-					key := GenerateChannelKey()
-					Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-						Key:      key,
-						Index:    clock,
-						DataType: telem.Int64T,
-					})).To(Succeed())
-					keys = append(keys, channel.Key(key))
+				keys := channel.Keys{
+					channel.Key(db.createStored(ctx, telem.Int64T)),
+					channel.Key(db.createStored(ctx, telem.Int64T)),
 				}
 				// full holds samples at 1 s and at the latest time, so an open between
-				// them fails after it claimed the channels of the other clock.
-				full := GenerateChannelKey()
-				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-					Key: full, IsIndex: true, DataType: telem.TimestampT,
-				})).To(Succeed())
+				// them fails after it claimed the other channels.
+				full := db.createStored(ctx, telem.Int64T)
 				before := MustSucceed(db.svc.Open(ctx, writer.Config{
 					ControlSubject: control.Subject{Key: "before", Name: "before"},
 					Keys:           channel.Keys{channel.Key(full)},
 					Start:          telem.SecondTS,
 				}))
-				Expect(before.Write(frame.NewMulti(
-					channel.Keys{channel.Key(full)},
-					[]telem.Series{telem.NewSeriesSecondsTSV(1, 1_000_000)},
-				))).To(BeTrue())
+				Expect(before.Write(
+					clockedFrame(before, channel.Keys{channel.Key(full)}, 1, 1_000_000),
+				)).To(BeTrue())
 				Expect(before.Close()).To(Succeed())
 				// stamps gives each write its own stretch of seconds, in order.
 				var stamps atomic.Int64
 				stamps.Store(10)
-				of := func(keys channel.Keys, first, n int64) frame.Frame {
-					series := make([]telem.Series, len(keys))
-					for i, key := range keys {
-						values := make([]int64, n)
-						times := make([]telem.TimeStamp, n)
-						for j := range n {
-							values[j] = first + j
-							times[j] = telem.TimeStamp(first+j) * telem.SecondTS
-						}
-						series[i] = telem.NewSeriesV(values...)
-						if key == channel.Key(clock) {
-							series[i] = telem.NewSeriesV(times...)
-						}
+				of := func(
+					w *writer.Writer,
+					keys channel.Keys,
+					first, n int64,
+				) frame.Frame {
+					GinkgoHelper()
+					seconds := make([]telem.TimeStamp, n)
+					for j := range n {
+						seconds[j] = telem.TimeStamp(first + j)
 					}
-					return frame.NewMulti(keys, series)
+					return clockedFrame(w, keys, seconds...)
 				}
 				arc := MustSucceed(
 					db.svc.Open(context.WithoutCancel(ctx), writer.Config{
@@ -124,9 +105,10 @@ var _ = Describe("Check: a write while other writers take control", func() {
 				)
 				for taker := range takers {
 					wg.Go(func() {
+						defer GinkgoRecover()
 						for i := 0; !done.Load(); i++ {
 							otherKeys := [...]channel.Keys{
-								keys, keys[:2], keys[2:],
+								keys, keys[:1], keys[1:],
 							}[(i+taker)%3]
 							if fails && i%2 == 0 {
 								otherKeys = append(
@@ -154,8 +136,8 @@ var _ = Describe("Check: a write while other writers take control", func() {
 								note("open", err)
 								continue
 							}
-							if writes && len(otherKeys) > 1 {
-								_, err = w.Write(of(otherKeys, start, 2))
+							if writes {
+								_, err = w.Write(of(w, otherKeys, start, 2))
 							}
 							if err != nil {
 								note("taker", err)
@@ -168,7 +150,7 @@ var _ = Describe("Check: a write while other writers take control", func() {
 				}
 				var err error
 				for i := 0; i < frames && err == nil; i++ {
-					_, err = arc.Write(of(keys, stamps.Add(8)-8, 8))
+					_, err = arc.Write(of(arc, keys, stamps.Add(8)-8, 8))
 				}
 				done.Store(true)
 				wg.Wait()

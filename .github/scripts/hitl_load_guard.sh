@@ -28,7 +28,7 @@ dir=${HITL_GUARD_DIR:-/home/synnax/factory-bench}
 loadavg=${HITL_GUARD_LOADAVG:-/proc/loadavg}
 max_load=${HITL_GUARD_MAX_LOAD:-2}
 interval=${HITL_GUARD_INTERVAL:-10}
-# Longer than the 150 minutes a HITL test job may take.
+# Longer than the 160 minutes a HITL test job may take.
 expiry=${HITL_GUARD_EXPIRY:-10800}
 pause_file=$dir/hitl.pause
 

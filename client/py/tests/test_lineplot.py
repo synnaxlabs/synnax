@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 import synnax as sy
 from synnax import lineplot, ranger
-from tests.channel import create_indexed
+from tests.channel import create_stored
 from x import telem
 
 
@@ -150,7 +150,8 @@ class TestClient:
 
     def test_set_x_channel(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should build the x-axis kind from the data type of the channel."""
-        idx, data = create_indexed(client, sy.DataType.FLOAT32)
+        idx = create_stored(client, sy.DataType.TIMESTAMP)
+        data = create_stored(client, sy.DataType.FLOAT32)
         p = client.line_plots.create(name="X", project=project.key)
         client.line_plots.set_x_channel(p.key, data.key)
         retrieved = client.line_plots.retrieve(key=p.key)
@@ -175,7 +176,7 @@ class TestClient:
         self, client: sy.Synnax, project: sy.Project
     ) -> None:
         """Should keep the time mode of a plot when the channel is a timestamp."""
-        idx, _ = create_indexed(client, sy.DataType.FLOAT32)
+        idx = create_stored(client, sy.DataType.TIMESTAMP)
         p = sy.LinePlot(name="Relative", project=project.key)
         p.axes.x1.kind = lineplot.TimeXAxisKind(mode="relative")
         p = client.line_plots.create(p)

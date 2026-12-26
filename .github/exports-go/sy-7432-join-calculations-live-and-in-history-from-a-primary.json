@@ -1,8 +1,0 @@
-[
-  {
-    "module": "arc/go",
-    "package": "github.com/synnaxlabs/arc/stl/join",
-    "name": "Type",
-    "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
-  }
-]

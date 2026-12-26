@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { telem } from "@/telem/aether";
+import { telemTest } from "@/telem/aether/testutil";
+import { control } from "@/telem/control/aether";
+
+const CHANNEL_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
+const CHANNEL_TEXT_TYPE = telem.streamChannelStringValue({ channel: 0 }).type;
+
+/**
+ * @returns a telem factory that stands in for the Core and the controller. It
+ * replaces the remote factory. Each channel reads its value in values, or no data, from
+ * one test source kept in sources, which every reader of the channel shares. A text
+ * channel does the same with texts and textSources. Each command sink is a test sink
+ * kept in sinks. All are by channel.
+ */
+export const createChannels = (
+  values: Record<number, number> = {},
+  texts: Record<number, string> = {},
+) => {
+  const sources = new Map<number, telemTest.TestSource<number>>();
+  const textSources = new Map<number, telemTest.TestSource<string>>();
+  const sinks = new Map<number, telemTest.TestSink<number>>();
+  const factory: telem.Factory = {
+    type: "remote",
+    create: (spec) => {
+      const channel = Number(spec.props.channel);
+      if (spec.type === control.SetChannelValue.TYPE) {
+        const sink = telemTest.sink<number>();
+        sinks.set(channel, sink);
+        return sink;
+      }
+      if (spec.type === CHANNEL_TEXT_TYPE) {
+        const source =
+          textSources.get(channel) ?? telemTest.source(texts[channel] ?? "");
+        textSources.set(channel, source);
+        return source;
+      }
+      if (spec.type !== CHANNEL_VALUE_TYPE) return null;
+      let source = sources.get(channel);
+      if (source == null) {
+        source = telemTest.source(channel in values ? values[channel] : NaN);
+        sources.set(channel, source);
+      }
+      return source;
+    },
+  };
+  return { sources, textSources, sinks, factory };
+};

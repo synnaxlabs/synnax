@@ -51,7 +51,7 @@ var _ = Describe("Writer", func() {
 				p := panel.Panel{Name: "test", Project: &proj.Key}
 				Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 				res := retrieve(ctx, tx, p.Key)
-				leaf := MustBeOk(asLeaf(res.Root))
+				leaf := MustBeOK(asLeaf(res.Root))
 				Expect(leaf.Tabs).To(BeEmpty())
 			},
 		)
@@ -62,7 +62,7 @@ var _ = Describe("Writer", func() {
 			p := panel.Panel{Name: "test", Root: leafNode(tab(key)), Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			res := retrieve(ctx, tx, p.Key)
-			leaf := MustBeOk(asLeaf(res.Root))
+			leaf := MustBeOK(asLeaf(res.Root))
 			Expect(leaf.Tabs).To(HaveLen(1))
 			Expect(leaf.Tabs[0].Key()).To(Equal(key))
 		})
@@ -230,7 +230,7 @@ var _ = Describe("Writer", func() {
 				Expect(svc.NewWriter(tx).CreateMany(ctx, &ps)).To(Succeed())
 				for _, p := range ps {
 					Expect(p.Key).ToNot(Equal(uuid.Nil()))
-					leaf := MustBeOk(asLeaf(retrieve(ctx, tx, p.Key).Root))
+					leaf := MustBeOK(asLeaf(retrieve(ctx, tx, p.Key).Root))
 					Expect(leaf.Tabs).To(BeEmpty())
 				}
 			},
@@ -280,7 +280,7 @@ var _ = Describe("Writer", func() {
 				panel.ResizeSplitPayload{Split: 1, Size: size},
 			)
 			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, resize)).
-				Error().To(MatchError(ContainSubstring(expected)))
+				To(MatchError(ContainSubstring(expected)))
 		},
 		Entry("above 1", 1.5, "size: must be less than or equal to 1"),
 		Entry("below 0", -0.1, "size: must be greater than or equal to 0"),
@@ -294,7 +294,7 @@ var _ = Describe("Writer", func() {
 			p := panel.Panel{Name: "moved", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, setProject(other.Key))).
-				To(BeEmpty())
+				To(Succeed())
 			Expect(retrieve(ctx, tx, p.Key).Project).To(HaveValue(Equal(other.Key)))
 		})
 
@@ -303,7 +303,19 @@ var _ = Describe("Writer", func() {
 			p := panel.Panel{Name: "stuck", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, setProject(uuid.New()))).
-				Error().To(MatchError(ContainSubstring("does not exist")))
+				To(MatchError(ContainSubstring("does not exist")))
+		})
+
+		It("Should reject a set of a group", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			p := panel.Panel{Name: "ungrouped", Project: &proj.Key}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			set := panel.NewSetAction(
+				panel.SetPayload{Path: []string{"group"}, Value: uuid.New()},
+			)
+			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, set)).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, tx, p.Key).Project).To(HaveValue(Equal(proj.Key)))
 		})
 	})
 
@@ -415,7 +427,7 @@ var _ = Describe("Writer", func() {
 						},
 					),
 				})).To(Succeed())
-				leaf := MustBeOk(asLeaf(retrieve(ctx, db, key).Root))
+				leaf := MustBeOK(asLeaf(retrieve(ctx, db, key).Root))
 				Expect(leaf.Tabs).To(HaveLen(1))
 				Expect(leaf.Tabs[0].Key()).To(Equal(tabKey))
 			},
@@ -437,7 +449,7 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			res := retrieve(ctx, db, key)
 			Expect(res.Name).To(Equal("batched"))
-			Expect(MustBeOk(asLeaf(res.Root)).Tabs).To(HaveLen(1))
+			Expect(MustBeOK(asLeaf(res.Root)).Tabs).To(HaveLen(1))
 		})
 
 		It(
@@ -472,7 +484,7 @@ var _ = Describe("Writer", func() {
 						},
 					),
 				})).To(Succeed())
-				tabs := MustBeOk(asLeaf(retrieve(ctx, db, key).Root)).Tabs
+				tabs := MustBeOK(asLeaf(retrieve(ctx, db, key).Root)).Tabs
 				Expect(tabs).To(HaveLen(1))
 				Expect(tabs[0].Variant).To(Equal(panel.ResourceTab{
 					Key:      tabKey,
@@ -545,3 +557,10 @@ var _ = Describe("Writer", func() {
 		)
 	})
 })
+
+// setProject returns the action that moves a panel into the project with key p.
+func setProject(p project.Key) panel.Action {
+	return panel.NewSetAction(
+		panel.SetPayload{Path: []string{"project"}, Value: p},
+	)
+}

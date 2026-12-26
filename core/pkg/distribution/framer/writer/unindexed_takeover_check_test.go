@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,12 +33,12 @@ import (
 var _ = Describe("Check: takeovers of channels with no index", func() {
 	const low, high = control.Authority(10), control.Authority(200)
 	var (
-		fsys      fs.FS
+		fsys      *FaultyFS
 		db        *testDB
 		clockKeys atomic.Uint32
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fsys = fs.NewMem()
+		fsys = WrapFaultyFS(fs.NewMem())
 		db = openTestDB(ctx, fsys, cesium.WithClockKeys(
 			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
 				keys := make([]cesium.ChannelKey, n)
@@ -117,12 +118,10 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 	// crashed returns the samples of key that a DB opened on a copy of the files holds.
 	crashed := func(ctx SpecContext, key channel.Key) []int64 {
 		GinkgoHelper()
-		image := fs.NewMem()
-		Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
 		probe := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(image),
+			cesium.WithFS(crashImage(fsys)),
 			cesium.WithIdentity(db.Identity().DB),
 			cesium.WithLogFileSize(logFileSize),
 		))
@@ -141,6 +140,15 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 			out[i] = int64(i) + 1
 		}
 		return out
+	}
+	// allOf holds each second up to n as the time and as the sample of key.
+	allOf := func(w *writer.Writer, n int64, key channel.Key) frame.Frame {
+		GinkgoHelper()
+		seconds := make([]telem.TimeStamp, n)
+		for i := range seconds {
+			seconds[i] = telem.TimeStamp(i + 1)
+		}
+		return clockedFrame(w, channel.Keys{key}, seconds...)
 	}
 
 	DescribeTable(
@@ -312,8 +320,7 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 							TimeOf: root,
 						})
 					}
-					Expect(middle.Write(frame.NewUnary(source, telem.NewSeriesV(sec)))).
-						To(BeTrue())
+					Expect(middle.Write(frameAt(middle, sec, source))).To(BeTrue())
 				}
 				lead(w, low, root)
 			}
@@ -326,8 +333,7 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 				Keys:   channel.Keys{k},
 				TimeOf: source,
 			})
-			Expect(last.Write(frame.NewUnary(k, telem.NewSeries(upTo(sec))))).
-				To(BeTrue())
+			Expect(last.Write(allOf(last, sec, k))).To(BeTrue())
 			Expect(last.Close()).To(Succeed())
 			// No other session synced, so the close alone makes the samples durable.
 			Expect(live(ctx, k)).To(Equal(upTo(sec)))
@@ -357,8 +363,7 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 					Keys:   keys[i+1 : i+2],
 					TimeOf: keys[i],
 				})
-				Expect(w.Write(frame.NewUnary(keys[i+1], telem.NewSeries(upTo(2))))).
-					To(BeTrue())
+				Expect(w.Write(allOf(w, 2, keys[i+1]))).To(BeTrue())
 				ws = append(ws, w)
 			}
 			done := make(chan error, len(ws))

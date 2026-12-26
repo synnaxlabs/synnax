@@ -49,6 +49,22 @@ export function assertDefined<T>(
 }
 
 /**
+ * Returns the item at index, so a spec needs no `!` under `noUncheckedIndexedAccess`.
+ * A negative index counts back from the end, as in `Array.at`.
+ * @throws {AssertionError} if no item is at index.
+ */
+export const mustAt = <T>(items: ArrayLike<T>, index: number): T => {
+  const i = index < 0 ? items.length + index : index;
+  assert(
+    Number.isInteger(i) && i >= 0 && i < items.length,
+    `expected an item at index ${index}, got ${items.length} ${
+      items.length === 1 ? "item" : "items"
+    }`,
+  );
+  return items[i] as T;
+};
+
+/**
  * Generates a unique, Core-safe resource name: letters, digits, and underscores only,
  * prefixed so failures are traceable back to tests.
  */

@@ -18,7 +18,7 @@ ScanConfig struct extends task.ScanConfig {
     @go migrate
 }
 
-ReadConfig struct extends task.StartConfig {
+ReadConfig struct extends task.PersistConfig {
     device rtsp_camera.Key? {
         @doc value "is the key of the RTSP camera to read from, if any."
     }

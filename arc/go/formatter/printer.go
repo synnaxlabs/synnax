@@ -740,11 +740,14 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 	switch {
 	case p.atLineStart:
 		p.writeIndent()
+	case p.needsSpace:
+		p.writeSpace()
 	case p.prevToken != nil && p.isBinaryOperator(p.lastTokenType):
 		p.writeSpace()
 	case ctx != parenContextInputList && p.needsSpaceBeforeParen(tokens[idx]):
 		p.writeSpace()
 	}
+	p.needsSpace = false
 
 	if ctx == parenContextInputValues && !p.shouldInlineInputValues(idx, tokens) {
 		p.multilineParens.Add(len(p.parenContextStack))
@@ -797,25 +800,9 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 	depth := len(p.parenContextStack) + 1
 
 	if ctx == parenContextImport {
-		if p.importCollapseDepths.Contains(depth) {
-			p.importCollapseDepths.Remove(depth)
-			return
-		}
-		if p.multilineParens.Contains(depth) {
-			p.multilineParens.Remove(depth)
-			p.flushPendingTrailingComment()
-			p.indentLevel--
-			if p.indentLevel < 0 {
-				p.indentLevel = 0
-			}
-			if !p.atLineStart {
-				p.writeNewline()
-			}
-			p.writeIndent()
-			p.emitChar(")")
-			return
-		}
-		p.emitChar(")")
+		p.closeImportParen(depth)
+		// An item after the block on its line needs a space.
+		p.needsSpace = true
 		return
 	}
 
@@ -835,6 +822,26 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 			}
 			p.writeIndent()
 		}
+	}
+	p.emitChar(")")
+}
+
+func (p *printer) closeImportParen(depth int) {
+	if p.importCollapseDepths.Contains(depth) {
+		p.importCollapseDepths.Remove(depth)
+		return
+	}
+	if p.multilineParens.Contains(depth) {
+		p.multilineParens.Remove(depth)
+		p.flushPendingTrailingComment()
+		p.indentLevel--
+		if p.indentLevel < 0 {
+			p.indentLevel = 0
+		}
+		if !p.atLineStart {
+			p.writeNewline()
+		}
+		p.writeIndent()
 	}
 	p.emitChar(")")
 }
@@ -996,9 +1003,11 @@ func (p *printer) isEmptyParenList(idx int, tokens []antlr.Token) bool {
 }
 
 func (p *printer) handleOpenBracket() {
-	if p.prevToken != nil && p.isBinaryOperator(p.lastTokenType) {
+	if p.needsSpace ||
+		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)) {
 		p.writeSpace()
 	}
+	p.needsSpace = false
 	p.emitChar("[")
 	p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLBRACKET)
 }
@@ -1275,7 +1284,8 @@ func (p *printer) isUnaryMinus(tokType int) bool {
 func (p *printer) isKeyword(tokType int) bool {
 	switch tokType {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF, parser.ArcLexerELSE,
-		parser.ArcLexerFOR, parser.ArcLexerRETURN,
+		parser.ArcLexerFOR, parser.ArcLexerRETURN, parser.ArcLexerBREAK,
+		parser.ArcLexerCONTINUE,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
 		parser.ArcLexerNEXT, parser.ArcLexerNOT,
 		parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT, parser.ArcLexerEXPORT,

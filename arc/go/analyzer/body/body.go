@@ -245,12 +245,8 @@ func desugarAnonymousDecls(ctx context.Context[parser.IProgramContext]) {
 	walk = func(enclosing *symbol.Symbol, node antlr.Tree) {
 		if fn, ok := node.(parser.IFlowNodeContext); ok {
 			if decl := parser.DeclarationOf(fn); decl != nil {
-				if synth := registerAnonymousBody(
-					ctx,
-					enclosing,
-					decl,
-					&counter,
-				); synth != nil {
+				synth := registerAnonymousBody(ctx, enclosing, decl, &counter)
+				if synth != nil {
 					walk(synth, decl)
 				}
 				return
@@ -616,8 +612,7 @@ func analyzeBody[T antlr.ParserRuleContext](
 		case sawStep:
 			ctx.Diagnostics.Add(lateDeclaration(varDecl))
 		}
-		decl := parser.DeclarationOf(item)
-		switch decl := decl.(type) {
+		switch decl := parser.DeclarationOf(item).(type) {
 		case parser.IStageDeclarationContext:
 			analyzeStage(ctx.Child(decl))
 		case parser.ISequenceDeclarationContext:

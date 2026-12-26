@@ -320,7 +320,7 @@ private:
     std::optional<std::vector<uint8_t>> read_object(uint16_t pos, uint16_t index);
 
     /// @brief returns the model of the slave at pos, or nullopt when the slave does not
-    /// give the modules it detects.
+    /// give the modules it detects, or counts more than an object can hold.
     std::optional<Model> read_model(uint16_t pos);
 
     /// @brief reads an SII category of the slave at pos, without its length word.

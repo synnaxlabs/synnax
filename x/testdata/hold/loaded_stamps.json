@@ -2,13 +2,33 @@
   "cases": [
     {
       "name": "load the stamp of a stored sample, not its value",
-      "stored": { "values": [200], "start": 2 },
+      "stored": {
+        "values": [200],
+        "start": 2
+      },
       "out": 2
     },
     {
       "name": "load the stamp of the last of several stored samples",
-      "stored": { "values": [300, 100, 200], "start": 4 },
+      "stored": {
+        "values": [300, 100, 200],
+        "start": 4
+      },
       "out": 6
     }
-  ]
+  ],
+  "one_read": {
+    "about": "A channel b that an expression reads as a value and in time.of. Stamps in seconds. The store takes a sample after the first read, and b streams nothing. The first stamp of the other input is 30. out is time.of(b) beside the value 7.",
+    "reads": [
+      {
+        "values": [7],
+        "stamps": [10]
+      },
+      {
+        "values": [7, 8],
+        "stamps": [10, 20]
+      }
+    ],
+    "out": 10
+  }
 }

@@ -9,7 +9,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -728,92 +727,9 @@ TEST(ControlPipeline, ForwardsWatchedCoreChangesToTheSink) {
 }
 
 namespace {
-/// @brief commands that a spec queues while the pipeline runs.
-struct Backlog {
-    std::mutex mu;
-    std::deque<Arrival> queue;
-    bool closed = false;
-
-    /// @brief queues one frame with a value for each channel, as if it arrived age ago.
-    void push(
-        const std::vector<std::pair<synnax::channel::Key, double>> &values,
-        const x::telem::TimeSpan age = x::telem::TimeSpan::ZERO()
-    ) {
-        auto fr = x::telem::Frame(values.size());
-        for (const auto &[key, value]: values)
-            fr.emplace(key, x::telem::Series(value));
-        std::lock_guard lock(this->mu);
-        this->queue.push_back(
-            {std::move(fr), std::chrono::steady_clock::now() - age.chrono()}
-        );
-    }
-
-    std::optional<Arrival> pop() {
-        std::lock_guard lock(this->mu);
-        if (this->queue.empty()) return std::nullopt;
-        auto next = std::move(this->queue.front());
-        this->queue.pop_front();
-        return next;
-    }
-
-    bool is_closed() {
-        std::lock_guard lock(this->mu);
-        return this->closed;
-    }
-
-    void close() {
-        std::lock_guard lock(this->mu);
-        this->closed = true;
-    }
-};
-
-/// @brief a streamer that holds its frames with their arrival times, as the bypass
-/// streamer does.
-class BacklogStreamer final : public Streamer {
-    std::shared_ptr<Backlog> backlog;
-
-public:
-    explicit BacklogStreamer(std::shared_ptr<Backlog> backlog):
-        backlog(std::move(backlog)) {}
-
-    std::optional<Arrival> poll() override { return this->backlog->pop(); }
-
-    std::pair<x::telem::Frame, x::errors::Error> read() override {
-        while (!this->backlog->is_closed()) {
-            if (auto next = this->backlog->pop())
-                return {std::move(next->frame), x::errors::NIL};
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        return {x::telem::Frame(), freighter::STREAM_CLOSED};
-    }
-
-    x::errors::Error close() override { return x::errors::NIL; }
-
-    void close_send() override { this->backlog->close(); }
-
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
-        return x::errors::NIL;
-    }
-};
-
-class BacklogStreamerFactory final : public StreamerFactory {
-    std::shared_ptr<Backlog> backlog;
-
-public:
-    explicit BacklogStreamerFactory(std::shared_ptr<Backlog> backlog):
-        backlog(std::move(backlog)) {}
-
-    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
-        synnax::framer::StreamerConfig,
-        const std::shared_ptr<freighter::Canceler> &
-    ) override {
-        return {std::make_unique<BacklogStreamer>(this->backlog), x::errors::NIL};
-    }
-};
-
 /// @brief a control pipeline on a Backlog whose sink fails its first writes.
 struct OutageTest {
-    std::shared_ptr<Backlog> backlog = std::make_shared<Backlog>();
+    std::shared_ptr<testutil::Backlog> backlog = std::make_shared<testutil::Backlog>();
     std::shared_ptr<testutil::Sink> sink;
     Control control;
 
@@ -834,7 +750,7 @@ struct OutageTest {
             )
         ),
         control(
-            std::make_shared<BacklogStreamerFactory>(this->backlog),
+            std::make_shared<testutil::BacklogStreamerFactory>(this->backlog),
             synnax::framer::StreamerConfig{.channels = {1, 2}},
             this->sink,
             x::breaker::Config{
@@ -971,10 +887,10 @@ public:
 /// drop, and never write it.
 TEST(ControlPipeline, ChecksAgesAgainAfterADropReport) {
     const auto max_age = x::telem::MINUTE;
-    const auto backlog = std::make_shared<Backlog>();
+    const auto backlog = std::make_shared<testutil::Backlog>();
     const auto sink = std::make_shared<SlowReportSink>(max_age * 2);
     Control control(
-        std::make_shared<BacklogStreamerFactory>(backlog),
+        std::make_shared<testutil::BacklogStreamerFactory>(backlog),
         synnax::framer::StreamerConfig{.channels = {1, 2}},
         sink,
         x::breaker::Config{},
@@ -1006,6 +922,36 @@ TEST(ControlPipeline, SkipsToNewestCommandBehindASlowWrite) {
     EXPECT_EQ(t.value(0, 2), std::nullopt);
     ASSERT_EQ(t.sink->drops.size(), 1);
     EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{2});
+}
+
+/// @brief it should give the sink the arrival time of a command that waited in the
+/// streamer.
+TEST(ControlPipeline, GivesTheArrivalTimeOfAWaitingCommand) {
+    OutageTest t(0, x::telem::MINUTE);
+    t.backlog->push({{1, 1}}, 30 * x::telem::SECOND);
+    const auto at = t.backlog->queue.front().at;
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    EXPECT_EQ(t.sink->arrivals.at(0).of(1), at);
+}
+
+/// @brief it should give the sink the arrival time of each command when one frame holds
+/// commands of different ages.
+TEST(ControlPipeline, GivesTheArrivalTimeOfEachHeldCommand) {
+    OutageTest t(0, x::telem::MINUTE);
+    t.backlog->push({{1, 1}}, 2 * x::telem::MINUTE);
+    t.backlog->push({{1, 2}}, 30 * x::telem::SECOND);
+    t.backlog->push({{2, 3}});
+    const auto first = t.backlog->queue[1].at;
+    const auto second = t.backlog->queue[2].at;
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    EXPECT_EQ(t.value(0, 1), 2);
+    EXPECT_EQ(t.value(0, 2), 3);
+    EXPECT_EQ(t.sink->arrivals.at(0).of(1), first);
+    EXPECT_EQ(t.sink->arrivals.at(0).of(2), second);
 }
 
 /// @brief it should write each queued command in order while the sink takes them, so a

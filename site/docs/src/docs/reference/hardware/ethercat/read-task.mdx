@@ -115,15 +115,8 @@ import synnax as sy
 from synnax import ethercat
 
 module = client.ethercat.slaves.retrieve("<module key>")
-time = client.channels.create(
-    name="ai1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-ch1 = client.channels.create(
-    name="ai1_ch1", index=time.key, data_type=sy.DataType.INT16
-)
-ch2 = client.channels.create(
-    name="ai1_ch2", index=time.key, data_type=sy.DataType.INT16
-)
+ch1 = client.channels.create(name="ai1_ch1", data_type=sy.DataType.INT16)
+ch2 = client.channels.create(name="ai1_ch2", data_type=sy.DataType.INT16)
 
 task = ethercat.ReadTask(
     name="Analog inputs",
@@ -165,14 +158,8 @@ TypeScript does not create channels. Create them first.
 import { ethercat } from "@synnaxlabs/client";
 
 const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
-const time = await client.channels.create({
-  name: "ai1_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const ch1 = await client.channels.create({
   name: "ai1_ch1",
-  index: time.key,
   dataType: "int16",
 });
 
@@ -515,20 +502,6 @@ module.
 
 Right-click one of the modules, select **Configure**, and change its
 [identifier](/reference/hardware/devices#identifiers).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"Module ... uses the time channel of the old channels of module ..."}>
-<Problem.Cause>
-
-Another module records into a channel on the index channel of the old channels of this
-module.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Change the [identifier](/reference/hardware/devices#identifiers) of the module.
 
 </Problem.Fix>
 </Problem.Item>

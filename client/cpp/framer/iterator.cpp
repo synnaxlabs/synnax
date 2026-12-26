@@ -44,6 +44,8 @@ std::pair<Iterator, x::errors::Error> Client::open_iterator(
     req.mutable_keys()->Add(cfg.channels.begin(), cfg.channels.end());
     *req.mutable_bounds() = bounds;
     req.set_chunk_size(cfg.chunk_size);
+    // The client uses the alignments of calculated samples only inside one frame.
+    req.set_contiguous(true);
     if (auto [_, open_err] = iter.exec(req); open_err) return {Iterator(), open_err};
     return {std::move(iter), x::errors::NIL};
 }

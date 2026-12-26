@@ -55,16 +55,6 @@ const install = (name: string, value: unknown): void => {
 install("ResizeObserver", ResizeObserver);
 install("OffscreenCanvas", {});
 install("IntersectionObserver", MockIntersectionObserver);
-// jsdom does not implement matchMedia. Every query reports no match and never changes.
-install("matchMedia", (media: string): MediaQueryList =>
-  Object.assign(new EventTarget(), {
-    media,
-    matches: false,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-  }),
-);
 
 beforeAll(() => {
   Element.prototype.setPointerCapture = () => {};

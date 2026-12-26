@@ -143,4 +143,24 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(normalized.Actions[1].Set.Path).
 			To(Equal([]string{"writes", "valve", "request"}))
 	})
+
+	It("Should publish a create when a channel that a server holds is deleted", func(
+		ctx SpecContext,
+	) {
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_http_server_action_set",
+			func(ch channel.Key) *server.Server {
+				var s server.Server
+				s.SetDefaults()
+				s.Key = uuid.New()
+				s.Rack = env.Rack.EmbeddedKey
+				s.Name = "Weather API"
+				s.Address.Host = "weather.example.com"
+				s.Reads = []server.Read{{Channel: ch}}
+				return &s
+			},
+		)
+	})
 })

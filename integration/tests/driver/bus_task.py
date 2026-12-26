@@ -19,6 +19,8 @@ from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import ConnectionEditCase, ReadTask, Task, WriteTaskCase
 
+READING = ("temperature", "pressure")
+"""The names of the fields that a read case reads."""
 SETPOINTS: list[list[float]] = [[12.5], [37.25]]
 """The setpoint of each round of commands of a write case."""
 SETPOINT_LINES = ["SET,12.5", "SET,37.25"]
@@ -74,8 +76,8 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
         simulator."""
 
     def icd(self, name: str) -> sy.ICD:
-        """Return the ICD named name of the reading: one message whose fields are the
-        temperature and the pressure, in that order."""
+        """Return the ICD named name of the reading: one message with the fields of
+        READING."""
         fields: list[sy.icd.TextField] = [
             sy.icd.DelimitedTextField(name="temperature", position=0),
             sy.icd.DelimitedTextField(name="pressure", position=1),
@@ -93,14 +95,15 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
                 name=f"{self.channel_prefix}_{name}",
                 data_type=sy.DataType.FLOAT64,
             ).key
-            for name in ("temperature", "pressure")
+            for name in READING
         ]
         ic = self.client.icds.create(self.icd(self.device_name))
         self.track_test_icds([ic])
         message = ic.messages[0]
+        fields = {f.name: f.key for f in message.payload.fields}
         bindings = [
-            sy.icd.ReadBinding(field=f.key, channel=ch)
-            for f, ch in zip(message.payload.fields, self._channels, strict=True)
+            sy.icd.ReadBinding(field=fields[name], channel=ch)
+            for name, ch in zip(READING, self._channels, strict=True)
         ]
         return self.task(
             name=self.task_name,

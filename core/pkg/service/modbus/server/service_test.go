@@ -18,11 +18,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -47,17 +45,11 @@ var _ = Describe("Service", func() {
 		tx         gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
-		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		groups := env.Group
+		stat = env.Status
+		rackSvc = env.Rack
+		svc = MustOpen(server.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
@@ -109,18 +101,18 @@ var _ = Describe("Service", func() {
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
-			func(ctx SpecContext, field string, unset func(*server.ServiceConfig)) {
-				cfg := server.ServiceConfig{DB: db, Status: stat}
+			func(ctx SpecContext, field string, unset func(*hardware.Config)) {
+				cfg := hardware.Config{DB: db, Status: stat}
 				unset(&cfg)
 				Expect(server.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("db", "db", func(c *server.ServiceConfig) { c.DB = nil }),
-			Entry("status", "status", func(c *server.ServiceConfig) { c.Status = nil }),
+			Entry("db", "db", func(c *hardware.Config) { c.DB = nil }),
+			Entry("status", "status", func(c *hardware.Config) { c.Status = nil }),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := server.ServiceConfig{DB: db}.Override(server.ServiceConfig{
+			cfg := hardware.Config{DB: db}.Override(hardware.Config{
 				Status: stat,
 			})
 			Expect(cfg.DB).To(BeIdenticalTo(db))
@@ -203,6 +195,9 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("a host with a path", func(s *server.Server) {
 				s.Connection = tcp("plc/1")
+			}),
+			Entry("a host that ends in a number and a dot", func(s *server.Server) {
+				s.Connection = tcp("300.1.1.1.")
 			}),
 			Entry("a host that ends in a number", func(s *server.Server) {
 				s.Connection = tcp("10.0.0.256")
@@ -294,14 +289,13 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("address 65535")))
 		})
 
-		It("Should keep a channel that a server binds from being deleted", func(
-			ctx SpecContext,
-		) {
+		It("Should drop the binding of a deleted channel", func(ctx SpecContext) {
 			s := newServer()
-			s.Reads = []server.Read{read(5, ch[2])}
+			kept := read(6, ch[3])
+			s.Reads = []server.Read{read(5, ch[2]), kept}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).
-				To(MatchError(validate.ErrValidation))
+			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Reads).To(Equal(s.Reads[1:]))
 		})
 
 		DescribeTable("Should accept a host",
@@ -314,6 +308,8 @@ var _ = Describe("Service", func() {
 			Entry("hostname with an underscore", "modbus_sim"),
 			Entry("IPv4", "10.0.0.5"),
 			Entry("IPv6", "fe80::1"),
+			Entry("IPv6 with a zone", "fe80::1%eth0"),
+			Entry("hostname with a final dot", "plc.local."),
 		)
 
 		It("Should accept two reads of one address as different values",

@@ -73,6 +73,9 @@ user with no picture shows their initials.
 1. Open the **Profile** page of Settings.
 2. Click <Icon.Edit /> on the picture and pick a JPEG, PNG, WebP, or GIF file. If you
    already have a picture, select **Upload new picture** first.
+3. Drag the picture to position it, zoom with the slider or the scroll wheel, and click
+   <Icon.RotateGroup.CW /> to rotate it. The square shows what other users will see.
+4. Click **Save**.
 
 To go back to your initials, click <Icon.Edit /> and select **Remove picture**. An Owner
 can remove the picture of another user: on the **Users** page, right-click the user and
@@ -456,8 +459,10 @@ A Core starts with one root user, `synnax` by default. The root user always has 
 - Without `--password`, gives a new root user a random password. The Core writes it to
   the `root-password` file in its data directory, which only the user that runs the Core
   can read, and logs the path of the file. Log in with it, change the root password,
-  then delete the file. The file is not updated when the password changes. A Core with
-  `--mem` prints the password to standard error and writes no file.
+  then delete the file. For a Core service on Windows or macOS,
+  [`synnax service setup`](/reference/enterprise/cli-reference#service-setup) does both.
+  The file is not updated when the password changes. A Core with `--mem` prints the
+  password to standard error and writes no file.
 - With `--password`, sets the root password back to that value. A changed root password
   then lasts only until the next start.
 - Logs a warning when the root password is `seldon`, the default of earlier versions.

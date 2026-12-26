@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,10 +63,8 @@ type legacyProperties struct {
 // validate.ErrValidation.
 func parseLegacy(d device.Device) (legacyProperties, error) {
 	var p legacyProperties
-	if err := d.Properties.Unmarshal(&p); err != nil {
-		return p, errors.Wrapf(
-			validate.ErrValidation, "invalid broker properties: %s", err.Error(),
-		)
+	if err := device.Decode(d, &p); err != nil {
+		return p, err
 	}
 	v := validate.New()
 	v.NotEmptyString("location", d.Location)
@@ -79,27 +78,17 @@ func parseLegacy(d device.Device) (legacyProperties, error) {
 		p.KeepAlive != nil && (*p.KeepAlive < 1 || *p.KeepAlive > 65535),
 		"must be 1 to 65535",
 	)
-	v.Ternary(
-		"key_file",
-		(p.CertFile == "") != (p.KeyFile == ""),
-		"cert_file and key_file must be set together",
-	)
 	for _, id := range append([]string{p.Sparkplug.HostID}, p.Sparkplug.Groups...) {
 		v.Ternary(
 			"sparkplug",
 			strings.ContainsAny(id, "/+#"),
-			id+" must not hold /, +, or #",
+			"an ID must not hold /, +, or #",
 		)
 	}
 	for _, g := range p.Sparkplug.Groups {
 		v.Ternary("sparkplug.groups", g == "", "required")
 	}
-	if err := v.Error(); err != nil {
-		return p, errors.Wrapf(
-			validate.ErrValidation, "invalid broker properties: %s", err.Error(),
-		)
-	}
-	return p, nil
+	return p, v.Error()
 }
 
 // legacyClientID is a frozen copy of the client ID that the legacy MQTT factory
@@ -115,11 +104,12 @@ const legacyMake = "mqtt"
 // DeviceMigration returns the migration that moves each MQTT device of legacy into the
 // broker table, under device.TypedKey of its key. Its password becomes a secret, its
 // CA file a file certificate, its client certificate and key a stored certificate, and
-// it keeps its status. A device whose properties do not decode, whose files cannot be
-// read, or whose broker is invalid is dropped. The bound fields of the read, write,
-// and edge tasks of a device become the reads, writes, and edge commands of its broker.
-// Each device then leaves legacy, and a task config whose device did not move loses its
-// broker. A device that already has a broker is skipped.
+// it keeps its status. A client certificate that cannot be read stays out of its
+// broker, with a report. A device whose properties do not decode or whose broker is
+// invalid is dropped. The bound fields of the read, write, and edge tasks of a device
+// become the reads, writes, and edge commands of its broker. Each device then leaves
+// legacy, and a task config whose device did not move loses its broker. A device that
+// already has a broker is skipped.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_mqtt_typed_brokers",
@@ -247,8 +237,10 @@ func (m *move) run(ctx context.Context) error {
 	}
 	p, err := parseLegacy(m.d)
 	if err != nil {
-		m.dropDevice(err)
-		return nil
+		return m.dropDevice(ctx, err)
+	}
+	if m.d.Location, err = device.NormalHost(m.d.Location); err != nil {
+		return m.dropDevice(ctx, err)
 	}
 	next := m.newBroker(key, p)
 	b, err := m.bindingsOf(ctx, key)
@@ -268,6 +260,9 @@ func (m *move) run(ctx context.Context) error {
 	}
 	if err != nil {
 		return m.discard(ctx, err)
+	}
+	if err := m.reportClientCertificate(ctx, p, next); err != nil {
+		return err
 	}
 	return device.CarryStatus[broker.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
@@ -315,32 +310,44 @@ func (m *move) discard(ctx context.Context, err error) error {
 		Delete(ctx, m.secrets...); dErr != nil {
 		return dErr
 	}
-	m.dropDevice(err)
-	return nil
+	return m.dropDevice(ctx, err)
 }
 
-func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
+func (m *move) dropDevice(ctx context.Context, reason error) error {
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+}
 
-// readFile reads the file at path, with an error that wraps validate.ErrValidation, as
-// an unreadable file drops its device.
-func readFile(name, path string) ([]byte, error) {
-	b, err := os.ReadFile(filepath.Clean(path))
-	if err != nil {
-		return nil, errors.Wrapf(validate.ErrValidation, "%s: %s", name, err.Error())
+// reportClientCertificate reports that b has no client certificate when p names one.
+func (m *move) reportClientCertificate(
+	ctx context.Context,
+	p legacyProperties,
+	b broker.Broker,
+) error {
+	t, ok := b.Transport.Variant.(tls.TLSTransport)
+	if !ok || t.ClientCertificate != nil || (p.CertFile == "" && p.KeyFile == "") {
+		return nil
 	}
-	return b, nil
+	return device.Report(
+		ctx, m.tx, m.svc.cfg.Status, m.d,
+		"Client certificate not moved in the update",
+		fmt.Sprintf(
+			"The Core cannot use the certificate file `%s` with the key file `%s`. "+
+				"Add the client certificate again, and select it for this broker.",
+			p.CertFile, p.KeyFile,
+		),
+	)
 }
 
-// pemBlocks returns the CERTIFICATE blocks of b, or every other block when certs is
-// false. A legacy file can hold both a certificate and its key.
-func pemBlocks(b []byte, certs bool) []byte {
+// keyBlocks returns the blocks of b that are not certificates. A legacy file can hold
+// both a certificate and its key.
+func keyBlocks(b []byte) []byte {
 	var out []byte
 	for {
 		var block *pem.Block
 		if block, b = pem.Decode(b); block == nil {
 			return out
 		}
-		if (block.Type == "CERTIFICATE") == certs {
+		if block.Type != "CERTIFICATE" {
 			out = append(out, pem.EncodeToMemory(block)...)
 		}
 	}
@@ -359,6 +366,16 @@ func (m *move) createCertificate(
 	return c.Base().Key, nil
 }
 
+// readKeyPair reads the client certificate and key files of p. It returns false when it
+// cannot read both.
+func readKeyPair(p legacyProperties) (chain, key []byte, ok bool) {
+	chain, chainErr := os.ReadFile(filepath.Clean(p.CertFile))
+	key, keyErr := os.ReadFile(filepath.Clean(p.KeyFile))
+	return chain, key, chainErr == nil && keyErr == nil
+}
+
+// transport returns the transport of p. A client certificate that the Core cannot use
+// stays out of it. The server trust never changes for a file that cannot be read.
 func (m *move) transport(
 	ctx context.Context,
 	p legacyProperties,
@@ -372,9 +389,6 @@ func (m *move) transport(
 	case p.VerificationSkipped:
 		t.ServerTrust.Variant = tls.ValidationDisabledServerTrust{}
 	case p.CAFile != "":
-		if _, err := readFile("ca_file", p.CAFile); err != nil {
-			return tls.Transport{}, err
-		}
 		key, err := m.createCertificate(ctx, certificate.Certificate{
 			Variant: certificate.FileCertificate{
 				Base: certificate.Base{Name: m.d.Name + " CA"},
@@ -387,23 +401,22 @@ func (m *move) transport(
 		}
 		t.ServerTrust.Variant = tls.CertificateAuthorityServerTrust{Certificate: key}
 	}
-	if p.CertFile == "" {
+	if p.CertFile == "" || p.KeyFile == "" {
 		return tls.Transport{Variant: t}, nil
 	}
-	chain, err := readFile("cert_file", p.CertFile)
-	if err != nil {
-		return tls.Transport{}, err
-	}
-	privateKey, err := readFile("key_file", p.KeyFile)
-	if err != nil {
-		return tls.Transport{}, err
+	chain, privateKey, ok := readKeyPair(p)
+	if !ok {
+		return tls.Transport{Variant: t}, nil
 	}
 	key, err := m.createCertificate(ctx, certificate.Certificate{
 		Variant: certificate.StoredCertificate{
 			Base: certificate.Base{Name: m.d.Name + " client"},
-			Pem:  string(pemBlocks(chain, true)),
+			Pem:  device.Certificates(chain),
 		},
-	}, pemBlocks(privateKey, false))
+	}, keyBlocks(privateKey))
+	if errors.Is(err, validate.ErrValidation) {
+		return tls.Transport{Variant: t}, nil
+	}
 	if err != nil {
 		return tls.Transport{}, err
 	}

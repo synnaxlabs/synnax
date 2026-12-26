@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
@@ -25,21 +26,13 @@ type records struct {
 	mu    sync.RWMutex
 }
 
-// add records channels, and names each stored index channel recorded to ts, so that a
-// writer never picks one as the clock of a group with no index.
-func (r *records) add(ts *cesium.DB, channels []channel.Channel) {
+// add records channels.
+func (r *records) add(channels []channel.Channel) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, ch := range channels {
 		r.byKey[ch.Key()] = ch
 	}
-	clocks := make([]cesium.ChannelKey, 0, len(r.byKey))
-	for key, ch := range r.byKey {
-		if ch.IsIndex && !ch.Virtual && !key.Free() {
-			clocks = append(clocks, cesium.ChannelKey(key))
-		}
-	}
-	ts.SetRecordedClocks(clocks)
 }
 
 // Resolve implements channel.Resolver.
@@ -56,4 +49,17 @@ func (r *records) Resolve(
 		}
 	}
 	return found, nil
+}
+
+// Unheld implements deleter.Clocks.
+func (r *records) Unheld(
+	_ context.Context,
+	clocks []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return lo.Reject(clocks, func(k cesium.ChannelKey, _ int) bool {
+		_, ok := r.byKey[channel.Key(k)]
+		return ok
+	}), nil
 }

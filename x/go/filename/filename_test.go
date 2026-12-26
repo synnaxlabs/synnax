@@ -48,12 +48,19 @@ var _ = Describe("Sanitize", func() {
 		Entry("dots alone", "..."),
 		Entry("spaces alone", "   "),
 	)
-	DescribeTable("Should push a Windows device name out of the way",
+	DescribeTable(
+		"Should push a Windows device name out of the way",
 		func(name, expected string) { Expect(sanitize(name)).To(Equal(expected)) },
 		Entry("a bare device name", "NUL", "_NUL"),
 		Entry("a lowercase device name", "con", "_con"),
 		Entry("a device name with an extension", "aux.json", "_aux.json"),
 		Entry("a numbered device name", "COM1", "_COM1"),
+		Entry("a device name with a superscript digit", "COM¹", "_COM¹"),
+		Entry(
+			"a lowercase device name with a superscript digit",
+			"lpt³.csv",
+			"_lpt³.csv",
+		),
 		Entry("a device name left bare by the trim", "prn.", "_prn"),
 	)
 	DescribeTable("Should push a hidden-filename out of the way",

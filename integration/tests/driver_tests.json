@@ -76,6 +76,7 @@
         { "case": "driver/can_list_interfaces" },
         { "case": "driver/can_read" },
         { "case": "driver/can_write" },
+        { "case": "driver/can_poll" },
         { "case": "console/task/tcp_read_task" },
         { "case": "console/task/tcp_write_task" }
       ]

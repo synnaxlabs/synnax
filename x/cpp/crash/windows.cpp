@@ -36,16 +36,35 @@ char program_name[256] = {};
 /// the first thread to arrive dumps; any other crashing thread blocks here instead.
 std::atomic_flag crash_in_progress;
 
+/// @brief the thread that claimed the crash, so that a fault inside its own handling
+/// ends the process instead of parking it.
+std::atomic<DWORD> crash_owner{0};
+
 /// @brief lets the first crashing thread through; any later thread blocks forever so
 /// the trace is written once.
-void claim_crash() {
-    if (crash_in_progress.test_and_set())
-        while (true)
-            Sleep(1000);
+/// @returns false when the calling thread already holds the claim, as when its own
+/// crash handling faults. The caller must then end the process at once.
+bool claim_crash() {
+    const DWORD self = GetCurrentThreadId();
+    if (!crash_in_progress.test_and_set()) {
+        crash_owner.store(self);
+        return true;
+    }
+    if (crash_owner.load() == self) return false;
+    while (true)
+        Sleep(1000);
 }
 
 LONG WINAPI exception_filter(EXCEPTION_POINTERS *info) {
-    claim_crash();
+    if (!claim_crash()) {
+        std::fprintf(
+            stderr,
+            "*** crashed while handling a crash: exception code 0x%lx ***\n",
+            info->ExceptionRecord->ExceptionCode
+        );
+        std::fflush(stderr);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     std::fprintf(
         stderr,
         "*** %s crashed: exception code 0x%lx ***\nstack trace:\n",
@@ -61,7 +80,14 @@ LONG WINAPI exception_filter(EXCEPTION_POINTERS *info) {
 }
 
 [[noreturn]] void terminate_handler() {
-    claim_crash();
+    if (!claim_crash()) {
+        std::fputs(
+            "*** crashed while handling a crash: unhandled exception ***\n",
+            stderr
+        );
+        std::fflush(stderr);
+        std::abort();
+    }
     std::fprintf(stderr, "*** %s terminated: unhandled exception ***\n", program_name);
     if (const std::exception_ptr eptr = std::current_exception()) {
         try {

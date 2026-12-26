@@ -29,7 +29,9 @@
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/strings/strings.h"
 
+#include "driver/common/status.h"
 #include "driver/opcua/device/device.h"
 #include "driver/opcua/errors/errors.h"
 #include "driver/opcua/scan_task.h"
@@ -116,21 +118,6 @@ x::errors::Error read_namespaces(
     return conn.update_namespaces(res.get().results[0]).second;
 }
 
-/// @returns an error status for the reply to cmd, which each handler fills in.
-synnax::task::Status
-command_status(const synnax::task::Task &task, const synnax::task::Command &cmd) {
-    return {
-        .name = task.name,
-        .variant = synnax::status::VARIANT_ERROR,
-        .details =
-            synnax::task::StatusDetails{
-                .running = true,
-                .cmd = cmd.key,
-                .config_hash = task.config_hash,
-            },
-        .owner = synnax::task::resource_id(task.key),
-    };
-}
 }
 
 std::pair<synnax::certificate::Key, x::errors::Error>
@@ -226,7 +213,7 @@ bool Scanner::exec(
 ) {
     auto [grant, err] = this->reader->spend(cmd);
     if (err) {
-        auto status = command_status(this->task, cmd);
+        auto status = common::command_status(this->task, cmd);
         status.message = "Failed to spend grant";
         status.description = err.data();
         ctx->set_status(status);
@@ -409,7 +396,13 @@ Scanner::resolve(const srv::Server &server, connection::Pool::Connection &conn) 
         }
         const auto to = types::NodeId::to_string(*id, namespaces);
         if (to.starts_with("ns=")) {
-            park(from, "the server lists no namespace with its index");
+            const auto ns = id->namespaceIndex;
+            const bool listed = ns < namespaces.size() && !namespaces[ns].empty();
+            park(
+                from,
+                listed ? "the URI of its namespace is not valid UTF-8"
+                       : "the server lists no namespace with its index"
+            );
             continue;
         }
         const auto action = srv::resolve({
@@ -476,7 +469,7 @@ void Scanner::certificates(
     const synnax::task::Command &cmd,
     const bool regenerate
 ) const {
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     x::errors::Error err = x::errors::NIL;
     if (regenerate) err = this->store->regenerate().second;
     auto [current, current_err] = this->store->current();
@@ -545,10 +538,14 @@ std::pair<VariableType, bool> variable_type(
 /// @brief finds the types of the variables that refs name from their DataType and
 /// ValueRank. When a DataType is abstract or unknown, or a ValueRank allows both a
 /// scalar and an array, the current value tells the type.
-/// @returns one type for each reference, unknown for a node that is not a variable.
+/// @returns one type for each reference, unknown for a node that is not a variable, or
+/// errors::DEADLINE_EXCEEDED if deadline stops the reads. A read that the server
+/// refuses as too large lowers the limit of conn and returns
+/// errors::TOO_MANY_OPERATIONS.
 std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     const connection::Pool::Connection &conn,
-    const std::span<const types::Reference> refs
+    const std::span<const types::Reference> refs,
+    const std::chrono::steady_clock::time_point deadline
 ) {
     std::vector<VariableType> out(refs.size());
     std::vector<size_t> variables;
@@ -560,7 +557,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         variables.push_back(i);
     }
     if (variables.empty()) return {std::move(out), x::errors::NIL};
-    auto [res, err] = conn.read(req.build());
+    auto [res, err] = conn.read(req.build(), deadline, true);
     if (err) return {{}, err};
     const auto *results = res.get().results;
     std::vector<size_t> unknown;
@@ -579,7 +576,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         unknown.push_back(j);
     }
     if (unknown.empty()) return {std::move(out), x::errors::NIL};
-    auto [value_res, value_err] = conn.read(values.build());
+    auto [value_res, value_err] = conn.read(values.build(), deadline, true);
     if (value_err) return {{}, value_err};
     for (size_t k = 0; k < unknown.size(); ++k) {
         const auto j = unknown[k];
@@ -593,27 +590,39 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     return {std::move(out), x::errors::NIL};
 }
 
-/// @brief the most variables in one step of reading types, when the server has no limit
-/// on the nodes in a Read request.
+/// @brief the most variables in one step of reading types, when the server has no known
+/// limit on the nodes in a Read request.
 constexpr size_t TYPE_BATCH = 1000;
 
 /// @returns the nodes that refs name, with the types of the variables. Reads the types
-/// in steps of about one Read request, and stops between steps once deadline passes, so
-/// it can return only the first nodes of refs. Always reads the first step.
+/// in steps of about one Read request, and drops the step that deadline stops, so it
+/// can return only the first nodes of refs. Always reads the first step.
 std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
     const connection::Pool::Connection &conn,
     const std::vector<types::Reference> &refs,
     const std::chrono::steady_clock::time_point deadline
 ) {
-    // Each variable takes two nodes of a request: its DataType and its ValueRank.
-    const size_t limit = conn.server().max_nodes_per_read;
-    const size_t step = limit == 0 ? TYPE_BATCH : std::max<size_t>(limit / 2, 1);
+    constexpr auto NO_DEADLINE = std::chrono::steady_clock::time_point::max();
     std::vector<types::Node> nodes;
     nodes.reserve(refs.size());
-    for (size_t head = 0; head < refs.size(); head += step) {
-        if (head > 0 && std::chrono::steady_clock::now() >= deadline) break;
-        const std::span part(refs.data() + head, std::min(step, refs.size() - head));
-        auto [variables, err] = variable_types(conn, part);
+    while (nodes.size() < refs.size()) {
+        const bool late = std::chrono::steady_clock::now() >= deadline;
+        if (late && !nodes.empty()) break;
+        // Each variable takes two nodes of a request: its DataType and its ValueRank.
+        const size_t limit = conn.server().max_nodes_per_read;
+        const size_t step = limit == 0 ? TYPE_BATCH : std::max<size_t>(limit / 2, 1);
+        const auto part = std::span(refs).subspan(
+            nodes.size(),
+            std::min(step, refs.size() - nodes.size())
+        );
+        auto [variables, err] = variable_types(
+            conn,
+            part,
+            late ? NO_DEADLINE : deadline
+        );
+        if (!late && err.matches(errors::DEADLINE_EXCEEDED)) continue;
+        // The next step fits the lower limit, so a late first step stays short.
+        if (conn.server().max_nodes_per_read != limit) continue;
         if (err) return {{}, err};
         for (size_t i = 0; i < part.size(); ++i)
             nodes.emplace_back(
@@ -630,10 +639,19 @@ std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
     return {std::move(nodes), x::errors::NIL};
 }
 
+/// @returns the warning for a list that leaves out count things, such as nodes, whose
+/// text, such as identifiers, is not valid UTF-8.
+std::string
+left_out(const size_t count, const std::string &things, const std::string &text) {
+    return things + " left out because their " + text +
+           " are not valid UTF-8: " + std::to_string(count) + ".";
+}
+
 /// @brief lists the members of the structure value of a variable, at path. A node that
 /// holds no structure, and a member that holds an array, have no members.
 /// @returns x::errors::VALIDATION if the structure type of the node does not build, or
-/// if path is not empty and does not name a structure member of the node's value.
+/// if path is not empty and does not name a structure member of the node's value. Also
+/// VALIDATION, with the other members, if the name of a member is not valid UTF-8.
 std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
     const connection::Pool::Connection &conn,
     const UA_NodeId &id,
@@ -673,7 +691,13 @@ std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
     // No field names an element of an array, so an array lists no members.
     std::vector<types::Node> members;
     if (member.is_array) return {std::move(members), x::errors::NIL};
+    size_t unnamed = 0;
     for (const auto &m: structure::Types::members(*member.type)) {
+        // The reply cannot hold the name exactly, so no field could name the member.
+        if (!x::strings::valid_utf8(m.name)) {
+            ++unnamed;
+            continue;
+        }
         auto member_path = path;
         member_path.push_back(m.name);
         members.emplace_back(
@@ -685,6 +709,14 @@ std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
             structure::to_string(member_path)
         );
     }
+    if (unnamed > 0)
+        return {
+            std::move(members),
+            x::errors::Error(
+                x::errors::VALIDATION,
+                left_out(unnamed, "Members", "names")
+            )
+        };
     return {std::move(members), x::errors::NIL};
 }
 
@@ -700,7 +732,8 @@ struct Search {
     std::vector<Found> variables;
     /// @brief whether the search stopped at a limit before it found every variable.
     bool truncated = false;
-    /// @brief why each object that failed to browse was skipped.
+    /// @brief why variables under an object are missing, for each object that failed to
+    /// browse or that holds nodes whose identifiers are not valid UTF-8.
     std::vector<x::errors::Error> skipped;
 };
 
@@ -753,6 +786,12 @@ std::pair<Search, x::errors::Error> find_variables(
                 continue;
             }
             search.truncated = search.truncated || results[i].truncated;
+            if (results[i].unnamed > 0)
+                search.skipped.emplace_back(
+                    x::errors::VALIDATION,
+                    objects[head + i].node.to_string() + ": " +
+                        left_out(results[i].unnamed, "Nodes", "identifiers")
+                );
             for (auto &ref: results[i].references) {
                 if (ref.node_class != UA_NODECLASS_VARIABLE &&
                     ref.node_class != UA_NODECLASS_OBJECT)
@@ -1015,7 +1054,7 @@ void Scanner::browse_nodes(
     const auto deadline = std::chrono::steady_clock::now() + BROWSE_DEADLINE;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1030,6 +1069,7 @@ void Scanner::browse_nodes(
     x::errors::Error err;
     std::vector<types::Node> nodes;
     bool truncated = false;
+    size_t unnamed = 0;
     if (args.field.empty()) {
         auto [results, browse_err] = connection.browse({start}, deadline);
         err = browse_err ? browse_err : results[0].err;
@@ -1037,6 +1077,7 @@ void Scanner::browse_nodes(
             const auto &refs = results[0].references;
             std::tie(nodes, err) = to_nodes(connection, refs, deadline);
             truncated = results[0].truncated || nodes.size() < refs.size();
+            unnamed = results[0].unnamed;
         }
     }
     x::errors::Error members_err;
@@ -1050,7 +1091,7 @@ void Scanner::browse_nodes(
         for (auto &m: members)
             nodes.push_back(std::move(m));
         // A member has no children besides its own members.
-        if (args.field.empty())
+        if (args.field.empty() || !members.empty())
             members_err = list_err;
         else
             err = list_err;
@@ -1067,10 +1108,16 @@ void Scanner::browse_nodes(
         channels.push_back(node.to_json());
     status.message = "Browsed nodes";
     status.variant = synnax::status::VARIANT_SUCCESS;
+    if (unnamed > 0) {
+        status.message = "Failed to list all nodes";
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.description = left_out(unnamed, "Nodes", "identifiers");
+    }
     if (members_err) {
         status.message = "Failed to list structure members";
         status.variant = synnax::status::VARIANT_WARNING;
-        status.description = members_err.data();
+        if (!status.description.empty()) status.description += ' ';
+        status.description += members_err.data();
     }
     status.details.data = {{"channels", channels}, {"truncated", truncated}};
     ctx->set_status(status);
@@ -1083,7 +1130,7 @@ void Scanner::browse_variables(
     const auto deadline = std::chrono::steady_clock::now() + SEARCH_DEADLINE;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1135,7 +1182,7 @@ void Scanner::read_node(
     std::chrono::steady_clock::time_point deadline;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1171,7 +1218,7 @@ void Scanner::test_connection(
 ) const {
     x::json::Parser parser(cmd.args);
     auto cfg = connection::from_command(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
         status.description = common::config_err_description(parser.error());
@@ -1214,7 +1261,7 @@ void Scanner::test_connection(
 void Scanner::endpoints(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     const auto cfg = connection::from_command(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse endpoints command";
         status.description = common::config_err_description(parser.error());

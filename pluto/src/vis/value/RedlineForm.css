@@ -9,24 +9,20 @@
  * included in the file licenses/APL.txt.
  */
 
-/* Lyra's flex gap rules tie a two-class rule on specificity and load later, so the
-   extra class keeps band items and the floor on the same gap. */
 .pluto-redline-form .pluto-redline-form__bands {
     width: 44rem;
 
-    /* The floor sits outside the list, so the list's own inset would misalign it. */
     .lyra-list__scroll {
         padding: 0;
     }
 
-    .lyra-list__item,
-    .pluto-redline-form__floor {
+    .lyra-list__item {
         min-height: unset;
         padding: 0.5rem 0;
     }
 
-    .lyra-list__item.lyra-flex,
-    .pluto-redline-form__floor.lyra-flex {
+    /* Lyra's flex gap rules tie a two-class rule on specificity and load later. */
+    .lyra-list__item.lyra-flex {
         gap: 1rem;
     }
 
@@ -34,11 +30,6 @@
     .lyra-color-swatch__dropdown {
         flex-shrink: 0;
     }
-}
-
-/* Lines up with the text inside the band threshold inputs. */
-.pluto-redline-form__floor-value {
-    padding-left: calc(1.5rem + var(--pluto-border-width));
 }
 
 /* Segments stretch through the row padding so adjacent rows join into one bar. */
@@ -72,9 +63,7 @@
     margin-top: 0.5rem;
 }
 
-/* The minimum keeps the threshold inputs of bands and the floor the same width. */
 .pluto-redline-form__actions {
     flex-shrink: 0;
-    min-width: 11rem;
     padding-right: 2rem;
 }

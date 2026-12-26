@@ -547,8 +547,8 @@ var _ = Describe("Aggregated iteration", func() {
 				cfg.AutoChunkSize = int64(chunk)
 				whole := read(ctx, wholeDB, cfg, backward, span)
 				cut := read(ctx, cutDB, cfg, backward, span)
-				Expect(telem.NewMultiSeries(cut).Data()).
-					To(Equal(telem.NewMultiSeries(whole).Data()))
+				Expect(DataOf(telem.NewMultiSeries(cut))).
+					To(Equal(DataOf(telem.NewMultiSeries(whole))))
 				idx := read(ctx, indexDB, cfg, backward, span)
 				Expect(telem.NewMultiSeries(cut).Len()).
 					To(Equal(telem.NewMultiSeries(idx).Len()))
@@ -616,7 +616,7 @@ var _ = Describe("Aggregated iteration", func() {
 			runtime.ReadMemStats(&before)
 			series := readSpan(ctx, dataDB, aggregated(bounds, agg, limit))
 			runtime.ReadMemStats(&after)
-			Expect(telem.NewMultiSeries(series).Data()).
+			Expect(DataOf(telem.NewMultiSeries(series))).
 				To(Equal(telem.NewSeries(expected).Data))
 			// The group holds 3.2 MB of samples, and each segment read holds one buffer
 			// of 1 MB.

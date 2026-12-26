@@ -43,8 +43,9 @@ var _ = Describe("Damage", func() {
 	zeroEnd := func(c segment.Config, length int64) {
 		GinkgoHelper()
 		end := c.FileOffset(length)
+		start := (end - 1) &^ 4095
 		f := MustSucceed(fs.Open("3.seg", os.O_RDWR))
-		MustSucceed(f.WriteAt(make([]byte, end-end&^4095), end&^4095))
+		MustSucceed(f.WriteAt(make([]byte, end-start), start))
 		Expect(f.Close()).To(Succeed())
 	}
 	damage := func(c segment.Config, length int64, crc uint32) (int64, bool, bool) {
@@ -93,6 +94,13 @@ var _ = Describe("Damage", func() {
 			cfg,
 			2*segment.BlockSize+50,
 			int64(segment.BlockSize),
+			true,
+		),
+		Entry(
+			"in the last trailer, when the end is on a disk block edge",
+			cfg,
+			segment.BlockSize+4092,
+			int64(0),
 			true,
 		),
 		Entry(

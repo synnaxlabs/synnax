@@ -23,7 +23,6 @@ import (
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
@@ -436,7 +435,7 @@ var _ = Describe("ImEx paths", func() {
 				Expect(diags[0].Range).To(Equal(at(26, 26+n)))
 				Expect(diags[1].Range).To(Equal(at(29+n, 29+2*n)))
 				_, err := svc.CompileProgram(ctx, b.Key)
-				stored := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				stored := MustBeOK(errors.AsType[*diagnostics.Diagnostics](err))
 				Expect(*stored).To(HaveLen(1))
 				for _, d := range diags {
 					Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityError))
@@ -491,10 +490,10 @@ var _ = Describe("ImEx paths", func() {
 				name, folder := channeltestutil.UniqueChannelName(), "plant_"+rand.Text()
 				kept := createIn(ctx, folder, name)
 				top := channel.Channel{
-					Name:        name,
-					DataType:    telem.Float64T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
+					Name:     name,
+					DataType: telem.Float64T,
+					Virtual:  true,
+					RawKey:   channel.FreeKey,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &top)

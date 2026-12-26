@@ -17,11 +17,6 @@ const parse = (fields: Partial<channel.Payload>): channel.Payload =>
   channel.payloadZ.parse({ key: 1, name: "ch", dataType: DataType.FLOAT32, ...fields });
 
 describe("resolveKindName", () => {
-  it("should return null for an index channel", () => {
-    const ch = parse({ dataType: DataType.TIMESTAMP, isIndex: true });
-    expect(Channel.resolveKindName(ch)).toBeNull();
-  });
-
   it("should name a calculated channel", () => {
     const ch = parse({ calculated: true, virtual: true });
     expect(Channel.resolveKindName(ch)).toBe("Calculated");
@@ -32,6 +27,6 @@ describe("resolveKindName", () => {
   });
 
   it("should return null for a channel that stores its data", () => {
-    expect(Channel.resolveKindName(parse({ index: 2 }))).toBeNull();
+    expect(Channel.resolveKindName(parse({}))).toBeNull();
   });
 });

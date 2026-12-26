@@ -66,20 +66,14 @@ choose a name, edit the name of the channel before you start.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create an index channel and a channel for each node
-first.
+Python does not create channels. Create a channel for each node first.
 
 ```python
 import synnax as sy
 from synnax import opcua
 
 server = client.opcua.servers.retrieve(name="Line 1 PLC")
-time = client.channels.create(
-    name="plc_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pressure = client.channels.create(
-    name="tank_1_pressure", index=time.key, data_type=sy.DataType.FLOAT64
-)
+pressure = client.channels.create(name="tank_1_pressure", data_type=sy.DataType.FLOAT64)
 
 task = opcua.ReadTask(
     name="Line 1 PLC read",
@@ -100,21 +94,14 @@ not to the Console defaults.
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create an index channel and a channel for each node
-first.
+TypeScript does not create channels. Create a channel for each node first.
 
 ```typescript
 import { opcua } from "@synnaxlabs/client";
 
 const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
-const time = await client.channels.create({
-  name: "plc_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const pressure = await client.channels.create({
   name: "tank_1_pressure",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -247,9 +234,9 @@ In code, set `time` on the task: `time=opcua.TimeNode(node_id="NS=2;S=PLC.Time")
 Python, or `time: { nodeId: "NS=2;S=PLC.Time" }` in the TypeScript config.
 
 Timestamps must increase. When the timestamp from the server is not after the last one
-in the index channel, the task skips the sample for every channel on that index. When
-the timestamps do not increase for 5 seconds, the task shows the warning "Index
-timestamps not increasing".
+that the task wrote, the task skips the sample for every channel in the task. When the
+timestamps do not increase for 5 seconds, the task shows the warning "Timestamps not
+increasing".
 
 When you use server time for a task that already has data, check the clock of the
 server. If it is behind the last stored sample, the task stores nothing until the server
@@ -268,11 +255,11 @@ Driver cannot convert are Bad values too. The task shows the warning "Received b
 values" with the name of the channel and the status, such as `BadSensorFailure`, and
 keeps running. When the value becomes good again, the task records it.
 
-By default, a Bad value skips the sample for every channel on the same index. Turn on
-**NaN fill** to write `NaN` for a float channel instead, so that the other channels keep
-their samples. A line plot shows `NaN` as a gap. A Bad value of a channel that is not a
-float still skips its index. A Bad value of the [time node](#use-server-timestamps)
-skips the sample for every channel that it times, with NaN fill on or off.
+By default, a Bad value skips the sample for every channel in the task. Turn on **NaN
+fill** to write `NaN` for a float channel instead, so that the other channels keep their
+samples. A line plot shows `NaN` as a gap. A Bad value of a channel that is not a float
+still skips the sample for every channel. A Bad value of the
+[time node](#use-server-timestamps) does the same, with NaN fill on or off.
 
 <Divider.Divider x />
 
@@ -406,11 +393,11 @@ Check the device that the server reads the node from.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Index timestamps not increasing"}>
+<Problem.Item message={"Timestamps not increasing"}>
 <Problem.Cause>
 
-The timestamp from the server has not changed, or is before the last one in the index
-channel. The task skips each sample until the timestamp is after the last one. See
+The timestamp from the server has not changed, or is before the last one that the task
+wrote. The task skips each sample until the timestamp is after the last one. See
 [server timestamps](#use-server-timestamps).
 
 </Problem.Cause>
@@ -434,19 +421,6 @@ The task lost the connection to the server. It tries again until the server answ
 
 Check the
 [server connection](/reference/hardware/opc-ua/connect-server#troubleshooting).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"Channel ... already exists as ..."}>
-<Problem.Cause>
-
-Another task already reads the node into that channel.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Move the channels to one task.
 
 </Problem.Fix>
 </Problem.Item>

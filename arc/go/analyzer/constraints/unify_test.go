@@ -805,7 +805,7 @@ var _ = Describe("Type Unification", func() {
 				err,
 			).To(MatchError(ContainSubstring("str is not compatible with i32")))
 
-			ue := MustBeOk(errors.AsType[*constraints.UnificationError](err))
+			ue := MustBeOK(errors.AsType[*constraints.UnificationError](err))
 			Expect(ue.Message).To(ContainSubstring("is not compatible with"))
 		})
 
@@ -821,7 +821,7 @@ var _ = Describe("Type Unification", func() {
 				err,
 			).To(MatchError(ContainSubstring("f64 is not compatible with i64")))
 
-			ue := MustBeOk(errors.AsType[*constraints.UnificationError](err))
+			ue := MustBeOK(errors.AsType[*constraints.UnificationError](err))
 			Expect(ue.Hint).To(ContainSubstring("use"))
 			Expect(ue.Hint).To(ContainSubstring("to convert"))
 		})
@@ -835,7 +835,7 @@ var _ = Describe("Type Unification", func() {
 			Expect(err).To(
 				MatchError(ContainSubstring("u8 is not compatible with bool")),
 			)
-			ue := MustBeOk(errors.AsType[*constraints.UnificationError](err))
+			ue := MustBeOK(errors.AsType[*constraints.UnificationError](err))
 			Expect(ue.Hint).To(Equal(constraints.BoolHint))
 		})
 
@@ -849,7 +849,7 @@ var _ = Describe("Type Unification", func() {
 			Expect(err).To(
 				MatchError(ContainSubstring("u8 is not compatible with bool")),
 			)
-			ue := MustBeOk(errors.AsType[*constraints.UnificationError](err))
+			ue := MustBeOK(errors.AsType[*constraints.UnificationError](err))
 			Expect(ue.Hint).To(BeEmpty())
 		})
 	})

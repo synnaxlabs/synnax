@@ -243,22 +243,16 @@ interface ReadPlan {
   keeps: Map<string, channel.Key>;
   /** The name of the channel that deploying creates for each other entry, by key. */
   creates: Map<string, string>;
-  /** The key of the first new entry that a task with a timing entry cannot take. */
-  refused?: string;
 }
 
-// An entry whose own channel is an index channel times that index with the value of its
-// node, as a v0.62 task did. It keeps that channel with no binding, and the Driver
-// refuses a stored channel with no index beside it, so such a task takes no new entry.
-// Every other entry keeps the channel that the server binds to its node. A channel that
-// the caller cannot retrieve is one of another task, so it counts as gone.
+// An entry keeps the channel that the server binds to its node. A channel that the
+// caller cannot retrieve is one of another task, so it counts as gone.
 const planReads = (
   planner: Task.Planner,
   { bindings }: Device.Target,
   channels: ReadChannel[],
 ): ReadPlan => {
   const enabled = channels.filter(({ disabled }) => !disabled);
-  const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
   const bound = new Map(
     enabled.map((c) => {
       const key = Device.readChannel(bindings, c);
@@ -269,13 +263,8 @@ const planReads = (
   planner.readNames(
     enabled.filter(({ name }) => !primitive.isNonZero(name)).map(channelName),
   );
-  const timesItself = (c: ReadChannel): boolean => own.get(c.key)?.isIndex === true;
   const plan: ReadPlan = { keeps: new Map(), creates: new Map() };
   for (const c of enabled) {
-    if (timesItself(c)) {
-      plan.keeps.set(c.key, c.channel);
-      continue;
-    }
     const ch = bound.get(c.key);
     if (ch == null) {
       const name = primitive.isNonZero(c.name) ? c.name : planner.claim(channelName(c));
@@ -284,7 +273,6 @@ const planReads = (
     }
     plan.keeps.set(c.key, ch.key);
   }
-  if (enabled.some(timesItself)) [plan.refused] = plan.creates.keys();
   return plan;
 };
 
@@ -333,14 +321,6 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     planReads(planner, target, config.channels),
   );
   await refuseHiddenReads(client, target, config.channels, plan);
-  if (plan.refused != null) {
-    const i = config.channels.findIndex(({ key }) => key === plan.refused);
-    throw new Task.ConfigFieldError(
-      `channels.${i}.nodeId`,
-      `A node of this task gives the time of its other channels, so the task takes no ` +
-        `new channel. Read ${nodeLabel(config.channels[i])} in another task.`,
-    );
-  }
   const toCreate = config.channels.filter(
     (c) => !c.disabled && plan.creates.has(c.key),
   );

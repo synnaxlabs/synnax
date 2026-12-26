@@ -15,6 +15,7 @@ from scripts_common.testutil import (
     init_repo,
     stub_env,
     write_files,
+    write_stub,
     write_stubs,
 )
 
@@ -26,5 +27,6 @@ __all__ = [
     "init_repo",
     "stub_env",
     "write_files",
+    "write_stub",
     "write_stubs",
 ]

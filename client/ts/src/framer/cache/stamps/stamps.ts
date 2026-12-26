@@ -112,9 +112,9 @@ class Domain {
 }
 
 /**
- * The stamps of the writes to a channel with no index. The Core stamps the samples of a
- * write 1ns apart. Alignments compare only inside one domain, which each writer has for
- * itself. The caller forgets the writes it no longer holds.
+ * The stamps of the writes to a channel with no stored clock. The Core stamps the
+ * samples of a write 1ns apart. Alignments compare only inside one domain, which each
+ * writer has for itself. The caller forgets the writes it no longer holds.
  */
 export class Stamps {
   // domains holds no empty domain.
@@ -192,7 +192,7 @@ export class Index {
   private series: Series[] = [];
 
   /**
-   * Keeps each index series that overlaps one of the data spans, replacing the series
+   * Keeps each index series that overlaps one of the data spans, replacing the stamps
    * held over its alignments.
    */
   add(index: Series[], data: Span[]): void {
@@ -204,7 +204,15 @@ export class Index {
       let to = from;
       while (to < this.series.length && spanOf(this.series[to]).lower < span.upper)
         to++;
-      this.series.splice(from, to - from, s);
+      const next = [s];
+      if (to > from) {
+        const [first, last] = [this.series[from], this.series[to - 1]];
+        const before = Number(span.lower - first.alignment);
+        const after = Number(span.upper - last.alignment);
+        if (before > 0) next.unshift(first.sub(0, before));
+        if (after < last.length) next.push(last.sub(after));
+      }
+      this.series.splice(from, to - from, ...next);
     }
   }
 

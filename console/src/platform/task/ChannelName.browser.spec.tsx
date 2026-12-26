@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, TimeStamp } from "@synnaxlabs/x";
@@ -391,22 +391,18 @@ describe("ChannelName", () => {
       });
 
       it("should show the channel again after a delete that fails", async () => {
-        const index = await client.channels.create({
-          name: uniqueName("idx"),
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        });
+        const ch = await newStoredChannel(client);
         const writer = await client.openWriter({
-          channels: [index.key],
+          channels: [ch.key],
           start: TimeStamp.now(),
         });
         try {
           await renderInTaskFormWithClient(
-            <Task.ChannelName channel={index.key} namePath={path.name} />,
+            <Task.ChannelName channel={ch.key} namePath={path.name} />,
             { client, values: { name: "" } },
           );
-          await screen.findByText(index.name);
-          await expect(client.channels.delete(index.key)).rejects.toThrow(
+          await screen.findByText(ch.name);
+          await expect(client.channels.delete(ch.key)).rejects.toThrow(
             "unclosed writers",
           );
           await waitFor(() => expect(isMissing()).toBe(false));

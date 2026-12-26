@@ -189,7 +189,7 @@ class EditProps(ConsoleCase):
         expected_default_props: Properties = {
             "channel": CHANNEL_NAME,
             "activation_delay": 0,
-            "show_control_chip": True,
+            "show_control_icon": True,
             "mode": "fire",
         }
         assert_symbol_properties(button, expected_default_props)
@@ -197,14 +197,14 @@ class EditProps(ConsoleCase):
         self.log("2.2 Edited")
         button.set_properties(
             channel_name=CHANNEL_NAME,
-            show_control_chip=False,
+            show_control_icon=False,
             mode="momentary",
         )
         # Momentary hides the activation delay field: the hold is the
         # actuation, so no delay applies and the property is not read back.
         expected_edited_props: Properties = {
             "channel": CHANNEL_NAME,
-            "show_control_chip": False,
+            "show_control_icon": False,
             "mode": "momentary",
         }
         assert_symbol_properties(button, expected_edited_props)
@@ -214,7 +214,7 @@ class EditProps(ConsoleCase):
         non_default_props: Properties = {
             "channel": CHANNEL_NAME,
             "activation_delay": 2.3,
-            "show_control_chip": True,
+            "show_control_icon": True,
             "mode": "pulse",
         }
         non_default_button = schematic.create_symbol(
@@ -222,7 +222,7 @@ class EditProps(ConsoleCase):
                 label=CHANNEL_NAME,
                 channel_name=CHANNEL_NAME,
                 activation_delay=2.3,
-                show_control_chip=True,
+                show_control_icon=True,
                 mode="pulse",
             )
         )

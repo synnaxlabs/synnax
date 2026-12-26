@@ -1,0 +1,11 @@
+{
+  "from": "0.63.0",
+  "to": "0.64.0",
+  "phase": "running",
+  "step": "stop",
+  "when_idle": false,
+  "undo": false,
+  "process": 512,
+  "started": "1766500000123000000",
+  "updated": "1766500360000000000"
+}

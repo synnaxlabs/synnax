@@ -12,7 +12,6 @@ package deleter
 
 import (
 	"context"
-	"slices"
 	"sync/atomic"
 
 	"github.com/samber/lo"
@@ -21,7 +20,6 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -33,8 +31,22 @@ type Service struct {
 	// via SetChannelResolver; a delete of a channel that is not free fails until it is
 	// set.
 	resolver atomic.Pointer[channel.Resolver]
-	cfg      ServiceConfig
+	// clocks tells which clocks a delete can cut. Set once at startup via SetClocks; a
+	// delete of samples that a clock times fails until it is set.
+	clocks atomic.Pointer[Clocks]
+	cfg    ServiceConfig
 }
+
+// Clocks tells which clocks a delete can cut with the samples that they time.
+type Clocks interface {
+	// Unheld returns the clocks of clocks whose stamps nothing needs once their samples
+	// are gone.
+	Unheld(ctx context.Context, clocks []cesium.ChannelKey) ([]cesium.ChannelKey, error)
+}
+
+// SetClocks injects what tells which clocks a delete can cut. It must be called before
+// deleting time ranges of samples that a clock times.
+func (s *Service) SetClocks(c Clocks) { s.clocks.Store(&c) }
 
 // SetChannelResolver injects the resolver that tells which channels of a delete are
 // virtual. It must be called before deleting time ranges of channels that are not free.
@@ -87,16 +99,16 @@ func (s *Service) DeleteTimeRange(
 	if err != nil {
 		return err
 	}
-	clocks, err := s.unrecordedClocks(ctx, stored, tr)
+	clocks, err := s.unheldClocks(ctx, stored, tr)
 	if err != nil {
 		return err
 	}
 	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, tr)
 }
 
-// unrecordedClocks returns the clocks of the data of stored in tr that have no channel
-// record. A clock with a record keeps its stamps.
-func (s *Service) unrecordedClocks(
+// unheldClocks returns the clocks of the data of stored in tr that the delete can cut.
+// Every other clock keeps its stamps.
+func (s *Service) unheldClocks(
 	ctx context.Context,
 	stored channel.Keys,
 	tr telem.TimeRange,
@@ -105,25 +117,15 @@ func (s *Service) unrecordedClocks(
 	if err != nil || len(clocks) == 0 {
 		return nil, err
 	}
-	resolver := *s.resolver.Load()
-	unrecorded := make([]cesium.ChannelKey, 0, len(clocks))
-	// A resolver can fail a call with query.ErrNotFound when one key of it has no
-	// record, so each clock takes its own call.
-	for _, clock := range clocks {
-		key := channel.Key(clock)
-		records, err := resolver.Resolve(ctx, channel.Keys{key})
-		if err != nil && !errors.Is(err, query.ErrNotFound) {
-			return nil, err
-		}
-		if _, ok := records[key]; !ok {
-			unrecorded = append(unrecorded, clock)
-		}
+	holders := s.clocks.Load()
+	if holders == nil || *holders == nil {
+		return nil, errors.New("cannot delete a time range: SetClocks was not called")
 	}
-	return unrecorded, nil
+	return (*holders).Unheld(ctx, clocks)
 }
 
-// stored returns the keys of keys that are neither free nor virtual, the data channels
-// first. It returns the cesium.ErrChannelNotFound of a key with no record.
+// stored returns the keys of keys that are neither free nor virtual, in order. It
+// returns the cesium.ErrChannelNotFound of a key with no record.
 func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, error) {
 	notFree := lo.Reject(keys, func(k channel.Key, _ int) bool { return k.Free() })
 	if len(notFree) == 0 {
@@ -144,17 +146,8 @@ func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, 
 			return nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
 		}
 	}
-	kept := lo.Reject(
+	return lo.Reject(
 		notFree,
 		func(k channel.Key, _ int) bool { return records[k].LeasedVirtual() },
-	)
-	// Storage refuses a delete with the first key whose range a writer holds, and a
-	// writer on a data channel also holds the range of its index. Storage cannot tell
-	// an index with no stamps from a data channel, so the data channels go first, and
-	// the refusal names the channel that the writer controls.
-	data, indexes := lo.FilterReject(
-		kept,
-		func(k channel.Key, _ int) bool { return !records[k].IsIndex },
-	)
-	return slices.Concat(data, indexes), nil
+	), nil
 }

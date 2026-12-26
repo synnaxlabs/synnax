@@ -13,7 +13,6 @@ package v6
 
 import (
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -37,12 +36,6 @@ func (p Panel) EncodeOrc(w *orc.Writer) error {
 		if err := p.Color.EncodeOrc(w); err != nil {
 			return err
 		}
-	} else {
-		w.Bool(false)
-	}
-	if p.Group != nil {
-		w.Bool(true)
-		w.Write((*p.Group)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -97,19 +90,6 @@ func (p *Panel) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			p.Color = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv group.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			p.Group = &hv
 		}
 	}
 	{

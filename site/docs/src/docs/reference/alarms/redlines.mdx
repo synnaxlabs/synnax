@@ -1,6 +1,6 @@
 ---
 title: "Redlines"
-description: "Color a value on a table or a schematic when it passes a threshold."
+description: "Show how close a value on a table or a schematic is to its limits."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -13,17 +13,16 @@ export const components = mdxOverrides;
 A redline shows a color when a value passes a threshold. Use redlines to show an
 operator which values are near or outside their limits.
 
-Redlines are available on [value cells](/reference/visualize/tables#value-cells) in
-tables and on readouts in [schematics](/reference/visualize/schematics). In a table, the
-color fills the background of the cell. On a schematic, the color shows in a strip under
-the readout. The strip has a zone for each band, and it fills to the current value. A
-redline notifies no one. To alert an operator, use an
-[Arc alarm](/reference/alarms/arc).
+Redlines are available on [readout cells](/reference/visualize/tables#readout-cells) in
+tables and on readouts in [schematics](/reference/visualize/schematics). The color shows
+in a bar under the value. The bar has a zone for each band, and it fills to the current
+value in the color of the band that the value is in. A redline notifies no one. To alert
+an operator, use an [Arc alarm](/reference/alarms/arc).
 
 <Image
   id="console/tables/redline/e699e73f3309/redline"
   extension="webp"
-  alt="A table with values in the warning and error colors"
+  alt="A table with values in the warning and error bands of their redlines"
 />
 
 <Divider.Divider x />
@@ -31,7 +30,8 @@ redline notifies no one. To alert an operator, use an
 ## Add a redline
 
 1. Turn on editing for the table or the schematic.
-2. Select the value cell or the readout, then press **V** to open the component toolbar.
+2. Select the readout cell or the readout symbol, then press **V** to open the component
+   toolbar.
 3. Open the **Redline** tab. On a schematic, it is inside the **Properties** tab, next
    to **Telemetry**, **Style**, and **Label**.
 4. Under **Bands**, click **Add band**.
@@ -40,22 +40,21 @@ redline notifies no one. To alert an operator, use an
 Each new band starts one step above the highest band, in the warning color, then the
 error color.
 
-<Video id="console/redlines/add" label="Add redline bands to a value cell" />
+<Video id="console/redlines/add" label="Add redline bands to a readout cell" />
 
 <Divider.Divider x />
 
 ## Bands
 
 Each band has a threshold and a color. A band paints the values at or above its
-threshold (**≥**) and below the next higher threshold. In a table, values below every
-threshold show the item at the bottom of the list: **No fill**, or **Fill** when you set
-a background on the **Style** tab. On a schematic, they fill the strip in gray.
+threshold (**≥**) and below the next higher threshold. A value below every threshold
+fills the bar in gray.
 
 For example, a pressure value has two bands: yellow at 500 and red at 600.
 
 | Value | Color  |
 | ----- | ------ |
-| 450   | Fill   |
+| 450   | Gray   |
 | 550   | Yellow |
 | 650   | Red    |
 
@@ -63,8 +62,8 @@ Two bands cannot have the same threshold. The Console shows the threshold of eac
 red, with the tooltip **Duplicate threshold**. To remove a band, click <Icon.Close /> on
 the band.
 
-To make a band blink between its color and the fill while the value is in it, click the
-flash button <Icon.Bolt /> on the band.
+To make the bar flash while the value is in a band, click the flash button <Icon.Bolt />
+on the band.
 
 On a schematic, a band can also show that a value is as expected, such as a green band.
 Click the normal button <Icon.Check /> on that band. The

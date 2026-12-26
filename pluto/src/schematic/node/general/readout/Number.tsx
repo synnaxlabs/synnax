@@ -60,6 +60,7 @@ export const Number = ({
     aetherKey: nodeKey,
     faded,
     color: resolve(textColor),
+    fill: resolve(fillColor),
     level,
     box: loading ? box.ZERO : content,
     telem: Value.stringSource({ channel, rollingAverage, precision, notation }),

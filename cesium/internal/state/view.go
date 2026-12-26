@@ -120,7 +120,9 @@ type keyEntry struct {
 	// clocks holds the clocks that segs name, in rising order. Published Channels share
 	// it: every change makes a new array.
 	clocks []uint32
-	claims []*claim
+	// variable is true when one of segs holds samples of a variable type.
+	variable bool
+	claims   []*claim
 	// pub is the visible Channel that readers load. Each change of the visible pointers
 	// publishes it, so the owner reads them from it too.
 	pub   atomic.Pointer[Channel]
@@ -199,6 +201,7 @@ func (c *keyEntry) insert(s *segEntry) {
 	i, _ = slices.BinarySearchFunc(c.open, s.vis.ID, byID)
 	c.open = slices.Insert(c.open, i, s)
 	c.clocks = addClock(c.clocks, s.vis.Clock)
+	c.variable = c.variable || s.vis.variable()
 }
 
 // seal seals the visible view of s, and moves it from the open segments of c to the
@@ -286,6 +289,7 @@ func (c *keyEntry) remove(s *segEntry) {
 			func(clock uint32) bool { return clock == s.vis.Clock },
 		)
 	}
+	c.variable = c.variable && c.holdsVariable()
 	c.respan()
 }
 
@@ -301,7 +305,7 @@ func (c *keyEntry) refreshTags(segments map[uint64]*segEntry) {
 // segments, in new arrays.
 func (c *keyEntry) split() {
 	c.open, c.sealed = nil, nil
-	c.order, c.clocks = c.orderOf(), c.clocksOf()
+	c.order, c.clocks, c.variable = c.orderOf(), c.clocksOf(), c.holdsVariable()
 	for _, s := range c.segs {
 		if s.vis.Sealed {
 			c.sealed = append(c.sealed, s.vis)
@@ -331,6 +335,14 @@ func (c *keyEntry) clocksOf() []uint32 {
 	return clocks
 }
 
+// holdsVariable reports whether a segment of c holds samples of a variable type.
+func (c *keyEntry) holdsVariable() bool {
+	return slices.ContainsFunc(
+		c.segs,
+		func(s *segEntry) bool { return s.vis.variable() },
+	)
+}
+
 // respan sets the spans of c from the spans of its segments.
 func (c *keyEntry) respan() {
 	c.visSpan, c.durSpan = noSpan(), noSpan()
@@ -353,18 +365,7 @@ func (c *keyEntry) checkViews() {
 	)
 	visSpan, durSpan := noSpan(), noSpan()
 	for _, s := range c.segs {
-		if s.dur.length > s.vis.Length || s.dur.pointers.Len() > s.vis.Pointers.Len() {
-			panic(errors.Newf("state: durable view of segment %d runs past its "+
-				"visible view", s.vis.ID))
-		}
-		if s.visSpan != spanOf(s.vis.Pointers) || s.dur.span != spanOf(s.dur.pointers) {
-			panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
-		}
-		if s.vis.Part != 0 && s.visSpan.last > c.partedLast {
-			panic(errors.Newf("state: part %d holds segment %d of key %d, which ends "+
-				"at %d, after the last stamp in parts, %d", s.vis.Part, s.vis.ID, c.key,
-				s.visSpan.last, c.partedLast))
-		}
+		c.checkSegment(s)
 		visSpan, durSpan = visSpan.join(s.visSpan), durSpan.join(s.dur.span)
 		if s.vis.Sealed {
 			sealed = append(sealed, s.vis)
@@ -373,20 +374,6 @@ func (c *keyEntry) checkViews() {
 		}
 		vis = append(vis, s.vis)
 		dur = append(dur, Segment{ID: s.vis.ID, Pointers: s.dur.pointers})
-		if (!s.vis.Sealed || !s.dur.sealed) &&
-			shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
-			panic(errors.Newf("state: views of segment %d can add to one array",
-				s.vis.ID))
-		}
-		for _, ptrs := range []Pointers{s.vis.Pointers, s.dur.pointers} {
-			for i := 1; i < ptrs.Len(); i++ {
-				prev := ptrs.At(i - 1)
-				if ptrs.At(i).Offset < prev.Offset+prev.Length {
-					panic(errors.Newf("state: pointers of segment %d are out of "+
-						"stream order", s.vis.ID))
-				}
-			}
-		}
 	}
 	if c.visSpan != visSpan || c.durSpan != durSpan {
 		panic(errors.Newf("state: span of key %d is stale", c.key))
@@ -402,9 +389,43 @@ func (c *keyEntry) checkViews() {
 	if !slices.Equal(c.clocks, c.clocksOf()) {
 		panic(errors.Newf("state: clocks of key %d are stale", c.key))
 	}
+	if c.variable != c.holdsVariable() {
+		panic(errors.Newf("state: variable flag of key %d is stale", c.key))
+	}
 	for _, segs := range [][]Segment{vis, dur} {
 		if err := checkApart(NewChannel(c.key, segs...)); err != nil {
 			panic(err)
+		}
+	}
+}
+
+// checkSegment panics when the views, spans, or pointers of the segment s of c break
+// an invariant.
+func (c *keyEntry) checkSegment(s *segEntry) {
+	if s.dur.length > s.vis.Length || s.dur.pointers.Len() > s.vis.Pointers.Len() {
+		panic(errors.Newf("state: durable view of segment %d runs past its "+
+			"visible view", s.vis.ID))
+	}
+	if s.visSpan != spanOf(s.vis.Pointers) || s.dur.span != spanOf(s.dur.pointers) {
+		panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
+	}
+	if s.vis.Part != 0 && s.visSpan.last > c.partedLast {
+		panic(errors.Newf("state: part %d holds segment %d of key %d, which ends "+
+			"at %d, after the last stamp in parts, %d", s.vis.Part, s.vis.ID, c.key,
+			s.visSpan.last, c.partedLast))
+	}
+	if (!s.vis.Sealed || !s.dur.sealed) &&
+		shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
+		panic(errors.Newf("state: views of segment %d can add to one array",
+			s.vis.ID))
+	}
+	for _, ptrs := range []Pointers{s.vis.Pointers, s.dur.pointers} {
+		for i := 1; i < ptrs.Len(); i++ {
+			prev := ptrs.At(i - 1)
+			if ptrs.At(i).Offset < prev.Offset+prev.Length {
+				panic(errors.Newf("state: pointers of segment %d are out of "+
+					"stream order", s.vis.ID))
+			}
 		}
 	}
 }
@@ -500,6 +521,7 @@ func (c *keyEntry) publish() {
 		sealed:     c.sealed,
 		order:      c.order,
 		clocks:     c.clocks,
+		variable:   c.variable,
 		last:       c.last(),
 		open:       open,
 	}
@@ -547,8 +569,6 @@ func (c *keyEntry) overlaps(
 				return p, true
 			}
 		}
-	} else if pre == nil {
-		return Pointer{}, false
 	}
 	if pre != nil {
 		parts := pre.ordered()

@@ -11,7 +11,8 @@ import "@/schematic/node/general/readout/readout.css";
 
 import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { theme } from "@synnaxlabs/lyra/theme";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, type location, text } from "@synnaxlabs/x";
 import type {
   ComponentPropsWithRef,
@@ -110,6 +111,7 @@ export const Box = ({
   children,
   ...rest
 }: BoxProps): ReactElement => {
+  const t = Theming.use();
   const symbolColor = color.rgbaString(strokeColor);
   const unitsLevel = text.downLevel(level);
   const height = heightOf(level);
@@ -161,7 +163,12 @@ export const Box = ({
         </div>
         {units.length > 0 && (
           <div className={CSS.BE("readout", "units")}>
-            <Text.Text level={unitsLevel} weight={400} color={9}>
+            <Text.Text
+              level={unitsLevel}
+              weight={400}
+              // A drag preview has no theme, so units on no fill take a page color.
+              color={fillColor == null ? 9 : theme.mutedTextOn(t, fillColor)}
+            >
               {units}
             </Text.Text>
           </div>

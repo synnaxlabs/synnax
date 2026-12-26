@@ -194,7 +194,7 @@
         & .pluto-symbol-primitive,
         & .pluto-symbol__part--clickable,
         & .pluto-custom-drawing__frame > svg,
-        .pluto-control-chip {
+        & .pluto-control-icon:not(.pluto-grid__movable) {
             pointer-events: none;
         }
 
@@ -325,19 +325,6 @@
            through the box to the item. */
         &:not(.pluto-schematic--multi) .react-flow__nodesselection-rect {
             pointer-events: none;
-        }
-
-        /* With several items selected, no item shows its edit controls. A click keeps
-           one item, which shows them again. */
-        &.pluto-schematic--multi {
-            .pluto-diagram-edge-handle__background,
-            .pluto-diagram-edge-handle__dragger,
-            .pluto-diagram-edge__end,
-            .react-flow__node.selected .react-flow__resize-control,
-            .react-flow__node.selected .pluto-grid__rotate,
-            .react-flow__node.selected .pluto-group-box__lock {
-                display: none;
-            }
         }
 
         & .react-flow__node.draggable:hover,

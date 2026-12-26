@@ -30,7 +30,7 @@ inline Entry Entry::parse(x::json::Parser parser) {
         .value = parser.field<double>("value"),
         .name = parser.field<std::string>("name"),
         .abnormal = parser.field<bool>("abnormal", false),
-        .color = parser.has("color")
+        .color = parser.has("color") && !parser.field<x::json::json>("color").is_null()
                    ? std::optional<::synnax::color::Ref>(
                          ::synnax::color::parse_ref(parser.child("color"))
                      )

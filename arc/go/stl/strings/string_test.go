@@ -54,7 +54,7 @@ var _ = Describe("Strings", func() {
 			mem.Write(0, []byte("hello"))
 			h := callU32(ctx, "from_literal", testutil.U32(0), testutil.U32(5))
 			Expect(h).ToNot(BeZero())
-			Expect(MustBeOk(ss.Get(h))).To(Equal("hello"))
+			Expect(MustBeOK(ss.Get(h))).To(Equal("hello"))
 		})
 
 		It("Should return 0 when memory read fails", func(ctx SpecContext) {
@@ -97,7 +97,7 @@ var _ = Describe("Strings", func() {
 			h2 := ss.Create("world")
 			rh := callU32(ctx, "concat", testutil.U32(h1), testutil.U32(h2))
 			Expect(rh).ToNot(BeZero())
-			Expect(MustBeOk(ss.Get(rh))).To(Equal("hello world"))
+			Expect(MustBeOK(ss.Get(rh))).To(Equal("hello world"))
 		})
 
 		It("Should return 0 for invalid handles", func(ctx SpecContext) {
@@ -146,7 +146,7 @@ var _ = Describe("Strings", func() {
 		DescribeTable("Should format signed 32-bit integers in base-10",
 			func(ctx SpecContext, value int32, expected string) {
 				h := callU32(ctx, "from_i32", testutil.I32(value))
-				Expect(MustBeOk(ss.Get(h))).To(Equal(expected))
+				Expect(MustBeOK(ss.Get(h))).To(Equal(expected))
 			},
 			Entry("zero", int32(0), "0"),
 			Entry("positive", int32(42), "42"),
@@ -164,7 +164,7 @@ var _ = Describe("Strings", func() {
 		DescribeTable("Should format unsigned 32-bit integers in base-10",
 			func(ctx SpecContext, value uint32, expected string) {
 				h := callU32(ctx, "from_u32", testutil.U32(value))
-				Expect(MustBeOk(ss.Get(h))).To(Equal(expected))
+				Expect(MustBeOK(ss.Get(h))).To(Equal(expected))
 			},
 			Entry("zero", uint32(0), "0"),
 			Entry("u8 max", uint32(255), "255"),
@@ -177,7 +177,7 @@ var _ = Describe("Strings", func() {
 		DescribeTable("Should format signed 64-bit integers in base-10",
 			func(ctx SpecContext, value int64, expected string) {
 				h := callU32(ctx, "from_i64", testutil.I64(value))
-				Expect(MustBeOk(ss.Get(h))).To(Equal(expected))
+				Expect(MustBeOK(ss.Get(h))).To(Equal(expected))
 			},
 			Entry("zero", int64(0), "0"),
 			Entry("positive", int64(9223372036854775807), "9223372036854775807"),
@@ -189,7 +189,7 @@ var _ = Describe("Strings", func() {
 		DescribeTable("Should format unsigned 64-bit integers in base-10",
 			func(ctx SpecContext, value uint64, expected string) {
 				h := callU32(ctx, "from_u64", testutil.U64(value))
-				Expect(MustBeOk(ss.Get(h))).To(Equal(expected))
+				Expect(MustBeOK(ss.Get(h))).To(Equal(expected))
 			},
 			Entry("zero", uint64(0), "0"),
 			Entry("max", uint64(18446744073709551615), "18446744073709551615"),
@@ -201,7 +201,7 @@ var _ = Describe("Strings", func() {
 			"Should format f32 values with shortest round-trippable representation",
 			func(ctx SpecContext, value float32, expected string) {
 				h := callU32(ctx, "from_f32", testutil.F32(value))
-				Expect(MustBeOk(ss.Get(h))).To(Equal(expected))
+				Expect(MustBeOK(ss.Get(h))).To(Equal(expected))
 			},
 			Entry("simple decimal", float32(3.14), "3.14"),
 			Entry("zero", float32(0.0), "0"),
@@ -220,17 +220,17 @@ var _ = Describe("Strings", func() {
 
 		It("Should format NaN", func(ctx SpecContext) {
 			h := callU32(ctx, "from_f32", testutil.F32(float32(math.NaN())))
-			Expect(MustBeOk(ss.Get(h))).To(Equal("NaN"))
+			Expect(MustBeOK(ss.Get(h))).To(Equal("NaN"))
 		})
 
 		It("Should format positive infinity", func(ctx SpecContext) {
 			h := callU32(ctx, "from_f32", testutil.F32(float32(math.Inf(1))))
-			Expect(MustBeOk(ss.Get(h))).To(Equal("Infinity"))
+			Expect(MustBeOK(ss.Get(h))).To(Equal("Infinity"))
 		})
 
 		It("Should format negative infinity", func(ctx SpecContext) {
 			h := callU32(ctx, "from_f32", testutil.F32(float32(math.Inf(-1))))
-			Expect(MustBeOk(ss.Get(h))).To(Equal("-Infinity"))
+			Expect(MustBeOK(ss.Get(h))).To(Equal("-Infinity"))
 		})
 	})
 
@@ -238,7 +238,7 @@ var _ = Describe("Strings", func() {
 		DescribeTable("Should format bool values as true or false",
 			func(ctx SpecContext, value int32, expected string) {
 				h := callU32(ctx, "from_bool", testutil.I32(value))
-				Expect(MustBeOk(ss.Get(h))).To(Equal(expected))
+				Expect(MustBeOK(ss.Get(h))).To(Equal(expected))
 			},
 			Entry("true", int32(1), "true"),
 			Entry("false", int32(0), "false"),
@@ -262,7 +262,7 @@ var _ = Describe("Strings", func() {
 			"Should format f64 values with shortest round-trippable representation",
 			func(ctx SpecContext, value float64, expected string) {
 				h := callU32(ctx, "from_f64", testutil.F64(value))
-				Expect(MustBeOk(ss.Get(h))).To(Equal(expected))
+				Expect(MustBeOK(ss.Get(h))).To(Equal(expected))
 			},
 			Entry("simple decimal", float64(3.14159), "3.14159"),
 			Entry("zero", float64(0.0), "0"),
@@ -283,17 +283,17 @@ var _ = Describe("Strings", func() {
 
 		It("Should format NaN", func(ctx SpecContext) {
 			h := callU32(ctx, "from_f64", testutil.F64(math.NaN()))
-			Expect(MustBeOk(ss.Get(h))).To(Equal("NaN"))
+			Expect(MustBeOK(ss.Get(h))).To(Equal("NaN"))
 		})
 
 		It("Should format positive infinity", func(ctx SpecContext) {
 			h := callU32(ctx, "from_f64", testutil.F64(math.Inf(1)))
-			Expect(MustBeOk(ss.Get(h))).To(Equal("Infinity"))
+			Expect(MustBeOK(ss.Get(h))).To(Equal("Infinity"))
 		})
 
 		It("Should format negative infinity", func(ctx SpecContext) {
 			h := callU32(ctx, "from_f64", testutil.F64(math.Inf(-1)))
-			Expect(MustBeOk(ss.Get(h))).To(Equal("-Infinity"))
+			Expect(MustBeOK(ss.Get(h))).To(Equal("-Infinity"))
 		})
 	})
 
@@ -314,7 +314,7 @@ var _ = Describe("Strings", func() {
 					testutil.U32(ptr),
 					testutil.U32(length),
 				)
-				Expect(MustBeOk(ss.Get(h))).To(Equal("00007"))
+				Expect(MustBeOK(ss.Get(h))).To(Equal("00007"))
 			},
 		)
 
@@ -329,7 +329,7 @@ var _ = Describe("Strings", func() {
 					testutil.U32(ptr),
 					testutil.U32(length),
 				)
-				Expect(MustBeOk(ss.Get(h))).To(Equal("3.14"))
+				Expect(MustBeOK(ss.Get(h))).To(Equal("3.14"))
 			},
 		)
 
@@ -344,7 +344,7 @@ var _ = Describe("Strings", func() {
 					testutil.U32(ptr),
 					testutil.U32(length),
 				)
-				Expect(MustBeOk(ss.Get(h))).To(Equal("0.1"))
+				Expect(MustBeOK(ss.Get(h))).To(Equal("0.1"))
 			},
 		)
 
@@ -353,7 +353,7 @@ var _ = Describe("Strings", func() {
 			func(ctx SpecContext, fn string, value uint64, spec, expected string) {
 				ptr, length := writeSpec(spec)
 				h := callU32(ctx, fn, value, testutil.U32(ptr), testutil.U32(length))
-				Expect(MustBeOk(ss.Get(h))).To(Equal(expected))
+				Expect(MustBeOK(ss.Get(h))).To(Equal(expected))
 			},
 			Entry("no flags", "format_f64", testutil.F64(math.Inf(1)), "f", "Infinity"),
 			Entry(
@@ -447,7 +447,7 @@ var _ = Describe("Strings", func() {
 					testutil.U32(ptr),
 					testutil.U32(length),
 				)
-				Expect(MustBeOk(ss.Get(rh))).To(Equal("   hi"))
+				Expect(MustBeOK(ss.Get(rh))).To(Equal("   hi"))
 			},
 		)
 
@@ -500,7 +500,7 @@ var _ = Describe("Strings", func() {
 				testutil.U32(0),
 				testutil.U32(3),
 			)
-			Expect(MustBeOk(ss2.Get(testutil.AsU32(res[0])))).To(Equal("00007"))
+			Expect(MustBeOK(ss2.Get(testutil.AsU32(res[0])))).To(Equal("00007"))
 		})
 	})
 

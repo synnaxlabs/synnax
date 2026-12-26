@@ -146,7 +146,7 @@ func (s *Service) createBuiltins(
 				Name:  "Series",
 				Scope: resource.TypeColor,
 			}
-			if err = groups.NewWriter(tx).Create(ctx, &palette); err != nil {
+			if err := groups.NewWriter(tx).Create(ctx, &palette); err != nil {
 				return err
 			}
 		}

@@ -111,8 +111,8 @@ export class Gauge
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    this.internal.fade ??= new fade.Fade();
-    this.internal.fade.update(this.state.faded);
+    i.fade ??= new fade.Fade();
+    i.fade.update(this.state.faded);
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -230,7 +230,7 @@ export class Gauge
     const { gray } = i.theme.colors;
     const canvas = i.render.upper2d;
     canvas.setTransform(transform);
-    canvas.globalAlpha = this.internal.fade.opacity;
+    canvas.globalAlpha = i.fade.opacity;
     labels.forEach((l) => canvas.text(l));
     canvas.circle({
       stroke: gray.l5,

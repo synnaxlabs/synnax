@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -522,6 +523,21 @@ TEST(JSONEncoder, EncodesSampleWhoseBufferChangedAfterCheck) {
     ASSERT_EQ(encoded(enc, series_of(std::move(s))), nlohmann::json({{"v", 2.5}}));
 }
 
+/// @brief it should encode a sample of another data type whose bytes equal the checked
+/// sample, as after a type change of its channel.
+TEST(JSONEncoder, EncodesSampleOfAnotherTypeWithTheBytesOfTheCheckedSample) {
+    auto enc = ASSERT_NIL_P(
+        JSONEncoder::create(
+            command({field<icd::IntegerJSONField>("v")}, {x::telem::INT32_T})
+        )
+    );
+    ASSERT_NIL(enc.check(0, x::telem::Series(std::int32_t{-1}), 0));
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(std::uint32_t{4294967295}))),
+        nlohmann::json({{"v", 4294967295}})
+    );
+}
+
 /// @brief it should keep the text of the last good sample after a failed check.
 TEST(JSONEncoder, KeepsTextOfLastGoodSampleAfterFailedCheck) {
     auto enc = float_encoder();
@@ -860,5 +876,30 @@ TEST(JSONEncoder, RejectsMissingEnumeration) {
         "message command: field v: states: enumeration " + en.key.to_string() +
             " does not exist"
     );
+}
+
+/// @brief it should decode a document that no match rule claims as the reply that it
+/// is given, when two messages with no match rule are replies, and as no message with
+/// no reply.
+TEST(JSON, DecodeUnclaimedDocumentAsReply) {
+    auto first = reading<icd::FloatJSONField>(x::telem::FLOAT64_T);
+    first.name = "x";
+    auto second = reading<icd::FloatJSONField>(x::telem::FLOAT64_T);
+    second.name = "y";
+    auto dec = ASSERT_NIL_P(JSON::create({first, second}, {0, 1}));
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(R"({"v": 1})", 1)), 1U);
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(R"({"v": 1})", 0)), 0U);
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(R"({"v": 1})")), std::nullopt);
+}
+
+/// @brief it should refuse two messages with no match rule unless both are replies.
+TEST(JSON, RejectTwoMessagesWithNoMatchRuleThatAreNotReplies) {
+    auto first = reading<icd::FloatJSONField>(x::telem::FLOAT64_T);
+    first.name = "x";
+    auto second = reading<icd::FloatJSONField>(x::telem::FLOAT64_T);
+    second.name = "y";
+    const auto err = JSON::create({first, second}, {0}).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    EXPECT_EQ(err.data(), "messages x and y both have no match rule");
 }
 }

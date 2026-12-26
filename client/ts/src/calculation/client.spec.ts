@@ -289,7 +289,7 @@ describe("calculation", () => {
     });
 
     it.each([undefined, null])(
-      "should show the primary that the Core picks in both sessions after a set to %s",
+      "should show no primary in both sessions after a set to %s",
       async (value) => {
         const first = await newVirtualChannel(client);
         const second = await newVirtualChannel(client);
@@ -305,7 +305,7 @@ describe("calculation", () => {
         const remote = watcher.calculations.watch({ key: c.key });
         const setPrimary = async (
           primary: channel.Key | null | undefined,
-          expected: channel.Key,
+          expected: channel.Key | undefined,
         ): Promise<void> => {
           await client.calculations.dispatch(
             c.key,
@@ -317,7 +317,7 @@ describe("calculation", () => {
             .toBe(expected);
         };
         await setPrimary(second.key, second.key);
-        await setPrimary(value, first.key);
+        await setPrimary(value, undefined);
       },
     );
 

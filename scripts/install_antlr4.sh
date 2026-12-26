@@ -27,7 +27,7 @@ mkdir -p "$INSTALL_DIR" "$BIN_DIR"
 
 if [ ! -f "$JAR_PATH" ]; then
     echo "Downloading antlr-${VERSION}-complete.jar"
-    curl -fsSL -o "$JAR_PATH" "$JAR_URL"
+    curl -fsSL --retry 5 --retry-all-errors -o "$JAR_PATH" "$JAR_URL"
 fi
 
 # sha256sum on Linux, shasum on macOS.

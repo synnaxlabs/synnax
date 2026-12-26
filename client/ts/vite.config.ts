@@ -75,6 +75,9 @@ const browserProject = (
     exclude: [PROVIDED_CORE_SPECS, ...NODE_SPECS],
     benchmark: { include: [] },
     sequence: { groupOrder },
+    // Each spec file opens a new socket to the dev server. On Windows, Firefox takes
+    // about 2 seconds to open one to `localhost`.
+    api: { host: "127.0.0.1" },
     browser: {
       enabled: true,
       headless: true,

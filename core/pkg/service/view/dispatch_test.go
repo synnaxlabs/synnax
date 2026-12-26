@@ -73,11 +73,17 @@ var _ = Describe("Dispatch", func() {
 		In: []status.Variant{status.VariantSuccess},
 	}}
 
-	It("Should store the edited name and where", func(ctx SpecContext) {
-		Expect(apply(ctx, set("name", "After"), set("where", where))).To(Succeed())
+	It("Should store the edited name, where, and sort", func(ctx SpecContext) {
+		Expect(apply(
+			ctx,
+			set("name", "After"),
+			set("where", where),
+			set("sort", view.StatusSortOldest),
+		)).To(Succeed())
 		Expect(retrieve(ctx)).To(Equal(view.View{Variant: view.StatusView{
 			Base:  view.Base{Key: v.GorpKey(), Name: "After"},
 			Where: &where,
+			Sort:  view.StatusSortOldest,
 		}}))
 	})
 
@@ -91,6 +97,7 @@ var _ = Describe("Dispatch", func() {
 				Icon:  new("bell"),
 				Color: &c,
 			},
+			Sort: view.StatusSortNewest,
 		}}))
 	})
 
@@ -119,6 +126,27 @@ var _ = Describe("Dispatch", func() {
 		Entry("to an invalid where", set("where", status.Where{
 			Variant: &filter.Set[status.Variant]{In: []status.Variant{"bogus"}},
 		}), `where.variant.in.0: invalid variant "bogus"`),
+	)
+
+	DescribeTable(
+		"Should refuse an invalid edit of the sort of a status view",
+		func(ctx SpecContext, act view.Action, matcher string) {
+			Expect(apply(ctx, act)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(matcher)),
+			))
+			Expect(retrieve(ctx)).To(Equal(v))
+		},
+		Entry(
+			"to an unknown sort",
+			set("sort", "random"),
+			"sort: invalid sort: random",
+		),
+		Entry(
+			"that removes it",
+			view.NewRemoveAction(view.RemovePayload{Key: "sort"}),
+			"[sort]: the document requires a value",
+		),
 	)
 
 	Describe("Range view", func() {

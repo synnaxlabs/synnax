@@ -11,6 +11,7 @@ package channel
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"uuid"
 
@@ -62,11 +63,14 @@ func Purge(
 	if err = checkClocks(stored, removed); err != nil {
 		return nil, err
 	}
-	// A purge runs with no channel service, so it gives storage the recorded indexes
-	// that the delete must not end as clocks.
-	if err = setRecordedClocks(ctx, db, ts); err != nil {
+	// The delete must not end a clock that has a channel record. Only the keys are
+	// read, since a store that no Core of this version opened holds records of an older
+	// shape.
+	recorded, err := recordedKeys(ctx, db, storedKeys(stored))
+	if err != nil {
 		return nil, err
 	}
+	ts.SetRecordedClocks(Keys(lo.Keys(recorded)).Uint32())
 	if err = deleteKeys(ctx, db, ts, removed); err != nil {
 		return nil, err
 	}
@@ -183,33 +187,39 @@ func keptData(
 	), nil
 }
 
-// unaccounted returns each key of stored with no channel record in db, no pending drop,
-// and no live delete. It leaves out a clock with a user that has a record or a pending
-// drop, since that clock holds the stamps of a channel that the Core keeps.
+// unaccounted returns each key of stored with no channel record in db, no entry as a
+// retired clock, no pending drop, and no live delete. It leaves out a clock with a user
+// that has a record or a pending drop, since that clock holds the stamps of a channel
+// that the Core keeps.
 func unaccounted(
 	ctx context.Context,
 	db *gorp.DB,
 	stored []cesium.StoredKey,
 ) ([]cesium.StoredKey, error) {
-	keys := lo.Map(stored, func(k cesium.StoredKey, _ int) Key { return Key(k.Key) })
-	var records []Channel
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		SkipMissingKeys(), &records).
-		Exec(ctx, db); err != nil {
-		return nil, err
-	}
-	accounted, err := pendingKeys(ctx, db)
+	accounted, err := recordedKeys(ctx, db, storedKeys(stored))
 	if err != nil {
 		return nil, err
 	}
-	accounted.Add(KeysFromChannels(records)...)
+	pending, err := pendingKeys(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	accounted.Add(slices.Collect(maps.Keys(pending))...)
+	retired, err := RetiredClocks(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	accounted.Add(slices.Collect(maps.Keys(retired))...)
 	return lo.Filter(stored, func(k cesium.StoredKey, _ int) bool {
 		return !k.Deleted && !accounted.Contains(Key(k.Key)) &&
 			!slices.ContainsFunc(k.Users, func(u cesium.ChannelKey) bool {
 				return accounted.Contains(Key(u))
 			})
 	}), nil
+}
+
+func storedKeys(stored []cesium.StoredKey) Keys {
+	return lo.Map(stored, func(k cesium.StoredKey, _ int) Key { return Key(k.Key) })
 }
 
 // pendingKeys returns the keys of each pending drop in db.

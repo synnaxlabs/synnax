@@ -15,6 +15,7 @@ import { actions } from "@/actions";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { project } from "@/project";
+import { ranger } from "@/ranger";
 import {
   type Action,
   createReduceAll,
@@ -24,10 +25,11 @@ import {
 import type { Video } from "@/video/types.gen";
 
 // The fields that path actions edit, as the Core's document holds them. The Core
-// sends a cleared channel, group, or project as null.
+// sends a cleared channel, range, group, or project as null.
 const documentZ = z.object({
   name: z.string(),
   channel: zod.nullToUndefined(channel.keyZ),
+  range: zod.nullToUndefined(ranger.keyZ),
   group: zod.nullToUndefined(group.keyZ),
   project: zod.nullToUndefined(project.keyZ),
 });

@@ -36,7 +36,7 @@ import synnax as sy
 
 client = sy.Synnax()
 
-with client.open_streamer(["time", "temperature"]) as streamer:
+with client.open_streamer(["temperature"]) as streamer:
     for frame in streamer:
         print(frame["temperature"].to_numpy())
 ```
@@ -49,7 +49,7 @@ raises an error.
   <Fragment slot="typescript">
 
 ```typescript
-await using streamer = await client.openStreamer(["time", "temperature"]);
+await using streamer = await client.openStreamer(["temperature"]);
 for await (const frame of streamer) {
   console.log(Array.from(frame.get("temperature")));
 }
@@ -144,7 +144,7 @@ lost connection does not stop your code.
 `open_async_streamer` gives a streamer for `asyncio` code:
 
 ```python
-async with await client.open_async_streamer(["time", "temperature"]) as streamer:
+async with await client.open_async_streamer(["temperature"]) as streamer:
     async for frame in streamer:
         print(frame["temperature"].to_numpy())
 ```
@@ -155,7 +155,7 @@ The async streamer has the same options as the normal one. Await each call:
 frame = await streamer.read(timeout=5)
 if frame is None:
     print("No data in 5 seconds")
-await streamer.update_channels(["time", "temperature", "pressure"])
+await streamer.update(["temperature", "pressure"])
 ```
 
 Both Python streamers detect a lost connection through the
@@ -194,7 +194,7 @@ channels:
   <Fragment slot="python">
 
 ```python
-streamer.update_channels(["time", "temperature", "pressure"])
+streamer.update(["temperature", "pressure"])
 ```
 
   </Fragment>
@@ -202,7 +202,7 @@ streamer.update_channels(["time", "temperature", "pressure"])
   <Fragment slot="typescript">
 
 ```typescript
-await streamer.update(["time", "temperature", "pressure"]);
+await streamer.update(["temperature", "pressure"]);
 ```
 
 `update` returns before the Core streams the new channels. To wait until it does, pass
@@ -242,7 +242,7 @@ Two options reduce the data:
 
 ```python
 streamer = client.open_streamer(
-    ["time", "temperature"], downsample_factor=10, throttle_rate=10
+    ["temperature"], downsample_factor=10, throttle_rate=10
 )
 ```
 
@@ -254,7 +254,7 @@ streamer = client.open_streamer(
 import { Rate } from "@synnaxlabs/client";
 
 const streamer = await client.openStreamer({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   downsampleFactor: 10,
   throttleRate: Rate.hz(10),
 });

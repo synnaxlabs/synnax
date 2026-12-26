@@ -88,7 +88,7 @@ func (t frameWriterRequestTranslator) Backward(
 ) (framer.WriterRequest, error) {
 	r := framer.WriterRequest{Command: framer.WriterCommand(msg.Command)}
 	if msg.Config != nil {
-		subj, err := controlpb.SubjectFromPB(msg.Config.ControlSubject)
+		subj, err := controlpb.WriterSubjectFromPB(msg.Config.ControlSubject)
 		if err != nil {
 			return framer.WriterRequest{}, err
 		}
@@ -104,7 +104,6 @@ func (t frameWriterRequestTranslator) Backward(
 			),
 			ControlSubject:    subj,
 			ErrOnUnauthorized: msg.Config.ErrOnUnauthorized,
-			AutoIndex:         msg.Config.AutoIndex,
 			ArrivalTimed:      msg.Config.ArrivalTimed,
 			TimeOf:            channel.Key(msg.Config.TimeOf),
 			SkipsLate:         msg.Config.SkipsLate,
@@ -168,6 +167,8 @@ func (frameWriterResponseTranslator) Forward(
 		Unauthorized: !msg.Authorized,
 		Clocks:       msg.Clocks.Uint32(),
 		Late:         late,
+		Unsaved:      msg.Unsaved,
+		SubjectKey:   msg.SubjectKey,
 	}, nil
 }
 
@@ -187,12 +188,13 @@ func (t frameIteratorRequestTranslator) Backward(
 		}
 	}
 	return framer.IteratorRequest{
-		Command:   iterator.Command(msg.Command),
-		Span:      telem.TimeSpan(msg.Span),
-		Bounds:    bounds,
-		Stamp:     telem.TimeStamp(msg.Stamp),
-		Keys:      keys,
-		ChunkSize: msg.ChunkSize,
+		Command:    iterator.Command(msg.Command),
+		Span:       telem.TimeSpan(msg.Span),
+		Bounds:     bounds,
+		Stamp:      telem.TimeStamp(msg.Stamp),
+		Keys:       keys,
+		ChunkSize:  msg.ChunkSize,
+		Contiguous: msg.Contiguous,
 	}, nil
 }
 

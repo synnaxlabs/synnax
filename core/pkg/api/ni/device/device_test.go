@@ -27,10 +27,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	deviceType = resource.ID{Type: resource.TypeNIDevice}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var deviceType = resource.ID{Type: resource.TypeNIDevice}
 
 var _ = Describe("Service", func() {
 	var u user.User
@@ -39,26 +36,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any NI device, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), deviceType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, deviceType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			deviceType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, deviceType)
 	}
 	createDevice := func(ctx SpecContext, overrides ...func(*device.Device)) device.Device {
 		GinkgoHelper()

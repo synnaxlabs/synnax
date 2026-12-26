@@ -580,7 +580,7 @@ func importFiles(
 	files zip.Files,
 	filename string,
 ) (project.Project, error) {
-	b, err := svc.Decode(ctx, files, filename, readAll)
+	b, err := svc.Decode(ctx, files, filename, readAll, nil)
 	if err != nil {
 		return project.Project{}, err
 	}
@@ -630,21 +630,22 @@ var _ = Describe("Import", func() {
 			}).Name).To(Equal("Tank \uFFFD"))
 		})
 
-		It("Should recreate the root members and the group directories", func(
-			ctx SpecContext,
-		) {
-			proj := importProject(ctx, bundle())
-			children := childrenOf(ctx, project.ResourceID(proj.Key))
-			Expect(children).To(ConsistOf(
-				HaveField("Name", "Event Log"),
-				HaveField("Name", "Duplicate"),
-				HaveField("Name", "manifest"),
-				HaveField("Name", "Overview"),
-				HaveField("Name", "Subsystems"),
-			))
-			Expect(named(children, "Subsystems").ID.Type).
-				To(Equal(resource.TypeGroup))
-		})
+		It("Should recreate the root members, the panels, and the group directories",
+			func(ctx SpecContext) {
+				proj := importProject(ctx, bundle())
+				children := childrenOf(ctx, project.ResourceID(proj.Key))
+				Expect(children).To(ConsistOf(
+					HaveField("Name", "Event Log"),
+					HaveField("Name", "Duplicate"),
+					HaveField("Name", "manifest"),
+					HaveField("Name", "Overview"),
+					HaveField("Name", "Propulsion View"),
+					HaveField("Name", "Subsystems"),
+				))
+				Expect(named(children, "Subsystems").ID.Type).
+					To(Equal(resource.TypeGroup))
+			},
+		)
 
 		It("Should recreate every nested directory as a group", func(
 			ctx SpecContext,
@@ -661,7 +662,6 @@ var _ = Describe("Import", func() {
 			Expect(childrenOf(ctx, named(inner, "Propulsion").ID)).To(ConsistOf(
 				HaveField("Name", "Chamber Log"),
 				HaveField("Name", "Duplicate"),
-				HaveField("Name", "Propulsion View"),
 			))
 			Expect(childrenOf(ctx, named(inner, "Avionics").ID)).To(ConsistOf(
 				HaveField("Name", "Telemetry Log"),
@@ -732,7 +732,7 @@ var _ = Describe("Import", func() {
 			files := bundle()
 			Expect(files).To(HaveKey("README.md"))
 			proj := importProject(ctx, files)
-			Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(HaveLen(5))
+			Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(HaveLen(6))
 		})
 	})
 
@@ -806,19 +806,35 @@ var _ = Describe("Import", func() {
 		Expect(logs[0].ID.Type).To(Equal(resource.TypeLog))
 	})
 
-	It("Should place a panel under its directory's group", func(ctx SpecContext) {
+	It("Should place a panel from a directory at the project top", func(
+		ctx SpecContext,
+	) {
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":      bundleManifest("Paneled"),
 			"Deck/Pressure.json": bundleLog("Pressure"),
 			"Deck/Controls.json": bundlePanel("Controls", "Deck/Pressure.json"),
 		})
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
-		Expect(children).To(HaveLen(1))
-		deck := childrenOf(ctx, children[0].ID)
-		Expect(deck).To(HaveLen(2))
-		p := retrievePanel(ctx, childOfType(deck, resource.TypePanel).ID)
+		Expect(children).To(HaveLen(2))
+		deck := childrenOf(ctx, childOfType(children, resource.TypeGroup).ID)
+		Expect(deck).To(HaveLen(1))
+		p := retrievePanel(ctx, childOfType(children, resource.TypePanel).ID)
 		Expect(firstTabResource(p)).
 			To(Equal(childOfType(deck, resource.TypeLog).ID))
+	})
+
+	It("Should make no group for a directory that holds only panels", func(
+		ctx SpecContext,
+	) {
+		proj := importProject(ctx, zip.Files{
+			"manifest.json":        bundleManifest("Paneled"),
+			"Pressure.json":        bundleLog("Pressure"),
+			"Panels/Controls.json": bundlePanel("Controls", "Pressure.json"),
+		})
+		children := childrenOf(ctx, project.ResourceID(proj.Key))
+		Expect(children).To(HaveLen(2))
+		Expect(childOfType(children, resource.TypePanel).Name).To(Equal("Controls"))
+		Expect(childOfType(children, resource.TypeLog).Name).To(Equal("Pressure"))
 	})
 
 	DescribeTable("Should keep a panel's named color only when the Core holds it",
@@ -985,7 +1001,7 @@ var _ = Describe("Decode", func() {
 	DescribeTable("Should reject an invalid bundle",
 		func(ctx SpecContext, files zip.Files, reason string) {
 			Expect(
-				svc.Decode(ctx, files, "Fallback.zip", readAll),
+				svc.Decode(ctx, files, "Fallback.zip", readAll, nil),
 			).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -1024,10 +1040,13 @@ var _ = Describe("Decode", func() {
 		files := zip.Files{"manifest.json": []byte(
 			`{"version":2,"type":"project","name":"Future"}`,
 		)}
-		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("project version 2")),
-			MatchError(ContainSubstring("newer than this Core supports")),
-		))
+		Expect(
+			svc.Decode(ctx, files, "Fallback.zip", readAll, nil),
+		).Error().
+			To(SatisfyAll(
+				MatchError(ContainSubstring("project version 2")),
+				MatchError(ContainSubstring("newer than this Core supports")),
+			))
 	})
 
 	It("Should stop the decode of its members once the context ends", func(
@@ -1039,7 +1058,7 @@ var _ = Describe("Decode", func() {
 		}
 		ended, cancel := context.WithCancel(ctx)
 		cancel()
-		Expect(svc.Decode(ended, files, "Fallback.zip", readAll)).Error().
+		Expect(svc.Decode(ended, files, "Fallback.zip", readAll, nil)).Error().
 			To(MatchError(context.Canceled))
 		Expect(db.WithTx(ctx, func(gorp.Tx) error { return nil })).To(Succeed())
 	})
@@ -1051,7 +1070,7 @@ var _ = Describe("Decode", func() {
 			"manifest.json": bundleManifest("Broken"),
 			"Bad.json":      []byte("not json"),
 		}
-		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().
+		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll, nil)).Error().
 			To(MatchError(ContainSubstring("Bad.json")))
 	})
 
@@ -1061,10 +1080,13 @@ var _ = Describe("Decode", func() {
 		files := zip.Files{"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
 			"k1": {"key": "k1", "type": "log", "name": "Metrics"},
 		})}
-		Expect(svc.Decode(ctx, files, "Legacy.zip", readAll)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(`data for layout "k1" not found`)),
-		))
+		Expect(
+			svc.Decode(ctx, files, "Legacy.zip", readAll, nil),
+		).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`data for layout "k1" not found`)),
+			))
 	})
 
 	It("Should reject a member at a version newer than supported", func(
@@ -1076,10 +1098,13 @@ var _ = Describe("Decode", func() {
 				`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
 			),
 		}
-		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("Metrics.json")),
-			MatchError(ContainSubstring("newer than this Core supports")),
-		))
+		Expect(
+			svc.Decode(ctx, files, "Fallback.zip", readAll, nil),
+		).Error().
+			To(SatisfyAll(
+				MatchError(ContainSubstring("Metrics.json")),
+				MatchError(ContainSubstring("newer than this Core supports")),
+			))
 	})
 
 	It("Should reject a legacy member at a version newer than supported", func(
@@ -1091,10 +1116,13 @@ var _ = Describe("Decode", func() {
 			}),
 			"Metrics.json": legacyLogState(map[string]any{"version": 99}),
 		}
-		Expect(svc.Decode(ctx, files, "Legacy.zip", readAll)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("Metrics.json")),
-			MatchError(ContainSubstring("newer than this Core supports")),
-		))
+		Expect(
+			svc.Decode(ctx, files, "Legacy.zip", readAll, nil),
+		).Error().
+			To(SatisfyAll(
+				MatchError(ContainSubstring("Metrics.json")),
+				MatchError(ContainSubstring("newer than this Core supports")),
+			))
 	})
 })
 

@@ -24,9 +24,9 @@ true:
   log of the step that failed decides. A job that timed out, or that got a runner and
   then was cancelled, really failed.
 - The outage is over: it failed no such run in the last QUIET, and no request of this
-  sweep meets a fault. A rerun during the
-  outage fails again and uses the one rerun. The sweep reads these runs anyway, so the
-  signal costs no request, and it comes from the same steps that a rerun repeats.
+  sweep meets a fault. A rerun during the outage fails again and uses the one rerun. The
+  sweep reads these runs anyway, so the signal costs no request, and it comes from the
+  same steps that a rerun repeats.
 - The pull request is open, its head is still the head of the run, it is not in the
   merge queue, it has no hold label, and a person did not remove it from the queue last.
 - For CI, CodeQL, and Check - Classify, the run is the newest of its workflow for the

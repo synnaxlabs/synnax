@@ -86,97 +86,97 @@ paths = ["**/*.css", "**/*.scss"]
 [[context]]
 path = "docs/agents/ux/principles.md"
 description = "How the Console, Lyra, Pluto, and the docs site look and behave"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/foundations.md"
 description = "UI rules: foundations"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/buttons.md"
 description = "UI rules: buttons, keycaps, and tags"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/shell.md"
 description = "UI rules: top bar and toolbars"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/forms.md"
 description = "UI rules: modals and forms"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/tasks.md"
 description = "UI rules: tasks and devices"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/shared-items.md"
 description = "UI rules: shared items and pickers"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/symbols.md"
 description = "UI rules: symbols and schematic editing"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/menus.md"
 description = "UI rules: menus and selects"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/lists.md"
 description = "UI rules: lists and record tables"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/explorers.md"
 description = "UI rules: explorers and record pages"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/statuses.md"
 description = "UI rules: status and toasts"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/code-and-logs.md"
 description = "UI rules: code blocks and logs"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/plots.md"
 description = "UI rules: plots"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/interaction.md"
 description = "UI rules: interaction details"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/docs-pages.md"
 description = "UI rules: docs pages"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/confirms.md"
 description = "UI rules: confirms and changes to links"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/words.md"
 description = "UI rules: words in the UI"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/prior-art.md"
 description = "UI rules: prior art"
-paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+paths = ["console/**", "manager/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/client.md"
@@ -201,6 +201,7 @@ paths = [
     "driver/**",
     "client/**",
     "console/**",
+    "manager/**",
     "pluto/**",
     "arc/**",
     "site/**",
@@ -230,6 +231,11 @@ paths = ["core/**"]
 path = "console/AGENTS.md"
 description = "The Console"
 paths = ["console/**"]
+
+[[context]]
+path = "manager/AGENTS.md"
+description = "The Core management tool"
+paths = ["manager/**"]
 
 [[context]]
 path = "pluto/AGENTS.md"

@@ -10,7 +10,6 @@
 import { Unreachable } from "@synnaxlabs/freighter";
 import {
   DataType,
-  id,
   MultiSeries,
   Rate,
   Series,
@@ -30,7 +29,7 @@ import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { addTime } from "@/framer/testutil";
 import { NotFoundError, UnexpectedError } from "@/index";
-import { createTestClient, SyntheticCore } from "@/testutil";
+import { createTestClient, newStoredChannel, SyntheticCore } from "@/testutil";
 
 const blockRange = (tile: number): TimeRange =>
   grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
@@ -44,6 +43,16 @@ const heldIn = (block: cacheBlock.Raw | undefined): number =>
 
 // Every Core below samples at 1 Hz from the start of raw block 100.
 const START = blockRange(100).start;
+
+// The channels of every Core below: its index, and two on it.
+const CORE = new SyntheticCore({
+  rate: Rate.hz(1),
+  start: START,
+  now: START,
+  channels: 2,
+});
+const INDEX = CORE.index.key;
+const [A, B] = CORE.data.map(({ key }) => key);
 
 const at = (seconds: number): TimeStamp => START.add(TimeSpan.seconds(seconds));
 
@@ -88,8 +97,8 @@ interface SetupProps extends Partial<cacheReader.Props> {
   staleThreshold?: TimeSpan;
 }
 
-// Returns a reader over a Core with one index channel (1) and two data channels (2 and
-// 3) on it, recording every fetch the reader makes.
+// Returns a reader over a Core with the INDEX channel and the data channels A and B
+// on it, recording every fetch the reader makes.
 const createReader = ({
   elapsed = 300,
   before,
@@ -141,23 +150,23 @@ describe("Reader", () => {
   describe("fetching", () => {
     it("should fetch the whole block a read needs", async () => {
       const { fetches, read } = createReader();
-      const res = await read(new TimeRange(at(10), at(20)), 2);
-      expect(fetches).toEqual([{ tr: blockRange(100), keys: [2] }]);
+      const res = await read(new TimeRange(at(10), at(20)), A);
+      expect(fetches).toEqual([{ tr: blockRange(100), keys: [A] }]);
       expect(res.length).toBe(66);
     });
 
     it("should serve a covered read from the cache", async () => {
       const { fetches, read } = createReader();
       const tr = new TimeRange(at(10), at(20));
-      const first = await read(tr, 2);
-      const second = await read(tr, 2);
+      const first = await read(tr, A);
+      const second = await read(tr, A);
       expect(fetches).toHaveLength(1);
       expect(second.series).toEqual(first.series);
     });
 
     it("should fetch the blocks a read spans in one Core read", async () => {
       const { fetches, read } = createReader();
-      const res = await read(new TimeRange(at(60), at(70)), 1);
+      const res = await read(new TimeRange(at(60), at(70)), INDEX);
       expect(fetches.map(({ tr }) => tr)).toEqual([
         new TimeRange(blockRange(100).start, blockRange(101).end),
       ]);
@@ -170,8 +179,8 @@ describe("Reader", () => {
 
     it("should fetch the blocks on each side of a covered block apart", async () => {
       const { fetches, read } = createReader();
-      await read(new TimeRange(at(70), at(80)), 2);
-      const res = await read(new TimeRange(at(10), at(140)), 2);
+      await read(new TimeRange(at(70), at(80)), A);
+      const res = await read(new TimeRange(at(10), at(140)), A);
       expect(fetches.map(({ tr }) => tr)).toEqual([
         blockRange(101),
         blockRange(100),
@@ -183,24 +192,24 @@ describe("Reader", () => {
     it("should share one Core read among channels reading one block", async () => {
       const { fetches, read } = createReader();
       const tr = new TimeRange(at(10), at(20));
-      await Promise.all([read(tr, 2), read(tr, 3)]);
+      await Promise.all([read(tr, A), read(tr, B)]);
       expect(fetches).toHaveLength(1);
-      expect(new Set(fetches[0].keys)).toEqual(new Set([2, 3]));
+      expect(new Set(fetches[0].keys)).toEqual(new Set([A, B]));
     });
 
     it("should cover a block the Core answers with no data", async () => {
       const { fetches, read } = createReader();
       const tr = new TimeRange(at(-30), at(-20));
-      expect(await read(tr, 2)).toHaveLength(0);
-      expect(await read(tr, 2)).toHaveLength(0);
+      expect(await read(tr, A)).toHaveLength(0);
+      expect(await read(tr, A)).toHaveLength(0);
       expect(fetches).toHaveLength(1);
     });
 
     it("should refetch the tail of a block too recent to commit on the Core's clock", async () => {
       const { core, fetches, read } = createReader({ elapsed: 30 });
-      await read(new TimeRange(at(0), at(30)), 1);
+      await read(new TimeRange(at(0), at(30)), INDEX);
       core.advance(TimeSpan.seconds(10));
-      const res = await read(new TimeRange(at(0), at(40)), 1);
+      const res = await read(new TimeRange(at(0), at(40)), INDEX);
       expect(fetches.map(({ tr }) => tr)).toEqual([
         blockRange(100),
         new TimeRange(at(29), blockRange(100).end),
@@ -213,11 +222,11 @@ describe("Reader", () => {
         staleThreshold: TimeSpan.minutes(1),
       });
       const tr = new TimeRange(at(10), at(20));
-      await read(tr, 2);
-      await read(tr, 2);
+      await read(tr, A);
+      await read(tr, A);
       expect(fetches).toHaveLength(1);
       core.advance(TimeSpan.minutes(1));
-      expect(await read(tr, 2)).toHaveLength(66);
+      expect(await read(tr, A)).toHaveLength(66);
       expect(fetches).toHaveLength(2);
     });
   });
@@ -229,13 +238,13 @@ describe("Reader", () => {
         // The Core committed the index two samples past its data channel.
         answer: (frame) =>
           new framer.Frame(
-            frame.map((k, s) => [k, k === 2 ? s.slice(0, s.length - 2) : s]),
+            frame.map((k, s) => [k, k === A ? s.slice(0, s.length - 2) : s]),
           ),
       });
-      await Promise.all([reader.catchUp(1, 100), reader.catchUp(2, 100)]);
-      expect(heldIn(store.raw(1, 100))).toBe(20);
-      expect(heldIn(store.raw(2, 100))).toBe(18);
-      expect(store.raw(2, 100).coveredEnd).toEqual(at(17).add(1));
+      await Promise.all([reader.catchUp(INDEX, 100), reader.catchUp(A, 100)]);
+      expect(heldIn(store.raw(INDEX, 100))).toBe(20);
+      expect(heldIn(store.raw(A, 100))).toBe(18);
+      expect(store.raw(A, 100).coveredEnd).toEqual(at(17).add(1));
     });
 
     // A frame pairs a series with its time by clock and alignment, so one frame cannot
@@ -269,8 +278,8 @@ describe("Reader", () => {
             return out;
           },
         });
-        await reader.catchUp(2, 100);
-        const block = store.raw(2, 100);
+        await reader.catchUp(A, 100);
+        const block = store.raw(A, 100);
         expect(heldIn(block)).toBe(20);
         expect(block.coveredEnd).toEqual(at(19).add(1));
         expect(block.fetched.map((s) => s.length)).toEqual([10, 10]);
@@ -286,7 +295,7 @@ describe("Reader", () => {
           new framer.Frame(
             frame.map((k, s) => [
               k,
-              k === 2
+              k === A
                 ? new Series({
                     data: s.data,
                     dataType: s.dataType,
@@ -298,54 +307,54 @@ describe("Reader", () => {
             ]),
           ),
       });
-      await expect(read(new TimeRange(at(0), at(10)), 2)).rejects.toThrow(
+      await expect(read(new TimeRange(at(0), at(10)), A)).rejects.toThrow(
         new UnexpectedError(
-          "channel data_0 (2) has samples on clock 99, but the read brought no time " +
+          `channel data_0 (${A}) has samples on clock 99, but the read brought no time ` +
             "for that clock",
         ),
       );
       expect(fetches).toHaveLength(1);
-      expect(store.raw(2, 100).fetched).toEqual([]);
+      expect(store.raw(A, 100).fetched).toEqual([]);
     });
 
     it("should keep a paused channel's alignments when its neighbor on the clock is read", async () => {
       const { core, read } = createReader({ elapsed: 20 });
-      core.pause([2], TimeSpan.seconds(10));
+      core.pause([A], TimeSpan.seconds(10));
       core.advance(TimeSpan.seconds(10));
       const tr = new TimeRange(at(0), at(40));
       const bounds = (res: MultiSeries) => res.series.map((s) => s.alignmentBounds);
-      const paused = bounds(await read(tr, 2));
+      const paused = bounds(await read(tr, A));
       expect(paused).toEqual([
         { lower: coreAlignment(0), upper: coreAlignment(20) },
         { lower: coreAlignment(30), upper: coreAlignment(40) },
       ]);
-      expect(bounds(await read(tr, 3))).toEqual([
+      expect(bounds(await read(tr, B))).toEqual([
         { lower: coreAlignment(0), upper: coreAlignment(40) },
       ]);
-      expect(bounds(await read(tr, 2))).toEqual(paused);
+      expect(bounds(await read(tr, A))).toEqual(paused);
     });
 
     it("should keep one copy of the stamps of a clock two channels read", async () => {
       const { store, fetches, read } = createReader();
       const tr = new TimeRange(at(10), at(20));
-      await read(tr, 2);
-      const { bytes } = store.raw(1, 100);
-      await read(tr, 3);
-      expect(fetches.map((f) => f.keys)).toEqual([[2], [3]]);
-      expect(store.raw(1, 100).bytes).toBe(bytes);
-      const [data] = store.raw(3, 100).fetched;
-      const stamps = new MultiSeries([store.raw(1, 100).stampsOf(data)!]);
+      await read(tr, A);
+      const { bytes } = store.raw(INDEX, 100);
+      await read(tr, B);
+      expect(fetches.map((f) => f.keys)).toEqual([[A], [B]]);
+      expect(store.raw(INDEX, 100).bytes).toBe(bytes);
+      const [data] = store.raw(B, 100).fetched;
+      const stamps = new MultiSeries([store.raw(INDEX, 100).stampsOf(data)!]);
       expect(timestamps(stamps)).toEqual(expectedTimestamps(0, 66));
     });
 
     it("should keep the stamps of a clock read with its own channel once", async () => {
       const tr = new TimeRange(at(10), at(20));
       const alone = createReader();
-      await alone.read(tr, 1);
+      await alone.read(tr, INDEX);
       const { fetches, store, read } = createReader();
-      await Promise.all([read(tr, 2), read(tr, 1)]);
-      expect(fetches.map((f) => f.keys)).toEqual([[2, 1]]);
-      expect(store.raw(1, 100).bytes).toBe(alone.store.raw(1, 100).bytes);
+      await Promise.all([read(tr, A), read(tr, INDEX)]);
+      expect(fetches.map((f) => f.keys)).toEqual([[A, INDEX]]);
+      expect(store.raw(INDEX, 100).bytes).toBe(alone.store.raw(INDEX, 100).bytes);
     });
   });
 
@@ -354,7 +363,7 @@ describe("Reader", () => {
       "should back-fill %s in one Core read split at block edges",
       async (span) => {
         const { core, fetches, read } = createReader({ elapsed: span.seconds });
-        const res = await read(new TimeRange(at(0), core.now()), 2);
+        const res = await read(new TimeRange(at(0), core.now()), A);
         expect(fetches).toHaveLength(1);
         expect(res.length).toBe(span.seconds);
         res.series.forEach((s, i) => {
@@ -373,14 +382,14 @@ describe("Reader", () => {
     it("should fill only the blocks that hold samples from a block long before now", async () => {
       const now = at(300).add(TimeSpan.days(7));
       const { reader, store, fetches, read } = createReader({ now: () => now });
-      await reader.catchUp(2, 100);
+      await reader.catchUp(A, 100);
       const held = (ch: channel.Key) =>
         grid
           .tiles(new TimeRange(START, now), cacheBlock.RAW_LEVEL)
           .filter((i) => store.findRaw(ch, i) != null);
-      expect(held(2)).toEqual([100, 101, 102, 103, 104]);
-      expect(held(1)).toEqual([100, 101, 102, 103, 104]);
-      expect(await read(new TimeRange(START, at(299)), 2)).toHaveLength(300);
+      expect(held(A)).toEqual([100, 101, 102, 103, 104]);
+      expect(held(INDEX)).toEqual([100, 101, 102, 103, 104]);
+      expect(await read(new TimeRange(START, at(299)), A)).toHaveLength(300);
       expect(fetches.map(({ tr }) => tr)).toEqual([
         new TimeRange(START, TimeStamp.MAX),
       ]);
@@ -388,14 +397,14 @@ describe("Reader", () => {
 
     it("should merge into a later block that a read filled first", async () => {
       const { core, reader, store, read } = createReader({ elapsed: 100 });
-      await read(new TimeRange(at(70), at(80)), 1);
+      await read(new TimeRange(at(70), at(80)), INDEX);
       core.advance(TimeSpan.seconds(200));
-      await reader.catchUp(1, 100);
+      await reader.catchUp(INDEX, 100);
       const range = blockRange(101);
       const expected = expectedTimestamps(0, 300).filter(
         (t) => t >= range.start.valueOf() && t < range.end.valueOf(),
       );
-      const block = store.findRaw(1, 101);
+      const block = store.findRaw(INDEX, 101);
       expect(timestamps(new MultiSeries([...(block?.fetched ?? [])]))).toEqual(
         expected,
       );
@@ -417,11 +426,11 @@ describe("Reader", () => {
         },
       });
       const { core, reader, store, read } = setup;
-      const caught = reader.catchUp(1, 100);
+      const caught = reader.catchUp(INDEX, 100);
       await expect.poll(() => reads).toBe(1);
       core.advance(TimeSpan.seconds(20));
-      await read(new TimeRange(at(70), at(80)), 1);
-      const block = store.raw(1, 101);
+      await read(new TimeRange(at(70), at(80)), INDEX);
+      const block = store.raw(INDEX, 101);
       const newer = [block.coveredEnd, heldIn(block), block.sealed];
       gate.open();
       await caught;
@@ -436,8 +445,8 @@ describe("Reader", () => {
       });
       const tr = new TimeRange(at(60), at(70));
       // Points pins the blocks of its raw range before it fills them.
-      grid.tiles(tr, cacheBlock.RAW_LEVEL).forEach((i) => store.raw(1, i).pins++);
-      const res = await read(tr, 1);
+      grid.tiles(tr, cacheBlock.RAW_LEVEL).forEach((i) => store.raw(INDEX, i).pins++);
+      const res = await read(tr, INDEX);
       expect(timestamps(res)).toEqual(expectedTimestamps(0, 132));
     });
 
@@ -447,20 +456,20 @@ describe("Reader", () => {
       });
       const tr = new TimeRange(at(60), at(70));
       const tiles = grid.tiles(tr, cacheBlock.RAW_LEVEL);
-      tiles.forEach((i) => store.raw(2, i).pins++);
-      await read(tr, 2);
+      tiles.forEach((i) => store.raw(A, i).pins++);
+      await read(tr, A);
       tiles.forEach((i) => {
-        const [data] = store.findRaw(2, i)?.fetched ?? [];
+        const [data] = store.findRaw(A, i)?.fetched ?? [];
         expect(data).toBeDefined();
-        expect(store.findRaw(1, i)?.stampsOf(data)).toBeDefined();
+        expect(store.findRaw(INDEX, i)?.stampsOf(data)).toBeDefined();
       });
     });
 
     it("should evict the blocks of a back-fill past the budget once it lands", async () => {
       const store = new cacheStore.Store({ budget: Size.bytes(1) });
       const { core, reader } = createReader({ elapsed: 600, store });
-      await reader.fill(new TimeRange(at(0), core.now()), 2);
-      const cached = [1, 2]
+      await reader.fill(new TimeRange(at(0), core.now()), A);
+      const cached = [INDEX, A]
         .flatMap((ch) =>
           Array.from({ length: 12 }, (_, i) => store.findRaw(ch, 100 + i)),
         )
@@ -476,7 +485,7 @@ describe("Reader", () => {
       const answer = (frame: framer.Frame): framer.Frame =>
         frame.map((k, s) => [
           k,
-          state.converted && k === 2 ? s.convert(DataType.FLOAT64) : s,
+          state.converted && k === A ? s.convert(DataType.FLOAT64) : s,
         ]);
       return { state, answer };
     };
@@ -484,10 +493,10 @@ describe("Reader", () => {
     it("should keep both types when a fetch changes the data type", async () => {
       const { state, answer } = createConversion();
       const { core, fetches, read } = createReader({ elapsed: 30, answer });
-      await read(new TimeRange(at(0), at(30)), 2);
+      await read(new TimeRange(at(0), at(30)), A);
       state.converted = true;
       core.advance(TimeSpan.seconds(10));
-      const res = await read(new TimeRange(at(0), at(40)), 2);
+      const res = await read(new TimeRange(at(0), at(40)), A);
       expect(fetches.map(({ tr }) => tr)).toEqual([
         blockRange(100),
         new TimeRange(at(29), blockRange(100).end),
@@ -501,13 +510,13 @@ describe("Reader", () => {
     it("should keep cached blocks when a fetch changes the data type", async () => {
       const { state, answer } = createConversion();
       const { reader, store, fetches, read } = createReader({ answer });
-      await read(new TimeRange(at(0), at(30)), 2);
-      const kept = store.findRaw(2, 100);
+      await read(new TimeRange(at(0), at(30)), A);
+      const kept = store.findRaw(A, 100);
       state.converted = true;
       const tr = new TimeRange(at(0), at(100));
-      await reader.fill(tr, 2);
-      expect(store.findRaw(2, 100)).toBe(kept);
-      const res = await read(tr, 2);
+      await reader.fill(tr, A);
+      expect(store.findRaw(A, 100)).toBe(kept);
+      const res = await read(tr, A);
       expect(fetches.map(({ tr }) => tr)).toEqual([blockRange(100), blockRange(101)]);
       expect(res.series.map((s) => s.dataType)).toEqual([
         DataType.FLOAT32,
@@ -522,10 +531,10 @@ describe("Reader", () => {
       const { fetches, read } = createReader({
         batchDebounce: TimeSpan.milliseconds(30),
       });
-      const pending = [read(new TimeRange(at(0), at(1)), 2)];
+      const pending = [read(new TimeRange(at(0), at(1)), A)];
       for (let i = 1; i <= 5; i++) {
         await sleep.sleep(TimeSpan.milliseconds(10));
-        pending.push(read(new TimeRange(at(i * 70), at(i * 70 + 1)), 2));
+        pending.push(read(new TimeRange(at(i * 70), at(i * 70 + 1)), A));
       }
       // A timer reset by each read would still be waiting for 30ms of silence.
       expect(fetches.length).toBeGreaterThan(0);
@@ -539,9 +548,9 @@ describe("Reader", () => {
         before: gate.wait,
       });
       const tr = new TimeRange(at(10), at(20));
-      const first = read(tr, 2);
+      const first = read(tr, A);
       await expect.poll(() => fetches.length).toBe(1);
-      const second = read(tr, 2);
+      const second = read(tr, A);
       await sleep.sleep(TimeSpan.milliseconds(30));
       gate.open();
       expect((await first).series).toEqual((await second).series);
@@ -554,11 +563,11 @@ describe("Reader", () => {
         batchDebounce: TimeSpan.milliseconds(20),
         before: gate.wait,
       });
-      const caught = reader.catchUp(2, 100);
+      const caught = reader.catchUp(A, 100);
       await expect.poll(() => fetches.length).toBe(1);
       // The catch-up fills block 101 but holds no request for it, so the read of block
       // 101 queues a fetch of its own.
-      const later = read(new TimeRange(at(70), at(80)), 2);
+      const later = read(new TimeRange(at(70), at(80)), A);
       gate.open();
       (await caught)();
       expect(await later).toHaveLength(66);
@@ -570,7 +579,7 @@ describe("Reader", () => {
     it("should give fetched series the Core's alignment", async () => {
       const { read } = createReader();
       const tr = new TimeRange(at(70), at(80));
-      const [index, data] = await Promise.all([read(tr, 1), read(tr, 2)]);
+      const [index, data] = await Promise.all([read(tr, INDEX), read(tr, A)]);
       expect(index.series.map((s) => s.alignment)).toEqual([coreAlignment(66)]);
       expect(data.series.map((s) => s.alignment)).toEqual([coreAlignment(66)]);
       expect(timestamps(index)[0]).toEqual(at(66).valueOf());
@@ -578,9 +587,9 @@ describe("Reader", () => {
 
     it("should keep the Core's alignments in a tail fetch", async () => {
       const { core, read } = createReader({ elapsed: 30 });
-      const first = await read(new TimeRange(at(0), at(30)), 1);
+      const first = await read(new TimeRange(at(0), at(30)), INDEX);
       core.advance(TimeSpan.seconds(10));
-      const res = await read(new TimeRange(at(0), at(40)), 1);
+      const res = await read(new TimeRange(at(0), at(40)), INDEX);
       expect(res.series.map((s) => s.alignment)).toEqual([
         coreAlignment(0),
         coreAlignment(30),
@@ -590,11 +599,11 @@ describe("Reader", () => {
 
     it("should align a channel's tail with the samples of its clock", async () => {
       const { core, read } = createReader({ elapsed: 30 });
-      await read(new TimeRange(at(0), at(30)), 2);
+      await read(new TimeRange(at(0), at(30)), A);
       core.advance(TimeSpan.seconds(10));
       const tr = new TimeRange(at(0), at(40));
-      const data = await read(tr, 2);
-      const index = await read(tr, 1);
+      const data = await read(tr, A);
+      const index = await read(tr, INDEX);
       expect(data.series.map((s) => s.alignmentBounds)).toEqual([
         { lower: coreAlignment(0), upper: coreAlignment(30) },
         { lower: coreAlignment(30), upper: coreAlignment(40) },
@@ -614,8 +623,8 @@ describe("Reader", () => {
     it("should fail only the reads whose fetch failed", async () => {
       const { reader } = createReader({ before: failBlock(101) });
       const [ok, bad] = await Promise.allSettled([
-        reader.fill(new TimeRange(at(10), at(20)), 2),
-        reader.fill(new TimeRange(at(70), at(80)), 3),
+        reader.fill(new TimeRange(at(10), at(20)), A),
+        reader.fill(new TimeRange(at(70), at(80)), B),
       ]);
       expect(ok.status).toBe("fulfilled");
       expect(bad).toEqual({ status: "rejected", reason: new Error("read exploded") });
@@ -632,10 +641,10 @@ describe("Reader", () => {
         },
       });
       // A covered block 101 splits the read into two fetches.
-      await reader.fill(new TimeRange(at(70), at(80)), 2);
+      await reader.fill(new TimeRange(at(70), at(80)), A);
       gated = true;
       let settled = false;
-      const read = reader.fill(new TimeRange(at(10), at(140)), 2).finally(() => {
+      const read = reader.fill(new TimeRange(at(10), at(140)), A).finally(() => {
         settled = true;
       });
       await sleep.sleep(TimeSpan.milliseconds(100));
@@ -647,16 +656,16 @@ describe("Reader", () => {
     it("should read each channel alone when a read of several fails", async () => {
       const { read, fetches } = createReader({
         before: async ({ keys }) => {
-          if (keys.includes(3)) throw new Error("read exploded");
+          if (keys.includes(B)) throw new Error("read exploded");
         },
       });
       const tr = new TimeRange(at(10), at(20));
-      const [ok, bad] = await Promise.allSettled([read(tr, 2), read(tr, 3)]);
+      const [ok, bad] = await Promise.allSettled([read(tr, A), read(tr, B)]);
       expect(ok.status).toBe("fulfilled");
       expect(bad).toEqual({ status: "rejected", reason: new Error("read exploded") });
       expect(fetches.map(({ keys }) => [...keys].sort())).toEqual([
-        [2, 3],
-        ...[[2], [3]].map((keys) => expect.arrayContaining(keys)),
+        [A, B],
+        ...[[A], [B]].map((keys) => expect.arrayContaining(keys)),
       ]);
     });
 
@@ -667,7 +676,7 @@ describe("Reader", () => {
         },
       });
       const tr = new TimeRange(at(10), at(20));
-      const results = await Promise.allSettled([read(tr, 2), read(tr, 3)]);
+      const results = await Promise.allSettled([read(tr, A), read(tr, B)]);
       const reason = new Unreachable({ message: "Core is down" });
       expect(results).toEqual([
         { status: "rejected", reason },
@@ -679,8 +688,8 @@ describe("Reader", () => {
     it("should refetch a block whose fetch failed", async () => {
       const { reader, fetches } = createReader({ before: failBlock(100) });
       const tr = new TimeRange(at(10), at(20));
-      await expect(reader.fill(tr, 2)).rejects.toThrow("read exploded");
-      await expect(reader.fill(tr, 2)).rejects.toThrow("read exploded");
+      await expect(reader.fill(tr, A)).rejects.toThrow("read exploded");
+      await expect(reader.fill(tr, A)).rejects.toThrow("read exploded");
       expect(fetches).toHaveLength(2);
     });
 
@@ -705,7 +714,7 @@ describe("Reader", () => {
         fetchTimeout: TimeSpan.milliseconds(50),
         before: hang(100),
       });
-      const hung = reader.fill(new TimeRange(at(10), at(20)), 2);
+      const hung = reader.fill(new TimeRange(at(10), at(20)), A);
       await expect(hung).rejects.toSatisfy((e) => Unreachable.matches(e));
       await expect(hung).rejects.toThrow(
         `block read for ${blockRange(100).toString()} timed out after 50ms`,
@@ -718,9 +727,11 @@ describe("Reader", () => {
         fetchTimeout: TimeSpan.milliseconds(50),
         beforeRetrieve: async () => await new Promise<never>(() => {}),
       });
-      const hung = reader.fill(new TimeRange(at(10), at(20)), 2);
+      const hung = reader.fill(new TimeRange(at(10), at(20)), A);
       await expect(hung).rejects.toSatisfy((e) => Unreachable.matches(e));
-      await expect(hung).rejects.toThrow("retrieve of channels 2 timed out after 50ms");
+      await expect(hung).rejects.toThrow(
+        `retrieve of channels ${A} timed out after 50ms`,
+      );
       expect(fetches).toHaveLength(0);
     });
 
@@ -731,11 +742,11 @@ describe("Reader", () => {
         fetchTimeout: TimeSpan.milliseconds(50),
         before: gate.wait,
       });
-      const late = reader.fill(new TimeRange(at(10), at(20)), 2);
+      const late = reader.fill(new TimeRange(at(10), at(20)), A);
       await expect(late).rejects.toSatisfy((e) => Unreachable.matches(e));
       gate.open();
       await sleep.sleep(TimeSpan.milliseconds(10));
-      expect(store.raw(2, 100).coveredEnd).toEqual(blockRange(100).start);
+      expect(store.raw(A, 100).coveredEnd).toEqual(blockRange(100).start);
     });
 
     it("should serve other blocks while a fetch hangs", async () => {
@@ -744,9 +755,9 @@ describe("Reader", () => {
         fetchTimeout: TimeSpan.seconds(5),
         before: hang(100),
       });
-      const hung = reader.fill(new TimeRange(at(10), at(20)), 2);
+      const hung = reader.fill(new TimeRange(at(10), at(20)), A);
       await sleep.sleep(TimeSpan.milliseconds(30));
-      expect(await read(new TimeRange(at(70), at(80)), 3)).toHaveLength(66);
+      expect(await read(new TimeRange(at(70), at(80)), B)).toHaveLength(66);
       await reader.close();
       await expect(hung).rejects.toThrow(UnexpectedError);
       await expect(hung).rejects.toThrow("telemetry reader is closed");
@@ -756,7 +767,7 @@ describe("Reader", () => {
   describe("close", () => {
     it("should reject pending reads", async () => {
       const { reader } = createReader({ batchDebounce: TimeSpan.seconds(10) });
-      const pending = reader.fill(new TimeRange(at(10), at(20)), 2);
+      const pending = reader.fill(new TimeRange(at(10), at(20)), A);
       await sleep.sleep(TimeSpan.milliseconds(5));
       await reader.close();
       await expect(pending).rejects.toThrow(UnexpectedError);
@@ -766,7 +777,7 @@ describe("Reader", () => {
     it("should reject reads issued after close", async () => {
       const { reader } = createReader();
       await reader.close();
-      await expect(reader.fill(new TimeRange(at(10), at(20)), 2)).rejects.toThrow(
+      await expect(reader.fill(new TimeRange(at(10), at(20)), A)).rejects.toThrow(
         "telemetry reader is closed",
       );
     });
@@ -781,7 +792,7 @@ describe("Reader", () => {
           await gate.wait();
         },
       });
-      const read = reader.fill(new TimeRange(at(10), at(20)), 2);
+      const read = reader.fill(new TimeRange(at(10), at(20)), A);
       await expect.poll(() => retrieving).toBe(true);
       await reader.close();
       gate.open();
@@ -796,32 +807,23 @@ describe("Reader", () => {
         batchDebounce: TimeSpan.milliseconds(10),
         before: gate.wait,
       });
-      const hung = reader.fill(new TimeRange(at(10), at(20)), 2);
+      const hung = reader.fill(new TimeRange(at(10), at(20)), A);
       await expect.poll(() => fetches.length).toBe(1);
       await reader.close();
       await expect(hung).rejects.toThrow(UnexpectedError);
       await expect(hung).rejects.toThrow("telemetry reader is closed");
       gate.open();
       await sleep.sleep(TimeSpan.milliseconds(10));
-      expect(store.raw(2, 100).covers(blockRange(100))).toBe(false);
+      expect(store.raw(A, 100).covers(blockRange(100))).toBe(false);
     });
   });
 
   describe("Core", () => {
     it("should cover a span the Core answers with no data after one fetch", async () => {
       const client = createTestClient();
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const data = await newStoredChannel(client, DataType.FLOAT32);
       const start = TimeStamp.now().sub(TimeSpan.minutes(5));
-      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      await client.write(start, { time: [start], [data.key]: [1] });
       const fetched: framer.Frame[] = [];
       const store = new cacheStore.Store();
       const reader = new cacheReader.Reader({
@@ -843,23 +845,14 @@ describe("Reader", () => {
 
     it("should seal only the blocks that the channel's samples pass", async () => {
       const client = createTestClient();
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const data = await newStoredChannel(client, DataType.FLOAT32);
       const first = cacheBlock.rawTile(TimeStamp.now().sub(TimeSpan.minutes(10)));
       // One sample per second from 5 seconds into the first block to inside the third.
       const times = Array.from({ length: 146 }, (_, i) =>
         blockRange(first).start.add(TimeSpan.seconds(5 + i)),
       );
       await client.write(times[0], {
-        [time.key]: times,
+        time: times,
         [data.key]: times.map((_, i) => i),
       });
       const store = new cacheStore.Store();

@@ -10,30 +10,14 @@
 import { box } from "@synnaxlabs/x";
 import { act, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
 
-import { aether } from "@/aether/aether";
-import { renderHook } from "@/testutil";
+import { aetherTest, renderHook } from "@/testutil";
 import { Eraser } from "@/vis/eraser";
 import { eraser } from "@/vis/eraser/aether";
 
-type State = z.infer<typeof eraser.eraserStateZ>;
-
 const REGION = box.construct(10, 20, 100, 50);
 
-// Stands in for the worker component and records each state it gets.
-const record = () => {
-  const states: State[] = [];
-  class Recorder extends aether.Leaf<typeof eraser.eraserStateZ> {
-    static readonly TYPE = eraser.Eraser.TYPE;
-    override schema = eraser.eraserStateZ;
-
-    override afterUpdate(): void {
-      states.push(this.state);
-    }
-  }
-  return { states, registry: { [Recorder.TYPE]: Recorder } };
-};
+const record = () => aetherTest.createRecorder(eraser.Eraser.TYPE, eraser.eraserStateZ);
 
 describe("Eraser.use", () => {
   it("should send the region to erase", async () => {

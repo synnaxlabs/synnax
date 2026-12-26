@@ -352,6 +352,7 @@ class TestPlist:
             "/repo/scripts/agent/pr_watch.py",
         ]
         assert agent["KeepAlive"] is True
+        assert agent["ProcessType"] == "Standard"
         assert agent["EnvironmentVariables"]["SYNNAX_AGENT_CACHE"] == str(tmp_path)
         assert agent["StandardErrorPath"] == str(tmp_path / "watch.log")
 

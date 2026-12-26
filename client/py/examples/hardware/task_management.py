@@ -22,9 +22,9 @@ Key features demonstrated:
 
 Before running this example:
 1. Start the Modbus simulator server:
-   uv run python driver/modbus/dev/server.py
+   uv run python examples/modbus/server.py
 
-2. Connect the Modbus device in Synnax Console:
+2. Connect the Modbus server in the Synnax Console:
    - Host: localhost (127.0.0.1)
    - Port: 5020
    - Name: "Modbus Server"

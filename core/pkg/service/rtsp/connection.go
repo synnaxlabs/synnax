@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	xtls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -218,14 +219,16 @@ type stream struct {
 	once sync.Once
 }
 
-// play connects with c and starts the stream at path. Its error, and that of the
-// stream, is a driver.Failure for a cause that the user can fix, and matches
+// play connects with c and starts the stream at path, whose frames get their times from
+// clock. No other stream may use clock until this one closes. Its error, and that of
+// the stream, is a driver.Failure for a cause that the user can fix, and matches
 // driver.ErrTemporary for one that can clear on its own. The caller must close the
 // stream.
 func (c connection) play(
 	ctx context.Context,
 	path string,
 	timeout time.Duration,
+	clock *telem.MonoClock,
 ) (_ *stream, err error) {
 	runCtx, stop := context.WithCancel(ctx)
 	client, u, err := c.open(runCtx, path, timeout)
@@ -262,7 +265,7 @@ func (c connection) play(
 	if _, err = client.Setup(desc.BaseURL, media, 0, 0); err != nil {
 		return nil, c.failure(path, err)
 	}
-	client.OnPacketRTP(media, forma, s.receive(runCtx, asm))
+	client.OnPacketRTP(media, forma, s.receive(runCtx, asm, clock))
 	// A camera can send video before it answers the request to play. The client reads
 	// both in order, so the task must read frames before the answer arrives.
 	go func() {
@@ -281,7 +284,11 @@ func (c connection) play(
 
 // receive returns the callback that adds the packets of s to asm. The client calls it
 // from one goroutine, which ends before the client does.
-func (s *stream) receive(ctx context.Context, asm *assembler) func(*rtp.Packet) {
+func (s *stream) receive(
+	ctx context.Context,
+	asm *assembler,
+	clock *telem.MonoClock,
+) func(*rtp.Packet) {
 	return func(pkt *rtp.Packet) {
 		if s.err != nil {
 			return
@@ -294,6 +301,10 @@ func (s *stream) receive(ctx context.Context, asm *assembler) func(*rtp.Packet) 
 		}
 		if res.sample == nil && res.skipped == "" {
 			return
+		}
+		// A busy task holds the frame back below, so its time is taken here.
+		if res.sample != nil {
+			res.arrived = clock.Now()
 		}
 		// This fails only when the task closes the stream.
 		if err := s.room.Acquire(ctx, int64(len(res.sample))); err != nil {

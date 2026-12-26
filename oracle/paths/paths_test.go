@@ -235,8 +235,8 @@ var _ = Describe("Paths", func() {
 
 	Describe("Version", func() {
 		It("Should parse a version name", func() {
-			Expect(MustBeOk(paths.Version("v0"))).To(Equal(0))
-			Expect(MustBeOk(paths.Version("v12"))).To(Equal(12))
+			Expect(MustBeOK(paths.Version("v0"))).To(Equal(0))
+			Expect(MustBeOK(paths.Version("v12"))).To(Equal(12))
 		})
 
 		DescribeTable("Should reject a name that is not a version", func(name string) {
@@ -274,7 +274,7 @@ var _ = Describe("Paths", func() {
 
 	Describe("VersionsDir", func() {
 		It("Should return the chain directory for a live resource schema", func() {
-			dir := MustBeOk(paths.VersionsDir("schemas/synnax/channel.oracle"))
+			dir := MustBeOK(paths.VersionsDir("schemas/synnax/channel.oracle"))
 			Expect(dir).To(Equal("schemas/synnax/versions/channel"))
 		})
 

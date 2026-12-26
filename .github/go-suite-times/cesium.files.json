@@ -65,7 +65,6 @@
     "drop_orphan_check_test.go": 1.1,
     "drop_pin_check_test.go": 0.5,
     "drop_writer_check_test.go": 0.8,
-    "early_stamps_model_check_test.go": 202.6,
     "engine_fault_test.go": 9.1,
     "engine_stop_test.go": 0.0,
     "errors_test.go": 0.2,

@@ -11,7 +11,7 @@ import { TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError } from "@/index";
-import { createTestClient, newIndexedPair, newVirtualChannel } from "@/testutil";
+import { createTestClient, newStoredChannel, newVirtualChannel } from "@/testutil";
 
 const client = createTestClient();
 
@@ -24,11 +24,14 @@ const KEY_TEXTS = [
 
 describe.each(KEY_TEXTS)("Check: a lookup by $name", ({ text }) => {
   it("should refuse a read, alone and beside a channel it finds", async () => {
-    const [index, data] = await newIndexedPair(client);
+    const [other, data] = await Promise.all([
+      newStoredChannel(client),
+      newStoredChannel(client),
+    ]);
     const start = TimeStamp.seconds(1);
-    await client.write(start, { [index.key]: [start], [data.key]: [1] });
+    await client.write(start, { time: [start], [data.key]: [1] });
     const ref = text(data.key);
-    for (const lookups of [[ref], [index.key, ref]]) {
+    for (const lookups of [[ref], [other.key, ref]]) {
       const read = client.read(TimeRange.MAX, lookups);
       await expect(read).rejects.toThrow(NotFoundError);
       await expect(read).rejects.toThrow(`${ref} does not exist`);

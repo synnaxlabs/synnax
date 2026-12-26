@@ -440,7 +440,7 @@ func (e *errorListener) SyntaxError(
 	if e.position != nil {
 		line, column = e.position(line, column)
 	}
-	d := codes.Syntax.Atf(nil, "%s", msg).WithRange(
+	d := codes.Syntax.Atf(nil, "%s", trimExpected(msg)).WithRange(
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column + 1)},
 	)
@@ -448,6 +448,19 @@ func (e *errorListener) SyntaxError(
 		d = d.WithNote(hint)
 	}
 	e.Add(d)
+}
+
+// maxExpected is the most expected tokens that a syntax error lists.
+const maxExpected = 3
+
+// trimExpected removes the set of expected tokens from an ANTLR message when it has
+// more than maxExpected. Such a set names most of the grammar and hides the problem.
+func trimExpected(msg string) string {
+	at := strings.LastIndex(msg, " expecting {")
+	if at < 0 || strings.Count(msg[at:], ", ") < maxExpected {
+		return msg
+	}
+	return msg[:at]
 }
 
 // pathHint returns the hint to quote the dotted name around the offending token when

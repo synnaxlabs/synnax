@@ -274,12 +274,13 @@ func (s *Service) PrepareImport(
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	readable, err := s.rbac.NewEnforcer(s.db).
-		Allowed(ctx, auth.GetSubject(ctx), access.ActionRetrieve)
+	rights, err := s.rbac.NewEnforcer(s.db).Rights(ctx, auth.GetSubject(ctx))
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	return s.bundle.Decode(ctx, req, filename, readable)
+	return s.bundle.Decode(
+		ctx, req, filename, rights.Allowed(access.ActionRetrieve), rights.Allows,
+	)
 }
 
 // Import imports the bundle that PrepareImport decoded into a new project.

@@ -51,7 +51,7 @@ var _ = Describe(
 				Start:          start,
 				Sync:           new(true),
 				Authorities:    []control.Authority{10},
-				ControlSubject: control.Subject{Name: name, Key: name},
+				ControlSubject: control.Subject{Name: name},
 			}))
 		}
 		write := func(

@@ -16,6 +16,7 @@ from framework.utils import (
     assert_envelope,
     assert_link_format,
     create_channel,
+    create_virtual_channels,
     get_fixture_path,
 )
 from x import random_name
@@ -47,14 +48,10 @@ class TableLifecycle(ConsoleCase):
         super().teardown()
 
     def setup_channels(self) -> None:
-        """Create test channels for value cell telemetry."""
+        """Create test channels for readout cell telemetry."""
         self.data_name = f"table_test_data_{self.suffix}"
 
-        create_channel(
-            self.client,
-            self.data_name,
-            data_type=sy.DataType.FLOAT32,
-        )
+        create_channel(self.client, self.data_name)
 
     def run(self) -> None:
         """Run all table lifecycle tests."""
@@ -66,6 +63,7 @@ class TableLifecycle(ConsoleCase):
         self.test_add_rows_and_columns(table)
         self.test_delete_rows_and_columns(table)
         self.test_add_redlines(table)
+        self.test_show_sparkline(table)
 
         # Save link + name, then close
         self.main_table_link = table.copy_link()
@@ -97,7 +95,7 @@ class TableLifecycle(ConsoleCase):
             self.test_delete_removes_full_row(interaction)
             self.test_delete_removes_full_col(interaction)
             self.test_copy_paste_in_bounds(interaction)
-            self.test_copy_paste_value_variant(interaction)
+            self.test_copy_paste_readout_variant(interaction)
             self.test_paste_grows_table(interaction)
             self.test_undo_redo_add_row(interaction)
             self.test_undo_redo_text_edit(interaction)
@@ -107,12 +105,15 @@ class TableLifecycle(ConsoleCase):
             self.test_move_col_via_drag(interaction)
             self.test_edit_toggle_gates_editing(interaction)
             self.test_multi_cell_variant_swap(interaction)
+            self.test_drop_cell_type(interaction)
             self.test_multi_cell_color_grouping(interaction)
             self.test_multi_cell_mixed_and_selection_recolor(interaction)
             self.test_multi_cell_level_bulk_apply(interaction)
             self.test_multi_cell_level_empty_when_disagreed(interaction)
+            self.test_paste_properties(interaction)
         finally:
             interaction.close()
+        self.test_command_from_cell()
 
         self.client.channels.delete(self.data_name)
 
@@ -158,8 +159,8 @@ class TableLifecycle(ConsoleCase):
         )
 
     def test_add_redlines(self, table: Table) -> None:
-        """Test setting a channel on a value cell and adding redlines."""
-        self.log("Testing add redlines to value cell")
+        """Test setting a channel on a readout cell and adding redlines."""
+        self.log("Testing add redlines to readout cell")
 
         table.set_cell_channel(self.data_name, row=1, col=0)
         assert table.has_channel(self.data_name, row=1, col=0), (
@@ -172,6 +173,17 @@ class TableLifecycle(ConsoleCase):
         assert thresholds == ["10", "90"], (
             f"Thresholds should be ['10', '90'], got {thresholds}"
         )
+
+    def test_show_sparkline(self, table: Table) -> None:
+        """Test showing a sparkline in a readout cell and moving its number."""
+        self.log("Testing sparkline in readout cell")
+
+        table.show_sparkline(row=1, col=0)
+        table.expect_value_position(row=1, col=0, position="Left")
+        table.set_value_position(row=1, col=0, position="Bottom right")
+        # Another cell takes the form, so the first one reads its stored settings.
+        table.select_cell(0, 0)
+        table.expect_value_position(row=1, col=0, position="Bottom right")
 
     def test_open_table_from_resources(self) -> None:
         """Test opening a table by double-clicking in the project resources toolbar."""
@@ -315,7 +327,7 @@ class TableLifecycle(ConsoleCase):
         assert table.get_column_count() == cols_before
 
     def test_delete_clears_cell_variant(self, table: Table) -> None:
-        """Test that Delete on a Value cell resets it to the default Text variant."""
+        """Test that Delete on a readout cell resets it to the default Text variant."""
         self.log("Testing Delete key clears cell variant")
         table.set_cell_channel(self.data_name, row=0, col=0)
         assert table.has_channel(self.data_name, row=0, col=0), (
@@ -401,12 +413,12 @@ class TableLifecycle(ConsoleCase):
             "Source row must remain untouched after paste"
         )
 
-    def test_copy_paste_value_variant(self, table: Table) -> None:
-        """Test that copy/paste carries a value cell's variant + channel onto
+    def test_copy_paste_readout_variant(self, table: Table) -> None:
+        """Test that copy/paste carries a readout cell's variant + channel onto
         a previously-text destination cell. Exercises the Aether
         register/unregister path on the destination because the Spec.Cell
-        component swaps from Text to Value mid-render."""
-        self.log("Testing copy/paste of a value-variant cell")
+        component swaps from Text to Readout mid-render."""
+        self.log("Testing copy/paste of a readout cell")
         # The grid is left in some prior shape by earlier interaction tests;
         # normalize to a clean 2x2 of text cells before seeding the source.
         while table.get_row_count() < 2:
@@ -431,11 +443,11 @@ class TableLifecycle(ConsoleCase):
             f"paste, got '{table.get_cell_channel(1, 0)}'"
         )
         assert table.has_channel(self.data_name, row=0, col=0), (
-            "Source (0,0) must remain a value cell after copy"
+            "Source (0,0) must remain a readout cell after copy"
         )
 
         # Reset (0,0) and (1,0) back to text so the rest of the interaction
-        # suite can dblclick them into edit mode. A value cell's dblclick is
+        # suite can dblclick them into edit mode. A readout cell's dblclick is
         # a no-op, so any keyboard input that follows leaks to the document
         # and fires console shortcuts (notably opening nav drawers).
         for r in (0, 1):
@@ -565,13 +577,17 @@ class TableLifecycle(ConsoleCase):
         add_row_btn.wait_for(state="visible", timeout=5000)
         add_col_btn.wait_for(state="visible", timeout=5000)
 
+        table.expect_indicators(visible=True)
+
         table.toggle_editing()
         add_row_btn.wait_for(state="hidden", timeout=5000)
         add_col_btn.wait_for(state="hidden", timeout=5000)
+        table.expect_indicators(visible=False)
 
-        # While editing is off, attempting the Delete shortcut on a selected
-        # row must be a no-op since the gate sits inside the trigger callback.
+        # The gate sits inside the callback of the Delete shortcut, so show the
+        # indicators and press the key on a whole row.
         rows_before = table.get_row_count()
+        table.show_indicators()
         table.select_row_via_header(0)
         table.delete_selected()
         assert table.get_row_count() == rows_before, (
@@ -581,6 +597,57 @@ class TableLifecycle(ConsoleCase):
         table.toggle_editing()
         add_row_btn.wait_for(state="visible", timeout=5000)
         add_col_btn.wait_for(state="visible", timeout=5000)
+
+    def test_command_from_cell(self) -> None:
+        """Test that a switch cell takes control, commands a channel, follows the state
+        that comes back, and returns control.
+        """
+        self.log("Testing commands from a switch cell")
+        command, state = create_virtual_channels(
+            self.client,
+            [
+                (f"table_test_cmd_{self.suffix}", sy.DataType.UINT8),
+                (f"table_test_state_{self.suffix}", sy.DataType.UINT8),
+            ],
+        )
+        table = self.console.pages.create(Table, f"Control Test {self.suffix}")
+        self._cleanup_pages.append(table.page_name)
+        try:
+            table.set_cell_control("Switch", command=command.name, state=state.name)
+            table.toggle_editing()
+            switch = table.get_cell_switch()
+            icon = table.get_own_control_icon()
+            expect(icon).to_have_count(0)
+            with (
+                self.client.open_streamer(command.name) as commands,
+                self.client.open_writer(sy.TimeStamp.now(), state.name) as device,
+            ):
+
+                def expect_command(want: int) -> None:
+                    frame = commands.read(timeout=5)
+                    assert frame is not None, f"Expected command {want}, got none"
+                    sent = frame[command.name].to_numpy().tolist()
+                    assert sent == [want], f"Expected command {want}, got {sent}"
+
+                # No state has come back yet, so the click asks which command to send.
+                switch.click()
+                table.choose_command("On")
+                expect_command(1)
+                expect(icon).to_be_visible()
+                device.write(state.name, 1)
+                expect(switch).to_be_checked()
+
+                switch.click()
+                expect_command(0)
+                device.write(state.name, 0)
+                expect(switch).not_to_be_checked()
+
+            icon.click()
+            expect(icon).to_have_count(0)
+            table.toggle_editing()
+        finally:
+            table.close()
+            self.client.channels.delete([command.key, state.key])
 
     def test_undo_redo_text_edit(self, table: Table) -> None:
         """Test that Cmd+Z reverts a text edit and Cmd+Shift+Z re-applies it.
@@ -607,8 +674,8 @@ class TableLifecycle(ConsoleCase):
         )
 
     def test_multi_cell_variant_swap(self, table: Table) -> None:
-        """Test that the toolbar's Variant dropdown swaps every selected cell's
-        variant when 2+ cells are selected."""
+        """Test that a click on the cells tab changes the type of every selected
+        cell."""
         self.log("Testing multi-cell variant swap via toolbar")
         while table.get_row_count() < 1:
             table.add_row()
@@ -623,21 +690,51 @@ class TableLifecycle(ConsoleCase):
             "Toolbar breadcrumb should report 2-cell selection before variant swap"
         )
 
-        table.set_toolbar_variant("Value")
+        table.set_toolbar_variant("Readout")
 
         table.select_cell(0, 0)
-        assert table.get_toolbar_variant() == "Value", (
-            "Cell (0,0) variant should be 'Value' after multi-cell swap"
+        assert table.get_toolbar_variant() == "Readout", (
+            "Cell (0,0) variant should be 'Readout' after multi-cell swap"
         )
         table.select_cell(0, 1)
-        assert table.get_toolbar_variant() == "Value", (
-            "Cell (0,1) variant should be 'Value' after multi-cell swap"
+        assert table.get_toolbar_variant() == "Readout", (
+            "Cell (0,1) variant should be 'Readout' after multi-cell swap"
         )
 
         # Restore so the next test starts from text cells.
         for c in (0, 1):
             table.select_cell(0, c)
             table.delete_selected()
+
+    def test_drop_cell_type(self, table: Table) -> None:
+        """Test that a type dragged from the cells tab changes the cell it lands on."""
+        self.log("Testing a drop of a cell type")
+        table.drop_cell_type("Button", row=0, col=0)
+        table.select_cell(0, 0)
+        assert table.get_toolbar_variant() == "Button", (
+            f"Cell (0,0) should be a button, got '{table.get_toolbar_variant()}'"
+        )
+        table.undo()
+        assert table.get_toolbar_variant() == "Text", (
+            f"Undo should bring the text cell back, got '{table.get_toolbar_variant()}'"
+        )
+
+    def test_paste_properties(self, table: Table) -> None:
+        """Test that pasted properties style a whole block and keep its text."""
+        self.log("Testing copy and paste of cell properties")
+        table.set_cell_text(0, 1, "target")
+        table.select_cell(0, 0)
+        table.shift_select_cell(1, 0)
+        table.open_style()
+        table.colors.set("Fill", "ffa500")
+        for row in (0, 1):
+            table.expect_fill(row, 0, (255, 165, 0))
+        table.copy_properties(0, 0)
+        table.select_cell(0, 1)
+        table.paste_properties()
+        for row in (0, 1):
+            table.expect_fill(row, 1, (255, 165, 0))
+        table.expect_cell_text(0, 1, "target")
 
     def test_multi_cell_color_grouping(self, table: Table) -> None:
         """Test that the multi-cell toolbar sets a fill on cells that store no color,
@@ -655,7 +752,7 @@ class TableLifecycle(ConsoleCase):
         assert table.get_toolbar_cell_count() == 2, (
             "Toolbar breadcrumb should report 2-cell selection before color check"
         )
-        table.layout.show_visualization_toolbar()
+        table.open_style()
         swatches = table.colors.selection_swatches()
         expect(table.colors.field("Fill")).to_be_visible()
         expect(swatches).to_have_count(0)
@@ -677,6 +774,7 @@ class TableLifecycle(ConsoleCase):
 
         table.select_cell(0, 0)
         table.shift_select_cell(0, 2)
+        table.open_style()
         colors.set("Fill", "ff0000")
         table.select_cell(0, 1)
         table.shift_select_cell(0, 2)

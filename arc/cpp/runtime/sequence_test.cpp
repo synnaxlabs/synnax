@@ -91,19 +91,13 @@ public:
         this->harness.ingest(this->key(name), std::move(data));
     }
 
-    /// @brief ingests a stamped batch onto the given indexed channel.
-    void ingest_indexed(
-        const std::string &index_name,
-        x::telem::Series &&stamps,
+    /// @brief ingests a stamped batch onto the given channel.
+    void ingest_timed(
         const std::string &name,
+        x::telem::Series &&stamps,
         x::telem::Series &&data
     ) {
-        this->harness.ingest_indexed(
-            this->key(index_name),
-            std::move(stamps),
-            this->key(name),
-            std::move(data)
-        );
+        this->harness.ingest_timed(this->key(name), std::move(stamps), std::move(data));
     }
 
     /// @brief ingests a u8=1 onto the given channel and ticks the scheduler long enough
@@ -4435,8 +4429,7 @@ Sequence new_h() {
         SRC,
         {{"start_cmd", x::telem::UINT8_T},
          {"go_cmd", x::telem::UINT8_T},
-         {"pt_idx", x::telem::TIMESTAMP_T, "", true},
-         {"pt", x::telem::FLOAT32_T, "pt_idx"},
+         {"pt", x::telem::FLOAT32_T, true},
          {"pt_seen", x::telem::FLOAT32_T}}
     );
 }
@@ -4446,10 +4439,9 @@ void ingest_pt(
     const std::vector<x::telem::Timestamp> &stamps,
     const std::vector<float> &values
 ) {
-    h.ingest_indexed(
-        "pt_idx",
-        x::telem::Series(stamps),
+    h.ingest_timed(
         "pt",
+        x::telem::Series(stamps),
         x::telem::Series(values, x::telem::FLOAT32_T)
     );
     h.settle();

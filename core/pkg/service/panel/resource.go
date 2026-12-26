@@ -9,10 +9,7 @@
 
 package panel
 
-import (
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of panels.
 func (s *Service) Resources() *resource.TableProvider[Key, *Panel] {
@@ -28,11 +25,6 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Panel] {
 // ResourceID returns the resource ID of the panel with key k.
 func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypePanel, Key: k.String()}
-}
-
-// ResourceIDsFromPanels returns the resource ID of each panel.
-func ResourceIDsFromPanels(panels []Panel) []resource.ID {
-	return lo.Map(panels, func(p Panel, _ int) resource.ID { return p.ResourceID() })
 }
 
 // KeysFromResourceIDs returns the key of the panel that each ID names. A malformed key

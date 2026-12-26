@@ -93,6 +93,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err := s.fitLines(&sch); err != nil {
 			return resource.ID{}, err
 		}
+		if err = s.table.MoveTargets(ctx, tx, &sch, opts.Move); err != nil {
+			return resource.ID{}, err
+		}
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
 		}

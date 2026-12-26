@@ -150,7 +150,7 @@ trig -> f()`
 
 	Describe("Placeholder expression parse errors (parser.ParseExpression)", func() {
 		DescribeTable(
-			"rejects unparseable placeholder bodies",
+			"rejects unparsable placeholder bodies",
 			func(specCtx SpecContext, body, errSubstr string) {
 				d := expectError(specCtx, wrap(`    log = `+body), errSubstr)
 				Expect(d.Code).To(Equal(codes.InvalidStringLiteral.Code))

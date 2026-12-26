@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -491,6 +492,8 @@ type Bundle struct {
 	layout []byte
 	// legacyMembers are the members of a legacy bundle.
 	legacyMembers []legacyMember
+	// allows is the imex.ImportOptions.Allows of the import of each member.
+	allows func(access.Action, resource.ID) bool
 }
 
 type legacyMember struct {
@@ -511,17 +514,20 @@ type legacyMember struct {
 // members and resolves every channel path against one snapshot of the DB, which waits
 // for each open transaction and holds off each new one until Decode returns, so a
 // caller runs Decode before its own transaction. Decode stops between members once ctx
-// ends, and returns the error of ctx.
+// ends, and returns the error of ctx. The Import of the bundle takes allows as the
+// imex.ImportOptions.Allows of each member.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
 	file string,
 	readable func(resource.ID) bool,
+	allows func(access.Action, resource.ID) bool,
 ) (Bundle, error) {
 	b, err := s.read(files, file)
 	if err != nil {
 		return Bundle{}, err
 	}
+	b.allows = allows
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.decodeMembers(ctx, snap, &b, readable)
 	}); err != nil {
@@ -612,8 +618,8 @@ func (s *Service) decodeMembers(
 }
 
 // Import creates a fresh project from b on tx: directories become groups, members
-// import through the leaf registry, and panels are recreated with their resource tabs
-// resolved to the minted IDs.
+// import through the leaf registry, and panels are recreated at the project top with
+// their resource tabs resolved to the minted IDs.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -639,6 +645,7 @@ func (s *Service) Import(
 		id, err := m.write(ctx, tx, imex.ImportOptions{
 			Parent: projID,
 			Group:  groups[path.Dir(m.path)],
+			Allows: b.allows,
 		})
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
@@ -661,7 +668,6 @@ func (s *Service) Import(
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
 		p.Project = &proj.Key
-		p.Group = groups[path.Dir(m.path)]
 		if err = panelWriter.Create(ctx, &p); err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
@@ -684,7 +690,10 @@ func (s *Service) importLegacy(
 	projID := project.ResourceID(proj.Key)
 	refs := make(map[string]resource.ID, len(b.legacyMembers))
 	for _, m := range b.legacyMembers {
-		id, err := m.write(ctx, tx, imex.ImportOptions{Parent: projID})
+		id, err := m.write(ctx, tx, imex.ImportOptions{
+			Parent: projID,
+			Allows: b.allows,
+		})
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
@@ -808,8 +817,9 @@ func validateMemberPaths(paths []string) error {
 	return nil
 }
 
-// createGroups recreates each bundle directory as a group, outer before inner, and
-// returns each directory's group key keyed by path. The bundle root (".") has no group.
+// createGroups recreates each bundle directory that holds a member other than a panel
+// as a group, outer before inner, and returns each directory's group key keyed by path.
+// The bundle root (".") has no group, and a panel sits in no group.
 func (s *Service) createGroups(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -818,6 +828,9 @@ func (s *Service) createGroups(
 ) (map[string]*group.Key, error) {
 	dirs := set.New[string]()
 	for _, m := range members {
+		if m.env.Type == string(resource.TypePanel) {
+			continue
+		}
 		for dir := path.Dir(m.path); dir != "."; dir = path.Dir(dir) {
 			dirs.Add(dir)
 		}

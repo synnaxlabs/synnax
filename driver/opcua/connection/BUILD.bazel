@@ -34,6 +34,7 @@ cc_library(
         "//vendor/open62541",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/uuid",
         "//x/cpp/x509",

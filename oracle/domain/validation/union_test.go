@@ -56,7 +56,7 @@ var _ = Describe("ResolveUnionVariant", func() {
 	DescribeTable(
 		"Should resolve an identifier naming one of the union's variants",
 		func(ident, expected string) {
-			uv := MustBeOk(validation.ResolveUnionVariant(ident, unionRef, table))
+			uv := MustBeOK(validation.ResolveUnionVariant(ident, unionRef, table))
 			Expect(uv.Variant.Name).To(Equal(expected))
 			Expect(uv.Union.Discriminator).To(Equal("source"))
 			Expect(uv.Type.QualifiedName).To(Equal("test.CJC"))

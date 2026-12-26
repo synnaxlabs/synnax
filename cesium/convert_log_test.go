@@ -789,32 +789,9 @@ var _ = Describe("Conversion on the pointer log", func() {
 		)
 		var (
 			keys   = []cesium.ChannelKey{1}
-			stamps = make([]telem.TimeStamp, n)
-			ptrs   = make([]oldlayout.Pointer, n)
 			disk   = xfs.NewMem()
+			stamps = writeOldIndex(disk, n)
 		)
-		for i := range n {
-			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
-			ptrs[i] = oldlayout.Pointer{
-				Start:  stamps[i],
-				End:    stamps[i] + 1,
-				File:   1,
-				Offset: uint32(8 * i),
-				Size:   8,
-			}
-		}
-		Expect(oldlayout.Write(disk, oldlayout.Key{
-			Channel: oldlayout.Channel{
-				Name:     "time",
-				Key:      1,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-				Version:  3,
-			},
-			Counter:  1,
-			Pointers: ptrs,
-			Files:    map[uint16][]byte{1: telem.NewSeriesV(stamps...).Data},
-		})).To(Succeed())
 		// The part size of 1 byte moves the three sealed segments to a part.
 		_, closeDB := openConverted(ctx, disk, cesium.WithPartSize(1))
 		_, first := MustSucceed2(checkpoint.Read(disk, 1))

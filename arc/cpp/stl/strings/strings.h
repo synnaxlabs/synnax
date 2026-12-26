@@ -597,11 +597,12 @@ inline bool can_backquote(const std::string &s) {
 inline std::string format_str_value(const std::string &spec_str, const std::string &v) {
     if (spec_str.empty()) return v;
     const FormatSpec f = parse_format_spec(spec_str);
-    // Precision for %s and %q truncates the input by runes (Go semantics).
-    // Precision is ignored for %x/%X, matching Go.
+    // Go's precision truncates %s and %q by runes, and %x and %X by bytes.
     std::string truncated = v;
     if (f.precision >= 0 && (f.verb == 's' || f.verb == 'q'))
         truncated = utf8_truncate(v, f.precision);
+    else if (f.precision >= 0)
+        truncated = v.substr(0, static_cast<size_t>(f.precision));
     std::string body;
     switch (f.verb) {
         case 's':
@@ -617,8 +618,11 @@ inline std::string format_str_value(const std::string &spec_str, const std::stri
         case 'X': {
             const bool upper = f.verb == 'X';
             const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-            body.reserve(truncated.size() * 2);
-            for (const unsigned char c: truncated) {
+            const std::string prefix = f.alt ? std::string{'0', f.verb} : "";
+            if (!truncated.empty()) body = prefix;
+            for (size_t i = 0; i < truncated.size(); ++i) {
+                if (f.space && i > 0) body += ' ' + prefix;
+                const auto c = static_cast<unsigned char>(truncated[i]);
                 body += digits[c >> 4];
                 body += digits[c & 0xF];
             }

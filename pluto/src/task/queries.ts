@@ -47,10 +47,6 @@ export const createRetrieve = <S extends task.Schemas = task.Schemas>(schemas?: 
 export const { use, useEnsure, useResult, useTombstone, createSelector } =
   createRetrieve();
 
-export interface KeyParams {
-  key: task.Key;
-}
-
 export const useName = createSelector(({ name }) => name);
 
 export type ListQuery = task.RetrieveMultipleParams;

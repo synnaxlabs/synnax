@@ -51,8 +51,9 @@ const entryZSchema = z.object({
   default: effectZ.optional(),
   /**
    * path is the path of the channel that a tombstone entry or an import entry names,
-   * with its segments joined by a dot. Absent on other entries, and on an import entry
-   * whose path passes a group that the caller cannot retrieve.
+   * with its segments joined by a dot. Absent on other entries, on an import entry of a
+   * key of no live channel, and on one whose channel, or a group above it, the caller
+   * cannot retrieve.
    */
   path: z.string().optional(),
   /** notes are what the plan notes about the record, empty when none. */

@@ -979,6 +979,17 @@ func (c *fieldCollector) add(field resolution.Field) error {
 	if !hasFilter && !hasIndex && !hasSearch && !hasRef {
 		return nil
 	}
+	// Gorp indexes a written entry in memory, but rebuilds its indexes from stored
+	// entries.
+	if (hasIndex || hasSearch || hasRef) &&
+		plugindomain.GetStringFromField(field, "go", "marshal") == "omit" {
+		return errors.Newf(
+			"%s: the codec omits field %s, so no index can read it from a stored "+
+				"entry",
+			c.typ.QualifiedName,
+			field.Name,
+		)
+	}
 	access, ok := matcher.Access(c.typ, field, c.table)
 	if !ok {
 		return errors.Newf(

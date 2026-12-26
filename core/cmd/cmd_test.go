@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/start"
@@ -29,9 +30,11 @@ import (
 
 var _ = Describe("Cmd", func() {
 	It("Should print the version when using the --version flag", func() {
+		cfg := filepath.Join(GinkgoT().TempDir(), "empty.yaml")
+		Expect(os.WriteFile(cfg, nil, 0o600)).To(Succeed())
 		var buf bytes.Buffer
 		root := cmd.NewCmd(start.Options{})
-		root.SetArgs([]string{"--version"})
+		root.SetArgs([]string{"--version", "--config", cfg})
 		root.SetOut(&buf)
 		Expect(root.Execute()).To(Succeed())
 		Expect(buf.String()).To(Equal("Synnax " + version.Full() + "\n"))
@@ -100,6 +103,29 @@ var _ = Describe("Cmd", func() {
 			Expect(flag.Value.Set(path)).To(Succeed())
 			root.SetArgs([]string{"version"})
 			Expect(root.Execute()).To(Succeed())
+		})
+
+		It("Should read no file when the path is empty", func() {
+			home := GinkgoT().TempDir()
+			Expect(os.WriteFile(
+				filepath.Join(home, ".synnax.yaml"), []byte("insecure: [true"), 0o600,
+			)).To(Succeed())
+			GinkgoT().Setenv("HOME", home)
+			GinkgoT().Setenv("USERPROFILE", home)
+			root.SetArgs([]string{"version", "--config", ""})
+			Expect(root.Execute()).To(Succeed())
+		})
+
+		It("Should read the environment when the path is empty", func() {
+			viper.Reset()
+			DeferCleanup(viper.Reset)
+			GinkgoT().Setenv("SYNNAX_VERSION", "true")
+			var buf bytes.Buffer
+			root = cmd.NewCmd(start.Options{})
+			root.SetOut(&buf)
+			root.SetArgs([]string{"--config", ""})
+			Expect(root.Execute()).To(Succeed())
+			Expect(buf.String()).To(Equal("Synnax " + version.Full() + "\n"))
 		})
 	})
 })

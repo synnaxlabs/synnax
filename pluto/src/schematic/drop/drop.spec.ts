@@ -18,8 +18,7 @@ let next = 1;
 const createChannel = (
   name: string,
   dataType: DataType = DataType.FLOAT32,
-  isIndex = false,
-): Drop.Channel => ({ key: next++, name, dataType, isIndex });
+): Drop.Channel => ({ key: next++, name, dataType });
 
 const VALVE = Node.BUILTINS.get("gate_valve");
 
@@ -58,10 +57,10 @@ describe("Drop.symbolsOf", () => {
     expect(config.variant).toBe("readout");
   });
 
-  it("should make nothing for an index, UUID, or video channel", () => {
+  it("should make nothing for a timestamp, UUID, or video channel", () => {
     expect(
       Drop.symbolsOf([
-        createChannel("time", DataType.TIMESTAMP, true),
+        createChannel("time", DataType.TIMESTAMP),
         createChannel("id", DataType.UUID),
         createChannel("camera", DataType.VIDEO),
       ]),
@@ -203,11 +202,7 @@ describe("Drop.fill", () => {
       [createChannel("n")],
     ],
     ["a _cmd channel on a readout", () => readout(), [createChannel("x_cmd")]],
-    [
-      "an index channel",
-      () => readout(),
-      [createChannel("t", DataType.TIMESTAMP, true)],
-    ],
+    ["a timestamp channel", () => readout(), [createChannel("t", DataType.TIMESTAMP)]],
     [
       "two channels that are not a pair",
       () => valve(),

@@ -17,6 +17,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	licensetestutil "github.com/synnaxlabs/synnax/pkg/service/license/testutil"
 )
 
 const keyID = "test"
@@ -36,7 +37,7 @@ func NewSigner() Signer {
 
 // Sign returns a license key carrying lic.
 func (s Signer) Sign(lic license.License) string {
-	return lo.Must(license.Sign(s.private, keyID, lic))
+	return licensetestutil.Sign(s.private, keyID, lic)
 }
 
 // NewLicense returns a license that floats between machines and lasts fifty years.

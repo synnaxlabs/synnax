@@ -81,6 +81,17 @@ class TestSeverableProxy:
         with _connect(proxy) as conn:
             assert _round_trip(conn, b"ping") == b"ping"
 
+    def test_should_send_each_chunk_at_once(self, proxy: SeverableProxy) -> None:
+        """Should turn off Nagle's algorithm on both sides of a link, which holds a
+        small chunk until the peer acks the one before it."""
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+            with proxy._lock:
+                sockets = list(proxy._sockets)
+            assert len(sockets) == 2
+            for s in sockets:
+                assert s.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) != 0
+
     def test_should_count_the_replies_of_the_target(
         self, proxy: SeverableProxy
     ) -> None:

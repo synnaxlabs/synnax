@@ -13,6 +13,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -1660,6 +1661,45 @@ TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
     );
 }
 
+/// @brief it should keep a binding parked when the URI of its namespace is not valid
+/// UTF-8, and change nothing in the stored server.
+TEST_F(TestScanTask, testHealthCheckParksInvalidNamespaceURI) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.namespaces = {"urn:\xFF"};
+    testutil::Server bad_server(cfg);
+    bad_server.start();
+    ASSERT_TRUE(bad_server.wait_until_ready());
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto ch = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("read"), x::telem::FLOAT64_T)
+    );
+    srv::Server server{
+        .rack = rack.key,
+        .name = "Invalid Namespace Server",
+        .connection = {.endpoint = bad_server.endpoint()},
+    };
+    srv::ReadUnresolved read;
+    read.key = std::to_string(ch.key);
+    read.node = "ns=2;s=Tank1";
+    read.channel = ch.key;
+    server.unresolved = {read};
+    ASSERT_NIL(client->opcua.servers.create(server));
+
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to resolve node IDs");
+    EXPECT_EQ(
+        status.description,
+        "Node ns=2;s=Tank1 stays unresolved: the URI of its namespace is not valid "
+        "UTF-8."
+    );
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    EXPECT_TRUE(stored.reads.empty());
+    ASSERT_EQ(stored.unresolved.size(), 1);
+    EXPECT_EQ(std::get<srv::ReadUnresolved>(stored.unresolved[0]).node, "ns=2;s=Tank1");
+    bad_server.stop();
+}
+
 /// @brief browses the node at path in the server at endpoint, and returns the status.
 synnax::task::Status browse_node(
     const std::shared_ptr<task::MockContext> &ctx,
@@ -1736,6 +1776,78 @@ TEST_F(TestScanTask, testBrowsesStructureMembers) {
     EXPECT_EQ(channels[1]["data_type"], "boolean");
     EXPECT_EQ(channels[2]["field"], "Position");
     motor_server->stop();
+}
+
+/// @brief it should leave out a structure member whose name is not valid UTF-8, and
+/// list the other members with a warning.
+TEST_F(TestScanTask, testBrowseLeavesOutInvalidMemberNames) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.motor = testutil::Motor{.speed = 1.0, .running = true, .position = {}};
+    cfg.motor_running_name = "Run\xFF";
+    testutil::Server motor_server(cfg);
+    ASSERT_TRUE(motor_server.start_and_wait());
+    const auto status = browse_node(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        motor_server.endpoint(),
+        "NS=1;S=TestMotor",
+        ""
+    );
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(
+        status.description,
+        "Members left out because their names are not valid UTF-8: 1."
+    );
+    const auto &channels = status.details.data.value().at("channels");
+    ASSERT_EQ(channels.size(), 2);
+    EXPECT_EQ(channels[0]["name"], "Speed");
+    EXPECT_EQ(channels[1]["name"], "Position");
+    motor_server.stop();
+}
+
+/// @brief it should list the other nodes, with a warning or a skipped reason, when the
+/// identifier of a node is not valid UTF-8.
+TEST_F(TestScanTask, testBrowseWarnsAboutInvalidIdentifiers) {
+    UA_Double value = 1.0;
+    UA_Variant variant;
+    UA_Variant_setScalar(&variant, &value, &UA_TYPES[UA_TYPES_DOUBLE]);
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.test_nodes = {
+        {1, "Bad\xFF", &UA_TYPES[UA_TYPES_DOUBLE], variant, "Bad"},
+        {1, "Good", &UA_TYPES[UA_TYPES_DOUBLE], variant, "Good"},
+    };
+    testutil::Server bad_server(cfg);
+    ASSERT_TRUE(bad_server.start_and_wait());
+    const auto has_good = [](const synnax::task::Status &status) {
+        const x::json::json data = status.details.data.value();
+        return std::ranges::any_of(data.at("channels"), [](const auto &ch) {
+            return ch["name"] == "Good";
+        });
+    };
+    const std::string text = "Nodes left out because their identifiers are not "
+                             "valid UTF-8: 1.";
+    const auto browsed = this->run_command(
+        BROWSE_CMD_TYPE,
+        bad_server.endpoint(),
+        {{"node_id", "i=85"}}
+    );
+    EXPECT_EQ(browsed.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(browsed.message, "Failed to list all nodes");
+    EXPECT_EQ(browsed.description, text);
+    EXPECT_TRUE(has_good(browsed));
+    const auto found = this->run_command(
+        BROWSE_VARIABLES_CMD_TYPE,
+        bad_server.endpoint(),
+        {{"node_id", "i=85"}}
+    );
+    ASSERT_EQ(found.variant, synnax::status::VARIANT_SUCCESS) << found.description;
+    EXPECT_TRUE(has_good(found));
+    const x::json::json data = found.details.data.value();
+    const auto skipped = data.at("skipped").get<std::vector<std::string>>();
+    EXPECT_TRUE(std::ranges::contains(skipped, "NS=0;I=85: " + text));
+    bad_server.stop();
 }
 
 /// @brief it should list the members of a nested structure member.
@@ -1936,12 +2048,48 @@ TEST_F(TestScanTask, testBrowseStopsAtChildLimit) {
     generated->stop();
 }
 
+/// @brief it should list the variables of a folder on a server that refuses to read
+/// their types in one request but reports no limit.
+TEST_F(TestScanTask, testBrowseSplitsAtHiddenLimit) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.generated_variables = 50;
+    cfg.max_nodes_per_read = 10;
+    cfg.limits_hidden = true;
+    const auto limited = std::make_unique<testutil::Server>(cfg);
+    ASSERT_TRUE(limited->start_and_wait());
+    const auto status = this->run_command(
+        BROWSE_CMD_TYPE,
+        limited->endpoint(),
+        {{"node_id", "NS=1;S=Generated"}}
+    );
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const x::json::json data = status.details.data.value();
+    EXPECT_FALSE(data.at("truncated").get<bool>());
+    std::set<std::string> variables;
+    for (const auto &channel: data.at("channels"))
+        if (channel.at("data_type") == "float64")
+            variables.insert(channel.at("name").get<std::string>());
+    std::set<std::string> expected;
+    for (size_t i = 0; i < 50; ++i)
+        expected.insert("V" + std::to_string(i));
+    EXPECT_EQ(variables, expected);
+    limited->stop();
+}
+
 /// @brief starts a server whose Generated folder holds the variables, which waits 100
 /// ms before it handles each request and takes the type of one variable in each Read.
-std::unique_ptr<testutil::Server> start_slow_server(const std::uint32_t variables) {
+std::unique_ptr<testutil::Server> start_slow_server(
+    const std::uint32_t variables,
+    const bool limits_hidden = false,
+    const std::uint32_t max_references_per_node = 0
+) {
     auto cfg = testutil::ServerConfig::create_default();
     cfg.generated_variables = variables;
-    cfg.max_nodes_per_read = 2;
+    // The Driver reads three nodes in one request when it connects, so a lower hidden
+    // limit would not stay unknown until the browse.
+    cfg.max_nodes_per_read = 3;
+    cfg.limits_hidden = limits_hidden;
+    cfg.max_references_per_node = max_references_per_node;
     auto server = std::make_unique<testutil::Server>(cfg);
     server->start();
     EXPECT_TRUE(server->wait_until_ready());
@@ -1965,6 +2113,43 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
+    slow->stop();
+}
+
+/// @brief it should return some nodes before the 10 s that the Console waits when the
+/// server reports no limit, and say that it stopped early.
+TEST_F(TestScanTask, testBrowseStopsAtDeadlineAtHiddenLimit) {
+    const auto slow = start_slow_server(300, true);
+    const auto start = std::chrono::steady_clock::now();
+    const auto status = this->run_command(
+        BROWSE_CMD_TYPE,
+        slow->endpoint(),
+        {{"node_id", "NS=1;S=Generated"}}
+    );
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const x::json::json data = status.details.data.value();
+    EXPECT_TRUE(data.at("truncated").get<bool>());
+    EXPECT_GT(data.at("channels").size(), 0);
+    EXPECT_LT(data.at("channels").size(), 301);
+    slow->stop();
+}
+
+/// @brief it should return some nodes before the 10 s that the Console waits when the
+/// deadline passes before it reads the first type and the server reports no limit.
+TEST_F(TestScanTask, testBrowseReadsOneStepAfterDeadlineAtHiddenLimit) {
+    const auto slow = start_slow_server(300, true, 1);
+    const auto start = std::chrono::steady_clock::now();
+    const auto status = this->run_command(
+        BROWSE_CMD_TYPE,
+        slow->endpoint(),
+        {{"node_id", "NS=1;S=Generated"}}
+    );
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const x::json::json data = status.details.data.value();
+    EXPECT_TRUE(data.at("truncated").get<bool>());
+    EXPECT_EQ(data.at("channels").size(), 1);
     slow->stop();
 }
 

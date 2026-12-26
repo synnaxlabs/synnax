@@ -47,13 +47,14 @@ TEST(ClibChannel, testRejectsNameCountMismatch) {
 /// @brief it should resolve names to their keys and data types.
 TEST(ClibChannel, testResolvesKeysAndDataTypes) {
     auto cpp_client = new_test_client();
-    auto [index, data] = create_indexed_pair(cpp_client);
+    const auto text = create_stored_channel(cpp_client, x::telem::STRING_T);
+    const auto data = create_stored_channel(cpp_client);
 
     SynnaxError err;
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const std::string names = index.name + "\n" + data.name;
+    const std::string names = text.name + "\n" + data.name;
     uint32_t keys[2] = {0, 0};
     char dtypes[128] = {0};
     const int32_t code = synnax_channel_retrieve_keys(
@@ -66,9 +67,9 @@ TEST(ClibChannel, testResolvesKeysAndDataTypes) {
         &err
     );
     ASSERT_EQ(code, OK) << err.message;
-    EXPECT_EQ(keys[0], index.key);
+    EXPECT_EQ(keys[0], text.key);
     EXPECT_EQ(keys[1], data.key);
-    const std::string expected_dtypes = index.data_type.name() + "\n" +
+    const std::string expected_dtypes = text.data_type.name() + "\n" +
                                         data.data_type.name();
     EXPECT_STREQ(dtypes, expected_dtypes.c_str());
 
@@ -79,14 +80,15 @@ TEST(ClibChannel, testResolvesKeysAndDataTypes) {
 /// data type slots aligned with the requested names.
 TEST(ClibChannel, testReportsMissingChannelWithAlignedDataTypes) {
     auto cpp_client = new_test_client();
-    auto [index, data] = create_indexed_pair(cpp_client);
+    const auto text = create_stored_channel(cpp_client, x::telem::STRING_T);
+    const auto data = create_stored_channel(cpp_client);
     const std::string missing = make_unique_channel_name("missing");
 
     SynnaxError err;
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const std::string names = data.name + "\n" + missing + "\n" + index.name;
+    const std::string names = data.name + "\n" + missing + "\n" + text.name;
     uint32_t keys[3] = {9, 9, 9};
     char dtypes[128] = {0};
     const int32_t code = synnax_channel_retrieve_keys(
@@ -104,10 +106,10 @@ TEST(ClibChannel, testReportsMissingChannelWithAlignedDataTypes) {
 
     EXPECT_EQ(keys[0], data.key);
     EXPECT_EQ(keys[1], 0u);
-    EXPECT_EQ(keys[2], index.key);
+    EXPECT_EQ(keys[2], text.key);
 
     const std::string expected_dtypes = data.data_type.name() + "\n\n" +
-                                        index.data_type.name();
+                                        text.data_type.name();
     EXPECT_STREQ(dtypes, expected_dtypes.c_str());
 
     synnax_client_close(client);
@@ -117,13 +119,14 @@ TEST(ClibChannel, testReportsMissingChannelWithAlignedDataTypes) {
 /// data type names.
 TEST(ClibChannel, testRejectsOutDataTypesBufferTooSmall) {
     auto cpp_client = new_test_client();
-    auto [index, data] = create_indexed_pair(cpp_client);
+    const auto text = create_stored_channel(cpp_client, x::telem::STRING_T);
+    const auto data = create_stored_channel(cpp_client);
 
     SynnaxError err;
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const std::string names = index.name + "\n" + data.name;
+    const std::string names = text.name + "\n" + data.name;
     uint32_t keys[2] = {0, 0};
     char dtypes[4] = {0};
     const int32_t code = synnax_channel_retrieve_keys(
@@ -145,13 +148,14 @@ TEST(ClibChannel, testRejectsOutDataTypesBufferTooSmall) {
 /// @brief it should resolve keys when the optional out_dtypes output is null.
 TEST(ClibChannel, testRetrievesWithNullOptionalOutput) {
     auto cpp_client = new_test_client();
-    auto [index, data] = create_indexed_pair(cpp_client);
+    const auto text = create_stored_channel(cpp_client, x::telem::STRING_T);
+    const auto data = create_stored_channel(cpp_client);
 
     SynnaxError err;
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const std::string names = index.name + "\n" + data.name;
+    const std::string names = text.name + "\n" + data.name;
     uint32_t keys[2] = {0, 0};
     const int32_t code = synnax_channel_retrieve_keys(
         client,
@@ -163,7 +167,7 @@ TEST(ClibChannel, testRetrievesWithNullOptionalOutput) {
         &err
     );
     ASSERT_EQ(code, OK) << err.message;
-    EXPECT_EQ(keys[0], index.key);
+    EXPECT_EQ(keys[0], text.key);
     EXPECT_EQ(keys[1], data.key);
 
     synnax_client_close(client);
@@ -264,11 +268,8 @@ TEST(ClibChannel, testCreatesChannelsThatStoreTheTimeOfTheirGroup) {
         cpp_client.channels.retrieve(std::vector<std::uint32_t>{keys[0], keys[1]})
     );
     ASSERT_EQ(created.size(), 2);
-    for (const auto &ch: created) {
+    for (const auto &ch: created)
         EXPECT_FALSE(ch.is_virtual);
-        EXPECT_FALSE(ch.is_index);
-        EXPECT_EQ(ch.index, 0);
-    }
 
     const auto now = x::telem::Timestamp::now();
     const int64_t time = now.nanoseconds();

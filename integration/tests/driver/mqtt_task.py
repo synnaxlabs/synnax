@@ -18,6 +18,7 @@ from examples.mqtt_sim import MQTTSim
 from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
+from framework.utils import create_virtual_channel
 from synnax import mqtt
 from tests.driver.simulator_case import CORE_RACK_NAME, SimulatorCase
 from tests.driver.task import (
@@ -95,9 +96,7 @@ def run_reader(
     :param entry: Returns the entry of the task for the virtual channel.
     :returns: A context that yields the virtual channel.
     """
-    ch = client.channels.create(
-        name=channel, data_type=data_type, virtual=True, retrieve_if_name_exists=True
-    )
+    ch = create_virtual_channel(client, channel, data_type=data_type)
     reader = mqtt.ReadTask(name=name, device=device, entries=[entry(ch)])
     client.tasks.configure(reader)
     try:

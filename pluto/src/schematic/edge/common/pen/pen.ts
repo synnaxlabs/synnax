@@ -395,3 +395,73 @@ export const toggleCorner = (
   const squared = square(points, i);
   return squared == null ? null : { points: squared, cut: false };
 };
+
+export interface StraightenOptions {
+  /** reach is the widest step to remove. */
+  reach: number;
+  /** stub is the shortest part to leave at a handle. */
+  stub: number;
+  /** accept returns whether a path may lose a step and run through these points. */
+  accept?: (points: xy.XY[]) => boolean;
+}
+
+/** turnsBack reports whether a path runs back over itself at any corner. */
+const turnsBack = (points: xy.XY[]): boolean => {
+  const steps = points.slice(1).flatMap((p, i) => unit(points[i], p) ?? []);
+  return steps.some((s, i) => i > 0 && xy.dot(steps[i - 1], s) < EPS - 1);
+};
+
+/**
+ * withoutStep returns the paths that slide a part beside part i onto the line of the
+ * part on its other side, the slide of the shorter part first. It returns none when
+ * part i is not a step.
+ */
+const withoutStep = (
+  points: xy.XY[],
+  i: number,
+  { reach, stub }: StraightenOptions,
+): xy.XY[][] => {
+  const [a, b, c, d] = points.slice(i - 1, i + 3);
+  const u = unit(a, b);
+  const w = unit(c, d);
+  if (u == null || w == null || xy.dot(u, w) < 1 - EPS) return [];
+  const across = xy.normal(u);
+  const width = xy.dot(xy.sub(c, b), across);
+  if (Math.abs(width) > reach) return [];
+  const last = points.length - 2;
+  const slides = [
+    { part: i - 1, by: width, length: xy.distance(a, b) },
+    { part: i + 1, by: -width, length: xy.distance(c, d) },
+  ].filter(({ part }) => part > 0 && part < last);
+  slides.sort((s, t) => s.length - t.length);
+  return slides.flatMap(({ part, by }) => {
+    const next = slide(points, part, by, stub);
+    if (turnsBack(next)) return [];
+    const short = [0, last].some((end) => {
+      const length = xy.distance(next[end], next[end + 1]);
+      return length < Math.min(stub, xy.distance(points[end], points[end + 1])) - EPS;
+    });
+    return short ? [] : [clean(next)];
+  });
+};
+
+/**
+ * straighten removes the small steps of a path: each part that moves it sideways by no
+ * more than reach between two parts that run the same way. The shorter of those two
+ * parts slides onto the line of the other. A part at a handle never slides, so a step
+ * between two handles stays.
+ */
+export const straighten = (points: xy.XY[], options: StraightenOptions): xy.XY[] => {
+  const { accept = () => true } = options;
+  let path = clean(points);
+  let i = 1;
+  while (i < path.length - 2) {
+    const next = withoutStep(path, i, options).find(accept);
+    if (next == null) i++;
+    else {
+      path = next;
+      i = 1;
+    }
+  }
+  return path;
+};

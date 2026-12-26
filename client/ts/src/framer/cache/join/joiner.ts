@@ -18,7 +18,7 @@ import {
 import type { channel } from "@/channel";
 import { UnsupportedError } from "@/errors";
 import type { Joins, Wait } from "@/framer/cache/join/join";
-import { reader as cacheReader } from "@/framer/cache/reader";
+import type { reader as cacheReader } from "@/framer/cache/reader";
 import { NO_HISTORY, READ_FAILED } from "@/framer/cache/status";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { createBreaker, isDefinitive } from "@/framer/retry";
@@ -191,7 +191,7 @@ export class Joiner {
               const stop =
                 left[i] == null ? signal : AbortSignal.any([signal, left[i]]);
               await streamer.waitAcked([k], stop);
-              const from = joins.catchUpFrom(k, now().sub(cacheReader.COMMIT_MARGIN));
+              const from = joins.catchUpFrom(k, now());
               releases.push(await reader.catchUp(k, from));
             }),
           );
@@ -222,6 +222,7 @@ export class Joiner {
           [...caught, ...historyless].forEach(({ key }) => driver.landed.add(key));
           driver.handlers.forEach((f) => f());
         } finally {
+          keys.forEach((k) => joins.landedLate(k));
           releases.forEach((release) => release());
         }
       }

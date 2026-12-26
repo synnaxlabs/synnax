@@ -10,16 +10,18 @@
 package history_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -27,6 +29,7 @@ import (
 	svcsignals "github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -50,7 +53,9 @@ func openPublisher(ctx context.Context) (
 	}))
 	clock = timetestutil.NewClock(time.Now())
 	pub = MustOpen(history.NewPublisher(ctx, history.Config{
+		DB:            db,
 		Framer:        distFramer,
+		Calculation:   calcSvc,
 		Signals:       sigs,
 		FlushInterval: flushInterval,
 		Clock:         clock,
@@ -58,14 +63,10 @@ func openPublisher(ctx context.Context) (
 	return sigs, pub, clock
 }
 
-// openStreamer streams sy_history_change. next flushes the publisher on clock, then
-// reads published lists until one holds a change to key and returns that change.
-func openStreamer(
-	ctx context.Context,
-	key channel.Key,
-	clock *timetestutil.Clock,
-) (
-	next func() distframer.HistoryChange,
+// openListStreamer streams sy_history_change. next flushes the publisher on clock, then
+// returns the next published list.
+func openListStreamer(ctx context.Context, clock *timetestutil.Clock) (
+	next func() []distframer.HistoryChange,
 ) {
 	GinkgoHelper()
 	var sigCh channel.Channel
@@ -87,34 +88,63 @@ func openStreamer(
 		cancel()
 	})
 	Eventually(responses.Outlet()).Should(Receive())
-	return func() distframer.HistoryChange {
+	return func() []distframer.HistoryChange {
 		GinkgoHelper()
 		Eventually(clock.Pending).Should(Equal(1))
 		clock.Advance(flushInterval.Duration())
-		var change distframer.HistoryChange
-		Eventually(func(g Gomega) {
-			var res framer.StreamerResponse
-			g.Expect(responses.Outlet()).To(Receive(&res))
-			lists := MustSucceed(
-				SeriesAt(res.Frame, 0).DecodeJSON[[]distframer.HistoryChange](),
-			)
-			var found bool
-			change, found = lo.Find(
-				slices.Concat(lists...),
-				func(c distframer.HistoryChange) bool { return c.Key == key },
-			)
-			g.Expect(found).To(BeTrue())
-		}).Should(Succeed())
-		return change
+		var res framer.StreamerResponse
+		Eventually(responses.Outlet()).Should(Receive(&res))
+		return slices.Concat(MustSucceed(
+			SeriesAt(res.Frame, 0).DecodeJSON[[]distframer.HistoryChange](),
+		)...)
 	}
 }
 
-func createIndex(ctx context.Context) channel.Key {
+// openStreamer streams sy_history_change. next flushes the publisher on clock, and
+// returns the change to key in the next published list.
+func openStreamer(
+	ctx context.Context,
+	key channel.Key,
+	clock *timetestutil.Clock,
+) (
+	next func() distframer.HistoryChange,
+) {
+	GinkgoHelper()
+	nextList := openListStreamer(ctx, clock)
+	return func() distframer.HistoryChange {
+		GinkgoHelper()
+		changes := nextList()
+		i := slices.IndexFunc(changes, func(c distframer.HistoryChange) bool {
+			return c.Key == key
+		})
+		Expect(i).To(BeNumerically(">=", 0))
+		return changes[i]
+	}
+}
+
+// storedCalculation returns the key and the bytes of the stored record of the
+// calculation with key k.
+func storedCalculation(k calculation.Key) (key, value []byte) {
+	GinkgoHelper()
+	// Gorp ends the key of a record with the bytes of its entry key, reversed.
+	suffix := bytes.Clone(k[:])
+	slices.Reverse(suffix)
+	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte("gorp."))))
+	defer func() { Expect(iter.Close()).To(Succeed()) }()
+	for iter.First(); iter.Valid(); iter.Next() {
+		if bytes.HasSuffix(iter.Key(), suffix) {
+			key, value = bytes.Clone(iter.Key()), bytes.Clone(iter.Value())
+		}
+	}
+	Expect(bytes.ToLower(key)).To(ContainSubstring("calculation"))
+	return key, value
+}
+
+func createChannel(ctx context.Context) channel.Key {
 	GinkgoHelper()
 	ch := channel.Channel{
 		Name:     UniqueChannelName(),
-		DataType: telem.TimestampT,
-		IsIndex:  true,
+		DataType: telem.Float32T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -138,15 +168,22 @@ func openWriter(
 	return w
 }
 
+// writeAndCommit writes a sample to key at each of stamps, in seconds, and commits
+// them.
 func writeAndCommit(w *framer.Writer, key channel.Key, stamps ...telem.TimeStamp) {
 	GinkgoHelper()
-	Expect(w.Write(frame.NewUnary(key, telem.NewSeriesSecondsTSV(stamps...)))).
-		To(BeTrue())
+	Expect(w.Write(frame.NewMulti(
+		channel.Keys{w.Clocks()[key], key},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(stamps...),
+			telem.NewSeriesV(make([]float32, len(stamps))...),
+		},
+	))).To(BeTrue())
 	MustCommit(w)
 }
 
-// write writes stamps to key in one writer and closes it, releasing control so a later
-// write or delete can take the region.
+// write writes a sample to key at each of stamps, in seconds, in one writer, and closes
+// it, so that a later write or delete can take control of the region.
 func write(ctx context.Context, key channel.Key, stamps ...telem.TimeStamp) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -186,7 +223,7 @@ var _ = Describe("History", func() {
 	})
 
 	It("Should publish a write into the past", func(ctx SpecContext) {
-		key := createIndex(ctx)
+		key := createChannel(ctx)
 		next := openStreamer(ctx, key, clock)
 		write(ctx, key, 20, 21)
 		write(ctx, key, 10, 11)
@@ -198,7 +235,7 @@ var _ = Describe("History", func() {
 	It(
 		"Should merge changes to one channel within a flush into one change",
 		func(ctx SpecContext) {
-			key := createIndex(ctx)
+			key := createChannel(ctx)
 			next := openStreamer(ctx, key, clock)
 			write(ctx, key, 20, 21)
 			write(ctx, key, 10, 11)
@@ -212,7 +249,7 @@ var _ = Describe("History", func() {
 	It(
 		"Should not publish writes at the end of the channel",
 		func(ctx SpecContext) {
-			key := createIndex(ctx)
+			key := createChannel(ctx)
 			w := openWriter(ctx, key, 10*telem.SecondTS)
 			writeAndCommit(w, key, 10, 11)
 			writeAndCommit(w, key, 12, 13)
@@ -221,12 +258,107 @@ var _ = Describe("History", func() {
 	)
 
 	It("Should publish a delete", func(ctx SpecContext) {
-		key := createIndex(ctx)
+		key := createChannel(ctx)
 		next := openStreamer(ctx, key, clock)
 		write(ctx, key, 10, 11, 12, 13)
 		tr := (11 * telem.SecondTS).Range(13 * telem.SecondTS)
 		Expect(framerSvc.DeleteTimeRange(ctx, channel.Keys{key}, tr)).To(Succeed())
 		Expect(next()).To(Equal(distframer.HistoryChange{Key: key, TimeRange: tr}))
+	})
+
+	Describe("Calculations", func() {
+		var (
+			creator calctestutil.Creator
+			input   channel.Key
+			name    string
+		)
+		calculate := func(ctx SpecContext, expression string) channel.Channel {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + expression,
+			}))
+		}
+		whole := func(key channel.Key) distframer.HistoryChange {
+			return distframer.HistoryChange{Key: key, TimeRange: telem.TimeRangeMax}
+		}
+		BeforeEach(func(ctx SpecContext) {
+			creator = calctestutil.Creator{
+				DB: db, Channel: channelSvc, Calculation: calcSvc,
+			}
+			input = createChannel(ctx)
+			var ch channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(input)).
+				Entry(&ch).
+				Exec(ctx, db),
+			).To(Succeed())
+			name = ch.Name
+		})
+
+		It("Should publish the whole history of a calculation that changes", func(
+			ctx SpecContext,
+		) {
+			calc := calculate(ctx, name+" / 2")
+			next := openStreamer(ctx, calc.Key(), clock)
+			Expect(next()).To(Equal(whole(calc.Key())))
+			Expect(creator.Apply(ctx, calc.Key(), calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{
+					Expression: "return " + name + " + 1000",
+				},
+			))).To(Succeed())
+			Expect(next()).To(Equal(whole(calc.Key())))
+		})
+
+		It(
+			"Should publish the calculations that read a changed one, and no others",
+			func(
+				ctx SpecContext,
+			) {
+				calc := calculate(ctx, name+" * 2")
+				direct := calculate(ctx, calc.Name+" + 1")
+				indirect := calculate(ctx, direct.Name+" + 1")
+				other := calculate(ctx, name+" * 5")
+				next := openListStreamer(ctx, clock)
+				Expect(next()).To(ContainElement(whole(other.Key())))
+				Expect(
+					creator.Apply(ctx, calc.Key(), calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return " + name + " * 3",
+						},
+					),
+					),
+				).To(Succeed())
+				Expect(next()).To(ConsistOf(
+					whole(calc.Key()), whole(direct.Key()), whole(indirect.Key()),
+				))
+			},
+		)
+
+		It("Should publish a deleted calculation and those that read it", func(
+			ctx SpecContext,
+		) {
+			calc := calculate(ctx, name+" * 2")
+			reader := calculate(ctx, calc.Name+" + 1")
+			next := openListStreamer(ctx, clock)
+			next()
+			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return calcSvc.NewWriter(tx).Delete(ctx, record.Key)
+			})).To(Succeed())
+			Expect(next()).To(ConsistOf(whole(calc.Key()), whole(reader.Key())))
+		})
+
+		It("Should not publish a rename of a calculation", func(ctx SpecContext) {
+			calc := calculate(ctx, name+" * 2")
+			next := openStreamer(ctx, calc.Key(), clock)
+			next()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					Rename(ctx, calc.Key(), UniqueChannelName(), false)
+			})).To(Succeed())
+			Consistently(clock.Pending).Should(BeZero())
+		})
 	})
 
 	DescribeTable(
@@ -237,12 +369,14 @@ var _ = Describe("History", func() {
 		Entry(
 			"without a framer or signals",
 			history.Config{},
-			"framer: must be non-nil\nsignals: must be non-nil",
+			"framer: must be non-nil\ndb: must be non-nil\n"+
+				"calculation: must be non-nil\nsignals: must be non-nil",
 		),
 		Entry(
 			"with a negative flush interval",
 			history.Config{FlushInterval: -telem.Millisecond},
-			"framer: must be non-nil\nsignals: must be non-nil\n"+
+			"framer: must be non-nil\ndb: must be non-nil\n"+
+				"calculation: must be non-nil\nsignals: must be non-nil\n"+
 				"flush_interval: must be positive",
 		),
 	)
@@ -252,12 +386,50 @@ var _ = Describe("Publisher", func() {
 	It("Should publish a change made before Run", func(ctx SpecContext) {
 		sigs, pub, clock := openPublisher(ctx)
 		StartRun(sigs.Run)
-		key := createIndex(ctx)
+		key := createChannel(ctx)
 		next := openStreamer(ctx, key, clock)
 		change := changeHistory(ctx, key)
 		Consistently(clock.Pending).Should(BeZero())
 		StartRun(pub.Run)
 		Expect(next()).To(Equal(change))
+	})
+
+	It("Should look for the readers of a calculation again after a failure", func(
+		ctx SpecContext,
+	) {
+		creator := calctestutil.Creator{
+			DB: db, Channel: channelSvc, Calculation: calcSvc,
+		}
+		calculate := func(expression string) channel.Channel {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: UniqueChannelName(), Expression: "return " + expression,
+			}))
+		}
+		calc := calculate("1")
+		reader := calculate(calc.Name + " + 1")
+		sigs, pub, clock := openPublisher(ctx)
+		StartRun(sigs.Run)
+		StartRun(pub.Run)
+		next := openListStreamer(ctx, clock)
+		Expect(creator.Apply(ctx, calc.Key(), calculation.NewSetExpressionAction(
+			calculation.SetExpressionPayload{Expression: "return 2"},
+		))).To(Succeed())
+		key, stored := storedCalculation(
+			MustSucceed(creator.CalculationOf(ctx, reader.Key())).Key,
+		)
+		// The read of the reader fails while its record does not decode.
+		Expect(db.Set(ctx, key, []byte{0xc1})).To(Succeed())
+		Eventually(clock.Pending).Should(Equal(1))
+		clock.Advance(flushInterval.Duration())
+		Eventually(clock.Pending).Should(Equal(1))
+		Expect(db.Set(ctx, key, stored)).To(Succeed())
+		whole := func(ch channel.Channel) distframer.HistoryChange {
+			return distframer.HistoryChange{
+				Key: ch.Key(), TimeRange: telem.TimeRangeMax,
+			}
+		}
+		Expect(next()).To(ConsistOf(whole(calc), whole(reader)))
 	})
 
 	It("Should return an error from a Run after Close", func(ctx SpecContext) {
@@ -269,7 +441,7 @@ var _ = Describe("Publisher", func() {
 	It("Should stop Run on Close", func(ctx SpecContext) {
 		_, pub, clock := openPublisher(ctx)
 		StartRun(pub.Run)
-		changeHistory(ctx, createIndex(ctx))
+		changeHistory(ctx, createChannel(ctx))
 		Eventually(clock.Pending).Should(Equal(1))
 		Expect(pub.Close()).To(Succeed())
 		Expect(pub.Run(ctx)).To(MatchError(ContainSubstring("run called after close")))
@@ -295,7 +467,7 @@ var _ = Describe("Publisher", func() {
 		defer cancel()
 		errs := make(chan error, 1)
 		go func() { errs <- pub.Run(runCtx) }()
-		changeHistory(ctx, createIndex(ctx))
+		changeHistory(ctx, createChannel(ctx))
 		Eventually(clock.Pending).Should(Equal(1))
 		cancel()
 		Eventually(errs).Should(Receive(BeNil()))
@@ -307,7 +479,7 @@ var _ = Describe("Publisher", func() {
 			sigs, pub, clock := openPublisher(ctx)
 			stopSigs := StartRun(sigs.Run)
 			stopPub := StartRun(pub.Run)
-			key := createIndex(ctx)
+			key := createChannel(ctx)
 			next := openStreamer(ctx, key, clock)
 			change := changeHistory(ctx, key)
 			Expect(next()).To(Equal(change))
@@ -332,7 +504,7 @@ var _ = Describe("Publisher", func() {
 			sigs, pub, clock := openPublisher(ctx)
 			StartRun(sigs.Run)
 			StartRun(pub.Run)
-			changeHistory(ctx, createIndex(ctx))
+			changeHistory(ctx, createChannel(ctx))
 			Eventually(clock.Pending).Should(Equal(1))
 			clock.Advance(flushInterval.Duration())
 			if signalsFirst {

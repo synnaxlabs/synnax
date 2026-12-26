@@ -61,8 +61,6 @@ class Channel(Payload):
         *,
         name: str,
         data_type: CrudeDataType,
-        is_index: bool = False,
-        index: Key = 0,
         leaseholder: node.Key = 0,
         key: Key = 0,
         virtual: bool = False,
@@ -82,9 +80,6 @@ class Channel(Payload):
         :param name: A name for the channel.
         :param data_type: The data type of the samples in the channel. For example,
             `"float32"`.
-        :param is_index: Boolean indicating whether the channel is an index. Index
-        channels should have a data type of sy.DataType.TIMESTAMP.
-        :param index: The key of the channel that indexes this channel.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
@@ -107,8 +102,6 @@ class Channel(Payload):
             name=name,
             leaseholder=leaseholder,
             key=key,
-            is_index=is_index,
-            index=index,
             virtual=virtual,
             concurrency=concurrency,
             group=group,
@@ -209,20 +202,7 @@ class Channel(Payload):
         return self.key == other.key
 
     def to_payload(self) -> Payload:
-        return Payload(
-            data_type=self.data_type,
-            name=self.name,
-            leaseholder=self.leaseholder,
-            key=self.key,
-            index=self.index,
-            is_index=self.is_index,
-            virtual=self.virtual,
-            builtin=self.builtin,
-            concurrency=self.concurrency,
-            group=self.group,
-            description=self.description,
-            calculated=self.calculated,
-        )
+        return Payload(**self.model_dump(exclude={"uses", "path"}))
 
     def _to_new(self) -> New:
         return New.model_validate(self.to_payload(), from_attributes=True)
@@ -268,10 +248,8 @@ class Client:
     def create(
         self,
         *,
-        data_type: CrudeDataType | None = None,
+        data_type: CrudeDataType,
         name: str = "",
-        index: Key = 0,
-        is_index: bool = False,
         leaseholder: node.Key = 0,
         virtual: bool = False,
         group: group_.Key | None = None,
@@ -295,8 +273,6 @@ class Client:
         *,
         data_type: CrudeDataType | None = None,
         name: str = "",
-        is_index: bool = False,
-        index: Key = 0,
         leaseholder: node.Key = 0,
         virtual: bool = False,
         group: group_.Key | None = None,
@@ -307,11 +283,8 @@ class Client:
 
         Overload 1:
         :param data_type: The data type of the samples in the channel. For example,
-            `"float32"`. An index channel defaults to sy.DataType.TIMESTAMP.
+            `"float32"`.
         :param name: A name for the channel.
-        :param is_index: Boolean indicating whether the channel is an index. Index
-        channels should have a data type of sy.DataType.TIMESTAMP.
-        :param index: The key of the channel that indexes this channel.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
@@ -322,7 +295,7 @@ class Client:
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
         channel with the same name in the same folder, if one exists.
         :returns: The created channel.
-        :raises ValidationError: If a channel that is not an index has no data type.
+        :raises ValidationError: If the channel has no data type.
 
         Overload 2:
 
@@ -341,19 +314,13 @@ class Client:
 
         _channels: list[New]
         if channels is None:
-            if is_index and data_type is None:
-                data_type = DataType.TIMESTAMP
             if data_type is None:
-                raise ValidationError(
-                    "a channel that is not an index needs a data type"
-                )
+                raise ValidationError("a channel needs a data type")
             _channels = [
                 New(
                     name=name,
                     leaseholder=leaseholder,
                     data_type=DataType(data_type),
-                    index=index,
-                    is_index=is_index,
                     virtual=virtual,
                     group=group,
                     description=description,
@@ -374,7 +341,6 @@ class Client:
         *,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -404,7 +370,6 @@ class Client:
         name: filter.StringInput = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -431,7 +396,6 @@ class Client:
         name: str,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -463,7 +427,6 @@ class Client:
         name: filter.StringInput = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -498,7 +461,6 @@ class Client:
         name: list[str] | filter.StringDict | filter.String = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -557,7 +519,6 @@ class Client:
         :param name: Keeps channels with this name.
         :param leaseholder: Keeps channels whose leaseholder is this node.
         :param data_type: Keeps channels with this data type.
-        :param is_index: Keeps only index or only non-index channels.
         :param builtin: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels, calculated ones included, or only
             the other channels.
@@ -715,13 +676,9 @@ class Client:
     def _sugar(self, channels: list[Payload]) -> list[Channel]:
         sugared: list[Channel] = []
         for c in channels:
-            ch = Channel(
-                **c.model_dump(exclude={"builtin"}),
-                _frame_client=self._frame_client,
-                _client=self,
-            )
-            # Only the Core sets builtin, so the Channel constructor leaves it out.
-            ch.builtin = c.builtin
+            ch = Channel.model_validate(c, from_attributes=True)
+            ch._cached_frame_client = self._frame_client
+            ch._client = self
             sugared.append(ch)
         return sugared
 

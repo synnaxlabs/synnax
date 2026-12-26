@@ -523,6 +523,11 @@ func (u *uploader) open(
 	s *UploadStatus,
 ) (*grpc.ClientConn, *ingest.Engine, error) {
 	d := &s.Details
+	if len(d.Channels) == 0 {
+		return nil, nil, validate.Errorf(
+			"The upload has no channels left to send. Start a new upload.",
+		)
+	}
 	conn, err := u.connect(ctx, d.Device)
 	if err != nil {
 		return nil, nil, err
@@ -659,11 +664,11 @@ func sampleCount(n uint64) string {
 
 func toPositions(p ingest.Positions) []Position {
 	positions := make([]Position, 0, len(p))
-	for index, t := range p {
-		positions = append(positions, Position{Index: index, Time: t})
+	for key, t := range p {
+		positions = append(positions, Position{Channel: key, Time: t})
 	}
 	slices.SortFunc(positions, func(a, b Position) int {
-		return cmp.Compare(a.Index, b.Index)
+		return cmp.Compare(a.Channel, b.Channel)
 	})
 	return positions
 }
@@ -671,7 +676,7 @@ func toPositions(p ingest.Positions) []Position {
 func fromPositions(positions []Position) ingest.Positions {
 	p := make(ingest.Positions, len(positions))
 	for _, pos := range positions {
-		p[pos.Index] = pos.Time
+		p[pos.Channel] = pos.Time
 	}
 	return p
 }

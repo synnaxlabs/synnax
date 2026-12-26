@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/telem"
@@ -29,7 +30,7 @@ import (
 )
 
 var _ = Describe(
-	"Check: a heal of a control symbol",
+	"Check: a heal of a control",
 	Ordered,
 	ContinueOnFailure,
 	func() {
@@ -64,13 +65,13 @@ var _ = Describe(
 			})).To(Succeed())
 		})
 
-		// healed creates a channel in a new folder and a schematic whose one node binds
-		// the channel as bind does, deletes the channel, and creates a channel at its
-		// path. It returns the stored node config, the deleted key, and the new key.
-		healed := func(
+		// replaced creates a channel in a new folder and the record that holds it,
+		// deletes the channel, and creates a channel at its path. It returns the
+		// deleted key and the new key.
+		replaced := func(
 			ctx SpecContext,
-			bind func(channel.Key) schematic.NodeConfig,
-		) (schematic.NodeConfig, channel.Key, channel.Key) {
+			hold func(gorp.Tx, channel.Key) error,
+		) (channel.Key, channel.Key) {
 			GinkgoHelper()
 			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 			dead := channel.Channel{
@@ -78,7 +79,6 @@ var _ = Describe(
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
 					return err
@@ -87,8 +87,7 @@ var _ = Describe(
 				if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
 					return err
 				}
-				sch.Nodes = []schematic.Node{{Key: "control", Config: bind(dead.Key())}}
-				return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+				return hold(tx, dead.Key())
 			})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
@@ -102,14 +101,77 @@ var _ = Describe(
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &live)
 			})).To(Succeed())
+			return dead.Key(), live.Key()
+		}
+
+		// healed replaces the channel that the one node of a schematic binds as bind
+		// does. It returns the stored node config, the deleted key, and the new key.
+		healed := func(
+			ctx SpecContext,
+			bind func(channel.Key) schematic.NodeConfig,
+		) (schematic.NodeConfig, channel.Key, channel.Key) {
+			GinkgoHelper()
+			sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+			dead, live := replaced(ctx, func(tx gorp.Tx, k channel.Key) error {
+				sch.Nodes = []schematic.Node{{Key: "control", Config: bind(k)}}
+				return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+			})
 			var stored schematic.Schematic
 			Expect(layer.Schematic.NewRetrieve().
 				Where(schematic.MatchKeys(sch.Key)).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored.Nodes).To(HaveLen(1))
-			return stored.Nodes[0].Config, dead.Key(), live.Key()
+			return stored.Nodes[0].Config, dead, live
 		}
+
+		It("Should move the state channel of each control cell and leave its command "+
+			"channel when a create heals its path", func(ctx SpecContext) {
+			tbl := defaults.Fill(table.Table{Name: "heaters", Project: &proj.Key})
+			dead, live := replaced(ctx, func(tx gorp.Tx, k channel.Key) error {
+				var button table.ButtonCellConfig
+				button.SetDefaults()
+				button.CommandChannel = k
+				var sw table.SwitchCellConfig
+				sw.SetDefaults()
+				sw.StateChannel, sw.CommandChannel = k, k
+				var setpoint table.SetpointCellConfig
+				setpoint.SetDefaults()
+				setpoint.StateChannel, setpoint.CommandChannel = k, k
+				var sel table.SelectCellConfig
+				sel.SetDefaults()
+				sel.StateChannel, sel.CommandChannel = k, k
+				tbl.Columns = []table.Column{
+					{Key: "a", Size: 72},
+					{Key: "b", Size: 72},
+					{Key: "c", Size: 72},
+					{Key: "d", Size: 72},
+				}
+				tbl.Rows = []table.Row{{Key: "row", Size: 36, Cells: []table.Cell{
+					{Key: "button", Config: table.CellConfig{Variant: button}},
+					{Key: "switch", Config: table.CellConfig{Variant: sw}},
+					{Key: "setpoint", Config: table.CellConfig{Variant: setpoint}},
+					{Key: "select", Config: table.CellConfig{Variant: sel}},
+				}}}
+				return layer.Table.NewWriter(tx).Create(ctx, &tbl)
+			})
+			var stored table.Table
+			Expect(layer.Table.NewRetrieve().
+				Where(table.MatchKeys(tbl.Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.Rows).To(HaveLen(1))
+			heals := And(
+				HaveField("StateChannel", live),
+				HaveField("CommandChannel", dead),
+			)
+			Expect(stored.Rows[0].Cells).To(HaveExactElements(
+				HaveField("Config.Variant", HaveField("CommandChannel", dead)),
+				HaveField("Config.Variant", heals),
+				HaveField("Config.Variant", heals),
+				HaveField("Config.Variant", heals),
+			))
+		})
 
 		DescribeTable(
 			"Should move the field a control symbol shows and leave the field it "+

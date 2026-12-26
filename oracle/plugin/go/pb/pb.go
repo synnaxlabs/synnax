@@ -1177,6 +1177,18 @@ func (p *Plugin) buildMapElementConversion(
 	if form, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct {
 		return p.distinctMapElementConversion(keyType, resolved, form, data)
 	}
+	return p.declaredMapElementConversion(keyType, valArg, resolved, data)
+}
+
+// declaredMapElementConversion returns the per-value conversion data of a Map field
+// whose values valArg resolve to the enum, union, or struct resolved. It returns nil
+// when the values copy directly.
+func (p *Plugin) declaredMapElementConversion(
+	keyType string,
+	valArg resolution.TypeRef,
+	resolved resolution.Type,
+	data *templateData,
+) *mapValueConversionData {
 	switch resolved.Form.(type) {
 	case resolution.EnumForm:
 		goValType, ok := p.qualifiedDistinctGoName(resolved, data)

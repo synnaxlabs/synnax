@@ -58,8 +58,8 @@ const longText = "" +
 	"aside, and the next start converts the old files again. The database then " +
 	"lacks the telemetry written between the update and the undo."
 
-// NewCmd returns the command that settles a mismatch of the telemetry files of a Core
-// and its metadata store.
+// NewCmd returns the command that repairs the stored data that a Core refuses to open:
+// damaged telemetry files, or telemetry files of another database.
 func NewCmd() *cobra.Command {
 	// Only the flags set these, never an environment variable or a configuration file:
 	// they choose what to write and skip the question.

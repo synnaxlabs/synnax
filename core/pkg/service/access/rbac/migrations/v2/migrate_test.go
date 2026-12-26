@@ -73,10 +73,9 @@ var _ = Describe("Built-in key migration", func() {
 	}
 	fixed := func(name string) builtin.Role {
 		GinkgoHelper()
-		b, ok := lo.Find(builtin.Roles(), func(b builtin.Role) bool {
+		b := MustBeOK(lo.Find(builtin.Roles(), func(b builtin.Role) bool {
 			return b.Role.Name == name
-		})
-		Expect(ok).To(BeTrue())
+		}))
 		return b
 	}
 	exists := func(ctx SpecContext, key role.Key) bool {

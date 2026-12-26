@@ -122,8 +122,8 @@ const awaitStatus = async (
   });
 };
 
-// The Core refuses to delete a channel that a slave holds, so this drops the state
-// bindings first, then deletes the state channels.
+// Drops the state bindings before it deletes the state channels, so the next deploy
+// reads no cached slave that holds them.
 const deleteStateChannels = async (slave: string, task: string) => {
   const deployed = await client.ethercat.slaves.retrieve({ key: slave });
   const cleared = deep.copy(deployed);
@@ -344,7 +344,6 @@ describe("Write", () => {
     expect(updated.writeBindings).toEqual([
       { index: 0x7000, subIndex: 1, command: ch.cmdChannel, state: ch.stateChannel },
     ]);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should save the stop value typed for a selected channel", async () => {
@@ -472,16 +471,11 @@ describe("Write", () => {
     expect(second.channel.stateChannel).toBe(first.channel.stateChannel);
   });
 
-  it("should keep channels on an index and give a new entry ones with no index", async () => {
+  it("should keep its channels and give a new entry new ones", async () => {
     const valve = { ...CONTROL_ENTRY, name: "Valve", subIndex: 2 };
-    const index = await client.channels.create({
-      name: uniqueName("ecat_old_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
     const [command, state] = await client.channels.create([
-      { name: uniqueName("ecat_old_cmd"), dataType: "uint16", index: index.key },
-      { name: uniqueName("ecat_old_state"), dataType: "uint16", index: index.key },
+      { name: uniqueName("ecat_old_cmd"), dataType: "uint16" },
+      { name: uniqueName("ecat_old_state"), dataType: "uint16" },
     ]);
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
@@ -500,21 +494,17 @@ describe("Write", () => {
     const [kept, added] = deployed.config.channels;
     expect(kept.cmdChannel).toBe(command.key);
     expect(kept.stateChannel).toBe(state.key);
-    const made = await client.channels.retrieve([added.cmdChannel, added.stateChannel]);
-    expect(made.map((ch) => ch.index)).toEqual([0, 0]);
+    const made = [added.cmdChannel, added.stateChannel];
+    expect(new Set([0, command.key, state.key, ...made]).size).toBe(5);
   });
 
   it("should reject a custom state name that a channel of another device holds", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("ni_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const live = await client.channels.create({
-      name: uniqueName("ni_do_0"),
-      dataType: "uint16",
-      index: index.key,
-    });
+    const [live] = await client.channels.create([
+      {
+        name: uniqueName("ni_do_0"),
+        dataType: "uint16",
+      },
+    ]);
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: createPDOs(),

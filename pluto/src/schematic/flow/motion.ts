@@ -10,12 +10,12 @@
 import type { xy } from "@synnaxlabs/x";
 
 import { speed } from "@/schematic/flow/states";
+import { staleness } from "@/vis/staleness/aether";
 
 const PERIOD = 36;
 const PACKET = 12;
 const SPACING = 34;
 const EASE = 0.25;
-const FROZEN = 0.4;
 
 export interface Pattern {
   length: number;
@@ -138,6 +138,9 @@ export class Motion {
       this.velocity = target;
       this.alpha = target === 0 ? 0 : 1;
       this.last = undefined;
+      // Packets move by their dashes, so they take no offset from an earlier pattern.
+      for (const layer of track.marks.children)
+        layer.removeAttribute("stroke-dashoffset");
     }
     this.target = target;
     this.sample = sample;
@@ -195,7 +198,7 @@ export class Motion {
       this.packets == null
         ? this.alpha * Math.min(1, Math.abs(this.velocity) / 6)
         : this.alpha;
-    const opacity = String(alpha * (sample.stale ? FROZEN : 1));
+    const opacity = String(alpha * (sample.stale ? staleness.OPACITY : 1));
     if (marks.getAttribute("opacity") !== opacity)
       marks.setAttribute("opacity", opacity);
     if (alpha === 0) return;
@@ -209,7 +212,11 @@ export class Motion {
     }
     const forward = this.velocity > 0;
     if (this.packets == null) {
-      marks.setAttribute("stroke-dashoffset", String(-phase));
+      // Chromium caches a style for each value that an element inherits. On the group,
+      // an offset that changes each frame fills that cache and makes each frame slower.
+      const shift = String(-phase);
+      for (const layer of marks.children)
+        layer.setAttribute("stroke-dashoffset", shift);
       if (this.forward === forward) return;
       this.forward = forward;
     }
@@ -217,7 +224,7 @@ export class Motion {
     for (let i = 0; i < count; i++) {
       const length = (pattern.length * (i + 1)) / count;
       const gap = PERIOD - length;
-      // A zero dash puts the gap first. Every layer then shares the group's offset.
+      // A zero dash puts the gap first. Every layer then takes the same offset.
       const dashes =
         this.packets?.dashes(length, total) ??
         (forward ? `0 ${gap} ${length} 0` : `${length} ${gap}`);

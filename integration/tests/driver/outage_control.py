@@ -30,6 +30,7 @@ from tests.driver.task import is_running
 COMMAND = "outage_coil_cmd"
 STATE = "outage_coil_state"
 TRIGGER = "outage_high_start"
+READY = "outage_high_ready"
 # Above the coils that the simulator overwrites.
 COIL = 30
 
@@ -51,6 +52,7 @@ import control
 import time
 authority 0
 
+1 -> {READY}
 {TRIGGER} == 1 => main()
 
 func high() {{
@@ -109,7 +111,7 @@ class _OutageControl(ModbusOutageCase):
 
     def setup(self) -> None:
         super().setup()
-        for name in (COMMAND, STATE):
+        for name in (COMMAND, STATE, READY):
             self.core.channels.create(name=name, data_type=sy.DataType.UINT8)
         create_virtual_channel(self.core, TRIGGER, data_type=sy.DataType.UINT8)
 
@@ -160,10 +162,15 @@ class _OutageControl(ModbusOutageCase):
         )
 
         bound = gap_bound(self.fault)
+        high_start = sy.Timestamp.now()
         self._arc(
             "outage_control_high",
             _high_source(TAKE_TIMEOUT + bound + RELEASE_MARGIN),
         )
+        # A running Arc can still wait for its Core writer to open. A command from that
+        # time takes control late, but keeps its time, which can be before the last 0 of
+        # the low Arc.
+        wait.samples(self.core, READY, 1, since=high_start, timeout=STATUS_TIMEOUT)
         with self.core.open_writer(sy.Timestamp.now(), TRIGGER) as writer:
             writer.write({TRIGGER: 1})
         assert_sim_coils(COIL, [True], timeout=TAKE_TIMEOUT)

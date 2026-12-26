@@ -22,7 +22,8 @@ const patchDomain = "patch"
 // patched holds the types whose optional fields a path action can clear. The Core
 // sends a cleared field to other sessions as null.
 type patched struct {
-	// documents are the structs that declare path actions.
+	// documents are the structs that declare path actions, and the structs that they
+	// extend, which hold the @patch fields that a document inherits.
 	documents set.Set[string]
 	// reached are the structs and unions that a @patch field holds, the types that
 	// they hold in turn, and the parents that they extend.
@@ -50,7 +51,7 @@ func collectPatched(table *resolution.Table) patched {
 		if !document(t) {
 			continue
 		}
-		p.documents.Add(t.QualifiedName)
+		p.addDocument(t, table)
 		for _, f := range resolution.UnifiedFields(t, table) {
 			if domain.HasDomainFromField(f, patchDomain) {
 				p.reachRef(f.Type, table)
@@ -68,6 +69,20 @@ func document(t resolution.Type) bool {
 	return ok && slices.ContainsFunc(form.Actions, func(a resolution.Action) bool {
 		return isSet(a.Alias) || slices.ContainsFunc(a.Extends, isSet)
 	})
+}
+
+func (p patched) addDocument(t resolution.Type, table *resolution.Table) {
+	if p.documents.Contains(t.QualifiedName) {
+		return
+	}
+	p.documents.Add(t.QualifiedName)
+	// A document is a struct, and a struct extends only structs.
+	form, _ := t.Form.(resolution.StructForm)
+	for _, ref := range form.Extends {
+		if parent, _, ok := resolution.Dealias(ref, table); ok {
+			p.addDocument(parent, table)
+		}
+	}
 }
 
 func (p patched) reachRef(ref resolution.TypeRef, table *resolution.Table) {

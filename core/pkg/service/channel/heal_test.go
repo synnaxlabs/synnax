@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -41,6 +40,33 @@ func (h healHolder) GorpKey() string { return h.Key }
 type bindingHolder healHolder
 
 func (h bindingHolder) GorpKey() string { return h.Key }
+
+// openDisplays opens the display table of holders of channels.
+func openDisplays(ctx context.Context, db *gorp.DB) *gorp.Table[string, *healHolder] {
+	GinkgoHelper()
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
+		DB:   db,
+		Name: "display",
+		References: []gorp.Reference[string, *healHolder]{
+			holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
+		},
+	}))
+}
+
+// openBindings opens the binding table of holders of channels.
+func openBindings(
+	ctx context.Context,
+	db *gorp.DB,
+) *gorp.Table[string, *bindingHolder] {
+	GinkgoHelper()
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *bindingHolder]{
+		DB:   db,
+		Name: "binding",
+		References: []gorp.Reference[string, *bindingHolder]{
+			holderRef(func(h *bindingHolder) *channel.Key { return &h.Channel }),
+		},
+	}))
+}
 
 // holderRef returns the weak, retargetable link of an E to the channel that ch points
 // at.
@@ -86,24 +112,8 @@ var _ = Describe("Heal", func() {
 		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
 		svc = MustOpen(channel.OpenService(ctx, cfg))
-		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
-			DB:   db,
-			Name: "display",
-			References: []gorp.Reference[string, *healHolder]{
-				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
-			},
-		}))
-		bindings = MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[string, *bindingHolder]{
-				DB:   db,
-				Name: "binding",
-				References: []gorp.Reference[string, *bindingHolder]{
-					holderRef(
-						func(h *bindingHolder) *channel.Key { return &h.Channel },
-					),
-				},
-			}),
-		)
+		displays = openDisplays(ctx, db)
+		bindings = openBindings(ctx, db)
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {
@@ -199,7 +209,7 @@ var _ = Describe("Heal", func() {
 
 	DescribeTable(
 		"Should heal a built-in channel at a tombstone path when Heal runs",
-		func(ctx SpecContext, leaseholder node.Key) {
+		func(ctx SpecContext, key channel.Key) {
 			dead := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
@@ -211,22 +221,22 @@ var _ = Describe("Heal", func() {
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
 			builtin := channel.Channel{
-				Name:        dead.Name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: leaseholder,
+				Name:     dead.Name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
-			Expect(builtin.Key().Free()).To(Equal(leaseholder == node.KeyFree))
+			Expect(builtin.Key().Free()).To(Equal(key == channel.FreeKey))
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(svc.Heal(ctx)).To(Succeed())
 			Expect(held(ctx, display)).To(Equal(builtin.Key()))
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 		},
-		Entry("leased to the host", node.Key(0)),
-		Entry("free, as the signal channels are", node.KeyFree),
+		Entry("leased to the host", channel.Key(0)),
+		Entry("free, as the signal channels are", channel.FreeKey),
 	)
 
 	Describe("Once Heal runs", func() {
@@ -456,13 +466,7 @@ var _ = Describe("Heals with name validation off", func() {
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
 		svc := MustOpen(channel.OpenService(ctx, cfg))
-		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
-			DB:   db,
-			Name: "display",
-			References: []gorp.Reference[string, *healHolder]{
-				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
-			},
-		}))
+		displays := openDisplays(ctx, db)
 		Expect(svc.Heal(ctx)).To(Succeed())
 		create := func(name string) channel.Channel {
 			GinkgoHelper()
@@ -503,13 +507,7 @@ var _ = Describe("Heal across starts", func() {
 				Expect(first.Close()).To(Succeed())
 			}
 		})
-		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
-			DB:   db,
-			Name: "display",
-			References: []gorp.Reference[string, *healHolder]{
-				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
-			},
-		}))
+		displays := openDisplays(ctx, db)
 		declare := func(svc *channel.Service) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{

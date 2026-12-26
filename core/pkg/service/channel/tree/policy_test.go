@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -25,6 +26,8 @@ import (
 )
 
 var _ = Describe("Policies", Ordered, func() {
+	// holderReads is a reference of a table of the spec, which cannot retarget.
+	holderReads := gorp.ReferenceID{Table: "holder", Name: "reads"}
 	var (
 		db *gorp.DB
 		// all maps every reference to the channel table to PolicyKeep.
@@ -46,13 +49,26 @@ var _ = Describe("Policies", Ordered, func() {
 			Status:  statuses,
 			Group:   groups,
 		}))
+		type config = gorp.KeyReferenceConfig[drift.Key, *drift.Record, channel.Key]
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, *drift.Record]{
+			DB:   db,
+			Name: holderReads.Table,
+			References: []gorp.Reference[drift.Key, *drift.Record]{
+				gorp.NewKeyReference(config{
+					Name:     holderReads.Name,
+					Table:    "channel",
+					OnDelete: gorp.Weak,
+					Kind:     gorp.Use,
+					Targets:  func(r *drift.Record) []channel.Key { return r.Reads },
+				}),
+			},
+		}))
 		all = make(map[gorp.ReferenceID]tree.Policy)
 		for _, r := range db.References("channel") {
 			all[r.ID] = tree.PolicyKeep
 		}
 	})
 
-	channelIndex := gorp.ReferenceID{Table: "channel", Name: "index"}
 	check := func(p tree.Policies) error { return p.Check(db) }
 	type policyMap = map[gorp.ReferenceID]tree.Policy
 	with := func(id gorp.ReferenceID, p tree.Policy) policyMap {
@@ -63,15 +79,15 @@ var _ = Describe("Policies", Ordered, func() {
 
 	Describe("Check", func() {
 		It("Should pass when each channel link maps to one policy", func() {
-			Expect(all).To(HaveKey(channelIndex))
+			Expect(all).To(HaveKey(holderReads))
 			Expect(check(tree.Policies{Links: all})).To(Succeed())
 		})
 
 		It("Should name a channel link with no policy", func() {
 			links := maps.Clone(all)
-			delete(links, channelIndex)
+			delete(links, holderReads)
 			Expect(check(tree.Policies{Links: links})).To(MatchError(
-				"[channel.tree] - no policy for channel.index",
+				"[channel.tree] - no policy for holder.reads",
 			))
 		})
 
@@ -87,24 +103,24 @@ var _ = Describe("Policies", Ordered, func() {
 		It("Should name a policy for a table that Kept keeps whole", func() {
 			Expect(check(tree.Policies{
 				Links: all,
-				Kept:  func(table string) bool { return table == "channel" },
+				Kept:  func(table string) bool { return table == "holder" },
 			})).To(MatchError(
-				"[channel.tree] - policies for channel.index, " +
+				"[channel.tree] - policies for holder.reads, " +
 					"whose tables keep every link",
 			))
 		})
 
 		It("Should name a retarget policy for a link that cannot retarget", func() {
-			links := with(channelIndex, tree.PolicyRetarget)
+			links := with(holderReads, tree.PolicyRetarget)
 			Expect(check(tree.Policies{Links: links})).To(MatchError(
-				"[channel.tree] - channel.index cannot retarget",
+				"[channel.tree] - holder.reads cannot retarget",
 			))
 		})
 
 		It("Should name a policy that is not one of the policies", func() {
-			links := with(channelIndex, tree.Policy(9))
+			links := with(holderReads, tree.Policy(9))
 			Expect(check(tree.Policies{Links: links})).To(MatchError(
-				"[channel.tree] - no valid policy for channel.index",
+				"[channel.tree] - no valid policy for holder.reads",
 			))
 		})
 	})

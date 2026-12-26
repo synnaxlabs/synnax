@@ -15,6 +15,10 @@ macOS, and in an administrator terminal on Windows. On NI Linux Real-Time, log i
 
 Each command accepts `--debug` for debug logs and `--no-color` for logs with no color.
 
+Write two dashes before a flag name. Only a one-letter form, such as `-s`, has one dash.
+A command stops with an error when it gets a flag that it does not have, a flag with no
+value that needs one, or a value for a flag that takes none.
+
 <Divider.Divider x />
 
 ## install
@@ -254,7 +258,8 @@ or `false`.
 
 </Field.List>
 
-The service ignores these flags. To configure the service, see
+Without `--standalone`, `start` stops with an error when it gets one of these flags. To
+configure the service, see
 [Configure a standalone Driver](/reference/enterprise/driver/configuration).
 
 <Divider.Divider x />

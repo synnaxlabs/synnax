@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/claim"
-	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -67,12 +66,11 @@ var (
 	// and each later switch tries the read again. It also marks the error of a call
 	// that needs those records.
 	ErrPartReadFailed = checkpoint.ErrPartReadFailed
-	// ErrHandoffRefused marks an error of Handoff or Takeover because the first writer
-	// cannot give its keys: when it failed, closed, or is bounded, or when the commit
-	// or the sync of the move breaks it. Handoff moved nothing, and Takeover moved no
-	// key of the clock that failed. Once that writer closes, a write of the next writer
-	// claims its keys.
-	ErrHandoffRefused = errors.New("refused to hand off the writer")
+	// ErrTakeoverRefused marks an error of Takeover because the first writer cannot
+	// give its keys: when it failed, closed, or is bounded, or when the commit or the
+	// sync of the move breaks it. Takeover moved no key of the clock that failed. Once
+	// that writer closes, a write of the next writer claims its keys.
+	ErrTakeoverRefused = errors.New("refused the takeover of the writer")
 	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
@@ -104,18 +102,6 @@ var (
 	// record of the identity causes it, and so does an undo that left the files of the
 	// pointer log in place.
 	ErrIdentity = errors.New("the root holds the files of another database")
-	// ErrSamplesDropped marks the samples of a channel that a writer on the pointer log
-	// layout did not store, because the index of the channel has no stamps for them.
-	// Close returns it for the samples that a commit asked to store and that the
-	// writer dropped: at the close, at a handoff of the channel, or when the writer
-	// takes the index. Write returns it when it refuses samples that would pass the
-	// bytes that a writer keeps before the index has a stamp at its start. Each error
-	// names the channel, the count of samples, and the index channel as a ChannelError,
-	// and says what the caller must do first.
-	ErrSamplesDropped = errors.Wrap(
-		index.ErrDiscontinuous,
-		"dropped samples that the index has no stamps for",
-	)
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that
@@ -146,11 +132,10 @@ type DB struct {
 	run     lifetime.Guard
 	started atomic.Bool
 	mu      struct {
-		// torn holds the keys whose directory holds no segment that the state names and
-		// no channel file that passes its check: a directory that Open finds with a
-		// file other than a segment or check file, such as the channel file of a create
-		// that a crash cut short, or one that a removal left when it failed or stopped
-		// after its Drop. A Delete removes its files.
+		// torn holds the keys whose directory holds no segment that the state names: a
+		// directory that Open finds with a file other than a segment, check, undone, or
+		// channel file, or one that a removal left when it failed or stopped after its
+		// Drop. A Delete removes its files.
 		torn set.Set[ChannelKey]
 		// deleting holds the keys whose delete Run has not finished.
 		deleting set.Set[ChannelKey]
@@ -254,9 +239,9 @@ func (db *DB) Metrics() Metrics {
 	return Metrics{DiskSize: size}
 }
 
-// Run runs the garbage collector until ctx ends. It then waits for it to stop and
-// returns its error. Call Run once, after Open and before Close. A second Run returns
-// an error, and a Run after Close returns ErrDBClosed.
+// Run runs the engine until ctx ends. It then waits for it to stop and returns its
+// error. Call Run once, after Open and before Close. A second Run returns an error,
+// and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
 	db.guard.check()
 	if db.closed.Load() {

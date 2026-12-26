@@ -20,7 +20,10 @@ export interface Facts {
   control?: boolean;
   /** Whether the part shows a measured value. */
   reading?: boolean;
-  /** Whether that value is in a band with a color that is not normal. */
+  /**
+   * Whether that value is in a band with a color that is not normal, or names an entry
+   * that is marked abnormal.
+   */
   offNominal?: boolean;
   /** Whether the data of the part is stale, missing, or on a deleted channel. */
   lost?: boolean;
@@ -49,6 +52,7 @@ export class Store {
   // The parts that came to rest and fade when their timer ends.
   private readonly resting = new Map<string, ReturnType<typeof setTimeout>>();
   private hovered: string | null = null;
+  private focus: ReadonlySet<string> | null = null;
   private readonly observer = new observe.Observer<void>();
 
   constructor(lens: Key) {
@@ -58,14 +62,30 @@ export class Store {
   readonly subscribe = (onChange: () => void): (() => void) =>
     this.observer.onChange(onChange);
 
-  /** @returns whether the part draws faded. The part under the pointer never does. */
+  /**
+   * @returns whether the part draws faded. The part under the pointer never does, nor
+   * does one that lost its data.
+   */
   isFaded(key: string): boolean {
-    return this.lens !== "all" && this.hovered !== key && !this.kept.has(key);
+    if (this.hovered === key || this.facts.get(key)?.lost === true) return false;
+    if (this.focus != null) return !this.focus.has(key);
+    return this.lens !== "all" && !this.kept.has(key);
   }
 
   /** @returns the keys among keys that draw faded. */
   filterFaded(keys: string[]): string[] {
-    return this.lens === "all" ? [] : keys.filter((key) => this.isFaded(key));
+    return this.lens === "all" && this.focus == null
+      ? []
+      : keys.filter((key) => this.isFaded(key));
+  }
+
+  readonly getLens = (): Key => this.lens;
+
+  /** setFocus keeps only the given parts bright, over any lens, until it gets null. */
+  setFocus(focus: ReadonlySet<string> | null): void {
+    if (this.focus === focus) return;
+    this.focus = focus;
+    this.observer.notify();
   }
 
   /** setLens applies to every part at once, with no wait for a part at rest. */
@@ -88,7 +108,9 @@ export class Store {
   }
 
   report(key: string, facts: Facts): void {
+    const wasLost = this.facts.get(key)?.lost === true;
     this.facts.set(key, facts);
+    if (this.focus != null && wasLost !== (facts.lost === true)) this.observer.notify();
     if (KEEPS[this.lens](facts)) {
       this.wake(key);
       if (this.kept.has(key)) return;

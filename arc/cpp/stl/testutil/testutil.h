@@ -30,13 +30,16 @@
 #include "arc/cpp/types/types.h"
 
 namespace arc::stl::testutil {
-/// @brief returns the groups of digests, with each channel an output.
-inline std::vector<channels::Group>
-groups_of(const std::vector<channels::Digest> &digests) {
+/// @brief returns the groups of digests, with each channel an output, and one group for
+/// each group of compiled.
+inline std::vector<channels::Group> groups_of(
+    const std::vector<channels::Digest> &digests,
+    const std::vector<channels::Group> &compiled = {}
+) {
     std::set<types::ChannelKey> outputs;
     for (const auto &d: digests)
         outputs.insert(d.key);
-    return channels::create_groups(digests, outputs, {});
+    return channels::create_groups(digests, outputs, compiled);
 }
 
 template<typename>

@@ -78,7 +78,6 @@ export const createTypedChannelStore = <
     },
     store: async (client, { key, read, write }, before) => {
       const actions = [
-        // The record stores no index: each channel holds its own.
         ...changes("reads", before.read, read, ({ channels }) => ({ channels })),
         ...changes("writes", before.write, write, (channel) => ({ channel })),
       ];

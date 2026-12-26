@@ -14,6 +14,7 @@ import (
 	"context"
 	"iter"
 	"maps"
+	"math"
 	"runtime"
 	"slices"
 	"sync"
@@ -36,10 +37,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Versions set.Set[uint16]
-	// Version is the segment format version of new segments, one of Versions.
+	// Version returns the segment format version of new segments of a data type code,
+	// one of Versions.
 	//
 	// [REQUIRED]
-	Version uint16
+	Version func(dataType uint8) uint16
 	// Threshold is the share of the length of a sealed segment of Version that a
 	// rewrite must free for the segment to be a candidate of it, at most 1. Zero names
 	// no candidate.
@@ -162,7 +164,16 @@ func (b Bounds) OrDefault() Bounds {
 // set.
 func (c Config) validate() error {
 	v := validate.New()
-	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
+	if !v.NotNil("version", c.Version) {
+		for t := range math.MaxUint8 + 1 {
+			v.Ternaryf(
+				"versions",
+				!c.Versions.Contains(c.Version(uint8(t))),
+				"must hold the version of data type %d",
+				t,
+			)
+		}
+	}
 	v.NotNil("append", c.Append)
 	v.NotNil("on_head", c.OnHead)
 	v.Ternary(
@@ -322,10 +333,6 @@ func (s *State) FinishRestart(sequence uint64, records []log.Record) error {
 	s.endReplay()
 	return nil
 }
-
-// Replayed returns the snapshot of the state that Replay built. Call it only before
-// Run.
-func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
 
 // ReplaySwitch returns the head before the first entry of the new log. It stamps later
 // kills with generation. Call it only before Run.
@@ -700,9 +707,11 @@ func (r *durableRequest) run(s *State) {
 }
 
 // sealDeleted logs the Seal of each segment that a Tombstone of records left with no
-// live pointer, so its file goes once the Seal is durable: each open segment that no
-// writer holds, and each segment whose Seal the log refused. The entry may use the
-// delete reserve, since on a full disk no switch comes to seal the segment.
+// live pointer, or with enough dead bytes for a rewrite, since only a sealed segment
+// gives space back: each open segment that no writer holds, and each segment whose Seal
+// the log refused. The entry may use the delete reserve, since on a full disk no switch
+// comes to seal the segment. It calls OnReclaimable of the writer of each such segment
+// that a writer holds.
 func (s *State) sealDeleted(records []log.Record) {
 	var (
 		e  log.Entry
@@ -718,7 +727,15 @@ func (s *State) sealDeleted(records []log.Record) {
 		}
 		sealed := false
 		for _, seg := range ch.segs {
-			if !seg.unused() || (seg.vis.Sealed && !seg.sealDue) {
+			if seg.holder != nil {
+				if call := seg.holder.cfg.OnReclaimable; call != nil &&
+					s.core.shrinks(seg) {
+					call()
+				}
+				continue
+			}
+			if (seg.vis.Sealed && !seg.sealDue) || !seg.dur.created ||
+				(!seg.unused() && !s.core.shrinks(seg)) {
 				continue
 			}
 			if !seg.vis.Sealed {
@@ -959,12 +976,16 @@ type Dead struct {
 }
 
 func (s *State) checkCommits(records []log.Record) {
+	keys := make(set.Set[uint32])
 	for _, r := range records {
 		if c, ok := r.(*log.Commit); ok {
 			for _, slot := range c.Slots {
-				s.core.channels[s.core.segments[slot.Segment].key].checkViews()
+				keys.Add(s.core.segments[slot.Segment].key)
 			}
 		}
+	}
+	for key := range keys {
+		s.core.channels[key].checkViews()
 	}
 }
 

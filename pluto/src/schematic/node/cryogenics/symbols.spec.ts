@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Cryogenics } from "@/schematic/node/cryogenics";
 import {
@@ -18,6 +19,7 @@ import {
   lookOf,
   OFF,
   ON,
+  parseDrawing,
   PUMP_ENUMERATION,
   type Sides,
   specOf,
@@ -389,6 +391,22 @@ describe("Vacuum and cryogenics", () => {
       );
     });
   });
+
+  it.each([
+    ["radiation_shield", 2],
+    ["dilution_unit", 1],
+  ] as const)(
+    "should tint the adapters of %s as the tube they join",
+    (name, adapters) => {
+      const { draw } = Cryogenics.SIZED[name];
+      const tinted = (tubes?: ReadonlyMap<string, number>): number =>
+        parseDrawing(draw(tubes)).querySelectorAll(
+          `[fill-opacity="${Flow.TINT.rest}"], [stroke-opacity="${Flow.TINT.rest}"]`,
+        ).length;
+      const wide = new Map(specOf(name).handles.map(({ key }) => [key, 20]));
+      expect(tinted(wide) - tinted()).toBe(adapters);
+    },
+  );
 
   it("should fill each medium in the node color, and draw its walls in it", () => {
     expectMediaInNodeColor(parts);

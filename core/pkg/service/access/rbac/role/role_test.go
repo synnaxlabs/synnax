@@ -375,60 +375,6 @@ var _ = Describe("Resources", func() {
 			},
 		)
 	})
-
-	Describe("ResourceIDs", func() {
-		It("Should return an empty slice when given no keys", func() {
-			Expect(role.ResourceIDs(nil)).To(BeEmpty())
-			Expect(role.ResourceIDs([]role.Key{})).To(BeEmpty())
-		})
-
-		It("Should map each key to its role resource ID in order", func() {
-			keys := []role.Key{uuid.New(), uuid.New()}
-			Expect(role.ResourceIDs(keys)).To(Equal([]resource.ID{
-				{Type: resource.TypeRole, Key: keys[0].String()},
-				{Type: resource.TypeRole, Key: keys[1].String()},
-			}))
-		})
-	})
-
-	Describe("ResourceIDsFromRoles", func() {
-		It("Should return an empty slice when given no roles", func() {
-			Expect(role.ResourceIDsFromRoles(nil)).To(BeEmpty())
-			Expect(role.ResourceIDsFromRoles([]role.Role{})).To(BeEmpty())
-		})
-
-		It("Should map a single role to its resource ID", func() {
-			r := role.Role{Key: uuid.New(), Name: "single"}
-			Expect(role.ResourceIDsFromRoles([]role.Role{r})).To(ConsistOf(resource.ID{
-				Type: resource.TypeRole,
-				Key:  r.Key.String(),
-			}))
-		})
-
-		It("Should preserve order across multiple roles", func() {
-			roles := []role.Role{
-				{Key: uuid.New(), Name: "first"},
-				{Key: uuid.New(), Name: "second"},
-				{Key: uuid.New(), Name: "third"},
-			}
-			Expect(role.ResourceIDsFromRoles(roles)).To(Equal([]resource.ID{
-				role.ResourceID(roles[0].Key),
-				role.ResourceID(roles[1].Key),
-				role.ResourceID(roles[2].Key),
-			}))
-		})
-
-		It("Should produce resource IDs equivalent to (Role).ResourceID", func() {
-			roles := []role.Role{
-				{Key: uuid.New(), Name: "alpha"},
-				{Key: uuid.New(), Name: "beta"},
-			}
-			ids := role.ResourceIDsFromRoles(roles)
-			Expect(ids).To(HaveLen(2))
-			Expect(ids[0]).To(Equal(roles[0].ResourceID()))
-			Expect(ids[1]).To(Equal(roles[1].ResourceID()))
-		})
-	})
 })
 
 var _ = Describe("Idempotency", func() {

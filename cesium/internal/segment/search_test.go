@@ -68,7 +68,7 @@ var _ = Describe("Search", func() {
 
 	It("Should find the config whose first block passes", func() {
 		b := write(cfg, pattern(3*segment.BlockSize+9))
-		found, reason := search(b, nil, other, otherClock, varCfg, cfg)
+		found, reason := search(b, nil, other, otherClock, varCfg, keyframeCfg, cfg)
 		Expect(reason).To(BeEmpty())
 		Expect(found).To(Equal(cfg))
 	})
@@ -80,6 +80,19 @@ var _ = Describe("Search", func() {
 		Expect(reason).To(BeEmpty())
 		Expect(found).To(Equal(varCfg))
 	})
+
+	DescribeTable("Should tell the formats of one data type apart",
+		func(v uint16) {
+			raw, c := keyframeCfg, keyframeCfg
+			raw.Version, c.Version = segment.RawVersion, v
+			stream, _ := samples(70_000, 9)
+			found, reason := search(write(c, stream), nil, raw, keyframeCfg)
+			Expect(reason).To(BeEmpty())
+			Expect(found).To(Equal(c))
+		},
+		Entry("raw", segment.RawVersion),
+		Entry("with keyframes", segment.KeyframeVersion),
+	)
 
 	It("Should find the config from a later block when the first fails", func() {
 		b := write(cfg, pattern(2*segment.BlockSize))
@@ -131,12 +144,21 @@ var _ = Describe("Search", func() {
 			b := write(c, stream)
 			// The file holds later bytes than the tail.
 			tail := tailOf(b, c, int64(len(stream)-8))
-			found, reason := search(b, tail, other, otherClock, varCfg, cfg)
+			found, reason := search(
+				b,
+				tail,
+				other,
+				otherClock,
+				varCfg,
+				keyframeCfg,
+				cfg,
+			)
 			Expect(reason).To(BeEmpty())
 			Expect(found).To(Equal(c))
 		},
 		Entry("of a fixed-density type", cfg),
 		Entry("of a variable-density type", varCfg),
+		Entry("of a type with keyframes", keyframeCfg),
 	)
 
 	DescribeTable("Should find the config by the tail when no full block passes",
@@ -185,6 +207,7 @@ var _ = Describe("Search", func() {
 			for clock := range uint32(4) {
 				c := cfg
 				c.DataType, c.Variable = uint8(code), dt.IsVariable()
+				c.Version = segment.VersionOf(c.DataType)
 				c.Clock += clock
 				every = append(every, c)
 			}

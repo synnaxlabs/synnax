@@ -28,6 +28,9 @@ type Keys = channel.Keys
 // memory. Re-exported from [channel.KeysFromUint32].
 var KeysFromUint32 = channel.KeysFromUint32
 
+// FreeKey is the key of a new free channel. Re-exported from [channel.FreeKey].
+const FreeKey = channel.FreeKey
+
 // ParseKey attempts to parse the string representation of a Key into a Key.
 func ParseKey(s string) (Key, error) {
 	k, err := strconv.ParseUint(s, 10, 32)

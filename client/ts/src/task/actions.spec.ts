@@ -112,7 +112,7 @@ describe("task.reduceAll", () => {
           guards: [{ path: ["type"], value: "ni_digital_read" }],
         }),
       ]);
-      expect(res).toEqual({ next: prev, inverse: [], targets: [] });
+      expect(res).toEqual({ next: prev, inverse: [], targets: [], touches: [] });
       expect(res.next).toBe(prev);
     });
 

@@ -23,7 +23,7 @@
 
 namespace arc::stl::channels {
 namespace {
-/// @brief an on node over float32 channel 10, whose index is 11.
+/// @brief an on node over float32 channel 10, whose clock is 11.
 class OnMarkCheck : public ::testing::Test {
 protected:
     ir::IR ir;
@@ -46,7 +46,7 @@ protected:
         this->ir.nodes.push_back(n);
         const runtime::state::Config cfg{
             .ir = this->ir,
-            .channels = {{10, ::x::telem::FLOAT32_T, 11}},
+            .channels = {{10, ::x::telem::FLOAT32_T}},
         };
         this->s = ASSERT_NIL_P(
             runtime::state::State::open(cfg, runtime::errors::noop_handler)
@@ -70,7 +70,7 @@ protected:
         };
     }
 
-    /// @brief buffers values on channel 10 and stamps on index 11, both at the
+    /// @brief buffers values on channel 10 and stamps on clock 11, both at the
     /// alignment of sample in stretch.
     void write(
         const std::uint32_t stretch,
@@ -84,9 +84,9 @@ protected:
         ::x::telem::Series time(stamps);
         time.alignment = data.alignment;
         time.clock = 11;
-        ::x::telem::Frame frame(2);
+        ::x::telem::Frame frame(1);
         frame.emplace(10, std::move(data));
-        frame.emplace(11, std::move(time));
+        frame.emplace_time(::x::telem::NO_GROUP, std::move(time));
         this->s->ingest(frame);
     }
 

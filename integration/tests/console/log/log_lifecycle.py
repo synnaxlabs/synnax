@@ -14,7 +14,13 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
-from framework.utils import assert_envelope, assert_link_format, create_channel, hold
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_channel,
+    create_virtual_channel,
+    hold,
+)
 from tests.console.open_page import assert_opened
 from x import random_name
 
@@ -52,11 +58,8 @@ class LogLifecycle(ConsoleCase):
         create_channel(
             self.client, self.timestamp_name, data_type=sy.DataType.TIMESTAMP
         )
-        self.client.channels.create(
-            name=self.virtual_name,
-            data_type=sy.DataType.FLOAT32,
-            virtual=True,
-            retrieve_if_name_exists=True,
+        create_virtual_channel(
+            self.client, self.virtual_name, data_type=sy.DataType.FLOAT32
         )
 
     def teardown(self) -> None:

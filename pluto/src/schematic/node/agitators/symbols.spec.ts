@@ -285,6 +285,7 @@ describe("Agitators", () => {
     it("should look as a pump does, in the color of its state", () => {
       expect(spec.looks).toEqual([
         Node.Custom.STROKE_LOOK,
+        { key: "solid", part: "solid", fill: Node.Custom.ENTRY },
         Node.Custom.createFillLook(1, "casing"),
         { key: "running", part: "rotor", when: RUNNING, stroke: LIT },
       ]);

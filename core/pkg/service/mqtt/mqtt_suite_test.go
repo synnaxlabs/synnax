@@ -31,6 +31,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
 	"github.com/synnaxlabs/gorp"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -72,6 +73,7 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	mqttSvc        *mqtt.Service
+	controlSvc     *distcontrol.Service
 	secretSvc      *secret.Service
 	certSvc        *certificate.Service
 	// host is the key of the Core that the services run on.
@@ -113,6 +115,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	core := testutil.NewNode(ctx)
 	host = core.Identity.HostKey
 	db = core.DB
+	controlSvc = core.Control
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))

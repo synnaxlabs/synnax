@@ -36,8 +36,6 @@ export const MEMBER_RULES = {
   ni_chassis: { scope: "device", pinned: true },
   ni_device: { scope: "device", pinned: true },
   opcua_server: { scope: "device", pinned: true },
-  panel: { scope: "project", pinned: false },
-  project: { scope: "project", pinned: true },
   rack: { scope: "device", pinned: true },
   rtsp_camera: { scope: "device", pinned: true },
   schematic: { scope: "project", pinned: false },

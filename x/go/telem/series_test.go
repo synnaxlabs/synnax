@@ -947,14 +947,6 @@ var _ = Describe("Series", func() {
 				Expect(ms.Series[0].DataType).To(Equal(telem.TimestampT))
 				Expect(ms.Series[1].DataType).To(Equal(telem.StringT))
 			})
-			It("Should panic on a read of the whole list across data types", func() {
-				ms := telem.NewMultiSeriesV(
-					telem.NewSeriesSecondsTSV(1),
-					telem.NewSeriesV("a"),
-				)
-				Expect(func() { ms.Data() }).
-					To(PanicWith("multi series holds both timestamp and string"))
-			})
 		})
 
 		Describe("AlignmentBounds", func() {
@@ -977,28 +969,6 @@ var _ = Describe("Series", func() {
 					Upper: 0,
 				}))
 			})
-		})
-
-		Describe("TimeRange", func() {
-			It("Should return the time range of the multi-series", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s1.TimeRange = telem.TimeRange{Start: 0, End: 3}
-				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				s2.TimeRange = telem.TimeRange{Start: 3, End: 6}
-				ms := telem.NewMultiSeriesV(s1, s2)
-				Expect(ms.TimeRange()).To(Equal(telem.TimeRange{
-					Start: s1.TimeRange.Start,
-					End:   s2.TimeRange.End,
-				}))
-			})
-
-			It(
-				"Should return a zero time range when the multi-series is empty",
-				func() {
-					ms := telem.MultiSeries{}
-					Expect(ms.TimeRange()).To(Equal(telem.TimeRangeZero))
-				},
-			)
 		})
 
 		Describe("Append", func() {
@@ -1039,26 +1009,6 @@ var _ = Describe("Series", func() {
 				ms := telem.MultiSeries{}
 				Expect(ms.Len()).To(Equal(int64(0)))
 			})
-		})
-
-		Describe("Data", func() {
-			It(
-				"Should return the aggregate data of the multi-series as a single byte array",
-				func() {
-					s1 := telem.NewSeriesV[uint8](1, 2, 3)
-					s2 := telem.NewSeriesV[uint8](4, 5, 6)
-					ms := telem.NewMultiSeriesV(s1, s2)
-					Expect(ms.Data()).To(Equal([]byte{1, 2, 3, 4, 5, 6}))
-				},
-			)
-
-			It(
-				"Should return an empty byte array if there are no series in the frame",
-				func() {
-					ts := telem.NewMultiSeriesV()
-					Expect(ts.Data()).To(BeEmpty())
-				},
-			)
 		})
 	})
 

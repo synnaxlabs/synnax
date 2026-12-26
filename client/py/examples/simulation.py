@@ -36,7 +36,7 @@ command_to_response: dict[int, sy.Channel] = {}
 
 # Create the necessary channels for each valve.
 for i in range(NUM_VALVES):
-    cmd_res = client.channels.create(
+    cmd, res = client.channels.create(
         [
             # The command channel is used to send a command to the valve.
             sy.Channel(
@@ -52,8 +52,6 @@ for i in range(NUM_VALVES):
         ],
         retrieve_if_name_exists=True,
     )
-    cmd = cmd_res[0]
-    res = cmd_res[1]
     valve_commands.append(cmd)
     valve_responses.append(res)
     command_to_response[cmd.key] = res

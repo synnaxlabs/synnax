@@ -35,6 +35,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	licensetestutil "github.com/synnaxlabs/synnax/pkg/service/license/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
@@ -154,7 +155,7 @@ var _ = Describe("License", func() {
 	)
 	sign := func(lic license.License) string {
 		GinkgoHelper()
-		return MustSucceed(license.Sign(private, keyID, lic))
+		return licensetestutil.Sign(private, keyID, lic)
 	}
 	// store writes lic the way Activate does, bypassing its checks.
 	store := func(ctx SpecContext, lic license.License) {
@@ -255,7 +256,7 @@ var _ = Describe("License", func() {
 			func(params mldsa.Parameters) {
 				key := MustSucceed(mldsa.GenerateKey(params))
 				lic := newLicense()
-				s := MustSucceed(license.Sign(key, keyID, lic))
+				s := licensetestutil.Sign(key, keyID, lic)
 				header := MustSucceed(base64.RawURLEncoding.DecodeString(
 					strings.Split(s, ".")[0],
 				))
@@ -274,7 +275,8 @@ var _ = Describe("License", func() {
 			func(params mldsa.Parameters) {
 				key := MustSucceed(mldsa.GenerateKey(params))
 				lic := newLicense()
-				parts := strings.Split(MustSucceed(license.Sign(key, keyID, lic)), ".")
+				signed := licensetestutil.Sign(key, keyID, lic)
+				parts := strings.Split(signed, ".")
 				lic.Machines = 9
 				parts[1] = base64.RawURLEncoding.EncodeToString(
 					MustSucceed(json.Marshal(lic)),
@@ -293,7 +295,7 @@ var _ = Describe("License", func() {
 				key44 := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
 				key87 := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
 				parts := strings.Split(
-					MustSucceed(license.Sign(key44, keyID, newLicense())),
+					licensetestutil.Sign(key44, keyID, newLicense()),
 					".",
 				)
 				parts[0] = base64.RawURLEncoding.EncodeToString(
@@ -312,7 +314,7 @@ var _ = Describe("License", func() {
 		It("should reject a header algorithm that differs from its key", func() {
 			key44 := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
 			key87 := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
-			s := MustSucceed(license.Sign(key44, keyID, newLicense()))
+			s := licensetestutil.Sign(key44, keyID, newLicense())
 			Expect(license.Verify(
 				license.Anchors{keyID: key87.PublicKey()}, s,
 			)).Error().To(And(
@@ -324,7 +326,7 @@ var _ = Describe("License", func() {
 		})
 		It("should reject a license key signed with ML-DSA-65", func() {
 			key := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA65()))
-			s := MustSucceed(license.Sign(key, keyID, newLicense()))
+			s := licensetestutil.Sign(key, keyID, newLicense())
 			Expect(license.Verify(
 				license.Anchors{keyID: key.PublicKey()}, s,
 			)).Error().To(MatchError(
@@ -349,7 +351,7 @@ var _ = Describe("License", func() {
 		})
 		It("should reject a license key signed by another key", func() {
 			other := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
-			s := MustSucceed(license.Sign(other, keyID, newLicense()))
+			s := licensetestutil.Sign(other, keyID, newLicense())
 			Expect(license.Verify(anchors, s)).Error().
 				To(MatchError(license.ErrInvalid))
 		})

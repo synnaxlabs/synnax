@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -67,6 +68,12 @@ var _ = Describe("Requests on a dependency across one commit", Ordered, func() {
 			Framer:  dist.Framer,
 			Channel: channelSvc,
 		}))
+		iteratorSvc := MustSucceed(iterator.NewService(iterator.ServiceConfig{
+			DB:          dist.DB,
+			Framer:      dist.Framer,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}))
 		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          dist.DB,
 			Calculation: calcSvc,
@@ -78,6 +85,7 @@ var _ = Describe("Requests on a dependency across one commit", Ordered, func() {
 			DB:           dist.DB,
 			Framer:       dist.Framer,
 			Writer:       writerSvc,
+			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,

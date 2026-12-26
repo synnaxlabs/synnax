@@ -89,6 +89,30 @@ std::unique_ptr<Join> live(const size_t n, const std::vector<bool> &arrival = {}
     return ASSERT_NIL_P(Join::create(cfg));
 }
 
+/// @returns a join of a FLOAT64 primary input and a STRING input.
+std::unique_ptr<Join> with_strings() {
+    Config cfg{
+        .inputs =
+            {{.data_type = x::telem::FLOAT64_T}, {.data_type = x::telem::STRING_T}},
+        .primary = 0,
+    };
+    return ASSERT_NIL_P(Join::create(cfg));
+}
+
+/// @returns the samples of the STRING input in the first run of out.
+std::vector<std::string> strings(const Output &out) {
+    const auto &bytes = out.runs[0].values[1];
+    return x::telem::Series::from_bytes(
+               x::telem::STRING_T,
+               bytes.size(),
+               std::span(
+                   reinterpret_cast<const std::uint8_t *>(bytes.data()),
+                   bytes.size()
+               )
+    )
+        .strings();
+}
+
 std::vector<double> doubles(const nlohmann::json &j) {
     std::vector<double> out;
     if (j.is_null()) return out;
@@ -510,15 +534,7 @@ TEST(Join, StartsANewRunAtAGapInThePrimarysAlignments) {
 
 /// @brief it should join a variable-density input with its length prefix kept.
 TEST(Join, JoinsAVariableDensityInput) {
-    Config cfg{
-        .inputs =
-            {
-                {.data_type = x::telem::FLOAT64_T},
-                {.data_type = x::telem::STRING_T},
-            },
-        .primary = 0,
-    };
-    const auto j = ASSERT_NIL_P(Join::create(cfg));
+    const auto j = with_strings();
     ASSERT_NIL(j->push(
         1,
         x::telem::Series(std::vector<std::string>{"a", "bb", "ccc"}),
@@ -528,27 +544,13 @@ TEST(Join, JoinsAVariableDensityInput) {
     Output out;
     j->next(secs(4), out);
     ASSERT_EQ(out.count, 1U);
-    const auto &bytes = out.runs[0].values[1];
-    const auto s = x::telem::Series::from_bytes(
-        x::telem::STRING_T,
-        bytes.size(),
-        std::span(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size())
-    );
-    EXPECT_EQ(s.strings(), (std::vector<std::string>{"a", "bb", "ccc", "ccc"}));
+    EXPECT_EQ(strings(out), (std::vector<std::string>{"a", "bb", "ccc", "ccc"}));
 }
 
 /// @brief it should put the loaded samples of a variable-density input before its
 /// pushed ones.
 TEST(Join, TakesALoadOfAVariableDensityInputUpToItsFirstPush) {
-    Config cfg{
-        .inputs =
-            {
-                {.data_type = x::telem::FLOAT64_T},
-                {.data_type = x::telem::STRING_T},
-            },
-        .primary = 0,
-    };
-    const auto j = ASSERT_NIL_P(Join::create(cfg));
+    const auto j = with_strings();
     ASSERT_NIL(j->push(
         1,
         x::telem::Series(std::vector<std::string>{"live", "last"}),
@@ -563,13 +565,7 @@ TEST(Join, TakesALoadOfAVariableDensityInputUpToItsFirstPush) {
     Output out;
     j->next(secs(4), out);
     ASSERT_EQ(out.count, 1U);
-    const auto &bytes = out.runs[0].values[1];
-    const auto s = x::telem::Series::from_bytes(
-        x::telem::STRING_T,
-        bytes.size(),
-        std::span(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size())
-    );
-    EXPECT_EQ(s.strings(), (std::vector<std::string>{"a", "bb", "live", "last"}));
+    EXPECT_EQ(strings(out), (std::vector<std::string>{"a", "bb", "live", "last"}));
 }
 
 }

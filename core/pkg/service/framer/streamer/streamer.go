@@ -59,8 +59,10 @@ type Config struct {
 	// at open; ignored on later requests.
 	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
-	// a frame left with no samples. Values below 2 keep every sample. A factor above 1
-	// takes no video channel, since a video frame needs each frame before it.
+	// a frame left with no samples. Of a calculation on a clock of its own, it keeps
+	// the first sample of the stream and each n-th one after it. Values below 2 keep
+	// every sample. A factor above 1 takes no video channel, since a video frame needs
+	// each frame before it.
 	DownsampleFactor uint32 `json:"downsample_factor"`
 	// ThrottleRate caps the rate at which frames are delivered. A period sends at most
 	// one frame of writers and one frame of calculations. Zero disables throttling.

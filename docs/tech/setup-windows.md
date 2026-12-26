@@ -166,8 +166,8 @@ node --version
 The output should look something like
 
 ```text
-12.21.0
-v26.14.0
+12.30.1
+v26.15.1
 ```
 
 pnpm reads the versions this repository needs from the `devEngines` field in the root

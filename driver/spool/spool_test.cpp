@@ -14,10 +14,12 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
+#include <set>
+#include <span>
 #include <string>
 #include <thread>
-#include <unordered_map>
 #include <vector>
 
 #ifndef _WIN32
@@ -122,11 +124,14 @@ std::string header_payload(const std::function<void(pb::Header &)> &edit) {
     pb.set_task(std::string(16, '\x02'));
     for (const std::uint32_t ch: {1, 2}) {
         pb.add_channels(ch);
-        pb.add_indexes(0);
         pb.add_data_types("float32");
     }
     edit(pb);
     return pb.SerializeAsString();
+}
+
+x::telem::Series stamps(const std::vector<std::int64_t> &values) {
+    return x::telem::Series(values, x::telem::TIMESTAMP_T);
 }
 
 x::telem::Frame frame_of(const float value) {
@@ -141,9 +146,8 @@ Header header_of(const std::uint32_t channel) {
     return Header{
         .cluster = x::uuid::create(),
         .channels = {channel, channel + 1},
-        .indexes = {0, 0},
         .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
-        .subject = {.key = "writer", .name = "Writer", .group = 3},
+        .subject = {.name = "Writer", .group = 3},
         .task = x::uuid::create(),
         .rack = 5,
         .created = x::telem::Timestamp(42),
@@ -155,38 +159,33 @@ Header header_of(const std::uint32_t channel) {
 Header v1_header() {
     return Header{
         .cluster = uuid_of(0x01),
-        .channels = {1, 2, 3},
-        .indexes = {1, 1, 1},
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::STRING_T},
-        .subject = {.key = "writer", .name = "Writer", .group = 3},
+        .channels = {1, 2},
+        .data_types = {x::telem::FLOAT32_T, x::telem::STRING_T},
+        .subject = {.name = "Writer", .group = 3},
         .task = uuid_of(0x11),
         .rack = 65537,
         .created = x::telem::Timestamp(1700000000000000000),
         .version = "0.62.0",
+        .time_groups = {{1, 2}},
     };
 }
 
 /// @brief the frame of the v1 fixture.
 x::telem::Frame v1_frame() {
-    x::telem::Frame frame(3);
-    frame.emplace(
-        1,
-        x::telem::Series(std::vector<std::int64_t>{10, 20}, x::telem::TIMESTAMP_T)
-    );
+    x::telem::Frame frame(2);
     auto values = x::telem::Series(std::vector<float>{1.5, 2.5});
     values.alignment = x::telem::Alignment(2, 5);
     values.time_range = x::telem::TimeRange(10, 21);
-    frame.emplace(2, std::move(values));
-    frame.emplace(3, x::telem::Series(std::vector<std::string>{"a", "bc"}));
+    frame.emplace(1, std::move(values));
+    frame.emplace(2, x::telem::Series(std::vector<std::string>{"a", "bc"}));
+    frame.emplace_time(0, stamps({10, 20}));
     return frame;
 }
 
 void expect_header_eq(const Header &actual, const Header &expected) {
     EXPECT_EQ(actual.cluster, expected.cluster);
     EXPECT_EQ(actual.channels, expected.channels);
-    EXPECT_EQ(actual.indexes, expected.indexes);
     EXPECT_EQ(actual.data_types, expected.data_types);
-    EXPECT_EQ(actual.subject.key, expected.subject.key);
     EXPECT_EQ(actual.subject.name, expected.subject.name);
     EXPECT_EQ(actual.subject.group, expected.subject.group);
     EXPECT_EQ(actual.task, expected.task);
@@ -196,15 +195,13 @@ void expect_header_eq(const Header &actual, const Header &expected) {
     EXPECT_EQ(actual.time_groups, expected.time_groups);
 }
 
-/// @brief a header for channels 1, 2, and 3, whose indexes are not among them, with
-/// each channel in its own time group.
+/// @brief a header for channels 1, 2, and 3, with each channel in its own time group.
 Header grouped_header() {
     return Header{
         .cluster = uuid_of(0x01),
         .channels = {1, 2, 3},
-        .indexes = {0, 0, 0},
         .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
-        .subject = {.key = "writer", .name = "Writer", .group = 3},
+        .subject = {.name = "Writer", .group = 3},
         .task = uuid_of(0x11),
         .rack = 5,
         .created = x::telem::Timestamp(42),
@@ -213,26 +210,24 @@ Header grouped_header() {
     };
 }
 
-x::telem::Series stamps(const std::vector<std::int64_t> &values) {
-    return x::telem::Series(values, x::telem::TIMESTAMP_T);
-}
-
 std::vector<std::int64_t> time_values(const x::telem::Frame &fr, const std::size_t i) {
     return fr.times->at(i).series.values<std::int64_t>();
 }
 
 void expect_v1_frame(const x::telem::Frame &frame) {
-    ASSERT_EQ(*frame.channels, (std::vector<std::uint32_t>{1, 2, 3}));
-    const auto &times = frame.series->at(0);
-    EXPECT_EQ(times.data_type(), x::telem::TIMESTAMP_T);
-    EXPECT_EQ(times.values<std::int64_t>(), (std::vector<std::int64_t>{10, 20}));
-    const auto &values = frame.series->at(1);
+    ASSERT_EQ(*frame.channels, (std::vector<std::uint32_t>{1, 2}));
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 1);
+    EXPECT_EQ(frame.times->at(0).group, 0);
+    EXPECT_EQ(frame.times->at(0).series.data_type(), x::telem::TIMESTAMP_T);
+    EXPECT_EQ(time_values(frame, 0), (std::vector<std::int64_t>{10, 20}));
+    const auto &values = frame.series->at(0);
     EXPECT_EQ(values.data_type(), x::telem::FLOAT32_T);
     EXPECT_EQ(values.values<float>(), (std::vector<float>{1.5, 2.5}));
     EXPECT_EQ(values.alignment, x::telem::Alignment(2, 5));
     EXPECT_EQ(values.time_range.start, x::telem::Timestamp(10));
     EXPECT_EQ(values.time_range.end, x::telem::Timestamp(21));
-    const auto &strings = frame.series->at(2);
+    const auto &strings = frame.series->at(1);
     EXPECT_EQ(strings.data_type(), x::telem::STRING_T);
     EXPECT_EQ(strings.strings(), (std::vector<std::string>{"a", "bc"}));
 }
@@ -295,11 +290,8 @@ TEST_F(SpoolTest, ReadsV1Segment) {
     const auto &frame = read.value();
     expect_v1_frame(frame);
     EXPECT_TRUE(reader->dropped().empty());
-    // A segment with no time groups takes its time from index channels.
-    EXPECT_EQ(frame.times, nullptr);
-    EXPECT_EQ(frame.groups, nullptr);
-    EXPECT_EQ(first_timestamp(reader->header, frame), x::telem::Timestamp(10));
-    EXPECT_EQ(end_timestamp(reader->header, frame), x::telem::Timestamp(21));
+    EXPECT_EQ(first_timestamp(frame), x::telem::Timestamp(10));
+    EXPECT_EQ(end_timestamp(frame), x::telem::Timestamp(21));
     ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
 }
 
@@ -524,8 +516,8 @@ TEST_F(SpoolTest, TakesTheTimesOfAFrameFromItsTimeGroups) {
     fr.emplace(1, std::move(values));
     fr.emplace_time(0, stamps({30, 40}));
     fr.emplace_time(2, stamps({20, 25}));
-    EXPECT_EQ(first_timestamp(grouped_header(), fr), x::telem::Timestamp(20));
-    EXPECT_EQ(end_timestamp(grouped_header(), fr), x::telem::Timestamp(41));
+    EXPECT_EQ(first_timestamp(fr), x::telem::Timestamp(20));
+    EXPECT_EQ(end_timestamp(fr), x::telem::Timestamp(41));
 }
 
 /// @brief it should remove the dropped channels from the time groups, and the groups
@@ -568,23 +560,6 @@ TEST_F(SpoolTest, RemapsTheTimesOfThreeGroups) {
     EXPECT_EQ(*out.groups, (std::vector<std::uint32_t>{0, 1}));
     EXPECT_EQ(fr.times->size(), 3);
     EXPECT_EQ(*fr.groups, (std::vector<std::uint32_t>{0, 2}));
-}
-
-/// @brief it should keep the time of each group that keeps a channel when it strips
-/// orphaned channels.
-TEST_F(SpoolTest, StripKeepsTheTimeOfGroupsThatKeepAChannel) {
-    x::telem::Frame fr(2);
-    fr.emplace(1, x::telem::Series(std::vector<float>{1}));
-    fr.emplace(2, x::telem::Series(std::vector<float>{2, 3}));
-    fr.groups = std::make_unique<std::vector<std::uint32_t>>(
-        std::vector<std::uint32_t>{0, 1}
-    );
-    fr.emplace_time(0, stamps({10}));
-    fr.emplace_time(1, stamps({20, 30}));
-    EXPECT_EQ(strip({2}, fr), 2);
-    EXPECT_EQ(*fr.channels, std::vector<std::uint32_t>{1});
-    ASSERT_EQ(fr.times->size(), 1);
-    EXPECT_EQ(fr.times->at(0).group, 0);
 }
 
 /// @brief it should reject a frame with a channel that is not in the header.
@@ -1120,14 +1095,6 @@ TEST_F(SpoolTest, RejectsHeaderWithDuplicateChannel) {
     const auto spool = this->open_spool();
     auto header = header_of(1);
     header.channels[1] = 1;
-    ASSERT_OCCURRED_AS_P(spool->open_writer(header), BASE_ERROR);
-}
-
-/// @brief it should reject a header with an index that is not one of its channels.
-TEST_F(SpoolTest, RejectsHeaderWithUnknownIndex) {
-    const auto spool = this->open_spool();
-    auto header = header_of(1);
-    header.indexes[1] = 9;
     ASSERT_OCCURRED_AS_P(spool->open_writer(header), BASE_ERROR);
 }
 
@@ -1911,9 +1878,9 @@ TEST_F(SpoolTest, FailsOnPartialVariableSample) {
         const auto spool = this->open_spool();
         ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(v1_header()))->write(v1_frame()));
     }
-    // A frame of string channel 3 whose sample says 5 bytes but holds 1.
+    // A frame of string channel 2 whose sample says 5 bytes but holds 1.
     const std::string payload(
-        "\x0a\x01\x03\x12\x07\x0a\x05\x05\x00\x00\x00"
+        "\x0a\x01\x02\x12\x07\x0a\x05\x05\x00\x00\x00"
         "a",
         12
     );
@@ -2431,26 +2398,37 @@ TEST_F(SpoolTest, SetsAsideUnknownMagic) {
     this->expect_set_aside("0.seg", journal::UNKNOWN_MAGIC);
 }
 
-/// @brief it should find the first timestamp of a frame in its index channels, or in
-/// the time ranges of its series without one.
-TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
-    const Header header{
-        .channels = {1, 2},
-        .indexes = {1, 1},
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
-    };
-    x::telem::Frame indexed;
-    indexed.emplace(1, x::telem::Series(x::telem::Timestamp(30)));
-    indexed.emplace(2, x::telem::Series(1.5f));
-    ASSERT_EQ(first_timestamp(header, indexed), x::telem::Timestamp(30));
-    x::telem::Frame unindexed;
+/// @brief it should set aside a segment whose frames can take their time from index
+/// channels, which no Core stores.
+TEST_F(SpoolTest, SetsAsideASegmentFromBeforeTimeGroups) {
+    std::filesystem::create_directories(this->dir);
+    {
+        auto writer = ASSERT_NIL_P(
+            journal::Writer::open({
+                .path = this->dir / "0.seg",
+                .magic = {'S', 'Y', 'S', 'P', 'L', 'S', 'E', 'G'},
+            })
+        );
+        ASSERT_NIL(writer->close());
+    }
+    this->expect_set_aside("0.seg", journal::UNKNOWN_MAGIC);
+}
+
+/// @brief it should find the first timestamp of a frame in its times, or in the time
+/// ranges of its series when it holds no time.
+TEST(FirstTimestampTest, ReadsTheTimeOrTheTimeRange) {
+    x::telem::Frame timed;
+    timed.emplace(2, x::telem::Series(1.5f));
+    timed.emplace_time(0, stamps({30}));
+    ASSERT_EQ(first_timestamp(timed), x::telem::Timestamp(30));
+    x::telem::Frame untimed;
     auto series = x::telem::Series(1.5f);
     series.time_range.start = x::telem::Timestamp(20);
-    unindexed.emplace(2, std::move(series));
-    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::Timestamp(20));
+    untimed.emplace(2, std::move(series));
+    ASSERT_EQ(first_timestamp(untimed), x::telem::Timestamp(20));
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
-    ASSERT_FALSE(first_timestamp(header, bare).has_value());
+    ASSERT_FALSE(first_timestamp(bare).has_value());
 }
 
 namespace {
@@ -2568,121 +2546,338 @@ TEST_F(SpoolTest, MarksFrameKeptWhenSyncFails) {
     ASSERT_TRUE(order.blocked(b, {2}, x::telem::Timestamp(21)));
 }
 
-/// @brief it should find one past the last timestamp of a frame in its index channels,
-/// or the end of the time ranges of its series without one.
-TEST(EndTimestampTest, ReadsTheIndexOrTheTimeRange) {
-    const Header header{
-        .channels = {1, 2},
-        .indexes = {1, 1},
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
-    };
-    x::telem::Frame indexed;
-    indexed.emplace(
-        1,
-        x::telem::Series(std::vector{x::telem::Timestamp(30), x::telem::Timestamp(40)})
-    );
-    indexed.emplace(2, x::telem::Series(std::vector{1.5f, 2.5f}));
-    ASSERT_EQ(end_timestamp(header, indexed), x::telem::Timestamp(41));
-    x::telem::Frame unindexed;
+/// @brief it should find one past the last timestamp of a frame in its times, or the
+/// end of the time ranges of its series when it holds no time.
+TEST(EndTimestampTest, ReadsTheTimeOrTheTimeRange) {
+    x::telem::Frame timed;
+    timed.emplace(2, x::telem::Series(std::vector{1.5f, 2.5f}));
+    timed.emplace_time(0, stamps({30, 40}));
+    ASSERT_EQ(end_timestamp(timed), x::telem::Timestamp(41));
+    x::telem::Frame untimed;
     auto series = x::telem::Series(1.5f);
     series.time_range = {x::telem::Timestamp(20), x::telem::Timestamp(25)};
-    unindexed.emplace(2, std::move(series));
-    ASSERT_EQ(end_timestamp(header, unindexed), x::telem::Timestamp(25));
+    untimed.emplace(2, std::move(series));
+    ASSERT_EQ(end_timestamp(untimed), x::telem::Timestamp(25));
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
-    ASSERT_FALSE(end_timestamp(header, bare).has_value());
+    ASSERT_FALSE(end_timestamp(bare).has_value());
 }
 
-/// @brief it should give the distinct indexes of the channels of each time group.
-TEST(GroupIndexesTest, ListsTheIndexesOfEachGroup) {
-    const std::unordered_map<std::uint32_t, std::uint32_t> known{
-        {1, 11},
-        {2, 12},
-        {3, 11},
-        {4, 11},
-        {12, 12},
-    };
-    const auto index_of = [&](const std::uint32_t key) -> std::uint32_t {
-        const auto it = known.find(key);
-        return it == known.end() ? 0 : it->second;
-    };
-    EXPECT_EQ(
-        group_indexes({{1}, {2, 12}, {3, 4}}, index_of),
-        (std::vector<std::vector<std::uint32_t>>{{11}, {12}, {11}})
-    );
-}
-
-/// @brief it should give no index for a group whose channels have none, and keep the
-/// indexes of the other groups.
-TEST(GroupIndexesTest, GivesNoIndexForAGroupWithNoIndex) {
-    const auto index_of = [](const std::uint32_t key) -> std::uint32_t {
-        return key == 2 ? 0 : key + 10;
-    };
-    EXPECT_EQ(
-        group_indexes({{1}, {2}}, index_of),
-        (std::vector<std::vector<std::uint32_t>>{{11}, {}})
-    );
-    EXPECT_TRUE(group_indexes({}, index_of).empty());
-}
-
-/// @brief it should list each index that the writer does not hold once, with the
-/// first group that it times.
-TEST(MissingIndexesTest, ListsEachIndexThatTheWriterDoesNotHoldOnce) {
-    const auto missing = missing_indexes({1, 2, 12}, {{11}, {12}, {11, 13}, {}});
-    ASSERT_EQ(missing.size(), 2);
-    EXPECT_EQ(missing[0].group, 0);
-    EXPECT_EQ(missing[0].index, 11);
-    EXPECT_EQ(missing[1].group, 2);
-    EXPECT_EQ(missing[1].index, 13);
-}
-
-/// @brief it should put the time of each group under its indexes, and keep an index
-/// series that the frame already holds.
-TEST(PlaceTimesTest, PutsTheTimeOfEachGroupUnderItsIndexes) {
+/// @brief it should pick the first channel of the group with a fixed sample size, else
+/// the first of the group, and none for a group with no channel in the frame.
+TEST(GroupChannelTest, PrefersAFixedSampleSize) {
     x::telem::Frame fr(3);
-    fr.emplace(1, x::telem::Series(1.5f));
-    fr.emplace(2, x::telem::Series(2.5f));
-    fr.emplace(12, x::telem::Series(x::telem::Timestamp(7)));
-    fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(5)));
-    fr.emplace_time(1, x::telem::Series(x::telem::Timestamp(6)));
-    const auto out = place_times(fr, {{11, 13}, {12}});
-    EXPECT_TRUE(out.times == nullptr || out.times->empty());
-    EXPECT_EQ(*out.channels, (std::vector<std::uint32_t>{1, 2, 12, 11, 13}));
-    EXPECT_EQ(out.at<std::int64_t>(11, 0), 5);
-    EXPECT_EQ(out.at<std::int64_t>(13, 0), 5);
-    EXPECT_EQ(out.at<std::int64_t>(12, 0), 7);
-    EXPECT_EQ(out.at<float>(1, 0), 1.5f);
+    fr.emplace(1, x::telem::Series(std::vector<std::string>{"a"}));
+    fr.emplace(2, x::telem::Series(1.5f));
+    fr.emplace(3, x::telem::Series(std::vector<std::string>{"b"}));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(
+        std::vector<std::uint32_t>{0, 0, 1}
+    );
+    EXPECT_EQ(group_channel(fr, 0), 1U);
+    EXPECT_EQ(group_channel(fr, 1), 2U);
+    EXPECT_FALSE(group_channel(fr, 2).has_value());
 }
 
-/// @brief it should keep the time of a group with no index.
-TEST(PlaceTimesTest, KeepsTheTimeOfAGroupWithNoIndex) {
-    x::telem::Frame fr(2);
-    fr.emplace(1, x::telem::Series(1.5f));
-    fr.emplace(2, x::telem::Series(2.5f));
-    fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(5)));
-    fr.emplace_time(1, x::telem::Series(x::telem::Timestamp(6)));
-    const auto out = place_times(fr, {{11}, {}});
-    EXPECT_EQ(*out.channels, (std::vector<std::uint32_t>{1, 2, 11}));
-    EXPECT_EQ(out.at<std::int64_t>(11, 0), 5);
-    ASSERT_NE(out.times, nullptr);
-    ASSERT_EQ(out.times->size(), 1);
-    EXPECT_EQ(out.times->at(0).group, 1);
-    EXPECT_EQ(out.times->at(0).series.at<std::int64_t>(0), 6);
-}
-
-/// @brief it should put the time of a group under an index that it shares with an
-/// earlier group, when the frame holds only the time of the later group.
-TEST(PlaceTimesTest, PlacesASharedIndexFromTheGroupThatTheFrameHolds) {
-    const auto index_of = [](const std::uint32_t key) -> std::uint32_t {
-        return key == 1 || key == 3 ? 11 : 0;
+/// @brief it should give each channel the first and last times of its group, and leave
+/// out a channel of no group and of a group with no time.
+TEST(FrameTimesTest, GivesEachChannelTheFirstAndLastTimesOfItsGroup) {
+    x::telem::Frame fr(4);
+    for (std::uint32_t key = 1; key <= 4; key++)
+        fr.emplace(key, x::telem::Series(1.5f));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(
+        std::vector<std::uint32_t>{0, 1, 0, 2}
+    );
+    fr.emplace_time(0, stamps({10, 20}));
+    fr.emplace_time(1, stamps({30}));
+    std::map<std::uint32_t, x::telem::TimeRange> times;
+    for (const auto &[channel, first, last]: frame_times(fr))
+        times.emplace(channel, x::telem::TimeRange(first, last));
+    const auto range = [](const std::int64_t first, const std::int64_t last) {
+        return x::telem::TimeRange(
+            x::telem::Timestamp(first),
+            x::telem::Timestamp(last)
+        );
     };
-    const auto indexes = group_indexes({{1}, {3}}, index_of);
-    x::telem::Frame fr(1);
-    fr.emplace(3, x::telem::Series(3.5f));
-    fr.emplace_time(1, x::telem::Series(x::telem::Timestamp(8)));
-    const auto out = place_times(fr, indexes);
-    EXPECT_EQ(*out.channels, (std::vector<std::uint32_t>{3, 11}));
-    EXPECT_EQ(out.at<std::int64_t>(11, 0), 8);
-    EXPECT_TRUE(out.times == nullptr || out.times->empty());
+    const std::map<std::uint32_t, x::telem::TimeRange> want{
+        {1, range(10, 20)},
+        {2, range(30, 30)},
+        {3, range(10, 20)},
+    };
+    EXPECT_EQ(times, want);
+    EXPECT_TRUE(frame_times(x::telem::Frame()).empty());
+}
+
+/// @brief two groups of one channel each, and frames with samples at the same times on
+/// both.
+class HeldTimesTest : public ::testing::Test {
+protected:
+    std::vector<x::telem::Frame> frames;
+    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
+
+    void add_frame(const std::vector<std::int64_t> &times) {
+        std::vector<x::telem::Timestamp> at(times.begin(), times.end());
+        const std::vector<float> values(times.begin(), times.end());
+        auto &fr = this->frames.emplace_back();
+        for (std::uint32_t g = 0; g < 2; g++) {
+            fr.emplace(g + 1, x::telem::Series(values));
+            fr.emplace_time(g, x::telem::Series(at));
+        }
+        fr.groups = std::make_unique<std::vector<std::uint32_t>>(
+            std::vector<std::uint32_t>{0, 1}
+        );
+    }
+
+    [[nodiscard]] std::vector<ChannelTime> times(const std::size_t frame) const {
+        return frame_times(this->frames.at(frame));
+    }
+
+    [[nodiscard]] HeldTimes read() const {
+        std::vector<std::vector<ChannelTime>> all;
+        all.reserve(this->frames.size());
+        for (std::size_t i = 0; i < this->frames.size(); i++)
+            all.push_back(this->times(i));
+        return ASSERT_NIL_P(
+            HeldTimes::read(
+                all,
+                [this](const std::uint32_t channel, const x::telem::TimeRange) {
+                    const auto it = this->stored.find(channel);
+                    return std::pair{
+                        it == this->stored.end() ? std::vector<x::telem::Timestamp>{}
+                                                 : it->second,
+                        x::errors::NIL,
+                    };
+                }
+            )
+        );
+    }
+
+    [[nodiscard]] std::vector<MissingRun> missing() const {
+        return this->read().missing(this->frames, 0, this->frames.size());
+    }
+
+    /// @returns the samples of each run on channel alone, by run and by part.
+    [[nodiscard]] std::vector<std::vector<std::vector<float>>>
+    runs(const std::uint32_t channel) const {
+        std::vector<std::vector<std::vector<float>>> out;
+        for (const auto &run: this->missing()) {
+            if (run.channels != std::vector{channel}) continue;
+            auto &parts = out.emplace_back();
+            for (const auto &part: run.parts) {
+                EXPECT_EQ(part.samples.size(), 1);
+                EXPECT_EQ(part.samples.times->size(), 1);
+                EXPECT_EQ(
+                    part.samples.times->front().series.at<std::int64_t>(0),
+                    part.start.nanoseconds()
+                );
+                auto &values = parts.emplace_back();
+                const auto &series = part.samples.series->front();
+                for (std::size_t i = 0; i < series.size(); i++)
+                    values.push_back(series.at<float>(static_cast<int>(i)));
+            }
+        }
+        return out;
+    }
+};
+
+/// @brief it should tell a frame that the Core holds from one that it holds in part, on
+/// one channel or for some of its times, and from one that it does not hold.
+TEST_F(HeldTimesTest, TellsHowMuchOfAFrameTheCoreHolds) {
+    this->add_frame({1, 2});
+    this->add_frame({3, 4});
+    this->add_frame({5, 6});
+    this->add_frame({7, 8});
+    for (const auto t: {1, 2, 3, 5, 6}) {
+        this->stored[1].emplace_back(t);
+        if (t != 5 && t != 6) this->stored[2].emplace_back(t);
+    }
+    const auto held = this->read();
+    EXPECT_EQ(held.part(this->times(0)), HeldPart::ALL);
+    EXPECT_EQ(held.part(this->times(1)), HeldPart::SOME);
+    EXPECT_EQ(held.part(this->times(2)), HeldPart::SOME);
+    EXPECT_EQ(held.part(this->times(3)), HeldPart::NONE);
+    EXPECT_EQ(held.part({}), HeldPart::NONE);
+}
+
+/// @brief it should join the missing samples of one channel across frames, and end a
+/// run at each stored sample, also one between two samples of a frame.
+TEST_F(HeldTimesTest, EndsARunAtEachStoredSample) {
+    this->add_frame({10, 20, 30});
+    this->add_frame({40, 50});
+    this->add_frame({60, 70});
+    for (const auto t: {10, 45, 60})
+        this->stored[1].emplace_back(t);
+    EXPECT_EQ(
+        this->runs(1),
+        (std::vector<std::vector<std::vector<float>>>{{{20, 30}, {40}}, {{50}}, {{70}}})
+    );
+    EXPECT_EQ(
+        this->runs(2),
+        (std::vector<std::vector<std::vector<float>>>{
+            {{10, 20, 30}, {40, 50}, {60, 70}}
+        })
+    );
+}
+
+/// @brief it should split the samples of a string channel at a stored sample.
+TEST_F(HeldTimesTest, SplitsTheSamplesOfAStringChannel) {
+    auto &fr = this->frames.emplace_back();
+    fr.emplace(2, x::telem::Series(std::vector<std::string>{"a", "bc", "", "def"}));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(1, 0);
+    fr.emplace_time(
+        0,
+        x::telem::Series(
+            std::vector<x::telem::Timestamp>{
+                x::telem::Timestamp(10),
+                x::telem::Timestamp(20),
+                x::telem::Timestamp(30),
+                x::telem::Timestamp(40)
+            }
+        )
+    );
+    this->stored[2] = {x::telem::Timestamp(20)};
+    std::vector<std::vector<std::string>> values;
+    for (const auto &run: this->missing())
+        for (const auto &part: run.parts) {
+            const auto &series = part.samples.series->front();
+            EXPECT_EQ(series.data_type(), x::telem::STRING_T);
+            values.push_back(series.strings());
+        }
+    EXPECT_EQ(values, (std::vector<std::vector<std::string>>{{"a"}, {"", "def"}}));
+}
+
+/// @brief it should hold only a frame with each of its times on its channel, hold no
+/// frame without a time, and read each channel once over the times of all frames.
+TEST_F(HeldTimesTest, HoldsAFrameWithEachOfItsTimesStored) {
+    const auto at = [](const std::int64_t t) { return x::telem::Timestamp(t); };
+    std::map<std::uint32_t, x::telem::TimeRange> reads;
+    const std::vector<std::vector<ChannelTime>> times{
+        {{1, at(10), at(10)}, {2, at(10), at(10)}},
+        {{1, at(20), at(20)}, {2, at(20), at(20)}},
+        {},
+    };
+    const auto held = ASSERT_NIL_P(
+        HeldTimes::read(
+            times,
+            [&](const std::uint32_t channel, const x::telem::TimeRange bounds) {
+                EXPECT_TRUE(reads.emplace(channel, bounds).second);
+                std::vector<x::telem::Timestamp> stored{at(10)};
+                if (channel == 1) stored.push_back(at(20));
+                return std::pair{stored, x::errors::NIL};
+            }
+        )
+    );
+    EXPECT_EQ(held.part(times[0]), HeldPart::ALL);
+    EXPECT_EQ(held.part(times[1]), HeldPart::SOME);
+    EXPECT_EQ(held.part(times[2]), HeldPart::NONE);
+    ASSERT_EQ(reads.size(), 2);
+    for (const auto &[channel, bounds]: reads)
+        EXPECT_EQ(bounds, (x::telem::TimeRange{at(10), at(21)})) << channel;
+}
+
+/// @brief it should return the error of a read.
+TEST_F(HeldTimesTest, ReturnsTheErrorOfARead) {
+    ASSERT_OCCURRED_AS_P(
+        HeldTimes::read(
+            {{{1, x::telem::Timestamp(10), x::telem::Timestamp(10)}}},
+            [](const std::uint32_t, const x::telem::TimeRange) {
+                return std::pair{
+                    std::vector<x::telem::Timestamp>{},
+                    x::errors::NOT_FOUND
+                };
+            }
+        ),
+        x::errors::NOT_FOUND
+    );
+}
+
+/// @brief it should give one run to the channels of a group that lack the same samples,
+/// and one run to a channel that lacks others, each with the time of the group.
+TEST_F(HeldTimesTest, JoinsTheChannelsOfAGroupThatLackTheSameSamples) {
+    auto &fr = this->frames.emplace_back();
+    for (const std::uint32_t key: {3, 1, 2})
+        fr.emplace(key, x::telem::Series(std::vector<float>{1, 2}));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(3, 4);
+    fr.emplace_time(4, stamps({10, 20}));
+    this->stored[2] = {x::telem::Timestamp(10)};
+    std::map<std::vector<std::uint32_t>, std::size_t> samples;
+    for (const auto &run: this->missing())
+        for (const auto &part: run.parts) {
+            EXPECT_EQ(part.samples.size(), run.channels.size());
+            EXPECT_EQ(
+                *part.samples.groups,
+                std::vector<std::uint32_t>(run.channels.size(), 4)
+            );
+            const auto *time = part.samples.time(4);
+            ASSERT_NE(time, nullptr);
+            EXPECT_EQ(time->at<std::int64_t>(0), part.start.nanoseconds());
+            samples[run.channels] += time->size();
+        }
+    EXPECT_EQ(
+        samples,
+        (std::map<std::vector<std::uint32_t>, std::size_t>{{{1, 3}, 2}, {{2}, 1}})
+    );
+}
+
+/// @brief it should keep the runs of a channel in time order when the frames between
+/// two others hold only some channels of the group.
+TEST_F(HeldTimesTest, KeepsTheOrderOfAChannelWhenTheChannelsOfAGroupChange) {
+    for (const std::int64_t t: {10, 20, 30}) {
+        auto &fr = this->frames.emplace_back();
+        fr.emplace(1, x::telem::Series(static_cast<float>(t)));
+        if (t != 20) fr.emplace(2, x::telem::Series(static_cast<float>(t)));
+        fr.groups = std::make_unique<std::vector<std::uint32_t>>(fr.size(), 0);
+        fr.emplace_time(0, stamps({t}));
+    }
+    std::vector<std::vector<std::uint32_t>> channels;
+    std::vector<std::size_t> order;
+    for (const auto &run: this->missing()) {
+        channels.push_back(run.channels);
+        for (const auto &part: run.parts)
+            order.push_back(part.frame);
+    }
+    EXPECT_EQ(channels, (std::vector<std::vector<std::uint32_t>>{{1, 2}, {1}, {1, 2}}));
+    EXPECT_EQ(order, (std::vector<std::size_t>{0, 1, 2}));
+}
+
+/// @brief it should write the parts of a refused run one at a time, and return only the
+/// frames of the parts that are refused again.
+TEST_F(HeldTimesTest, WritesThePartsOfARefusedRunAlone) {
+    this->add_frame({10});
+    this->add_frame({20});
+    this->add_frame({30});
+    std::vector<std::vector<std::size_t>> writes;
+    const auto lost = ASSERT_NIL_P(write_missing(
+        this->missing(),
+        [&](const MissingRun &run, const std::span<MissingRun::Part> parts) {
+            if (!run.writes(1)) return std::pair{true, x::errors::NIL};
+            auto &at = writes.emplace_back();
+            at.reserve(parts.size());
+            for (const auto &part: parts)
+                at.push_back(part.frame);
+            return std::pair{parts.size() == 1 && at.front() != 1, x::errors::NIL};
+        }
+    ));
+    EXPECT_EQ(
+        writes,
+        (std::vector<std::vector<std::size_t>>{{0, 1, 2}, {0}, {1}, {2}})
+    );
+    EXPECT_EQ(lost, std::set<std::size_t>{1});
+}
+
+/// @brief it should stop at an error that is not a refusal.
+TEST_F(HeldTimesTest, StopsAtAnErrorThatIsNotARefusal) {
+    this->add_frame({10});
+    std::size_t writes = 0;
+    ASSERT_OCCURRED_AS_P(
+        write_missing(
+            this->missing(),
+            [&](const MissingRun &, const std::span<MissingRun::Part>) {
+                writes++;
+                return std::pair{false, x::errors::INTERNAL};
+            }
+        ),
+        x::errors::INTERNAL
+    );
+    EXPECT_EQ(writes, 1);
 }
 }

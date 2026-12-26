@@ -35,16 +35,20 @@ var _ = Describe("Session sync and errors", func() {
 		fs    *fault.FS
 		db    *cesium.DB
 		svc   *writer.Service
-		idxA  = channel.NewKey(1, 1)
-		dataA = channel.NewKey(1, 2)
-		idxB  = channel.NewKey(1, 3)
-		dataB = channel.NewKey(1, 4)
-		keysA = channel.Keys{idxA, dataA}
+		dataA = channel.NewKey(1, 1)
+		dataB = channel.NewKey(1, 2)
+		keysA = channel.Keys{dataA}
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs = MustSucceed(fault.New(fault.Config{}))
-		db = MustOpenContext(cesium.Open(ctx, "", cesium.WithFS(fs)))
+		db = MustOpenContext(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithClockKeys(newClockKeys),
+		))
 		StartRun(db.Run)
+		db.SetRecordedClocks(nil)
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
 			Writes:       confluence.NewStream[relay.Response](100),
@@ -54,10 +58,8 @@ var _ = Describe("Session sync and errors", func() {
 		tdb := &testDB{DB: db}
 		Expect(tdb.CreateChannel(
 			ctx,
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			indexChannel(idxB),
-			dataChannel(dataB, idxB),
+			storedChannel(dataA),
+			storedChannel(dataB),
 		)).To(Succeed())
 		svc.SetChannelResolver(tdb)
 	})
@@ -75,38 +77,26 @@ var _ = Describe("Session sync and errors", func() {
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
-	// frameA returns two samples of the channels of index A.
-	frameA := func() frame.Frame {
-		return frame.NewMulti(keysA, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-		})
-	}
-
 	It("Should make the controlled groups of a partly refused write durable when "+
 		"every auto commit syncs", func(ctx SpecContext) {
 		holder := MustSucceed(svc.Open(ctx, writer.Config{
 			ControlSubject: control.Subject{Key: "holder", Name: "holder"},
-			Keys:           channel.Keys{idxB, dataB},
+			Keys:           channel.Keys{dataB},
 			Start:          10 * telem.SecondTS,
 			Authorities:    []control.Authority{200},
 		}))
-		all := channel.Keys{idxA, dataA, idxB, dataB}
+		all := channel.Keys{dataA, dataB}
 		w := MustSucceed(svc.Open(ctx, writer.Config{
 			ControlSubject:           control.Subject{Key: "writer", Name: "writer"},
 			Keys:                     all,
+			TimeGroups:               []channel.Keys{{dataA}, {dataB}},
 			Start:                    10 * telem.SecondTS,
 			Authorities:              []control.Authority{100},
 			EnableAutoCommit:         new(true),
 			AutoIndexPersistInterval: writer.AlwaysIndexPersistOnAutoCommit,
 			Sync:                     new(true),
 		}))
-		Expect(w.Write(frame.NewMulti(all, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](3, 4),
-		}))).To(BeFalse())
+		Expect(w.Write(clockedFrame(w, all, 10, 11))).To(BeFalse())
 		Expect(durable(ctx, dataA)).To(Equal(int64(2)))
 		Expect(durable(ctx, dataB)).To(BeZero())
 		Expect(w.Close()).To(Succeed())
@@ -122,34 +112,41 @@ var _ = Describe("Session sync and errors", func() {
 			EnableAutoCommit: new(false),
 			Sync:             new(true),
 		}))
-		Expect(w.Write(frameA())).To(BeTrue())
-		Expect(w.EndDomain(channel.Keys{idxA})).To(BeTrue())
+		Expect(w.Write(clockedFrame(w, keysA, 10, 11))).To(BeTrue())
+		Expect(w.EndDomain(clocksOf(w, keysA))).To(BeTrue())
 		Expect(durable(ctx, dataA)).To(Equal(int64(2)))
 		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should send the error of the failed writes of an async writer once",
 		func(ctx SpecContext) {
-			stream := MustSucceed(svc.NewStream(ctx, writer.Config{
+			stream, clocks := MustSucceed2(svc.NewTimedStream(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           keysA,
 				Start:          10 * telem.SecondTS,
 			}))
+			// frameOf returns a frame of two times and the given samples.
+			frameOf := func(values ...int64) frame.Frame {
+				return frame.NewMulti(
+					channel.Keys{clocks[dataA], dataA},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV(values...),
+					},
+				)
+			}
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
 			requests, responses := confluencetestutil.Attach(stream, 10)
 			stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			requests.Inlet() <- writer.Request{
 				Command: writer.CommandWrite,
-				Frame: frame.NewMulti(keysA, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[int64](1),
-				}),
+				Frame:   frameOf(1),
 			}
 			for range 3 {
 				requests.Inlet() <- writer.Request{
 					Command: writer.CommandWrite,
-					Frame:   frameA(),
+					Frame:   frameOf(1, 2),
 				}
 			}
 			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}

@@ -154,37 +154,13 @@ export const retrieveByName = async (
   return new Map(found.map((c) => [c.name, c]));
 };
 
-/**
- * @throws {Error} if a device other than the slave uses the identifier of the slave,
- * or if one of the other slaves binds a channel on an index channel of the orphans.
- */
-const checkOrphansFree = async (
-  client: Synnax,
-  slave: Slave,
-  orphans: channel.Channel[],
-  others: Slave[],
-): Promise<void> => {
+/** @throws {Error} if another device uses the identifier of the slave. */
+const checkIdentifierFree = async (client: Synnax, slave: Slave): Promise<void> => {
   const holders = await Device.Identifier.retrieveHolders(client);
   const other = Device.Identifier.findClash(slave, holders);
-  if (other != null) {
-    const holder = { key: slave.key, name: slave.name, module: true };
-    throw new Error(Device.Identifier.clashProblem(holder, other));
-  }
-  // Channels of an older release sit on an index channel, which one module writes.
-  const indexes = new Set(orphans.map(({ index }) => index).filter((key) => key !== 0));
-  const bound = unique.unique(others.flatMap(mappedChannels));
-  if (indexes.size === 0 || bound.length === 0) return;
-  const onIndex = new Set(
-    (await client.channels.retrieve({ key: bound }))
-      .filter((ch) => indexes.has(ch.index))
-      .map(({ key }) => key),
-  );
-  const owner = others.find((s) => mappedChannels(s).some((key) => onIndex.has(key)));
-  if (owner != null)
-    throw new Error(
-      `Module ${owner.name} uses the time channel of the old channels of module ` +
-        `${slave.name}. Change the identifier of module ${slave.name}.`,
-    );
+  if (other == null) return;
+  const holder = { key: slave.key, name: slave.name, module: true };
+  throw new Error(Device.Identifier.clashProblem(holder, other));
 };
 
 /**
@@ -279,12 +255,7 @@ export const bindOrphanedChannels = async <C extends EntryChannel>({
     bound.add(orphan.key);
     return orphan;
   });
-  await checkOrphansFree(
-    client,
-    slave,
-    orphans.filter((orphan) => orphan != null),
-    others,
-  );
+  await checkIdentifierFree(client, slave);
   return channels.filter((ch, i) => {
     const orphan = orphans[i];
     if (orphan == null) return true;

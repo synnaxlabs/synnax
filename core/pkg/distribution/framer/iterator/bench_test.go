@@ -24,13 +24,13 @@ import (
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
-// openStreamData opens a node with an index and data float32 channels on it, writes
-// samples stamps a millisecond apart with zeros in each data channel, and returns the
-// node, the keys (the index first), and the time range written.
+// openStreamData opens a node with data float32 channels on one clock, writes samples
+// zeros a millisecond apart to each channel, and returns the node, the keys, the clock,
+// and the time range written.
 func openStreamData(
 	b *testing.B,
 	data, samples int,
-) (testutil.Node, channel.Keys, telem.TimeRange) {
+) (testutil.Node, channel.Keys, channel.Key, telem.TimeRange) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	dist := testutil.OpenNode(b.Context())
@@ -39,24 +39,16 @@ func openStreamData(
 			b.Error(err)
 		}
 	})
-	idx := xtestutil.MustSucceed(dist.CreateChannels(b.Context(), []channel.Channel{{
-		Name:     "stream_time",
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	}}))[0]
-	channels := []channel.Channel{idx}
-	for i := range data {
-		channels = append(channels, channel.Channel{
-			Name:       fmt.Sprintf("stream_data_%d", i),
-			LocalIndex: idx.LocalKey,
-			DataType:   telem.Float32T,
-		})
+	channels := make([]channel.Channel, data)
+	for i := range channels {
+		channels[i] = channel.Channel{
+			Name:     fmt.Sprintf("stream_data_%d", i),
+			DataType: telem.Float32T,
+		}
 	}
-	channels = append(
-		channels[:1],
-		xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels[1:]))...,
+	keys := testutil.ChannelKeys(
+		xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels)),
 	)
-	keys := channel.KeysFromChannels(channels)
 	start := telem.SecondTS
 	w := xtestutil.MustSucceed(dist.Framer.OpenWriter(b.Context(), writer.Config{
 		Keys:           keys,
@@ -64,6 +56,7 @@ func openStreamData(
 		Sync:           new(true),
 		ControlSubject: testSubject,
 	}))
+	clock := w.Clocks[keys[0]]
 	const batch = 100_000
 	for written := 0; written < samples; written += batch {
 		n := min(batch, samples-written)
@@ -71,13 +64,11 @@ func openStreamData(
 		for i := range stamps {
 			stamps[i] = start + telem.TimeStamp(written+i)*telem.MillisecondTS
 		}
-		series := make([]telem.Series, 1, 1+data)
-		series[0] = telem.NewSeries(stamps)
-		for range data {
-			series = append(series, telem.NewSeries(make([]float32, n)))
+		fr := frame.NewUnary(clock, telem.NewSeries(stamps))
+		for _, key := range keys {
+			fr = fr.Append(key, telem.NewSeries(make([]float32, n)))
 		}
-		if authorized, err := w.Write(frame.NewMulti(keys, series)); err != nil ||
-			!authorized {
+		if authorized, err := w.Write(fr); err != nil || !authorized {
 			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
 		}
 	}
@@ -88,10 +79,11 @@ func openStreamData(
 		b.Fatal(err)
 	}
 	end := start + telem.TimeStamp(samples)*telem.MillisecondTS
-	return dist, keys, start.Range(end)
+	return dist, keys, clock, start.Range(end)
 }
 
-// readAll reads every sample of keys in tr through one iterator and returns the count.
+// readAll reads every sample and stamp of keys in tr through one iterator and returns
+// the count.
 func readAll(
 	b *testing.B,
 	dist testutil.Node,
@@ -119,8 +111,8 @@ func readAll(
 	return n
 }
 
-// BenchmarkStream reads an index and its data channels through the framer's iterator
-// with one Next of the whole range, with one reader or eight at once.
+// BenchmarkStream reads channels on one clock through the framer's iterator with one
+// Next of the whole range, with one reader or eight at once.
 func BenchmarkStream(b *testing.B) {
 	for _, samples := range []int{1_000_000, 4_000_000} {
 		for _, data := range []int{1, 8} {
@@ -132,8 +124,8 @@ func BenchmarkStream(b *testing.B) {
 					readers,
 				)
 				b.Run(name, func(b *testing.B) {
-					dist, keys, tr := openStreamData(b, data, samples)
-					want := int64(samples * len(keys))
+					dist, keys, _, tr := openStreamData(b, data, samples)
+					want := int64(samples * (len(keys) + 1))
 					b.ReportAllocs()
 					b.ResetTimer()
 					for range b.N {
@@ -154,12 +146,12 @@ func BenchmarkStream(b *testing.B) {
 }
 
 // readTimed reads cfg through one iterator with one Next of its bounds, and returns the
-// samples of index and the samples of the other channels.
+// samples of clock and the samples of the channels.
 func readTimed(
 	b *testing.B,
 	dist testutil.Node,
 	cfg iterator.Config,
-	index channel.Key,
+	clock channel.Key,
 ) (stamps, held int64) {
 	b.Helper()
 	iter, err := dist.Framer.OpenIterator(b.Context(), cfg)
@@ -168,7 +160,7 @@ func readTimed(
 	}
 	if iter.SeekFirst() && iter.Next(cfg.Bounds.Span()) {
 		for key, s := range iter.Value().Entries() {
-			if key == index {
+			if key == clock {
 				stamps += s.Len()
 			} else {
 				held += s.Len()
@@ -181,17 +173,17 @@ func readTimed(
 	return stamps, held
 }
 
-// BenchmarkTimed reads data channels without their index through the framer's iterator,
-// with one Next of the whole range, so each frame holds the stamps of its series. A
-// limited read reduces the stamps as it reduces the data.
+// BenchmarkTimed reads channels on one clock through the framer's iterator, with one
+// Next of the whole range, so each frame holds the stamps of its series. A limited read
+// reduces the stamps as it reduces the data.
 func BenchmarkTimed(b *testing.B) {
 	const samples = 1_000_000
 	for _, data := range []int{1, 16} {
 		for _, limit := range []uint32{0, 1000} {
 			name := fmt.Sprintf("samples=%d/channels=%d/limit=%d", samples, data, limit)
 			b.Run(name, func(b *testing.B) {
-				dist, keys, tr := openStreamData(b, data, samples)
-				cfg := iterator.Config{Keys: keys[1:], Bounds: tr}
+				dist, keys, clock, tr := openStreamData(b, data, samples)
+				cfg := iterator.Config{Keys: keys, Bounds: tr}
 				if limit > 0 {
 					cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
 						PointLimit:  limit,
@@ -201,7 +193,7 @@ func BenchmarkTimed(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
 				for range b.N {
-					stamps, held := readTimed(b, dist, cfg, keys[0])
+					stamps, held := readTimed(b, dist, cfg, clock)
 					if stamps == 0 || stamps*int64(data) != held {
 						b.Fatalf(
 							"read %d stamps for %d samples of %d channels",

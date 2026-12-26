@@ -25,11 +25,9 @@ import {
 } from "@/feature/websocket/server/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/websocket/server/types";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Form as PlatformForm } from "@/platform/form";
 import { HTTP } from "@/platform/http";
-import { Rack } from "@/platform/rack";
 import { TLS } from "@/platform/tls";
 
 const tlsPath = deep.variant(formPath.transport, "type", "tls");
@@ -41,36 +39,18 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "WebSocket",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of a typed WebSocket server. Closes with the key of the server. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const { form, save, status: stat, variant, rack, reason } = useConnectForm(props);
   const name = Form.useFieldValue(formPath.name, { ctx: form });
-  const rack = Form.useFieldValue(formPath.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "WebSocket",
-    rack,
-  });
   const transportType = Form.useFieldValue(formPath.transport.type, { ctx: form });
   return (
     <PlatformDevice.ConnectFrame>
@@ -155,8 +135,8 @@ const Connect = ({
         variant={variant}
         message={stat.description}
         onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
+        onCancel={() => props.close()}
+        onBack={props.onBack}
       />
     </PlatformDevice.ConnectFrame>
   );

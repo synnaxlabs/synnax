@@ -25,22 +25,24 @@ import (
 )
 
 var _ = Describe("Stream only type check", func() {
-	It("Should refuse a stream only series of a stored index of the wrong data type",
+	It("Should refuse a stream only series of times of the wrong data type",
 		func(ctx SpecContext) {
 			db := mustOpenDBOnFS(ctx, fs.NewMem())
-			idx, data := db.createIndexed(ctx, telem.Float32T)
-			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+			data := channel.Key(db.createStored(ctx, telem.Float32T))
 			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 				ControlSubject: xcontrol.Subject{Key: "a", Name: "a"},
-				Keys:           keys,
+				Keys:           channel.Keys{data},
 				Start:          10 * telem.SecondTS,
 				Mode:           writer.ModeStreamOnly,
 				Sync:           new(true),
 			}))
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeriesV[float32](1, 2, 3),
-				telem.NewSeriesV[float32](1, 2, 3),
-			}))).Error().To(SatisfyAll(
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks[data], data},
+				[]telem.Series{
+					telem.NewSeriesV[float32](1, 2, 3),
+					telem.NewSeriesV[float32](1, 2, 3),
+				},
+			))).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("expected timestamp, got float32")),
 			))

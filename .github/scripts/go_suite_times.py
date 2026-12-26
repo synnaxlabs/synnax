@@ -112,8 +112,7 @@ def file_runs(
                 if os.path.dirname(path) == suite["SuitePath"]
                 else "*"
             )
-            seconds = files[name].get(key, 0.0) + spec["RunTime"] / 1e9
-            files[name][key] = seconds
+            files[name][key] = files[name].get(key, 0.0) + spec["RunTime"] / 1e9
     return files
 
 

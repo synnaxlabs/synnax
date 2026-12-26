@@ -482,7 +482,7 @@ describe("Joiner", () => {
 
   it("should retry a calculation's read that fails for another reason", async () => {
     const core = createCore({ derived: true });
-    const { key: calculated, index } = core.calculated!;
+    const { key: calculated } = core.calculated!;
     let failures = 1;
     const { joins, joiner, join, close } = createJoiner(core, {
       readRemote: async (tr, keys, reduction) => {
@@ -491,7 +491,7 @@ describe("Joiner", () => {
         return await core.readTimed(tr, keys, reduction);
       },
     });
-    join(calculated, index);
+    join(calculated, core.index.key);
     const stop = tick(core);
     try {
       await expect.poll(() => joins.joined(calculated), POLL).toBe(true);
@@ -505,17 +505,17 @@ describe("Joiner", () => {
 
   it("should land a stored member whose read shared a calculation's failure", async () => {
     const core = createCore({ derived: true });
-    const { key: calculated, index } = core.calculated!;
+    const { key: calculated } = core.calculated!;
     const stored = core.data[0].key;
     const { joins, joiner, join, close } = createJoiner(core, {
       readRemote: async (tr, keys, reduction) => {
-        if (keys.includes(calculated) || keys.includes(index))
+        if (keys.includes(calculated))
           throw new UnsupportedError("cannot open iterator on virtual channel");
         return await core.readTimed(tr, keys, reduction);
       },
     });
     join(stored, core.index.key);
-    join(calculated, index);
+    join(calculated, core.index.key);
     const stop = tick(core);
     try {
       await expect
@@ -534,15 +534,15 @@ describe("Joiner", () => {
 
   it("should join a calculation and its index without history when reads fail", async () => {
     const core = createCore({ derived: true });
-    const { key: calculated, index } = core.calculated!;
+    const { key: calculated } = core.calculated!;
     const { store, joins, joiner, join, close } = createJoiner(core, {
       readRemote: async (tr, keys, reduction) => {
-        if (keys.includes(calculated) || keys.includes(index))
+        if (keys.includes(calculated))
           throw new UnsupportedError("cannot open iterator on virtual channel");
         return await core.readTimed(tr, keys, reduction);
       },
     });
-    join(calculated, index);
+    join(calculated, core.index.key);
     const stop = tick(core);
     try {
       await expect

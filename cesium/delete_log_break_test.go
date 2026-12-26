@@ -62,18 +62,12 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		for i, s := range seconds {
 			values[i] = int64(s)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    seconds[0] * telem.SecondTS,
-			Types:    types,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		fr := telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(seconds...),
 			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		})
+		Expect(commitOn(ctx, db, idx, seconds[0]*telem.SecondTS, types, fr)).
+			To(Succeed())
 	}
 	values := func(ctx context.Context, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()

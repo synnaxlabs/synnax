@@ -20,21 +20,15 @@ const client = createTestClient();
 const feed = client.openFeed({ batchDebounce: TimeSpan.ZERO });
 
 const createStored = async (n: number): Promise<channel.Channel[]> => {
-  const time = await client.channels.create({
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
   const data = await client.channels.create(
     Array.from({ length: n }, () => ({
       name: id.create(),
       dataType: DataType.FLOAT32,
-      index: time.key,
     })),
   );
   const now = TimeStamp.now();
   await client.write(now, {
-    [time.key]: [now],
+    time: [now],
     ...Object.fromEntries(data.map((c) => [c.key, [1]])),
   });
   return data;

@@ -187,7 +187,8 @@ var _ = Describe("Check: a later commit after a commit and a write that skipped 
 					got = append(got, s.Unmarshal[int64]()...)
 				}
 				Expect(got).To(Equal(values))
-				Expect(ms.TimeRange()).To(Equal((10 * telem.SecondTS).Range(end)))
+				Expect(ms.Series[0].TimeRange.Start).To(Equal(10 * telem.SecondTS))
+				Expect(ms.Series[len(ms.Series)-1].TimeRange.End).To(Equal(end))
 			}
 
 			It("Should store the samples that a skipped commit left through their own "+

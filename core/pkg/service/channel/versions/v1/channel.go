@@ -48,21 +48,6 @@ func (c Channel) GorpKey() Key { return c.Key() }
 // non-leased virtual channel.
 func (c Channel) Free() bool { return c.Leaseholder == node.KeyFree }
 
-// Distribution returns the minimal distribution-layer representation of the channel,
-// carrying only the storage and routing metadata the distribution layer needs.
-func (c Channel) Distribution() channel.Channel {
-	return channel.Channel{
-		Name:        c.Name,
-		Leaseholder: c.Leaseholder,
-		DataType:    c.DataType,
-		IsIndex:     c.IsIndex,
-		LocalKey:    c.LocalKey,
-		LocalIndex:  c.LocalIndex,
-		Virtual:     c.Virtual,
-		Concurrency: c.Concurrency,
-	}
-}
-
 // Equals returns true if the two channels are meaningfully equal to each other. If the
 // exclude parameter is provided, the function will ignore the fields specified in the
 // exclude parameter.

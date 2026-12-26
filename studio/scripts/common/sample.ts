@@ -22,17 +22,17 @@ export const symbol = (page: Page, label: string): Locator =>
     .filter({ has: page.getByText(label, { exact: true }) })
     .first();
 
-/** chip returns the control chip of a symbol. */
-export const chip = (target: Locator): Locator =>
-  target.locator(".pluto-control-chip").first();
+/** controlIcon returns the icon of a symbol that shows who has control of it. */
+export const controlIcon = (target: Locator): Locator =>
+  target.locator(".pluto-control-icon").first();
 
-/** absoluteChip matches a symbol's chip while the schematic holds absolute control. */
-export const absoluteChip = (target: Locator): Locator =>
-  target.locator(".pluto-control-chip[style*='secondary']").first();
+/** ownIcon matches a symbol's control icon while the schematic has control. */
+export const ownIcon = (target: Locator): Locator =>
+  target.locator(".pluto-control-icon.pluto-holder-button--mine").first();
 
-/** lostChip matches a symbol's chip while a different writer controls its channel. */
-export const lostChip = (target: Locator): Locator =>
-  target.locator(".pluto-control-chip svg.lyra-icon--square").first();
+/** automationIcon matches a symbol's control icon while an automation has control. */
+export const automationIcon = (target: Locator): Locator =>
+  target.locator(".pluto-control-icon svg.lyra-icon--code").first();
 
 /** toggle returns the part of a valve symbol that a click opens or closes. */
 export const toggle = (target: Locator): Locator =>

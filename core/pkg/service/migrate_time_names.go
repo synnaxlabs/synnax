@@ -83,11 +83,14 @@ func newTimeNamePass(ctx context.Context, tx gorp.Tx) (*timeNamePass, error) {
 		return nil, err
 	}
 	p.channels = lo.KeyBy(channels, channel.Channel.Key)
-	p.findOld()
+	facts, err := channel.IndexFacts(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	p.findOld(facts)
 	if len(p.found) == 0 {
 		return nil, nil
 	}
-	var err error
 	if p.oldNames, err = channelv1.StagedOldNames(tx); err != nil {
 		return nil, err
 	}
@@ -104,15 +107,15 @@ func newTimeNamePass(ctx context.Context, tx gorp.Tx) (*timeNamePass, error) {
 }
 
 // findOld fills p.found with each virtual index that times the output of a calculation,
-// and with those outputs.
-func (p *timeNamePass) findOld() {
+// and with those outputs. facts holds the fact of each channel.
+func (p *timeNamePass) findOld(facts map[channel.Key]channel.IndexFact) {
 	for _, c := range p.calcs {
-		out, ok := p.channels[c.Output]
-		if !ok || out.IsIndex || out.LocalIndex == 0 {
+		out, ok := facts[c.Output]
+		if !ok || out.IsIndex || out.Index == 0 {
 			continue
 		}
-		if index, ok := p.channels[out.Index()]; ok && index.Virtual && index.IsIndex {
-			p.found.Add(index.Key(), c.Output)
+		if index, ok := facts[out.Index]; ok && index.Virtual && index.IsIndex {
+			p.found.Add(index.Key, c.Output)
 		}
 	}
 }

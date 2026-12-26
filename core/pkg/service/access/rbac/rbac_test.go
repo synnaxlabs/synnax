@@ -258,6 +258,42 @@ var _ = Describe("Service", func() {
 				))
 			})
 
+			It("Should give the rights of a subject", func(ctx SpecContext) {
+				r := &role.Role{Name: "test-role", Description: "Test role"}
+				Expect(roleWriter.Create(ctx, r)).To(Succeed())
+				Expect(policyWriter.Create(ctx, &policy.Policy{
+					Role:    r.Key,
+					Name:    "read-one-create-one",
+					Objects: []resource.ID{obj1},
+					Actions: []access.Action{
+						access.ActionRetrieve,
+						access.ActionCreate,
+					},
+				})).To(Succeed())
+				setRole(ctx, tx, subject, r.Key)
+				rights := MustSucceed(rbacSvc.NewEnforcer(tx).Rights(ctx, subject))
+				Expect(rights.Allows(access.ActionRetrieve, obj1)).To(BeTrue())
+				Expect(rights.Allows(access.ActionRetrieve, obj2)).To(BeFalse())
+				Expect(rights.Allows(access.ActionUpdate, obj1)).To(BeFalse())
+				Expect(rights.Allowed(access.ActionRetrieve)(obj1)).To(BeTrue())
+				Expect(rights.Allowed(access.ActionRetrieve)(obj2)).To(BeFalse())
+				// A policy on one channel gives no right to create any other.
+				Expect(rights.Allows(
+					access.ActionCreate,
+					resource.ID{Type: "channel", Key: "0"},
+				)).To(BeFalse())
+			})
+
+			It("Should give a subject that does not exist no rights", func(
+				ctx SpecContext,
+			) {
+				rights := MustSucceed(rbacSvc.NewEnforcer(tx).Rights(
+					ctx,
+					resource.ID{Type: "user", Key: uuid.New().String()},
+				))
+				Expect(rights.Allows(access.ActionRetrieve, obj1)).To(BeFalse())
+			})
+
 			Describe("Many objects", func() {
 				var objects []resource.ID
 				BeforeEach(func(ctx SpecContext) {

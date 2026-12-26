@@ -156,8 +156,13 @@
     border-bottom-right-radius: 0 !important;
     font-family: var(--pluto-font-family) !important;
 
+    /* The color of the row shows the severity. */
+    & > .marker-severity {
+        display: none !important;
+    }
+
     /* Main error message */
-    & > span:first-child {
+    & > .marker-message > span:first-child {
         color: var(--pluto-gray-l10) !important;
         font-size: var(--pluto-p-size) !important;
         display: inline !important;
@@ -166,12 +171,12 @@
 
     /* Diagnostic source chip (e.g., "arc-analyzer"). The source is
        already implied by the editor and adds no signal for the reader. */
-    & > span:nth-child(2) {
+    & > .marker-message > span:nth-child(2) {
         display: none !important;
     }
 
     /* Related information container */
-    & > div {
+    & > .marker-message > div {
         display: block !important;
         width: 100% !important;
         margin-top: 0.75rem !important;
@@ -192,24 +197,30 @@
             line-height: 1.4 !important;
         }
     }
+}
 
-    &[data-severity="warning"] {
-        background: var(--pluto-warning-z-10) !important;
-        border-color: var(--pluto-warning-z-70) !important;
+/* The most severe row colors every row, and an error is the default color. */
+.monaco-editor
+    .monaco-hover:not(:has(.marker-severity.codicon-error))
+    .marker.hover-contents {
+    background: var(--pluto-primary-z-10) !important;
+    border-color: var(--pluto-primary-z-70) !important;
 
-        & > div {
-            border-top-color: var(--pluto-warning-z-30) !important;
-        }
+    & > .marker-message > div {
+        border-top-color: var(--pluto-primary-z-30) !important;
     }
+}
 
-    &[data-severity="info"],
-    &[data-severity="hint"] {
-        background: var(--pluto-primary-z-10) !important;
-        border-color: var(--pluto-primary-z-70) !important;
+.monaco-editor
+    .monaco-hover:not(:has(.marker-severity.codicon-error)):has(
+        .marker-severity.codicon-warning
+    )
+    .marker.hover-contents {
+    background: var(--pluto-warning-z-10) !important;
+    border-color: var(--pluto-warning-z-70) !important;
 
-        & > div {
-            border-top-color: var(--pluto-primary-z-30) !important;
-        }
+    & > .marker-message > div {
+        border-top-color: var(--pluto-warning-z-30) !important;
     }
 }
 

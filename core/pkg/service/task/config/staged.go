@@ -77,10 +77,9 @@ func StagedMigration[E gorp.Entry[uuid.UUID], V any](
 			if err != nil {
 				return errors.Wrap(err, "task names")
 			}
-			for i := range cfgs {
-				key := cfgs[i].GorpKey()
-				err = move(ctx, tx, ins, tasks[key], cfgs[i], staged[key])
-				if err != nil {
+			for _, c := range cfgs {
+				key := c.GorpKey()
+				if err := move(ctx, tx, ins, tasks[key], c, staged[key]); err != nil {
 					return errors.Wrapf(err, "config %s", key)
 				}
 			}

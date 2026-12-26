@@ -377,6 +377,18 @@ describe("zod.parse", () => {
       );
     });
 
+    it("should keep apart parent paths that format to the same text", () => {
+      const message = parseExpectingError(
+        z.object({
+          "a.b": z.object({ x: z.number() }),
+          a: z.object({ b: z.object({ y: z.number() }) }),
+        }),
+        { "a.b": { x: "bad" }, a: { b: { y: "worse" } } },
+      ).message;
+      expect(message).toContain(`✗ "x": "bad"  × expected number`);
+      expect(message).toContain(`✗ "y": "worse"  × expected number`);
+    });
+
     it("should keep a marked array index visible past the default truncation", () => {
       expect(
         parseExpectingError(z.array(z.number()), [

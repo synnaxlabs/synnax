@@ -690,15 +690,10 @@ describe("group", () => {
       ).toEqual(["e4"]);
     });
 
-    it("should return a selected line with both ends in the selection", () => {
+    it("should return a line with both ends in the selection", () => {
       expect(
         keysOf(
-          Group.straightenableOf(
-            ["l1", "l2", "e6"],
-            forestLines,
-            forestParentOf,
-            unlocked,
-          ),
+          Group.straightenableOf(["l1", "l2"], forestLines, forestParentOf, unlocked),
         ),
       ).toEqual(["e6"]);
     });

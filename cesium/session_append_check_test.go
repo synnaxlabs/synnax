@@ -39,18 +39,12 @@ var _ = Describe("Check: writer sessions on one clock on the pointer log", func(
 				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)
 			for _, s := range []telem.TimeStamp{10, 20, 30} {
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    idx,
-					Start:    s * telem.SecondTS,
-					Types:    types,
-				}))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				fr := telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(s, s+1),
 					telem.NewSeriesV[int64](int64(s), int64(s+1)),
-				}), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
+				})
+				Expect(commitOn(ctx, db, idx, s*telem.SecondTS, types, fr)).
+					To(Succeed())
 			}
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 				To(Equal(int64(6)))

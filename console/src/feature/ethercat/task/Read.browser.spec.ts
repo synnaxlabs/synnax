@@ -27,7 +27,6 @@ import type { z } from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
-  CONTROL_ENTRY,
   createBusSlave,
   createCalibratedDescription,
   createDewesoftXSettings,
@@ -924,7 +923,7 @@ describe("Read", () => {
     expect(screen.getByRole("option", { name: /0x6070:01/ })).toBeTruthy();
   });
 
-  it("should create data channels with no index, update the slave, and save the task", async () => {
+  it("should create data channels, update the slave, and save the task", async () => {
     const identifier = createIdentifier();
     const namedChannel = uniqueName("ecat_named");
     const second = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
@@ -959,8 +958,6 @@ describe("Read", () => {
     expect(statusChannel.dataType.toString()).toBe("uint16");
     const namedRetrieved = await client.channels.retrieve(named.channel);
     expect(namedRetrieved.name).toBe(namedChannel);
-
-    expect([statusChannel.index, namedRetrieved.index]).toEqual([0, 0]);
 
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     expect(updated.readBindings).toEqual([
@@ -1582,17 +1579,11 @@ describe("Read", () => {
     );
   });
 
-  it("should keep a channel on an index and give a new entry one with no index", async () => {
+  it("should keep its channel and give a new entry a new one", async () => {
     const counter = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
-    const index = await client.channels.create({
-      name: uniqueName("ecat_old_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
     const old = await client.channels.create({
       name: uniqueName("ecat_old_status"),
       dataType: "uint16",
-      index: index.key,
     });
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
@@ -1614,20 +1605,16 @@ describe("Read", () => {
     );
     const [kept, added] = deployed.config.channels;
     expect(kept.channel).toBe(old.key);
-    expect((await client.channels.retrieve(added.channel)).index).toBe(0);
+    expect([0, old.key]).not.toContain(added.channel);
   });
 
   it("should reject a custom name that a channel of another device holds", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("ni_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const live = await client.channels.create({
-      name: uniqueName("ni_ai_0"),
-      dataType: "uint16",
-      index: index.key,
-    });
+    const [live] = await client.channels.create([
+      {
+        name: uniqueName("ni_ai_0"),
+        dataType: "uint16",
+      },
+    ]);
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: { inputs: [STATUS_ENTRY], outputs: [] },
@@ -1682,46 +1669,6 @@ describe("Read", () => {
     );
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     expect(updated.readBindings).toHaveLength(0);
-  });
-
-  it("should reject the channels of a deleted slave on an index another slave uses", async () => {
-    const identifier = createIdentifier();
-    const index = await client.channels.create({
-      name: uniqueName("ecat_shared_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    await client.channels.create({
-      name: `${identifier}_Status`,
-      dataType: "uint16",
-      index: index.key,
-    });
-    const cmd = await client.channels.create({
-      name: uniqueName("ecat_cmd"),
-      dataType: "uint8",
-      index: index.key,
-    });
-    const owner = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: { inputs: [], outputs: [CONTROL_ENTRY] },
-      writeBindings: [{ index: 0x7000, subIndex: 1, command: cmd.key }],
-    });
-    const slave = await createRackSlave(testRack.key, {
-      identifier,
-      pdos: { inputs: [STATUS_ENTRY], outputs: [] },
-    });
-    const { container, statuses } = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
-    });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `Module ${owner.name} uses the time channel of the old channels of module ` +
-          `${slave.name}\\. Change the identifier of module ${slave.name}\\.`,
-      ),
-    );
   });
 
   it("should reject the channel that a renamed slave keeps", async () => {
@@ -2430,16 +2377,12 @@ describe("Read", () => {
         model: "USB-6000",
         identifier: `${base}_a`,
       });
-      const index = await client.channels.create({
-        name: `${base}_a_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      await client.channels.create({
-        name: `${base}_a_Status`,
-        dataType: "uint16",
-        index: index.key,
-      });
+      await client.channels.create([
+        {
+          name: `${base}_a_Status`,
+          dataType: "uint16",
+        },
+      ]);
       const { slave, container, statuses } = await renderSlave(`${base}_a`);
       await clickDeploy(container);
       await awaitStatus(
@@ -2782,7 +2725,6 @@ describe("Read channel usage", () => {
     await client.channels.create({
       name: uniqueName("ecat_counted"),
       dataType: "timestamp",
-      isIndex: true,
     });
     await waitFor(expectInUse);
   });

@@ -385,9 +385,7 @@ describe("Write", () => {
       state: aoCh.stateChannel,
     });
     const aoState = await client.channels.retrieve(aoCh.stateChannel);
-    expect([doCmd, doState, aoCmd, aoState].map(({ index }) => index)).toEqual([
-      0, 0, 0, 0,
-    ]);
+    expect(aoState.name).toBe(`${identifier}_DAC0_state`);
   });
 
   it("should honor custom command and state channel names", async () => {
@@ -455,7 +453,7 @@ describe("Write", () => {
     const [original] = first.task.config.channels;
     const deployed = await LabJack.Device.retrieveTarget(client, dev.key);
     await client.tasks.delete(first.draft.key);
-    // The Core refuses to delete a channel that the device holds, so clear it first.
+    // Clear it here too, so the next deploy reads no cached device that holds it.
     await LabJack.Device.writeProperties(client, dev.key, deployed.properties, {
       ...deployed.properties,
       DO: { channels: { DIO4: { command: original.cmdChannel, state: 0 } } },
@@ -467,26 +465,14 @@ describe("Write", () => {
     expect(second.task.config.channels[0].stateChannel).not.toBe(original.stateChannel);
   });
 
-  it("should keep channels on an index and give a new port ones with no index", async () => {
-    const stateIndex = await client.channels.create({
-      name: uniqueName("lj_state_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
+  it("should keep its channels and give a new port new ones", async () => {
     const state = await client.channels.create({
       name: uniqueName("lj_state"),
       dataType: "uint8",
-      index: stateIndex.key,
-    });
-    const cmdIndex = await client.channels.create({
-      name: uniqueName("lj_cmd_time"),
-      dataType: "timestamp",
-      isIndex: true,
     });
     const cmd = await client.channels.create({
       name: uniqueName("lj_cmd"),
       dataType: "uint8",
-      index: cmdIndex.key,
     });
     const dev = await createLabJackDevice(client, {
       properties: {
@@ -502,8 +488,8 @@ describe("Write", () => {
     const [dio4, dio5] = created.config.channels;
     expect(dio4.cmdChannel).toBe(cmd.key);
     expect(dio4.stateChannel).toBe(state.key);
-    const added = await client.channels.retrieve([dio5.cmdChannel, dio5.stateChannel]);
-    expect(added.map(({ index }) => index)).toEqual([0, 0]);
+    const added = [dio5.cmdChannel, dio5.stateChannel];
+    expect(new Set([0, cmd.key, state.key, ...added]).size).toBe(5);
   });
 
   it("should show the names deploying gives each channel in the list", async () => {

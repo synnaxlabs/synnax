@@ -46,7 +46,6 @@ const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("plot_ch"),
     dataType: DataType.TIMESTAMP,
-    isIndex: true,
   });
 
 // renderLinesTab renders the lines tab of a plot of a new index channel against x, a

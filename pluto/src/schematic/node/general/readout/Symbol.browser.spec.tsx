@@ -21,7 +21,7 @@ import type { z } from "zod";
 import type { aether } from "@/aether/aether";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Readout } from "@/schematic/node/general/readout";
-import { createChannelTelem } from "@/schematic/node/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -106,7 +106,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
       text = () => undefined;
     }
   }
-  const { factory, sources, textSources } = createChannelTelem(values, texts);
+  const { factory, sources, textSources } = TelemTest.createChannels(values, texts);
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
@@ -339,6 +339,21 @@ describe("Readout", () => {
       await expectShown(await setup({}), { number: "--" });
     });
 
+    it("should keep a text color that reads on the fill", async () => {
+      const channel = await createChannel();
+      const { l0, l11 } = THEME.colors.gray;
+      const s = await setup(
+        {
+          channel,
+          textColor: { type: "fixed", value: l0 },
+          fillColor: { type: "fixed", value: l11 },
+        },
+        { values: { [channel]: 4 } },
+      );
+      await expectShown(s, { number: "4.00" });
+      expect(s.numberColor()).toEqual(l0);
+    });
+
     it("should draw the dashes in gray l9 and a number in gray l11", async () => {
       const channel = await createChannel();
       const s = await setup({ channel });
@@ -511,6 +526,16 @@ describe("Readout", () => {
       expect(s.units()).toBeUndefined();
       setReading(s, 1);
       await expectShown(s, { name: "Open" });
+    });
+
+    it("should keep the text color of a number that matches no entry", async () => {
+      const { l0, l11 } = THEME.colors.gray;
+      const s = await named(7, {
+        textColor: { type: "fixed", value: l0 },
+        fillColor: { type: "fixed", value: l11 },
+      });
+      await expectShown(s, { number: "7.00", unknown: true });
+      expect(s.numberColor()).toEqual(l0);
     });
 
     it("should draw a number that matches no entry in the middle", async () => {

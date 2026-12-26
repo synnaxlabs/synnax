@@ -565,95 +565,120 @@ func (l *Log) markable() bool {
 // next log is not ready and no Prepare of it failed, write puts that entry and each
 // later one back at the head of the queue, unanswered, for the step after Prepared.
 func (l *Log) write(queue []pending) {
-	var (
-		batch  []pending
-		failed error
-	)
 	l.mu.Lock()
 	l.mu.held = false
 	closing := l.mu.closing
 	l.mu.Unlock()
 	l.buf = l.buf[:0]
-	start := l.nextStart()
-	flush := func() {
-		if len(batch) == 0 {
-			return
-		}
-		l.frame = Frame{Count: uint32(len(batch)), Sequence: l.seq, PrevCRC: l.prevCRC}
-		l.frame.Entries = l.buf
-		if failed = l.writeFrame(start); failed != nil {
-			for _, p := range batch {
-				l.refuse(p, failed)
-			}
-		} else {
-			for i, p := range batch {
-				l.cfg.OnDurable(l.frame.Sequence+uint64(i), p.records)
-			}
-			l.idleAtAck = l.idle()
-			for i, p := range batch {
-				p.done <- result{sequence: l.frame.Sequence + uint64(i)}
-			}
-			l.markDue = true
-		}
-		batch, l.buf = batch[:0], l.buf[:0]
-		start = l.nextStart()
-	}
+	b := batch{l: l, start: l.nextStart()}
 	for i, p := range queue {
-		if failed != nil {
-			l.refuse(p, failed)
+		if b.failed != nil {
+			l.refuse(p, b.failed)
 			continue
 		}
-		size := int64(FrameHeaderSize + len(l.buf) + len(p.entry))
-		if size > MaxFrame {
-			flush()
-			size = int64(FrameHeaderSize + len(p.entry))
-		}
-		due := l.fencedFull || start+size > l.size/4*3
-		if failed == nil && due && size <= MaxFrame {
-			if err := l.switchIfReady(flush); err != nil {
-				failed = err
-			}
-			start = l.nextStart()
-			size = int64(FrameHeaderSize + len(l.buf) + len(p.entry))
-		}
+		size := b.makeRoom(p)
 		// A failed flush refuses each later entry, as one of them can commit after a
 		// refused Commit of the same segments.
-		if failed != nil {
-			l.refuse(p, failed)
+		if b.failed != nil {
+			l.refuse(p, b.failed)
 			continue
 		}
-		if err := l.fits(p, start, size); err != nil {
+		if err := l.fits(p, b.start, size); err != nil {
 			// Each entry ahead of a refusal gets its answer first.
-			flush()
+			b.flush()
 			empty := int64(FrameHeaderSize + len(p.entry))
-			if failed == nil && !closing && (!p.fenced || !l.fencedFull) &&
-				l.inside(p, FramesStart, empty) {
-				l.mu.Lock()
-				held := l.mu.prepareErr == nil
-				if held {
-					l.mu.held = true
-					l.mu.queue = append(queue[i:len(queue):len(queue)], l.mu.queue...)
-				}
-				// A Prepared after the switch above saw no held entries.
-				ready := l.mu.prepared > l.gen
-				l.mu.Unlock()
-				if held {
-					if ready {
-						l.signal()
-					}
-					return
-				}
+			if b.failed == nil && !closing && (!p.fenced || !l.fencedFull) &&
+				l.inside(p, FramesStart, empty) && l.hold(queue[i:]) {
+				return
 			}
 			// A full log writes no frame after the refusal, so only the idle mark
 			// covers the frames before it.
 			l.idleAtAck = l.idle()
-			l.refuseFit(p, err, failed)
+			l.refuseFit(p, err, b.failed)
 			continue
 		}
 		l.buf = append(l.buf, p.entry...)
-		batch = append(batch, p)
+		b.entries = append(b.entries, p)
 	}
-	flush()
+	b.flush()
+}
+
+// batch is the entries of the next frame of l, whose bytes are in the buffer of l.
+type batch struct {
+	l       *Log
+	entries []pending
+	// start is where the frame starts.
+	start int64
+	// failed is the error of the last frame, or of the switch to the next log.
+	failed error
+}
+
+// flush writes the entries of b as one frame and answers them.
+func (b *batch) flush() {
+	if len(b.entries) == 0 {
+		return
+	}
+	l := b.l
+	l.frame = Frame{
+		Count:    uint32(len(b.entries)),
+		Sequence: l.seq,
+		PrevCRC:  l.prevCRC,
+		Entries:  l.buf,
+	}
+	if b.failed = l.writeFrame(b.start); b.failed != nil {
+		for _, p := range b.entries {
+			l.refuse(p, b.failed)
+		}
+	} else {
+		for i, p := range b.entries {
+			l.cfg.OnDurable(l.frame.Sequence+uint64(i), p.records)
+		}
+		l.idleAtAck = l.idle()
+		for i, p := range b.entries {
+			p.done <- result{sequence: l.frame.Sequence + uint64(i)}
+		}
+		l.markDue = true
+	}
+	b.entries, l.buf = b.entries[:0], l.buf[:0]
+	b.start = l.nextStart()
+}
+
+// makeRoom flushes b when p does not fit in its frame, and switches to the next log
+// when one is due and ready. It returns the size of the frame of b with p.
+func (b *batch) makeRoom(p pending) int64 {
+	l := b.l
+	size := int64(FrameHeaderSize + len(l.buf) + len(p.entry))
+	if size > MaxFrame {
+		b.flush()
+		size = int64(FrameHeaderSize + len(p.entry))
+	}
+	due := l.fencedFull || b.start+size > l.size/4*3
+	if b.failed != nil || !due || size > MaxFrame {
+		return size
+	}
+	if err := l.switchIfReady(b.flush); err != nil {
+		b.failed = err
+	}
+	b.start = l.nextStart()
+	return int64(FrameHeaderSize + len(l.buf) + len(p.entry))
+}
+
+// hold puts entries back at the head of the queue, unanswered, for the step after
+// Prepared, and returns true. It returns false when a Prepare of the next log failed.
+func (l *Log) hold(entries []pending) bool {
+	l.mu.Lock()
+	held := l.mu.prepareErr == nil
+	if held {
+		l.mu.held = true
+		l.mu.queue = append(slices.Clip(entries), l.mu.queue...)
+	}
+	// A Prepared after the switch of the caller saw no held entries.
+	ready := l.mu.prepared > l.gen
+	l.mu.Unlock()
+	if held && ready {
+		l.signal()
+	}
+	return held
 }
 
 // inside reports whether a frame of size bytes at start, which ends with entry p, stays

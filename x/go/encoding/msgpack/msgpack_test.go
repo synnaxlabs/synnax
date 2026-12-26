@@ -357,7 +357,7 @@ var _ = Describe("EncodedJSON", func() {
 			type config struct {
 				Count int `json:"count"`
 			}
-			semErr := MustBeOk(
+			semErr := MustBeOK(
 				errors.AsType[*json.SemanticError](m.Unmarshal(&config{})),
 			)
 			Expect(semErr.JSONPointer).To(Equal(jsontext.Pointer("/count")))

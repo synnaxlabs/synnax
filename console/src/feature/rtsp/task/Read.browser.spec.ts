@@ -66,7 +66,7 @@ describe("RTSP read form", async () => {
   const rack = await createRack(client);
 
   const createVideoChannel = async (name = uniqueName("video")) =>
-    await client.channels.create({ name, dataType: "video", virtual: true });
+    await client.channels.create({ name, dataType: "video" });
 
   it("should ask for a camera before it shows the stream", async () => {
     await createCamera(client, rack.key);
@@ -92,7 +92,25 @@ describe("RTSP read form", async () => {
     const ch = await client.channels.retrieve(reads[0].channel);
     expect(ch.name).toBe(`${camera.name}_video`);
     expect(ch.dataType.toString()).toBe("video");
-    expect(ch.virtual).toBe(true);
+    expect(ch.virtual).toBe(false);
+    expect(deployed.config.dataSavingDisabled).toBe(false);
+  });
+
+  it("should warn about the size of the video while data saving is on", async () => {
+    const camera = await createCamera(client, rack.key);
+    const t = await createRead({ device: camera.key, path: "/live" });
+    const { container } = await renderRead(t.key);
+    const size = /108 GB a day/;
+    expect(await screen.findByText(size)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Data saving" }));
+    await waitFor(() => expect(screen.queryByText(size)).toBeNull());
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      t.key,
+      RTSP.Task.READ_SCHEMAS,
+    );
+    expect(deployed.config.dataSavingDisabled).toBe(true);
   });
 
   it("should number the channel of a second stream and keep the first", async () => {

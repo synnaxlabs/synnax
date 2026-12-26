@@ -146,6 +146,7 @@ CI_PATHS = (
     ".github/actions/",
     ".github/scripts/",
     ".github/agents/",
+    "infra/agent-cli/",
     "scripts/agent/",
 )
 # GitHub runs a workflow from any pushed branch with the secrets of the repository, so
@@ -1378,7 +1379,6 @@ def deliver(argv: Sequence[str]) -> int:
             check_run_id=env.get("CHECK_RUN_ID"),
             saved=saved,
         )
-    if held:
         # One commit without the held files, since GitHub refuses a push whose commits
         # change a workflow.
         r.run(["git", "reset", "--quiet", "--soft", start])

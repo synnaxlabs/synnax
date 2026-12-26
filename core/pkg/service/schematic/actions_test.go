@@ -870,11 +870,11 @@ var _ = Describe("Payload decoding", func() {
 		Expect(cfg.Precision).To(BeNil())
 	})
 
-	It("Should leave the authority of an omitted control state absent", func() {
+	It("Should show an omitted control state", func() {
 		cfg, ok := decodeConfig(`{"variant": "button"}`).
 			Variant.(schematic.ButtonNodeConfig)
 		Expect(ok).To(BeTrue())
-		Expect(cfg.Control.Authority).To(BeNil())
+		Expect(cfg.Control.Hidden).To(BeFalse())
 		Expect(cfg.CommandChannel).To(BeZero())
 	})
 
@@ -1320,18 +1320,6 @@ var _ = Describe("Path actions on defaulted fields", func() {
 			remove("stroke_width"), "StrokeWidth"),
 		Entry("a polygon stroke width set to no value", "polygon", "stroke_width", 4,
 			set([]string{"stroke_width"}, nil), "StrokeWidth"),
-		Entry("a removed control authority", "button", "control",
-			map[string]any{
-				"authority":        5,
-				"hidden":           false,
-				"chip_hidden":      false,
-				"indicator_hidden": false,
-			},
-			schematic.NewRemoveAction(schematic.RemovePayload{
-				Path: slices.Concat(configPath, []string{"control"}),
-				Key:  "authority",
-			}),
-			"Control.Authority"),
 	)
 
 	DescribeTable("Should set a field inside a struct the symbol did not store",
@@ -1340,10 +1328,7 @@ var _ = Describe("Path actions on defaulted fields", func() {
 			Expect(next.Nodes[0].Config.Variant).To(want)
 		},
 		Entry("a control state field", "button", []string{"control", "hidden"}, true,
-			SatisfyAll(
-				HaveField("Control.Hidden", BeTrue()),
-				HaveField("Control.Authority", BeNil()),
-			)),
+			HaveField("Control.Hidden", BeTrue())),
 		Entry("the items of the places", "button", []string{"places", "items"},
 			[]map[string]any{
 				{"item": "control", "side": "right"},

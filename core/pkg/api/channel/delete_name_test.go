@@ -119,45 +119,14 @@ var _ = Describe("Delete by key and by name", func() {
 		return tsk
 	}
 
-	It("Should refuse an index named by key when its data channel is named by name, "+
-		"as it did before", func(ctx SpecContext) {
+	It("Should delete a channel named by key and another named by name, as it did "+
+		"before", func(ctx SpecContext) {
 		index := createChannel(
 			ctx,
-			channel.Channel{IsIndex: true, DataType: telem.TimestampT},
+			channel.Channel{DataType: telem.TimestampT},
 		)
 		data := createChannel(ctx, channel.Channel{
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
-		req := apichannel.DeleteRequest{
-			Keys:  channel.Keys{index.Key()},
-			Names: []string{data.Name},
-		}
-		want := oldDelete(ctx, db, channelSvc, req)
-		Expect(want).To(MatchError(gorp.RestrictError{
-			Target:    gorp.NewTarget("channel", index.Key()),
-			Holder:    gorp.NewTarget("channel", data.Key()),
-			Reference: "index",
-		}))
-		subject := retriever(ctx, db, layer)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := apiSvc.Delete(subject, tx, req)
-			return err
-		})).To(MatchError(want))
-		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchKeys(index.Key(), data.Key())).
-			Count(ctx, db)).To(Equal(2))
-	})
-
-	It("Should delete a data channel named by key and its index named by name, "+
-		"as it did before", func(ctx SpecContext) {
-		index := createChannel(
-			ctx,
-			channel.Channel{IsIndex: true, DataType: telem.TimestampT},
-		)
-		data := createChannel(ctx, channel.Channel{
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
+			DataType: telem.Float32T,
 		})
 		req := apichannel.DeleteRequest{
 			Keys:  channel.Keys{data.Key()},
@@ -220,7 +189,6 @@ var _ = Describe("Delete by key and by name", func() {
 				over = channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 				}
 				Expect(limitedDB.WithTx(ctx, func(tx gorp.Tx) error {
 					return limited.Channel.NewWriter(tx).Create(ctx, &over)

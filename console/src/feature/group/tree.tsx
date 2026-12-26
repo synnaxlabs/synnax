@@ -50,14 +50,16 @@ const useDrop = (): Tree.Drop => {
   const root = Tree.useRoot();
   const move = Impact.useMove();
   return async ({ client, destination, ancestors, items }) => {
+    // A root that is not a group is the top of its scope, outside every group.
+    const top = resource.idsEqual(destination.id, root) && root.type !== "group";
     if (root.type === "channel") {
-      await move({ items, into: [destination, ...ancestors] });
+      await move({ items, into: top ? [] : [destination, ...ancestors] });
       return;
     }
     await client.batch.send(
       client.groups.moveRequests(
         items.map(({ id }) => id),
-        destination.id,
+        top ? undefined : destination.id,
       ),
     );
   };
@@ -119,7 +121,7 @@ export const createTreeItems = (
       )
         .flat()
         .filter((id) => !selected.has(resource.idToString(id)));
-      const parent = resource.idsEqual(parentID, rootID) ? undefined : parentID;
+      const parent = PlatformGroup.parentFor(parentID);
       const keys = ids.map(({ key }) => key);
       // A child that moves out can have the name of a group that the batch deletes
       // later, so each group first takes its key as its name.

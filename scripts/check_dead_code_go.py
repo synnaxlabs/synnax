@@ -37,7 +37,7 @@ MODULES = (
     "oracle",
     "x/go",
 )
-DEADCODE = "golang.org/x/tools/cmd/deadcode@v0.53.0"
+DEADCODE = "golang.org/x/tools/cmd/deadcode@v0.54.0"
 FILTER = r"^github\.com/synnaxlabs/"
 FILES = '{{range .GoFiles}}{{$.Dir}}/{{.}}{{"\\n"}}{{end}}'
 """The `go list` template that prints the path of each Go file a package compiles. With

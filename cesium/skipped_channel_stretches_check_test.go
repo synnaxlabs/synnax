@@ -55,13 +55,11 @@ var _ = Describe("Check: a frame over two stretches of the clock after a commit 
 			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
 			stamp(20, 21, 22)
 			data := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Groups: []cesium.Group{{
-					Index:     idx,
-					Keys:      keys,
-					SyncClock: clock.Sync,
-				}},
-				Start: 10 * telem.SecondTS,
-				Types: types,
+				Clock:     idx,
+				Channels:  keys,
+				SyncClock: clock.Sync,
+				Start:     10 * telem.SecondTS,
+				Types:     types,
 			}))
 			write := func(values ...int64) {
 				GinkgoHelper()
