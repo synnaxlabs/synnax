@@ -65,12 +65,8 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	s.prepareExport(&a)
-	// The key of a project means nothing in another Core.
-	b := a.Base()
-	b.Project = nil
-	a.SetBase(b)
 	env := imex.Envelope{
-		Version: versions.Latest, Type: string(s.Type()), Name: b.Name,
+		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
 	if err = env.Encode(a); err != nil {
 		return imex.Envelope{}, err

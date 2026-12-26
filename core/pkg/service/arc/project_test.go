@@ -10,6 +10,7 @@
 package arc_test
 
 import (
+	"context"
 	"crypto/rand"
 	"strings"
 	"time"
@@ -481,6 +482,34 @@ var _ = Describe("Projects", func() {
 			)).To(Succeed())
 		})
 
+		It("Should compile again when the program leaves its project during a compile",
+			func(ctx SpecContext) {
+				createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+				a := createArc(
+					ctx,
+					arc.TypeAutomation,
+					stand3,
+					"pressure_interlock",
+					"import limits\n\nfunc g() i64 { return limits.f() }",
+				)
+				moved := false
+				s := openService(ctx, compileThen(func(
+					cctx context.Context,
+					_ arc.AutomationArc,
+				) {
+					// A resync compiles too, on a context of its own.
+					if cctx.Value(deployMarker{}) == nil || moved {
+						return
+					}
+					moved = true
+					Expect(moveArc(ctx, a, nil)).To(Succeed())
+				}))
+				Expect(s.CompileProgram(
+					context.WithValue(ctx, deployMarker{}, true), a.Base().Key,
+				)).Error().To(unknown("limits"))
+			},
+		)
+
 		It("Should refuse a Core-wide module that imports a module of a project", func(
 			ctx SpecContext,
 		) {
@@ -644,6 +673,30 @@ var _ = Describe("Projects", func() {
 			}),
 		)
 
+		It("Should return a task that moved alone to the project of its Arc", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			key := deployed(ctx, a)
+			settled(ctx, key)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := taskSvc.NewWriter(tx).Apply(ctx, key, task.NewSetAction(
+					task.SetPayload{Path: []string{"project"}, Value: *stand4},
+				))
+				Expect(retrieveTask(ctx, tx, key).Project).To(Equal(stand4))
+				return err
+			})).To(Succeed())
+			// Any edit of the Arc resyncs its task. This one changes no content.
+			Expect(dispatch(ctx, a.Base().Key, "edit", []arc.Action{
+				arc.NewSetAction(arc.SetPayload{
+					Path: []string{"name"}, Value: "pressure_interlock",
+				}),
+			})).To(Succeed())
+			resynced(func() *project.Key {
+				return retrieveTask(ctx, db, key).Project
+			}).Should(Equal(stand3))
+		})
+
 		It("Should drift importers in every project when a Core-wide module changes",
 			func(ctx SpecContext) {
 				m := createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
@@ -706,10 +759,15 @@ var _ = Describe("Projects", func() {
 		) {
 			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
 			env := MustSucceed(svc.Export(ctx, db, a.ResourceID()))
-			Expect(env.Encode(a)).To(Succeed())
+			Expect(env.Encode(map[string]any{
+				"name":    "imported_interlock",
+				"project": stand3,
+				"source": map[string]any{
+					"mode": "text", "text": map[string]any{"raw": ""},
+				},
+			})).To(Succeed())
 			env = WireRoundTrip(env)
 			Expect(MustSucceed(env.Decode[arc.Base]()).Project).To(Equal(stand3))
-			env.Name = "imported_interlock"
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				id, err = MustSucceed(svc.Decode(ctx, env))(
