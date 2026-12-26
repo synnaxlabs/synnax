@@ -1255,7 +1255,7 @@ var _ = Describe("Service", func() {
 				ctx,
 				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					DB:            db,
-					Type:          testType,
+					Type:          "omit_test",
 					Ladder:        ladder,
 					SetEntryKey:   (*arctask.Config).SetKey,
 					PatchEntry:    (*arctask.Config).Patch,

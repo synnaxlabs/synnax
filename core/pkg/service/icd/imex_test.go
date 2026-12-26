@@ -214,8 +214,7 @@ var _ = Describe("ImEx", func() {
 		// rewrite returns env with the carried part of its body changed by edit.
 		rewrite := func(env imex.Envelope, edit func(*carried)) imex.Envelope {
 			GinkgoHelper()
-			var body map[string]any
-			Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
+			body := MustSucceed(env.Decode[map[string]any]())
 			c := MustSucceed(env.Decode[carried]())
 			edit(&c)
 			body["enumeration_version"] = c.EnumerationVersion
