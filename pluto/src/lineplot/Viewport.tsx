@@ -49,8 +49,14 @@ export const Viewport = ({
   onDragLeave,
   ...rest
 }: ViewportProps): ReactElement => {
-  const { setViewport, setViewportElement, closeBreaks, selectBound, pointerRef } =
-    useContext("LinePlot.Viewport");
+  const {
+    setViewport,
+    setViewportElement,
+    frameRef,
+    closeBreaks,
+    selectBound,
+    pointerRef,
+  } = useContext("LinePlot.Viewport");
   const { loading, fetching, loadingMessage } = useFetchContext("LinePlot.Viewport");
 
   // A new initial view is a reset, which closes every break. The first one holds the
@@ -70,6 +76,7 @@ export const Viewport = ({
   const maskProps = Base.use({
     onChange: handleChange,
     selectBound,
+    frameRef,
     initial,
     ref,
     ...rest,

@@ -85,6 +85,11 @@ export interface UseProps {
    * drag commits once it resolves. It must not reject: it handles its own errors.
    */
   selectBound?: (x: number) => Promise<bounds.Bounds>;
+  /**
+   * The element around the canvas that opens the same context menu. A right click in it
+   * but outside the mask clears the selection. Defaults to the canvas.
+   */
+  frameRef?: RefObject<HTMLElement | null>;
 }
 
 export interface UseReturn {
@@ -303,6 +308,7 @@ export const use = ({
   threshold = DEFAULT_THRESHOLD,
   ref,
   selectBound,
+  frameRef,
 }: UseProps): UseReturn => {
   const defaultMode = modeOf(gestures, LEFT_BUTTON, NO_MODIFIERS) ?? "zoom";
   const modifiers = Cursor.useModifiersRef();
@@ -365,6 +371,7 @@ export const use = ({
     const isContext = button === RIGHT_BUTTON;
     // This prevents clicks from being registered as a drag
     if (isClick_ && !isContext && !panned) {
+      setMaskBox(box.ZERO);
       onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
       return;
     }
@@ -470,9 +477,8 @@ export const use = ({
     onChange?.({ box: next, mode, stage, cursor });
   };
 
-  const cancel = (): void => {
-    setDragButton(null);
-    dragBoundRef.current = null;
+  // clearSelection leaves a drag in progress running.
+  const clearSelection = (): void => {
     generationRef.current++;
     setMaskBox(box.ZERO);
     onChange?.({
@@ -482,6 +488,34 @@ export const use = ({
       cursor: xy.ZERO,
     });
   };
+
+  const cancel = (): void => {
+    setDragButton(null);
+    dragBoundRef.current = null;
+    clearSelection();
+  };
+
+  // A right click outside the mask clears the selection before a menu opens, so the
+  // menu offers the selection only to a right click on it. The listener captures on the
+  // window, so it runs before the handlers that open the menu. macOS and Linux open the
+  // menu on the press, so a right drag can be in progress.
+  useEffect(() => {
+    const handler = (e: MouseEvent): void => {
+      const canvas = canvasRef.current;
+      const mask = maskBoxRef.current;
+      if (canvas == null || box.areaIsZero(mask)) return;
+      const frame = frameRef?.current ?? canvas;
+      if (!(e.target instanceof Node) || !frame.contains(e.target)) return;
+      const canvasBox = box.construct(canvas);
+      const at = xy.translate(xy.construct(e), {
+        x: -box.left(canvasBox),
+        y: -box.top(canvasBox),
+      });
+      if (!box.contains(mask, at)) clearSelection();
+    };
+    window.addEventListener("contextmenu", handler, { capture: true });
+    return () => window.removeEventListener("contextmenu", handler, { capture: true });
+  }, [onChange, frameRef]);
 
   Cursor.useVirtualDrag({
     ref: canvasRef,

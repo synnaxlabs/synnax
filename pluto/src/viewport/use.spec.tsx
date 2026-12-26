@@ -20,6 +20,7 @@ import {
   expect,
   it,
   type Mock,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -491,6 +492,32 @@ describe("viewport/use", () => {
       expect(box.right(b)).toBeCloseTo(0.6);
     });
 
+    it("should clear the mask of a selection on a click", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 90, y: 90 }, { x: 90, y: 90 }, { held: ALT });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(h.result.current.cancelable).toBe(false);
+      expect(lastEvent(h.onChange).mode).toEqual("click");
+    });
+
+    it("should clear the mask of a selection on a click in select mode", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
+      drag(h.canvas, { x: 50, y: 50 }, { x: 51, y: 51 });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("click");
+    });
+
+    it("should keep the mask of a selection on a right click", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      const mask = h.result.current.maskBox;
+      drag(h.canvas, { x: 50, y: 50 }, { x: 50, y: 50 }, RIGHT);
+      expect(h.result.current.maskBox).toEqual(mask);
+    });
+
     it("should not treat a pan smaller than the minimum zoom span as a click", () => {
       const h = setup();
       drag(h.canvas, { x: 50, y: 50 }, { x: 57, y: 50 }, { held: SHIFT });
@@ -506,6 +533,89 @@ describe("viewport/use", () => {
       expect(mode).toEqual("select");
       expect(box.left(b)).toBeCloseTo(0.5);
       expect(box.right(b)).toBeCloseTo(0.57);
+    });
+  });
+
+  describe("context menu", () => {
+    const openMenu = (canvas: HTMLElement, at: xy.XY) =>
+      fireEvent.contextMenu(canvas, { button: 2, ...client(at) });
+    const INSIDE = { x: 50, y: 50 };
+    const OUTSIDE = { x: 90, y: 90 };
+
+    it("should cancel the selection on a right click outside its mask", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
+      openMenu(h.canvas, OUTSIDE);
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+    });
+
+    it("should keep the selection on a right click inside its mask", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 });
+      const mask = h.result.current.maskBox;
+      const calls = h.onChange.mock.calls.length;
+      openMenu(h.canvas, INSIDE);
+      expect(h.result.current.maskBox).toEqual(mask);
+      expect(h.onChange.mock.calls).toHaveLength(calls);
+    });
+
+    it("should cancel a selection when the menu opens before the release", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      press(h.canvas, OUTSIDE, RIGHT.button);
+      openMenu(h.canvas, OUTSIDE);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+      release(h.canvas, OUTSIDE, RIGHT.button);
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(box.areaIsZero(lastEvent(h.onChange).box)).toBe(true);
+    });
+
+    it("should run a right drag on when the menu opens on its press", () => {
+      const h = setup();
+      drag(h.canvas, { x: 10, y: 20 }, { x: 50, y: 80 }, { held: ALT });
+      press(h.canvas, { x: 60, y: 20 }, RIGHT.button);
+      openMenu(h.canvas, { x: 60, y: 20 });
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+      move(h.canvas, { x: 95, y: 80 });
+      release(h.canvas, { x: 95, y: 80 }, RIGHT.button);
+      const mask = h.result.current.maskBox;
+      expect(box.left(mask)).toBeCloseTo(60);
+      expect(box.right(mask)).toBeCloseTo(95);
+    });
+
+    it("should clear the selection on a right click in the frame around the canvas", () => {
+      const frame = document.createElement("div");
+      const h = setup({ frameRef: { current: frame } });
+      document.body.appendChild(frame);
+      onTestFinished(() => frame.remove());
+      frame.appendChild(h.canvas);
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      openMenu(frame, { x: 50, y: 110 });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+    });
+
+    it("should keep the selection on a right click outside the frame", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      openMenu(document.body, { x: 50, y: 110 });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
+    });
+
+    it("should cancel a selection when the menu opens after the release", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, OUTSIDE, OUTSIDE, RIGHT);
+      openMenu(h.canvas, OUTSIDE);
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+    });
+
+    it("should not emit a change on a right click with no selection", () => {
+      const h = setup({ gestures: Viewport.SELECT_GESTURES });
+      openMenu(h.canvas, OUTSIDE);
+      expect(h.onChange).not.toHaveBeenCalled();
     });
   });
 

@@ -529,6 +529,8 @@ const Internal = (): ReactElement => {
   const [menuHovered, setMenuHovered] = useState<Base.Hovered | null>(null);
   const handleContextMenu: Menu.ContextMenuOpen = (e) => {
     setMenuHovered(hoveredRef.current);
+    // A right click outside the selection cancels it, and the menu must not offer it.
+    handleViewportChange.flush();
     menuProps.open(e);
   };
   const linePlotRef = useRef<Base.FrameRef | null>(null);
