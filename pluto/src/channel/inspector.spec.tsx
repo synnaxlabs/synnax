@@ -31,6 +31,7 @@ type Result = Exclude<Handle["current"], Error | undefined>;
 const target: channel.Use = {
   id: { type: "calculation", key: "8" },
   direction: "read",
+  points: [],
 };
 
 const used = (name: string, use = target): Result => ({

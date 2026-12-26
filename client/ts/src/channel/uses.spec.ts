@@ -338,12 +338,13 @@ describe("Uses", () => {
     });
 
     it("should fetch no uses after a rename of the task", async () => {
+      // The reader connects after the create, whose own news would refetch the uses.
+      const ch = await createChannel();
+      const { tsk, use, move } = await createTask([ch]);
       const reader = createTestClient();
       onTestFinished(async () => await reader.close());
       await reader.connect();
       await waitForStreamLive(reader.connection);
-      const ch = await createChannel();
-      const { tsk, use, move } = await createTask([ch]);
       const live = reader.channels.watch(usesRequest(ch));
       onTestFinished(live.onChange(() => {}));
       await live.retrieve();
