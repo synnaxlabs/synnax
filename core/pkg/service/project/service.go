@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -30,8 +29,7 @@ import (
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
 	alamos.Instrumentation
-	Signals *signals.Provider
-	DB      *gorp.DB
+	DB *gorp.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -40,7 +38,6 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Signals = override.Nil(c.Signals, other.Signals)
 	return c
 }
 
@@ -83,25 +80,6 @@ func OpenService(
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if cfg.Signals == nil {
-		return s, nil
-	}
-	if err = cfg.Signals.PublishTable(
-		ctx,
-		signals.TableConfig[Key, *Project]{
-			Changes:  s.table.Changes,
-			Resource: ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
-	if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-		Name:     "sy_project_action_set",
-		Actions:  s.state,
-		Resource: ResourceID,
-	}); !ok(err, nil) {
-		return nil, err
-	}
 	return s, nil
 }
 
@@ -109,6 +87,11 @@ func (s *Service) Close() error { return s.closer.Close() }
 
 // Actions returns the action batches that Writer attaches to its transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
+
+// Changes returns the changes that c made to projects.
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Project] {
+	return s.table.Changes(c)
+}
 
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -119,7 +102,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 }
 
 // Children returns the ID of every record that references the project with key, as seen
-// by snap: the groups directly under it and every visualization it holds.
+// by snap: the groups directly under it and every visualization and shared item it
+// holds.
 func (s *Service) Children(
 	ctx context.Context,
 	snap gorp.Snapshot,

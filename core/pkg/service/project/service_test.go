@@ -10,6 +10,7 @@
 package project_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,6 +19,24 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+var _ = Describe("Changes", func() {
+	It("Should return the project that a commit creates", func(ctx SpecContext) {
+		var names []string
+		DeferCleanup(
+			db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+				for ch := range svc.Changes(c) {
+					names = append(names, ch.Value.Name)
+				}
+			}),
+		)
+		p := project.Project{Name: "stand_3"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &p)
+		})).To(Succeed())
+		Expect(names).To(Equal([]string{"stand_3"}))
+	})
+})
 
 var _ = Describe("Idempotency", func() {
 	It("Should record the keys of a create in the index", func(ctx SpecContext) {

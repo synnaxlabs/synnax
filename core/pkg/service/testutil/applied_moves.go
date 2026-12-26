@@ -21,16 +21,44 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // DescribeAppliedMoves describes the moves that an apply of a set or a remove of the
-// group or the project of an entry makes. noun names one entry in the spec text, and
-// nouns names more than one. moves runs before each spec, after the suite setup.
+// group or the project of an entry makes, for a service whose entries must each belong
+// to a project. noun names one entry in the spec text, and nouns names more than one.
+// moves runs before each spec, after the suite setup.
 func DescribeAppliedMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
 	noun, nouns string,
 	moves func() Moves[K, E, A, W],
+) bool {
+	ginkgo.GinkgoHelper()
+	return describeMoves(noun, nouns, moves, func(s *appliedMoves[K, E, A, W]) {
+		s.itNeedsProject()
+	})
+}
+
+// DescribeTieredMoves describes the same moves as DescribeAppliedMoves for a service
+// whose entries can be Core-wide, and the moves between a project and the Core-wide
+// part.
+func DescribeTieredMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
+	noun, nouns string,
+	moves func() Moves[K, E, A, W],
+) bool {
+	ginkgo.GinkgoHelper()
+	return describeMoves(noun, nouns, moves, func(s *appliedMoves[K, E, A, W]) {
+		s.itMovesBetweenTiers()
+		s.itCreatesInTierOfGroup()
+		s.itDeletesWithProject()
+	})
+}
+
+func describeMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
+	noun, nouns string,
+	moves func() Moves[K, E, A, W],
+	more func(*appliedMoves[K, E, A, W]),
 ) bool {
 	ginkgo.GinkgoHelper()
 	s := &appliedMoves[K, E, A, W]{noun: noun, nouns: nouns}
@@ -45,6 +73,7 @@ func DescribeAppliedMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E,
 		s.itMovesOutOfGroups()
 		s.itRejectsGroups()
 		s.itMovesWithGroups()
+		more(s)
 	})
 }
 
@@ -161,38 +190,11 @@ func (s *appliedMoves[K, E, A, W]) itMovesOutOfGroups() {
 			))
 		},
 	)
-	ginkgo.It(
-		"Should reject a remove of the project",
-		func(ctx ginkgo.SpecContext) {
-			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.RemoveProject)).Error().
-				To(gomega.MatchError(gomega.ContainSubstring(
-					"project: must belong to a project",
-				)))
-			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.Equal(&s.m.Project))
-		},
-	)
 }
 
 // itRejectsGroups adds the specs of the groups that an entry cannot sit in.
 func (s *appliedMoves[K, E, A, W]) itRejectsGroups() {
 	ginkgo.GinkgoHelper()
-	ginkgo.It(
-		"Should reject a group under no project",
-		func(ctx ginkgo.SpecContext) {
-			// The writer refuses a project group with no parent, so the spec stores
-			// one as a v0.62 Core did.
-			top := group.Group{
-				Key:   uuid.New(),
-				Name:  "top",
-				Scope: resource.TypeProject,
-			}
-			gomega.Expect(gorp.WrapWriter[group.Key, *group.Group](s.m.DB).
-				Set(ctx, &top)).To(gomega.Succeed())
-			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(top.Key))).Error().
-				To(gomega.MatchError(s.m.underNoProject()))
-			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.BeNil())
-		},
-	)
 	ginkgo.It(
 		"Should reject a group that does not exist",
 		func(ctx ginkgo.SpecContext) {
@@ -245,6 +247,38 @@ func (s *appliedMoves[K, E, A, W]) itMovesWithGroups() {
 			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.Equal(&dest.Key))
 		},
 	)
+}
+
+// itNeedsProject adds the specs of the moves that would leave an entry in no project.
+func (s *appliedMoves[K, E, A, W]) itNeedsProject() {
+	ginkgo.GinkgoHelper()
+	ginkgo.It(
+		"Should reject a remove of the project",
+		func(ctx ginkgo.SpecContext) {
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.RemoveProject)).Error().
+				To(gomega.MatchError(gomega.ContainSubstring(
+					"project: must belong to a project",
+				)))
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.Equal(&s.m.Project))
+		},
+	)
+	ginkgo.It(
+		"Should reject a group under no project",
+		func(ctx ginkgo.SpecContext) {
+			// The writer refuses a project group with no parent, so the spec stores
+			// one as a v0.62 Core did.
+			top := group.Group{
+				Key:   uuid.New(),
+				Name:  "top",
+				Scope: resource.TypeProject,
+			}
+			gomega.Expect(gorp.WrapWriter[group.Key, *group.Group](s.m.DB).
+				Set(ctx, &top)).To(gomega.Succeed())
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(top.Key))).Error().
+				To(gomega.MatchError(s.m.underNoProject()))
+			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.BeNil())
+		},
+	)
 	ginkgo.It(
 		"Should reject a group move that leaves a "+s.noun+" under no project",
 		func(ctx ginkgo.SpecContext) {
@@ -252,6 +286,157 @@ func (s *appliedMoves[K, E, A, W]) itMovesWithGroups() {
 				To(gomega.BeEmpty())
 			gomega.Expect(s.m.MoveGroups(ctx, s.m.DB, []group.Key{s.g.Key}, nil)).
 				To(gomega.MatchError(s.m.underNoProject()))
+		},
+	)
+}
+
+// itMovesBetweenTiers adds the specs of moves between a project and the Core-wide part.
+func (s *appliedMoves[K, E, A, W]) itMovesBetweenTiers() {
+	ginkgo.GinkgoHelper()
+	ginkgo.It(
+		"Should move a "+s.noun+" out of its project when it moves into a Core-wide "+
+			"group",
+		func(ctx ginkgo.SpecContext) {
+			wide := s.m.createCoreWideGroup(ctx)
+			rec := s.record()
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(wide.Key))).
+				To(gomega.Equal([]A{s.m.RemoveProject}))
+			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.Equal(&wide.Key))
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.BeNil())
+			gomega.Expect(rec.Snapshot()).To(gomega.HaveExactElements(
+				gomega.HaveField(
+					"Actions",
+					[]A{s.m.SetGroup(wide.Key), s.m.RemoveProject},
+				),
+			))
+		},
+	)
+	ginkgo.It(
+		"Should move a Core-wide "+s.noun+" into the project of its new group",
+		func(ctx ginkgo.SpecContext) {
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.RemoveProject)).
+				To(gomega.BeEmpty())
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.BeNil())
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(s.g.Key))).
+				To(gomega.Equal([]A{s.m.SetProject(s.m.Project)}))
+			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.Equal(&s.g.Key))
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.Equal(&s.m.Project))
+		},
+	)
+	ginkgo.It(
+		"Should move a "+s.noun+" out of its group when it becomes Core-wide",
+		func(ctx ginkgo.SpecContext) {
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(s.g.Key))).
+				To(gomega.BeEmpty())
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.RemoveProject)).
+				To(gomega.Equal([]A{s.m.RemoveGroup}))
+			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.BeNil())
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.BeNil())
+		},
+	)
+	ginkgo.It(
+		"Should reject a project that does not exist",
+		func(ctx ginkgo.SpecContext) {
+			missing := uuid.New()
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetProject(missing))).Error().
+				To(gomega.SatisfyAll(
+					gomega.MatchError(validate.ErrValidation),
+					gomega.MatchError(gomega.ContainSubstring(
+						"%s does not exist",
+						missing,
+					)),
+				))
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.Equal(&s.m.Project))
+		},
+	)
+	ginkgo.It(
+		"Should move the "+s.nouns+" in a group out of its project and back",
+		func(ctx ginkgo.SpecContext) {
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(s.g.Key))).
+				To(gomega.BeEmpty())
+			move := func(top *resource.ID) error {
+				return s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return s.m.MoveGroups(ctx, tx, []group.Key{s.g.Key}, top)
+				})
+			}
+			rec := s.record()
+			gomega.Expect(move(nil)).To(gomega.Succeed())
+			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.Equal(&s.g.Key))
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.BeNil())
+			gomega.Expect(s.projectOf(ctx, s.other)).To(gomega.Equal(&s.m.Project))
+			gomega.Expect(move(new(project.ResourceID(s.m.Project)))).
+				To(gomega.Succeed())
+			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.Equal(&s.g.Key))
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.Equal(&s.m.Project))
+			gomega.Expect(rec.Snapshot()).To(gomega.HaveExactElements(
+				gomega.HaveField("Actions", []A{s.m.RemoveProject}),
+				gomega.HaveField("Actions", []A{s.m.SetProject(s.m.Project)}),
+			))
+		},
+	)
+	ginkgo.It(
+		"Should reject a group move under a record that is not a project",
+		func(ctx ginkgo.SpecContext) {
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(s.g.Key))).
+				To(gomega.BeEmpty())
+			rack := resource.ID{Type: resource.TypeRack, Key: "1"}
+			gomega.Expect(s.m.MoveGroups(ctx, s.m.DB, []group.Key{s.g.Key}, &rack)).
+				To(gomega.MatchError(s.m.underNoProject()))
+		},
+	)
+}
+
+// itDeletesWithProject adds the spec of a project delete.
+func (s *appliedMoves[K, E, A, W]) itDeletesWithProject() {
+	ginkgo.GinkgoHelper()
+	ginkgo.It(
+		"Should delete the "+s.nouns+" of a project with it, and keep a Core-wide one",
+		func(ctx ginkgo.SpecContext) {
+			dest := s.m.createProject(ctx)
+			inDest := s.m.createGroupIn(ctx, "in destination", dest.Key)
+			grouped := s.m.NewInGroup("grouped", inDest.Key, nil)
+			ungrouped := s.m.New("ungrouped", dest.Key)
+			gomega.Expect(s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := s.m.NewWriter(tx)
+				if err := w.Create(ctx, grouped); err != nil {
+					return err
+				}
+				return w.Create(ctx, ungrouped)
+			})).To(gomega.Succeed())
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.RemoveProject)).
+				To(gomega.BeEmpty())
+			gomega.Expect(s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return s.m.Projects.NewWriter(tx).Delete(ctx, dest.Key)
+			})).To(gomega.Succeed())
+			for _, deleted := range []K{grouped.GorpKey(), ungrouped.GorpKey()} {
+				_, err := s.m.Retrieve(ctx, s.m.DB, deleted)
+				gomega.Expect(err).To(gomega.MatchError(query.ErrNotFound))
+			}
+			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.BeNil())
+			gomega.Expect(s.projectOf(ctx, s.other)).To(gomega.Equal(&s.m.Project))
+		},
+	)
+}
+
+// itCreatesInTierOfGroup adds the specs of the project that a create stores.
+func (s *appliedMoves[K, E, A, W]) itCreatesInTierOfGroup() {
+	ginkgo.GinkgoHelper()
+	ginkgo.It(
+		"Should create a "+s.noun+" in the project of its group",
+		func(ctx ginkgo.SpecContext) {
+			inGroup := s.m.NewInGroup("in project", s.g.Key, nil)
+			wide := s.m.createCoreWideGroup(ctx)
+			inWide := s.m.NewInGroup("Core-wide", wide.Key, &s.m.Project)
+			gomega.Expect(s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := s.m.NewWriter(tx)
+				if err := w.Create(ctx, inGroup); err != nil {
+					return err
+				}
+				return w.Create(ctx, inWide)
+			})).To(gomega.Succeed())
+			gomega.Expect(s.projectOf(ctx, inGroup.GorpKey())).
+				To(gomega.Equal(&s.m.Project))
+			gomega.Expect(s.projectOf(ctx, inWide.GorpKey())).To(gomega.BeNil())
 		},
 	)
 }
@@ -269,7 +454,18 @@ func (m Moves[K, E, A, W]) createGroupIn(
 	p project.Key,
 ) group.Group {
 	ginkgo.GinkgoHelper()
-	g := group.Group{Name: name, Parent: new(project.ResourceID(p))}
+	g := group.Group{
+		Name:   name,
+		Parent: new(project.ResourceID(p)),
+		Scope:  m.groupScope(),
+	}
+	m.createGroup(ctx, &g)
+	return g
+}
+
+func (m Moves[K, E, A, W]) createCoreWideGroup(ctx context.Context) group.Group {
+	ginkgo.GinkgoHelper()
+	g := group.Group{Name: "Core-wide", Scope: m.groupScope()}
 	m.createGroup(ctx, &g)
 	return g
 }
