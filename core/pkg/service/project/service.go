@@ -123,6 +123,16 @@ func (s *Service) Children(
 	return resource.Dependents(ctx, snap, s.table, key)
 }
 
+// PlanDelete returns what a delete of the projects with keys would do to the records
+// that they hold, as gorp.Table.PlanDelete does. It reads snap and writes nothing.
+func (s *Service) PlanDelete(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []Key,
+) (gorp.DeleteEffects, error) {
+	return s.table.PlanDelete(ctx, snap, keys)
+}
+
 // Idempotency returns the idempotency index of projects.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 

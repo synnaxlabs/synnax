@@ -4135,6 +4135,20 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(center(grip("shaftLength")).x).toBeCloseTo(from.x));
       expect((await s.stored()).nodes[0].config).toMatchObject({ shaftLength: 50 });
     });
+
+    it("restores the shaft when editing ends during the drag", async () => {
+      const s = await renderSchematic([mixer("a", 100, 1)], [], ["a"]);
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("shaftLength"));
+      const to = { x: from.x + 20, y: from.y };
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      expect(center(grip("shaftLength")).x).toBeCloseTo(to.x);
+      s.edit();
+      await glide(to, { x: to.x + 20, y: to.y }, 1);
+      await step("pointerup", { x: to.x + 20, y: to.y }, 0);
+      expect((await s.stored()).nodes[0].config).toMatchObject({ shaftLength: 50 });
+    });
   });
 
   describe("drag", () => {
@@ -4825,24 +4839,25 @@ describe("Schematic editing", () => {
       node === "j" ? lineEnd("out of group") : port(node, param);
 
     // The visible line can end short of the handle, as at the face of a tank.
-    const meets = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 10;
+    const DRAWN_REACH = 10;
 
-    /** strays returns each line whose press zone or visible line does not end on the
-     * symbols it joins. */
+    /** strays names each line whose press zone or visible line does not end on the
+     * symbols it joins, with how far off each one ends. */
     const strays = (): string[] => {
-      expect(meets(lineEnd("out of group"), body("j"))).toBe(true);
+      expect(xy.distance(lineEnd("out of group"), body("j"))).toBeLessThan(DRAWN_REACH);
       const visible = Array.from(
         document.querySelectorAll<SVGPathElement>(`.${CSS.B("lines")} path`),
         pointsIn,
       );
-      return EDGES.filter(({ key, source, target }) => {
+      return EDGES.flatMap(({ key, source, target }) => {
         const [from, to] = [end(source), end(target)];
-        return (
-          !near(pointsOf(key)[0], from) ||
-          !near(lineEnd(key), to) ||
-          !visible.some((l) => meets(l[0], from) && meets(l[l.length - 1], to))
-        );
-      }).map(({ key }) => key);
+        const off = (l: xy.XY[]): number =>
+          Math.max(xy.distance(l[0], from), xy.distance(l[l.length - 1], to));
+        const press = off(pointsOf(key));
+        const drawn = Math.min(...visible.map(off));
+        if (press < 1 && drawn < DRAWN_REACH) return [];
+        return `${key}: press zone ${press} px off, visible line ${drawn} px off`;
+      });
     };
 
     const linesOf = (): xy.XY[][] => EDGES.map(({ key }) => pointsOf(key));

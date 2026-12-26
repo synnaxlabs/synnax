@@ -175,19 +175,20 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
-			resource.TypeArc:      arcSvc.Resources(),
-			resource.TypeChannel:  channelSvc.Resources(),
-			resource.TypeColor:    colorSvc.Resources(),
-			resource.TypeGroup:    groupSvc.Resources(),
-			resource.TypeICD:      icdSvc.Resources(),
-			resource.TypeLabel:    labelSvc.Resources(),
-			resource.TypeLineplot: lineplotSvc.Resources(),
-			resource.TypeLog:      logSvc.Resources(),
-			resource.TypePanel:    panelSvc.Resources(),
-			resource.TypeProject:  projectSvc.Resources(),
-			resource.TypeRack:     rackSvc.Resources(),
-			resource.TypeStatus:   statusSvc.Resources(),
-			resource.TypeTask:     taskSvc.Resources(),
+			resource.TypeArc:          arcSvc.Resources(),
+			resource.TypeArcDirectory: arcSvc.DirectoryResources(),
+			resource.TypeChannel:      channelSvc.Resources(),
+			resource.TypeColor:        colorSvc.Resources(),
+			resource.TypeGroup:        groupSvc.Resources(),
+			resource.TypeICD:          icdSvc.Resources(),
+			resource.TypeLabel:        labelSvc.Resources(),
+			resource.TypeLineplot:     lineplotSvc.Resources(),
+			resource.TypeLog:          logSvc.Resources(),
+			resource.TypePanel:        panelSvc.Resources(),
+			resource.TypeProject:      projectSvc.Resources(),
+			resource.TypeRack:         rackSvc.Resources(),
+			resource.TypeStatus:       statusSvc.Resources(),
+			resource.TypeTask:         taskSvc.Resources(),
 		},
 	}))
 	svc = MustSucceed(bundle.NewService(bundle.Config{
