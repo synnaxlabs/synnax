@@ -7,6 +7,13 @@
 **/nisyscfg_errors.h
 **/nisyscfg.h
 **/nidaqmx.h
+
+# LabJack LJM
+driver/labjack/ljm/LabJackM.h
+driver/labjack/ljm/LabJackMModbusMap.h
+driver/labjack/ljm/LJM_StreamUtilities.h
+driver/labjack/ljm/LJM_Utilities.h
+
 vendor/open62541/open62541/**
 vendor/libmodbus/libmodbus/**
 vendor/libplctag/libplctag/**
