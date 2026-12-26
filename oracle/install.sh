@@ -20,6 +20,7 @@ ORACLE_ROOT="$SCRIPT_DIR"
 EXTENSION_DIR="$ORACLE_ROOT/lsp/extensions/vscode"
 INSTALL_DIR="$HOME/.local/bin"
 LOCK_FILE="/tmp/oracle-install.lock"
+TAKEOVER_FILE="/tmp/oracle-install.takeover"
 LOCK_TIMEOUT=300
 START_TIME=$(date +%s)
 
@@ -141,26 +142,36 @@ acquire_lock() {
         pid=$(cat "$LOCK_FILE" 2> /dev/null) || true
         # An empty lock is one that its holder has made but not yet written.
         if [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; then
-            rm -f "$LOCK_FILE"
-            continue
+            # Only the install that makes the takeover file deletes a stale lock, so
+            # two installs cannot both delete it and then each make a new one.
+            if (set -o noclobber && echo $$ > "$TAKEOVER_FILE") 2> /dev/null; then
+                if [ "$(cat "$LOCK_FILE" 2> /dev/null)" = "$pid" ]; then
+                    rm -f "$LOCK_FILE"
+                fi
+                rm -f "$TAKEOVER_FILE"
+                continue
+            fi
+        elif [ -n "$pid" ] && [ "$pid" != "$waiting" ]; then
+            info "Waiting for install PID $pid"
+            waiting=$pid
+            start=$(date +%s)
         fi
         if [ $(($(date +%s) - start)) -ge $LOCK_TIMEOUT ]; then
             fail "Timed out after ${LOCK_TIMEOUT}s waiting for another installation"
-            info "If no installation is running, delete $LOCK_FILE"
+            info "If no installation is running, delete $LOCK_FILE and $TAKEOVER_FILE"
             exit 1
-        fi
-        if [ -n "$pid" ] && [ "$pid" != "$waiting" ]; then
-            info "Waiting for install PID $pid"
-            waiting=$pid
         fi
         sleep 1
     done
 }
 
 release_lock() {
-    if [ "$(cat "$LOCK_FILE" 2> /dev/null)" = "$$" ]; then
-        rm -f "$LOCK_FILE"
-    fi
+    local file
+    for file in "$LOCK_FILE" "$TAKEOVER_FILE"; do
+        if [ "$(cat "$file" 2> /dev/null)" = "$$" ]; then
+            rm -f "$file"
+        fi
+    done
 }
 
 trap release_lock EXIT
