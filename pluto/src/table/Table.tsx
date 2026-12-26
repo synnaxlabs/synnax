@@ -31,6 +31,7 @@ import {
 import { Drop } from "@/table/drop";
 import { useEdits } from "@/table/edits";
 import { Fill } from "@/table/fill";
+import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
 import { coverageOf, findCellPosition } from "@/table/layout";
 import { Menu } from "@/table/menu";
@@ -173,11 +174,14 @@ export const Table = ({
     container: tableElRef,
   });
 
-  const lines = {
-    gridlines: gridlines === "always" || (gridlines === "editing" && editable),
-    indicators: showIndicators,
-  };
-  const strokes = Borders.construct(formats, lines);
+  // Each call needs options of its own. The compiler ties calls that share an object to
+  // each other, and every row would render again for each new selection.
+  const strokesOf = (rows: RowFormat[]): Borders.Strokes =>
+    Borders.construct(rows, {
+      gridlines: gridlines === "always" || (gridlines === "editing" && editable),
+      indicators: showIndicators,
+    });
+  const strokes = strokesOf(formats);
   const bottomInsets = Borders.bottomInsets(strokes);
   const corners = Borders.corners(strokes, {
     indicators: showIndicators,
@@ -192,8 +196,7 @@ export const Table = ({
     ...row,
     cells: Move.arrange(row.cells, movedColumns),
   }));
-  // An object shared with the lines above would render every row again.
-  const drawnStrokes = Borders.construct(drawnFormats, lines);
+  const drawnStrokes = strokesOf(drawnFormats);
 
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
