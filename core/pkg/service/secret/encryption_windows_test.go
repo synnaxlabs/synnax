@@ -88,6 +88,7 @@ var _ = Describe("LoadEncryptionKey", func() {
 	})
 
 	writeKey := func() secret.EncryptionKey {
+		GinkgoHelper()
 		k := secret.NewEncryptionKey()
 		encoded := []byte(base64.StdEncoding.EncodeToString(k[:]))
 		Expect(os.WriteFile(path, encoded, xfs.UserRW)).To(Succeed())
