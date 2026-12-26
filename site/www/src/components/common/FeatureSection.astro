@@ -20,7 +20,7 @@ const { label, class: className } = Astro.props;
 ---
 
 <Flex.Box el="section" className={`feature-section ${className ?? ""}`}>
-    <Text.Text level="h5" variant="code" className="feature-label">
+    <Text.Text level="h5" el="p" variant="code" className="feature-label">
         {label}
     </Text.Text>
     <div class="feature-header">
@@ -28,7 +28,7 @@ const { label, class: className } = Astro.props;
             <slot name="title" />
         </Text.Text>
         <div class="feature-right">
-            <Text.Text level="h5" className="feature-description">
+            <Text.Text level="h5" el="p" className="feature-description">
                 <slot name="description" />
             </Text.Text>
             <slot name="action" />

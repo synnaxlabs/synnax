@@ -36,8 +36,8 @@ const { home, columns } = Astro.props;
 
 <Flex.Box el="footer" justify="center" align="center">
     <Flex.Box className="footer-content" align="stretch">
-        <a href={home} class="footer-logo-link">
-            <Logo.Logo variant="title" />
+        <a href={home} class="footer-logo-link" aria-label="Synnax home">
+            <Logo.Logo variant="title" aria-hidden="true" />
         </a>
         <Flex.Box direction="x" justify="between" align="start" className="footer-main">
             {columns.map(({ title, href, links }) => (
@@ -90,10 +90,16 @@ const { home, columns } = Astro.props;
                     <div class="footer-flag-shimmer"></div>
                 </div>
                 <Flex.Box className="footer-social">
-                    <Text.Text href="https://www.linkedin.com/company/synnaxlabs/">
+                    <Text.Text
+                        href="https://www.linkedin.com/company/synnaxlabs/"
+                        aria-label="Synnax Labs on LinkedIn"
+                    >
                         <Icon.Logo.LinkedIn className="footer-social-link" />
                     </Text.Text>
-                    <Text.Text href="https://github.com/synnaxlabs/synnax">
+                    <Text.Text
+                        href="https://github.com/synnaxlabs/synnax"
+                        aria-label="Synnax on GitHub"
+                    >
                         <Icon.Logo.Github className="footer-social-link" />
                     </Text.Text>
                 </Flex.Box>

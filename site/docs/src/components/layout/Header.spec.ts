@@ -50,6 +50,16 @@ describe("Header", () => {
     ]);
   });
 
+  it("should name every link", async () => {
+    const links = (await render()).filter(({ tagName }) => tagName === "a");
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links)
+      expect(
+        link.properties.ariaLabel ?? text(link),
+        String(link.properties.href),
+      ).not.toBe("");
+  });
+
   it("should link each version at the current path", async () => {
     const nodes = await render(resolve("0.59", ["0.60", "0.59"], "0.59.2"));
     const links = classed(nodes, "version-menu__list").flatMap(elements);

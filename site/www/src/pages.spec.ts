@@ -94,6 +94,24 @@ describe("pages", () => {
       });
     });
 
+    describe("accessibility", () => {
+      it("should name every link", () => {
+        for (const a of all<HTMLAnchorElement>(doc, "a"))
+          expect(a.getAttribute("aria-label") ?? a.textContent.trim(), a.href).not.toBe(
+            "",
+          );
+      });
+
+      it("should not skip a heading level", () => {
+        const levels = all(doc, "h1, h2, h3, h4, h5, h6").map((h) =>
+          Number(h.tagName[1]),
+        );
+        expect(levels[0]).toBe(1);
+        for (const [i, level] of levels.slice(1).entries())
+          expect(level - levels[i], `heading ${i + 2}`).toBeLessThanOrEqual(1);
+      });
+    });
+
     describe("JavaScript", () => {
       it("should hydrate every island only when it scrolls into view", () => {
         const islands = all(doc, "astro-island");
