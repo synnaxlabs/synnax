@@ -19,7 +19,7 @@ import { box, direction, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
-import type { RowLayout } from "@/table/queries";
+import { coverageOf, type RowLayout } from "@/table/layout";
 import { transform } from "@/table/shift";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -63,17 +63,8 @@ export const Columns = ({
   onMovePress,
   shifts,
 }: ColumnsProps): ReactElement => {
-  const cellToCol = new Map<string, number>();
-  for (const row of rows) row.cells.forEach((k, i) => cellToCol.set(k, i));
-  const selectedCols = new Set<number>();
-  for (const k of selected) {
-    const idx = cellToCol.get(k);
-    if (idx !== undefined) selectedCols.add(idx);
-  }
-  const selectedSet = new Set(selected);
-  const allSelected =
-    rows.some((r) => r.cells.length > 0) &&
-    rows.every((r) => r.cells.every((k) => selectedSet.has(k)));
+  const { touched, whole } = coverageOf(rows, selected);
+  const allSelected = rows.length > 0 && whole.rows.length === rows.length;
   return (
     <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
       <td
@@ -88,7 +79,7 @@ export const Columns = ({
           index={i}
           itemKey={col.key}
           value={col.size}
-          selected={selectedCols.has(i)}
+          selected={touched.columns.includes(i)}
           editable={editable}
           onResizeStart={onResizeStart}
           onFit={onFit}
