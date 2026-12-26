@@ -323,6 +323,10 @@ type txState struct {
 	// links in Commit. Only the goroutine that writes through the transaction touches
 	// it.
 	moved []Target
+	// migrating is true for the transaction of Migrate. No owner check runs on its
+	// writes: they carry stored links over, and a check would wait for the index of
+	// the table that migrates, which loads only after the migration.
+	migrating bool
 	// attached holds the values of each Attachment. Only the goroutine that writes
 	// through the transaction touches it.
 	attached []attached

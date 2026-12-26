@@ -892,8 +892,10 @@ func (r *reference[K, E, T]) check(
 	relations bool,
 ) (bool, error) {
 	k, held := e.GorpKey(), r.targetsOf(e)
-	checksOwner := r.kind == Use && !t.anyOwner
-	if r.isOwner || checksOwner {
+	state := tx.txIdentity()
+	checksOwner := r.kind == Use && !t.anyOwner && !state.migrating
+	movesOwner := r.isOwner && !state.migrating
+	if movesOwner || checksOwner {
 		// Until the index loads, a stored target looks like one that this write adds.
 		// After a failed load it still does, so the write checks each target.
 		if err := r.store.Wait(ctx); err != nil && ctx.Err() != nil {
@@ -917,8 +919,7 @@ func (r *reference[K, E, T]) check(
 	if err := r.checkOwners(ctx, tx, t, e, added); err != nil {
 		return false, err
 	}
-	if r.isOwner && r.changesOwner(scopeOf(tx), k, stored, held) {
-		state := tx.txIdentity()
+	if movesOwner && r.changesOwner(scopeOf(tx), k, stored, held) {
 		state.moved = append(state.moved, NewTarget(t.name, k))
 	}
 	if r.checkTarget != nil {

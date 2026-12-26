@@ -205,7 +205,8 @@ func (t *Table[K, E]) CheckOwners(
 	reference string,
 	targets ...Target,
 ) error {
-	if len(targets) == 0 || t.anyOwner {
+	state := tx.txIdentity()
+	if len(targets) == 0 || t.anyOwner || (state != nil && state.migrating) {
 		return nil
 	}
 	owner, err := t.ownerOf(ctx, tx, e)

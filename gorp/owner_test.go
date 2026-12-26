@@ -14,10 +14,13 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
@@ -37,6 +40,16 @@ func (c ownChannel) GorpKey() string { return c.Key }
 type ownTask struct{ Key, Project string }
 
 func (t ownTask) GorpKey() string { return t.Key }
+
+// ownLinked has the key of the ownMigrating that owns it.
+type ownLinked struct{ Key, Channel string }
+
+func (l ownLinked) GorpKey() string { return l.Key }
+
+// ownMigrating is an entry of a table that opens with a migration.
+type ownMigrating struct{ Key, Project string }
+
+func (m ownMigrating) GorpKey() string { return m.Key }
 
 // ownConfig has the key of the task that owns it.
 type ownConfig struct{ Key, Channel string }
@@ -548,6 +561,49 @@ var _ = Describe("Owner", func() {
 			})).To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	DescribeTable(
+		"Should let a migration link an entry that the migrating table owns to",
+		func(ctx SpecContext, channel string) {
+			linked := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *ownLinked]{
+				DB:   db,
+				Name: "linked",
+				References: []gorp.Reference[string, *ownLinked]{
+					ownedBy("key", "migrating", func(c *ownLinked) string {
+						return c.Key
+					}),
+					using("channel", "channel", func(c *ownLinked) string {
+						return c.Channel
+					}),
+				},
+			}))
+			owner := ownMigrating{Key: "read", Project: "stand_3"}
+			Expect(gorp.WrapWriter[string, *ownMigrating](db).Set(ctx, &owner)).
+				To(Succeed())
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *ownMigrating]{
+				DB:   db,
+				Name: "migrating",
+				References: []gorp.Reference[string, *ownMigrating]{ownedBy(
+					"project", "project",
+					func(m *ownMigrating) string { return m.Project },
+				)},
+				Migrations: []gorp.Migration{migrate.New("link", func(
+					ctx context.Context,
+					tx gorp.Tx,
+					_ alamos.Instrumentation,
+				) error {
+					return linked.NewCreate().
+						Entry(&ownLinked{Key: owner.Key, Channel: channel}).
+						Exec(ctx, tx)
+				})},
+			}))
+			var stored []*ownLinked
+			Expect(linked.NewRetrieve().Entries(&stored).Exec(ctx, db)).To(Succeed())
+			Expect(stored).To(ConsistOf(&ownLinked{Key: owner.Key, Channel: channel}))
+		},
+		Entry("an entry of its owner", "pt_3", SpecTimeout(5*time.Second)),
+		Entry("an entry of another owner", "pt_4", SpecTimeout(5*time.Second)),
+	)
 
 	Describe("CheckOwners", func() {
 		check := func(
