@@ -674,15 +674,16 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 	changeDuringPass := func(
 		ctx SpecContext,
 		parted bool,
+		keys []oldlayout.Key,
 		change func(*cesium.DB),
-		keys ...oldlayout.Key,
+		opts ...cesium.Option,
 	) (*cesium.DB, xfs.FS, *observer.ObservedLogs, func()) {
 		GinkgoHelper()
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, keys...)).To(Succeed())
 		gate := newOpGateFS(disk)
 		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
-		opts := []cesium.Option{cesium.WithInstrumentation(ins)}
+		opts = append(opts, cesium.WithInstrumentation(ins))
 		if parted {
 			opts = append(opts, cesium.WithPartSize(telem.Byte))
 		}
@@ -745,9 +746,11 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		db, disk, logs, closeDB := changeDuringPass(
 			ctx,
 			parted,
+			[]oldlayout.Key{
+				fallenKey(1, 1, stamps, [2]int{0, len(stamps)}),
+				fallenKey(2, 1, stamps, pointer),
+			},
 			change,
-			fallenKey(1, 1, stamps, [2]int{0, len(stamps)}),
-			fallenKey(2, 1, stamps, pointer),
 		)
 		return db, disk, logs, closeDB, errs
 	}
@@ -931,15 +934,21 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			db, _, logs, _ := changeDuringPass(
 				ctx,
 				true,
+				[]oldlayout.Key{
+					fallenKey(1, 1, stamps, [2]int{0, 5}),
+					fallenKey(2, 1, stamps, [2]int{0, 5}),
+					fallenKey(3, 1, stamps, [2]int{0, 5}),
+				},
 				func(db *cesium.DB) {
 					Expect(db.Delete([]cesium.ChannelKey{3})).To(Succeed())
 				},
-				fallenKey(1, 1, stamps, [2]int{0, 5}),
-				fallenKey(2, 1, stamps, [2]int{0, 5}),
-				fallenKey(3, 1, stamps, [2]int{0, 5}),
+				cesium.WithGCConfig(
+					cesium.GCConfig{Rate: 1 << 40, TryInterval: 10 * time.Millisecond},
+				),
 			)
+			// A round that meets the delete before its Drop leaves the cut to the next.
+			Eventually(counted(logs, riseCut)).Should(Equal(1))
 			Expect(logs.FilterMessage(failedCheck).AllUntimed()).To(BeEmpty())
-			Expect(counted(logs, riseCut)()).To(Equal(1))
 			Expect(valuesAt(ctx, db, 25)).To(BeEmpty())
 			Expect(valuesAt(ctx, db, 40)).To(Equal([]int32{5}))
 		},
@@ -954,6 +963,10 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			db, _, logs, _ := changeDuringPass(
 				ctx,
 				true,
+				[]oldlayout.Key{
+					fallenKey(1, 1, stamps, [2]int{0, 5}),
+					fallenKey(2, 1, stamps, [2]int{0, 5}),
+				},
 				func(db *cesium.DB) {
 					keys := []cesium.ChannelKey{2}
 					Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).
@@ -976,8 +989,6 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 					}
 					Expect(w.Close(ctx)).To(Succeed())
 				},
-				fallenKey(1, 1, stamps, [2]int{0, 5}),
-				fallenKey(2, 1, stamps, [2]int{0, 5}),
 			)
 			for _, s := range seconds {
 				Expect(valuesAt(ctx, db, s)).To(Equal([]int32{int32(s)}))
