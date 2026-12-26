@@ -510,12 +510,11 @@ var _ = Describe("ImEx", func() {
 			It("Should link the stored enumerations in a file of a tree", func(
 				ctx SpecContext,
 			) {
-				var proj project.Project
+				projects := MustOpen(
+					project.OpenService(ctx, project.ServiceConfig{DB: exportDB}),
+				)
+				proj := project.Project{Name: "Fridge"}
 				commit(ctx, func(tx gorp.Tx) error {
-					projects := MustOpen(
-						project.OpenService(ctx, project.ServiceConfig{DB: exportDB}),
-					)
-					proj = project.Project{Name: "Fridge"}
 					return projects.NewWriter(tx).Create(ctx, &proj)
 				})
 				before := count(ctx)
