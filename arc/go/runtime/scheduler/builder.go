@@ -245,10 +245,8 @@ func (b *builder) build(prog ir.IR) *Scheduler {
 		)
 	}
 	s := &Scheduler{
-		changedFlags:     make([]uint8, len(prog.Nodes)),
-		selfChangedFlags: make([]uint8, len(prog.Nodes)),
-		firedFlags:       make([]uint8, len(prog.Nodes)),
-		visitedFlags:     make([]uint8, len(prog.Nodes)),
+		changedFlags: make([]uint8, len(prog.Nodes)),
+		visitedFlags: make([]uint8, len(prog.Nodes)),
 	}
 	// Build the scope state tree rooted at prog.Root. buildScopeState
 	// captures activation sources and assigns a dense index to every

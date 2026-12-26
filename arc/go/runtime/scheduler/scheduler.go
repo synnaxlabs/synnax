@@ -59,7 +59,7 @@ type node struct {
 	outputs []outputResolved
 	// key is the IR node key, retained for error reporting.
 	key string
-	// idx is the node's position in changedFlags / selfChangedFlags.
+	// idx is the node's position in changedFlags and visitedFlags.
 	idx int
 	// entry marks a node with no incoming edges and no channel reads. Entry
 	// nodes fire once per activation.
@@ -70,6 +70,12 @@ type node struct {
 	// done is the markedFlags index of the node's ir.DoneParam pseudo-output, -1
 	// when no transition waits on it.
 	done int
+	// fired is set when the node runs and cleared on (re)activation, except for a once
+	// node. A fired entry node skips the unconditional stratum-0 dispatch.
+	fired bool
+	// selfChanged is set through MarkSelfChanged to request a replay on the next cycle.
+	// It is cleared when the replay runs or when the owning member is deactivated.
+	selfChanged bool
 }
 
 // member mirrors an ir.Member: exactly one of node or scope is set.
@@ -146,14 +152,6 @@ type Scheduler struct {
 	// changedFlags[i] is set when node i has a pending upstream change
 	// for the current cycle. Consumed on run or at end of cycle.
 	changedFlags []uint8
-	// selfChangedFlags[i] is set by node i via MarkSelfChanged to request
-	// replay on the next cycle. Cleared when the replay runs or when the
-	// owning member is deactivated.
-	selfChangedFlags []uint8
-	// firedFlags[i] is set when node i runs and cleared on (re)activation, except
-	// for a once node. An entry node with the flag set skips the unconditional
-	// stratum-0 dispatch.
-	firedFlags []uint8
 	// markedFlags[i] is set when the (node, output) pair behind transition handle i
 	// fired this cycle. Cleared at end of cycle so transitions fire on fresh marks,
 	// not stale outputs.
@@ -295,19 +293,17 @@ func (s *Scheduler) executeMember(stratumIdx int, m *member) {
 	if m.node == nil {
 		return
 	}
-	idx := m.node.idx
-	s.visitedFlags[idx] = 1
-	wasSelfChanged := s.selfChangedFlags[idx] != 0
-	if wasSelfChanged {
-		s.selfChangedFlags[idx] = 0
+	n := m.node
+	s.visitedFlags[n.idx] = 1
+	forced := stratumIdx == 0 && (!n.entry || !n.fired)
+	if !forced && s.changedFlags[n.idx] == 0 && !n.selfChanged {
+		return
 	}
-	forced := stratumIdx == 0 && (!m.node.entry || s.firedFlags[idx] == 0)
-	if forced || s.changedFlags[idx] != 0 || wasSelfChanged {
-		s.changedFlags[idx] = 0
-		s.firedFlags[idx] = 1
-		s.currNode = m.node
-		s.currNode.Next(s.nodeCtx)
-	}
+	s.changedFlags[n.idx] = 0
+	n.selfChanged = false
+	n.fired = true
+	s.currNode = n
+	n.Next(s.nodeCtx)
 }
 
 // evaluateTransitions fires the first transition of the active step whose `on` handle
@@ -374,9 +370,9 @@ func (s *Scheduler) exit(ss *scope, t *transition) {
 // node keeps its fired flag.
 func (s *Scheduler) resetLeafNode(m *member) {
 	if n := m.node; m.isNode() && n != nil {
-		s.selfChangedFlags[n.idx] = 0
+		n.selfChanged = false
 		if !n.once {
-			s.firedFlags[n.idx] = 0
+			n.fired = false
 		}
 		n.Reset(s.nodeCtx)
 	}
@@ -438,7 +434,7 @@ func (s *Scheduler) deactivateMember(m *member) {
 		return
 	}
 	if n := m.node; n != nil {
-		s.selfChangedFlags[n.idx] = 0
+		n.selfChanged = false
 	}
 }
 
@@ -568,7 +564,7 @@ func (s *Scheduler) startAt(ss *scope, path []int) bool {
 // markSelfChanged schedules the current node to replay on the next cycle
 // without an upstream change.
 func (s *Scheduler) markSelfChanged() {
-	s.selfChangedFlags[s.currNode.idx] = 1
+	s.currNode.selfChanged = true
 }
 
 // markDone records a fresh mark on the current node's ir.DoneParam pseudo-output.
