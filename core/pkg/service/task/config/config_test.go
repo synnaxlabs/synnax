@@ -667,34 +667,77 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Export", func() {
-		It("Should return the stored record with its Go types", func(ctx SpecContext) {
+		var env imex.Envelope
+		BeforeEach(func() {
+			env = imex.Envelope{Version: svc.Version(), Type: testType, Name: "Pump"}
+		})
+
+		It("Should encode the stored record as the body", func(ctx SpecContext) {
 			arcKey := uuid.New()
 			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
 				"arc_key": arcKey.String(),
 			}))
-			body := MustSucceed(svc.Export(ctx, db, key))
-			cfg, ok := body.(arctask.Config)
-			Expect(ok).To(BeTrue(), "expected an Arc task config, got %T", body)
-			Expect(cfg.ArcKey).To(Equal(arcKey))
+			Expect(svc.Export(ctx, db, key, &env)).To(Succeed())
+			Expect(string(MustSucceed(json.Marshal(env)))).To(SatisfyAll(
+				ContainSubstring(`"name":"Pump"`),
+				ContainSubstring(fmt.Sprintf(`"arc_key":%q`, arcKey)),
+			))
+		})
+
+		It("Should leave out each field that the ladder marks", func(ctx SpecContext) {
+			ladder := arcversions.ConfigLadder
+			ladder.Omit = []string{"arc_key"}
+			// Two stores of one record type cannot share a DB.
+			markedDB := DeferClose(gorp.Wrap(memkv.New()))
+			marked := MustOpen(config.OpenService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					DB:            markedDB,
+					Type:          testType,
+					Ladder:        ladder,
+					SetEntryKey:   (*arctask.Config).SetKey,
+					PatchEntry:    (*arctask.Config).Patch,
+					HashEntry:     (*arctask.Config).HashContent,
+					ValidateEntry: (*arctask.Config).Validate,
+				},
+			))
+			markedTasks := MustOpen(
+				tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+					DB:     markedDB,
+					Stores: []config.Store{marked},
+				}),
+			)
+			key := MustSucceed(markedTasks.Create(ctx, marked, msgpack.EncodedJSON{
+				"arc_key": uuid.New().String(),
+			}))
+			Expect(marked.Export(ctx, markedDB, key, &env)).To(Succeed())
+			Expect(string(MustSucceed(json.Marshal(env)))).To(SatisfyAll(
+				ContainSubstring(`"performance"`),
+				Not(ContainSubstring(`"arc_key"`)),
+			))
 		})
 
 		It("Should let an export's encoder options reach the record's fields", func(
 			ctx SpecContext,
 		) {
 			key := createTask(ctx)
-			body := MustSucceed(svc.Export(ctx, db, key))
+			Expect(svc.Export(ctx, db, key, &env)).To(Succeed())
 			rename := json.WithMarshalers(json.MarshalToFunc(
 				func(enc *jsontext.Encoder, _ uuid.UUID) error {
 					return enc.WriteToken(jsontext.String("renamed"))
 				},
 			))
-			Expect(string(MustSucceed(json.Marshal(body, rename)))).
+			Expect(string(MustSucceed(json.Marshal(env, rename)))).
 				To(ContainSubstring(`"arc_key":"renamed"`))
 		})
 
-		It("Should return not found for a missing record", func(ctx SpecContext) {
-			Expect(svc.Export(ctx, db, uuid.New())).Error().
+		It("Should return not found for a missing record and keep the envelope", func(
+			ctx SpecContext,
+		) {
+			before := env
+			Expect(svc.Export(ctx, db, uuid.New(), &env)).
 				To(MatchError(query.ErrNotFound))
+			Expect(env).To(Equal(before))
 		})
 	})
 
@@ -1240,30 +1283,6 @@ var _ = Describe("Service", func() {
 	Describe("Version", func() {
 		It("Should report the ladder's latest version", func() {
 			Expect(svc.Version()).To(Equal(arcversions.Latest))
-		})
-	})
-
-	Describe("Omit", func() {
-		It("Should be empty for a type that marks no field", func() {
-			Expect(svc.Omit()).To(BeEmpty())
-		})
-
-		It("Should report the paths of the ladder", func(ctx SpecContext) {
-			ladder := arcversions.ConfigLadder
-			ladder.Omit = []string{"alerts.*.status"}
-			marked := MustOpen(config.OpenService(
-				ctx,
-				config.ServiceConfig[arctask.Config, *arctask.Config]{
-					DB:            DeferClose(gorp.Wrap(memkv.New())),
-					Type:          testType,
-					Ladder:        ladder,
-					SetEntryKey:   (*arctask.Config).SetKey,
-					PatchEntry:    (*arctask.Config).Patch,
-					HashEntry:     (*arctask.Config).HashContent,
-					ValidateEntry: (*arctask.Config).Validate,
-				},
-			))
-			Expect(marked.Omit()).To(Equal([]string{"alerts.*.status"}))
 		})
 	})
 })
