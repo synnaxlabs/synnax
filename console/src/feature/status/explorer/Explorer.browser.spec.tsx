@@ -104,7 +104,7 @@ describe("status explorer", () => {
   });
 });
 
-/** Creates three statuses with a label of their own that each sort lists differently. */
+/** Creates three statuses with their own label. Each sort lists them differently. */
 const createSorted = async () => {
   const only = await createTestLabel(client, {
     name: uniqueName("label"),
