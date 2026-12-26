@@ -763,6 +763,25 @@ Test-Check "An install that cannot replace the Core exits with an error" {
     Assert ($null -eq (Get-Core)) "the installer made a service of the old file"
 }
 
+Test-Check "An install waits until Windows frees the Core" {
+    # The installer tries for 10 seconds, so the lock ends before it gives up.
+    $holder = Start-Job -ArgumentList $synnax {
+        param($path)
+        $file = [IO.File]::Open($path, "Open", "Read", "Read")
+        "locked"
+        Start-Sleep -Seconds 6
+        $file.Close()
+    }
+    try {
+        while (-not (Receive-Job $holder)) {
+            Assert ($holder.State -in "NotStarted", "Running") "the lock failed"
+            Start-Sleep -Milliseconds 50
+        }
+        $code = Install-Core $New "/S /NOSERVICE"
+    } finally { $holder | Remove-Job -Force }
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+}
+
 Test-Check "A fresh install that fails exits with an error" {
     # The service install writes its config file in this folder, so a file in its place
     # makes it fail.
