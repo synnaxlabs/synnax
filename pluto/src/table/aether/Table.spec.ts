@@ -382,6 +382,31 @@ describe("aether Table", () => {
     });
   });
 
+  describe("a cell that loses its value", () => {
+    const eraseFirst = () => {
+      const m = mount(["A1", "B1"]);
+      m.draw();
+      m.recorder.clear();
+      m.h.deleteChild("A1", valueKey("A1"));
+      return m;
+    };
+
+    it("asks to clear only where the value was", () => {
+      const { recorder } = eraseFirst();
+      const damage = recorder.loopCalls.at(-1)?.args[0].damage?.() ?? [];
+      const at = (x: number) => box.construct({ x, y: 50 }, size);
+      expect(damage).toHaveLength(1);
+      expect(box.areaIsZero(box.intersection(damage[0], at(100)))).toBe(false);
+      expect(box.right(damage[0])).toBeLessThan(box.right(at(100)));
+    });
+
+    it("draws the value no more", () => {
+      const { draw, drawn } = eraseFirst();
+      draw();
+      expect(drawn()).toEqual([{ x: 160, y: 50 }]);
+    });
+  });
+
   it("asks for a render when a cell goes to another row", () => {
     const { h, recorder, draw, drawn } = mount(["A1"]);
     recorder.clear();

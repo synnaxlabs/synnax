@@ -183,6 +183,11 @@ describe("coverageOf", () => {
   it.each<[string, string[], Table.Coverage]>([
     ["no cells", [], { touched: NONE, whole: NONE }],
     ["a cell that is gone", ["ghost"], { touched: NONE, whole: NONE }],
+    [
+      "a row short of one cell, and a cell that is gone",
+      ["d", "e", "ghost"],
+      { touched: { rows: [1], columns: [0, 1] }, whole: NONE },
+    ],
     ["one cell", ["e"], { touched: { rows: [1], columns: [1] }, whole: NONE }],
     [
       "a whole row",

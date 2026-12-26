@@ -64,8 +64,8 @@ export interface Handle<C extends ComponentClass> {
    * Create or replace a child of the component under test. `type` must be registered.
    */
   setChildState(key: string, type: string, childState: record.Unknown): void;
-  /** Delete a child of the component under test. */
-  deleteChild(key: string): void;
+  /** Delete the component at path, which starts at a child of the one under test. */
+  deleteChild(...path: string[]): void;
   /** Look up a child instance by key. The `T` cast is unchecked; align it with the
    * registered class. */
   child<T extends aether.Component = aether.Component>(key: string): T;
@@ -173,8 +173,8 @@ export const renderAether = <C extends ComponentClass>(
     setChildState(childKey, type, childState) {
       stack.driver.update([...componentPath, childKey], type, childState);
     },
-    deleteChild(childKey) {
-      stack.driver.delete([...componentPath, childKey]);
+    deleteChild(...path) {
+      stack.driver.delete([...componentPath, ...path]);
     },
     child<T extends aether.Component = aether.Component>(childKey: string): T {
       const composite = component as aether.Composite<S>;
