@@ -70,8 +70,9 @@ const startOf = (
  * @returns what a drop of the entries does to a table. It fills one cell for each, down
  * from the cell under the pointer, and adds the rows it needs at the end. Several
  * entries on a selected block start at its first cell, and go to the right when the
- * block is one row. In an empty row, the first column takes the name. A column widens
- * when its new content needs the room.
+ * block is one row. In an empty row, the first column takes the name. A new cell takes
+ * the look of the one beside it, without its units, redline, and enumeration. A column
+ * widens when its new content needs the room.
  */
 export const planOf = (
   t: table.Table,
@@ -112,11 +113,13 @@ export const planOf = (
   entries.forEach((entry, i) => {
     const at = right ? { x: x + i, y } : { x, y: y + i };
     const row = rows[at.y];
-    const { config, lost } = fill(row.cells[at.x].config, entry);
+    const isNew = at.y >= t.rows.length || at.x >= t.columns.length;
+    const { config: old } = row.cells[at.x];
+    // A new cell is a copy of the one beside it, which describes another channel.
+    const { config, lost } = fill(isNew ? Cell.clearChannelFacts(old) : old, entry);
     const { minWidth = 0, name } = Cell.REGISTRY[config.variant];
     const [{ config: first }] = row.cells;
     const isNamed = at.x > 0 && first.variant === "text" && takesName(row);
-    const isNew = at.y >= t.rows.length || at.x >= t.columns.length;
     set(at, config, minWidth, {
       label: isNamed ? name : entry.name,
       lost: isNew ? [] : lost,

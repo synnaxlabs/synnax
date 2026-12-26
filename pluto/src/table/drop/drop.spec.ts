@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { DataType } from "@synnaxlabs/x";
+import { color, DataType } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { Channel } from "@/channel";
@@ -138,14 +138,28 @@ describe("a drop of channels on a table", () => {
       expect(lost(plan)).toEqual([]);
     });
 
-    it("should add the rows that it needs, like the last one", () => {
-      const last: Content[] = [NOTE, { variant: "readout", units: "psi", channel: 9 }];
+    it("should add the rows that it needs, with the look of the last one", () => {
+      const redline = color.scaleZ.parse({
+        bands: [{ key: "a", threshold: 80, color: "#ff0000" }],
+      });
+      const enumeration = "00000000-0000-4000-8000-000000000002";
+      const facts = { units: "psi", redline, enumeration };
+      const last: Content[] = [
+        NOTE,
+        { variant: "readout", channel: 9, notation: "scientific", ...facts },
+      ];
       const plan = drop(tableOf([last]), [PRESSURE, FLOW], "b1");
       expect(shown(plan)).toEqual([
         ["Note", "readout 1"],
         ["flow", "readout 3"],
       ]);
-      expect(plan.next.rows[1].cells[1].config).toMatchObject({ units: "psi" });
+      const [kept, added] = plan.next.rows.map(({ cells }) => cells[1].config);
+      expect(kept).toMatchObject(facts);
+      expect(added).toEqual({
+        ...Table.Cell.defaultConfig("readout"),
+        channel: 3,
+        notation: "scientific",
+      });
       expect(lost(plan)).toEqual([]);
     });
 
