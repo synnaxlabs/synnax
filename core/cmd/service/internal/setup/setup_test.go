@@ -561,12 +561,12 @@ var _ = Describe("Finish", func() {
 				cfg.TrustAnchorsPEM = MustSucceed(cert.NewLoader(fc.LoaderConfig)).
 					TrustAnchorsPEM
 				serve(ctx, server, "127.0.0.1")
-				err := setup.Finish(ctx, cfg, ask("my-long-password"))
-				Expect(err).To(MatchError(And(
-					ContainSubstring("so it got no password"),
-					ContainSubstring("Check the date and time of this computer"),
-					ContainSubstring("tls#replace-the-ca"),
-				)))
+				Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).
+					To(MatchError(And(
+						ContainSubstring("so it got no password"),
+						ContainSubstring("Check the date and time of this computer"),
+						ContainSubstring("tls#replace-the-ca"),
+					)))
 				Expect(file).To(BeAnExistingFile())
 			},
 			Entry(
