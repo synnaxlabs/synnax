@@ -40,6 +40,15 @@ class TestRequireNamedParams:
             untyped(greet)("a", "b")
         assert isinstance(exc.value, Error)
 
+    def test_raises_on_one_positional(self) -> None:
+        @require_named_params
+        def greet(*, name: str = "") -> str:
+            return f"hello {name}"
+
+        with pytest.raises(TypeError, match="only accepts named") as exc:
+            untyped(greet)("world")
+        assert isinstance(exc.value, Error)
+
     def test_with_example_params(self) -> None:
         @require_named_params(example_params=("user_id", "12345"))
         def lookup() -> str:

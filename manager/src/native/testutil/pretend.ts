@@ -121,6 +121,7 @@ export const pretendUpdate = (
   step: "install",
   whenIdle: false,
   undo: false,
+  refused: false,
   process: 512,
   started: ago(TimeSpan.seconds(40)),
   updated: TimeStamp.now(),
@@ -167,6 +168,7 @@ export const pretendSnapshot = (
     ],
     activities: RECORDINGS,
     diskFull: false,
+    consoleUpdates: false,
     data: "/Library/Application Support/synnax-core/data",
     ...STATES[condition],
     ...state,
@@ -220,6 +222,12 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     }),
   encrypted: () =>
     pretendSnapshot("running", { state: { ...PRETEND_ENCRYPTED, activities: [] } }),
+  console_updates: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_SHARED, activities: [], consoleUpdates: true },
+    }),
+  console_updates_plain: () =>
+    pretendSnapshot("running", { state: { activities: [], consoleUpdates: true } }),
   shared: () =>
     pretendSnapshot("running", { state: { ...PRETEND_SHARED, activities: [] } }),
   shared_busy: () => pretendSnapshot("running", { state: PRETEND_SHARED }),
@@ -306,6 +314,19 @@ const SCENES: Record<string, () => Core.Snapshot> = {
           step: "restore",
           error:
             "the new Core did not start: failed to open the engine: too many open files",
+        }),
+      },
+    }),
+  update_refused: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        update: pretendUpdate({
+          phase: "failed",
+          step: "restore",
+          refused: true,
+          error:
+            "Core 0.63.0 runs again. Cause: the Core did not start: the license does not cover this version",
         }),
       },
     }),

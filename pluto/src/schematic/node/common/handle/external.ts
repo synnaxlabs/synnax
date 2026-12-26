@@ -23,7 +23,6 @@ export {
 export * from "@/schematic/node/common/handle/position";
 export * from "@/schematic/node/common/handle/Rectangle";
 export {
-  createStarts,
   type Starts,
   StartsProvider,
   useReportStarts,

@@ -88,6 +88,10 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				GoBack:   findGoBack,
 				Resume:   func(context.Context) error { return RequestResume() },
 				Describe: describeStatus,
+				Updater: updaterForClients(
+					core().RequestUpdate,
+					core().RequestResumeNow,
+				),
 			})
 		},
 	}, &cobra.Command{

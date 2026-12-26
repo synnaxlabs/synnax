@@ -499,6 +499,17 @@ describe("arc reducer inverses", () => {
     });
   });
 
+  describe("compact", () => {
+    it("should keep the last move of each node, and every other action", () => {
+      const move = (key: string, x: number) =>
+        arc.setNodePosition({ key, position: { x, y: 0 } });
+      const remove = arc.removeNode({ key: "c" });
+      expect(
+        arc.compact([move("a", 1), move("b", 1), remove, move("a", 2), move("b", 2)]),
+      ).toEqual([remove, move("a", 2), move("b", 2)]);
+    });
+  });
+
   describe("isUndoable", () => {
     it("should report every Arc action as undoable", () => {
       expect(arc.isUndoable(setName("x"))).toBe(true);
