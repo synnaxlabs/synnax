@@ -45,9 +45,12 @@ const BLOCKS: Record<installation.UpdateBlock, string> = {
     "The connection of this Console is not encrypted. Connect with TLS, or update in the Synnax Core tool on the computer of the Core.",
 };
 
-// The Synnax Core tool cannot allow the version again.
-const UNDONE =
-  "The Core went back from this version, and does not install it again until you allow it. Fix the cause, then run `synnax update retry` as an administrator on the computer of the Core.";
+const describeUndone = (hasTool: boolean): string =>
+  `The Core went back from this version, and does not install it again until an administrator of its computer allows it. Fix the cause, then ${
+    hasTool
+      ? "allow the version again in the Synnax Core tool"
+      : "run `synnax update retry`"
+  } on the computer of the Core.`;
 
 /** @returns the update with its versions as the Console shows them. */
 const withFormat = (update: installation.Update): installation.Update => ({
@@ -232,7 +235,7 @@ const Available = ({
   if (undone)
     description = (
       <Status.Description level="small" color={9}>
-        {UNDONE}
+        {describeUndone(!blocks.includes(NO_SERVICE))}
       </Status.Description>
     );
   else if (blocks.length > 0) description = <Blocks blocks={blocks} />;

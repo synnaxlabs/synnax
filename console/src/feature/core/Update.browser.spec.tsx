@@ -343,8 +343,22 @@ describe("Core.Service update", () => {
     ).toBeTruthy();
     // The Core refuses this version until a person allows it again.
     expect(await screen.findByText("Version v0.64.0 available")).toBeTruthy();
-    expect(screen.getByText("synnax update retry")).toBeTruthy();
+    expect(
+      screen.getByText(/allow the version again in the Synnax Core tool/),
+    ).toBeTruthy();
+    expect(screen.queryByText("synnax update retry")).toBeNull();
     expect(screen.queryByRole("button", { name: "Update the Core" })).toBeNull();
+  });
+
+  it("should name the command that allows a version where the tool does not exist", async () => {
+    answerAsService({
+      retrieve: () =>
+        json(createInfo({ undoneVersion: "0.64.0", updateBlocks: ["no_service"] })),
+      latest,
+    });
+    await renderService();
+    expect(await screen.findByText("synnax update retry")).toBeTruthy();
+    expect(screen.queryByText(/Synnax Core tool/)).toBeNull();
   });
 
   it("should offer a version again that failed before it opened the data", async () => {
@@ -369,7 +383,7 @@ describe("Core.Service update", () => {
     await renderService();
     expect(await screen.findByText("Version v0.64.1 available")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Update the Core" })).toBeTruthy();
-    expect(screen.queryByText("synnax update retry")).toBeNull();
+    expect(screen.queryByText(/^The Core went back from this version/)).toBeNull();
   });
 
   it("should show an update that only downloads now and an undo by their names", async () => {

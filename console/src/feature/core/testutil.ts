@@ -58,6 +58,7 @@ export const createUpdate = (overrides: object = {}): object => ({
   step: "download" satisfies installation.UpdateStep,
   when_idle: false,
   undo: false,
+  refused: false,
   process: 511,
   started: String(STARTED),
   updated: String(STARTED),
