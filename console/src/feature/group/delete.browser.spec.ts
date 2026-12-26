@@ -73,8 +73,8 @@ const createSchematic = async (proj: project.Project, g: group.Group) => {
 };
 
 const createLinePlot = async (proj: project.Project, g: group.Group) => {
-  const p = await client.lineplots.create({ project: proj.key, name: uniqueName("p") });
-  await client.lineplots.setGroup(p.key, g.key);
+  const p = await client.linePlots.create({ project: proj.key, name: uniqueName("p") });
+  await client.linePlots.setGroup(p.key, g.key);
   return p;
 };
 
@@ -165,7 +165,7 @@ describe("deleting a group", () => {
     await confirmDelete(g, "1 group, 1 schematic, 1 line plot");
     await expectGroupGone(g.key);
     await expect(client.schematics.retrieve(s.key)).rejects.toThrow(NotFoundError);
-    await expect(client.lineplots.retrieve(p.key)).rejects.toThrow(NotFoundError);
+    await expect(client.linePlots.retrieve(p.key)).rejects.toThrow(NotFoundError);
   });
 
   it("should delete the groups nested in a group and their resources", async () => {
@@ -179,7 +179,7 @@ describe("deleting a group", () => {
     await expectGroupGone(outer.key);
     await expectGroupGone(inner.key);
     await expect(client.schematics.retrieve(s.key)).rejects.toThrow(NotFoundError);
-    await expect(client.lineplots.retrieve(p.key)).rejects.toThrow(NotFoundError);
+    await expect(client.linePlots.retrieve(p.key)).rejects.toThrow(NotFoundError);
   });
 
   it("should keep the group and the failed resource when a resource fails", async () => {
@@ -202,7 +202,7 @@ describe("deleting a group", () => {
     await waitFor(() => expect(reports).toHaveLength(1));
     expect(reports[0].heading).toBe("Failed to delete 1 schematic");
     expect(reports[0].error).toEqual(new Error("refused"));
-    await expect(client.lineplots.retrieve(p.key)).rejects.toThrow(NotFoundError);
+    await expect(client.linePlots.retrieve(p.key)).rejects.toThrow(NotFoundError);
     expect((await client.schematics.retrieve(s.key)).key).toBe(s.key);
     expect(
       (await client.groups.retrieve({ key: [g.key] })).map(({ key }) => key),
