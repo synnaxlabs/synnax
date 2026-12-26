@@ -668,7 +668,7 @@ var _ = Describe("Delete", Ordered, func() {
 					return task.ResourceID(createTask(ctx, ch.Key()).Key)
 				},
 				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
-					name := "renamed_read"
+					name := uuid.New().String()
 					_, err := layer.Task.NewWriter(tx).Apply(
 						ctx,
 						taskKey(id),

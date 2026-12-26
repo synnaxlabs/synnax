@@ -245,7 +245,7 @@ var _ = Describe("Service", func() {
 					db,
 					secrets,
 					routingKeyOf(data),
-					"pagerduty_alert routing key",
+					MustSucceed(tasks.Name(ctx, key))+" routing key",
 				)
 			},
 		)
@@ -290,7 +290,7 @@ var _ = Describe("Service", func() {
 					db,
 					secrets,
 					routingKeyOf(data),
-					"pagerduty_alert routing key",
+					MustSucceed(tasks.Name(ctx, key))+" routing key",
 				)
 			},
 			Entry("a Console-era blob", imex.Version(0), msgpack.EncodedJSON{
