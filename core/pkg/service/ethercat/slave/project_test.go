@@ -65,7 +65,7 @@ var _ = Describe("Project", func() {
 	newSlave := func(in master.Key, p *project.Key) slave.Slave {
 		return slave.Slave{
 			Rack:        env.Rack.EmbeddedKey,
-			Name:        "EL3102",
+			Name:        "EL3102 " + uuid.New().String(),
 			Serial:      1001,
 			VendorID:    2,
 			ProductCode: 0x0C1E3052,

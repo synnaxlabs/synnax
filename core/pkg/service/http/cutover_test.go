@@ -66,7 +66,7 @@ var _ = Describe("DeviceMigration", func() {
 			Location:   location,
 			Make:       mk,
 			Model:      "HTTP server",
-			Name:       "Weather API " + key,
+			Name:       "Weather API " + device.TypedKey(key).String(),
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
