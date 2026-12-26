@@ -86,13 +86,13 @@ func (d linkDescriber) describeRestrict(
 	restrict gorp.RestrictError,
 ) error {
 	target := recordID(restrict.Target)
-	holder, ofTask := d.holderID(restrict.Holder)
+	holder := d.holders.RecordOf(restrict.Holder)
 	names, err := d.names(ctx, target, holder)
 	if err != nil {
 		return err
 	}
 	uses := "uses it"
-	if !ofTask {
+	if _, ofTask := d.holders.TaskOf(restrict.Holder); !ofTask {
 		uses += " as its " + restrict.Reference
 	}
 	msg := "cannot delete " + names.of(target) + " because "
@@ -112,7 +112,7 @@ func (d linkDescriber) describeOwner(
 ) error {
 	ids := make([]resource.ID, 0, 4*len(owner.Links))
 	for _, l := range owner.Links {
-		holder, _ := d.holderID(l.Holder)
+		holder := d.holders.RecordOf(l.Holder)
 		ids = append(ids, holder, recordID(l.Target), recordID(l.TargetOwner))
 		if l.HolderOwner != (gorp.Target{}) {
 			ids = append(ids, recordID(l.HolderOwner))
@@ -124,7 +124,7 @@ func (d linkDescriber) describeOwner(
 	}
 	links := make([]string, len(owner.Links))
 	for i, l := range owner.Links {
-		holder, _ := d.holderID(l.Holder)
+		holder := d.holders.RecordOf(l.Holder)
 		// A refused create stores no holder, so it has no name to show.
 		name := "the " + string(holder.Type)
 		if names.hidden.Contains(holder) {
@@ -145,15 +145,6 @@ func (d linkDescriber) describeOwner(
 // recordID returns the ID of the record that target names.
 func recordID(target gorp.Target) resource.ID {
 	return resource.ID{Type: resource.Type(target.Table), Key: target.Key}
-}
-
-// holderID returns the ID of the record that holder names, or of its task and true when
-// holder is a record that stands for a task.
-func (d linkDescriber) holderID(holder gorp.Target) (resource.ID, bool) {
-	if id, ok := d.holders.TaskOf(holder); ok {
-		return id, true
-	}
-	return recordID(holder), false
 }
 
 // recordNames holds the names of the records that a subject can retrieve.
