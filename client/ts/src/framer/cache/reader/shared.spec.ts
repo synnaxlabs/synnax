@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Series, TimeSpan } from "@synnaxlabs/x";
+import { scheduler, Series, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -155,6 +155,7 @@ describe("Shared", () => {
         return frame;
       });
       await readAll([1], [2], [3]);
+      await scheduler.nextTask();
       expect(calls).toEqual([[1, 2, 3], [1], [2], [3]]);
     });
   });

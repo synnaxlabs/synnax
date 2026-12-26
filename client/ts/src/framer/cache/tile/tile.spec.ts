@@ -27,6 +27,7 @@ import { grid } from "@/framer/cache/grid";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { tile as cacheTile } from "@/framer/cache/tile";
+import { addTime } from "@/framer/testutil";
 import { AccessDeniedError, UnexpectedError } from "@/index";
 import { ManualClock, SyntheticCore } from "@/testutil";
 
@@ -305,6 +306,27 @@ describe("tile", () => {
       const { reader } = createReader();
       const { series, time } = await reader.read(createSpec());
       expect(series.length).toBe(SAMPLES);
+      expect(time).toBeUndefined();
+    });
+
+    it("should leave out the time when the read left one of two series untimed", async () => {
+      const clock = 7;
+      const { reader } = createReader({
+        readRemote: async (_, [key]) => {
+          const frame = new framer.Frame(
+            [key, key],
+            [
+              new Series({ data: new Float64Array(2), clock }),
+              new Series({ data: new Float64Array(2) }),
+            ],
+          );
+          addTime(frame, new Series({ data: new BigInt64Array(2), clock }));
+          expect(frame.time(frame.series[0])).toHaveLength(2);
+          return frame;
+        },
+      });
+      const { series, time } = await reader.read(createSpec());
+      expect(series.series).toHaveLength(2);
       expect(time).toBeUndefined();
     });
 
