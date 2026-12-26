@@ -917,6 +917,17 @@ var _ = Describe("Meta backup", func() {
 				return fmt.Sprintf("%s.%016x.undone", file, identity)
 			})
 			base.Writeback()
+			aside := lo.PickBy(filesOf(data), func(file string, _ []byte) bool {
+				return strings.HasSuffix(file, ".undone")
+			})
+			expectRestored := func(fs xfs.FS) {
+				GinkgoHelper()
+				expectUndone(fs, want)
+				for file, b := range aside {
+					Expect(xfs.ReadFile(fs, file)).To(Equal(b), file)
+				}
+				expectOld(ctx, fs)
+			}
 			// Fail the first sync, then the second, and so on, until RestoreMeta
 			// succeeds. A crash at each failure keeps each rename since the last
 			// sync or not, and the next restore renames what is left.
@@ -934,10 +945,12 @@ var _ = Describe("Meta backup", func() {
 						EntrySurvivalRate: 0.5,
 					})).Sub("db"))
 					Expect(cesium.RestoreMeta(image, backup, "orphans")).To(Succeed())
-					expectUndone(image, want)
-					expectOld(ctx, image)
+					expectRestored(image)
 				}
 				if err == nil {
+					// A restore that succeeds needs no second one, and is durable.
+					image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+					expectRestored(MustSucceed(image.Sub("db")))
 					return
 				}
 				Expect(err).To(MatchError(syscall.EIO))
