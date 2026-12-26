@@ -162,15 +162,17 @@ export class Strip {
     const clear = canvas.scissor(region);
     strip.drawBars(canvas, t, inView, rail, lanes, null, now);
     canvas.box({ region: rail, fill: t.colors.gray.l3, radius: RAIL_RADIUS });
-    recorded.forEach((tr, i) => {
-      let { end } = tr;
+    canvas.fillStyle = color.hex(t.colors.gray.l8);
+    // From the newest, so a long history before the window costs nothing.
+    for (let i = recorded.length - 1; i >= 0; i--) {
+      let { end } = recorded[i];
       if (i === recorded.length - 1 && end.add(FRESH).after(now)) end = now;
-      const x0 = Math.max(left, xOf(Number(tr.start.valueOf())));
       const x1 = Math.min(box.right(region), xOf(Number(end.valueOf())));
-      if (x1 < left || x0 > box.right(region)) return;
-      canvas.fillStyle = color.hex(t.colors.gray.l8);
+      if (x1 < left) break;
+      const x0 = Math.max(left, xOf(Number(recorded[i].start.valueOf())));
+      if (x0 > box.right(region)) continue;
       canvas.fillRect(x0, box.top(rail), Math.max(1, x1 - x0), RAIL_HEIGHT);
-    });
+    }
     this.drawTicks(canvas, texts, t, region, railBottom, window);
     const head = xOf(Number((position ?? now).valueOf()));
     canvas.fillStyle = color.hex(t.colors.primary.z);

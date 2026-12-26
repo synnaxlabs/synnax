@@ -241,6 +241,18 @@ describe("video/aether/Video", () => {
       expect(h.state.playback.recorded).toBe(true);
     });
 
+    it("should clear the strip once the channel holds no video", () => {
+      const h = mountRecorded();
+      expect(stripCalls().length).toBeGreaterThan(0);
+      const strips = () =>
+        recorder.removeCalls.filter((key) => STRIP_KEY.test(key)).length;
+      const before = strips();
+      player.recorded = [];
+      player.setValue(null);
+      expect(h.state.playback.recorded).toBe(false);
+      expect(strips()).toBeGreaterThan(before);
+    });
+
     it("should keep the live picture until a seek lands", () => {
       const h = mountRecorded();
       player.seek(at);

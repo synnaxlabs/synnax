@@ -279,8 +279,9 @@ opens at.
 - **Where the video is**: `/api/v1/frame/time-ranges` gives the time ranges that a
   channel holds samples for, from the domains of Cesium. It serves any stored channel.
 - **Seek**: The view decodes from the keyframe before the time. It reads back for it in
-  blocks of 1.024 s, and stops at a break in the recording. With 1080p at 10 Mbit/s and
-  a keyframe each 2 s, that takes 3 ms on a local Core (p95 5 ms).
+  blocks of 1.024 s, over any break in the recording, and gives up after 64 MB. With
+  1080p at 10 Mbit/s and a keyframe each 2 s, this takes 3 ms on a local Core, 5 ms at
+  p95.
 - **Drag**: A drag shows keyframes only, and the release shows the exact frame.
 - **Gap**: A time with no frame shows the last picture dimmed with its age, never as
   current. Play goes over a gap.

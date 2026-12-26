@@ -57,7 +57,7 @@ describe("video/aether/strip", () => {
       return [[Math.round(x - 50), Math.round(width)]];
     });
   };
-  const recordings = () => filled(THEME.colors.gray.l8);
+  const recordings = () => filled(THEME.colors.gray.l8).sort(([a], [b]) => a - b);
   const head = () => filled(THEME.colors.primary.z)[0][0];
   const texts = () =>
     recorder.upper2d.calls.flatMap(({ op, args }) =>
@@ -140,6 +140,25 @@ describe("video/aether/strip", () => {
       expect(recordings()).toEqual([[0, 100]]);
       draw({ recorded: [minutesAgo(60, 50)] });
       expect(recordings()).toEqual([]);
+    });
+
+    it("should not look through the recordings before its window", () => {
+      const look = vi.fn();
+      const old = Array.from({ length: 100 }, (_, i) => {
+        const tr = minutesAgo(300 - i, 299.5 - i);
+        const { end } = tr;
+        Object.defineProperty(tr, "end", { get: () => (look(), end) });
+        return tr;
+      });
+      draw({ recorded: [...old, minutesAgo(5, 4), minutesAgo(3, 1)] });
+      expect(recordings()).toHaveLength(2);
+      expect(look).toHaveBeenCalledOnce();
+    });
+
+    it("should leave out the recordings after its window", () => {
+      s.pan(-WIDTH, WIDTH, NOW);
+      draw({ recorded: [minutesAgo(11, 10), minutesAgo(3, 1)] });
+      expect(recordings()).toEqual([[100, 100]]);
     });
 
     it("should show a recording that goes on up to now", () => {

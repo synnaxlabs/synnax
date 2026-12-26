@@ -188,8 +188,7 @@ export class Video
     this.hold();
     this.sync();
     if (!s.visible) {
-      clearTimeout(i.stripTimer);
-      i.render.loop.remove(this.stripKey);
+      this.removeStrip();
       return i.render.loop.remove(this.renderKey);
     }
     this.requestRender("layout");
@@ -197,7 +196,6 @@ export class Video
 
   override afterDelete(): void {
     const { internal: i } = this;
-    clearTimeout(i.stripTimer);
     i.stopListeningRestore?.();
     i.stopListeningTelem?.();
     i.stopListeningPlayer?.();
@@ -206,7 +204,7 @@ export class Video
     i.player.cleanup();
     i.strip.close();
     i.render.loop.remove(this.renderKey);
-    i.render.loop.remove(this.stripKey);
+    this.removeStrip();
   }
 
   pause(): void {
@@ -383,7 +381,8 @@ export class Video
     priority: render.Priority = render.priorityOf(reason),
   ): void {
     const { strip: region, visible, playback } = this.state;
-    if (!visible || !playback.recorded) return;
+    if (!visible) return;
+    if (!playback.recorded) return this.removeStrip();
     this.internal.render.loop.set({
       key: this.stripKey,
       render: () => this.renderStrip(),
@@ -392,6 +391,11 @@ export class Video
       region: strip.Strip.bounds(region),
       reason,
     });
+  }
+
+  private removeStrip(): void {
+    clearTimeout(this.internal.stripTimer);
+    this.internal.render.loop.remove(this.stripKey);
   }
 
   render(): void {
