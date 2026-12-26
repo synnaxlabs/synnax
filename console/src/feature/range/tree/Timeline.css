@@ -142,7 +142,7 @@
 }
 
 .console-range-timeline__bar {
-    --console-range-bar: var(--console-range-color, var(--pluto-gray-l8));
+    --console-range-bar: var(--console-range-color, var(--pluto-gray-l9));
     --console-range-bar-from: calc(
         var(--console-range-bar-start) - var(--console-range-timeline-start)
     );
@@ -186,11 +186,10 @@
 }
 
 .console-range-timeline__bar--plain {
-    border-color: var(--pluto-gray-l8);
-    background: var(--pluto-gray-l5);
+    background: var(--pluto-gray-l7);
 
     &:hover {
-        background: var(--pluto-gray-l6);
+        background: var(--pluto-gray-l8);
     }
 }
 
