@@ -29,6 +29,8 @@ Role struct {
         """
         @filter
         @index sorted
+        @index sibling
+        @index exempt  internal
         @search
         @validate required
     }

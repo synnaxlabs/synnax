@@ -31,6 +31,7 @@ Named struct {
     name     string       {
         @doc value    "is the name of the color."
         @index sorted
+        @index sibling group project
         @patch
         @search
     }

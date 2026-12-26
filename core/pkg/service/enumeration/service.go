@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -119,7 +120,21 @@ func (s *Service) NewRetrieve() Retrieve {
 
 // NewWriter opens a Writer that changes enumerations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
-	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
+	return Writer{
+		tx:         tx,
+		table:      s.table,
+		named:      s.indexes.named(s.table),
+		dispatcher: s.state.Dispatcher(),
+	}
+}
+
+// NumberDuplicateNames gives a free name to each stored enumeration whose name another
+// one holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // DropDangling removes each reference of e whose target the Core does not hold, such as

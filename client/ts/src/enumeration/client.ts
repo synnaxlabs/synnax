@@ -50,6 +50,7 @@ export const DELETE_CHANNEL_NAME = "sy_enumeration_delete";
 const createReqZ = z.object({
   enumerations: enumerationZ.array(),
   dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ enumerations: enumerationZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -152,15 +153,15 @@ export class Client extends query.Retriever<
 
   async create(
     enumeration: New,
-    opts?: query.WriteOptions<Enumeration[]>,
+    opts?: query.CreateOptions<Enumeration[]>,
   ): Promise<Enumeration>;
   async create(
     enumerations: New[],
-    opts?: query.WriteOptions<Enumeration[]>,
+    opts?: query.CreateOptions<Enumeration[]>,
   ): Promise<Enumeration[]>;
   async create(
     enumerations: New | New[],
-    opts: query.WriteOptions<Enumeration[]> = {},
+    opts: query.CreateOptions<Enumeration[]> = {},
   ): Promise<Enumeration | Enumeration[]> {
     const isMany = Array.isArray(enumerations);
     const optimistic = array
@@ -177,7 +178,11 @@ export class Client extends query.Retriever<
           async (dispatchKey) =>
             await this.unary.send(
               "/enumeration/create",
-              { enumerations: optimistic, dispatchKey },
+              {
+                enumerations: optimistic,
+                dispatchKey,
+                renameIfTaken: opts.renameIfTaken,
+              },
               createReqZ,
               createResZ,
             ),

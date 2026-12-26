@@ -97,7 +97,7 @@ type Service struct {
 	signals io.Closer
 	table   *gorp.Table[Key, *Group]
 	indexes indexes
-	// siblings holds the index of the names of the groups of each namespaced scope.
+	// siblings holds the index of the names of the groups of each scope.
 	siblings map[resource.Type]siblingIndex
 	state    *actions.State[Key, Action]
 }
@@ -253,6 +253,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.named,
 		onMove:     s.cfg.MoveMembers,
 		rules:      s.cfg.NameRules,
 		onDelete:   s.cfg.DeleteMembers,
@@ -291,18 +292,29 @@ func (s *Service) Close() error {
 }
 
 type Writer struct {
-	tx         gorp.Tx
-	table      *gorp.Table[Key, *Group]
-	onMove     MoveMembers
-	rules      map[resource.Type]NameRule
-	onDelete   map[resource.Type]DeleteMembers
-	dispatcher actions.Dispatcher[Key, Action]
+	tx    gorp.Tx
+	table *gorp.Table[Key, *Group]
+	// named returns the table of a scope, which numbers a taken name.
+	named         func(resource.Type) NamedTable[Key, *Group]
+	renameIfTaken bool
+	onMove        MoveMembers
+	rules         map[resource.Type]NameRule
+	onDelete      map[resource.Type]DeleteMembers
+	dispatcher    actions.Dispatcher[Key, Action]
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a group whose name is taken. A scope with a
+// name rule still refuses the name.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.renameIfTaken = rename
 	return w
 }
 
@@ -343,8 +355,11 @@ func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := checkProjectParent(*g); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(g).Exec(ctx, w.tx); err != nil {
-		return SiblingError(err)
+	named := w.named(g.Scope)
+	_, ruled := w.rules[g.Scope]
+	named.RenameIfTaken = w.renameIfTaken && !ruled
+	if err := named.Create(ctx, w.tx, g); err != nil {
+		return err
 	}
 	w.dispatcher.Attach(w.tx, g.Key, NewCreateAction(CreatePayload{Group: *g}))
 	return nil

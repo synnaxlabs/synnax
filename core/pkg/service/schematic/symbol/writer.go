@@ -31,6 +31,7 @@ import (
 type Writer struct {
 	tx            gorp.Tx
 	table         *gorp.Table[Key, *Symbol]
+	named         group.NamedTable[Key, *Symbol]
 	dispatcher    actions.Dispatcher[Key, Action]
 	removeOrphans func(context.Context, gorp.Tx, Symbol) error
 }
@@ -39,6 +40,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a symbol whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -67,7 +75,7 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 		}
 		s.Project = p
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Symbol: *s}))
@@ -122,7 +130,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	if err := w.removeOrphans(ctx, w.tx, saved); err != nil {
 		return nil, err

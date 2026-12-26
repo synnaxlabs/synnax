@@ -55,6 +55,7 @@ Enumeration struct {
     name    string         {
         @doc value    "is the name of the enumeration."
         @index sorted
+        @index sibling project
         @patch
         @search
     }

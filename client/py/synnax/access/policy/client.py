@@ -33,6 +33,7 @@ from x.params import deprecate_positional
 
 class _CreateRequest(BaseModel):
     policies: list[Policy]
+    rename_if_taken: bool = False
 
 
 _CreateResponse = _CreateRequest
@@ -55,20 +56,28 @@ class Client:
     def create(
         self,
         policies: Policy,
+        *,
+        rename_if_taken: bool = ...,
     ) -> Policy: ...
 
     @overload
     def create(
         self,
         policies: list[Policy],
+        *,
+        rename_if_taken: bool = ...,
     ) -> list[Policy]: ...
 
     def create(
         self,
         policies: Policy | list[Policy],
+        *,
+        rename_if_taken: bool = False,
     ) -> Policy | list[Policy]:
         is_single = not isinstance(policies, list)
-        req = _CreateRequest(policies=normalize(policies))
+        req = _CreateRequest(
+            policies=normalize(policies), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/access/policy/create", req, _CreateResponse)
         return res.policies[0] if is_single else res.policies
 

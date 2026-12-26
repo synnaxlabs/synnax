@@ -10,6 +10,7 @@
 package policy_test
 
 import (
+	"context"
 	"testing"
 	"uuid"
 
@@ -81,7 +82,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 // createRole creates a role that is not built in.
-func createRole(ctx SpecContext) role.Role {
+func createRole(ctx context.Context) role.Role {
 	GinkgoHelper()
 	r := role.Role{Name: "role-" + uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

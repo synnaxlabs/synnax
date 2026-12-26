@@ -30,6 +30,8 @@ Policy struct {
         @doc value         "is a human-readable name for the policy."
         @filter
         @index sorted
+        @index sibling
+        @index exempt  internal
         @search
         @validate required
     }

@@ -422,6 +422,7 @@ Symbol struct {
     name    string         {
         @doc value    "is a human-readable name for the symbol."
         @index sorted
+        @index sibling group project
         @search
     }
     data    Spec           {

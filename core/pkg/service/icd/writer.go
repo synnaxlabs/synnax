@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -23,6 +24,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *ICD]
+	named      group.NamedTable[Key, *ICD]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -30,6 +32,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to an ICD whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -46,7 +55,7 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	if err := ic.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(ic).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, ic); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, ic.Key, NewCreateAction(CreatePayload{ICD: *ic}))
@@ -150,7 +159,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return &next, requireKeys(next)
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil

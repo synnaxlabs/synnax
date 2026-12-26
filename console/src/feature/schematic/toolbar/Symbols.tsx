@@ -248,11 +248,10 @@ const DuplicateTo = ({
   const duplicate = async (key: group.Key | undefined) => {
     if (key == null) return;
     if (client == null) throw new DisconnectedError();
-    const copy = await client.schematics.symbols.create({
-      name: `${name} (copy)`,
-      group: key,
-      data: spec,
-    });
+    const copy = await client.schematics.symbols.create(
+      { name: `${name} (copy)`, group: key, data: spec },
+      { renameIfTaken: true },
+    );
     onSelectGroup(key);
     openEdit({ symbolKey: copy.key });
   };

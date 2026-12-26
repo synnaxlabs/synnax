@@ -86,6 +86,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, video.Vi
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.videos.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });

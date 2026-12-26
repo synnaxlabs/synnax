@@ -56,6 +56,7 @@ Base struct {
     name string         {
         @doc value    "is a human-readable name for the certificate."
         @index sorted
+        @index sibling
         @search
     }
     uses resource.ID[]? {

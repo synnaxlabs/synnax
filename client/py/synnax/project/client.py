@@ -34,6 +34,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     projects: list[Project]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -77,32 +78,49 @@ class Client:
         self,
         *,
         name: str,
+        rename_if_taken: bool = ...,
     ) -> Project: ...
 
     @overload
-    def create(self, projects: Project) -> Project: ...
+    def create(
+        self,
+        projects: Project,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Project: ...
 
     @overload
-    def create(self, projects: list[Project]) -> list[Project]: ...
+    def create(
+        self,
+        projects: list[Project],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Project]: ...
 
     def create(
         self,
         projects: Project | list[Project] | None = None,
         *,
         name: str = "",
+        rename_if_taken: bool = False,
     ) -> Project | list[Project]:
         """Create one or more projects.
 
         :param projects: A single project or a list of them. When omitted, a
             project is created from the ``name`` keyword argument.
         :param name: The name of the project to create when ``projects`` is omitted.
+        :param rename_if_taken: Whether a project whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created project, or a list of created projects when ``projects``
             is a list.
         """
         is_single = not isinstance(projects, list)
         if projects is None:
             projects = [Project(name=name)]
-        req = _CreateRequest(projects=normalize(projects))
+        req = _CreateRequest(
+            projects=normalize(projects), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/project/create", req, _CreateResponse)
         return res.projects[0] if is_single else res.projects
 
@@ -157,7 +175,7 @@ class Client:
             "/project/export", _ExportRequest(key=key, encoding=encoding), dest=dest
         )
 
-    def import_(self, source: FilePath) -> Project:
+    def import_(self, source: FilePath, *, rename_if_taken: bool = False) -> Project:
         """Imports a project bundle from a zip archive, streamed from disk.
 
         The Core creates a new project and imports every member in one transaction,
@@ -165,6 +183,9 @@ class Client:
         names the project after the file, with the extension removed.
 
         :param source: The path of the bundle. It must have a ``.zip`` extension.
+        :param rename_if_taken: Whether a project whose name is taken gets the first
+            free number, such as ``"Stand 4 (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created project.
         :raises TooLargeError: If the client, the Core or a proxy refuses the file
             because of its size.
@@ -174,7 +195,10 @@ class Client:
         """
         try:
             return self._file_transport.upload(
-                "/project/import", source, _ImportResponse
+                "/project/import",
+                source,
+                _ImportResponse,
+                params={"rename_if_taken": rename_if_taken},
             ).project
         except RequestTooLarge as e:
             raise TooLargeError(_too_large("file", e)) from e

@@ -90,12 +90,14 @@ func migrateUsers(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) error {
 		byRole[r] = append(byRole[r], u.Key)
 	}
 	if _, ok := byRole[noAccessKey]; ok {
-		if err := cfg.Role.NewWriter(tx, false).Create(ctx, &role.Role{
-			Key:  noAccessKey,
-			Name: "No access",
-			Description: "Grants no permissions. Holds the users that had no role " +
-				"before the upgrade.",
-		}); err != nil {
+		if err := cfg.Role.NewWriter(tx, false).
+			WithRenameIfTaken(true).
+			Create(ctx, &role.Role{
+				Key:  noAccessKey,
+				Name: "No access",
+				Description: "Grants no permissions. Holds the users that had no role " +
+					"before the upgrade.",
+			}); err != nil {
 			return err
 		}
 	}

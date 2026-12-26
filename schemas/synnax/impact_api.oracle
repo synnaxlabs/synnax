@@ -219,6 +219,12 @@ ImportPlanParams struct {
     group    group.Key?                 {
         @doc value "is the group to put the imported record in."
     }
+    rename_if_taken bool = false {
+        @doc value """
+            gives the imported record the first free number, such as "Overview (1)",
+            when its name is taken. Without it, a taken name fails the import.
+        """
+    }
     picks    map<string, impact.Effect> {
         @doc value        """
             maps the text form of the record of an entry to the pick for it.
