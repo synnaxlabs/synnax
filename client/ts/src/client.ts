@@ -585,10 +585,7 @@ export default class Synnax extends framer.Client {
         ...ch.payload,
         path: ch.path,
       }));
-    const retrieveTopLevel = async (
-      names: channel.Name[],
-      project?: project.Lookup,
-    ) => {
+    const retrieveTopLevel = async (names: string[], project?: project.Lookup) => {
       // A name of digits has no '.', so it is the path of a channel in no group. The
       // Core fails a request that names a channel that the caller cannot retrieve, but
       // inside an "and" it leaves the channel out.

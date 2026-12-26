@@ -41,20 +41,12 @@ LocalKey uint20 {
     @py omit
 }
 
-Name = string {
-    @doc value """
-        is a human-readable name for a channel. It can hold any visible text, but no '.'
-        and no invisible character. A name is unique in its group.
-    """
-    @go output "core/pkg/service/channel"
-}
-
 Tombstone struct {
     key     Key          {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name    Name         {
+    name    string       {
         @doc value "is the name of the deleted channel."
     }
     group   group.Key?   {
@@ -86,8 +78,11 @@ Channel struct {
         @go name   "RawKey"
         @key
     }
-    name        Name           {
-        @doc value    "is the human-readable channel name."
+    name        string         {
+        @doc value    """
+            is the human-readable channel name. It can hold any visible text, but no '.'
+            and no invisible character. A name is unique in its group.
+        """
         @index sorted
         @search
     }
@@ -130,7 +125,9 @@ Channel struct {
     action Move = patch.Move
 
     action Rename {
-        name Name
+        name string {
+            @validate required
+        }
 
         @doc value """
             renames the channel.
@@ -179,8 +176,9 @@ APIChannel struct {
         """
         @key
     }
-    name        Name                {
-        @doc value "is the human-readable channel name."
+    name        string              {
+        @doc value         "is the human-readable channel name."
+        @validate required
     }
     leaseholder node.Key = 0 {
         @doc value """

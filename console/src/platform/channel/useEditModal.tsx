@@ -85,7 +85,7 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
   const clearError = (field: Field) =>
     setErrors((prev) => ({ ...prev, [field]: undefined }));
   const handleSave = () => {
-    const parsedName = channel.nameZ.safeParse(name);
+    const parsedName = channel.payloadZ.shape.name.safeParse(name);
     const parsed = Channel.descriptionZ.safeParse(description);
     if (!parsedName.success || !parsed.success) {
       setErrors({

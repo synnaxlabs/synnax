@@ -18,8 +18,6 @@ Key = v0.Key
 
 LocalKey = v0.LocalKey
 
-Name = v0.Name
-
 CommandStatePair = v1.CommandStatePair
 
 Channel struct extends v1.Channel {
@@ -32,6 +30,13 @@ Channel struct extends v1.Channel {
     }
     data_type   telem.DataType {
         @doc value         "is the data type of samples stored in this channel."
+        @validate required
+    }
+    name        string         {
+        @doc value         """
+            is the human-readable channel name. It can hold any visible text, but no '.'
+            and no invisible character. A name is unique in its group.
+        """
         @validate required
     }
 
@@ -93,8 +98,9 @@ Tombstone struct {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name    Name         {
-        @doc value "is the name of the deleted channel."
+    name    string       {
+        @doc value         "is the name of the deleted channel."
+        @validate required
     }
     group   group.Key?   {
         @doc value "is the group of the deleted channel, if any."

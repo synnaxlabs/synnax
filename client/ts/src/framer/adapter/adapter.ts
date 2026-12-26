@@ -416,7 +416,7 @@ export class WriteAdapter {
   }
 
   private async fetchChannel(
-    ch: channel.Key | channel.Name | channel.Payload,
+    ch: channel.Key | string | channel.Payload,
   ): Promise<channel.Payload> {
     // The channel set is fixed between updates, so cached payloads cannot go stale.
     const lookup = typeof ch === "object" ? ch.key : ch;
@@ -432,7 +432,7 @@ export class WriteAdapter {
    * @returns the key of the channel of the writer that lookup names, or null when it
    * names no channel of the writer.
    */
-  private async writerKey(lookup: channel.Name): Promise<channel.Key | null> {
+  private async writerKey(lookup: string): Promise<channel.Key | null> {
     try {
       const { key } = await this.fetchChannel(lookup);
       return this.byKey.has(key) ? key : null;
@@ -442,7 +442,7 @@ export class WriteAdapter {
     }
   }
 
-  private async adaptToKey(k: channel.Key | channel.Name): Promise<channel.Key> {
+  private async adaptToKey(k: channel.Key | string): Promise<channel.Key> {
     if (typeof k === "number") return k;
     const res = await this.fetchChannel(k);
     return res.key;
@@ -454,7 +454,7 @@ export class WriteAdapter {
 
   async adapt(
     columnsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+      channel.Params | Record<channel.Key | string, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<Frame> {
     // Only a channel comes with series, as a record or a frame holds its own data.

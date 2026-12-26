@@ -61,7 +61,7 @@ import {
 export interface Client {
   feed: Pick<framer.Feed, "subscribe" | "firstTime" | "onHistoryChange">;
   channels: {
-    retrieve: (ch: channel.Key | channel.Name) => Promise<channel.Channel>;
+    retrieve: (ch: channel.Key | string) => Promise<channel.Channel>;
     watch: (
       key: channel.Key,
     ) => Pick<query.Live<channel.Channel>, "getCached" | "onChange">;

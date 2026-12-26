@@ -51,7 +51,7 @@ const CALC = new channel.Channel({
 
 const retrieveChannels: ChannelRetriever = async (params) => {
   const wanted = (Array.isArray(params) ? params : [params]) as Array<
-    channel.Key | channel.Name
+    channel.Key | string
   >;
   return [CLOCK, DATA, CALC].filter(
     (ch) => wanted.includes(ch.key) || wanted.includes(ch.name),
@@ -70,7 +70,7 @@ const values = (data: number[], alignment: bigint, clock: number): Series =>
   new Series({ data: new Float64Array(data), alignment, clock });
 
 // read adapts frame as a read of keys.
-const read = async (keys: channel.Key[] | channel.Name[], frame: Frame) =>
+const read = async (keys: channel.Key[] | string[], frame: Frame) =>
   (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
 
 it("should throw NotFoundError for a time that the read did not bring", async () => {
@@ -498,7 +498,7 @@ describe("Frame.time", () => {
     );
   });
 
-  it.each<[channel.Name[]]>([[["time"]], [["d", "time"]]])(
+  it.each<[string[]]>([[["time"]], [["d", "time"]]])(
     "should refuse a read of %s",
     async (names) => {
       await expect(read(names, new Frame())).rejects.toThrow(

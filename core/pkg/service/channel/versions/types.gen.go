@@ -21,10 +21,6 @@ type Key = v3.Key
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v3.LocalKey
 
-// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
-// and no invisible character. A name is unique in its group.
-type Name = v3.Name
-
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = v3.Tombstone

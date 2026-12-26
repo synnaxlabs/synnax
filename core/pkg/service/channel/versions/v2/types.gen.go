@@ -32,10 +32,6 @@ type Key = v1.Key
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v1.LocalKey
 
-// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
-// and no invisible character. A name is unique in its group.
-type Name = v1.Name
-
 // CommandStatePair is the pair of channels that writes to one port.
 type CommandStatePair = v1.CommandStatePair
 
@@ -43,8 +39,9 @@ type CommandStatePair = v1.CommandStatePair
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel struct {
-	// Name is the human-readable channel name.
-	Name Name `json:"name" msgpack:"name"`
+	// Name is the human-readable channel name. It can hold any visible text, but no '.'
+	// and no invisible character. A name is unique in its group.
+	Name string `json:"name" msgpack:"name"`
 	// Leaseholder is the node that holds the lease for this channel and is authorized
 	// to accept writes.
 	Leaseholder node.Key `json:"leaseholder" msgpack:"leaseholder"`
@@ -128,7 +125,7 @@ type Tombstone struct {
 	// Key is the key of the deleted channel.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is the name of the deleted channel.
-	Name Name `json:"name" msgpack:"name"`
+	Name string `json:"name" msgpack:"name"`
 	// Group is the group of the deleted channel, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project of a channel deleted from the top of the project. Absent

@@ -16,8 +16,6 @@ Key = v0.Key
 
 LocalKey = v0.LocalKey
 
-Name = v0.Name
-
 CommandStatePair = v1.CommandStatePair
 
 Tombstone = v2.Tombstone
@@ -32,8 +30,12 @@ Channel struct {
         @go name   "RawKey"
         @key
     }
-    name        Name           {
-        @doc value "is the human-readable channel name."
+    name        string         {
+        @doc value         """
+            is the human-readable channel name. It can hold any visible text, but no '.'
+            and no invisible character. A name is unique in its group.
+        """
+        @validate required
     }
     data_type   telem.DataType {
         @doc value         "is the data type of samples stored in this channel."

@@ -288,7 +288,7 @@ func (s *Service) tombstoneMoves(
 		return nil, nil, err
 	}
 	targets := make([]group.Sibling, len(dead))
-	names := make([]Name, len(dead))
+	names := make([]string, len(dead))
 	for i, t := range dead {
 		targets[i] = folders.placeOf(t.Group, t.Name)
 		names[i] = t.Name

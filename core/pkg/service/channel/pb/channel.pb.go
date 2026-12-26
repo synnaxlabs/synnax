@@ -39,7 +39,8 @@ type Channel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the key of the channel.
 	Key uint32 `protobuf:"varint,1,opt,name=key,proto3" json:"key,omitempty"`
-	// name is the human-readable channel name.
+	// name is the human-readable channel name. It can hold any visible text, but no '.'
+	// and no invisible character. A name is unique in its group.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// data_type is the data type of samples stored in this channel.
 	DataType string `protobuf:"bytes,3,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`

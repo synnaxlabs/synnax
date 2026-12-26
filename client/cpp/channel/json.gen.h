@@ -41,7 +41,7 @@ inline x::json::json CommandStatePair::to_json() const {
 inline Channel Channel::parse(x::json::Parser parser) {
     Channel result{
         .key = parser.field<Key>("key", Key(0)),
-        .name = parser.required_field<Name>("name"),
+        .name = parser.required_field<std::string>("name"),
         .leaseholder = parser.field<::synnax::node::Key>(
             "leaseholder",
             ::synnax::node::Key(0)
@@ -115,7 +115,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<Name>>("name"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
 }
 

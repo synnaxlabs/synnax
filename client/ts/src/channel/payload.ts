@@ -10,13 +10,7 @@
 import { array, math, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import {
-  type Key,
-  type Name,
-  nameZ,
-  type Payload,
-  payloadZ,
-} from "@/channel/types.gen";
+import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
 import { project } from "@/project";
 
 /**
@@ -39,10 +33,10 @@ export const newZ = z.strictObject(
 export type New = z.input<typeof newZ>;
 
 /** A channel as a caller names it: a key, or a path that the Core reads. */
-export type Lookup = Key | Name;
+export type Lookup = Key | string;
 
 /** Zod schema for {@link Lookup}. A string stays a string for the Core to read. */
-export const lookupZ = z.union([z.uint32(), nameZ]);
+export const lookupZ = z.union([z.uint32(), payloadZ.shape.name]);
 
 /** One or many channels, each named by key or by path. */
 export type PrimitiveParams = Lookup | Lookup[];

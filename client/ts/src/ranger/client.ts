@@ -194,7 +194,7 @@ export class Range {
     return await this.rangeClient.retrieve({ parents: [this.key] });
   }
 
-  async read(channel: channel.Key | channel.Name): Promise<Series>;
+  async read(channel: channel.Key | string): Promise<Series>;
   async read(channels: channel.Params): Promise<framer.Frame>;
   async read(channels: channel.Params): Promise<Series | framer.Frame> {
     return await this.frameClient.read(this.timeRange, channels);
@@ -211,7 +211,7 @@ export class Range {
     opts?: framer.WriteOptions,
   ): Promise<void>;
   async write(
-    data: Record<channel.Key | channel.Name, CrudeSeries>,
+    data: Record<channel.Key | string, CrudeSeries>,
     opts?: framer.WriteOptions,
   ): Promise<void>;
 
@@ -225,7 +225,7 @@ export class Range {
    * data is the time of no channel in the write.
    */
   async write(
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
+    channels: channel.Params | Record<channel.Key | string, CrudeSeries>,
     dataOrOpts?: CrudeSeries | CrudeSeries[] | framer.WriteOptions,
     opts?: framer.WriteChannelOptions,
   ): Promise<void> {

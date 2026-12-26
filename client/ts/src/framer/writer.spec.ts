@@ -548,7 +548,7 @@ describe("Writer", () => {
       interface TimeOptions {
         timeGroups?: channel.Params[];
         arrivalTimed?: boolean;
-        timeOf?: channel.Key | channel.Name;
+        timeOf?: channel.Key | string;
       }
 
       // "3" is the text of the key of "source". "1048580" is the key of "keyed", and
