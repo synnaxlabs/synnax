@@ -161,8 +161,8 @@ export interface BrowserProps<N extends BrowserNode> {
   failureMessage: string;
   /** The singular noun for a node, such as "tag". */
   noun: string;
-  /** Says how to use a node that a limit leaves out. */
-  truncatedNote: string;
+  /** Describes a list that stops at a limit: why, and how to use what is not shown. */
+  truncatedDescription: string;
   /** @returns whether the node matches a search, which is in lowercase. */
   matches: (node: N, search: string) => boolean;
   placeholder: string;
@@ -184,7 +184,7 @@ export const Browser = <N extends BrowserNode>({
   name,
   failureMessage,
   noun,
-  truncatedNote,
+  truncatedDescription,
   matches,
   placeholder,
   unmatchedMessage,
@@ -229,7 +229,7 @@ export const Browser = <N extends BrowserNode>({
           variant: "warning",
           name: parent?.name ?? name,
           message: `Showing the first ${strings.count(result.nodes.length, noun)}`,
-          description: `The list stops at a limit. ${truncatedNote}`,
+          description: truncatedDescription,
         });
       store.setItem(result.nodes);
       result.children?.forEach((nodes) => store.setItem(nodes));

@@ -55,9 +55,9 @@ struct Listing {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief reads the data of a handle from connection::Client::open_tags. Leaves out
-/// what the user did not create: system tags, the tags of I/O modules, and names that
-/// start with "__".
+/// @brief reads the data of a handle from connection::Client::open_tags. Lists the tags
+/// of I/O modules, such as "Local:1:I", with the tags that the user created. Leaves out
+/// system tags and names that start with "__".
 /// @returns the tags of the controller and then those of its programs, each by name, or
 /// errors::REFUSED when text is not a list of tags.
 [[nodiscard]] std::pair<Listing, x::errors::Error> parse_tags(const std::string &text);
