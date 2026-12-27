@@ -142,7 +142,7 @@ var _ = Describe("Files of a tree", func() {
 		// An import of an older file moves a space before a paren, and a line
 		// below the variables.
 		It("Should hold the text as the file does", func(ctx SpecContext) {
-			raw := "x := 1\r\n\r\nx => y\nz := abs (2) // Überdruck\n"
+			raw := "x := 1\r\n\r\nx => y\nz := abs (2) // in °C\n"
 			id := MustSucceed(write(
 				ctx, file("arc-automation", raw, ""), inProject(),
 			))
