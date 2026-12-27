@@ -224,5 +224,6 @@ func threeFrom(w *writer.Writer, key channel.Key, first int) frame.Frame {
 	return clockedFrame(
 		w,
 		channel.Keys{key},
-		lo.RangeFrom(telem.TimeStamp(first), 3)...)
+		lo.RangeFrom(telem.TimeStamp(first), 3)...,
+	)
 }

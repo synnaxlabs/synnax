@@ -64,6 +64,8 @@ type storeSpec struct {
 	opened map[string]*writer.Writer
 	// silent holds the writers that stream nothing.
 	silent set.Set[string]
+	// timed holds the writers whose data take the stamps of another channel.
+	timed set.Set[string]
 	// doomed holds the writers whose close fails.
 	doomed set.Set[string]
 	// streamed holds where each write that went to the relay lies.
@@ -84,6 +86,7 @@ func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
 		clock:  timetestutil.NewClock(time.Unix(0, 0)),
 		opened: make(map[string]*writer.Writer),
 		silent: make(set.Set[string]),
+		timed:  make(set.Set[string]),
 		doomed: make(set.Set[string]),
 
 		streamed: make(map[channel.Key][]place),
@@ -111,6 +114,9 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 		}
 	})
 	s.opened[name] = w
+	if cfg.TimeOf != 0 {
+		s.timed.Add(name)
+	}
 	if cfg.Mode == writer.ModePersistOnly {
 		s.silent.Add(name)
 	}
@@ -366,6 +372,23 @@ func failedCommit(name string, err types.GomegaMatcher) storeStep {
 	}}
 }
 
+// laterFailedCommit commits until a sync in the background fails, whose error err the
+// next commit returns.
+func laterFailedCommit(name string, err types.GomegaMatcher) storeStep {
+	return storeStep{text: "commit " + name + " until it fails", call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		var got error
+		Eventually(func() error {
+			_, _, got = s.commit(name)
+			return got
+		}, callLimit).Should(HaveOccurred())
+		Expect(got).To(err)
+	}}
+}
+
 // failedClose closes a writer, and expects err.
 func failedClose(name string, err types.GomegaMatcher) storeStep {
 	return storeStep{text: "close " + name, call: func(
@@ -450,6 +473,10 @@ func spanStep(
 			var res relay.Response
 			Expect(s.db.writes.Outlet()).To(Receive(&res))
 			landed := lo.Without(keys, refused...)
+			if s.timed.Contains(name) {
+				s.expectTimed(name, res.Frame, landed, times)
+				return
+			}
 			Expect(res.Frame.KeysSlice()).To(ConsistOf(
 				slices.Concat(landed, clocksOf(w, lo.Without(landed, keyV))),
 			))
@@ -487,17 +514,70 @@ func (s *storeSpec) expectPlaced(
 	Expect(times).To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(seconds...))))
 	Expect(times[0].AlignmentBounds()).To(Equal(p.bounds))
 	for _, q := range s.streamed[key] {
-		if p.clock != q.clock {
-			continue
-		}
-		if p.writer != q.writer {
+		if p.clock == q.clock && p.writer != q.writer {
 			Expect(p.bounds.Lower.DomainIndex()).
 				ToNot(Equal(q.bounds.Lower.DomainIndex()), "%v and %v", p, q)
 		}
-		Expect(p.bounds.Lower < q.bounds.Upper && q.bounds.Lower < p.bounds.Upper).
+	}
+	s.place(key, p)
+}
+
+// place notes that a write streamed samples of key at p, and expects no earlier one to
+// lie there.
+func (s *storeSpec) place(key channel.Key, p place) {
+	GinkgoHelper()
+	for _, q := range s.streamed[key] {
+		Expect(p.clock == q.clock &&
+			p.bounds.Lower < q.bounds.Upper && q.bounds.Lower < p.bounds.Upper).
 			To(BeFalse(), "%v repeats the alignments of %v", p, q)
 	}
 	s.streamed[key] = append(s.streamed[key], p)
+}
+
+// expectTimed expects fr, a frame that name streamed, to hold the pairs of times of
+// each of keys, whose data take the stamps of another channel. Its clocks are those
+// that the stamps lie on, so the samples of a key can come in several series. Each one
+// lies beside one series of its times, and the frame holds no other times.
+func (s *storeSpec) expectTimed(
+	name string,
+	fr frame.Frame,
+	keys channel.Keys,
+	times []telem.TimeStamp,
+) {
+	GinkgoHelper()
+	want := lo.FlatMap(times, func(t telem.TimeStamp, _ int) []int64 {
+		return []int64{int64(10 * t), int64(10*t + 1)}
+	})
+	clocks := lo.Without(lo.Uniq(fr.KeysSlice()), keys...)
+	beside := make(set.Set[place])
+	for _, key := range keys {
+		var values []int64
+		for _, series := range fr.Get(key).Series {
+			part := series.Unmarshal[int64]()
+			values = append(values, part...)
+			stamps := telem.NewSeriesSecondsTSV(lo.Map(
+				part,
+				func(v int64, _ int) telem.TimeStamp { return telem.TimeStamp(v) },
+			)...)
+			at := lo.Filter(clocks, func(clock channel.Key, _ int) bool {
+				return slices.ContainsFunc(
+					fr.Get(clock).Series,
+					func(t telem.Series) bool {
+						return t.AlignmentBounds() == series.AlignmentBounds() &&
+							slices.Equal(t.Data, stamps.Data)
+					},
+				)
+			})
+			Expect(at).To(HaveLen(1), "the clocks beside %v", part)
+			p := place{writer: name, clock: at[0], bounds: series.AlignmentBounds()}
+			s.place(key, p)
+			beside.Add(p)
+		}
+		Expect(values).To(Equal(want))
+	}
+	Expect(beside).To(HaveLen(lo.SumBy(clocks, func(clock channel.Key) int {
+		return len(fr.Get(clock).Series)
+	})))
 }
 
 // failedOpen opens a writer, and expects err.

@@ -463,20 +463,23 @@ var _ = Describe("Data at the stamps of a source", func() {
 				)
 			}
 			if syncs {
-				// The session syncs at its next commit.
-				steps = append(steps, advanceStep(2*telem.Hour))
+				steps = append(
+					steps,
+					advanceStep(2*telem.Hour),
+					laterFailedCommit("d", tookBack),
+				)
+			} else {
+				// It has nothing left to commit, and no sync has met the loss.
+				steps = append(steps, commitStep("d", after(11), true))
 			}
-			steps = append(
-				steps,
-				failedCommit("d", tookBack),
-				failedClose("d", tookBack),
-			)
+			steps = append(steps, failedClose("d", tookBack))
 			if again {
 				steps = append(steps, closeStep("again").syncs(source))
 				s.play(
 					ctx,
 					s.visible,
-					append(steps, goesOn(source+" | 20", "B 20")...)...)
+					append(steps, goesOn(source+" | 20", "B 20")...)...,
+				)
 				return
 			}
 			s.play(ctx, s.visible, append(steps, goesOn("A 20", "B 20")...)...)
@@ -654,7 +657,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			gone, kept := lo.FilterReject(olds, func(t telem.TimeStamp, _ int) bool {
 				return t%2 == 0
 			})
-			ends := make(chan error, 3)
+			ends, deleted := make(chan error, 2), make(chan error, 1)
 			go func() {
 				var err error
 				for _, second := range gone {
@@ -665,7 +668,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 						(second*telem.SecondTS).SpanRange(telem.Second),
 					))
 				}
-				ends <- err
+				deleted <- err
 			}()
 			wantA, wantB := slices.Clone(kept), slices.Clone(kept)
 			for i := range stretches {
@@ -732,7 +735,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 					Eventually(ends, 30*time.Second).Should(Receive(BeNil()))
 				}
 			}
-			Eventually(ends, 30*time.Second).Should(Receive(BeNil()))
+			Eventually(deleted, 30*time.Second).Should(Receive(BeNil()))
 			s.afterCrash(ctx, func(ts *cesium.DB) {
 				GinkgoHelper()
 				expectSeconds(ctx, ts, keyA, wantA)
