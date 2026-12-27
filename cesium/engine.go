@@ -883,7 +883,7 @@ func (e *engine) scanSegments(
 		}
 	}
 	for _, p := range parts {
-		err := scanPart(e.ckpt.Cache(), p, keys, chs, f)
+		err := e.ckpt.Cache().Scan(p, killsIn(p, keys, chs), f)
 		if err == nil {
 			continue
 		}
@@ -894,18 +894,6 @@ func (e *engine) scanSegments(
 		unread(p, chs)
 	}
 	return nil
-}
-
-// scanPart calls f with each live record of p, a part, of keys, in rising order, whose
-// loaded Channels chs hold.
-func scanPart(
-	c *checkpoint.Cache,
-	p state.Part,
-	keys []ChannelKey,
-	chs []*state.Channel,
-	f func(key ChannelKey, record state.Segment),
-) error {
-	return c.Scan(p, killsIn(p, keys, chs), f)
 }
 
 // orphansOf runs the orphan pass in the directory of key. It removes each segment file

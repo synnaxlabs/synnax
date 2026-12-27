@@ -253,7 +253,7 @@ func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error 
 			record.Part = p.ID
 			records[key] = append(records[key], record)
 		}
-		err := scanPart(rp.ckpt.Cache(), p, keys, chs, add)
+		err := rp.ckpt.Cache().Scan(p, killsIn(p, keys, chs), add)
 		if bad, ok := errors.AsType[checkpoint.PartError](err); ok {
 			name, aside, nameErr := rp.partFile(p.ID)
 			if nameErr != nil {
