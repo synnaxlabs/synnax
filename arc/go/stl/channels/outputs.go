@@ -78,7 +78,7 @@ func newOutputs(digests []Digest, groups []Group) outputs {
 func (o *outputs) output(key uint32) *output {
 	out := o.byKey[key]
 	if out == nil {
-		out = &output{Digest: Digest{Key: key}}
+		out = &output{Key: key}
 		o.byKey[key] = out
 	}
 	return out
@@ -445,12 +445,12 @@ func (d Digest) text() string {
 
 // markPosition records how many body writes came before a timestamped write.
 func (out *output) markPosition() {
-	body, pos := int(out.body.Len()), out.positions
-	if body == 0 || len(pos) > 0 && pos[len(pos)-1].body == body {
+	body, n := int(out.body.Len()), len(out.positions)
+	if body == 0 || n > 0 && out.positions[n-1].body == body {
 		return
 	}
 	out.positions = append(
-		pos,
+		out.positions,
 		position{body: body, stamped: int(out.group.times.Len())},
 	)
 }
