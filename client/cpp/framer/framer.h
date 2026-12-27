@@ -733,10 +733,11 @@ public:
     /// call. Call close() after it.
     void cancel() const;
 
-    /// @brief blocks until the stream ends or the Core sends an error. It only reads,
-    /// so close still finishes the stream and returns why it ended. It may run on a
-    /// second thread while one other thread calls the other methods. A commit or a
-    /// set_authority with ack then gets its response through it.
+    /// @brief blocks until the stream ends or the Core sends an error. It reads the
+    /// stream and answers each echo request of the Core, so close still finishes the
+    /// stream and returns why it ended. It may run on a second thread while one other
+    /// thread calls the other methods. A commit or a set_authority with ack then gets
+    /// its response through it.
     void wait();
 
 private:
