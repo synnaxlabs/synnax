@@ -24,10 +24,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // createChannel creates a channel with name in the folder in. It stores its samples
@@ -186,6 +188,129 @@ var _ = Describe("Tree of channels", func() {
 			To(Succeed())
 		return channels, calculations
 	}
+
+	Context("in a copy of the project", func() {
+		// copyTo makes the project of files on to.
+		copyTo := func(
+			ctx SpecContext, to core, files map[string]string,
+		) (session.Copy, error) {
+			copier := copierOf(to)
+			read, err := copier.ReadProject(files)
+			if err != nil {
+				return session.Copy{}, err
+			}
+			var made session.Copy
+			err = to.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				made, err = copier.CreateProject(
+					ctx, tx, read, session.CopyOptions{RenameIfTaken: true},
+				)
+				return err
+			})
+			return made, err
+		}
+		exported := func(
+			ctx SpecContext, on core, key project.Key,
+		) map[string]string {
+			GinkgoHelper()
+			files, _ := MustSucceed2(copierOf(on).Export(ctx, on.db, key, nil))
+			return contents(files)
+		}
+		// createSite makes the global channel that the calculations of stand read.
+		createSite := func(ctx SpecContext, on core) {
+			GinkgoHelper()
+			site := on.createGroup(ctx, group.Group{
+				Name: "Site", Scope: resource.TypeChannel,
+			})
+			power := on.createGroup(ctx, group.Group{
+				Name:   "power",
+				Scope:  resource.TypeChannel,
+				Parent: new(site.ResourceID()),
+			})
+			on.createChannel(ctx, "meter_01_kw", telem.Float32T, power, nil, nil)
+		}
+		const pressure = "projects/stand_3/channels/pressure/channels.json"
+
+		It("Should make each channel and calculation, and link the views to them", func(
+			ctx SpecContext,
+		) {
+			fill(ctx)
+			channels, _ := stored(ctx)
+			drop := MustBeOK(lo.Find(
+				channels,
+				func(ch channel.Channel) bool { return ch.Name == "drop" },
+			))
+			l := log.Log{
+				Name:     "Events",
+				Project:  &stand.Key,
+				Channels: []log.ChannelEntry{{Channel: drop.Key()}},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Log.NewWriter(tx).Create(ctx, &l)
+			})
+			files := exported(ctx, c, stand.Key)
+			Expect(files).To(HaveKeyWithValue(
+				"projects/stand_3/logs/events.json",
+				ContainSubstring(`"pressure.drop"`),
+			))
+			next := openCore(ctx)
+			createSite(ctx, next)
+			made := MustSucceed(copyTo(ctx, next, files))
+			Expect(made.Unmatched).To(BeEmpty())
+			Expect(exported(ctx, next, made.Project.Key)).To(Equal(files))
+		})
+
+		It("Should make a second project on the same Core with channels of its own",
+			func(ctx SpecContext) {
+				fill(ctx)
+				before, _ := stored(ctx)
+				made := MustSucceed(copyTo(ctx, c, exported(ctx, c, stand.Key)))
+				after, _ := stored(ctx)
+				added, _ := lo.Difference(after, before)
+				Expect(added).To(HaveLen(5))
+				Expect(added).To(HaveEach(
+					HaveField("Project", PointTo(Equal(made.Project.Key))),
+				))
+			})
+
+		It("Should refuse a global channel that is not on the Core", func(
+			ctx SpecContext,
+		) {
+			fill(ctx)
+			Expect(copyTo(ctx, openCore(ctx), exported(ctx, c, stand.Key))).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						pressure+": channels.0.calculation.expression",
+					)),
+					MatchError(ContainSubstring("Site.power.meter_01_kw")),
+				))
+		})
+
+		It("Should refuse a folder whose name a global one holds, since text names it",
+			func(ctx SpecContext) {
+				fill(ctx)
+				next := openCore(ctx)
+				createSite(ctx, next)
+				next.createGroup(ctx, group.Group{
+					Name: "pressure", Scope: resource.TypeChannel,
+				})
+				Expect(copyTo(ctx, next, exported(ctx, c, stand.Key))).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(`"pressure"`)),
+					))
+			})
+
+		It("Should refuse a file with a global channel", func(ctx SpecContext) {
+			files := exported(ctx, c, stand.Key)
+			files["channels/channels.json"] = `{"version":3,"type":"channel",` +
+				`"channels":[{"name":"pt_01","data_type":"float32","virtual":true}]}`
+			Expect(copyTo(ctx, c, files)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("channels/channels.json")),
+			))
+		})
+	})
 
 	It("Should leave out the channels that the Core keeps", func(ctx SpecContext) {
 		channels, calculations := stored(ctx)

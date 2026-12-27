@@ -11,10 +11,12 @@ package calculation_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -315,6 +317,76 @@ var _ = Describe("ImEx", func() {
 				"data_type": "float32"
 			}`, "expression"),
 		)
+	})
+
+	Describe("ImportOrder", func() {
+		// order creates the output of each calculation of calcs, a name and an
+		// expression, and returns the names in the order of their writes.
+		order := func(ctx SpecContext, calcs ...[2]string) []string {
+			GinkgoHelper()
+			files := make([]calculation.ImportFile, len(calcs))
+			for i, c := range calcs {
+				output(ctx, channel.Channel{Name: c[0], Group: &folder.Key})
+				files[i] = calculation.ImportFile{
+					Envelope: read(fmt.Sprintf(
+						`{"version":0,"type":"calculation","name":%q,`+
+							`"data_type":"float32","expression":%q}`, c[0], c[1],
+					)),
+					Options: imex.ImportOptions{Tree: true, Group: &folder.Key},
+				}
+			}
+			at := MustSucceed(svc.ImportOrder(ctx, node.DB, files))
+			return lo.Map(at, func(i, _ int) string { return calcs[i][0] })
+		}
+
+		It("Should put each calculation after those that it reads", func(
+			ctx SpecContext,
+		) {
+			Expect(order(
+				ctx,
+				[2]string{"a", "return pressure.b + pressure.c"},
+				[2]string{"b", "return pressure.c * 2"},
+				[2]string{"c", "return supply * 2"},
+				[2]string{"d", "return supply * 3"},
+			)).To(Equal([]string{"c", "b", "a", "d"}))
+		})
+
+		It("Should put a calculation after the one that resets it", func(
+			ctx SpecContext,
+		) {
+			output(ctx, channel.Channel{Name: "a", Group: &folder.Key})
+			reset := output(ctx, channel.Channel{Name: "b", Group: &folder.Key})
+			opts := imex.ImportOptions{Tree: true, Group: &folder.Key}
+			Expect(svc.ImportOrder(ctx, node.DB, []calculation.ImportFile{
+				{Options: opts, Envelope: read(fmt.Sprintf(
+					`{"version":0,"type":"calculation","name":"a",`+
+						`"data_type":"float32","expression":"return supply",`+
+						`"operations":[{"type":"max","reset":%d}]}`, reset.Key(),
+				))},
+				{Options: opts, Envelope: read(
+					`{"version":0,"type":"calculation","name":"b",` +
+						`"data_type":"float32","expression":"return supply"}`,
+				)},
+			})).To(Equal([]int{1, 0}))
+		})
+
+		It("Should return each calculation that cannot be written", func(
+			ctx SpecContext,
+		) {
+			Expect(order(
+				ctx,
+				[2]string{"a", "return pressure.b"},
+				[2]string{"b", "return pressure.a"},
+				[2]string{"c", "return ("},
+				[2]string{"d", "return pressure.none"},
+			)).To(ConsistOf("a", "b", "c", "d"))
+			Expect(svc.ImportOrder(ctx, node.DB, []calculation.ImportFile{
+				{Envelope: read(double), Options: imex.ImportOptions{Tree: true}},
+				{Envelope: read(
+					`{"version":0,"type":"calculation","name":"double"}`,
+				)},
+			})).To(ConsistOf(0, 1))
+		})
 	})
 
 	Describe("Update", func() {

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -72,6 +73,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Calculation finds the order in which an import makes the calculations.
+	//
+	// [REQUIRED]
+	Calculation *calculation.Service
 	// Arc stores the Arc directories of an imported project.
 	//
 	// [REQUIRED]
@@ -104,6 +109,7 @@ func (c Config) Override(other Config) Config {
 	c.Panel = override.Nil(c.Panel, other.Panel)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Arc = override.Nil(c.Arc, other.Arc)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Status = override.Nil(c.Status, other.Status)
@@ -121,6 +127,7 @@ func (c Config) Validate() error {
 	v.NotNil("panel", c.Panel)
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("calculation", c.Calculation)
 	v.NotNil("arc", c.Arc)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
@@ -141,13 +148,14 @@ func NewService(cfgs ...Config) (*Service, error) {
 		return nil, err
 	}
 	copier, err := session.NewCopier(session.CopierConfig{
-		ImEx:     cfg.ImEx,
-		Channel:  cfg.Channel,
-		Resource: cfg.Resource,
-		Project:  cfg.Project,
-		Group:    cfg.Group,
-		Arc:      cfg.Arc,
-		Task:     cfg.Task,
+		ImEx:        cfg.ImEx,
+		Channel:     cfg.Channel,
+		Calculation: cfg.Calculation,
+		Resource:    cfg.Resource,
+		Project:     cfg.Project,
+		Group:       cfg.Group,
+		Arc:         cfg.Arc,
+		Task:        cfg.Task,
 	})
 	if err != nil {
 		return nil, err

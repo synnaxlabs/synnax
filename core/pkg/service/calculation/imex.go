@@ -14,14 +14,17 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -144,6 +147,81 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		return ResourceID(c.Key), nil
 	}, nil
+}
+
+// ImportFile is the file of a calculation in a tree, and the options of its import.
+type ImportFile struct {
+	Envelope imex.Envelope
+	Options  imex.ImportOptions
+}
+
+// ImportOrder returns the indexes of files in the order in which the writes that Decode
+// returns for them succeed: each calculation after those of files that it reads. The
+// channels of files must exist in tx. The place of a calculation that is not valid, or
+// that reads itself through others, means nothing, and its write returns the error.
+func (s *Service) ImportOrder(
+	ctx context.Context,
+	tx gorp.Tx,
+	files []ImportFile,
+) ([]int, error) {
+	var (
+		reads    = make([][]channel.Key, len(files))
+		byOutput = make(map[channel.Key]int, len(files))
+		analyzer = s.NewWriter(tx).newAnalyzer()
+	)
+	for i, f := range files {
+		c, output, err := s.importedAt(ctx, tx, f)
+		if errors.Is(err, validate.ErrValidation) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		byOutput[output.Key()] = i
+		result, err := analyzer.AnalyzeExpression(
+			ctx, output, c.Expression, compiler.HasDerivative(c.Operations),
+		)
+		if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		reads[i] = slices.Concat(result.Deps, resets(c.Operations))
+	}
+	order := make([]int, 0, len(files))
+	seen := make(set.Set[int], len(files))
+	var add func(i int)
+	add = func(i int) {
+		if seen.Contains(i) {
+			return
+		}
+		seen.Add(i)
+		for _, read := range reads[i] {
+			if j, ok := byOutput[read]; ok {
+				add(j)
+			}
+		}
+		order = append(order, i)
+	}
+	for i := range files {
+		add(i)
+	}
+	return order, nil
+}
+
+// importedAt returns the calculation that f holds, and its output.
+func (s *Service) importedAt(
+	ctx context.Context,
+	tx gorp.Tx,
+	f ImportFile,
+) (Calculation, channel.Channel, error) {
+	c, err := versions.DecodeImExEnvelope(ctx, f.Envelope)
+	if err != nil {
+		return Calculation{}, channel.Channel{}, err
+	}
+	output, err := s.outputAt(ctx, tx, f.Envelope.Name, f.Options)
+	return c, output, err
 }
 
 // outputAt returns the channel with name at the place of opts.

@@ -57,22 +57,23 @@ func TestBundle(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db          *gorp.DB
-	channelSvc  *channel.Service
-	resourceSvc *resource.Service
-	svc         *bundle.Service
-	groupSvc    *group.Service
-	colorSvc    *color.Service
-	panelSvc    *panel.Service
-	logSvc      *log.Service
-	imexSvc     *imex.Service
-	taskSvc     *task.Service
-	arcSvc      *arc.Service
-	rackSvc     *rack.Service
-	statusSvc   *status.Service
-	testRack    rack.Rack
-	projectSvc  *project.Service
-	tx          gorp.Tx
+	db             *gorp.DB
+	channelSvc     *channel.Service
+	calculationSvc *calculation.Service
+	resourceSvc    *resource.Service
+	svc            *bundle.Service
+	groupSvc       *group.Service
+	colorSvc       *color.Service
+	panelSvc       *panel.Service
+	logSvc         *log.Service
+	imexSvc        *imex.Service
+	taskSvc        *task.Service
+	arcSvc         *arc.Service
+	rackSvc        *rack.Service
+	statusSvc      *status.Service
+	testRack       rack.Rack
+	projectSvc     *project.Service
+	tx             gorp.Tx
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -140,19 +141,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Group: groupSvc,
 		})),
 	}))
-	arcSvc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-		DB:         db,
-		Table:      arcTable,
-		Channel:    channelSvc,
-		Group:      groupSvc,
-		Task:       taskSvc,
-		MatchTasks: arcTaskSvc.MatchArcs,
-		Status:     statusSvc,
-		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+	calculationSvc = MustOpen(
+		calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channelSvc,
-		})),
-		ImEx: imexSvc,
+		}),
+	)
+	Expect(imexSvc.RegisterImportExporter(calculationSvc)).To(Succeed())
+	arcSvc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+		DB:          db,
+		Table:       arcTable,
+		Channel:     channelSvc,
+		Group:       groupSvc,
+		Task:        taskSvc,
+		MatchTasks:  arcTaskSvc.MatchArcs,
+		Status:      statusSvc,
+		Calculation: calculationSvc,
+		ImEx:        imexSvc,
 	}))
 	StartRun(arcSvc.Run)
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
@@ -169,6 +174,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:          arcSvc.Resources(),
 			resource.TypeArcDirectory: arcSvc.DirectoryResources(),
+			resource.TypeCalculation:  calculationSvc.Resources(),
 			resource.TypeChannel:      channelSvc.Resources(),
 			resource.TypeColor:        colorSvc.Resources(),
 			resource.TypeGroup:        groupSvc.Resources(),
@@ -184,16 +190,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		},
 	}))
 	svc = MustSucceed(bundle.NewService(bundle.Config{
-		Resource: resourceSvc,
-		Project:  projectSvc,
-		Group:    groupSvc,
-		Panel:    panelSvc,
-		ImEx:     imexSvc,
-		Channel:  channelSvc,
-		Arc:      arcSvc,
-		Task:     taskSvc,
-		Status:   statusSvc,
-		DB:       db,
+		Resource:    resourceSvc,
+		Project:     projectSvc,
+		Group:       groupSvc,
+		Panel:       panelSvc,
+		ImEx:        imexSvc,
+		Channel:     channelSvc,
+		Calculation: calculationSvc,
+		Arc:         arcSvc,
+		Task:        taskSvc,
+		Status:      statusSvc,
+		DB:          db,
 	}))
 })
 

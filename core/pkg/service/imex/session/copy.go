@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -39,8 +40,11 @@ import (
 )
 
 // copyTypes are the types of the records of a project that a copy holds. A file of a
-// type names no record of a type after it. A schematic can name another one.
+// type names no record of a type after it. A schematic can name another one, and so can
+// a calculation.
 var copyTypes = []resource.Type{
+	resource.TypeChannel,
+	resource.TypeCalculation,
 	resource.TypeColor,
 	resource.TypeEnumeration,
 	resource.TypeSchematicSymbol,
@@ -55,12 +59,21 @@ var copyTypes = []resource.Type{
 	resource.TypePanel,
 }
 
+// writtenTypes are the types that have files of their own in a copy. The file of a
+// channel holds its calculation.
+var writtenTypes = without(copyTypes, resource.TypeCalculation)
+
 // carriedTypes are the types of the global records that a copy of a project holds when
-// a file of the copy names them, in the order of copyTypes. No file names a panel.
-var carriedTypes = slices.DeleteFunc(
-	slices.Clone(copyTypes),
-	func(t resource.Type) bool { return t == resource.TypePanel },
-)
+// a file of the copy names them, in the order of copyTypes. No file names a panel. A
+// copy holds no global channel, since a new channel has no samples and nothing writes
+// it.
+var carriedTypes = without(writtenTypes, resource.TypePanel, resource.TypeChannel)
+
+func without(types []resource.Type, left ...resource.Type) []resource.Type {
+	return slices.DeleteFunc(slices.Clone(types), func(t resource.Type) bool {
+		return slices.Contains(left, t)
+	})
+}
 
 // CopierConfig is the configuration for creating a Copier.
 type CopierConfig struct {
@@ -72,6 +85,10 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Calculation finds the order in which a copy makes the calculations.
+	//
+	// [REQUIRED]
+	Calculation *calculation.Service
 	// Resource finds the records that the files name.
 	//
 	// [REQUIRED]
@@ -100,6 +117,7 @@ var _ config.Config[CopierConfig] = CopierConfig{}
 func (c CopierConfig) Override(other CopierConfig) CopierConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Resource = override.Nil(c.Resource, other.Resource)
 	c.Project = override.Nil(c.Project, other.Project)
 	c.Group = override.Nil(c.Group, other.Group)
@@ -113,6 +131,7 @@ func (c CopierConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("calculation", c.Calculation)
 	v.NotNil("resource", c.Resource)
 	v.NotNil("project", c.Project)
 	v.NotNil("group", c.Group)
@@ -163,7 +182,7 @@ func (c *Copier) Export(
 		}
 		files = append(files, header)
 	}
-	inProject, err := proj.Files(copyTypes...)
+	inProject, err := proj.Files(writtenTypes...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -377,13 +396,14 @@ type Unmatched struct {
 // CreateProject makes a new project from files in tx. A global record of files that
 // this Core has at the same path is not made again, and a built-in one never is, also
 // when it has another name here. Any other becomes a record of the new project. A
-// record or a folder gets a free name when a global one holds its name, but an Arc and
-// its directory do not, since the text of an Arc names them. CreateProject returns a
-// validation error that lists every channel path that matches no channel. A link to a
-// record that no copy brings, such as a device or a secret, stays empty when this Core
-// has no such record, and the Copy lists it. A tab of a panel with such a link is left
-// out. No new Arc has a task, so none can start before a person deploys it, and the
-// Copy lists each Arc whose file has one as a link to a rack. A new task keeps auto
+// record or a folder gets a free name when a global one holds its name, but an Arc, a
+// channel, and their folders do not, since the text of an Arc or of a calculation names
+// them. CreateProject returns a validation error that lists every channel path that
+// matches no channel of files or of this Core. A new channel has no samples. A link to
+// a record that no copy brings, such as a device or a secret, stays empty when this
+// Core has no such record, and the Copy lists it. A tab of a panel with such a link is
+// left out. No new Arc has a task, so none can start before a person deploys it, and
+// the Copy lists each Arc whose file has one as a link to a rack. A new task keeps auto
 // start, unless a task that this Core had before starts on one of its devices.
 func (c *Copier) CreateProject(
 	ctx context.Context,
@@ -413,11 +433,14 @@ func (c *Copier) CreateProject(
 		return Copy{}, err
 	}
 	recs := slices.Concat(missing, files.records)
-	if err = w.checkChannels(recs); err != nil {
-		return Copy{}, err
-	}
 	for _, t := range copyTypes {
 		if err = w.create(t, recs); err != nil {
+			return Copy{}, err
+		}
+		if t != resource.TypeChannel {
+			continue
+		}
+		if err = w.checkChannels(recs); err != nil {
 			return Copy{}, err
 		}
 	}
@@ -588,10 +611,14 @@ func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
 		wrong  []error
 		halves []half
 	)
-	for _, rec := range recs {
-		if rec.typ != t {
-			continue
+	recs = lo.Filter(recs, func(r fileRecord, _ int) bool { return r.typ == t })
+	if t == resource.TypeCalculation {
+		var err error
+		if recs, err = w.inOrder(recs); err != nil {
+			return err
 		}
+	}
+	for _, rec := range recs {
 		id, whole, err := w.createOne(rec)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return rec.at(err)
@@ -623,6 +650,25 @@ func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
 		}
 	}
 	return nil
+}
+
+// inOrder returns the calculations calcs, each one after those that it reads.
+func (w *copyWriter) inOrder(calcs []fileRecord) ([]fileRecord, error) {
+	files := make([]calculation.ImportFile, len(calcs))
+	for i, rec := range calcs {
+		opts, err := w.options(rec, nil)
+		if err != nil {
+			return nil, err
+		}
+		files[i] = calculation.ImportFile{
+			Envelope: rec.env.WithDecodeOptions(w.imp.options), Options: opts,
+		}
+	}
+	order, err := w.cfg.Calculation.ImportOrder(w.ctx, w.tx, files)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(order, func(at, _ int) fileRecord { return calcs[at] }), nil
 }
 
 // createOne makes the record of rec. It leaves out each link to a record of its own
@@ -725,6 +771,23 @@ func (w *copyWriter) write(
 	env imex.Envelope,
 	at *resource.ID,
 ) (resource.ID, error) {
+	opts, err := w.options(rec, at)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	write, err := w.imp.Decode(env, rec.file)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	return write(w.ctx, w.tx, opts)
+}
+
+// options returns the options of the write of rec to the record at, or to a new one
+// when at is nil. It makes each folder of rec that is not there yet.
+func (w *copyWriter) options(
+	rec fileRecord,
+	at *resource.ID,
+) (imex.ImportOptions, error) {
 	opts := imex.ImportOptions{
 		Parent:        w.out.Project.ResourceID(),
 		Tree:          true,
@@ -734,13 +797,9 @@ func (w *copyWriter) write(
 		Allows:        w.opts.Allows,
 	}
 	if err := w.place(rec, &opts); err != nil {
-		return resource.ID{}, err
+		return imex.ImportOptions{}, err
 	}
-	write, err := w.imp.Decode(env, rec.file)
-	if err != nil {
-		return resource.ID{}, err
-	}
-	return write(w.ctx, w.tx, opts)
+	return opts, nil
 }
 
 // withoutTask returns env, the file of the Arc of rec, without the settings of its
@@ -853,6 +912,9 @@ func (w *copyWriter) place(rec fileRecord, opts *imex.ImportOptions) error {
 		return err
 	}
 	scope := group.ScopeOf(rec.typ)
+	if rec.typ == resource.TypeCalculation {
+		scope = group.ScopeOf(resource.TypeChannel)
+	}
 	if scope == "" {
 		return errors.Wrapf(
 			validate.ErrValidation, "a %s cannot be in a folder", rec.typ,
@@ -881,7 +943,9 @@ func (w *copyWriter) group(
 			return resource.ID{}, err
 		}
 		g := group.Group{Name: name, Scope: scope, Parent: &parent}
-		err = w.cfg.Group.NewWriter(w.tx).WithRenameIfTaken(true).Create(w.ctx, &g)
+		err = w.cfg.Group.NewWriter(w.tx).
+			WithRenameIfTaken(scope != resource.TypeChannel).
+			Create(w.ctx, &g)
 		return g.ResourceID(), err
 	})
 }

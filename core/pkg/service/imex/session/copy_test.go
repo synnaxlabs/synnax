@@ -46,21 +46,23 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+func copierOf(c core) *session.Copier {
+	GinkgoHelper()
+	return MustSucceed(session.NewCopier(session.CopierConfig{
+		ImEx:        c.ImEx,
+		Channel:     c.Channel,
+		Calculation: c.Calculation,
+		Resource:    c.Resource,
+		Project:     c.Project,
+		Group:       c.Group,
+		Arc:         c.Arc,
+		Task:        c.Task,
+	}))
+}
+
 var _ = Describe("Copier", func() {
 	var c core
 	BeforeEach(func(ctx SpecContext) { c = openCore(ctx) })
-	copierOf := func(of core) *session.Copier {
-		GinkgoHelper()
-		return MustSucceed(session.NewCopier(session.CopierConfig{
-			ImEx:     of.ImEx,
-			Channel:  of.Channel,
-			Resource: of.Resource,
-			Project:  of.Project,
-			Group:    of.Group,
-			Arc:      of.Arc,
-			Task:     of.Task,
-		}))
-	}
 	export := func(ctx SpecContext, of core, key project.Key) map[string]string {
 		GinkgoHelper()
 		files, _ := MustSucceed2(copierOf(of).Export(ctx, of.db, key, nil))
@@ -290,6 +292,7 @@ var _ = Describe("Copier", func() {
 			Expect(session.NewCopier()).Error().To(SatisfyAll(
 				MatchError(ContainSubstring("imex")),
 				MatchError(ContainSubstring("channel")),
+				MatchError(ContainSubstring("calculation")),
 				MatchError(ContainSubstring("resource")),
 				MatchError(ContainSubstring("project")),
 				MatchError(ContainSubstring("group")),
