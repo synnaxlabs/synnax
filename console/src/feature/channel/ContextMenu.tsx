@@ -59,11 +59,14 @@ export const ContextMenu = ({
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
-  const channels =
-    PChannel.useResultMultiple({
-      where: { key: { in: keys } },
-      includePath: true,
-    }).data ?? [];
+  const { data = [] } = PChannel.useResultMultiple({
+    where: { key: { in: keys } },
+    includePath: true,
+  });
+  // The Core answers in its own order, and a copy or a plot follows that of the keys.
+  const places = new Map(keys.map((key, i) => [key, i]));
+  const placeOf = ({ key }: channel.Channel): number => places.get(key) ?? keys.length;
+  const channels = data.toSorted((a, b) => placeOf(a) - placeOf(b));
   const ids = channel.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);

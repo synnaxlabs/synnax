@@ -293,7 +293,7 @@ describe("Channel.ContextMenu", () => {
   });
 
   describe("Copy", () => {
-    it("should copy the paths and the code of every channel", async () => {
+    it("should copy the paths and the code of every channel, in the order of the keys", async () => {
       const writeText = stubClipboardWriteText();
       const folder = await createChannelGroup(client);
       const channels = await Promise.all([
@@ -302,8 +302,11 @@ describe("Channel.ContextMenu", () => {
       ]);
       const keys = channels.map(({ key }) => key);
       await client.channels.setGroup(keys, folder.key);
+      // The Core answers in the order of the keys as numbers.
+      channels.sort((a, b) => b.key - a.key);
       const [a, b] = channels.map(({ name }) => `${folder.name}.${name}`);
-      await renderResourceMenu(<Channel.ContextMenu keys={keys} />, { client });
+      const shown = channels.map(({ key }) => key);
+      await renderResourceMenu(<Channel.ContextMenu keys={shown} />, { client });
       await screen.findByText("Copy");
       const copy = await openSubmenu("Copy");
       fireEvent.click(within(copy).getByText("Paths"));
