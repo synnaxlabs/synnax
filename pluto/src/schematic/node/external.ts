@@ -38,6 +38,12 @@ export {
   type DimensionKey,
   dimensionsOf,
 } from "@/schematic/node/symbol/dimensions";
+export {
+  beginEdit,
+  type Edit,
+  type Measurement,
+  measurementsOf,
+} from "@/schematic/node/symbol/measurements";
 export * from "@/schematic/node/Thumbnail";
 export * from "@/schematic/node/valves";
 export { Coil } from "@/schematic/node/vessels/coil";
