@@ -427,21 +427,22 @@ var _ = Describe("Paths", Ordered, func() {
 })
 
 var _ = Describe("Path reads", func() {
-	It("Should read no channel record for a path line with an empty in", func(
-		ctx SpecContext,
-	) {
-		x := openFixture(ctx)
-		ch := x.createIn(ctx, UniqueChannelName(), nil)
-		corrupt[channel.Channel](ctx, x.db, ch.Key())
-		for _, w := range []channel.Where{
-			{Name: &filter.String{In: []string{}}},
-			{Key: &filter.Set[channel.Key]{In: []channel.Key{}}},
-			{Path: &filter.Set[string]{In: []string{}}},
-		} {
+	DescribeTable("Should read no channel record for a line with an empty in",
+		func(ctx SpecContext, w channel.Where) {
+			x := openFixture(ctx)
+			ch := x.createIn(ctx, UniqueChannelName(), nil)
+			corrupt[channel.Channel](ctx, x.db, ch.Key())
 			none := MustSucceed(channel.MatchWhere(w))
 			Expect(x.keysAt(ctx, x.db, none)).To(BeEmpty())
-		}
-	})
+		},
+		Entry("of names", channel.Where{Name: &filter.String{In: []string{}}}),
+		Entry("of keys", channel.Where{
+			Key: &filter.Set[channel.Key]{In: []channel.Key{}},
+		}),
+		Entry("of paths", channel.Where{
+			Path: &filter.Set[string]{In: []string{}},
+		}),
+	)
 })
 
 // namesake returns a virtual channel named pt_01 with localKey in the folder g.
