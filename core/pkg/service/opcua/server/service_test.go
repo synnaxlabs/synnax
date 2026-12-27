@@ -119,7 +119,6 @@ var _ = Describe("Service", func() {
 				cfg := server.ServiceConfig{
 					DB:          db,
 					Status:      e.status,
-					Secret:      e.secret,
 					Certificate: e.certs,
 				}
 				unset(&cfg)
@@ -128,7 +127,6 @@ var _ = Describe("Service", func() {
 			},
 			Entry("db", "db", func(c *server.ServiceConfig) { c.DB = nil }),
 			Entry("status", "status", func(c *server.ServiceConfig) { c.Status = nil }),
-			Entry("secret", "secret", func(c *server.ServiceConfig) { c.Secret = nil }),
 			Entry("certificate", "certificate", func(c *server.ServiceConfig) {
 				c.Certificate = nil
 			}),
@@ -137,7 +135,6 @@ var _ = Describe("Service", func() {
 		It("Should let a later config override an earlier one", func() {
 			cfg := server.ServiceConfig{DB: db}.Override(server.ServiceConfig{
 				Status:      e.status,
-				Secret:      e.secret,
 				Certificate: e.certs,
 			})
 			Expect(cfg.DB).To(BeIdenticalTo(db))
@@ -630,23 +627,34 @@ var _ = Describe("Service", func() {
 
 	DescribeTable(
 		"Should refuse to delete a certificate that a server uses",
-		func(ctx SpecContext, privateKey bool, use func(*server.Connection, certificate.Key)) {
+		func(
+			ctx SpecContext,
+			path string,
+			privateKey bool,
+			use func(*server.Connection, certificate.Key),
+		) {
 			c := createCertificate(ctx, privateKey)
 			s := newServer()
 			use(&s.Connection, c)
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(e.certs.NewWriter(tx).Delete(ctx, c)).
 				To(MatchError(ContainSubstring(
-					"because opcua_server %s references it through "+
-						"connection.certificates",
+					"because opcua_server %s references it through connection.%s",
 					s.Key,
+					path,
 				)))
 		},
-		Entry("for a login", true, func(c *server.Connection, k certificate.Key) {
-			c.Auth = server.Auth{Variant: server.CertificateAuth{Certificate: k}}
-		}),
+		Entry(
+			"for a login",
+			"auth.certificate",
+			true,
+			func(c *server.Connection, k certificate.Key) {
+				c.Auth = server.Auth{Variant: server.CertificateAuth{Certificate: k}}
+			},
+		),
 		Entry(
 			"as the client certificate",
+			"security.client_certificate",
 			true,
 			func(c *server.Connection, k certificate.Key) {
 				var channel server.SecuredChannel
@@ -660,6 +668,7 @@ var _ = Describe("Service", func() {
 		),
 		Entry(
 			"as the pinned server certificate",
+			"security.server_trust.certificate",
 			false,
 			func(c *server.Connection, k certificate.Key) {
 				c.Security = signed(pinned(k))

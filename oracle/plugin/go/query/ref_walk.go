@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samber/lo"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
@@ -553,6 +554,9 @@ type nestedRef struct {
 	// usesStrconv and usesFmt are true when the generated code calls those packages.
 	usesStrconv, usesFmt bool
 }
+
+// reference returns the reference that r renders. It fits lo.Map.
+func (r nestedRef) reference(int) refInfo { return r.refInfo }
 
 // renderer writes the Go code that walks the sites of one reference, or the sites of
 // the @search fields below the top-level fields of a type.
@@ -1392,18 +1396,7 @@ func (rd *renderer) inlineBody(ref *walkedRef) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(
-		&b,
-		"var target %s\nif err := gorp.BindValue(\n"+
-			"gorp.NewRetrieve[%s, *%s]().\n"+
-			"Where(gorp.MatchKeys[%s, *%s](t)),\n"+
-			"&target,\n).Exec(ctx, tx); err != nil {\nreturn err\n}\n",
-		rd.info.TargetGoType,
-		rd.info.ElemGoType,
-		rd.info.TargetGoType,
-		rd.info.ElemGoType,
-		rd.info.TargetGoType,
-	)
+	b.WriteString(rd.info.readTarget())
 	rd.walk(
 		&b,
 		buildTree(heads),
@@ -1475,6 +1468,7 @@ func sameReference(a, b refInfo) bool {
 		a.IsID == b.IsID &&
 		a.ElemGoType == b.ElemGoType &&
 		a.Zero == b.Zero &&
+		a.CheckBody == b.CheckBody &&
 		slices.Equal(a.Tables, b.Tables)
 }
 
@@ -1635,6 +1629,15 @@ func (r referencesInfo) needsStrconv() bool {
 
 func (r referencesInfo) needsFmt() bool {
 	return slices.ContainsFunc(r.Refs, func(ref nestedRef) bool { return ref.usesFmt })
+}
+
+// Inputs returns the inputs that the references read.
+func (r referencesInfo) Inputs() []refInput {
+	return refInputs(lo.Map(r.Refs, nestedRef.reference))
+}
+
+func (r referencesInfo) needsErrors() bool {
+	return slices.ContainsFunc(r.Refs, func(ref nestedRef) bool { return ref.checks() })
 }
 
 func extractReferencesInfo(
