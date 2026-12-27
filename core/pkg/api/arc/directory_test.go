@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
@@ -350,6 +351,163 @@ var _ = Describe("Directories", func() {
 				Expect(retrieveDirectory(ctx, d.Key).Name).To(Equal(d.Name))
 			},
 		)
+	})
+
+	Describe("A move between a project and the Core-wide Arcs", func() {
+		var proj project.Project
+		BeforeEach(func(ctx SpecContext) {
+			proj = project.Project{Name: "stand_3"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Project.NewWriter(tx).Create(ctx, &proj)
+			})).To(Succeed())
+		})
+		projectPath := []string{"project"}
+		// moveArc dispatches a move of a into the project, or out of it when in is
+		// false.
+		moveArc := func(ctx SpecContext, a arc.Arc, in bool) error {
+			action := arc.NewRemoveAction(arc.RemovePayload{Key: "project"})
+			if in {
+				action = arc.NewSetAction(
+					arc.SetPayload{Path: projectPath, Value: proj.Key},
+				)
+			}
+			_, err := dispatch(AuthedCtx(ctx, author), apiarc.DispatchRequest{
+				Key:     a.Base().Key,
+				Actions: []arc.Action{action},
+			})
+			return err
+		}
+		moveDirectory := func(
+			ctx SpecContext,
+			d directory.Directory,
+			in bool,
+		) error {
+			action := directory.NewRemoveAction(directory.RemovePayload{Key: "project"})
+			if in {
+				action = directory.NewSetAction(
+					directory.SetPayload{Path: projectPath, Value: proj.Key},
+				)
+			}
+			_, err := dispatchDirectory(
+				AuthedCtx(ctx, author),
+				apiarc.DispatchDirectoryRequest{
+					Key:     d.Key,
+					Actions: []directory.Action{action},
+				},
+			)
+			return err
+		}
+		projectOf := func(ctx SpecContext, a arc.Arc) *project.Key {
+			GinkgoHelper()
+			var stored arc.Arc
+			Expect(arcSvc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			return stored.Base().Project
+		}
+
+		It("Should move an Arc with update on it and on the project", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, uniqueName())
+			grantUpdateOn(ctx, author.ResourceID(), a.ResourceID(), proj.ResourceID())
+			Expect(moveArc(ctx, a, true)).To(Succeed())
+			Expect(projectOf(ctx, a)).To(Equal(&proj.Key))
+			Expect(moveArc(ctx, a, false)).To(Succeed())
+			Expect(projectOf(ctx, a)).To(BeNil())
+		})
+
+		It("Should refuse to move an Arc into a project without update on it", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, uniqueName())
+			grantUpdateOn(ctx, author.ResourceID(), a.ResourceID())
+			Expect(moveArc(ctx, a, true)).
+				To(denied(author, access.ActionUpdate, proj.ResourceID()))
+			Expect(projectOf(ctx, a)).To(BeNil())
+		})
+
+		It("Should refuse to move an Arc out of a project without update on it", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, uniqueName())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return arcSvc.NewWriter(tx).Apply(ctx, a.Base().Key, arc.NewSetAction(
+					arc.SetPayload{Path: projectPath, Value: proj.Key},
+				))
+			})).To(Succeed())
+			grantUpdateOn(ctx, author.ResourceID(), a.ResourceID())
+			Expect(moveArc(ctx, a, false)).
+				To(denied(author, access.ActionUpdate, proj.ResourceID()))
+			Expect(projectOf(ctx, a)).To(Equal(&proj.Key))
+		})
+
+		It("Should move a directory with update on it and on the project", func(
+			ctx SpecContext,
+		) {
+			d := newDirectory(ctx)
+			grantUpdateOn(ctx, author.ResourceID(), d.ResourceID(), proj.ResourceID())
+			Expect(moveDirectory(ctx, d, true)).To(Succeed())
+			Expect(retrieveDirectory(ctx, d.Key).Project).To(Equal(&proj.Key))
+			Expect(moveDirectory(ctx, d, false)).To(Succeed())
+			Expect(retrieveDirectory(ctx, d.Key).Project).To(BeNil())
+		})
+
+		It("Should refuse to move a directory into a project without update on it",
+			func(ctx SpecContext) {
+				d := newDirectory(ctx)
+				grantUpdateOn(ctx, author.ResourceID(), d.ResourceID())
+				Expect(moveDirectory(ctx, d, true)).
+					To(denied(author, access.ActionUpdate, proj.ResourceID()))
+				Expect(retrieveDirectory(ctx, d.Key).Project).To(BeNil())
+			},
+		)
+
+		Describe("of a directory that holds an Arc", func() {
+			var (
+				d directory.Directory
+				a arc.Arc
+			)
+			BeforeEach(func(ctx SpecContext) {
+				d, a = newDirectory(ctx), createArc(ctx, uniqueName())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return arcSvc.NewWriter(tx).Delete(ctx, a.Base().Key)
+					})).To(Succeed())
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return arcSvc.NewWriter(tx).Move(ctx, root, d.Key, a.ResourceID())
+				})).To(Succeed())
+			})
+
+			It("Should move the Arc too with update on all three", func(
+				ctx SpecContext,
+			) {
+				grantUpdateOn(
+					ctx,
+					author.ResourceID(),
+					d.ResourceID(),
+					a.ResourceID(),
+					proj.ResourceID(),
+				)
+				Expect(moveDirectory(ctx, d, true)).To(Succeed())
+				Expect(projectOf(ctx, a)).To(Equal(&proj.Key))
+			})
+
+			It("Should move neither without update on the Arc", func(ctx SpecContext) {
+				grantUpdateOn(
+					ctx,
+					author.ResourceID(),
+					d.ResourceID(),
+					proj.ResourceID(),
+				)
+				Expect(moveDirectory(ctx, d, true)).
+					To(MatchError(access.ErrDenied))
+				Expect(retrieveDirectory(ctx, d.Key).Project).To(BeNil())
+				Expect(projectOf(ctx, a)).To(BeNil())
+			})
+		})
 	})
 
 	Describe("Dispatch set directory", func() {

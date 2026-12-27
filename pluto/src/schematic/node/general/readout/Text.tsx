@@ -17,6 +17,7 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { telem } from "@/telem/aether";
+import { Readout } from "@/vis/readout";
 import { StringValue } from "@/vis/stringValue";
 
 /**
@@ -49,8 +50,9 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     telem: telem.streamChannelStringValue({ channel }),
     level,
     color: resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill),
+    fill,
     stalenessTimeout,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   Lens.useReport(nodeKey, {
     reading: true,

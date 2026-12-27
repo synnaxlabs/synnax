@@ -55,25 +55,19 @@ type CreatePayload struct {
 	Table Table `json:"table" msgpack:"table"`
 }
 
-// AddRowPayload inserts a row with the given key at the given index. Three flows:
+// AddRowPayload inserts a row with the given key at the given index, which clamps to
+// the end. Each column gets the cell that cells holds under the key of the column, or
+// else a copy of cell_template, so the row always has one cell in each column. A cell
+// whose column is gone is dropped.
 //
-// 1. User gesture with cell_template against a non-empty table: use cells for the first
-// columns, and replicate the template for the rest. Cells whose index exceeds the
-// column count are dropped. 2. User gesture with cell_template against a fully-empty
-// table: seed a 1x1 grid (one template replica plus one default-sized column). 3. Undo
-// replay of RemoveRow (cell_template is null, cells is non-empty): use cells as-is. If
-// the original RemoveRow had stripped the table down to no columns, the explicit cells
-// trigger the same column-bootstrap as flow 2.
-//
-// Derived replica keys come from the template's key with the last four hex digits
-// replaced by the replica's index. Bootstrapped columns derive their keys from the
-// row's key the same way. Out-of-range indices clamp to the end.
+// The key of a copy is the key of cell_template with the index of the column as its
+// last four hex digits.
 type AddRowPayload struct {
-	Index        uint32  `json:"index" msgpack:"index"`
-	Key          string  `json:"key" msgpack:"key"`
-	Size         float64 `json:"size" msgpack:"size"`
-	Cells        []Cell  `json:"cells" msgpack:"cells"`
-	CellTemplate *Cell   `json:"cell_template,omitzero" msgpack:"cell_template,omitempty"`
+	Index        uint32          `json:"index" msgpack:"index"`
+	Key          string          `json:"key" msgpack:"key"`
+	Size         float64         `json:"size" msgpack:"size"`
+	Cells        map[string]Cell `json:"cells" msgpack:"cells"`
+	CellTemplate Cell            `json:"cell_template" msgpack:"cell_template"`
 }
 
 // RemoveRowPayload removes the row with the given key and its cells. No-op if no row
@@ -82,25 +76,19 @@ type RemoveRowPayload struct {
 	Key string `json:"key" msgpack:"key"`
 }
 
-// AddColPayload inserts a column with the given key at the given index. Three flows:
+// AddColPayload inserts a column with the given key at the given index, which clamps to
+// the end. Each row gets the cell that cells holds under the key of the row, or else a
+// copy of cell_template, so the column always has one cell in each row. A cell whose
+// row is gone is dropped.
 //
-// 1. User gesture with cell_template against a non-empty table: use cells for the first
-// rows, and replicate the template for the rest. 2. User gesture with cell_template
-// against a fully-empty table: seed a 1x1 grid (one template replica plus one
-// default-sized row). 3. Undo replay of RemoveCol (cell_template is null, cells is
-// non-empty): use cells as-is. If the original RemoveCol had stripped the table down to
-// no rows, the explicit cells trigger the same row-bootstrap as flow 2.
-//
-// Derived replica keys come from the template's key with the last four hex digits
-// replaced by the replica's index. Bootstrapped rows derive their keys from the
-// column's key the same way. Cells whose index exceeds the row count are dropped.
-// Out-of-range indices clamp to the end of every row's cells list.
+// The key of a copy is the key of cell_template with the index of the row as its last
+// four hex digits.
 type AddColPayload struct {
-	Index        uint32  `json:"index" msgpack:"index"`
-	Key          string  `json:"key" msgpack:"key"`
-	Size         float64 `json:"size" msgpack:"size"`
-	Cells        []Cell  `json:"cells" msgpack:"cells"`
-	CellTemplate *Cell   `json:"cell_template,omitzero" msgpack:"cell_template,omitempty"`
+	Index        uint32          `json:"index" msgpack:"index"`
+	Key          string          `json:"key" msgpack:"key"`
+	Size         float64         `json:"size" msgpack:"size"`
+	Cells        map[string]Cell `json:"cells" msgpack:"cells"`
+	CellTemplate Cell            `json:"cell_template" msgpack:"cell_template"`
 }
 
 // RemoveColPayload removes the column with the given key and its cell in every row.
@@ -132,8 +120,7 @@ type MoveRowPayload struct {
 
 // MoveColPayload moves the column with the given key so that it ends up at index to,
 // shifting the columns in between by one. The column keeps its size and its cell in
-// every row. No-op if no column has the key; to clamps to the last column. A row
-// missing a cell at the old or new index is left unchanged.
+// every row. No-op if no column has the key; to clamps to the last column.
 type MoveColPayload struct {
 	Key string `json:"key" msgpack:"key"`
 	To  uint32 `json:"to" msgpack:"to"`

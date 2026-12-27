@@ -15,10 +15,9 @@ import (
 	"os"
 	"reflect"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -323,11 +322,11 @@ func rootFiles(fs xfs.FS) (heads, logs, parts set.Set[uint64], err error) {
 	heads, logs = set.Set[uint64]{}, set.Set[uint64]{}
 	parts = set.New[uint64]()
 	for _, e := range entries {
-		if g, ok := generationOf(e.Name(), ".head"); ok {
+		if g, ok := names.ParseNumber(e.Name(), ".head"); ok {
 			heads.Add(g)
-		} else if g, ok = generationOf(e.Name(), ".log"); ok {
+		} else if g, ok = names.ParseNumber(e.Name(), ".log"); ok {
 			logs.Add(g)
-		} else if id, ok := generationOf(e.Name(), ".part"); ok {
+		} else if id, ok := names.ParseNumber(e.Name(), ".part"); ok {
 			parts.Add(id)
 		}
 	}
@@ -390,14 +389,4 @@ func removeParts(fs xfs.FS, ids []uint64) (failed []uint64, err error) {
 		}
 	}
 	return failed, errors.Join(append(errs, fs.SyncDir(""))...)
-}
-
-// generationOf returns the generation of a filename of 16 hex digits and suffix.
-func generationOf(name, suffix string) (uint64, bool) {
-	hex, ok := strings.CutSuffix(name, suffix)
-	if !ok || len(hex) != 16 {
-		return 0, false
-	}
-	g, err := strconv.ParseUint(hex, 16, 64)
-	return g, err == nil
 }

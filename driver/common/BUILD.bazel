@@ -27,6 +27,7 @@ cc_library(
 cc_library(
     name = "common",
     hdrs = [
+        "block.h",
         "command_log.h",
         "common.h",
         "data_types.h",
@@ -82,6 +83,7 @@ cc_binary(
 cc_test(
     name = "common_test",
     srcs = [
+        "block_test.cpp",
         "command_log_test.cpp",
         "common_test.cpp",
         "data_types_test.cpp",

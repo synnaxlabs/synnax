@@ -187,6 +187,30 @@ describe("enumeration.Client", () => {
     });
   });
 
+  describe("projects", () => {
+    it("should retrieve the enumerations of a project", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const inProject = await client.enumerations.create({
+        name: "Mode",
+        project: project.key,
+      });
+      await createEnumeration();
+      expect(inProject.project).toEqual(project.key);
+      const retrieved = await remote.enumerations.retrieve({ projects: [project.key] });
+      expect(retrieved.map((e) => e.key)).toEqual([inProject.key]);
+    });
+
+    it("should move a cached enumeration into a project", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await createEnumeration();
+      await client.enumerations.dispatch(
+        key,
+        enumeration.set({ path: ["project"], value: project.key }),
+      );
+      expect((await client.enumerations.retrieve(key)).project).toEqual(project.key);
+    });
+  });
+
   describe("dispatch", () => {
     it("should insert an entry and store it on the Core", async () => {
       const created = await createEnumeration();

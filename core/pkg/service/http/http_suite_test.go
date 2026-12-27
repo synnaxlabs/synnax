@@ -110,6 +110,20 @@ func openRacks(ctx context.Context) *rack.Service {
 	}))
 }
 
+// openService opens an HTTP service on the services of the suite.
+func openService(ctx context.Context) *http.Service {
+	GinkgoHelper()
+	return MustOpen(http.OpenService(ctx, http.ServiceConfig{
+		DB:          db,
+		Channel:     channelSvc,
+		ICD:         icdSvc,
+		Enumeration: enumerationSvc,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+	}))
+}
+
 func createServer(ctx context.Context, svc *http.Service, rk rack.Key, key server.Key) {
 	GinkgoHelper()
 	srv := server.Server{

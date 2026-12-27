@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"uuid"
 
@@ -106,9 +107,10 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: t.indexes.all(),
-		References: append(
+		References: slices.Concat(
 			[]gorp.Reference[Key, *Arc]{newDirectoryReference()},
-			newChannelReferences(t.params)...,
+			t.indexes.references(),
+			newChannelReferences(t.params),
 		),
 		Migrations:      versions.NewMigrations(t.root),
 		Instrumentation: cfg.Instrumentation,

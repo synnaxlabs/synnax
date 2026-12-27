@@ -63,7 +63,8 @@ number.
 ## Resize rows and columns
 
 - Drag the edge of an indicator to resize its row or column. When several rows or
-  columns are selected, they all resize in proportion.
+  columns are selected, they share the drag in proportion, so the block grows as far as
+  you drag. Press **Esc** before you release the pointer to go back to the old size.
 - Double-click the edge of a column's indicator to fit the column to its content. When
   several columns are selected, each one fits its own content.
 - To set exact sizes, select the cells, open the **Arrange** tab, and enter a **Column
@@ -78,7 +79,8 @@ cell, so it does not change width with each new value.
 ## Move rows and columns
 
 While editing is on, drag the indicator of a row or column to a new position. The other
-rows or columns move aside to show where it lands.
+rows or columns move aside to show where it lands. Press **Esc** before you release the
+pointer to cancel.
 
 To move several at once, select their rows or columns, then drag one of the selected
 indicators. The selection moves as one block. One undo reverses the move.
@@ -90,7 +92,7 @@ indicators. The selection moves as one block. One undo reverses the move.
 Press **V** to open the component toolbar. Its **Cells** tab shows each type of cell.
 
 - Drag a type onto a cell. If that cell is one of several selected cells, all of them
-  change.
+  change. The toolbar then opens the **Properties** of what you changed.
 - Or select the cells, click **Change** in the toolbar header, and click a type.
 
 A cell keeps its fill, its borders, and each setting that both types have. If a cell
@@ -101,12 +103,27 @@ reverses the change.
 
 ## Show a live value in a cell
 
-1. Press **V** to open the component toolbar.
-2. Drag **Readout** from the **Cells** tab onto a cell.
-3. On the **Properties** tab, open **Telemetry** and select the **Channel**.
+Drag a channel from the **Channels** toolbar onto a cell. The cell becomes a readout
+that shows the latest value of the channel. To set the number format and when the value
+shows as stale, see [readout cells](#readout-cells).
 
-The cell shows the latest value of the channel. To set the number format and when the
-value shows as stale, see [readout cells](#readout-cells).
+Select several channels to drop them together:
+
+- They fill one cell each, down from the cell under the pointer. On a selected block
+  that is one row high, they fill to the right.
+- Below or beside the table, they add rows at the end.
+- In an empty row, the name of the channel goes in the first column.
+- A `<name>_cmd` and a `<name>_state` channel of the same data type make one control: a
+  **Switch** for `uint8`, or a **Setpoint** for another numeric type. With no
+  `<name>_state` channel in the drag, a `<name>` channel takes its place.
+
+The table shows each result before you release the pointer. A cell that already fits the
+channel keeps its type and its look. If a cell would lose text or other content, the
+Console asks first. `timestamp`, `uuid`, and `video` channels do not fill a cell.
+
+To pick the channel in a list instead, drag **Readout** from the **Cells** tab of the
+component toolbar onto a cell. Then open the **Properties** tab, open **Telemetry**, and
+select the **Channel**.
 
 <Divider.Divider x />
 
@@ -198,6 +215,28 @@ the settings of the cells, not their values. The table grows to fit the paste. W
 paste onto a selected block, the copy starts at its top left and repeats to fill it if
 it fits a whole number of times.
 
+### Continue a series of cells
+
+A selected block of cells has a small square at its lower right corner. Drag the square
+down, up, left, or right to repeat the block with its types, settings, fills, and
+borders. The numbers in the names count up as it goes:
+
+| Selected cells             | Next cells             |
+| -------------------------- | ---------------------- |
+| A readout of `ht_1`        | `ht_2`, `ht_3`, `ht_4` |
+| Readouts of `ht_1`, `ht_3` | `ht_5`, `ht_7`, `ht_9` |
+| The text "Heater 1"        | "Heater 2", "Heater 3" |
+| The text "10" and "20"     | "30", "40", "50"       |
+
+For example, fill in one line of a heater table: a label, a readout, and a setpoint.
+Then select the line and drag the square down to get a line for each heater. Past the
+end of the table, the drag adds rows or columns.
+
+The table shows each name before you release the pointer. Press **Esc** to cancel. A
+cell gets a channel only when exactly one channel has the next name and holds the same
+kind of values. If not, the cell stays without a channel, and a warning lists the names.
+The fill replaces what the cells held. One undo reverses it.
+
 ### Copy properties to other cells
 
 1. Right-click a cell or a selected block of cells, and click **Copy properties**. Or
@@ -224,7 +263,7 @@ The setting applies only to this Console window. Other users and other windows c
 edit the table. You cannot turn on editing while you have control of the table. Open the
 component toolbar and click **Release control and enable editing**.
 
-A table sits in the center of its tab. Click <Icon.Align.BoxCenter /> (**Align table to
+A table sits in the center of its tab. Click <Icon.Align.BoxTopLeft /> (**Align table to
 top left**) to move it to the corner. This setting and the indicators also apply only to
 this Console window.
 
@@ -270,7 +309,7 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
 | Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
-| Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s.      |
+| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 5 s.    |
 | Style     |           | Text, Size       | The color and the size of the value.                                                   |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
 | Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
@@ -281,7 +320,8 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
-If that sample is older than the timeout, the cell shows the stale color at once.
+If that sample is older than the timeout, the cell shows the stale indicator, a clock in
+its top left corner, at once.
 
 ### Control cells
 
@@ -294,7 +334,7 @@ What each cell writes is on the [manual control](/reference/control/manual) page
 | Control | Command    | Channel     | All                      | The channel that the Console writes to when an operator uses the cell.                                |
 | Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
 | Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
-| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale badge. Default 5 s.                        |
+| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale indicator. Default 5 s.                    |
 | Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
 | Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |
 | Style   | Appearance | Color       | All                      | The color of the control.                                                                             |
@@ -324,7 +364,7 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl**.
 
 ## Troubleshooting
 
-### A readout cell is empty
+### A readout cell shows two dashes
 
 <Problem.Body>
 <Problem.Cause>
@@ -340,7 +380,7 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
-### A readout cell shows the stale color
+### A cell shows the stale indicator
 
 <Problem.Body>
 <Problem.Cause>

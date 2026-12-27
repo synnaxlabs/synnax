@@ -9,7 +9,7 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { box, type direction, math, xy } from "@synnaxlabs/x";
+import { type box, type direction, math, xy } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -22,6 +22,7 @@ import {
 import { CSS } from "@/css";
 import { Indicator } from "@/table/indicator";
 import { transform } from "@/table/shift";
+import { offsetOf, pointIn, type Sized } from "@/table/sizing";
 
 /** A move of rows or columns in progress. */
 export interface Plan {
@@ -31,31 +32,30 @@ export interface Plan {
   to: number;
 }
 
-/** A row or column that a move can carry. */
-export interface Item {
-  key: string;
-  size: number;
+/** A move, and how far it slides each row or column to show where it lands. */
+export interface Preview extends Plan {
+  shifts: number[];
 }
 
-export interface UseProps {
+export interface UseDirectionProps {
   /** x moves columns, y moves rows. */
   direction: direction.Direction;
   /** The rows or columns in display order. */
-  items: Item[];
+  items: Sized[];
   /** Keys of the selected rows or columns. A press on one moves them all. */
   selected: string[];
   /** The table element. Rows and columns start one indicator in from its corner. */
   ref: RefObject<HTMLElement | null>;
   /**
-   * Called on release with the finished move, resolved against the latest items. A
-   * cancelled pointer drops the move.
+   * Called on release with the finished move, resolved against the latest items. Escape
+   * and a lost pointer drop the move.
    */
   onMove: (move: Plan) => void;
 }
 
-export interface UseReturn {
+export interface UseDirectionReturn {
   /** The move in progress against the latest items, or null between moves. */
-  move: Plan | null;
+  move: Preview | null;
   /** Handles a press on the indicator of the row or column with the given key. */
   press: (key: string, e: ReactPointerEvent) => void;
   /** Reports, once, whether the latest press became a move. */
@@ -69,14 +69,11 @@ interface Held {
   to: number;
 }
 
-const offsetOf = (sizes: number[], index: number): number =>
-  math.sum(sizes.slice(0, index));
-
-const indicesOf = (items: Item[], keys: string[]): number[] =>
+const indicesOf = (items: Sized[], keys: string[]): number[] =>
   items.flatMap((item, i) => (keys.includes(item.key) ? [i] : []));
 
 // resolve returns where the held items sit in items, or null when none are left.
-const resolve = (items: Item[], { keys, to }: Held): Plan | null => {
+const resolve = (items: Sized[], { keys, to }: Held): Plan | null => {
   const indices = indicesOf(items, keys);
   if (indices.length === 0) return null;
   return { indices, to: Math.min(to, items.length - indices.length) };
@@ -96,12 +93,6 @@ const landing = (sizes: number[], indices: number[], pos: number): number => {
   return to;
 };
 
-// originOf returns where the cells of the table el start along dir. Callers measure on
-// every event, so a scroll during the drag keeps the edges in place. The pressed
-// indicator slides with the preview, so it is no fixed reference.
-const originOf = (el: HTMLElement, dir: direction.Direction): number =>
-  box.topLeft(box.construct(el))[dir] + Indicator.SIZE;
-
 /**
  * Drives moving rows or columns by dragging an indicator. A press on a selected row or
  * column moves every selected one as a block, and a press elsewhere moves just that
@@ -109,13 +100,13 @@ const originOf = (el: HTMLElement, dir: direction.Direction): number =>
  * rows or columns by key, so another session changing the table during the drag never
  * moves the wrong ones.
  */
-export const use = ({
+export const useDirection = ({
   direction: dir,
   items,
   selected,
   ref,
   onMove,
-}: UseProps): UseReturn => {
+}: UseDirectionProps): UseDirectionReturn => {
   const [held, setHeld] = useState<Held | null>(null);
   const itemsRef = useSyncedRef(items);
   const selectedRef = useSyncedRef(selected);
@@ -125,6 +116,13 @@ export const use = ({
   // How far the pointer sits past the leading edge of the moved block.
   const grabRef = useRef(0);
   const movedRef = useRef(false);
+  const end = (): Held | null => {
+    const last = heldRef.current;
+    heldRef.current = null;
+    Cursor.clearGlobalStyle();
+    setHeld(null);
+    return last;
+  };
   const startDrag = Cursor.useDrag({
     onStart: (start: xy.XY) => {
       const items = itemsRef.current;
@@ -136,7 +134,7 @@ export const use = ({
       const indices = indicesOf(items, keys);
       const before = indices.filter((i) => i < pressed);
       const edge = offsetOf(sizes, pressed) - math.sum(before.map((i) => sizes[i]));
-      grabRef.current = start[dir] - originOf(ref.current, dir) - edge;
+      grabRef.current = pointIn(ref.current, Indicator.SIZE, start)[dir] - edge;
       heldRef.current = { keys, to: landing(sizes, indices, edge) };
       setHeld(heldRef.current);
       Cursor.setGlobalStyle("grabbing");
@@ -147,22 +145,19 @@ export const use = ({
       const items = itemsRef.current;
       const move = resolve(items, current);
       if (move == null) return;
-      const pos = xy.construct(e)[dir] - originOf(ref.current, dir) - grabRef.current;
+      const pos = pointIn(ref.current, Indicator.SIZE, e)[dir] - grabRef.current;
       const sizes = items.map((item) => item.size);
       const to = landing(sizes, move.indices, pos);
       if (to === current.to) return;
       heldRef.current = { keys: current.keys, to };
       setHeld(heldRef.current);
     },
-    onEnd: (_: box.Box, e: PointerEvent) => {
-      const current = heldRef.current;
-      heldRef.current = null;
-      Cursor.clearGlobalStyle();
-      setHeld(null);
-      if (current == null || e.type === "pointercancel") return;
-      const move = resolve(itemsRef.current, current);
+    onEnd: () => {
+      const last = end();
+      const move = last == null ? null : resolve(itemsRef.current, last);
       if (move != null) onMoveRef.current(move);
     },
+    onCancel: end,
   });
   const press = (key: string, e: ReactPointerEvent) => {
     movedRef.current = false;
@@ -175,25 +170,25 @@ export const use = ({
     movedRef.current = false;
     return moved;
   };
-  const move = held == null ? null : resolve(items, held);
+  const plan = held == null ? null : resolve(items, held);
+  const move = plan == null ? null : { ...plan, shifts: shifts(items, plan) };
   return { move, press, consumeMoved };
 };
 
-/**
- * Returns the indices of count rows or columns in the order that a move gives them: the
- * moved ones close up into a block at their landing.
- */
-export const order = (count: number, { indices, to }: Plan): number[] => {
+// order returns the indices of count rows or columns in the order that a move gives
+// them: the moved ones close up into a block at their landing.
+const order = (count: number, { indices, to }: Plan): number[] => {
   const rest = Array.from({ length: count }, (_, i) => i).filter(
     (i) => !indices.includes(i),
   );
   return [...rest.slice(0, to), ...indices, ...rest.slice(to)];
 };
 
-/**
- * Returns how far each row or column slides while a move previews where it lands.
- */
-export const shifts = (items: Array<{ size: number }>, move: Plan): number[] => {
+/** @returns the items in the order that a move in progress gives them. */
+export const arrange = <T,>(items: T[], move: Plan | null): T[] =>
+  move == null ? items : order(items.length, move).map((i) => items[i]);
+
+const shifts = (items: Array<{ size: number }>, move: Plan): number[] => {
   const sizes = items.map(({ size }) => size);
   const result = new Array<number>(sizes.length);
   let offset = 0;
@@ -219,10 +214,8 @@ export const steps = ({ indices, to }: Plan): Array<{ from: number; to: number }
 
 export interface OverlayProps {
   direction: direction.Direction;
-  move: Plan;
+  move: Preview;
   sizes: number[];
-  /** The shifts of the rows or columns, from {@link shifts}. */
-  shifts: number[];
   /** Size of the table along the other axis, without the indicator strip. */
   span: number;
 }
@@ -233,9 +226,8 @@ export interface OverlayProps {
  */
 export const Overlay = ({
   direction: dir,
-  move: { indices },
+  move: { indices, shifts },
   sizes,
-  shifts,
   span,
 }: OverlayProps): ReactElement => {
   const length = Indicator.SIZE + span;

@@ -145,7 +145,7 @@ describe("Window", () => {
     });
 
     it.each<[Core.Condition, string[]]>([
-      ["running", ["Restart", "Stop"]],
+      ["running", ["Restart", "Stop", "Allow updates from the Console"]],
       ["held", ["Start Core"]],
       ["stopped", []],
       ["failed", ["Use another port"]],
@@ -153,7 +153,9 @@ describe("Window", () => {
       renderWindow(pretendSnapshot(condition));
       const locked = screen
         .queryAllByLabelText("Needs an administrator")
-        .map((lock) => lock.closest("button")?.textContent.trim());
+        .map((lock) =>
+          lock.closest("button, .manager-window__line")?.textContent.trim(),
+        );
       expect(locked).toEqual([...names, "Log", "Save support file"]);
     });
 
@@ -324,6 +326,7 @@ describe("Window", () => {
     const setting = (name: string): HTMLInputElement => screen.getByLabelText(name);
     const ENCRYPT = "Encrypt connections";
     const OTHERS = "Let other computers connect";
+    const UPDATES = "Allow updates from the Console";
 
     it.each<[string, Core.Snapshot, boolean, boolean]>([
       ["an older install", pretendSnapshot(), false, true],
@@ -360,6 +363,54 @@ describe("Window", () => {
       expect(spy).not.toHaveBeenCalled();
       fireEvent.click(button(new RegExp(`^${answer}`)));
       expect(spy).toHaveBeenCalledExactlyOnceWith(change);
+    });
+
+    it("should change updates from the Console with no question", () => {
+      const { change, setCore } = renderWindow(
+        pretendSnapshot("running", { state: PRETEND_ENCRYPTED }),
+      );
+      expect(setting(UPDATES).checked).toBe(false);
+      fireEvent.click(setting(UPDATES));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(change).toHaveBeenCalledExactlyOnceWith({
+        type: "set_console_updates",
+        on: true,
+      });
+      const state = { ...PRETEND_ENCRYPTED, consoleUpdates: true };
+      setCore(pretendSnapshot("running", { state }));
+      expect(setting(UPDATES).checked).toBe(true);
+      expect(screen.queryByText(/only when connections are encrypted/)).toBeNull();
+      fireEvent.click(setting(UPDATES));
+      expect(change).toHaveBeenLastCalledWith({
+        type: "set_console_updates",
+        on: false,
+      });
+    });
+
+    it("should say that updates from the Console need encryption", () => {
+      renderWindow(pretendSnapshot("running", { state: { consoleUpdates: true } }));
+      expect(screen.getByText(/only when connections are encrypted/)).toBeTruthy();
+    });
+
+    it("should let the Console update a Core with several addresses", () => {
+      const { addresses = [] } = PRETEND_ENCRYPTED;
+      const more = addresses.map((address) => ({ ...address, port: 9091 }));
+      const state = { addresses: [...addresses, ...more] };
+      renderWindow(pretendSnapshot("running", { state }));
+      expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
+      expect(setting(UPDATES)).toBeTruthy();
+    });
+
+    it("should not show the settings of a Core that is stopped", () => {
+      renderWindow(pretendSnapshot("stopped"));
+      expect(screen.queryByLabelText(UPDATES)).toBeNull();
+      expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
+    });
+
+    it("should leave no empty group for a Core that gives no details", () => {
+      renderWindow({ ...pretendSnapshot(), state: undefined });
+      expect(screen.queryByLabelText(UPDATES)).toBeNull();
+      expect(document.querySelector(".manager-window__group:empty")).toBeNull();
     });
 
     it("should keep the settings away from a Core that a person must set up", () => {
@@ -649,8 +700,71 @@ describe("Window", () => {
       );
       expect(screen.getByText("Failed to update to 0.64.0")).toBeTruthy();
       expect(screen.getByText("The disk is full.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
       fireEvent.click(button("Dismiss"));
       expect(dismissUpdate).toHaveBeenCalledOnce();
+    });
+
+    it("should allow a version again that the Core refuses", () => {
+      const update = pretendUpdate({
+        phase: "failed",
+        refused: true,
+        error: "the Driver does not load",
+      });
+      const { change, dismissUpdate } = renderWindow(
+        pretendSnapshot("running", { snapshot: { update } }),
+      );
+      expect(screen.getByText("The Driver does not load.")).toBeTruthy();
+      expect(screen.getByText(/^The Core put the data back\./)).toBeTruthy();
+      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
+      fireEvent.click(button("Dismiss"));
+      expect(dismissUpdate).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("a version that the Core refuses", () => {
+    const refusing = (latest?: string): Core.Snapshot =>
+      pretendSnapshot("running", {
+        state: { goBack: PRETEND_GO_BACK },
+        snapshot: {
+          latest,
+          refused: "0.64.0",
+          update: pretendUpdate({ phase: "failed", refused: true, error: "raw" }),
+        },
+      });
+
+    it("should offer no update to it, and no older version instead", () => {
+      renderWindow(refusing("0.64.0"));
+      expect(screen.getAllByRole("button", { name: /^Allow/ })).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Go back/ })).toBeNull();
+    });
+
+    it("should offer a newer version", () => {
+      renderWindow(refusing("0.64.1"));
+      expect(button(/^Update to 0\.64\.1/)).toBeTruthy();
+      expect(button(/^Allow 0\.64\.0 again/)).toBeTruthy();
+    });
+
+    it("should still allow it again after the person dismissed the failure", () => {
+      const { change } = renderWindow({ ...refusing("0.64.0"), update: undefined });
+      expect(screen.queryByText("Failed to update to 0.64.0")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
+      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
+    });
+
+    it("should allow it again when the tool knows no release", () => {
+      const { change } = renderWindow({ ...refusing(), update: undefined });
+      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
+    });
+
+    it("should offer only a newer version after the person dismissed the failure", () => {
+      renderWindow({ ...refusing("0.64.1"), update: undefined });
+      expect(button(/^Update to 0\.64\.1/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     });
   });
 

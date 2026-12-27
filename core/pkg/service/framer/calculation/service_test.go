@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -60,8 +61,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		statusSvc    *status.Service
 		channelSvc   *channel.Service
 		channelGraph *calcgraph.Graph
-		writerSvc    *writer.Service
-		iteratorSvc  *iterator.Service
+		serviceCfg   calculation.ServiceConfig
 		creator      calctestutil.Creator
 		calcSvc      *calcsvc.Service
 	)
@@ -164,7 +164,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			ControlSubject:   testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 			[]telem.Series{telem.NewSeries(stamps), samples},
 		))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
@@ -222,7 +222,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		// in its own cleanup. A leaked streamer blocks the relay from closing.
 		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
-		w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+		w := MustSucceed(serviceCfg.Writer.Open(ctx, writer.Config{
 			Start:          1 * telem.SecondTS,
 			Keys:           writerKeys,
 			TimeGroups:     groups,
@@ -277,17 +277,6 @@ var _ = Describe("Calculation", Ordered, func() {
 			Channel:     channelSvc,
 			Calculation: calcSvc,
 		}
-		writerSvc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			DB:      dist.DB,
-			Framer:  dist.Framer,
-			Channel: channelSvc,
-		}))
-		iteratorSvc = MustSucceed(iterator.NewService(iterator.ServiceConfig{
-			DB:          dist.DB,
-			Framer:      dist.Framer,
-			Channel:     channelSvc,
-			Calculation: calcSvc,
-		}))
 		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          dist.DB,
 			Calculation: calcSvc,
@@ -295,30 +284,20 @@ var _ = Describe("Calculation", Ordered, func() {
 			Status:      statusSvc,
 			Group:       groups,
 		}))
-		c = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:           dist.DB,
-			Framer:       dist.Framer,
-			Writer:       writerSvc,
-			Iterator:     iteratorSvc,
+		serviceCfg = serviceConfig(dist, framertestutil.Services{
+			Status:       statusSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
-		}))
+		})
+		c = MustOpen(calculation.OpenService(ctx, serviceCfg))
 		StartRun(c.Run)
 	})
 
 	Describe("Run", func() {
 		var svc *calculation.Service
 		BeforeEach(func(ctx SpecContext) {
-			svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-				DB:           dist.DB,
-				Framer:       dist.Framer,
-				Writer:       writerSvc,
-				Iterator:     iteratorSvc,
-				Channel:      channelSvc,
-				Calculation:  calcSvc,
-				ChannelGraph: channelGraph,
-			}))
+			svc = MustSucceed(calculation.OpenService(ctx, serviceCfg))
 		})
 		It("Should start a calculation requested before Run", func(ctx SpecContext) {
 			DeferClose(svc)
@@ -430,14 +409,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				blockOnce := sync.OnceFunc(func() { close(compiling); <-release })
 				blocked := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -588,7 +561,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		) {
 			GinkgoHelper()
 			Expect(w.Close()).To(Succeed())
-			reopened := MustSucceed(writerSvc.Open(ctx, writer.Config{
+			reopened := MustSucceed(serviceCfg.Writer.Open(ctx, writer.Config{
 				Start:          1 * telem.SecondTS,
 				Keys:           channel.Keys{ch.Key()},
 				ControlSubject: testSubject,
@@ -889,7 +862,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				// Each sum has a series of its own, since inputs this slow have no
 				// lead.
 				stamps := telem.NewSeriesSecondsTSV(2, 4, 6, 8)
-				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+				w := MustSucceed(serviceCfg.Writer.Open(ctx, writer.Config{
 					Start: 2 * telem.SecondTS,
 					Keys:  channel.Keys{a.Key(), b.Key(), trigger.Key()},
 					TimeGroups: []channel.Keys{
@@ -919,7 +892,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(receive(sOutlet, total, 4)).To(Equal(want))
 				Expect(w.Close()).To(Succeed())
 				Expect(requests.Close()).To(Succeed())
-				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				iter := MustSucceed(serviceCfg.Iterator.Open(ctx, iterator.Config{
 					Keys:   channel.Keys{total.Key()},
 					Bounds: telem.TimeRangeMax,
 				}))
@@ -1186,15 +1159,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			// A day later, on a stream that opens then.
 			expectEach(c, 0.5, 86_400, 86_401)
 			restarted := MustOpen(
-				calculation.OpenService(ctx, calculation.ServiceConfig{
-					DB:           dist.DB,
-					Framer:       dist.Framer,
-					Writer:       writerSvc,
-					Iterator:     iteratorSvc,
-					Channel:      channelSvc,
-					Calculation:  calcSvc,
-					ChannelGraph: channelGraph,
-				}),
+				calculation.OpenService(ctx, serviceCfg),
 			)
 			StartRun(restarted.Run)
 			expectEach(restarted, 0.5, 172_800)
@@ -1714,7 +1679,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					defer func() { Expect(requests.Close()).To(Succeed()) }()
 					Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 					a, b := bases[0].Key(), bases[1].Key()
-					w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+					w := MustSucceed(serviceCfg.Writer.Open(ctx, writer.Config{
 						Start:          telem.SecondTS,
 						Keys:           channel.Keys{a, b},
 						TimeGroups:     []channel.Keys{{a, b}},
@@ -2481,14 +2446,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				compileFails.Store(true)
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -2549,14 +2508,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				broken := createDouble(ctx, brokenBase)
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -2641,14 +2594,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				// the graph keeps output as its dependency while output has none.
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -2745,6 +2692,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			w          *framer.Writer
 			outlet     confluence.Outlet[streamer.Response]
 			compileErr atomic.Pointer[error]
+			compiles   atomic.Int32
 			failures   atomic.Int32
 		)
 		// setUp opens a service whose compiles fail with compileErr, a writer to base,
@@ -2756,27 +2704,24 @@ var _ = Describe("Calculation", Ordered, func() {
 			calc = createDouble(ctx, base)
 			failed := errors.New("compile failed")
 			compileErr.Store(&failed)
+			compiles.Store(0)
 			failures.Store(0)
-			svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-				DB:           dist.DB,
-				Framer:       dist.Framer,
-				Writer:       writerSvc,
-				Iterator:     iteratorSvc,
-				Channel:      channelSvc,
-				Calculation:  calcSvc,
-				ChannelGraph: channelGraph,
-				Compile: func(
-					compileCtx context.Context,
-					db *gorp.DB,
-					cfgs ...compiler.Config,
-				) (compiler.Module, error) {
-					if err := compileErr.Load(); err != nil {
-						failures.Add(1)
-						return compiler.Module{}, *err
-					}
-					return compiler.Compile(compileCtx, db, cfgs...)
-				},
-			}))
+			svc = MustOpen(
+				calculation.OpenService(ctx, serviceCfg, calculation.ServiceConfig{
+					Compile: func(
+						compileCtx context.Context,
+						db *gorp.DB,
+						cfgs ...compiler.Config,
+					) (compiler.Module, error) {
+						compiles.Add(1)
+						if err := compileErr.Load(); err != nil {
+							failures.Add(1)
+							return compiler.Module{}, *err
+						}
+						return compiler.Compile(compileCtx, db, cfgs...)
+					},
+				}),
+			)
 			StartRun(svc.Run)
 			w = MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -2971,6 +2916,228 @@ var _ = Describe("Calculation", Ordered, func() {
 				}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
 			},
 		)
+
+		// reported returns the stored status of ch.
+		reported := func(
+			ctx context.Context,
+			ch channel.Channel,
+		) (calculation.Status, error) {
+			GinkgoHelper()
+			var st calculation.Status
+			owner := statusOwner(ctx, ch)
+			err := statusSvc.NewRetrieve[struct{}]().
+				Where(status.MatchOwners[struct{}](owner)).
+				Entry(&st).
+				Exec(ctx, dist.DB)
+			return st, err
+		}
+
+		// edit sets the expression of the calculation that writes ch.
+		edit := func(ctx context.Context, ch channel.Channel, expression string) {
+			GinkgoHelper()
+			Expect(creator.Apply(
+				ctx,
+				ch.Key(),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: expression,
+				}),
+			)).To(Succeed())
+		}
+
+		// refuseEdit requests calc and a reader of it, then saves an edit of calc that
+		// the reader cannot compile with. It returns the reader and its requests.
+		refuseEdit := func(
+			ctx context.Context,
+		) (channel.Channel, *calculation.RequestManager) {
+			GinkgoHelper()
+			setUp(ctx)
+			compileErr.Store(nil)
+			reader := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return i64(1) + " + calc.Name,
+			}))
+			rm, reading := request(ctx), svc.OpenRequestManager()
+			DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+			Expect(reading.Set(ctx, channel.Keys{reader.Key()})).To(Succeed())
+			expectOutput(1, 2)
+			// The reader cannot add an int64 and the float64 that calc now writes.
+			setExpression(ctx, fmt.Sprintf("return f64(%s) * 3.0", base.Name))
+			Eventually(reported, 5*time.Second).WithContext(ctx).WithArguments(calc).
+				Should(HaveField("Message", "Failed to compile calculation"))
+			return reader, reading
+		}
+		// expectEdited waits until calc gives the output of the edit of refuseEdit.
+		expectEdited := func() {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(w.Write(
+					frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1)),
+				)).To(BeTrue())
+				var res framer.StreamerResponse
+				g.Eventually(outlet.Outlet(), 200*time.Millisecond).
+					Should(Receive(&res))
+				g.Expect(res.Frame.Get(calc.Key()).Series[0]).
+					To(MatchSeriesDataV(3.0))
+			}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
+		}
+
+		DescribeTable(
+			"Should take an edit that a reader refused once the reader",
+			func(
+				ctx SpecContext,
+				release func(context.Context, channel.Channel, *calculation.RequestManager),
+			) {
+				reader, reading := refuseEdit(ctx)
+				release(ctx, reader, reading)
+				expectEdited()
+				Expect(reading.Close()).To(Succeed())
+			},
+			Entry("stops", func(
+				ctx context.Context,
+				_ channel.Channel,
+				reading *calculation.RequestManager,
+			) {
+				Expect(reading.Set(ctx, nil)).To(Succeed())
+			}),
+			Entry("no longer reads it", func(
+				ctx context.Context,
+				reader channel.Channel,
+				_ *calculation.RequestManager,
+			) {
+				edit(ctx, reader, "return "+base.Name)
+			}),
+		)
+
+		It(
+			"Should not compile a refused request again for a change that it does not "+
+				"read",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				rm := request(ctx)
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				Eventually(failures.Load).Should(BeEquivalentTo(1))
+				createDouble(ctx, createVirtual(ctx, telem.Int64T))
+				Consistently(failures.Load, 200*time.Millisecond).
+					Should(BeEquivalentTo(1))
+			},
+		)
+
+		DescribeTable(
+			"Should take an edit refused for a cycle once the calculation between",
+			func(
+				ctx SpecContext,
+				release func(
+					ctx context.Context,
+					middle, top channel.Channel,
+					reading *calculation.RequestManager,
+				),
+			) {
+				setUp(ctx)
+				compileErr.Store(nil)
+				create := func(expression string) channel.Channel {
+					GinkgoHelper()
+					return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       UniqueChannelName(),
+						Expression: expression,
+					}))
+				}
+				middle := create("return " + calc.Name)
+				top := create("return i64(1) + " + middle.Name)
+				rm, reading := request(ctx), svc.OpenRequestManager()
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				Expect(reading.Set(ctx, channel.Keys{top.Key()})).To(Succeed())
+				expectOutput(1, 2)
+				failed := HaveField("Message", "Failed to compile calculation")
+				// The graph keeps the middle that reads calc, since top cannot compile
+				// with the new one. So the edit of calc closes a cycle in the graph,
+				// and none in the store.
+				edit(ctx, middle, fmt.Sprintf("return f64(%s)", base.Name))
+				Eventually(reported, 5*time.Second).WithContext(ctx).
+					WithArguments(middle).Should(failed)
+				setExpression(ctx, fmt.Sprintf("return i64(%s) + 4", middle.Name))
+				Eventually(reported, 5*time.Second).WithContext(ctx).
+					WithArguments(calc).Should(failed)
+				release(ctx, middle, top, reading)
+				expectOutput(1, 5)
+				Expect(reading.Close()).To(Succeed())
+			},
+			Entry("stops", func(
+				ctx context.Context,
+				_, _ channel.Channel,
+				reading *calculation.RequestManager,
+			) {
+				Expect(reading.Set(ctx, nil)).To(Succeed())
+			}),
+			// The edit of top lets the graph take the one of middle, and only that lets
+			// it take the one of calc.
+			Entry("changes", func(
+				ctx context.Context,
+				middle, top channel.Channel,
+				_ *calculation.RequestManager,
+			) {
+				edit(ctx, top, "return f64(1) + "+middle.Name)
+			}),
+		)
+
+		It(
+			"Should report an edit when the group of the calculation cannot start",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				compileErr.Store(nil)
+				sibling := createDouble(ctx, base)
+				rm := svc.OpenRequestManager()
+				Expect(rm.Set(ctx, channel.Keys{calc.Key(), sibling.Key()})).
+					To(Succeed())
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				expectOutput(1, 2)
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, sibling.Key(), false)
+				})).To(Succeed())
+				setExpression(ctx, fmt.Sprintf("return %s * 3", base.Name))
+				Eventually(reported, 5*time.Second).WithContext(ctx).
+					WithArguments(calc).
+					Should(HaveField("Message", "Failed to start calculation"))
+			},
+		)
+
+		It(
+			"Should not compile a refused request again when a plot of a channel that "+
+				"it reads opens or closes",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				open := func(key channel.Key) *calculation.RequestManager {
+					GinkgoHelper()
+					rm := svc.OpenRequestManager()
+					DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+					Expect(rm.Set(ctx, channel.Keys{key})).To(Succeed())
+					return rm
+				}
+				readers := channel.Keys{
+					createDouble(ctx, calc).Key(),
+					createDouble(ctx, base).Key(),
+				}
+				flushChanges(ctx)
+				open(readers[0])
+				open(readers[1])
+				Expect(compiles.Load()).To(BeEquivalentTo(2))
+				compileErr.Store(nil)
+				By("Starting a calculation")
+				open(calc.Key())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+				By("Requesting a calculation that runs")
+				second := open(calc.Key())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+				By("Requesting a channel that no calculation writes")
+				plain := open(base.Key())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+				By("Releasing a calculation that still runs")
+				Expect(second.Set(ctx, nil)).To(Succeed())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+				By("Releasing a channel that no calculation writes")
+				Expect(plain.Set(ctx, nil)).To(Succeed())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+			},
+		)
 	})
 
 	Describe("Cancelled Requests", func() {
@@ -2996,14 +3163,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				defer cancelReq()
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -3075,14 +3236,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				var compiled atomic.Int32
 				svc := MustSucceed(calculation.OpenService(
 					ctx,
+					serviceCfg,
 					calculation.ServiceConfig{
-						DB:           dist.DB,
-						Framer:       dist.Framer,
-						Writer:       writerSvc,
-						Iterator:     iteratorSvc,
-						Channel:      channelSvc,
-						Calculation:  calcSvc,
-						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
 							db *gorp.DB,
@@ -3194,28 +3349,23 @@ var _ = Describe("Calculation", Ordered, func() {
 			func(ctx SpecContext) {
 				base := createVirtual(ctx, telem.Int64T)
 				calc := createDouble(ctx, base)
-				svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-					DB:           dist.DB,
-					Framer:       dist.Framer,
-					Writer:       writerSvc,
-					Iterator:     iteratorSvc,
-					Channel:      channelSvc,
-					Calculation:  calcSvc,
-					ChannelGraph: channelGraph,
-					Compile: func(
-						ctx context.Context,
-						db *gorp.DB,
-						cfgs ...compiler.Config,
-					) (compiler.Module, error) {
-						if cfgs[0].Channel.Key() != calc.Key() {
-							return compiler.Compile(ctx, db, cfgs...)
-						}
-						return compiler.Module{}, cesium.ChannelError{
-							Key: uint32(base.Key()),
-							Err: errors.New("storage failed"),
-						}
-					},
-				}))
+				svc := MustOpen(
+					calculation.OpenService(ctx, serviceCfg, calculation.ServiceConfig{
+						Compile: func(
+							ctx context.Context,
+							db *gorp.DB,
+							cfgs ...compiler.Config,
+						) (compiler.Module, error) {
+							if cfgs[0].Channel.Key() != calc.Key() {
+								return compiler.Compile(ctx, db, cfgs...)
+							}
+							return compiler.Module{}, cesium.ChannelError{
+								Key: uint32(base.Key()),
+								Err: errors.New("storage failed"),
+							}
+						},
+					}),
+				)
 				StartRun(svc.Run)
 				rm := svc.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
@@ -3694,31 +3844,26 @@ var _ = Describe("Calculation", Ordered, func() {
 			onChanged func(),
 		) *calculation.Service {
 			GinkgoHelper()
-			svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-				DB:           dist.DB,
-				Framer:       dist.Framer,
-				Writer:       writerSvc,
-				Iterator:     iteratorSvc,
-				Channel:      channelSvc,
-				Calculation:  calcSvc,
-				ChannelGraph: channelGraph,
-				RetryDelay:   retryDelay,
-				Compile: func(
-					ctx context.Context,
-					db *gorp.DB,
-					cfgs ...compiler.Config,
-				) (compiler.Module, error) {
-					if uint32(cfgs[0].Channel.Key()) == target.Load() &&
-						changes.Add(-1) >= 0 {
-						changed <- struct{}{}
-						if onChanged != nil {
-							onChanged()
+			svc := MustOpen(
+				calculation.OpenService(ctx, serviceCfg, calculation.ServiceConfig{
+					RetryDelay: retryDelay,
+					Compile: func(
+						ctx context.Context,
+						db *gorp.DB,
+						cfgs ...compiler.Config,
+					) (compiler.Module, error) {
+						if uint32(cfgs[0].Channel.Key()) == target.Load() &&
+							changes.Add(-1) >= 0 {
+							changed <- struct{}{}
+							if onChanged != nil {
+								onChanged()
+							}
+							return compiler.Module{}, resolver.ErrLookupsChanged
 						}
-						return compiler.Module{}, resolver.ErrLookupsChanged
-					}
-					return compiler.Compile(ctx, db, cfgs...)
-				},
-			}))
+						return compiler.Compile(ctx, db, cfgs...)
+					},
+				}),
+			)
 			StartRun(svc.Run)
 			previous := c
 			c = svc

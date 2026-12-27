@@ -7,65 +7,49 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/schematic/node/general/box/box.css";
-
 import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Border } from "@/schematic/node/common/border";
-import { Grid } from "@/schematic/node/common/grid";
-import { Label } from "@/schematic/node/common/label";
+import { Shell } from "@/schematic/node/common/shell";
+import { Box } from "@/schematic/node/general/box/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
-import { Tank } from "@/schematic/node/vessels/tank";
 
-export const Symbol = ({
-  nodeKey,
-  name,
-  onNameChange,
-  onConfigChange,
-  selected,
-  config: {
-    label,
-    places,
-    fillColor,
-    borderRadius = Border.DEFAULT_BOX_RADIUS,
-    strokeColor,
-    dimensions,
-    strokeWidth,
-  },
-}: NodeProps<schematic.BoxNodeConfig>): ReactElement => {
+export const Symbol = (props: NodeProps<schematic.BoxNodeConfig>): ReactElement => {
+  const {
+    onConfigChange,
+    config: {
+      fillColor,
+      borderRadius = Border.DEFAULT_BOX_RADIUS,
+      strokeColor,
+      dimensions,
+      strokeWidth,
+    },
+  } = props;
   const resolve = Color.useResolve();
   return (
-    <Grid.Grid
-      allowCenter
-      allowRotate={false}
-      editable={selected}
-      nodeKey={nodeKey}
-      places={places}
-      onPlacesChange={onConfigChange}
-      resizeValue={dimensions}
-      onResize={(dimensions) => onConfigChange({ dimensions })}
+    <Shell.Shell
+      {...props}
+      grid={{
+        allowCenter: true,
+        allowRotate: false,
+        resizeValue: dimensions,
+        onResize: (dimensions) => onConfigChange({ dimensions }),
+      }}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-      />
-      <Tank.Primitive
-        className={CSS.B("box")}
+      <Box
         strokeColor={resolve(strokeColor)}
         dimensions={dimensions}
-        boxBorderRadius={borderRadius}
+        borderRadius={borderRadius}
         fillColor={resolve(fillColor)}
         strokeWidth={strokeWidth}
       />
       <svg className={CSS.B("box-frame")}>
         <rect width="100%" height="100%" rx={borderRadius} />
       </svg>
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
 
@@ -76,16 +60,15 @@ export const Symbol = ({
 export const Preview = ({
   strokeColor,
   fillColor,
-  borderRadius = Border.DEFAULT_BOX_RADIUS,
-  dimensions: _dimensions,
-  ...rest
+  borderRadius,
+  strokeWidth,
 }: schematic.BoxNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
   return (
-    <Tank.Primitive
-      {...rest}
+    <Box
       preview
-      boxBorderRadius={borderRadius}
+      borderRadius={borderRadius}
+      strokeWidth={strokeWidth}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
     />

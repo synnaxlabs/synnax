@@ -104,6 +104,20 @@ func setOtherComputers(isOn bool) func(context.Context, *file) (string, error) {
 	}
 }
 
+func setConsoleUpdates(isOn bool) func(context.Context, *file) (string, error) {
+	return func(_ context.Context, f *file) (string, error) {
+		// The Core counts a value that is not a boolean as off, also one that YAML
+		// converts to a boolean, such as yes.
+		value := find(f.root(), consoleUpdatesName)
+		wasOn := value != nil && value.ShortTag() == "!!bool" &&
+			strings.EqualFold(value.Value, "true")
+		if wasOn != isOn {
+			set(f.root(), consoleUpdatesName, isOn)
+		}
+		return switchValue(wasOn), nil
+	}
+}
+
 // file is the config file of a Core, which keeps its comments and its order.
 type file struct{ doc yaml.Node }
 

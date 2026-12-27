@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -223,19 +224,23 @@ TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
     ASSERT_NE(p.error().message().find("device"), std::string::npos);
 }
 
-/// @brief it should refuse two outputs that take commands from one channel, instead of
-/// dropping one of them.
-TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
+/// @brief expects a config of two analog outputs, DAC0 and DAC1, with the given command
+/// and state channels to fail validation at path.
+void expect_outputs_refused(
+    const std::pair<int, int> &cmd,
+    const std::pair<int, int> &state,
+    const std::string &path
+) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     const auto dev = create_task_device(*client, rack.key);
-    const auto output = [](const std::string &port, const int state) {
+    const auto output = [](const std::string &port, const int cmd, const int state) {
         return x::json::json{
             {"type", "analog"},
             {"key", port},
             {"port", port},
             {"disabled", false},
-            {"cmd_channel", 1},
+            {"cmd_channel", cmd},
             {"state_channel", state}
         };
     };
@@ -243,45 +248,30 @@ TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
         x::json::json{
             {"device", dev.key.to_string()},
             {"state_rate", 10},
-            {"channels", x::json::json::array({output("DAC0", 2), output("DAC1", 3)})}
+            {"channels",
+             x::json::json::array(
+                 {output("DAC0", cmd.first, state.first),
+                  output("DAC1", cmd.second, state.second)}
+             )}
         }
     );
     WriteTaskConfig cfg(client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     const auto errs = p.error_json()["errors"];
-    EXPECT_TRUE(std::ranges::any_of(errs, [](const auto &e) {
-        return e["path"] == "channels.1.cmd_channel";
+    EXPECT_TRUE(std::ranges::any_of(errs, [&path](const auto &e) {
+        return e["path"] == path;
     })) << errs.dump();
+}
+
+/// @brief it should refuse two outputs that take commands from one channel, instead of
+/// dropping one of them.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
+    expect_outputs_refused({1, 1}, {2, 3}, "channels.1.cmd_channel");
 }
 
 /// @brief it should refuse two enabled outputs that share one state channel.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    const auto dev = create_task_device(*client, rack.key);
-    const auto output = [](const std::string &port, const int cmd) {
-        return x::json::json{
-            {"type", "analog"},
-            {"key", port},
-            {"port", port},
-            {"disabled", false},
-            {"cmd_channel", cmd},
-            {"state_channel", 1}
-        };
-    };
-    auto p = x::json::Parser(
-        x::json::json{
-            {"device", dev.key.to_string()},
-            {"state_rate", 10},
-            {"channels", x::json::json::array({output("DAC0", 2), output("DAC1", 3)})}
-        }
-    );
-    WriteTaskConfig cfg(client, p);
-    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
-    const auto errs = p.error_json()["errors"];
-    EXPECT_TRUE(std::ranges::any_of(errs, [](const auto &e) {
-        return e["path"] == "channels.1.state_channel";
-    })) << errs.dump();
+    expect_outputs_refused({2, 3}, {1, 1}, "channels.1.state_channel");
 }
 
 /// @brief it should fail to parse a config whose device key is not a UUID.

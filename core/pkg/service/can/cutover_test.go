@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
@@ -31,7 +31,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -235,17 +234,14 @@ var _ = Describe("Cutover", func() {
 		dev.Group = &g.Key
 		Expect(gorp.WrapWriter[device.Key, *device.Device](n.DB).Set(ctx, &dev)).
 			To(Succeed())
-		core, logs := observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 		svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
 			DB:              n.DB,
 			Channel:         services.Channel,
 			ICD:             services.ICD,
 			Status:          services.Status,
 			Legacy:          devices,
-			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			Instrumentation: ins,
 		}))
 		Expect(retrieve(ctx, svc, key).Name).To(Equal("Engine bus"))
 		Expect(logs.FilterMessageSnippet("left its group").

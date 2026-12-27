@@ -16,6 +16,7 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
@@ -30,6 +31,7 @@ import { WebSocket } from "@/feature/websocket";
 import type { Task } from "@/platform/task";
 
 export const INTEGRATIONS: Task.Integration[] = [
+  Logix.Task.INTEGRATION,
   EtherCAT.Task.INTEGRATION,
   HTTP.Task.INTEGRATION,
   Kafka.Task.INTEGRATION,

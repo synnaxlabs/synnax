@@ -63,10 +63,10 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 	// SetName returns the action that renames an entry. The specs apply it beside
 	// moves, so it must not move the entry.
 	SetName func(name string) A
-	// The fields below are read only by DescribeAppliedMoves.
-	//
 	// Resource is the resource type of an entry.
 	Resource resource.Type
+	// The fields below are read only by DescribeAppliedMoves and DescribeTieredMoves.
+	//
 	// HasGroup reads the entries with the given keys that sit in a group when grouped
 	// is true, and the entries that do not when it is false.
 	HasGroup func(
@@ -86,6 +86,9 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 		groups []group.Key,
 		top *resource.ID,
 	) error
+	// NewInGroup returns an entry with the given name in the group g and the project p,
+	// where p is nil for a Core-wide entry. Only DescribeTieredMoves reads it.
+	NewInGroup func(name string, g group.Key, p *project.Key) E
 	// RemoveGroup is the action that moves an entry out of its group.
 	RemoveGroup A
 	// RemoveProject is the action that removes the project of an entry.
@@ -117,6 +120,7 @@ func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
 		groups[i] = group.Group{
 			Name:   fmt.Sprintf("Concurrent %d", i),
 			Parent: new(project.ResourceID(m.Project)),
+			Scope:  m.groupScope(),
 		}
 		m.createTempGroup(ctx, &groups[i])
 	}
@@ -170,6 +174,7 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 		groups[i] = group.Group{
 			Name:   "moving",
 			Parent: new(project.ResourceID(p)),
+			Scope:  m.groupScope(),
 		}
 		m.createTempGroup(ctx, &groups[i])
 	}
@@ -209,6 +214,14 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 		}
 	})
 	wg.Wait()
+}
+
+// groupScope returns the scope of a group that can hold an entry.
+func (m Moves[K, E, A, W]) groupScope() resource.Type {
+	if group.Tiered(m.Resource) {
+		return m.Resource
+	}
+	return resource.TypeProject
 }
 
 // createTempGroup creates g and deletes it when the spec ends.

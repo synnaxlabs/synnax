@@ -28,8 +28,10 @@ trap 'rm -rf "$out"' EXIT
 pnpm --dir "$client" exec tsc -p "$project/tsconfig.build.json" --outDir "$out" \
     --removeComments --declarationMap false >&2
 cd "$out"
-# package.json leaves out testutil, specs, and benches. The tsconfig drops the last two.
-find . -name '*.d.ts' ! -path '*/testutil/*' ! -name 'testutil.*' \
+# package.json leaves out internal, testutil, specs, and benches. The tsconfig drops the
+# last two.
+find . -name '*.d.ts' ! -path '*/internal/*' ! -path '*/testutil/*' \
+    ! -name 'testutil.*' \
     | LC_ALL=C sort | while read -r file; do
     echo "# ${file#./}"
     grep -Ev '^export \{\};$|^ +private ' "$file" || true

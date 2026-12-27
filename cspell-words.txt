@@ -12,6 +12,7 @@ airtd
 alamostestutil
 algoliasearch
 alives
+allclose
 analysistest
 anlg
 anypb
@@ -25,6 +26,7 @@ apicertificate
 apichannel
 apicolor
 apicontrol
+apicontroller
 apidevice
 apienumeration
 apiframer
@@ -79,6 +81,7 @@ arraydimensions
 asname
 assetsv
 asyncua
+authenticode
 authtestutil
 authv
 autocapture
@@ -87,6 +90,7 @@ automations
 autosequence
 aveva
 azerty
+backplane
 backticked
 badc
 basex
@@ -171,6 +175,7 @@ colorv
 configdc
 configlegacy
 confluencetestutil
+controllerpb
 copyrightignore
 coverprofile
 cppjson
@@ -184,6 +189,9 @@ crashable
 crdt
 crio
 cryopump
+cryptenroll
+cryptsetup
+crypttab
 cschkpt
 csingle
 csptrlog
@@ -192,6 +200,7 @@ curlu
 curlupart
 dacl
 daqmx
+dasio
 dataless
 dbirth
 ddeath
@@ -237,6 +246,7 @@ distroless
 disttestutil
 dlistt
 docstrings
+docversions
 domutils
 dornik
 dorny
@@ -269,6 +279,7 @@ ethcat
 ethercat
 ethercatmaster
 ethercatslave
+etimes
 excit
 expandednodeid
 failf
@@ -287,6 +298,7 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+findstr
 flatnonzero
 flowmeters
 fmock
@@ -294,6 +306,7 @@ forbidigo
 formspree
 framecodec
 framertestutil
+frametimes
 freighterctx
 freighterctxkeep
 freightertestutil
@@ -302,6 +315,7 @@ fromdate
 fset
 fspath
 fstestutil
+FTDI
 funlen
 furb
 fuzztime
@@ -324,7 +338,10 @@ githubcli
 gleak
 globex
 glog
+goacme
+goback
 gocognit
+gocoverdir
 gofips
 gofmt
 gofumpt
@@ -335,6 +352,7 @@ gomod
 goprimitives
 goproxy
 gopsutil
+gorace
 goroutineleak
 gorptestutil
 gortsplib
@@ -350,10 +368,12 @@ gridlines
 groupv
 groupversions
 grpcauth
+grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
+grpclogixcontroller
 grpcserver
 grpcstatus
 größe
@@ -362,6 +382,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+headerimage
 headerless
 healthpb
 hectosecond
@@ -397,6 +418,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+instdir
 interleavings
 interner
 ioav
@@ -441,6 +463,7 @@ libgcrypt
 liblto
 libmodbus
 libopenblas
+libplctag
 librsvg
 libwebkit
 lifecycles
@@ -458,13 +481,19 @@ llvmpipe
 loadgen
 localappdata
 localsubnet
+logix
+logixcontroller
+logixcontrollerversions
 logtext
 lookback
+lreal
 lsan
+luks
 lvclass
 lvdt
 lvlib
 lvproj
+macroend
 maintidx
 mapbox
 markable
@@ -484,6 +513,7 @@ millidays
 millihertz
 minimumsamplinginterval
 minisign
+minusassign
 mjson
 mldsa
 mlkem
@@ -529,6 +559,7 @@ nisyscfgcfunc
 nlohmann
 nmake
 nmea
+noautostart
 nodesselection
 nodiscard
 nodrag
@@ -537,6 +568,7 @@ nolint
 nolintnextline
 nonroot
 norecursedirs
+noservice
 nosniff
 notef
 npcap
@@ -573,6 +605,7 @@ paho
 panelversions
 parsererror
 partitioner
+pastable
 pathconv
 pathed
 pathops
@@ -583,6 +616,7 @@ pebblefs
 pebblekv
 pebblev
 pems
+percentassign
 persistable
 pflag
 pform
@@ -595,8 +629,10 @@ pingv
 pirani
 piwheels
 pjdotson
+plctag
 plottable
 plugindomain
+plusassign
 pointee
 pointwise
 policyversions
@@ -617,6 +653,8 @@ pypa
 pytestmark
 pythonioencoding
 pytypes
+qslen
+qstr
 qualifiedname
 quser
 rackless
@@ -667,11 +705,13 @@ retargets
 rigetti
 rngs
 rnode
+rockwellautomation
 rodata
 roleversions
 rotameter
 rsaoaep
 rsapss
+rtol
 rtph
 rtprio
 rtrimstr
@@ -706,6 +746,7 @@ servercapabilities
 serverpb
 servicecolor
 setpoints
+shapekind
 shiki
 shirou
 shownormal
@@ -714,7 +755,10 @@ siifind
 siigetbyte
 siistring
 simdaq
+sizekind
+sizeversions
 skia
+slashassign
 socketcan
 soem
 soheilhy
@@ -726,6 +770,8 @@ splitn
 spsc
 srcs
 stageless
+starassign
+statedeclare
 statefuls
 statused
 statusv
@@ -737,10 +783,12 @@ stlchannels
 stlerrors
 stljoin
 stlmath
+stlop
 stlstrings
 stltest
 stltestutil
 stltime
+storagetest
 storagetestutil
 straightenable
 stratifier
@@ -756,6 +804,7 @@ superproject
 svcarc
 svcauth
 svcchannel
+svccontroller
 svcdevice
 svcframer
 svclayer
@@ -771,6 +820,7 @@ symtestutil
 syncdir
 syncer
 synchron
+synctest
 synnax
 synnax's
 synnaxlabs
@@ -804,6 +854,7 @@ testpass
 testpaths
 testutil
 tetratelabs
+textutil
 thans
 thermowell
 thrmcpl
@@ -834,13 +885,16 @@ txitem
 typeless
 typeutil
 typev
+udint
 udpsocket
 ufeff
 uform
+ulint
 unacked
 unactivated
 unaries
 unban
+unbitmap
 unbuilt
 unclip
 unclocked
@@ -863,6 +917,7 @@ ungroups
 unheld
 unhold
 unhover
+unicon
 unindexed
 unkeyed
 unlayered
@@ -900,15 +955,18 @@ unvalidated
 upserts
 uptrace
 usbmodem
+usbserial
 userns
 userv
 userversions
+usint
 uuidjson
 uuidt
 valtype
 valuerank
 vcan
 versionless
+versiontest
 vmihailenco
 vmsgpack
 vxcan
@@ -918,6 +976,7 @@ wazero
 webglcontextlost
 webglcontextrestored
 websocketserver
+welcomefinishpage
 werror
 wordmark
 wrapf

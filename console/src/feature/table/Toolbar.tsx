@@ -18,14 +18,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import {
-  Access,
-  Color,
-  Panel as PPanel,
-  Properties,
-  Staleness,
-  Table,
-} from "@synnaxlabs/pluto";
+import { Access, Color, Panel as PPanel, Properties, Table } from "@synnaxlabs/pluto";
 import { deep, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -40,6 +33,7 @@ import {
 } from "@/feature/table/Format";
 import { SizeSection } from "@/feature/table/Size";
 import { useChanging } from "@/feature/table/useChanging";
+import { useView } from "@/feature/table/view";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -55,10 +49,8 @@ const path = deep.path<{ variant: Table.Cell.Variant }>();
 const Internal = (): ReactElement => {
   const key = Table.useKey();
   const name = Table.useName();
-  const editable = Session.Table.useSelectEditable();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
+  const { canEdit, editing } = useView();
   const updateDenied = Access.useUpdateDenied(table.resourceID(key));
-  const canEdit = hasUpdatePermission && editable;
   const selectedCellKeys = Session.Table.useSelectSelectedCellKeys();
   const cellsByKey = Table.useCells({ cellKeys: selectedCellKeys });
   const liveCellCount = cellsByKey.size;
@@ -98,7 +90,7 @@ const Internal = (): ReactElement => {
                 <Breadcrumb.Segment color={9}>{liveCellCount} cells</Breadcrumb.Segment>
               )}
             </Breadcrumb.Breadcrumb>
-            {canEdit && liveCellCount > 0 && (
+            {editing && liveCellCount > 0 && (
               <Base.Change
                 noun="cell type"
                 name={variant == null ? "Mixed" : Table.Cell.REGISTRY[variant].name}
@@ -118,7 +110,7 @@ const Internal = (): ReactElement => {
                 resourceID={table.resourceID(key)}
               />
             </Flex.Box>
-            {canEdit && (
+            {editing && (
               <Tabs.Selector>
                 <Tabs.Tab itemKey="cells">Cells</Tabs.Tab>
                 <Tabs.Tab itemKey="properties">Properties</Tabs.Tab>
@@ -126,7 +118,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
         </Base.Header>
-        {canEdit ? (
+        {editing ? (
           <>
             <Tabs.Content itemKey="cells">
               <Cells />
@@ -146,7 +138,7 @@ const Internal = (): ReactElement => {
             </Tabs.Content>
           </>
         ) : (
-          hasUpdatePermission && (
+          canEdit && (
             <Tabs.Content>
               <NotEditableContent name={name} />
             </Tabs.Content>
@@ -213,20 +205,18 @@ interface NotEditableContentProps {
 }
 
 const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => {
-  const key = Table.useKey();
-  const dispatch = Session.useDispatch();
-  const isAcquired = Session.Table.useSelectControlIsAcquired();
+  const { isAcquired, toggleEditing } = useView();
   return (
     <Empty.Action
       message={`${name} is not editable`}
       action={isAcquired ? "Release control and enable editing" : "Enable editing"}
-      onClick={() => dispatch(Session.Table.setEditable({ key, editable: true }))}
+      onClick={toggleEditing}
     />
   );
 };
 
 // Every stored color field that Selection lists.
-const COLOR_FIELDS = ["textColor", "fillColor", "stalenessColor"] as const;
+const COLOR_FIELDS = ["textColor", "fillColor"] as const;
 
 type ConfigUpdate = MultiEdit.Update<Table.Cell.Config>;
 
@@ -361,17 +351,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
               mixed={MultiEdit.common(timeouts) == null}
               timeout={selection.first("stalenessTimeout")}
               onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-            >
-              {selection.has("stalenessColor") && (
-                <MultiEdit.ColorField
-                  label="Color"
-                  values={selection.colors("stalenessColor", () =>
-                    Staleness.resolveColor(undefined, theme),
-                  )}
-                  onChange={(c) => selection.set("stalenessColor", c)}
-                />
-              )}
-            </MultiEdit.StalenessSection>
+            />
           )}
           {precisions.length > 0 && (
             <MultiEdit.NumberFormatSection

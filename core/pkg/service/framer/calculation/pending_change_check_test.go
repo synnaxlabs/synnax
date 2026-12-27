@@ -23,14 +23,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
-	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
-	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
@@ -52,52 +48,18 @@ var _ = Describe("Requests on a dependency across one commit", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		dist = testutil.NewNode(ctx)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: dist.DB}))
-		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-			DB: dist.DB,
-		}))
-		groups := OpenGroups(ctx, dist.DB)
-		channelSvc = OpenService(ctx, dist, statusSvc, groups)
-		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
-			DB:      dist.DB,
-			Channel: channelSvc,
-			Framer:  dist.Framer,
-		}))
-		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
-			DB:      dist.DB,
-			Framer:  dist.Framer,
-			Channel: channelSvc,
-		}))
-		iteratorSvc := MustSucceed(iterator.NewService(iterator.ServiceConfig{
-			DB:          dist.DB,
-			Framer:      dist.Framer,
-			Channel:     channelSvc,
-			Calculation: calcSvc,
-		}))
-		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-			DB:          dist.DB,
-			Calculation: calcSvc,
-			Channel:     channelSvc,
-			Status:      statusSvc,
-			Group:       groups,
-		}))
-		c = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:           dist.DB,
-			Framer:       dist.Framer,
-			Writer:       writerSvc,
-			Iterator:     iteratorSvc,
-			Channel:      channelSvc,
-			Calculation:  calcSvc,
-			ChannelGraph: channelGraph,
-			Compile: func(
-				ctx context.Context,
-				db *gorp.DB,
-				cfgs ...compiler.Config,
-			) (compiler.Module, error) {
-				compiles.Add(1)
-				return compiler.Compile(ctx, db, cfgs...)
-			},
-		}))
+		svcs := framertestutil.OpenServices(ctx, dist)
+		channelSvc, calcSvc = svcs.Channel, svcs.Calculation
+		cfg := serviceConfig(dist, svcs)
+		cfg.Compile = func(
+			ctx context.Context,
+			db *gorp.DB,
+			cfgs ...compiler.Config,
+		) (compiler.Module, error) {
+			compiles.Add(1)
+			return compiler.Compile(ctx, db, cfgs...)
+		}
+		c = MustOpen(calculation.OpenService(ctx, cfg))
 		StartRun(c.Run)
 	})
 

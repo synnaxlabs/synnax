@@ -473,7 +473,7 @@ func (w *logWriter) place(db *DB) error {
 	switch source := w.stamps.source; {
 	case source == 0:
 		w.plan.pieces, err = w.plan.after.count(w.plan.pieces[:0], uint32(w.in.n))
-	case db.gone(source):
+	case db.engine.gone(source):
 		err = w.stamps.noSample(w.in.times, 0)
 	default:
 		w.plan.pieces, err = w.plan.after.lookup(w.plan.pieces[:0], w.in.times)

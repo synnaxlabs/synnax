@@ -14,7 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -29,6 +29,7 @@ import (
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	logix "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
@@ -49,9 +50,7 @@ import (
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("References", Ordered, func() {
@@ -177,11 +176,7 @@ var _ = Describe("References", Ordered, func() {
 					gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch),
 				).
 					To(Succeed())
-				core, logs := observer.New(zapcore.WarnLevel)
-				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-					ZapLogger: zap.New(core),
-				}))
-				ins := alamos.New("test", alamos.WithLogger(logger))
+				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.UntypedDeleteMigration().Run(ctx, tx, ins)
 				})).To(Succeed())
@@ -569,6 +564,25 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&d).
 					Exec(ctx, tx)
 				return gorp.FormatKey(d.Key), err
+			}, false, true),
+			Entry("Logix controller", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				b bindings,
+			) (string, error) {
+				c := logix.Controller{
+					Key:     uuid.New(),
+					Rack:    layer.Rack.EmbeddedKey,
+					Name:    "Turbine PLC",
+					Address: net.Address{Host: "turbine"},
+					Path:    "1,0",
+					Reads:   []logix.Read{{Tag: "Speed", Channel: b.state}},
+					Writes:  []logix.Write{{Tag: "Start", Channel: b.cmd}},
+				}
+				err := gorp.NewCreate[logix.Key, *logix.Controller]().
+					Entry(&c).
+					Exec(ctx, tx)
+				return gorp.FormatKey(c.Key), err
 			}, false, true),
 			Entry("Modbus server", func(
 				ctx SpecContext,

@@ -14,3 +14,4 @@ export * from "@/platform/vis/Controls";
 export * from "@/platform/vis/ControlToggle";
 export * from "@/platform/vis/GPUBoundary";
 export * from "@/platform/vis/MoveToProject";
+export * from "@/platform/vis/PropertiesItems";

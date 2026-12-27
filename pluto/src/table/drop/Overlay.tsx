@@ -9,31 +9,22 @@
 
 import "@/table/drop/Overlay.css";
 
-import { math } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { type Block, blockOf, findCellPosition, type RowLayout } from "@/table/queries";
+import type { Borders } from "@/table/borders";
+import { blockOf, findCellPosition, type RowLayout } from "@/table/layout";
+import { rectOf, type Sizes, totalOf } from "@/table/sizing";
 
 export interface OverlayProps {
   rows: RowLayout[];
+  sizes: Sizes;
   /** The cells that take the drag. */
   targets: string[];
-  rowSizes: number[];
-  colSizes: number[];
+  corners: Borders.Corners;
   /** How far the cells start from the corner of the table. */
   inset: number;
 }
-
-const styleOf = (
-  { start, end }: Block,
-  { rowSizes, colSizes }: Pick<OverlayProps, "rowSizes" | "colSizes">,
-) => ({
-  left: math.sum(colSizes.slice(0, start.x)),
-  top: math.sum(rowSizes.slice(0, start.y)),
-  width: math.sum(colSizes.slice(start.x, end.x + 1)),
-  height: math.sum(rowSizes.slice(start.y, end.y + 1)),
-});
 
 /**
  * Lights the cells of a table that can take a drag, and more strongly the ones that
@@ -42,8 +33,8 @@ const styleOf = (
 export const Overlay = ({
   rows,
   targets,
-  rowSizes,
-  colSizes,
+  sizes,
+  corners: { topLeft, topRight, bottomRight, bottomLeft },
   inset,
 }: OverlayProps): ReactElement => {
   const block = blockOf(rows, targets);
@@ -57,16 +48,16 @@ export const Overlay = ({
   const style = {
     left: inset,
     top: inset,
-    width: math.sum(colSizes),
-    height: math.sum(rowSizes),
+    ...totalOf(sizes),
+    borderRadius: `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`,
   };
   return (
     <div className={CSS.B("table-drop")} style={style} aria-hidden>
-      {boxes.map((b) => (
+      {boxes.map(({ start, end }) => (
         <div
-          key={`${b.start.x}-${b.start.y}`}
+          key={`${start.x}-${start.y}`}
           className={CSS.BE("table-drop", "target")}
-          style={styleOf(b, { rowSizes, colSizes })}
+          style={rectOf(sizes, start, end)}
         />
       ))}
     </div>

@@ -8,51 +8,38 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Channel } from "@/channel";
 import { Color } from "@/color";
-import { Lens } from "@/schematic/lens";
+import { CSS } from "@/css";
 import { Control } from "@/schematic/node/common/control";
-import { Deleted } from "@/schematic/node/common/deleted";
-import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/select/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control } from "@/telem/control/aether";
 import { Options } from "@/vis/options";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
 
-export const Symbol = ({
-  nodeKey,
-  name,
-  onNameChange,
-  onConfigChange,
-  selected,
-  config: {
-    label,
-    orientation = "left",
-    control,
-    places,
-    fillColor,
-    commandChannel,
-    stateChannel,
-    stalenessTimeout,
-    enumeration,
-    size,
-    disabled,
-    inlineSize,
-    onClickDelay,
-  },
-}: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
+export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
+  const {
+    nodeKey,
+    config: {
+      orientation = "left",
+      fillColor,
+      commandChannel,
+      stateChannel,
+      stalenessTimeout,
+      enumeration,
+      size,
+      inlineSize,
+      onClickDelay,
+    },
+  } = props;
   const resolve = Color.useResolve();
   const { states: options } = Options.use(enumeration);
-  const sink = Command.numberSink(commandChannel);
+  const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
   const { key: readbackKey, stale } = StateIndicator.use({
@@ -61,56 +48,21 @@ export const Symbol = ({
     options,
     stalenessTimeout,
   });
-  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const readback = options.find((o) => o.key === readbackKey);
-  const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
-    onConfigChange({ inlineSize }),
-  );
   const target = options.find((o) => o.value === value)?.key ?? null;
-  const controlled = disabled ? [] : [commandChannel];
-  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
-  Lens.useReport(nodeKey, {
-    control: primitive.isNonZero(commandChannel) && !disabled,
-    reading: primitive.isNonZero(stateChannel),
+  const { guard, disabled, ...field } = Control.useField(props, {
+    stale,
+    received: readback != null,
     offNominal: readback?.abnormal,
-    lost:
-      taken ||
-      Lens.isLost({
-        channel: stateChannel,
-        stale,
-        received: readback != null,
-        deleted,
-      }),
   });
   return (
-    <Grid.Grid
-      nodeKey={nodeKey}
-      allowRotate={false}
-      editable={selected}
-      places={places}
-      onPlacesChange={onConfigChange}
-      {...resize}
-    >
-      <Control.State
-        nodeKey={nodeKey}
-        config={control}
-        channels={controlled}
-        deleted={deleted}
-      />
-      <Indicator.Corner stale={stale} />
-      {deleted && <Deleted.Item />}
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-      />
+    <Control.Field {...props} {...field}>
       <Primitive.Select
         value={target}
         onSend={guard(set)}
         fillColor={resolve(fillColor)}
         orientation={orientation}
-        disabled={disabled || deleted}
+        disabled={disabled}
         options={options}
         size={size}
         inlineSize={inlineSize}
@@ -124,6 +76,24 @@ export const Symbol = ({
           )
         }
       />
-    </Grid.Grid>
+    </Control.Field>
+  );
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  fillColor,
+  size,
+}: schematic.SelectNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Select
+      onSend={() => {}}
+      options={[]}
+      fillColor={resolve(fillColor)}
+      size={size}
+      disabled
+      className={CSS.BM("select-symbol", "preview")}
+    />
   );
 };

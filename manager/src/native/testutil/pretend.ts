@@ -26,7 +26,7 @@ const AUTHORITY: installation.Authority = {
 export const PRETEND_ENCRYPTED: Partial<installation.State> = {
   addresses: [
     {
-      host: "test-cell-2",
+      host: "localhost",
       port: 9090,
       secure: true,
       loopback: true,
@@ -40,7 +40,8 @@ export const PRETEND_ENCRYPTED: Partial<installation.State> = {
 export const PRETEND_SHARED: Partial<installation.State> = {
   addresses: [
     {
-      host: "test-cell-2",
+      host: "localhost",
+      networkHost: "test-cell-2",
       port: 9090,
       secure: true,
       loopback: false,
@@ -121,6 +122,7 @@ export const pretendUpdate = (
   step: "install",
   whenIdle: false,
   undo: false,
+  refused: false,
   process: 512,
   started: ago(TimeSpan.seconds(40)),
   updated: TimeStamp.now(),
@@ -152,13 +154,14 @@ export const pretendSnapshot = (
   state: {
     version: "0.63.0",
     phase: "running",
-    step: "driver",
+    step: "serve",
     process: 412,
     started: ago(TimeSpan.hours(27)),
     updated: TimeStamp.now(),
     addresses: [
       {
-        host: "test-cell-2",
+        host: "localhost",
+        networkHost: "test-cell-2",
         port: 9090,
         secure: false,
         loopback: false,
@@ -167,6 +170,7 @@ export const pretendSnapshot = (
     ],
     activities: RECORDINGS,
     diskFull: false,
+    consoleUpdates: false,
     data: "/Library/Application Support/synnax-core/data",
     ...STATES[condition],
     ...state,
@@ -220,6 +224,12 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     }),
   encrypted: () =>
     pretendSnapshot("running", { state: { ...PRETEND_ENCRYPTED, activities: [] } }),
+  console_updates: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_SHARED, activities: [], consoleUpdates: true },
+    }),
+  console_updates_plain: () =>
+    pretendSnapshot("running", { state: { activities: [], consoleUpdates: true } }),
   shared: () =>
     pretendSnapshot("running", { state: { ...PRETEND_SHARED, activities: [] } }),
   shared_busy: () => pretendSnapshot("running", { state: PRETEND_SHARED }),
@@ -309,6 +319,22 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         }),
       },
     }),
+  update_refused: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        refused: "0.64.0",
+        update: pretendUpdate({
+          phase: "failed",
+          step: "restore",
+          refused: true,
+          error:
+            "Core 0.63.0 runs again. Cause: the Core did not start: the license does not cover this version",
+        }),
+      },
+    }),
+  update_dismissed: () =>
+    pretendSnapshot("running", { snapshot: { latest: "0.64.0", refused: "0.64.0" } }),
   update_checked: () => pretendSnapshot("running", { snapshot: { check: "done" } }),
   update_unknown: () => pretendSnapshot("running", { snapshot: { check: "failed" } }),
   go_back: () => pretendSnapshot("running", { state: { goBack: PRETEND_GO_BACK } }),

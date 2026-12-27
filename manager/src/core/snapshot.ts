@@ -51,6 +51,11 @@ export const snapshotZ = z.object({
   hold: readable(installation.holdZ),
   /** The last update, while it waits, goes on, or has an error to show. */
   update: readable(installation.updateZ),
+  /**
+   * The version that the Core refuses until an administrator allows it again, also once
+   * the person dismissed the update that failed.
+   */
+  refused: z.string().optional(),
   /** The version of the newest release, when it is newer than the Core. */
   latest: z.string().optional(),
   /** How the check for a new release goes, when a person asked for it. */

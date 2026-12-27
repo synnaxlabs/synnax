@@ -22,7 +22,7 @@ export const useOccupiedPorts = (
     edges.map(({ key, source, target, config }): Node.Handle.HeldLine => {
       const spec = Edge.resolveSpec(config.variant);
       if (!Edge.tubular(spec.draw)) return { key, source, target };
-      const width = spec.renderedWidth(config.strokeWidth);
+      const width = Edge.Lines.widthOf(spec.draw, config.strokeWidth);
       if (spec.draw !== "jacketed") return { key, source, target, tube: { width } };
       const inner = Edge.Lines.tubeWidth(config.strokeWidth);
       return { key, source, target, tube: { width, inner } };

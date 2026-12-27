@@ -608,20 +608,13 @@ func (c Checker) checkBinding(
 	if !ok {
 		return nil
 	}
-	if err := checkChannel(f, ch); err != nil {
+	target := "channel " + ch.Name + " of data type " + string(ch.DataType)
+	if err := f.check(ch.DataType, target); err != nil {
 		if err = at(err, "channel"); err != nil {
 			return err
 		}
 	}
 	return c.claimBinding(b, path, keep)
-}
-
-// checkChannel returns a validation error when f cannot read into ch.
-func checkChannel(f field, ch icdv0.Channel) error {
-	return f.check(
-		ch.DataType,
-		"channel "+ch.Name+" of data type "+string(ch.DataType),
-	)
 }
 
 // field is the part of a message field that a read checks.

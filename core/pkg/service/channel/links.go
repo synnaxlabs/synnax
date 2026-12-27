@@ -188,7 +188,7 @@ type LinkReader struct {
 	svc      *Service
 	readable func(resource.ID) bool
 	keys     map[string]Key
-	folders  map[string]group.Key
+	folders  map[string][]group.Key
 	missing  set.Set[string]
 	// raw holds each key other than 0 read as a number.
 	raw set.Set[Key]
@@ -214,7 +214,7 @@ func (s *Service) NewLinkReader(
 		svc:      s,
 		readable: allowAll(readable),
 		keys:     make(map[string]Key),
-		folders:  make(map[string]group.Key),
+		folders:  make(map[string][]group.Key),
 		missing:  make(set.Set[string]),
 		raw:      make(set.Set[Key]),
 		zero:     make(set.Set[Key]),

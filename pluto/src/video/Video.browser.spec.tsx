@@ -122,7 +122,7 @@ describe("Video", () => {
     await waitFor(() =>
       expect(recorder.last()).toMatchObject({
         telem: streamVideo({ channel }),
-        recording: playVideo({ channel }),
+        player: playVideo({ channel }),
       }),
     );
     const { width } = area.getBoundingClientRect();
@@ -181,7 +181,7 @@ describe("Video", () => {
       const { key } = await createVideo(channel, range.key);
       await renderVideo(key);
       await waitFor(() => expect(recorder.last()?.range).toEqual(timeRange));
-      expect(recorder.last()?.recording).toEqual(
+      expect(recorder.last()?.player).toEqual(
         playVideo({ channel, start: timeRange.start }),
       );
       // A view that streamed first would show live video before the range.
@@ -198,7 +198,7 @@ describe("Video", () => {
       await act(async () => await client.ranges.setTimeRange(range.key, edited));
       await expectAlways(() => {
         expect(recorder.last()?.range).toEqual(timeRange);
-        expect(recorder.last()?.recording).toEqual(
+        expect(recorder.last()?.player).toEqual(
           playVideo({ channel, start: timeRange.start }),
         );
       });

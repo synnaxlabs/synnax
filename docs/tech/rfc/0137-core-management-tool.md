@@ -88,11 +88,11 @@ it before it opens its state and its logs. For the same reason, an install on Wi
 stops before it changes anything when another account owns the config folder or
 something directly in it, or can change `config.yaml`.
 
-| File          | Writer           | Holds                                                                                                                |
-| ------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, full disk, first password, go back |
-| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                   |
-| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                        |
+| File          | Writer           | Holds                                                                                                                                         |
+| ------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, full disk, first password, go back, console updates setting |
+| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                                            |
+| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                                                 |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
 The Core writes it at a change of phase or activity, at most once a second, to a
@@ -108,8 +108,12 @@ stops the Core. Nothing on the frame path touches it.
   refused, the config is wrong (the key), the certificate is bad, the Driver cannot
   load, or another error (its text). `core/cmd/exit` sorts data, config, and Driver
   errors today; the port, the disk, and the certificate are new. The state also holds
-  the last step that the start reached, for "Checks" in the window. `starting` keeps the
+  the last step that the start reached, for "Checks" in the window. The step `serve`
+  tells that the Core served, so a later stop is no failed start. `starting` keeps the
   last cause, so a Core that restarts again and again does not flicker.
+- **Addresses**: Where the Core listens. When other computers can connect and an address
+  is only `localhost` or a wildcard, it also holds the name of the computer, which the
+  tool and the Console show to them.
 - **Activity**: `core/pkg/service/activity` computes it from the task statuses and a new
   list of open writers that save data. The API layer adds each writer to the list,
   because it knows which writers belong to a client. A task names itself as the source
@@ -168,6 +172,7 @@ new.
 | Start a Core on hold                         | No               | Yes           |
 | Stop, restart, update, go back, settings     | No               | Yes           |
 | Cancel an update that waits                  | No               | Yes           |
+| Allow a version again that failed            | No               | Yes           |
 | Finish the first setup, uninstall            | No               | Yes           |
 | Log and support file                         | No               | Yes           |
 
@@ -178,12 +183,17 @@ new.
 - **macOS**: launchd gives no user the right to start a system job, so a root program
   must. That is the control job: the `synnax` binary with a hidden command, which
   launchd starts when a program connects to its Unix socket, and which exits after one
-  request. It accepts a fixed list of verbs, and each calls one `synnax` command. The
-  only arguments are a version, or a listed setting and its value, each parsed first.
-  `start` needs nothing. Every other verb needs a macOS Authorization right,
-  `com.synnaxlabs.core.manage`, that the tool gets with Touch ID or a password and the
-  control job checks. A root helper with a longer life or a wider protocol was rejected:
-  that class has the longest list of public failures.
+  request. It accepts a fixed list of verbs. An update, an undo, the first setup, and
+  the uninstall each start one `synnax` command, which can replace the job. The job does
+  the others itself, with the functions behind the commands. The only arguments are a
+  version, or a listed setting and its value, each parsed first. `start` needs nothing.
+  Every other verb needs a macOS Authorization right, `com.synnaxlabs.core.manage`, that
+  the tool gets with Touch ID or a password and the control job checks. The four verbs
+  of the Core itself are the exception: start the update that waits, and update now,
+  update when idle, and resume for the Console (§6). The job takes them only from root,
+  which it reads from the socket, and parses the version again. A root helper with a
+  longer life or a wider protocol was rejected: that class has the longest list of
+  public failures.
 - **Bytes, never paths**: An elevated command never opens a path that the tool names,
   because that path could lead to a file of the system. A password, an update file, the
   log, and the support file cross the socket, or a named pipe on Windows, as bytes. The
@@ -263,7 +273,7 @@ programs now draw them.
 ### 5.1 What it shows
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
-Console's Core menu, and a fixed 420 by 640 window on the standard background, with no
+Console's Core menu, and a fixed 420 by 668 window on the standard background, with no
 image or effect. A question, such as a stop, takes over the window.
 
 | State               | Icon badge | Main button                               |
@@ -349,15 +359,20 @@ updates".
   update stays, because the old Core needs the same port. The updater names the program,
   and the service starts the Core again until the port is free.
 - **From a file**: "Update from a file…" needs no internet. `synnax update --file`
-  executes the binary it gets with no signature check. The tool adds `--signed`: the
-  updater then checks its own copy for the code signature of Synnax (Authenticode, or
-  Developer ID) before it executes it.
+  executes the binary that a person names with no signature check, unless they add
+  `--signed`. For a file from the tool, the command always checks its own copy for the
+  code signature of Synnax (Authenticode, or Developer ID) before it executes it.
 - **After recording**: `synnax update <version> --when-idle` downloads and checks the
   binary at once, so a failure shows while the person is there. It then writes
   `update.json` as waiting. The Core starts the updater when it has had no activity for
   30 s. The wait survives a restart and ends with `synnax update cancel`. The window
   names what it waits for and offers to update now, because a task with **Auto start**
   may never stop.
+- **Allow again**: `synnax update retry`. The Core refuses a version whose update it
+  undid. `update.json` then says that the version is refused, and the box with the
+  failure in the window has a button that allows it again. After **Dismiss**, the
+  version line has that button. The command and the button both remove that failure from
+  `update.json`.
 - **Go back**: `synnax update undo`. Today it needs a stopped Core, and asks in a
   terminal before it loses telemetry. For a service, it gains the stop and start of
   `synnax update`. The window reads the older version and the loss from `core.json`,
@@ -365,7 +380,10 @@ updates".
 
 The updater stops the Core, so the Core cannot be its parent. On Windows the Core starts
 it as a process of its own. On macOS the Core sends the request to the control job,
-which sees that root calls and asks for no Authorization right.
+which sees that root calls and asks for no Authorization right. An update from the
+Console (§6) takes the same two paths. `update.json` has one writer: an updater that the
+Core starts while another one works, or while an update waits, changes nothing in it and
+exits, and the Core gives the cause to the Console.
 
 ### 5.5 Support file
 
@@ -384,6 +402,10 @@ disk space, recent log lines, the support file, and Restart. A new API package,
 `builtin:version`, the grant that marks an administrator of the Core in RFC 0102
 decision 8. Install, start, stop, and "why it does not start" stay in the tool, because
 a Core that is down cannot serve them.
+
+Only the TypeScript client has these operations, because only the Console uses them. A
+script on the computer of the Core has `synnax service` and `synnax update`. The API is
+the same for each client, so the Python client can add them with no change of the Core.
 
 Restart needs no new right. On Linux and macOS, the Core exits with code 1, and systemd
 or launchd starts it again. On Windows, it starts `synnax service restart` as a process
@@ -406,7 +428,20 @@ download, wait, backup, and undo. RFC 0102 decision 4 rejected this button becau
 Core cannot replace itself in Docker or in a terminal, which condition 1 answers, and
 because administrator rights on the host are the right gate, which condition 2 keeps.
 The page never offers a file, so a stolen Console login can only install a version that
-Synnax signed, and never an older one.
+Synnax signed, and never an older one. Updating now in place of a wait, and the cancel
+of a wait, need the same three conditions.
+
+An update that waits installs also when "Allow updates from the Console" goes off in the
+meantime: the Core took it while it was allowed, and the tool shows it with **Cancel
+update**. The Core refuses a version whose update it undid, and starts no updater for
+it, so `update.json` keeps the cause of the failure. The page then names the way to
+allow that version again, but has no button for it, because an administrator of the
+computer decides that: the tool, or `synnax update retry` on Linux.
+
+The Console reads the newest version from the feed of §5.4, and the Core makes no
+request of its own for it. When the Console cannot read the feed, the page says so and
+names the two ways that are left, both on the computer of the Core: the tool, and an
+update from a file.
 
 ## 7 Encryption
 
@@ -540,7 +575,7 @@ PR description names.
 | 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/setup`, `manager`, `schemas`, `site`                                                      | 3          |
 | 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                                                                         | 4          |
 | 6     | Show the health and log of the Core in the Console  | `client/ts`, `console`, `core/cmd/instrumentation`, `core/cmd/service`, `core/cmd/start`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/fault`, `core/pkg/transport`, `manager`, `pluto`, `schemas`, `site` | 2          |
-| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                                                                           | 3, 5, 6    |
+| 7     | Update the Core from the Console                    | `client/ts`, `console`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/transport`, `manager`, `schemas`, `site`                                             | 3, 5, 6    |
 
 ### 8.0 Compatibility
 
