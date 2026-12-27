@@ -76,24 +76,30 @@ var _ = DescribeTable(
 )
 
 var _ = Describe("ParseName", func() {
-	It("Should return the File of each name", func() {
-		for _, product := range []release.Product{release.Core, release.Driver} {
-			for _, platform := range release.Platforms {
-				f := release.File{Product: product, Version: "0.64.0", Platform: platform}
-				Expect(release.ParseName(f.Name())).To(Equal(f))
-			}
-		}
-	})
-
-	It("Should return the version of a candidate", func() {
-		Expect(release.ParseName("synnax-driver-v0.64.0-rc.2-linux")).To(Equal(
-			release.File{
-				Product:  release.Driver,
-				Version:  "0.64.0-rc.2",
-				Platform: release.Linux,
-			},
-		))
-	})
+	DescribeTable("Should return the File of a name",
+		func(name string, product release.Product, v string, p release.Platform) {
+			Expect(release.ParseName(name)).To(Equal(
+				release.File{Product: product, Version: v, Platform: p},
+			))
+		},
+		Entry(nil, "synnax-v0.64.0-linux", release.Core, "0.64.0", release.Linux),
+		Entry(nil, "synnax-v0.64.0-windows.exe", release.Core, "0.64.0", release.Windows),
+		Entry(nil, "synnax-driver-v0.64.0-macos", release.Driver, "0.64.0", release.MacOS),
+		Entry(
+			nil,
+			"synnax-driver-v0.64.0-nilinuxrt",
+			release.Driver,
+			"0.64.0",
+			release.NILinuxRT,
+		),
+		Entry(
+			nil,
+			"synnax-driver-v0.64.0-rc.2-linux",
+			release.Driver,
+			"0.64.0-rc.2",
+			release.Linux,
+		),
+	)
 
 	DescribeTable("Should return ErrName for another name", func(name string) {
 		Expect(release.ParseName(name)).Error().To(SatisfyAll(

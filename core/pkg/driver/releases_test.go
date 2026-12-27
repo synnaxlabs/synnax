@@ -37,7 +37,9 @@ var _ = Describe("Releases", func() {
 		signer    releasetest.Signer
 		published map[string][]byte
 		fetches   atomic.Int64
-		cfg       driver.ReleasesConfig
+		// hold makes the source wait before it answers for a binary.
+		hold func()
+		cfg  driver.ReleasesConfig
 	)
 	publish := func(file string, signedAs string, data []byte) {
 		published[file] = data
@@ -47,7 +49,7 @@ var _ = Describe("Releases", func() {
 	get := func(h http.Handler, file string) *httptest.ResponseRecorder {
 		res := httptest.NewRecorder()
 		h.ServeHTTP(res, httptest.NewRequest(
-			http.MethodGet, driver.ReleasesPath+file, nil,
+			http.MethodGet, "/driver/update/"+file, nil,
 		))
 		return res
 	}
@@ -55,11 +57,13 @@ var _ = Describe("Releases", func() {
 		signer = releasetest.NewSigner()
 		published = make(map[string][]byte)
 		fetches.Store(0)
+		hold = func() {}
 		source := httptest.NewServer(http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
 				file := filepath.Base(r.URL.Path)
 				if file == name {
 					fetches.Add(1)
+					hold()
 				}
 				data, ok := published[file]
 				if !ok {
@@ -120,6 +124,23 @@ var _ = Describe("Releases", func() {
 		Expect(get(r, next).Body.String()).To(Equal("next"))
 	})
 
+	It("Should share a failed download between the requests that wait", func() {
+		const requests = 20
+		var started, done sync.WaitGroup
+		started.Add(requests)
+		hold = started.Wait
+		r := MustOpen(driver.OpenReleases(cfg))
+		for range requests {
+			done.Go(func() {
+				defer GinkgoRecover()
+				started.Done()
+				Expect(get(r, name).Code).To(Equal(http.StatusNotFound))
+			})
+		}
+		done.Wait()
+		Expect(fetches.Load()).To(BeNumerically("<", requests))
+	})
+
 	DescribeTable("Should answer 404 without a download",
 		func(file string, change driver.ReleasesConfig) {
 			publish(name, name, []byte("binary"))
@@ -130,7 +151,7 @@ var _ = Describe("Releases", func() {
 		Entry("another version", "synnax-driver-v0.64.0-linux", driver.ReleasesConfig{}),
 		Entry("an unknown platform", "synnax-driver-v0.63.1-bsd", driver.ReleasesConfig{}),
 		Entry("a path out of the folder", "synnax-driver-v/../../x", driver.ReleasesConfig{}),
-		Entry("downloads off", name, driver.ReleasesConfig{Download: new(false)}),
+		Entry("downloads off", name, driver.ReleasesConfig{DownloadDisabled: new(true)}),
 		Entry("a dev build", name, driver.ReleasesConfig{Version: "0.0.0"}),
 	)
 
@@ -153,22 +174,20 @@ var _ = Describe("Releases", func() {
 		}
 		add := func(path string) error {
 			GinkgoHelper()
-			open := func(ext string) *os.File {
-				GinkgoHelper()
-				return MustSucceed(os.Open(path + ext))
-			}
-			src := driver.Source{
-				Binary:  open(""),
-				Ed25519: open(release.Ed25519Ext),
-				MLDSA:   open(release.MLDSAExt),
+			files := make([]*os.File, 3)
+			for i, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
+				files[i] = MustSucceed(os.Open(path + ext))
 			}
 			defer func() {
-				Expect(src.Binary.Close()).To(Succeed())
-				Expect(src.Ed25519.Close()).To(Succeed())
-				Expect(src.MLDSA.Close()).To(Succeed())
+				for _, f := range files {
+					Expect(f.Close()).To(Succeed())
+				}
 			}()
+			src := driver.ReleaseFiles{
+				Binary: files[0], Ed25519: files[1], MLDSA: files[2],
+			}
 			file := MustSucceed(release.ParseName(filepath.Base(path)))
-			return driver.Add(cfg.Source, cfg.Dirname, file, src)
+			return driver.AddRelease(cfg.Source, cfg.Dirname, file, src)
 		}
 		readSet := func(dir string) []string {
 			GinkgoHelper()
@@ -243,7 +262,7 @@ var _ = Describe("Releases", func() {
 			publish(name, name, []byte("binary"))
 			Expect(add(writeFiles(name))).To(Succeed())
 			r := MustOpen(driver.OpenReleases(
-				cfg, driver.ReleasesConfig{Download: new(false)},
+				cfg, driver.ReleasesConfig{DownloadDisabled: new(true)},
 			))
 			Expect(get(r, name).Body.String()).To(Equal("binary"))
 			Expect(fetches.Load()).To(BeZero())

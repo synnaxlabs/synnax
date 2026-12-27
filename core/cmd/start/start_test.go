@@ -19,8 +19,11 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,7 +35,9 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/release"
 	securitycert "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
@@ -146,6 +151,45 @@ var _ = Describe("Core", func() {
 			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(HaveField("Phase", installation.PhaseStopping))
 		}, SpecTimeout(startTimeout+time.Minute))
+
+		DescribeTable("Should ask for its Driver release unless the flag stops it",
+			func(ctx SpecContext, stopped bool, want int) {
+				var fetches atomic.Int64
+				source := httptest.NewServer(http.HandlerFunc(
+					func(w http.ResponseWriter, r *http.Request) {
+						fetches.Add(1)
+						http.NotFound(w, r)
+					}))
+				DeferCleanup(source.Close)
+				DeferCleanup(http.DefaultClient.CloseIdleConnections)
+				viper.Set(start.FlagNoDriverDownload, stopped)
+				from := release.DefaultConfig
+				from.URL = source.URL
+				core := newCore(start.CoreConfig{
+					Reporter: reporter,
+					DriverReleases: driver.ReleasesConfig{
+						Version: "0.63.1",
+						Source:  from,
+					},
+				})
+				errs := runCore(ctx, core)
+				Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+				Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+					Should(HaveField("Phase", installation.PhaseRunning))
+				state := MustSucceed(installation.ReadState(dir))
+				res := MustSucceed(http.Get(fmt.Sprintf(
+					"http://127.0.0.1:%d/driver/update/synnax-driver-v0.63.1-linux",
+					state.Addresses[0].Port,
+				)))
+				Expect(res.Body.Close()).To(Succeed())
+				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+				Expect(fetches.Load()).To(BeEquivalentTo(want))
+				core.Stop()
+				Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			},
+			Entry("by default", false, 1, SpecTimeout(startTimeout+time.Minute)),
+			Entry("with the flag", true, 0, SpecTimeout(startTimeout+time.Minute)),
+		)
 
 		It("Should name the computer in an address that others connect to", func(
 			ctx SpecContext,

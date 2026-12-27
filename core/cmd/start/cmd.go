@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start/internal/stdin"
+	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -347,8 +348,10 @@ func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),
 		},
+		DriverReleases: driver.ReleasesConfig{
+			DownloadDisabled: new(viper.GetBool(FlagNoDriverDownload)),
+		},
 		noDriver:             new(viper.GetBool(FlagNoDriver)),
-		driverDownload:       new(!viper.GetBool(FlagNoDriverDownload)),
 		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
 		readsChecked:         new(viper.GetBool(FlagCheckReads)),
 		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),

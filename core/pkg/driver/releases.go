@@ -12,13 +12,11 @@ package driver
 import (
 	"context"
 	"io"
-	iofs "io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -30,9 +28,11 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/singleflight"
 )
 
-// ReleasesPath is the path under which a Core serves Driver releases.
+// ReleasesPath is the path under which a Core serves Driver releases. A Driver of
+// another minor downloads from it, so the path and the file names under it stay.
 const ReleasesPath = "/driver/update/"
 
 // ReleasesDirname is the folder in the data directory of a Core that keeps them.
@@ -59,10 +59,11 @@ type ReleasesConfig struct {
 	//
 	// [REQUIRED]
 	Dirname string
-	// Download lets the Core download the files of Version that Dirname does not hold.
+	// DownloadDisabled stops the Core from downloading the files of Version that
+	// Dirname does not hold.
 	//
-	// [OPTIONAL] - Defaults to true.
-	Download *bool
+	// [OPTIONAL] - Defaults to false.
+	DownloadDisabled *bool
 	// Source is where the files come from, with the keys that check them.
 	//
 	// [OPTIONAL] - Defaults to release.DefaultConfig.
@@ -76,7 +77,7 @@ func (c ReleasesConfig) Override(other ReleasesConfig) ReleasesConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Version = override.String(c.Version, other.Version)
 	c.Dirname = override.String(c.Dirname, other.Dirname)
-	c.Download = override.Nil(c.Download, other.Download)
+	c.DownloadDisabled = override.Nil(c.DownloadDisabled, other.DownloadDisabled)
 	if other.Source.URL != "" {
 		c.Source = other.Source
 	}
@@ -87,7 +88,7 @@ func (c ReleasesConfig) Override(other ReleasesConfig) ReleasesConfig {
 func (c ReleasesConfig) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("dirname", c.Dirname)
-	v.NotNil("download", c.Download)
+	v.NotNil("download_disabled", c.DownloadDisabled)
 	v.Exec(c.Source.Validate)
 	return v.Error()
 }
@@ -98,8 +99,8 @@ type Releases struct {
 	// ctx ends the downloads when the Releases close.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// mu lets one download take place at a time.
-	mu sync.Mutex
+	// downloads lets the requests that wait for one file share one download.
+	downloads singleflight.Group
 }
 
 var _ http.Handler = (*Releases)(nil)
@@ -109,9 +110,9 @@ var _ http.Handler = (*Releases)(nil)
 // close the Releases to end a download.
 func OpenReleases(cfgs ...ReleasesConfig) (*Releases, error) {
 	cfg, err := config.New(ReleasesConfig{
-		Version:  version.Driver(),
-		Download: new(true),
-		Source:   release.DefaultConfig,
+		Version:          version.Driver(),
+		DownloadDisabled: new(false),
+		Source:           release.DefaultConfig,
 	}, cfgs...)
 	if err != nil {
 		return nil, err
@@ -138,7 +139,7 @@ func (r *Releases) Close() error {
 func (r *Releases) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	name := strings.TrimPrefix(req.URL.Path, ReleasesPath)
 	f, err := r.open(name)
-	if errors.Is(err, iofs.ErrNotExist) || errors.Is(err, release.ErrNotFound) {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, release.ErrNotFound) {
 		http.NotFound(w, req)
 		return
 	}
@@ -172,45 +173,58 @@ func (r *Releases) open(name string) (*os.File, error) {
 		strings.TrimSuffix(strings.TrimSuffix(name, release.Ed25519Ext), release.MLDSAExt),
 	)
 	if err != nil || file.Product != release.Driver {
-		return nil, iofs.ErrNotExist
+		return nil, os.ErrNotExist
 	}
 	path := filepath.Join(setDir(file), name)
 	f, err := os.OpenInRoot(r.cfg.Dirname, path)
-	if !errors.Is(err, iofs.ErrNotExist) {
+	if !errors.Is(err, os.ErrNotExist) {
 		return f, err
 	}
-	if file.Version != r.cfg.Version || version.IsDev(file.Version) || !*r.cfg.Download {
-		return nil, iofs.ErrNotExist
+	if file.Version != r.cfg.Version || version.IsDev(file.Version) ||
+		*r.cfg.DownloadDisabled {
+		return nil, os.ErrNotExist
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// Another request can have downloaded the set during the wait.
-	if f, err = os.OpenInRoot(r.cfg.Dirname, path); !errors.Is(err, iofs.ErrNotExist) {
-		return f, err
-	}
-	r.cfg.L.Info("downloading a Driver release", zap.String("file", file.Name()))
-	if err = place(r.cfg.Dirname, file, func(dst string) error {
-		return release.DownloadSigned(r.ctx, r.cfg.Source, file, dst)
+	// The requests share a failure too, so a Core with no internet answers all of them
+	// after one attempt.
+	if _, err, _ = r.downloads.Do(file.Name(), func() (any, error) {
+		return nil, r.download(file)
 	}); err != nil {
 		return nil, err
 	}
 	return os.OpenInRoot(r.cfg.Dirname, path)
 }
 
-// Source is a Driver release file with its two signature files, open to read.
-type Source struct {
-	// Binary is the release file.
-	Binary *os.File
-	// Ed25519 is the Ed25519 signature file.
-	Ed25519 *os.File
-	// MLDSA is the ML-DSA signature file.
-	MLDSA *os.File
+// download downloads the set of file, unless the folder already holds it.
+func (r *Releases) download(file release.File) error {
+	_, err := os.Stat(filepath.Join(r.cfg.Dirname, setDir(file)))
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	r.cfg.L.Info("downloading a Driver release", zap.String("file", file.Name()))
+	return place(r.cfg.Dirname, file, func(dst string) error {
+		return release.DownloadSigned(r.ctx, r.cfg.Source, file, dst)
+	})
 }
 
-// Add copies src, the files of file, to dirname, and checks the copy. The first files in
-// dirname stay when it already holds the ones of file. It returns an error that wraps
-// release.ErrSignature when a signature does not match.
-func Add(cfg release.Config, dirname string, file release.File, src Source) error {
+// ReleaseFiles is the content of a Driver release file and of its two signature files.
+type ReleaseFiles struct {
+	// Binary is the release file.
+	Binary io.Reader
+	// Ed25519 is the Ed25519 signature file.
+	Ed25519 io.Reader
+	// MLDSA is the ML-DSA signature file.
+	MLDSA io.Reader
+}
+
+// AddRelease copies src, the files of file, to dirname, and checks the copy. The first
+// files in dirname stay when it already holds the ones of file. It returns an error that
+// wraps release.ErrSignature when a signature does not match.
+func AddRelease(
+	cfg release.Config,
+	dirname string,
+	file release.File,
+	src ReleaseFiles,
+) error {
 	return place(dirname, file, func(dst string) error {
 		if err := errors.Join(
 			copySynced(src.Binary, dst),
@@ -262,8 +276,10 @@ func place(dirname string, file release.File, fill func(dst string) error) (err 
 	if err = os.MkdirAll(filepath.Dir(set), fs.UserRWX); err != nil {
 		return err
 	}
-	err = os.Rename(partial, set)
-	if _, statErr := os.Stat(set); err != nil && statErr == nil {
+	if err = os.Rename(partial, set); err == nil {
+		return nil
+	}
+	if _, statErr := os.Stat(set); statErr == nil {
 		return nil
 	}
 	return err
@@ -274,7 +290,7 @@ func place(dirname string, file release.File, fill func(dst string) error) (err 
 // can belong to an Add or a download that goes on.
 func (r *Releases) clean() error {
 	entries, err := os.ReadDir(r.cfg.Dirname)
-	if errors.Is(err, iofs.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
@@ -285,7 +301,7 @@ func (r *Releases) clean() error {
 		name := entry.Name()
 		if strings.HasPrefix(name, partialPrefix) {
 			info, err := entry.Info()
-			if errors.Is(err, iofs.ErrNotExist) {
+			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
 			if err != nil {
@@ -296,7 +312,7 @@ func (r *Releases) clean() error {
 					return err
 				}
 			}
-		} else if version.Valid(r.cfg.Version) && version.Valid(name) &&
+		} else if version.Valid(name) &&
 			version.Compare(name, r.cfg.Version) < 0 {
 			older = append(older, name)
 		}

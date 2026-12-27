@@ -99,12 +99,10 @@ func add(cfg release.Config, dir, path string) (file release.File, err error) {
 			path,
 		)
 	}
-	var src driver.Source
-	for ext, dst := range map[string]**os.File{
-		"":                 &src.Binary,
-		release.Ed25519Ext: &src.Ed25519,
-		release.MLDSAExt:   &src.MLDSA,
-	} {
+	// The binary comes first, so a wrong path names the binary and not a signature.
+	exts := []string{"", release.Ed25519Ext, release.MLDSAExt}
+	opened := make([]*os.File, len(exts))
+	for i, ext := range exts {
 		f, openErr := os.Open(filepath.Clean(path + ext))
 		if errors.Is(openErr, os.ErrNotExist) && ext != "" {
 			return release.File{}, errors.Wrapf(
@@ -117,11 +115,11 @@ func add(cfg release.Config, dir, path string) (file release.File, err error) {
 			return release.File{}, openErr
 		}
 		defer func() { err = errors.Combine(err, f.Close()) }()
-		*dst = f
+		opened[i] = f
 	}
+	src := driver.ReleaseFiles{Binary: opened[0], Ed25519: opened[1], MLDSA: opened[2]}
 	return file, service.AsOwner(dir, func() error {
-		return errors.Wrap(
-			driver.Add(cfg, filepath.Join(dir, driver.ReleasesDirname), file, src), path,
-		)
+		dirname := filepath.Join(dir, driver.ReleasesDirname)
+		return errors.Wrap(driver.AddRelease(cfg, dirname, file, src), path)
 	})
 }

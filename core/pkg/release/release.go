@@ -219,14 +219,14 @@ const (
 // ErrName is returned when a name is not the name of a release file.
 var ErrName = errors.Wrap(validate.ErrValidation, "not the name of a release file")
 
-// Platforms are the platforms that release files run on.
-var Platforms = []Platform{Linux, MacOS, Windows, NILinuxRT}
+// platforms are the platforms that release files run on.
+var platforms = []Platform{Linux, MacOS, Windows, NILinuxRT}
 
 // ParseName returns the File whose Name is name. It returns an error that wraps ErrName
 // when no File has that name.
 func ParseName(name string) (File, error) {
 	for _, product := range []Product{Driver, Core} {
-		for _, platform := range Platforms {
+		for _, platform := range platforms {
 			// The name of a File with an empty version gives what is around it.
 			before, after, _ := strings.Cut(
 				File{Product: product, Platform: platform}.Name(), "-v-",
@@ -269,7 +269,10 @@ func Check(cfg Config, path string) (file File, err error) {
 	}
 	want := Statement{File: file.Name(), Version: file.Version}
 	copy(want.SHA512[:], hash.Sum(nil))
-	return file, verify(cfg, signed, want)
+	if err = verify(cfg, signed, want); err != nil {
+		return File{}, err
+	}
+	return file, nil
 }
 
 // maxStatementsSize is far above the size of an ML-DSA statement, about 6.5 kB, and of

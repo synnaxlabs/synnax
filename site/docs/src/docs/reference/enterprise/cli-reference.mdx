@@ -872,8 +872,9 @@ Core can run during the command.
 synnax driver add synnax-driver-v0.64.0-linux
 ```
 
-Without `--data`, the command uses the data folder of the Core service. The Core keeps
-the Driver releases of its own version and of the three versions before it.
+Without `--data`, the command uses the data folder of the Core service. For the Linux
+service, run it with `sudo`. When the Core starts, it removes old Driver releases, but
+keeps its own version, each newer one, and the three newest older ones.
 
 ## Purge
 

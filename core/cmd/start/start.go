@@ -83,7 +83,12 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL] - Defaults to nil, for a Core that does not run as a service.
 	Installation *installation.Service
-	insecure     *bool
+	// DriverReleases sets which Driver release the Core serves and where it comes from.
+	// The Core sets its folder.
+	//
+	// [OPTIONAL] - Defaults to the release of version.Driver(), from GitHub.
+	DriverReleases driver.ReleasesConfig
+	insecure       *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -91,7 +96,6 @@ type CoreConfig struct {
 	autoCert             *bool
 	memBacked            *bool
 	noDriver             *bool
-	driverDownload       *bool
 	updateBackupDisabled *bool
 	readsChecked         *bool
 	alamos.Instrumentation
@@ -273,7 +277,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.apiKeyMaxLifetime,
 		),
 		noDriver:       override.Nil(c.noDriver, other.noDriver),
-		driverDownload: override.Nil(c.driverDownload, other.driverDownload),
+		DriverReleases: c.DriverReleases.Override(other.DriverReleases),
 		updateBackupDisabled: override.Nil(
 			c.updateBackupDisabled,
 			other.updateBackupDisabled,
@@ -904,19 +908,18 @@ func (b *boot) openAPI() (*http.Router, error) {
 	if err != nil {
 		return nil, err
 	}
-	b.releases, err = driver.OpenReleases(driver.ReleasesConfig{
+	b.releases, err = driver.OpenReleases(b.cfg.DriverReleases, driver.ReleasesConfig{
 		Instrumentation: b.cfg.Child("driver.releases"),
 		Dirname: filepath.Join(
 			lo.Ternary(*b.cfg.memBacked, b.workDir, b.cfg.dataPath),
 			driver.ReleasesDirname,
 		),
-		Download: b.cfg.driverDownload,
 	})
 	if err != nil {
 		return nil, err
 	}
 	files := nethttp.NewServeMux()
-	files.Handle(driver.ReleasesPath, b.releases)
+	files.Handle("GET "+driver.ReleasesPath, b.releases)
 	files.Handle("/", embeddedConsole)
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
