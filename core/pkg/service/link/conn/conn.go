@@ -1,0 +1,322 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package conn carries HTTP between two Cores over a connection that either of them
+// can dial. The Core that dials sends an ordinary request to the port of the other one
+// and keeps its connection by an upgrade. Then a Caller on one side sends requests, and
+// a Listener on the other side hands them to an ordinary HTTP server. Neither knows who
+// dialed.
+package conn
+
+import (
+	"bufio"
+	"encoding/binary"
+	"io"
+	"net"
+	"os"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/synnaxlabs/x/errors"
+	xtime "github.com/synnaxlabs/x/time"
+)
+
+const (
+	// maxAge is the most time from when a byte leaves the other Core until a Conn hands
+	// it over.
+	maxAge = time.Second
+	// beatInterval is the time between two beats of an idle Conn. A reader must count
+	// it as part of the age of a byte.
+	beatInterval = 50 * time.Millisecond
+	// maxTransit is the most data that a Conn sends before the other Core proves that
+	// it took some. Data that waits on a full line ages like data on a cut one.
+	maxTransit = 256 << 10
+	// maxFrame is the most data in one frame.
+	maxFrame = 32 << 10
+	// headSize is the size of the kind and the length in front of each frame.
+	headSize = 5
+	// beatSize is the size of a beat: when it left, and how much data left before it.
+	beatSize = 16
+)
+
+// The kinds of a frame.
+const (
+	frameData byte = iota
+	// frameBeat asks the other side to return its content.
+	frameBeat
+	// frameEcho returns the content of a beat.
+	frameEcho
+)
+
+// ErrStale is the cause of the end of a Conn that got no proof of fresh data in time.
+var ErrStale = errors.Newf("no data younger than %s came from the other Core", maxAge)
+
+// Conn is a connection to another Core that hands over no byte which left that Core
+// more than one second ago. When it cannot prove that, it ends. So a message that
+// waited
+// on a cut or a full line never arrives late.
+//
+// Each side sends beats, and the other one returns them in line with its data. Data
+// behind a returned beat left after that beat did, so it is younger. This compares no
+// clocks of two hosts.
+//
+// A Conn has no deadlines. It ends by itself.
+type Conn struct {
+	net.Conn
+	r      *bufio.Reader
+	uptime func() time.Duration
+
+	writeMu sync.Mutex
+	// ready closes once this side has returned a beat, so its data has a proof in front
+	// of it.
+	ready chan struct{}
+	// owed holds the newest beat that this side has not returned.
+	owed chan [beatSize]byte
+
+	transit struct {
+		sync.Mutex
+		room           *sync.Cond
+		sent, returned uint64
+	}
+
+	// proven is when the last returned beat left.
+	proven   atomic.Int64
+	expiry   *time.Timer
+	received chan piece
+	rest     piece
+
+	end      sync.Once
+	cause    error
+	done     chan struct{}
+	routines sync.WaitGroup
+}
+
+// piece is data and when the last beat that came back before it left.
+type piece struct {
+	proven time.Duration
+	data   []byte
+}
+
+func newConn(carrier net.Conn, r *bufio.Reader, uptime func() time.Duration) *Conn {
+	if uptime == nil {
+		uptime = xtime.Uptime
+	}
+	c := &Conn{
+		Conn:     carrier,
+		r:        r,
+		uptime:   uptime,
+		ready:    make(chan struct{}),
+		owed:     make(chan [beatSize]byte, 1),
+		received: make(chan piece, 2*maxTransit/maxFrame),
+		done:     make(chan struct{}),
+	}
+	c.transit.room = sync.NewCond(&c.transit)
+	c.expiry = time.AfterFunc(maxAge, func() { c.stop(ErrStale) })
+	c.routines.Go(c.beat)
+	c.routines.Go(c.receive)
+	return c
+}
+
+// NetConn returns the connection that carries c.
+func (c *Conn) NetConn() net.Conn { return c.Conn }
+
+// Wait waits until c ends and returns why.
+func (c *Conn) Wait() error {
+	<-c.done
+	return c.cause
+}
+
+// Close implements net.Conn. It waits until the goroutines of c exit.
+func (c *Conn) Close() error {
+	c.stop(net.ErrClosed)
+	c.routines.Wait()
+	return nil
+}
+
+func (c *Conn) stop(cause error) {
+	c.end.Do(func() {
+		// The first cause says more than the error of a close that follows it.
+		c.cause = errors.Combine(cause, errors.Skip(c.Conn.Close(), net.ErrClosed))
+		c.expiry.Stop()
+		close(c.done)
+		c.transit.Lock()
+		defer c.transit.Unlock()
+		c.transit.room.Broadcast()
+	})
+}
+
+// SetDeadline implements net.Conn.
+func (*Conn) SetDeadline(time.Time) error { return os.ErrNoDeadline }
+
+// SetReadDeadline implements net.Conn.
+func (*Conn) SetReadDeadline(time.Time) error { return os.ErrNoDeadline }
+
+// SetWriteDeadline implements net.Conn.
+func (*Conn) SetWriteDeadline(time.Time) error { return os.ErrNoDeadline }
+
+// Read implements net.Conn. Only one goroutine can call it at a time.
+func (c *Conn) Read(p []byte) (int, error) {
+	if len(c.rest.data) == 0 {
+		// What came before the end of c still counts, so it goes first.
+		select {
+		case c.rest = <-c.received:
+		default:
+			select {
+			case c.rest = <-c.received:
+			case <-c.done:
+				return 0, c.cause
+			}
+		}
+	}
+	// The data can have waited here, for a slow reader or while the host slept.
+	if c.uptime()-c.rest.proven > maxAge {
+		c.stop(ErrStale)
+		return 0, c.cause
+	}
+	n := copy(p, c.rest.data)
+	c.rest.data = c.rest.data[n:]
+	return n, nil
+}
+
+// Write implements net.Conn.
+func (c *Conn) Write(p []byte) (n int, err error) {
+	select {
+	case <-c.ready:
+	case <-c.done:
+		return 0, c.cause
+	}
+	for part := range slices.Chunk(p, maxFrame) {
+		if err := c.waitForRoom(len(part)); err != nil {
+			return n, err
+		}
+		if err := c.writeFrame(frameData, part); err != nil {
+			return n, err
+		}
+		n += len(part)
+		// The beat behind the data asks for the proof that makes room again.
+		if err := c.writeBeat(); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+func (c *Conn) waitForRoom(n int) error {
+	c.transit.Lock()
+	defer c.transit.Unlock()
+	for c.transit.sent-c.transit.returned+uint64(n) > maxTransit {
+		select {
+		case <-c.done:
+			return c.cause
+		default:
+			c.transit.room.Wait()
+		}
+	}
+	c.transit.sent += uint64(n)
+	return nil
+}
+
+func (c *Conn) writeFrame(kind byte, content []byte) error {
+	frame := make([]byte, 0, headSize+len(content))
+	frame = binary.BigEndian.AppendUint32(append(frame, kind), uint32(len(content)))
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if _, err := c.Conn.Write(append(frame, content...)); err != nil {
+		c.stop(err)
+		return c.cause
+	}
+	return nil
+}
+
+func (c *Conn) writeBeat() error {
+	// The time comes first, so that the beat never looks younger than it is.
+	at := c.uptime()
+	c.transit.Lock()
+	sent := c.transit.sent
+	c.transit.Unlock()
+	beat := binary.BigEndian.AppendUint64(nil, uint64(at))
+	return c.writeFrame(frameBeat, binary.BigEndian.AppendUint64(beat, sent))
+}
+
+// beat sends the beats of an idle connection and returns those of the other side.
+func (c *Conn) beat() {
+	ticker := time.NewTicker(beatInterval)
+	defer ticker.Stop()
+	err := c.writeBeat()
+	for isReady := false; err == nil; {
+		select {
+		case <-ticker.C:
+			err = c.writeBeat()
+		case owed := <-c.owed:
+			if err = c.writeFrame(frameEcho, owed[:]); err == nil && !isReady {
+				isReady = true
+				close(c.ready)
+			}
+		case <-c.done:
+			return
+		}
+	}
+}
+
+// receive takes frames, also while nobody reads: a beat that waits for a reader would
+// block both sides, because HTTP/2 writes before it reads.
+func (c *Conn) receive() {
+	for {
+		if err := c.receiveFrame(); err != nil {
+			c.stop(err)
+			return
+		}
+	}
+}
+
+func (c *Conn) receiveFrame() error {
+	var head [headSize]byte
+	if _, err := io.ReadFull(c.r, head[:]); err != nil {
+		return err
+	}
+	kind, size := head[0], binary.BigEndian.Uint32(head[1:])
+	if size > maxFrame || kind > frameEcho || kind != frameData && size != beatSize {
+		return errors.Newf("got a frame of kind %d with %d bytes", kind, size)
+	}
+	content := make([]byte, size)
+	if _, err := io.ReadFull(c.r, content); err != nil {
+		return err
+	}
+	switch kind {
+	case frameBeat:
+		// Only this goroutine adds a beat, so the newest one always finds room.
+		select {
+		case <-c.owed:
+		default:
+		}
+		c.owed <- [beatSize]byte(content)
+	case frameEcho:
+		c.prove(content)
+	default:
+		select {
+		case c.received <- piece{
+			proven: time.Duration(c.proven.Load()), data: content,
+		}:
+		case <-c.done:
+		}
+	}
+	return nil
+}
+
+func (c *Conn) prove(beat []byte) {
+	at := time.Duration(binary.BigEndian.Uint64(beat))
+	c.proven.Store(int64(at))
+	c.expiry.Reset(max(at+maxAge-c.uptime(), 0))
+	c.transit.Lock()
+	defer c.transit.Unlock()
+	c.transit.returned = binary.BigEndian.Uint64(beat[8:])
+	c.transit.room.Broadcast()
+}
