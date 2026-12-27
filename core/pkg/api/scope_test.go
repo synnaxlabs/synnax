@@ -10,6 +10,7 @@
 package api_test
 
 import (
+	"net/url"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -167,8 +168,8 @@ var _ = Describe("A narrowed session", func() {
 			Entry("the logins of its user", "/auth/oidc/retrieve", func() any {
 				return struct{}{}
 			}),
-			Entry("an invite of its user", "/auth/oidc/invite/create", func() any {
-				return map[string]any{"user": root.Key}
+			Entry("an invite of another user", "/auth/oidc/invite/create", func() any {
+				return map[string]any{"user": other.Key}
 			}),
 			Entry("the invites of its user", "/auth/oidc/invite/retrieve", func() any {
 				return struct{}{}
@@ -205,9 +206,6 @@ var _ = Describe("A narrowed session", func() {
 			Entry("a new role", "/access/role/create", func() any {
 				return apirole.CreateRequest{Roles: []role.Role{{Name: "wider"}}}
 			}),
-			Entry("the delete of a role", "/access/role/delete", func() any {
-				return apirole.DeleteRequest{Keys: []role.Key{other.Role}}
-			}),
 			Entry("a new policy", "/access/policy/create", func() any {
 				return apipolicy.CreateRequest{Policies: []policy.Policy{{
 					Name:    "wider",
@@ -217,6 +215,16 @@ var _ = Describe("A narrowed session", func() {
 				}}}
 			}),
 		)
+
+		It("Should be refused the delete of a role", func(ctx SpecContext) {
+			unused := role.Role{Name: uuid.New().String()}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.RBAC.Role.NewWriter(tx, false).Create(ctx, &unused)
+			})).To(Succeed())
+			Expect(post(token, "/api/v1/access/role/delete", apirole.DeleteRequest{
+				Keys: []role.Key{unused.Key},
+			}, nil)).To(MatchError(access.ErrDenied))
+		})
 
 		It("Should be refused the delete of a policy", func(ctx SpecContext) {
 			p := policy.Policy{
@@ -292,7 +300,9 @@ var _ = Describe("A narrowed session", func() {
 		// session. An importer for one of them must refuse a narrowed session here.
 		DescribeTable("Should import no file that changes what a user may do",
 			func(typ resource.Type) {
-				Expect(post(token, "/api/v1/imex/import", map[string]any{
+				path := "/api/v1/imex/import?freighterctxparams=" +
+					url.QueryEscape(`{"filename":"wider.json"}`)
+				Expect(post(token, path, map[string]any{
 					"type": typ,
 					"name": "wider",
 				}, nil)).To(MatchError(ContainSubstring(
