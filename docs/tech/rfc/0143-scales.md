@@ -306,12 +306,13 @@ too.
   of 1,000 points across the range. Each command in the range still gives the same
   volts.
 - **Unfinished curves**: 0.62.1 stores a curve that gives no value, because the task
-  form saves each edit: a table with no points, a polynomial with no coefficients, a map
-  with two equal readings, or an output polynomial with no reverse coefficients. The
-  step puts the points of a table in order of reading. If the curve still breaks the
-  rules in 3.1, the step makes no record, disables the input or output, and logs the
-  task and the channel. So the upgrade never fails on such a curve, and no channel of
-  scaled values gets a raw reading.
+  form saves each edit: a table with fewer than two points or with more readings than
+  values, a polynomial with no coefficients, a map with two equal readings, or an output
+  polynomial with no reverse coefficients. The step puts the points of a table in order
+  of reading. If its two lists differ in length, or the curve still breaks the rules in
+  3.1, the step makes no record, disables the input or output, and logs the task and the
+  channel. So the upgrade never fails on such a curve, and no channel of scaled values
+  gets a raw reading.
 - **What a user can see**: An NI map no longer stops at its ends, and a scaled integer
   channel on a LabJack no longer cuts its slope. Any other change is a rounding error,
   or the step of a table of 1,000 points. The release notes say so.
