@@ -921,7 +921,7 @@ func (s *Service) applyRequests(
 			s.keep(key, r)
 			// The error of a request goes with the last one.
 			if r.requests == 0 && !r.stale {
-				s.acceptDefinition(ctx, key)
+				s.savedStatus(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
 			}
 			continue
 		}
