@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcruntime "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	live "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
@@ -151,7 +151,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // services behind a single handle.
 type Service struct {
 	closer      io.MultiCloser
-	calculation *calcruntime.Service
+	calculation *live.Service
 	streamer    *streamer.Service
 	iterator    *iterator.Service
 	writer      *writer.Service
@@ -186,7 +186,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if s.calculation, err = calcruntime.OpenService(calcruntime.ServiceConfig{
+	if s.calculation, err = live.OpenService(live.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
