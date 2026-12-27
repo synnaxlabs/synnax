@@ -419,13 +419,13 @@ var _ = Describe("Layer", func() {
 			schGroup, symGroup, rackGroup group.Group
 		)
 		BeforeEach(func(ctx SpecContext) {
-			sch = createSchematic(ctx, "moved")
+			sch = createSchematic(ctx, uuid.New().String())
 			schGroup = group.Group{
 				Name:   "Plots",
 				Parent: new(project.ResourceID(*sch.Project)),
 			}
 			sym = defaults.Fill(symbol.Symbol{
-				Name: "moved",
+				Name: uuid.New().String(),
 				Data: symbol.Spec{
 					Drawing: symbol.Drawing{
 						Variant: symbol.SVGDrawing{Markup: "<svg></svg>"},
@@ -433,8 +433,12 @@ var _ = Describe("Layer", func() {
 				},
 			})
 			rck = rack.Rack{Name: "moved"}
-			symGroup = group.Group{Name: "Symbols", Scope: resource.TypeSchematicSymbol}
-			rackGroup = group.Group{Name: "Racks", Scope: resource.TypeDevice}
+			symGroup = group.Group{
+				Name: uuid.New().String(), Scope: resource.TypeSchematicSymbol,
+			}
+			rackGroup = group.Group{
+				Name: uuid.New().String(), Scope: resource.TypeDevice,
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				gw := svc.Group.NewWriter(tx)
 				for _, g := range []*group.Group{&schGroup, &symGroup, &rackGroup} {
@@ -560,7 +564,7 @@ var _ = Describe("Layer", func() {
 	Describe("ICD entries", func() {
 		var held icd.ICD
 		BeforeEach(func(ctx SpecContext) {
-			held = icd.ICD{Name: "Held"}
+			held = icd.ICD{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.ICD.NewWriter(tx).Create(ctx, &held)
 			})).To(Succeed())
@@ -586,11 +590,12 @@ var _ = Describe("Layer", func() {
 					"payload": {"icds": [{"key": %[1]q, "name": "Added"}]}
 				},
 				{"endpoint": "/icd/dispatch", "payload": {"key": %[2]q, "actions": [
-					{"type": "set", "set": {"path": ["name"], "value": "Renamed"}}
+					{"type": "set", "set": {"path": ["name"], "value": %[2]q}}
 				]}}
 			]}`, key, held.Key)))
 			Expect(MustSucceed(retrieveICD(ctx, key)).Name).To(Equal("Added"))
-			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal("Renamed"))
+			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).
+				To(Equal(held.Key.String()))
 		})
 
 		It("Should commit no ICD change when a later dispatch fails", func(
@@ -604,7 +609,7 @@ var _ = Describe("Layer", func() {
 					"payload": {"icds": [{"key": %[1]q, "name": "Discarded"}]}
 				},
 				{"endpoint": "/icd/dispatch", "payload": {"key": %[2]q, "actions": [
-					{"type": "set", "set": {"path": ["name"], "value": "Renamed"}}
+					{"type": "set", "set": {"path": ["name"], "value": %[2]q}}
 				]}},
 				{"endpoint": "/icd/dispatch", "payload": {"key": %[3]q, "actions": [
 					{"type": "set", "set": {"path": ["name"], "value": "Missing"}}
@@ -617,7 +622,7 @@ var _ = Describe("Layer", func() {
 				)),
 			))
 			Expect(retrieveICD(ctx, key)).Error().To(MatchError(query.ErrNotFound))
-			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal("Held"))
+			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal(held.Name))
 		})
 	})
 
@@ -636,15 +641,15 @@ var _ = Describe("Layer", func() {
 			return e, err
 		}
 		// createBody returns a batch that creates the enumeration with key and the ICD
-		// with icdKey, then runs the requests of rest.
+		// with icdKey, each named after its key, then runs the requests of rest.
 		createBody := func(key, icdKey uuid.UUID, rest string) string {
 			return fmt.Sprintf(`{"requests": [
 				{"endpoint": "/enumeration/create", "payload": {"enumerations": [
-					{"key": %[1]q, "name": "Valve states"}
+					{"key": %[1]q, "name": %[1]q}
 				]}},
 				{
 					"endpoint": "/icd/create",
-					"payload": {"icds": [{"key": %[2]q, "name": "Valves"}]}
+					"payload": {"icds": [{"key": %[2]q, "name": %[2]q}]}
 				}%[3]s
 			]}`, key, icdKey, rest)
 		}
@@ -656,7 +661,7 @@ var _ = Describe("Layer", func() {
 			key, icdKey := uuid.New(), uuid.New()
 			MustSucceed(execBatch(ctx, u, createBody(key, icdKey, "")))
 			Expect(MustSucceed(retrieveEnumeration(ctx, key)).Name).
-				To(Equal("Valve states"))
+				To(Equal(key.String()))
 			Expect(MustSucceed(svc.ICD.NewRetrieve().
 				Where(icd.MatchKeys(icdKey)).
 				Count(ctx, db))).To(Equal(1))
@@ -680,7 +685,7 @@ var _ = Describe("Layer", func() {
 			}}
 			ic := icd.ICD{
 				Key:  uuid.New(),
-				Name: "Valves",
+				Name: uuid.New().String(),
 				Messages: []icd.Message{{
 					Key:  uuid.New(),
 					Name: "Status",
@@ -692,11 +697,11 @@ var _ = Describe("Layer", func() {
 			icdJSON := string(MustSucceed(json.Codec.Encode(ic)))
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{"endpoint": "/enumeration/create", "payload": {"enumerations": [{
-					"key": %q,
-					"name": "Valve states",
+					"key": %[1]q,
+					"name": %[1]q,
 					"entries": [{"key": "open", "value": 1, "name": "Open"}]
 				}]}},
-				{"endpoint": "/icd/create", "payload": {"icds": [%s]}}
+				{"endpoint": "/icd/create", "payload": {"icds": [%[2]s]}}
 			]}`, key, icdJSON)))
 			Expect(MustSucceed(svc.ICD.NewRetrieve().
 				Where(icd.MatchKeys(ic.Key)).

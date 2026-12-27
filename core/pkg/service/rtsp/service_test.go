@@ -53,7 +53,7 @@ var _ = Describe("Service", func() {
 		var config msgpack.EncodedJSON
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(cfg)), &config)).To(Succeed())
 		t := task.Task{
-			Name:   "Flame Trench Video",
+			Name:   uuid.New().String(),
 			Type:   readTaskType,
 			Rack:   new(c.Rack),
 			Config: config,

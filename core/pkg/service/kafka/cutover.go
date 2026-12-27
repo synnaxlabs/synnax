@@ -243,6 +243,7 @@ func (m *move) transport(
 			Pem:  device.Certificates([]byte(p.CaCertificate)),
 		}}
 		if err := m.svc.cfg.Certificate.NewWriter(m.tx).
+			WithRenameIfTaken(true).
 			Create(ctx, &c, nil); err != nil {
 			return cluster.Transport{}, err
 		}
@@ -287,6 +288,7 @@ func (m *move) auth(ctx context.Context, s legacySASL) (cluster.Auth, error) {
 		Base: secret.Base{Name: m.d.Name + " password"},
 	}}
 	if err := m.svc.cfg.Secret.NewWriter(m.tx).
+		WithRenameIfTaken(true).
 		Create(ctx, &pw, []byte(s.Password)); err != nil {
 		return cluster.Auth{}, err
 	}

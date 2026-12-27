@@ -113,11 +113,12 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 	}
 	newLabel := func() label.Label {
-		return label.Label{Key: uuid.New(), Name: "change-channel", Color: labelColor}
+		key := uuid.New()
+		return label.Label{Key: key, Name: key.String(), Color: labelColor}
 	}
 	createVideos := func(ctx SpecContext, videos ...video.Video) {
 		GinkgoHelper()
-		p := project.Project{Name: "change-channel"}
+		p := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Project.NewWriter(tx).Create(ctx, &p); err != nil {
 				return err
@@ -129,7 +130,8 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 	}
 	newVideo := func() video.Video {
-		return video.Video{Key: uuid.New(), Name: "change-channel"}
+		key := uuid.New()
+		return video.Video{Key: key, Name: key.String()}
 	}
 	createColors := func(ctx SpecContext, named ...color.Named) {
 		GinkgoHelper()
@@ -139,9 +141,10 @@ var _ = Describe("Change channels", func() {
 	}
 	newColor := func() color.Named {
 		GinkgoHelper()
+		key := uuid.New()
 		return color.Named{
-			Key:   uuid.New(),
-			Name:  "change-channel",
+			Key:   key,
+			Name:  key.String(),
 			Light: MustSucceed(xcolor.Parse("#ff0000")),
 		}
 	}
@@ -152,7 +155,8 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 	}
 	newEnumeration := func() enumeration.Enumeration {
-		return enumeration.Enumeration{Key: uuid.New(), Name: "change-channel"}
+		key := uuid.New()
+		return enumeration.Enumeration{Key: key, Name: key.String()}
 	}
 	newRange := func(ctx SpecContext) ranger.Range {
 		GinkgoHelper()
@@ -647,19 +651,19 @@ var _ = Describe("Change channels", func() {
 	It("Should send a subject the changes to the policies of its role", func(
 		ctx SpecContext,
 	) {
-		other := role.Role{Name: "change-channel"}
+		other := role.Role{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rbacSvc.Role.NewWriter(tx, false).Create(ctx, &other)
 		})).To(Succeed())
 		u := stream(ctx, "sy_policy_set")
 		own := policy.Policy{
 			Role:    u.Role,
-			Name:    "change-channel",
+			Name:    uuid.New().String(),
 			Objects: []resource.ID{{Type: resource.TypeLabel}},
 			Actions: []access.Action{access.ActionUpdate},
 		}
 		denied := own
-		denied.Role = other.Key
+		denied.Name, denied.Role = uuid.New().String(), other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := rbacSvc.Policy.NewWriter(tx, false)
 			if err := w.Create(ctx, &own); err != nil {
@@ -681,18 +685,18 @@ var _ = Describe("Change channels", func() {
 	) {
 		find(ctx, "sy_policy_delete")
 		u := newUser(ctx)
-		other := role.Role{Name: "change-channel"}
+		other := role.Role{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rbacSvc.Role.NewWriter(tx, false).Create(ctx, &other)
 		})).To(Succeed())
 		own := policy.Policy{
 			Role:    u.Role,
-			Name:    "change-channel",
+			Name:    uuid.New().String(),
 			Objects: []resource.ID{{Type: resource.TypeLabel}},
 			Actions: []access.Action{access.ActionUpdate},
 		}
 		denied := own
-		denied.Role = other.Key
+		denied.Name, denied.Role = uuid.New().String(), other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := rbacSvc.Policy.NewWriter(tx, false)
 			if err := w.Create(ctx, &own); err != nil {
@@ -712,18 +716,18 @@ var _ = Describe("Change channels", func() {
 	) {
 		find(ctx, "sy_policy_delete")
 		u := newUser(ctx)
-		other := role.Role{Name: "change-channel"}
+		other := role.Role{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rbacSvc.Role.NewWriter(tx, false).Create(ctx, &other)
 		})).To(Succeed())
 		held := policy.Policy{
 			Role:    u.Role,
-			Name:    "change-channel",
+			Name:    uuid.New().String(),
 			Objects: []resource.ID{{Type: resource.TypeLabel}},
 			Actions: []access.Action{access.ActionUpdate},
 		}
 		unrelated := held
-		unrelated.Role = other.Key
+		unrelated.Name, unrelated.Role = uuid.New().String(), other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := rbacSvc.Policy.NewWriter(tx, false)
 			if err := w.Create(ctx, &held); err != nil {
@@ -1326,7 +1330,7 @@ var _ = Describe("Change channels", func() {
 				ctx SpecContext,
 			) {
 				open(ctx, u)
-				other := role.Role{Name: "change-channel"}
+				other := role.Role{Name: uuid.New().String()}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rbacSvc.Role.NewWriter(tx, false).Create(ctx, &other)
 				})).To(Succeed())

@@ -80,6 +80,8 @@ Task struct<
     }
     name        string              {
         @doc value         "is a human-readable name for the task."
+        @index exempt      internal type "arc"
+        @index sibling     project
         @index sorted
         @patch
         @search

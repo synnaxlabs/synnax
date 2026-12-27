@@ -82,6 +82,7 @@ asname
 assetsv
 asyncua
 authenticode
+authorised
 authtestutil
 authv
 autocapture
@@ -237,6 +238,7 @@ devicepb
 devicev
 deviceversions
 dewesoft
+dframes
 diffable
 differencer
 distchannel
@@ -255,6 +257,7 @@ dpanic
 dprinter
 drawout
 driftv
+dsamples
 dsymutil
 dtestutil
 DWMWA
