@@ -449,7 +449,7 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current).toHaveLength(2));
-      expect(result.current?.map((c) => c.key).sort()).toEqual(keys.sort());
+      expect(result.current?.map((c) => c.key).sort()).toEqual([...keys].sort());
     });
 
     it("should update when a channel in the list is renamed", async () => {
@@ -555,6 +555,7 @@ describe("queries", () => {
     });
 
     it("should create the output channel in the group of the form", async () => {
+      const source = await newVirtualChannel(client);
       const folder = await createChannelGroup(client);
       const { result } = renderHook(
         () =>
@@ -569,7 +570,7 @@ describe("queries", () => {
       );
       act(() => {
         result.current.form.set(cpath.name, id.create());
-        result.current.form.set(cpath.expression, "return 2");
+        result.current.form.set(cpath.expression, `return ${source.name}`);
       });
       expect(await save(result)).toBe(true);
       const output = await client.channels.retrieve(result.current.form.value().key);
@@ -708,7 +709,7 @@ describe("queries", () => {
       );
     });
 
-    it("should save no edit when the Core refuses the expression", async () => {
+    it("should save no calculation edit when the Core refuses the expression", async () => {
       const reset = await newVirtualBoolChannel(client);
       const { source, calc, result } = await openCalculation();
       const window = {

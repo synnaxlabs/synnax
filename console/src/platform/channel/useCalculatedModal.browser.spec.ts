@@ -89,8 +89,9 @@ const expressionText = (): string => editor().textContent.replaceAll("\u00a0", "
 const nameInput = (): HTMLInputElement =>
   screen.getByPlaceholderText<HTMLInputElement>("Channel name");
 
-const typeName = (value: string): boolean =>
+const typeName = (value: string): void => {
   fireEvent.change(nameInput(), { target: { value } });
+};
 
 const typeExpression = async (text: string): Promise<void> => {
   await userEvent.click(editor());
@@ -232,8 +233,8 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await openModal();
       const name = uniqueName("calc_more");
       typeName(name);
-      fireEvent.click(getSwitch("Create more"));
       await typeExpression("return 1");
+      fireEvent.click(getSwitch("Create more"));
       await pressCreate();
       await waitFor(async () => {
         expect(await expressionOf(client, name)).toBe("return 1");
