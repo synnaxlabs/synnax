@@ -348,6 +348,7 @@ func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 			Password: viper.GetString(FlagPassword),
 		},
 		noDriver:             new(viper.GetBool(FlagNoDriver)),
+		driverDownload:       new(!viper.GetBool(FlagNoDriverDownload)),
 		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
 		readsChecked:         new(viper.GetBool(FlagCheckReads)),
 		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),

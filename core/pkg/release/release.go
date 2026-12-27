@@ -20,8 +20,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -207,6 +209,69 @@ var (
 	ErrSignature = errors.New("release file does not match its signature")
 )
 
+const (
+	// Ed25519Ext is what the name of a file gains in the name of its Ed25519 signature.
+	Ed25519Ext = ".ed25519"
+	// MLDSAExt is what the name of a file gains in the name of its ML-DSA signature.
+	MLDSAExt = ".mldsa"
+)
+
+// ErrName is returned when a name is not the name of a release file.
+var ErrName = errors.Wrap(validate.ErrValidation, "not the name of a release file")
+
+// Platforms are the platforms that release files run on.
+var Platforms = []Platform{Linux, MacOS, Windows, NILinuxRT}
+
+// ParseName returns the File whose Name is name. It returns an error that wraps ErrName
+// when no File has that name.
+func ParseName(name string) (File, error) {
+	for _, product := range []Product{Driver, Core} {
+		for _, platform := range Platforms {
+			// The name of a File with an empty version gives what is around it.
+			before, after, _ := strings.Cut(
+				File{Product: product, Platform: platform}.Name(), "-v-",
+			)
+			v, ok := strings.CutPrefix(name, before+"-v")
+			if !ok {
+				continue
+			}
+			if v, ok = strings.CutSuffix(v, "-"+after); ok && version.Valid(v) {
+				return File{Product: product, Version: v, Platform: platform}, nil
+			}
+		}
+	}
+	return File{}, errors.Wrapf(ErrName, "%s", name)
+}
+
+// Check checks the release file at path against the two signature files beside it, whose
+// names are path plus Ed25519Ext and MLDSAExt, and returns the File that its name gives.
+// It returns an error that wraps ErrName for another name, and ErrSignature when a
+// signature file is missing or does not match.
+func Check(cfg Config, path string) (file File, err error) {
+	if file, err = ParseName(filepath.Base(path)); err != nil {
+		return File{}, err
+	}
+	var signed signatures
+	if signed.ed25519, err = readStatements(path + Ed25519Ext); err != nil {
+		return File{}, err
+	}
+	if signed.mldsa, err = readStatements(path + MLDSAExt); err != nil {
+		return File{}, err
+	}
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return File{}, err
+	}
+	defer func() { err = errors.Combine(err, f.Close()) }()
+	hash := sha512.New()
+	if _, err = io.Copy(hash, f); err != nil {
+		return File{}, err
+	}
+	want := Statement{File: file.Name(), Version: file.Version}
+	copy(want.SHA512[:], hash.Sum(nil))
+	return file, verify(cfg, signed, want)
+}
+
 // maxStatementsSize is far above the size of an ML-DSA statement, about 6.5 kB, and of
 // an Ed25519 statement, about 300 bytes.
 const maxStatementsSize = 32 << 10
@@ -218,17 +283,46 @@ const maxStatementsSize = 32 << 10
 // file. A file of a release that has no Ed25519 or no ML-DSA signature fails with
 // ErrSignature. Download returns the error of cfg.Validate first. On any error,
 // Download removes dst.
-func Download(ctx context.Context, cfg Config, file File, dst string) (err error) {
+func Download(ctx context.Context, cfg Config, file File, dst string) error {
+	_, err := download(ctx, cfg, file, dst)
+	return err
+}
+
+// DownloadSigned downloads file to dst as Download does, and writes its signatures to dst
+// plus Ed25519Ext and dst plus MLDSAExt, where Check finds them. On any error, it
+// removes the three.
+func DownloadSigned(
+	ctx context.Context,
+	cfg Config,
+	file File,
+	dst string,
+) (err error) {
+	signed, err := download(ctx, cfg, file, dst)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			for _, ext := range []string{"", Ed25519Ext, MLDSAExt} {
+				err = errors.Combine(err, os.RemoveAll(dst+ext))
+			}
+		}
+	}()
+	if err = writeStatements(dst+Ed25519Ext, signed.ed25519); err != nil {
+		return err
+	}
+	return writeStatements(dst+MLDSAExt, signed.mldsa)
+}
+
+// download does the work of Download, and returns the signatures that it checked.
+func download(
+	ctx context.Context,
+	cfg Config,
+	file File,
+	dst string,
+) (signed signatures, err error) {
 	if err = cfg.Validate(); err != nil {
-		return err
-	}
-	ed25519Keys, err := parseKeys(Ed25519, cfg.Ed25519Keys, parseEd25519Key)
-	if err != nil {
-		return err
-	}
-	mldsaKeys, err := parseKeys(MLDSA87, cfg.MLDSAKeys, parseMLDSAKey)
-	if err != nil {
-		return err
+		return signatures{}, err
 	}
 	name := file.Name()
 	url := fmt.Sprintf("%s/%s/v%s/%s", cfg.URL, file.Product, file.Version, name)
@@ -237,12 +331,12 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	hash := sha512.New()
 	body, err := fetch(ctx, url, cfg.StallTimeout)
 	if err != nil {
-		return err
+		return signatures{}, err
 	}
 	defer func() { err = errors.Combine(err, body.Close()) }()
-	signed, err := fetchSignatures(ctx, url, cfg.StallTimeout)
+	signed, err = fetchSignatures(ctx, url, cfg.StallTimeout)
 	if err != nil {
-		return err
+		return signatures{}, err
 	}
 	f, err := os.OpenFile(
 		filepath.Clean(dst),
@@ -250,7 +344,7 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 		0o600,
 	)
 	if err != nil {
-		return err
+		return signatures{}, err
 	}
 	defer func() {
 		if err != nil {
@@ -262,21 +356,74 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 		err = f.Sync()
 	}
 	if err = errors.Combine(err, f.Close()); err != nil {
-		return err
+		return signatures{}, err
 	}
 	want := Statement{File: name, Version: file.Version}
 	copy(want.SHA512[:], hash.Sum(nil))
-	if err = verifyStatement(ed25519Keys, signed.ed25519, want); err != nil {
-		return errors.Wrapf(err, "%s", url)
+	if err = verify(cfg, signed, want); err != nil {
+		return signatures{}, errors.Wrapf(err, "%s", url)
 	}
-	if err = verifyStatement(mldsaKeys, signed.mldsa, want); err != nil {
-		return errors.Wrapf(err, "%s", url)
-	}
-	return nil
+	return signed, nil
 }
 
 // signatures holds the statements of each signature of a file.
 type signatures struct{ ed25519, mldsa []byte }
+
+// verify checks that one statement of each signature is want, signed by a key of cfg.
+func verify(cfg Config, signed signatures, want Statement) error {
+	ed25519Keys, err := parseKeys(Ed25519, cfg.Ed25519Keys, parseEd25519Key)
+	if err != nil {
+		return err
+	}
+	mldsaKeys, err := parseKeys(MLDSA87, cfg.MLDSAKeys, parseMLDSAKey)
+	if err != nil {
+		return err
+	}
+	if err = verifyStatement(ed25519Keys, signed.ed25519, want); err != nil {
+		return err
+	}
+	return verifyStatement(mldsaKeys, signed.mldsa, want)
+}
+
+// readStatements returns the content of the signature file at path. It fails with
+// ErrSignature when there is no such file or it is larger than maxStatementsSize.
+func readStatements(path string) (b []byte, err error) {
+	f, err := os.Open(filepath.Clean(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.Wrapf(
+			ErrSignature,
+			"%s is missing. Download it from the releases page to the same folder",
+			path,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Combine(err, f.Close()) }()
+	if b, err = io.ReadAll(io.LimitReader(f, maxStatementsSize+1)); err != nil {
+		return nil, err
+	}
+	if len(b) > maxStatementsSize {
+		return nil, errors.Wrapf(
+			ErrSignature, "%s is larger than %d bytes", path, maxStatementsSize,
+		)
+	}
+	return b, nil
+}
+
+// writeStatements writes b to a new signature file at path, and waits for the disk.
+func writeStatements(path string, b []byte) error {
+	f, err := os.OpenFile(
+		filepath.Clean(path), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600,
+	)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(b); err == nil {
+		err = f.Sync()
+	}
+	return errors.Combine(err, f.Close())
+}
 
 // fetchSignatures returns the statements of both signatures of the file at url. It
 // fails as fetchStatements does.
@@ -285,11 +432,11 @@ func fetchSignatures(
 	url string,
 	stall time.Duration,
 ) (signatures, error) {
-	ed25519, err := fetchStatements(ctx, url, ".ed25519", "Ed25519", stall)
+	ed25519, err := fetchStatements(ctx, url, Ed25519Ext, "Ed25519", stall)
 	if err != nil {
 		return signatures{}, err
 	}
-	mldsa, err := fetchStatements(ctx, url, ".mldsa", "ML-DSA", stall)
+	mldsa, err := fetchStatements(ctx, url, MLDSAExt, "ML-DSA", stall)
 	if err != nil {
 		return signatures{}, err
 	}

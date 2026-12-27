@@ -930,12 +930,14 @@ jobs:
           CONSOLE_ENABLED: ${{ inputs.console || inputs.console_release != '' }}
           MANAGER_ENABLED: ${{ inputs.manager && matrix.os-name != 'linux' }}
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
+          DRIVER_RELEASE: ${{ inputs.driver_release }}
         run: |
           ./require-assets.sh
           ./go.sh build -p 4 \
             -gcflags=all=-dwarf=false \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \
+              -X github.com/synnaxlabs/synnax/pkg/version.driverVersion=${DRIVER_RELEASE#driver/v} \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
@@ -1560,6 +1562,7 @@ jobs:
             DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
             CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
             VERSION=${{ needs.setup.outputs.VERSION }}
+            DRIVER_RELEASE=${{ inputs.driver_release }}
             GIT_COMMIT=${{ github.sha }}
             BUILD_DATE=${{ github.event.repository.updated_at }}
 

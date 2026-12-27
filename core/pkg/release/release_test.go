@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/release/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var file = release.File{
@@ -73,6 +74,43 @@ var _ = DescribeTable(
 		"synnax-driver-v0.61.0-windows.exe",
 	),
 )
+
+var _ = Describe("ParseName", func() {
+	It("Should return the File of each name", func() {
+		for _, product := range []release.Product{release.Core, release.Driver} {
+			for _, platform := range release.Platforms {
+				f := release.File{Product: product, Version: "0.64.0", Platform: platform}
+				Expect(release.ParseName(f.Name())).To(Equal(f))
+			}
+		}
+	})
+
+	It("Should return the version of a candidate", func() {
+		Expect(release.ParseName("synnax-driver-v0.64.0-rc.2-linux")).To(Equal(
+			release.File{
+				Product:  release.Driver,
+				Version:  "0.64.0-rc.2",
+				Platform: release.Linux,
+			},
+		))
+	})
+
+	DescribeTable("Should return ErrName for another name", func(name string) {
+		Expect(release.ParseName(name)).Error().To(SatisfyAll(
+			MatchError(release.ErrName),
+			MatchError(validate.ErrValidation),
+		))
+	},
+		Entry("empty", ""),
+		Entry("another product", "synnax-console-v0.64.0-linux"),
+		Entry("another platform", "synnax-driver-v0.64.0-solaris"),
+		Entry("no version", "synnax-driver-v-linux"),
+		Entry("a version that is not one", "synnax-driver-v0.64-linux"),
+		Entry("a folder above", "synnax-driver-v../0.64.0-linux"),
+		Entry("a signature", "synnax-driver-v0.64.0-linux.ed25519"),
+		Entry("Windows without its extension", "synnax-driver-v0.64.0-windows"),
+	)
+})
 
 var _ = Describe("Config", func() {
 	It("Should accept the default config", func() {
@@ -363,6 +401,85 @@ var _ = Describe("Download", func() {
 	It("Should return the error of an invalid config", func(ctx SpecContext) {
 		cfg.Ed25519Keys = map[string]string{"1": "not a key"}
 		Expect(download(ctx)).To(MatchError(ContainSubstring("ed25519_keys")))
+	})
+
+	Describe("DownloadSigned", func() {
+		It("Should write signatures that Check accepts", func(ctx SpecContext) {
+			publish([]byte("core"))
+			dst = filepath.Join(filepath.Dir(dst), name)
+			Expect(release.DownloadSigned(ctx, cfg, file, dst)).To(Succeed())
+			Expect(os.ReadFile(filepath.Clean(dst))).To(Equal([]byte("core")))
+			Expect(release.Check(cfg, dst)).To(Equal(file))
+		})
+
+		It("Should leave no file when a signature fails", func(ctx SpecContext) {
+			publish([]byte("core"))
+			write(name, []byte("changed"))
+			Expect(release.DownloadSigned(ctx, cfg, file, dst)).
+				To(MatchError(release.ErrSignature))
+			for _, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
+				Expect(dst + ext).ToNot(BeAnExistingFile())
+			}
+		})
+
+		It("Should leave no file when it cannot write a signature",
+			func(ctx SpecContext) {
+				publish([]byte("core"))
+				Expect(os.MkdirAll(dst+release.MLDSAExt, 0o755)).To(Succeed())
+				Expect(release.DownloadSigned(ctx, cfg, file, dst)).
+					To(MatchError(ContainSubstring(release.MLDSAExt)))
+				Expect(dst).ToNot(BeAnExistingFile())
+				Expect(dst + release.Ed25519Ext).ToNot(BeAnExistingFile())
+			})
+	})
+
+	Describe("Check", func() {
+		var path string
+		BeforeEach(func() {
+			path = filepath.Join(filepath.Dir(dst), name)
+			data := []byte("core")
+			Expect(os.WriteFile(path, data, 0o600)).To(Succeed())
+			for _, sig := range []signature{ed25519Signature, mldsaSignature} {
+				Expect(os.WriteFile(
+					path+sig.ext, sig.sign(signer, "1", name, "0.61.0", data), 0o600,
+				)).To(Succeed())
+			}
+		})
+
+		It("Should return the File of a file that matches its signatures", func() {
+			Expect(release.Check(cfg, path)).To(Equal(file))
+		})
+
+		It("Should return ErrSignature for changed data", func() {
+			Expect(os.WriteFile(path, []byte("changed"), 0o600)).To(Succeed())
+			Expect(release.Check(cfg, path)).Error().
+				To(MatchError(release.ErrSignature))
+		})
+
+		DescribeTable("Should return ErrSignature for a signature file", func(
+			ext string, change func(path string) error, message string,
+		) {
+			Expect(change(path + ext)).To(Succeed())
+			Expect(release.Check(cfg, path)).Error().To(SatisfyAll(
+				MatchError(release.ErrSignature),
+				MatchError(ContainSubstring(path+ext+message)),
+			))
+		},
+			Entry("Ed25519, missing", release.Ed25519Ext, os.Remove, " is missing"),
+			Entry("ML-DSA, missing", release.MLDSAExt, os.Remove, " is missing"),
+			Entry("ML-DSA, too large", release.MLDSAExt, func(path string) error {
+				return os.WriteFile(path, make([]byte, 64<<10), 0o600)
+			}, " is larger than"),
+		)
+
+		It("Should return ErrName for a file with another name", func() {
+			Expect(release.Check(cfg, dst)).Error().To(MatchError(release.ErrName))
+		})
+
+		It("Should return the error of a file that does not exist", func() {
+			Expect(os.Remove(path)).To(Succeed())
+			Expect(release.Check(cfg, path)).Error().To(MatchError(os.ErrNotExist))
+		})
 	})
 
 	Describe("Stall", func() {
