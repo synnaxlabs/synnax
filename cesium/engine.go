@@ -193,12 +193,8 @@ func openEngine(
 			return nil, nil, err
 		}
 	}
-	if e.files, err = newFiles(
-		cfg.fs,
-		r.db,
-		cfg.executor,
-		cfg.readsChecked,
-	); err != nil {
+	e.files, err = newFiles(cfg.fs, r.db, cfg.executor, cfg.readsChecked)
+	if err != nil {
 		return nil, nil, err
 	}
 	if err = e.recover(r); err != nil {

@@ -279,16 +279,8 @@ func (ws *writers) openLogWriters(
 	})
 	named := cfg.Clock
 	for i, g := range groups {
-		cfg.Clock, cfg.Channels = named, lo.Uniq(g.Keys)
-		if g.Clock != 0 {
-			cfg.Clock, cfg.Channels = g.Clock, lo.Uniq(
-				append([]ChannelKey{g.Clock}, g.Keys...),
-			)
-			cfg.Types = lo.Assign(
-				cfg.Types,
-				map[ChannelKey]telem.DataType{g.Clock: telem.TimestampT},
-			)
-		}
+		cfg.Clock = named
+		cfg = groupConfig(cfg, g)
 		var err error
 		if cfg.Clock, err = groupClock(ws.e, cfg, g.TimeOf, start, i); err != nil {
 			return nil, err
@@ -321,6 +313,21 @@ func (ws *writers) openLogWriters(
 		return nil, err
 	}
 	return writers, nil
+}
+
+// groupConfig returns cfg for the keys of g, on the clock that g names, if any.
+func groupConfig(cfg WriterConfig, g Group) WriterConfig {
+	if g.Clock == 0 {
+		cfg.Channels = lo.Uniq(g.Keys)
+		return cfg
+	}
+	cfg.Clock = g.Clock
+	cfg.Channels = lo.Uniq(append([]ChannelKey{g.Clock}, g.Keys...))
+	cfg.Types = lo.Assign(
+		cfg.Types,
+		map[ChannelKey]telem.DataType{g.Clock: telem.TimestampT},
+	)
+	return cfg
 }
 
 // groupClock checks the start of cfg, the config of the group at index i of an open,
@@ -441,12 +448,6 @@ func readLogChannels(
 	if err := checkWriterKeys(e, cfg, picked || timed); err != nil {
 		return state.WriterConfig{}, err
 	}
-	refuse := func(key ChannelKey, msg string) error {
-		return validate.PathedError(
-			channel.Wrap(key, errors.Wrap(validate.ErrValidation, msg)),
-			"groups", strconv.Itoa(i), "keys",
-		)
-	}
 	var clock channel.Channel
 	if !picked && !timed {
 		var err error
@@ -461,38 +462,8 @@ func readLogChannels(
 		// does not write.
 		if key == cfg.Clock && !timed {
 			ch.IsIndex = true
-		} else {
-			known, own, err := newestStamps(e, key)
-			moved := known && !own && err == nil
-			own, err = partFault(e, own, err)
-			// A recorded channel counts as a clock until its newest samples are data
-			// on another one. In a group on a clock that the open did not pick, it
-			// always does, since that clock can be the channel itself.
-			own = own || ((!moved || !picked) && e.keys.anyRecorded(key))
-			times := false
-			if own && err == nil && (picked || timed) {
-				var others set.Set[ChannelKey]
-				others, err = clocks()
-				times = others.Contains(key)
-			}
-			switch {
-			case err != nil:
-				return state.WriterConfig{}, err
-			case times:
-				return state.WriterConfig{}, refuse(
-					key,
-					"the channel holds the stored times of another channel of the open",
-				)
-			case own && (picked || timed):
-				// The new samples of the key are data on the clock of the group. Its
-				// older segments keep their own stamps.
-			case own:
-				return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
-					validate.ErrValidation,
-					"channel is not timed by the writer clock <%d>",
-					cfg.Clock,
-				))
-			}
+		} else if err := refuseClock(e, cfg.Clock, key, i, timed, clocks); err != nil {
+			return state.WriterConfig{}, err
 		}
 		lk := &logKey{
 			ch:     ch,
@@ -504,26 +475,7 @@ func readLogChannels(
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
 	}
 	if _, ok := w.byKey[w.clock]; !ok && !picked {
-		w.stamps = &placer{
-			e:      e,
-			clock:  w.clock,
-			start:  cfg.Start,
-			last:   cfg.Start - 1,
-			source: source,
-		}
-		if timed {
-			w.stamps.times = &logKey{ch: channel.Channel{
-				Key:      w.clock,
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}}
-		} else {
-			w.clockKey = &logKey{
-				ch:     clock,
-				code:   telem.CodeOf(clock.DataType),
-				newDir: !e.state.HasSegments(w.clock),
-			}
-		}
+		w.placeOn(clock, source)
 	}
 	slices.SortStableFunc(w.keys, func(a, b *logKey) int {
 		return boolOrder(b.ch.Key == w.clock) - boolOrder(a.ch.Key == w.clock)
@@ -536,6 +488,79 @@ func readLogChannels(
 		Drops:      e.state.Drops(),
 		Holder:     cfg.Holder,
 	}, nil
+}
+
+// placeOn makes w place its samples on the stored stamps of its clock, which it does
+// not
+// write: that of the channel source, or the channel clock when source is zero.
+func (w *logWriter) placeOn(clock channel.Channel, source ChannelKey) {
+	w.stamps = &placer{
+		e:      w.e,
+		clock:  w.clock,
+		start:  w.start,
+		last:   w.start - 1,
+		source: source,
+	}
+	if source != 0 {
+		w.stamps.times = &logKey{ch: channel.Channel{
+			Key:      w.clock,
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}}
+		return
+	}
+	w.clockKey = &logKey{
+		ch:     clock,
+		code:   telem.CodeOf(clock.DataType),
+		newDir: !w.e.state.HasSegments(w.clock),
+	}
+}
+
+// refuseClock returns an error when key, of the group at index i of an open, is a
+// clock that cannot hold data on clock, the clock of the group: one that times another
+// channel of the open, or any clock when the open neither picks the clock, which is
+// then 0, nor takes it from a source, as timed says.
+func refuseClock(
+	e *engine,
+	clock, key ChannelKey,
+	i int,
+	timed bool,
+	clocks func() (set.Set[ChannelKey], error),
+) error {
+	picked := clock == 0
+	known, own, err := newestStamps(e, key)
+	moved := known && !own && err == nil
+	own, err = partFault(e, own, err)
+	// A recorded channel counts as a clock until its newest samples are data on another
+	// one. In a group on a clock that the open did not pick, it always does, since that
+	// clock can be the channel itself.
+	own = own || ((!moved || !picked) && e.keys.anyRecorded(key))
+	if err != nil || !own {
+		return err
+	}
+	if !picked && !timed {
+		return channel.Wrap(key, errors.Wrapf(
+			validate.ErrValidation,
+			"channel is not timed by the writer clock <%d>",
+			clock,
+		))
+	}
+	others, err := clocks()
+	if err != nil {
+		return err
+	}
+	if others.Contains(key) {
+		return validate.PathedError(
+			channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"the channel holds the stored times of another channel of the open",
+			)),
+			"groups", strconv.Itoa(i), "keys",
+		)
+	}
+	// The new samples of the key are data on the clock of the group. Its older segments
+	// keep their own stamps.
+	return nil
 }
 
 // checkWriterKeys checks under the lock of the keys that cfg gives a type for each of
