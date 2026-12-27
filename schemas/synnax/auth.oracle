@@ -37,7 +37,7 @@ Permission struct {
     }
 
     @cpp omit
-    @doc value "lets a session act on every record of some types."
+    @doc value  "lets a session act on every record of some types."
     @go marshal
 }
 
@@ -53,7 +53,7 @@ Scope struct {
     }
 
     @cpp omit
-    @doc value """
+    @doc value  """
         narrows a session to less than its subject may do. A narrowed session is not its
         subject: it owns none of the subject's records, reads and changes no password,
         API key, or session, and changes no user, role, or policy.

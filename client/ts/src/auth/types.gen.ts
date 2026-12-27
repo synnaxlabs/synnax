@@ -12,6 +12,7 @@
 import { telem, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { access } from "@/access/action";
 import { resource } from "@/resource";
 
 export const METHODS = ["password", "api_key", "oidc"] as const;
@@ -20,6 +21,17 @@ type MethodZSchema = typeof methodZSchema;
 export interface MethodZ extends MethodZSchema {}
 export const methodZ: MethodZ = methodZSchema;
 export type Method = z.infer<typeof methodZ>;
+const permissionZSchema = z.object({
+  /** types are the types of the records. */
+  types: resource.typeZ.array().default(() => []),
+  /** actions are what the session may do to each of them. */
+  actions: access.actionZ.array().default(() => []),
+});
+type PermissionZSchema = typeof permissionZSchema;
+export interface PermissionZ extends PermissionZSchema {}
+/** Permission lets a session act on every record of some types. */
+export const permissionZ: PermissionZ = permissionZSchema;
+export interface Permission extends z.infer<typeof permissionZ> {}
 const credentialsZSchema = z.object({
   /** username is the login name of the password being proven. */
   username: z.string().min(1, "Username is required"),
@@ -61,6 +73,27 @@ export interface OIDCCredentials extends z.infer<typeof oidcCredentialsZ> {}
 
 export const sessionKeyZ = z.uuid();
 export type SessionKey = z.infer<typeof sessionKeyZ>;
+const scopeZSchema = z.object({
+  /** name names who uses the session, for control and for logs. */
+  name: z
+    .string()
+    .min(1, "Name is required")
+    .check(zod.maxLength(256, { label: "Name", when: zod.filled })),
+  /**
+   * permissions are what the session may do, where the role of its subject allows it
+   * too. With none, it may do nothing.
+   */
+  permissions: permissionZ.array().default(() => []),
+});
+type ScopeZSchema = typeof scopeZSchema;
+export interface ScopeZ extends ScopeZSchema {}
+/**
+ * Scope narrows a session to less than its subject may do. A narrowed session is not
+ * its subject: it owns none of the subject's records, reads and changes no password,
+ * API key, or session, and changes no user, role, or policy.
+ */
+export const scopeZ: ScopeZ = scopeZSchema;
+export interface Scope extends z.infer<typeof scopeZ> {}
 
 const passwordProofZSchema = credentialsZ.extend({
   method: z.literal("password"),
@@ -122,6 +155,13 @@ const sessionZSchema = z.object({
    * the idle timeout.
    */
   lastActive: telem.timeStampZ,
+  /**
+   * scope narrows the session. Absent, the session may do all that the role of its
+   * subject allows. A Core from before scopes ignores the scope of a login and opens a
+   * full session, so a caller that asks for one must refuse a session that comes back
+   * without it.
+   */
+  scope: scopeZ.optional(),
 });
 type SessionZSchema = typeof sessionZSchema;
 export interface SessionZ extends SessionZSchema {}
