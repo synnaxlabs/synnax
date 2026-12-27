@@ -422,10 +422,9 @@ func (w *groupWriter) dropPlan() {
 }
 
 // writeData writes the samples of each series of fr, from a writer that does not write
-// its clock, at the places that the prepare of the write found, except the keys for
-// which skip returns true. Each piece of a series streams as its own series with the
-// alignment of its first stamp. A streamed writer follows the series of each piece with
-// its stamps.
+// its clock, at the places that the prepare of the write found, except the keys that
+// skips holds. Each piece of a series streams as its own series with the alignment of
+// its first stamp. A streamed writer follows the series of each piece with its stamps.
 func (w *groupWriter) writeData(
 	ctx context.Context,
 	fr channel.Frame,
@@ -485,8 +484,8 @@ func (w *groupWriter) writeData(
 }
 
 // cut sets cuts to 0 for each series of fr that the writer writes, and to -1 for the
-// others and for the keys for which skip returns true, which it excludes and whose open
-// range it closes. It returns the series of fr.
+// others and for the keys that skips holds, which it excludes and whose open range it
+// closes. It returns the series of fr.
 func (w *groupWriter) cut(fr channel.Frame) []telem.Series {
 	w.cuts, w.whole = w.cuts[:0], w.whole[:0]
 	for i, k := range fr.RawKeys() {

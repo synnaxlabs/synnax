@@ -336,10 +336,7 @@ func (w *Writer) writeGroups(
 
 // prepareGroups claims the free keys of fr, checks fr, settles each group, and plans
 // the moves of each group with a source.
-func (w *Writer) prepareGroups(
-	ctx context.Context,
-	fr channel.Frame,
-) error {
+func (w *Writer) prepareGroups(ctx context.Context, fr channel.Frame) error {
 	for _, g := range w.groups {
 		err := g.claimWanted(ctx, fr)
 		if errors.Is(err, errTakeOver) {

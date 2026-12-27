@@ -686,6 +686,54 @@ var _ = Describe("Writers timed by a source", func() {
 		})
 
 	It(
+		"Should leave out a key that skip starts to skip while the frame waits for a "+
+			"Sync to move to another clock",
+		func(ctx SpecContext) {
+			fs := fstestutil.Intercept(xfs.NewMem())
+			openDB(ctx, fs)
+			writeSource(ctx, 10, 11)
+			Expect(writePicked(ctx, 12, 13)).ToNot(Equal(idx))
+			w := openTimeOf(ctx, 10, a)
+			group := []cesium.ChannelKey{a}
+			MustSucceed2(w.Write(ctx, values(w, group, at(10, 11), 1, 2), nil))
+			hold := fs.Hold(syncsIn(a))
+			synced := make(chan error, 1)
+			go func() { synced <- w.Sync(ctx) }()
+			Eventually(hold.Held).Should(BeClosed())
+			var asked, lost atomic.Bool
+			cut := make(chan bool, 1)
+			failed := make(chan error, 1)
+			go func() {
+				_, skipped, err := w.Write(
+					ctx,
+					values(w, group, at(12, 13), 3, 4),
+					func(key cesium.ChannelKey) bool {
+						if key == a {
+							asked.Store(true)
+						}
+						return key == a && lost.Load()
+					},
+				)
+				cut <- skipped
+				failed <- err
+			}()
+			// The plan of the move asks for a and commits its samples before it waits.
+			Eventually(asked.Load).Should(BeTrue())
+			Eventually(func() int { return len(read(ctx, a)) }).Should(Equal(1))
+			lost.Store(true)
+			hold.Release()
+			Eventually(synced).Should(Receive(Succeed()))
+			Eventually(cut).Should(Receive(BeTrue()))
+			Eventually(failed).Should(Receive(Succeed()))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			stored := read(ctx, a)
+			Expect(stored).To(HaveLen(1))
+			Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
+		},
+	)
+
+	It(
 		"Should refuse a frame, and store none of it, when a Takeover takes the keys of "+
 			"another group while the frame waits for a Sync to move to another clock",
 		func(ctx SpecContext) {

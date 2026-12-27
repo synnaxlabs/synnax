@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1031,6 +1032,31 @@ var _ = Describe("Pause moves", func() {
 			}, d1, d2)
 			Expect(cut).To(BeFalse())
 			Expect(asked).To(ConsistOf(declared, d1, d2, declared, d1, d2))
+			Expect(w.Close(ctx)).To(Succeed())
+		})
+
+		It("Should not give each record of a commit room for every key", func(
+			ctx SpecContext,
+		) {
+			many := make([]cesium.ChannelKey, 1000)
+			for i := range many {
+				many[i] = GenerateChannelKey()
+				chTypes[many[i]] = telem.Int64T
+			}
+			w := open(ctx, cesium.WriterConfig{}, many...)
+			for _, key := range many {
+				step(ctx, w, key)
+			}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			mustCommit(ctx, w)
+			runtime.ReadMemStats(&after)
+			// A slot takes 16 bytes, and each key is alone in its record.
+			room := uint64(len(many) * len(many) * 16)
+			Expect(after.TotalAlloc - before.TotalAlloc).
+				To(BeNumerically("<", room/2))
+			Expect(all(ctx, many[0])).To(Equal([]int64{10}))
+			Expect(all(ctx, many[len(many)-1])).To(HaveLen(1))
 			Expect(w.Close(ctx)).To(Succeed())
 		})
 

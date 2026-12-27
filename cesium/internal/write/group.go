@@ -263,7 +263,7 @@ func (ws *Writers) openWriters(
 	picks := false
 	opens := make([]opening, len(groups))
 	writers := make([]*groupWriter, len(groups))
-	lock, due, held := new(writerLock), make(chan struct{}, 1), &skips{guard: ws.Guard}
+	lock, due, skip := new(writerLock), make(chan struct{}, 1), &skips{guard: ws.Guard}
 	clocks := sync.OnceValues(func() (set.Set[channel.Key], error) {
 		return clocksOfOthers(ws.E, groups)
 	})
@@ -279,7 +279,7 @@ func (ws *Writers) openWriters(
 		}
 		opens[i].cfg.Start, opens[i].cfg.Idle = start, idle
 		writers[i] = opens[i].w
-		writers[i].syncClock, writers[i].skips = g.SyncClock, held
+		writers[i].syncClock, writers[i].skips = g.SyncClock, skip
 		writers[i].lock, writers[i].due = lock, due
 		picks = picks || cfg.Clock == 0
 	}
@@ -907,7 +907,7 @@ func (w *groupWriter) claimRoom(ctx context.Context) error {
 }
 
 // write writes the series of fr, the checked frame, for the keys of w, except the keys
-// that its predicate skips.
+// that skips holds.
 func (w *groupWriter) write(
 	ctx context.Context,
 	fr channel.Frame,
@@ -1041,10 +1041,10 @@ func (w *groupWriter) advance(first, last telem.TimeStamp, step telem.TimeSpan) 
 
 // stretch makes room for n samples from the stamp first in the stretch of w. It starts
 // a new stretch when w has none, or when n samples would pass the 2^32 - 1 samples of
-// one, after a commit of the uncommitted range with skip. The first stretch of a
+// one, after a commit of the uncommitted range with skips. The first stretch of a
 // session with a start goes on with the stretch that the clock kept when the state
-// allows it and the kept stretch has room for n samples. It returns true when skip
-// refuses that commit.
+// allows it and the kept stretch has room for n samples. It returns true when skips
+// holds a key of that commit.
 func (w *groupWriter) stretch(
 	ctx context.Context,
 	n int64,
@@ -1690,12 +1690,19 @@ func (w *groupWriter) record(r *keyRange, at, shared int) int {
 	if i := slices.IndexFunc(w.records[:at], holds); i >= 0 {
 		return i
 	}
+	// The keys of a write share the records that the first key starts. Room for each
+	// key
+	// in every other record would grow with the square of the batch.
+	var slots []log.Slot
+	if shared == 0 {
+		slots = make([]log.Slot, 0, len(w.batch))
+	}
 	w.records = append(w.records, groupRecord{frame: r.frame, commit: &log.Commit{
 		Samples:   r.samples,
 		Alignment: uint64(r.alignment),
 		First:     int64(r.first),
 		Last:      int64(r.last),
-		Slots:     make([]log.Slot, 0, len(w.batch)),
+		Slots:     slots,
 	}})
 	return len(w.records) - 1
 }
@@ -2080,17 +2087,9 @@ func (w *groupWriter) waitStamps(ctx context.Context, wait bool) error {
 		if !errors.Is(err, state.ErrStampsNotDurable) || (hook == nil && !wait) {
 			return errors.Join(err, syncErr)
 		}
-		// Once the lock is released, another writer can fill the commits again, and w
-		// can move to another clock.
-		clock, commits := w.clock, make([]*log.Commit, len(needs))
-		for i, c := range needs {
-			commits[i] = &log.Commit{
-				Alignment: c.Alignment,
-				Samples:   c.Samples,
-				First:     c.First,
-				Last:      c.Last,
-			}
-		}
+		// Once the lock is released, a take back can clear logged, which needs shares,
+		// and w can move to another clock.
+		clock, commits := w.clock, slices.Clone(needs)
 		err = nil
 		w.lock.release(func() {
 			if hook != nil {
@@ -2151,9 +2150,7 @@ func waitEnded(err error) bool { return errors.Is(err, errWaitEnded) }
 // starts to close, sync returns ErrDBClosed and syncs nothing. A sync in progress then
 // ends its wait for stamps with ErrDBClosed, and takes back the commits that the stamps
 // were for.
-func (w *groupWriter) sync(
-	ctx context.Context,
-) error {
+func (w *groupWriter) sync(ctx context.Context) error {
 	return w.syncIn(ctx, true, true)
 }
 
