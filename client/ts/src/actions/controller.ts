@@ -825,11 +825,23 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     else result.resolve(null);
   }
 
+  // The rollback restores the stacks, and keeps the remote touches marked since the
+  // update.
   private updateUndo(
     key: Key,
     fn: (s: UndoState<Action>) => UndoState<Action>,
   ): destructor.Destructor {
-    return this.undos.set(key, (prev) => fn(prev ?? ZERO_UNDO<Action>()));
+    const prev = this.undos.get(key);
+    this.undos.set(key, (s) => fn(s ?? ZERO_UNDO<Action>()));
+    return () => {
+      const current = this.undos.get(key);
+      if (prev == null) this.undos.delete(key);
+      else
+        this.undos.set(key, {
+          ...prev,
+          remoteTouched: current?.remoteTouched ?? prev.remoteTouched,
+        });
+    };
   }
 
   /**
@@ -1562,11 +1574,27 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): destructor.Destructor {
     // A touch matters only to existing entries, and writing a state would pin the doc.
     if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
-    return this.updateUndo(key, (s) => {
+    const before = new Map<string, number | undefined>();
+    this.updateUndo(key, (s) => {
       const remoteTouched = { ...s.remoteTouched };
-      for (const t of targets) remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
+      for (const t of targets) {
+        before.set(t, s.remoteTouched[t]);
+        remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
+      }
       return { ...s, remoteTouched };
     });
+    // The rollback takes back only the marks of this touch that no later touch raised.
+    return () => {
+      const s = this.undos.get(key);
+      if (s == null) return;
+      const remoteTouched = { ...s.remoteTouched };
+      before.forEach((prev, t) => {
+        if (remoteTouched[t] !== tick) return;
+        if (prev == null) delete remoteTouched[t];
+        else remoteTouched[t] = prev;
+      });
+      this.undos.set(key, { ...s, remoteTouched });
+    };
   }
 
   /**

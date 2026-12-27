@@ -321,6 +321,23 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 1 } });
         expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
       });
+
+      it("keeps the stale marks of a foreign change when its send fails", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0, b: 0 });
+        const recorded = controller.dispatch("k", [set("b", 1)]);
+        calls[0].resolve();
+        await recorded;
+        controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
+        const unrecorded = controller.dispatch("k", [set("a", 2)], {
+          unrecorded: true,
+        });
+        controller.applyRemote("k", 2, "foreign", [set("b", 7)]);
+        calls[1].reject(new Error("boom"));
+        await expect(unrecorded).rejects.toThrow("boom");
+        expect(controller.prepareUndo("k")).toBeNull();
+      });
     });
 
     it("removes the local apply and the undo entry when the send fails", async () => {
@@ -369,6 +386,22 @@ describe("actions.Controller", () => {
       calls[0].reject(new Error("boom"));
       await expect(dispatched).rejects.toThrow("boom");
       expect(docs.get("k")).toEqual({ values: { a: 0, b: 7 } });
+    });
+
+    it("keeps an entry stale that a foreign change touched before a failed send", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0, b: 0 });
+      const first = controller.dispatch("k", [set("b", 1)]);
+      calls[0].resolve();
+      await first;
+      controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      controller.applyRemote("k", 2, "foreign", [set("b", 7)]);
+      calls[1].reject(new Error("boom"));
+      await expect(dispatched).rejects.toThrow("boom");
+      expect(docs.get("k")).toEqual({ values: { a: 0, b: 7 } });
+      expect(controller.prepareUndo("k")).toBeNull();
     });
 
     it("holds the dispatch pending until its echo arrives", async () => {
