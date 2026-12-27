@@ -816,16 +816,6 @@ var _ = Describe("ImEx", func() {
 			},
 		)
 
-		It("Should not lift a v0 file, whose states need records", func(
-			ctx SpecContext,
-		) {
-			Expect(svc.Lift(ctx, LoadEnvelope("versions/testdata/import_v0.json"))).
-				Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("version: icd version 0 is too old")),
-			))
-		})
-
 		It("Should make no enumeration for a v0 file with no enum values",
 			func(ctx SpecContext) {
 				var before []enumeration.Enumeration

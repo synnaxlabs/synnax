@@ -14,14 +14,73 @@ import (
 	"crypto/sha256"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
+	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// oldestVersions holds the version of each file type in the first tree that an export
+// wrote. The lift of an older file can lose data, because its import by itself takes
+// steps that need the Core or that read the version of the file. A type that is not
+// here
+// was at version 0. A new version of a type never changes its entry.
+var oldestVersions = map[string]imex.Version{
+	"arc":                 5,
+	"arc-automation":      5,
+	"arc-module":          5,
+	"certificate":         1,
+	"color":               1,
+	"enumeration":         1,
+	"ethercat_read":       4,
+	"ethercat_write":      4,
+	"http_read":           5,
+	"http_write":          5,
+	"icd":                 1,
+	"kafka_read":          1,
+	"kafka_write":         1,
+	"label":               2,
+	"labjack_read":        4,
+	"labjack_write":       4,
+	"lineplot":            11,
+	"log":                 6,
+	"modbus_read":         4,
+	"modbus_write":        4,
+	"mqtt_read":           3,
+	"mqtt_sparkplug_edge": 3,
+	"mqtt_write":          3,
+	"ni_analog_read":      4,
+	"ni_analog_write":     4,
+	"ni_counter_read":     4,
+	"ni_digital_read":     4,
+	"ni_digital_write":    4,
+	"opc_read":            3,
+	"opc_write":           3,
+	"pagerduty_alert":     2,
+	"panel":               6,
+	"policy":              2,
+	"project":             4,
+	"schematic":           14,
+	"schematic_symbol":    5,
+	"secret":              1,
+	"sift_stream":         1,
+	"table":               7,
+}
+
+// checkAge returns a validation error when env is of a version from before trees.
+func checkAge(env imex.Envelope) error {
+	if oldest := oldestVersions[env.Type]; env.Version < oldest {
+		return imex.NewErrTooOld(env.Type, env.Version, oldest)
+	}
+	return nil
+}
 
 // lifter brings the files of a tree to the form that an export writes today. It is not
 // safe for concurrent use.
@@ -95,6 +154,9 @@ func (l *lifter) liftNew(
 	if err != nil {
 		return liftedFile{}, err
 	}
+	if err = checkAge(env); err != nil {
+		return liftedFile{}, err
+	}
 	whole, err := putText(env, format, beside)
 	if err != nil {
 		return liftedFile{}, err
@@ -102,10 +164,19 @@ func (l *lifter) liftNew(
 	paths := newLinkPaths()
 	to, err := l.registry.Lift(l.ctx, whole.WithDecodeOptions(paths.unmarshalers()))
 	if err != nil {
+		if !errors.Is(err, validate.ErrValidation) {
+			// Lift reads nothing but the file.
+			err = errors.Wrap(validate.ErrValidation, err.Error())
+		}
 		return liftedFile{}, err
 	}
 	if to, err = to.Freeze(paths.marshalers()); err != nil {
 		return liftedFile{}, err
+	}
+	if env.Version == format.Version {
+		if err = checkFields(env.Type, format, text, to); err != nil {
+			return liftedFile{}, err
+		}
 	}
 	if to, err = to.WithoutFields(format.Carried...); err != nil {
 		return liftedFile{}, err
@@ -157,6 +228,80 @@ func (l *lifter) liftNew(
 	return out, err
 }
 
+// checkFields returns a validation error for each field of text, a file of typ at
+// today's version, that lifted, the record of the file, does not have. A person writes
+// these files, and a misspelled field would have no effect.
+func checkFields(
+	typ string,
+	format imex.Format,
+	text string,
+	lifted imex.Envelope,
+) error {
+	encoded, err := encode(lifted)
+	if err != nil {
+		return err
+	}
+	var file, record map[string]any
+	if err = errors.Join(
+		json.Unmarshal([]byte(text), &file), json.Unmarshal([]byte(encoded), &record),
+	); err != nil {
+		return err
+	}
+	for _, name := range append([]string{imex.BuiltinField}, format.Carried...) {
+		delete(file, name)
+	}
+	return errors.Join(unknownFields(typ, file, record)...)
+}
+
+// unknownFields returns an error for each field of file that record, the value at the
+// same place, does not have. A record can lack a field that holds nothing, and the key
+// of a part.
+func unknownFields(typ string, file, record any, at ...string) []error {
+	var unknown []error
+	switch file := file.(type) {
+	case map[string]any:
+		record, ok := record.(map[string]any)
+		if !ok {
+			return nil
+		}
+		for _, name := range slices.Sorted(maps.Keys(file)) {
+			field := append(slices.Clone(at), name)
+			if value, ok := record[name]; ok {
+				unknown = append(
+					unknown, unknownFields(typ, file[name], value, field...)...,
+				)
+			} else if name != "key" && !isEmpty(file[name]) {
+				unknown = append(unknown, validate.PathedError(errors.Wrapf(
+					validate.ErrValidation, "a file of type %s has no such field", typ,
+				), field...))
+			}
+		}
+	case []any:
+		record, _ := record.([]any)
+		for i := range min(len(file), len(record)) {
+			unknown = append(unknown, unknownFields(
+				typ, file[i], record[i], append(slices.Clone(at), strconv.Itoa(i))...,
+			)...)
+		}
+	}
+	return unknown
+}
+
+// isEmpty reports whether v, a JSON value, is null, or a list or an object with nothing
+// in it.
+func isEmpty(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case []any:
+		return len(v) == 0
+	case map[string]any:
+		return len(v) == 0
+	default:
+		return false
+	}
+}
+
 // putText returns env with beside, the text of the file beside it, in its place.
 func putText(
 	env imex.Envelope,
@@ -177,8 +322,9 @@ var noRecord = uuid.Nil().String()
 // migrations of the type can lift a file whose links name no record of this Core.
 type linkPaths struct {
 	records map[uuid.UUID]string
-	// ids holds the whole link of each ID, since a link in a file can also name a
-	// project.
+	// ids holds the whole link of each ID and each page of a schematic, since a link in
+	// a
+	// file can also name a project.
 	ids      map[resource.ID]jsontext.Value
 	keys     map[string]channel.Key
 	channels map[channel.Key]jsontext.Value
@@ -198,6 +344,7 @@ func (p *linkPaths) unmarshalers() json.Options {
 	return json.WithUnmarshalers(json.JoinUnmarshalers(
 		json.UnmarshalFromFunc(p.readRecord),
 		json.UnmarshalFromFunc(p.readID),
+		json.UnmarshalFromFunc(p.readPage),
 		json.UnmarshalFromFunc(p.readChannel),
 	))
 }
@@ -207,6 +354,7 @@ func (p *linkPaths) marshalers() json.Options {
 	return json.WithMarshalers(json.JoinMarshalers(
 		json.MarshalToFunc(p.writeRecord),
 		json.MarshalToFunc(p.writeID),
+		json.MarshalToFunc(p.writePage),
 		json.MarshalToFunc(p.writeChannel),
 	))
 }
@@ -267,6 +415,28 @@ func (p *linkPaths) writeID(enc *jsontext.Encoder, id resource.ID) error {
 		return errors.ErrUnsupported
 	}
 	return enc.WriteValue(v)
+}
+
+// readPage reads a page, which is a resource ID in a type of its own.
+func (p *linkPaths) readPage(dec *jsontext.Decoder, page *schematic.Page) error {
+	var id resource.ID
+	if err := p.readID(dec, &id); err != nil {
+		return err
+	}
+	*page = schematic.Page{Type: schematic.PageType(id.Type), Key: id.Key}
+	return nil
+}
+
+// writePage writes noRecord for a page that the file does not hold. An empty key is
+// that
+// of a reference to no page, which a file can hold.
+func (p *linkPaths) writePage(enc *jsontext.Encoder, page schematic.Page) error {
+	id := resource.ID{Type: resource.Type(page.Type), Key: page.Key}
+	if v, ok := p.ids[id]; ok {
+		return enc.WriteValue(v)
+	}
+	id.Key = noRecord
+	return json.MarshalEncode(enc, id)
 }
 
 func (p *linkPaths) readChannel(dec *jsontext.Decoder, k *channel.Key) error {

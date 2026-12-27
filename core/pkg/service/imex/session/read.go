@@ -211,6 +211,9 @@ func (r *fileReader) readProject(unit, p string) error {
 			env.Type, env.Version, projectversions.Latest,
 		)
 	}
+	if err = checkAge(env); err != nil {
+		return err
+	}
 	if env.Name == "" {
 		return validate.PathedError(validate.ErrRequired, "name")
 	}
