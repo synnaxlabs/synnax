@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -281,6 +282,59 @@ var _ = Describe("Run", func() {
 		stop()
 		Expect(e.lastStatus(ctx, r.Key)).Error().To(MatchError(query.ErrNotFound))
 	})
+
+	DescribeTable("Should not move the branch when the host leaves out an object",
+		func(ctx SpecContext, sent func(head string) []string, description string) {
+			first := repository.Commit(map[string]string{"channels.json": "{}"})
+			var revisions atomic.Pointer[[]string]
+			r := e.create(ctx, e.viaToken(ctx, repository.ServeHTTPS(
+				func(next http.Handler) http.Handler {
+					return http.HandlerFunc(
+						func(w http.ResponseWriter, r *http.Request) {
+							held := revisions.Load()
+							if held == nil || !isDownload(r) {
+								next.ServeHTTP(w, r)
+								return
+							}
+							MustSucceed(io.Copy(io.Discard, r.Body))
+							data := MustSucceed(io.ReadAll(repository.Pack(*held...)))
+							_, err := fmt.Fprintf(
+								w, "0008NAK\n%04x\x01%s0000", len(data)+5, data,
+							)
+							Expect(err).ToNot(HaveOccurred())
+						},
+					)
+				},
+			)))
+			StartRun(e.svc.Run)
+			e.expectStatus(ctx, r.Key, "Fetched main")
+
+			second := repository.Commit(map[string]string{
+				"projects/rig/project.json": `{"name": "Rig"}`,
+			})
+			revisions.Store(new(sent(second)))
+			e.tick()
+			Expect(e.expectStatus(ctx, r.Key, "Failed to fetch main").Description).
+				To(ContainSubstring(description))
+			Expect(remoteHead(ctx, "main")()).To(Equal(first))
+			Expect(files(ctx, "main")).
+				To(Equal(map[string]string{"channels.json": "{}"}))
+
+			revisions.Store(nil)
+			e.tick()
+			Eventually(remoteHead(ctx, "main")).Should(Equal(second))
+			Expect(files(ctx, "main")).To(HaveLen(2))
+		},
+		Entry("a file", func(head string) []string {
+			return []string{head, "^" + head + ":projects/rig/project.json"}
+		}, "the host left out the object"),
+		Entry("a folder", func(head string) []string {
+			return []string{head, "^" + head + ":projects/rig"}
+		}, "the host left out the object"),
+		Entry("the commit", func(head string) []string {
+			return []string{head + "^{tree}"}
+		}, "not found"),
+	)
 
 	Describe("A repository that is too large", func() {
 		It("Should keep nothing of it and download it once", func(ctx SpecContext) {

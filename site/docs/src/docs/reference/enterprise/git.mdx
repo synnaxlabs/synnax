@@ -86,6 +86,8 @@ The Core connects only to a host with this key.
 ## Connect the Core
 
 Store the credential as a secret, then create the remote. A Core has one remote at most.
+If the secret is a file, the file must be in the secrets folder of the Core
+(`--secrets-dir`). The Core refuses a secret or a certificate in a file of another rack.
 
 <Client.Tabs exclude={["console"]}>
   <Fragment slot="python">

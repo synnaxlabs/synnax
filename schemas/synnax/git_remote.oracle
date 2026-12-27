@@ -29,6 +29,7 @@ Auth union on type {
             @doc value     "is the secret that holds the private key of the App."
             @ref kind      use
             @ref on_delete restrict
+            @ref same      rack
         }
 
         @doc value """
@@ -40,6 +41,7 @@ Auth union on type {
             @doc value     "is the secret that holds the access token."
             @ref kind      use
             @ref on_delete restrict
+            @ref same      rack
         }
 
         @doc value """
@@ -55,6 +57,7 @@ Auth union on type {
             @doc value     "is the secret that holds the token."
             @ref kind      use
             @ref on_delete restrict
+            @ref same      rack
         }
 
         @doc value "reads a repository over HTTPS with a user name and a token."
@@ -64,6 +67,7 @@ Auth union on type {
             @doc value     "is the secret that holds the private key."
             @ref kind      use
             @ref on_delete restrict
+            @ref same      rack
         }
         host_key    string     {
             @doc value """

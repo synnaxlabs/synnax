@@ -159,18 +159,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s = &Service{
 		cfg:     cfg,
-		indexes: newIndexes(),
+		indexes: newIndexes(cfg.Rack),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Remote]{
-		DB:      cfg.DB,
-		Indexes: s.indexes.all(),
-		References: append(
-			s.indexes.references(),
-			certificateReference(cfg.Certificate, cfg.Rack),
-		),
+		DB:              cfg.DB,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
