@@ -347,7 +347,6 @@ Log struct {
 	},
 		Entry("a field that stays in the Core", "string {\n@go imex omit\n}"),
 		Entry("a field that the codec omits", "string {\n@go marshal omit\n}"),
-		Entry("a field that Go omits", "string {\n@go omit\n}"),
 		Entry("a reference to where the record sits",
 			"ColorKey? {\n@ref on_delete cascade\n}"),
 	)

@@ -176,5 +176,8 @@ func (s *Schema) DefName() (string, bool) {
 // when v has no JSON form.
 func Value(v any) (jsontext.Value, error) {
 	b, err := json.Marshal(v, json.Deterministic(true))
-	return b, errors.Wrap(err, "value of a schema")
+	if err != nil {
+		return nil, errors.Wrap(err, "value of a schema")
+	}
+	return b, nil
 }

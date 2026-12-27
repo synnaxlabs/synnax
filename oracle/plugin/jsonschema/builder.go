@@ -16,7 +16,6 @@ import (
 
 	"github.com/synnaxlabs/oracle/domain/doc"
 	imexdomain "github.com/synnaxlabs/oracle/domain/imex"
-	"github.com/synnaxlabs/oracle/domain/omit"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
@@ -203,8 +202,7 @@ func (b *builder) object(
 	left := b.omit[typ.QualifiedName]
 	for _, f := range fields {
 		name := casing.FieldSnake(f.Name)
-		if left.Contains(name) || omit.IsField(f, "go") ||
-			imexdomain.Omits(f) || !imexdomain.Stored(f) {
+		if left.Contains(name) || imexdomain.Omits(f) || !imexdomain.Stored(f) {
 			continue
 		}
 		f.Type = resolution.SubstituteTypeRef(f.Type, args)
