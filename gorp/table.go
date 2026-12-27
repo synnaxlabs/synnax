@@ -41,6 +41,9 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// References are the fields of E that hold the keys of other entries. See
 	// NewKeyReference and NewTargetReference.
 	References []Reference[K, E]
+	// LinksAnyOwner lets the entries of the table hold entries of any owner. See
+	// KeyReferenceConfig.Owner.
+	LinksAnyOwner bool
 	// OnRewrite runs in the transaction of each delete that detaches, drops, or inlines
 	// a target in an entry of the table, and of each Retarget that moves an entry to a
 	// new target, after Gorp writes the entry. It gets the entry as written. An error
@@ -81,6 +84,10 @@ type Table[K Key, E Entry[K]] struct {
 	name string
 	// references are the references registered on the Table.
 	references []Reference[K, E]
+	// owner is the Owner reference among references, or nil.
+	owner Reference[K, E]
+	// anyOwner is TableConfig.LinksAnyOwner.
+	anyOwner bool
 	// uniques are the unique indexes of the Table, which its checked writes check.
 	uniques []checkedIndex[K, E]
 	// registered is true when the table is in the DB's registry.
@@ -145,6 +152,7 @@ func OpenTable[K Key, E Entry[K]](
 		indexes:         slices.Clone(cfg.Indexes),
 		name:            cfg.Name,
 		references:      cfg.References,
+		anyOwner:        cfg.LinksAnyOwner,
 		onRewrite:       cfg.OnRewrite,
 		onTargetSet:     cfg.OnTargetSet,
 		issuedKey:       cfg.Issued,

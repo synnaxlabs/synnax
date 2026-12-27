@@ -7,25 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type color,
-  NotFoundError,
-  type project,
-  query,
-  schematic,
-} from "@synnaxlabs/client";
-import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
+import { NotFoundError, type project, schematic } from "@synnaxlabs/client";
+import { array, deep, map, verbs } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Assembly } from "@/schematic/assembly";
-import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Layers } from "@/schematic/layers";
 import { Node } from "@/schematic/node";
-import { Order } from "@/schematic/order";
+import { preprocess } from "@/schematic/preprocess";
 import { Scope } from "@/schematic/scope";
-import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
 
 const RESOURCE_NAME = "schematic";
@@ -34,10 +26,13 @@ const PLURAL_RESOURCE_NAME = "schematics";
 export type RetrieveQuery = schematic.RetrieveSingleParams;
 
 // Prefers the cached copy: it may hold locally replayed edits ahead of the server.
-export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetrieve<
-  RetrieveQuery,
-  schematic.Schematic
->({
+export const {
+  use,
+  useEnsure,
+  useTombstone,
+  useRead: useReadBase,
+  createSelector,
+} = Flux.createRetrieve<RetrieveQuery, schematic.Schematic>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query }) => await client.schematics.retrieve(query.key),
   onChange: ({ client, query }, handler) =>
@@ -164,12 +159,12 @@ const useField = Scope.bindHook(
   }),
 );
 
-export interface ConfigsParams extends KeyParams {
+export interface KeysParams extends KeyParams {
   keys: string[];
 }
 
 export const useConfigs = Scope.bindHook(
-  createSelector<Map<string, ElementConfig>, ConfigsParams>((s, { keys }, client) => {
+  createSelector<Map<string, ElementConfig>, KeysParams>((s, { keys }, client) => {
     const configs = client.schematics.configsOf(s);
     const result = new Map<string, ElementConfig>();
     for (const elKey of keys) {
@@ -182,21 +177,9 @@ export const useConfigs = Scope.bindHook(
 
 /** useExistingKeys returns the keys that the schematic still holds, in their order. */
 export const useExistingKeys = Scope.bindHook(
-  createSelector<string[], ConfigsParams>((s, { keys }, client) => {
+  createSelector<string[], KeysParams>((s, { keys }, client) => {
     const configs = client.schematics.configsOf(s);
     return keys.filter((elKey) => elKey in configs);
-  }, array.equal),
-);
-
-export interface NodesParams extends KeyParams {
-  keys: string[];
-}
-
-export const useNodes = Scope.bindHook(
-  createSelector<schematic.Node[], NodesParams>(({ nodes }, { keys }) => {
-    if (keys.length === 0) return [];
-    const keySet = new Set(keys);
-    return nodes.filter((n) => keySet.has(n.key));
   }, array.equal),
 );
 
@@ -235,117 +218,6 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
     }),
 });
 
-// A drag ends with a frame that moves nothing. Kept, it records an undo step of its
-// own, so one undo takes back nothing.
-const dropStillMoves = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  const at = new Map(current.nodes.map((n) => [n.key, n.position]));
-  return actions.filter((a) => {
-    if (a.type !== "set_node_position") return true;
-    const prev = at.get(a.setNodePosition.key);
-    return prev == null || !xy.equals(prev, a.setNodePosition.position);
-  });
-};
-
-const SHAPE_FIELDS = ["bends", "segments"];
-
-// Returns the keys of the edges whose path the batch sets itself.
-const reshapedOf = (actions: schematic.Action[]): Set<string> =>
-  new Set(
-    actions.flatMap((a) => {
-      if (a.type !== "set") return [];
-      const [root, key, , field] = a.set.path;
-      const sets = field == null || SHAPE_FIELDS.includes(field);
-      return root === "edges" && sets ? [key] : [];
-    }),
-  );
-
-// An edge that the batch reshapes already has its final path, so it keeps it.
-const augmentWithEdgePaths = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  const at = new Map(current.nodes.map((n) => [n.key, n.position]));
-  const deltas = new Map<string, xy.XY>();
-  for (const action of actions) {
-    if (action.type !== "set_node_position") continue;
-    const { key, position } = action.setNodePosition;
-    const prev = at.get(key);
-    if (prev != null) deltas.set(key, xy.sub(position, prev));
-  }
-  if (deltas.size === 0) return actions;
-  const next = new Map<string, Partial<schematic.EdgeConfig>>();
-  const patch = (key: string, p: Partial<schematic.EdgeConfig>): void => {
-    next.set(key, { ...next.get(key), ...p });
-  };
-  for (const { key, segments } of Edge.Segmented.connector.carry(current.edges, deltas))
-    patch(key, { segments });
-  for (const { key, bends } of Edge.Pen.carry(current.edges, deltas))
-    patch(key, { bends });
-  const edgeByKey = new Map(current.edges.map((e) => [e.key, e]));
-  const reshaped = reshapedOf(actions);
-  const extra = [...next].flatMap(([key, p]) => {
-    const existing = edgeByKey.get(key)?.config;
-    if (existing == null || reshaped.has(key)) return [];
-    return schematic.setChanged({ key, base: existing, next: { ...existing, ...p } });
-  });
-  return [...actions, ...extra];
-};
-
-/**
- * inheritedColor returns the color of a pipe drawn out of a symbol with config, or
- * undefined when the symbol names no stroke.
- */
-export const inheritedColor = (config?: ElementConfig): color.Ref | undefined =>
-  config != null && "strokeColor" in config ? config.strokeColor : undefined;
-
-// An edge added in this batch whose config names no stroke takes its source symbol's
-// stroke, so a pipe drawn out of a colored symbol matches it. A pipe that the document
-// already holds is not new, so it keeps its own stroke when a flip or a split adds it
-// again.
-const inheritEdgeColor = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  if (!actions.some((a) => a.type === "add_edge")) return actions;
-  const nodeByKey = new Map(current.nodes.map((n) => [n.key, n]));
-  const held = new Set(current.edges.map((e) => e.key));
-  return actions.map((a) => {
-    if (a.type !== "add_edge") return a;
-    const { edge } = a.addEdge;
-    if (edge.config.strokeColor != null || held.has(edge.key)) return a;
-    const strokeColor = inheritedColor(nodeByKey.get(edge.source.node)?.config);
-    if (strokeColor == null) return a;
-    return schematic.addEdge({
-      edge: { ...edge, config: { ...edge.config, strokeColor } },
-    });
-  });
-};
-
-/**
- * preprocess rewrites a batch of actions on the schematic before it applies. Group
- * moves and assembly resizes precede edge paths so every moved part gets an update.
- * Heal follows them so it sees every pipe the batch removes. Still moves drop after
- * the fan-out, so a member that the batch holds in place stays there. Box refits run
- * after heal, so they see each junction that heal removes, and a still frame refits
- * nothing. A nozzle leaves with its pipe last, once heal has settled which pipes stay.
- */
-const preprocess = (
-  current: schematic.Schematic,
-  actions: schematic.Action[],
-): schematic.Action[] => {
-  const stacked = Order.stackNew(current, actions);
-  const moved = Group.fanOutMoves(current, stacked);
-  const fitted = Assembly.reflow(current, moved);
-  const paths = augmentWithEdgePaths(current, dropStillMoves(current, fitted));
-  const healed = tee.heal(current, inheritEdgeColor(current, paths));
-  const refits = Group.refitBoxes(current, healed).slice(healed.length);
-  const boxes = augmentWithEdgePaths(current, refits);
-  return Node.Tank.release(current, [...healed, ...boxes]);
-};
-
 export const {
   useDispatch,
   useUndo: useUndoBase,
@@ -359,18 +231,11 @@ export const {
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
 
 /**
- * useRead returns a function that reads the cached schematic in scope when it is
- * called, or null while the schematic is not loaded. Its caller does not render again
- * when the schematic changes.
+ * useRead returns a function that reads the cached schematic when it is called, or
+ * undefined while the schematic is not loaded. Its caller does not render again when
+ * the schematic changes.
  */
-export const useRead = (): (() => schematic.Schematic | null) => {
-  const key = Scope.use();
-  const client = Synnax.use();
-  return () => {
-    const s = client?.schematics.watch({ key }).getCached();
-    return query.isLive(s) ? s : null;
-  };
-};
+export const useRead = Scope.bindHook(useReadBase);
 
 /**
  * useReadConfig returns a function that reads the config of a node or a line in the

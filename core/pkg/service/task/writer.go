@@ -128,7 +128,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if err != nil {
 		return err
 	}
-	if !rewritten && !sameRack(t.Rack, placed) {
+	if !rewritten && !sameKey(t.Rack, placed) {
 		if err := w.writeRow(ctx, *t); err != nil {
 			return err
 		}
@@ -224,6 +224,13 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	}
 	var computed []Action
 	if len(cursors) > 0 {
+		// The links of the config are checked against the project of the stored task,
+		// so a new project is stored first.
+		if !sameKey(prev.Project, next.Project) {
+			if err = w.writeRow(ctx, next); err != nil {
+				return nil, group.SiblingError(err)
+			}
+		}
 		if computed, err = w.editConfig(ctx, &next, cursors); err != nil {
 			return nil, err
 		}
@@ -231,7 +238,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 		if err := w.place(ctx, &next); err != nil {
 			return nil, err
 		}
-		if !sameRack(next.Rack, placed) {
+		if !sameKey(next.Rack, placed) {
 			computed = append(computed, NewSetAction(SetPayload{
 				Path:  []string{"rack"},
 				Value: next.Rack,
@@ -564,8 +571,8 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 	}
 }
 
-// sameRack reports whether a and b hold the same rack, or are both absent.
-func sameRack(a, b *rack.Key) bool {
+// sameKey reports whether a and b hold the same key, or are both absent.
+func sameKey[K comparable](a, b *K) bool {
 	if a == nil || b == nil {
 		return a == b
 	}

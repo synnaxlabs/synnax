@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, lineplot, type resource, schematic, table } from "@synnaxlabs/client";
+import {
+  arc,
+  lineplot,
+  type project,
+  type resource,
+  schematic,
+  table,
+} from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Diagram } from "@synnaxlabs/pluto";
@@ -265,13 +272,16 @@ describe("Command.Sheet", () => {
     // types of the Console.
     const renderFocused = async (
       id: resource.ID,
-      setup?: (store: TestStore) => void,
+      {
+        project,
+        setup,
+      }: { project?: project.Key; setup?: (store: TestStore) => void } = {},
     ): Promise<void> => {
       const { wrapper, store } = await createConsoleWrapper({
         client,
         bindings: Command.BINDINGS,
       });
-      const { panelKey } = await focusResource(client, store, id);
+      const { panelKey } = await focusResource(client, store, id, project);
       await primePanel(wrapper, panelKey);
       setup?.(store);
       await act(async () => {
@@ -284,13 +294,11 @@ describe("Command.Sheet", () => {
       });
     };
 
-    const createPlot = async (): Promise<lineplot.Key> =>
-      (
-        await client.linePlots.create({
-          project: await createPanelProject(client),
-          name: uniqueName("plot"),
-        })
-      ).key;
+    const createPlot = async (): Promise<lineplot.LinePlot> =>
+      await client.linePlots.create({
+        project: await createPanelProject(client),
+        name: uniqueName("plot"),
+      });
 
     // The keys of each binding of the gesture, such as ["ShiftDrag", "Middle drag"].
     const gestureKeys = (name: string): string[] => {
@@ -304,7 +312,8 @@ describe("Command.Sheet", () => {
     };
 
     it("should list the gestures of a line plot in its default mode last", async () => {
-      await renderFocused(lineplot.resourceID(await createPlot()));
+      const { key, project } = await createPlot();
+      await renderFocused(lineplot.resourceID(key), { project });
       toggleSheet();
       expect(headings().at(-1)).toEqual("Mouse");
       expect(gestureKeys("Zoom to an area")).toEqual(["Drag"]);
@@ -313,10 +322,12 @@ describe("Command.Sheet", () => {
     });
 
     it("should list the gestures of the mode the line plot is in", async () => {
-      const key = await createPlot();
-      await renderFocused(lineplot.resourceID(key), (store) =>
-        store.dispatch(Session.LinePlot.setViewportMode({ key, mode: "pan" })),
-      );
+      const { key, project } = await createPlot();
+      await renderFocused(lineplot.resourceID(key), {
+        project,
+        setup: (store) =>
+          store.dispatch(Session.LinePlot.setViewportMode({ key, mode: "pan" })),
+      });
       toggleSheet();
       expect(gestureKeys("Pan")).toEqual(["Drag", "Middle drag"]);
       expect(gestureKeys("Zoom to an area")).toEqual(["ShiftDrag"]);
@@ -329,13 +340,11 @@ describe("Command.Sheet", () => {
         (el) => el.textContent ?? "",
       );
 
-    const createSchematic = async (): Promise<schematic.Key> =>
-      (
-        await client.schematics.create({
-          project: await createPanelProject(client),
-          name: uniqueName("schematic"),
-        })
-      ).key;
+    const createSchematic = async (): Promise<schematic.Schematic> =>
+      await client.schematics.create({
+        project: await createPanelProject(client),
+        name: uniqueName("schematic"),
+      });
 
     const createArc = async (): Promise<arc.Key> =>
       (
@@ -347,7 +356,8 @@ describe("Command.Sheet", () => {
       ).key;
 
     it("should list the selection gestures of a schematic a person can edit", async () => {
-      await renderFocused(schematic.resourceID(await createSchematic()));
+      const { key, project } = await createSchematic();
+      await renderFocused(schematic.resourceID(key), { project });
       toggleSheet();
       expect(gestureNames()).toEqual([
         "Select an area",
@@ -359,10 +369,12 @@ describe("Command.Sheet", () => {
     });
 
     it("should list only pan, zoom, and fit for a schematic in view mode", async () => {
-      const key = await createSchematic();
-      await renderFocused(schematic.resourceID(key), (store) =>
-        store.dispatch(Session.Schematic.setEditable({ key, editable: false })),
-      );
+      const { key, project } = await createSchematic();
+      await renderFocused(schematic.resourceID(key), {
+        project,
+        setup: (store) =>
+          store.dispatch(Session.Schematic.setEditable({ key, editable: false })),
+      });
       toggleSheet();
       expect(gestureNames()).toEqual(["Pan", "Zoom", "Fit to view"]);
     });
@@ -379,7 +391,9 @@ describe("Command.Sheet", () => {
         project: await createPanelProject(client),
         name: uniqueName("table"),
       });
-      await renderFocused(table.resourceID(created.key));
+      await renderFocused(table.resourceID(created.key), {
+        project: created.project,
+      });
       toggleSheet();
       expect(headings()).toContain("Everywhere");
       expect(headings()).not.toContain("Mouse");

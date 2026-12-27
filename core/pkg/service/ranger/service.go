@@ -98,6 +98,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
+		// A range is no configuration, so it can use the color of any project.
+		LinksAnyOwner: true,
 		Migrations: versions.NewMigrations(versions.MigrationsConfig{
 			Group:           cfg.Group,
 			Instrumentation: cfg.Instrumentation,

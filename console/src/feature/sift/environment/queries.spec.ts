@@ -40,14 +40,15 @@ describe("Sift environment queries", async () => {
   });
 
   it("should rename the environment and keep its other fields", async () => {
+    const name = uniqueName("Production");
     const env = await createEnvironment(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => Sift.Environment.useRename(), { wrapper });
     await act(async () => {
-      await result.current.updateAsync({ key: env.key, name: "Production" });
+      await result.current.updateAsync({ key: env.key, name });
     });
     const got = await client.sift.environments.retrieve({ key: env.key });
-    expect(got.name).toBe("Production");
+    expect(got.name).toBe(name);
     expect(got.address).toEqual(env.address);
     expect(got.apiKey).toBe(env.apiKey);
   });
@@ -82,19 +83,20 @@ describe("Sift environment queries", async () => {
   });
 
   it("should edit an environment that a lost create response stored", async () => {
+    const name = uniqueName("Recovered");
     const env = await createEnvironment(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(
       () =>
         Sift.Environment.useForm({
           query: null,
-          initialValues: { ...env, apiKey: env.apiKey ?? "", name: "Recovered" },
+          initialValues: { ...env, apiKey: env.apiKey ?? "", name },
         }),
       { wrapper },
     );
     await act(async () => expect(await result.current.saveAsync()).toBe(true));
     const got = await client.sift.environments.retrieve({ key: env.key });
-    expect(got.name).toBe("Recovered");
+    expect(got.name).toBe(name);
     expect(got.address).toEqual(env.address);
   });
 

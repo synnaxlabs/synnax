@@ -99,7 +99,7 @@ func openDevices(ctx context.Context) bustestutil.Devices {
 		) error {
 			var d server.Server
 			d.SetDefaults()
-			d.Key, d.Rack, d.Name = key, rack, "Feed"
+			d.Key, d.Rack, d.Name = key, rack, "Feed "+key.String()
 			d.Address = net.Address{Host: "feed.example.com"}
 			return svc.Servers.NewWriter(tx).Create(ctx, &d)
 		},

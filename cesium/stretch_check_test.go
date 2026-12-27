@@ -435,7 +435,7 @@ var _ = Describe("Stretch check", func() {
 	It("Should take a new number in the session after one whose close fails a sync",
 		func(ctx SpecContext) {
 			failing := &atomic.Bool{}
-			fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
+			fs := failWhile(xfs.NewMem(), segmentSync, failing, syscall.EIO)
 			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable))
 			DeferCleanup(e.Close)
 			w := openAt(ctx, e.db, 1)
@@ -452,7 +452,7 @@ var _ = Describe("Stretch check", func() {
 	It("Should take a new number in the session after one that fails a sync, though "+
 		"the session before that closed clean", func(ctx SpecContext) {
 		failing := &atomic.Bool{}
-		fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
+		fs := failWhile(xfs.NewMem(), segmentSync, failing, syscall.EIO)
 		e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable))
 		DeferCleanup(e.Close)
 		first := stretchSession(ctx, e.db, everySecond(1, 10))
@@ -470,7 +470,7 @@ var _ = Describe("Stretch check", func() {
 	It("Should take a new number in the session after one whose Sync fails before its "+
 		"close", func(ctx SpecContext) {
 		failing := &atomic.Bool{}
-		fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
+		fs := failWhile(xfs.NewMem(), segmentSync, failing, syscall.EIO)
 		e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable))
 		DeferCleanup(e.Close)
 		w := openAt(ctx, e.db, 1)

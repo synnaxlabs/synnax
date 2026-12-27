@@ -36,6 +36,7 @@ import {
   query,
   type Rendered,
   renderSchematic,
+  step,
   tap,
   toFlow,
   valve,
@@ -387,6 +388,22 @@ describe("Schematic editing", () => {
       expect(last.position).toEqual(
         xy.translate(moved, xy.sub(moved, NODES[1].position)),
       );
+    });
+
+    it("should leave no copy when the drag moves nothing", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const drawn = (): number => document.querySelectorAll(".react-flow__node").length;
+      const from = body("b");
+      // Just past the drag threshold, so the drag starts and the valve stays in place.
+      const held = xy.translate(from, { x: 0, y: 6 });
+      await step("pointerdown", from, 1, ALT);
+      await step("pointermove", held, 1, ALT);
+      await waitFor(() => expect(drawn()).toBe(3));
+      await step("pointerup", held, 0, ALT);
+      await waitFor(() => expect(drawn()).toBe(2));
+      const { nodes, edges } = await s.stored();
+      expect(nodes).toHaveLength(2);
+      expect(ends(edges)).toEqual(["a:2>b:1"]);
     });
 
     it("should move a symbol without a copy when Option is not held", async () => {

@@ -119,6 +119,13 @@ describe("questions", () => {
       expect(detail).not.toContain("interrupts");
     });
 
+    it("should not count the recordings of a Core that crashed to uninstall it", () => {
+      // A Core that crashes leaves the activities of its last state.
+      const crashed = pretendSnapshot("crashed", { state: { activities: [writer] } });
+      const { message } = Core.describeQuestion("uninstall", crashed);
+      expect(message).toBe("Uninstall the Core?");
+    });
+
     it("should name the file of an update, and that it needs a signature", () => {
       const snapshot = pretendSnapshot("running", {
         state: { activities: [] },

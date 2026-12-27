@@ -84,14 +84,9 @@ func commitReplay(b *testing.B, n uint32) {
 	}
 }
 
-func commitWriter(b *testing.B, n uint32) {
+// runBench runs s until b ends.
+func runBench(b *testing.B, s *state.State) {
 	b.Helper()
-	cfg := config(&appended{})
-	cfg.Executor = func(f func()) { f() }
-	s, err := state.Open(cfg, history(n))
-	if err != nil {
-		b.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()
@@ -101,6 +96,17 @@ func commitWriter(b *testing.B, n uint32) {
 			b.Error(err)
 		}
 	})
+}
+
+func commitWriter(b *testing.B, n uint32) {
+	b.Helper()
+	cfg := config(&appended{})
+	cfg.Executor = func(f func()) { f() }
+	s, err := state.Open(cfg, history(n))
+	if err != nil {
+		b.Fatal(err)
+	}
+	runBench(b, s)
 	w, err := s.OpenWriter(context.Background(), clockWriter(int64(n+1)*10, false, 5))
 	if err != nil {
 		b.Fatal(err)

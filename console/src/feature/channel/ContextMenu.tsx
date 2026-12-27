@@ -63,7 +63,7 @@ export const ContextMenu = ({
   const { rename } = Tree.useMenuCommands();
   const handleLink = Core.useCopyLinkToClipboard();
   const openCalculated = Channel.useCalculatedModal();
-  const openTab = Panel.useOpenTab();
+  const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const openDelete = Impact.useDialog();
   // A click on empty space, or channels that still load, leave nothing to act on.
@@ -81,7 +81,10 @@ export const ContextMenu = ({
         <Menu.Item
           itemKey="open"
           onClick={() =>
-            openTab({ variant: "resource", resource: channel.resourceID(single.key) })
+            openInProject({
+              resource: channel.resourceID(single.key),
+              project: single.project,
+            })
           }
         >
           <Icon.Details />
