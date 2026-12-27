@@ -92,9 +92,8 @@ type place struct {
 	path    string
 }
 
-// sibling is a name of a record of one type in a folder, or outside every folder for
-// the
-// zero ID.
+// sibling is the name of a record of one type in a folder. The zero folder is the place
+// outside every folder.
 type sibling struct {
 	typ    resource.Type
 	folder resource.ID
