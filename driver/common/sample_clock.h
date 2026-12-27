@@ -270,8 +270,8 @@ inline void emplace_group_time(
 }
 
 /// @brief makes fr hold a series for each of inputs and a time for each of the given
-/// number of time groups, by position, each with room for samples_per_chan samples. Does
-/// nothing when fr already holds them, so a read reuses the buffers.
+/// number of time groups, by position, each with room for samples_per_chan samples.
+/// Does nothing when fr already holds them, so a read reuses the buffers.
 inline void initialize_frame(
     x::telem::Frame &fr,
     const std::vector<Input> &inputs,

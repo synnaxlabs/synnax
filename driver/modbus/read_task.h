@@ -494,12 +494,7 @@ public:
     read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override {
         common::ReadResult res;
         const auto n_samples = this->config.samples_per_chan;
-        common::initialize_frame(
-            fr,
-            this->config.inputs,
-            this->groups,
-            n_samples
-        );
+        common::initialize_frame(fr, this->config.inputs, this->groups, n_samples);
         for (auto &ser: *fr.series)
             ser.clear();
         if (fr.times != nullptr)

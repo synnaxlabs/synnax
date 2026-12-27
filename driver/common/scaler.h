@@ -69,10 +69,7 @@ public:
         if (this->inputs.empty()) return;
         for (const auto &[key, series]: fr)
             if (const auto in = this->inputs.find(key); in != this->inputs.end())
-                x::curve::evaluate(
-                    *in->second.curve,
-                    series.samples_inplace<double>()
-                );
+                x::curve::evaluate(*in->second.curve, series.samples_inplace<double>());
     }
 
     /// @brief converts each scaled input in fr to the data type of its channel. A value
@@ -108,9 +105,9 @@ public:
         if (!this->truncated.empty())
             return {
                 .message = "Scaled values lose their fraction",
-                .description = "The Driver drops the fraction of each scaled value in " +
-                               list(this->truncated) +
-                               ". To keep it, use a float channel.",
+                .description =
+                    "The Driver drops the fraction of each scaled value in " +
+                    list(this->truncated) + ". To keep it, use a float channel.",
             };
         return {};
     }

@@ -78,6 +78,7 @@ cc_test(
     deps = [
         ":logix",
         "//client/cpp/logix/controller",
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
         "//driver/logix/testutil",
         "//driver/logix/testutil:record",

@@ -14,30 +14,19 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/scale/proto.gen.h"
 #include "client/cpp/scale/scale.h"
-#include "freighter/cpp/testutil/testutil.h"
+#include "client/cpp/scale/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/common/input.h"
 #include "driver/errors/errors.h"
 
-#include "core/pkg/api/scale/pb/scale.pb.h"
-
 namespace driver::common {
 namespace {
-using MockRetrieve = freighter::testutil::
-    UnaryClient<::api::scale::pb::RetrieveRequest, ::api::scale::pb::RetrieveResponse>;
-
-/// @brief returns a transport that answers one retrieve with scales, or with err.
-std::shared_ptr<MockRetrieve> transport(
-    std::vector<synnax::scale::Scale> scales,
-    const x::errors::Error &err = x::errors::NIL
-) {
-    const synnax::scale::RetrieveResponse res{.scales = std::move(scales)};
-    return std::make_shared<MockRetrieve>(res.to_proto().first, err);
-}
+using synnax::scale::testutil::line;
+using synnax::scale::testutil::Transport;
 
 /// @brief returns an input that fills a channel of type dt named name.
 Input input(
@@ -47,15 +36,6 @@ Input input(
 ) {
     return {.ch = {.name = name, .data_type = dt}, .scale = scale};
 }
-
-/// @brief returns a scale that multiplies a reading by slope.
-synnax::scale::Scale line(const double slope) {
-    return {
-        .key = x::uuid::create(),
-        .name = "Line",
-        .curve = x::curve::LinearCurve{.slope = slope, .offset = 0},
-    };
-}
 }
 
 /// @brief it should give the curve of its scale to each input that names one, and read
@@ -63,7 +43,9 @@ synnax::scale::Scale line(const double slope) {
 TEST(TestBindCurves, testBindsEachScaledInput) {
     const auto twice = line(2);
     const auto triple = line(3);
-    const auto client = transport({triple, twice});
+    const auto client = std::make_shared<Transport>(
+        std::vector<synnax::scale::Scale>{triple, twice}
+    );
     std::vector inputs{
         input("a", x::telem::INT16_T, twice.key),
         input("b", x::telem::INT16_T),
@@ -80,15 +62,19 @@ TEST(TestBindCurves, testBindsEachScaledInput) {
 
 /// @brief it should send no request when no input names a scale.
 TEST(TestBindCurves, testSendsNoRequestWithNoScale) {
-    const auto client = transport({});
+    const auto client = std::make_shared<Transport>(
+        std::vector<synnax::scale::Scale>{}
+    );
     std::vector inputs{input("a", x::telem::STRING_T)};
     ASSERT_NIL(bind_curves(synnax::scale::Client(client), inputs));
-    EXPECT_TRUE(client->requests.empty());
+    EXPECT_EQ(client->requests, 0);
 }
 
 /// @brief it should name the channel whose scale does not exist.
 TEST(TestBindCurves, testRefusesAMissingScale) {
-    const auto client = transport({});
+    const auto client = std::make_shared<Transport>(
+        std::vector<synnax::scale::Scale>{}
+    );
     std::vector inputs{input("PT-1", x::telem::FLOAT32_T, x::uuid::create())};
     ASSERT_OCCURRED_AS(
         bind_curves(synnax::scale::Client(client), inputs),
@@ -99,9 +85,11 @@ TEST(TestBindCurves, testRefusesAMissingScale) {
 /// @brief it should refuse a scale on a channel that does not hold numbers.
 TEST(TestBindCurves, testRefusesAChannelWithNoNumbers) {
     const auto twice = line(2);
-    for (const auto &dt: {x::telem::STRING_T, x::telem::BOOLEAN_T, x::telem::TIMESTAMP_T
-         }) {
-        const auto client = transport({twice});
+    for (const auto &dt:
+         {x::telem::STRING_T, x::telem::BOOLEAN_T, x::telem::TIMESTAMP_T}) {
+        const auto client = std::make_shared<Transport>(
+            std::vector<synnax::scale::Scale>{twice}
+        );
         std::vector inputs{input("PT-1", dt, twice.key)};
         const auto err = bind_curves(synnax::scale::Client(client), inputs);
         ASSERT_MATCHES(err, errors::CONFIGURATION_ERROR);
@@ -115,7 +103,10 @@ TEST(TestBindCurves, testRefusesAChannelWithNoNumbers) {
 
 /// @brief it should return the error of the retrieve.
 TEST(TestBindCurves, testReturnsTheRetrieveError) {
-    const auto client = transport({}, freighter::UNREACHABLE);
+    const auto client = std::make_shared<Transport>(
+        std::vector<synnax::scale::Scale>{},
+        freighter::UNREACHABLE
+    );
     std::vector inputs{input("PT-1", x::telem::FLOAT32_T, x::uuid::create())};
     ASSERT_OCCURRED_AS(
         bind_curves(synnax::scale::Client(client), inputs),

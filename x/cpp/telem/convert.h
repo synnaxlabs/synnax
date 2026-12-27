@@ -176,7 +176,8 @@ convert(const SampleValue &v, const DataType &dt);
 /// but with the closest value that dt holds for each sample out of its range. A NaN is
 /// 0 as an integer.
 /// @returns the converted series, and whether dt did not hold a sample.
-/// @throws std::runtime_error when s is not a float64 series or dt is not a number type.
+/// @throws std::runtime_error when s is not a float64 series or dt is not a number
+/// type.
 [[nodiscard]] std::pair<Series, bool> saturate(const Series &s, const DataType &dt);
 
 /// @brief reports whether convert drops the fraction of a sample of from in to: from is

@@ -62,10 +62,11 @@ cc_test(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
         "//driver/modbus",
-        "//driver/modbus/testutil",
         "//driver/modbus/testutil:server",
+        "//driver/modbus/testutil",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",

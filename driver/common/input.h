@@ -54,8 +54,8 @@ channels_of(const std::vector<Input> &inputs) {
 /// @brief sets the curve of each input that names a scale.
 /// @param scales the client that retrieves the scales.
 /// @param inputs a range of the inputs of a task, with their channels set.
-/// @returns driver::errors::CONFIGURATION_ERROR that names the channel, for a scale that
-/// does not exist or a channel that does not hold numbers.
+/// @returns driver::errors::CONFIGURATION_ERROR that names the channel, for a scale
+/// that does not exist or a channel that does not hold numbers.
 template<std::ranges::forward_range Inputs>
 [[nodiscard]] x::errors::Error
 bind_curves(const synnax::scale::Client &scales, Inputs &&inputs) {

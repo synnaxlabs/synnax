@@ -182,8 +182,8 @@ class ReadTaskSource final : public common::Source {
     std::shared_ptr<engine::Engine> engine;
     std::unique_ptr<StartSteps> steps;
     std::unique_ptr<engine::Engine::Reader> reader;
-    /// @brief the calibration of a channel, from the gain and offset that its slave held
-    /// at start().
+    /// @brief the calibration of a channel, from the gain and offset that its slave
+    /// held at start().
     struct Line {
         /// @brief the position of the channel.
         size_t position;

@@ -1021,10 +1021,7 @@ class ReadingSource final : public Source {
     [[nodiscard]] std::vector<Input> inputs() const override { return {this->input}; }
 
 public:
-    ReadingSource(
-        Input input,
-        std::vector<std::pair<double, x::errors::Error>> script
-    ):
+    ReadingSource(Input input, std::vector<std::pair<double, x::errors::Error>> script):
         input(std::move(input)), script(std::move(script)) {}
 
     ReadResult read(x::breaker::Breaker &, x::telem::Frame &fr) override {

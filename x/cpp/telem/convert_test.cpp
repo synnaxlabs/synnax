@@ -454,14 +454,8 @@ TEST(SaturateTest, ClosestFloat32) {
 /// @brief it should throw for a series that is not float64 and for a type that is not
 /// a number.
 TEST(SaturateTest, NotNumbers) {
-    EXPECT_THROW(
-        (void) saturate(series_of<float>({1}), INT16_T),
-        std::runtime_error
-    );
-    EXPECT_THROW(
-        (void) saturate(series_of<double>({1}), STRING_T),
-        std::runtime_error
-    );
+    EXPECT_THROW((void) saturate(series_of<float>({1}), INT16_T), std::runtime_error);
+    EXPECT_THROW((void) saturate(series_of<double>({1}), STRING_T), std::runtime_error);
 }
 
 /// @brief it should convert one number to the type of the target.

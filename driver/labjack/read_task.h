@@ -286,9 +286,7 @@ struct AIChan final : InputChan {
     const int neg_chan;
 
     explicit AIChan(const ::synnax::labjack::AnalogReadChannel &cfg):
-        InputChan(cfg),
-        range(cfg.range),
-        neg_chan(cfg.neg_chan.value_or(LJM_GND)) {
+        InputChan(cfg), range(cfg.range), neg_chan(cfg.neg_chan.value_or(LJM_GND)) {
         this->scale = cfg.scale;
     }
 
