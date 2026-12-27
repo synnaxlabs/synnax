@@ -29,6 +29,15 @@ var _ = Describe("Fills", func() {
 		return late.Fill{Channel: key, TimeRange: at(start).Range(at(end))}
 	}
 
+	// fillsOf returns the fills of taken.
+	fillsOf := func(taken []late.Taken) []late.Fill {
+		spans := make([]late.Fill, len(taken))
+		for i, t := range taken {
+			spans[i] = t.Fill
+		}
+		return spans
+	}
+
 	var fills *late.Fills
 
 	BeforeEach(func() {
@@ -134,20 +143,11 @@ var _ = Describe("Fills", func() {
 	})
 
 	Describe("Take", func() {
-		// spans returns the fills of taken without their IDs.
-		spans := func(taken []late.Taken) []late.Fill {
-			fills := make([]late.Fill, len(taken))
-			for i, t := range taken {
-				fills[i] = t.Fill
-			}
-			return fills
-		}
-
 		It("Should cut each fill at the position of its channel", func() {
 			fills.Start(at(0), fill(a, 10, 20), fill(a, 30, 40), fill(b, 10, 20))
 			behind, ahead := fills.Take(map[channel.Key]telem.TimeStamp{a: at(15)})
-			Expect(spans(behind)).To(ConsistOf(fill(a, 10, 15)))
-			Expect(spans(ahead)).To(ConsistOf(
+			Expect(fillsOf(behind)).To(ConsistOf(fill(a, 10, 15)))
+			Expect(fillsOf(ahead)).To(ConsistOf(
 				fill(a, 15, 20), fill(a, 30, 40), fill(b, 10, 20),
 			))
 		})
@@ -155,7 +155,7 @@ var _ = Describe("Fills", func() {
 		It("Should return each fill once, and owe it until a confirm", func() {
 			fills.Start(at(0), fill(a, 10, 20))
 			_, ahead := fills.Take(nil)
-			Expect(spans(ahead)).To(ConsistOf(fill(a, 10, 20)))
+			Expect(fillsOf(ahead)).To(ConsistOf(fill(a, 10, 20)))
 			behind, ahead := fills.Take(nil)
 			Expect(behind).To(BeEmpty())
 			Expect(ahead).To(BeEmpty())
@@ -191,7 +191,7 @@ var _ = Describe("Fills", func() {
 			fills.Confirm(map[uint64]telem.TimeStamp{ahead[0].ID: at(15)})
 			fills.Restart()
 			_, again := fills.Take(nil)
-			Expect(spans(again)).To(ConsistOf(fill(a, 15, 20)))
+			Expect(fillsOf(again)).To(ConsistOf(fill(a, 15, 20)))
 		})
 
 		It("Should ignore a confirm of a fill taken before it", func() {
