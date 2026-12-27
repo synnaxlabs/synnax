@@ -15,8 +15,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/names"
@@ -68,13 +66,8 @@ func (rp *repairer) listUnnamed() error {
 		}
 		files := set.New[uint16]()
 		for _, info := range infos {
-			stem, ok := strings.CutSuffix(info.Name(), ".domain")
-			if !ok || info.IsDir() {
-				continue
-			}
-			n, err := strconv.ParseUint(stem, 10, 16)
-			if err == nil && n > 0 && strconv.FormatUint(n, 10) == stem {
-				files.Add(uint16(n))
+			if n, ok := names.ParseOldData(info.Name()); ok && !info.IsDir() {
+				files.Add(n)
 			}
 		}
 		if len(files) == 0 {

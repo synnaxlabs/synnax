@@ -73,6 +73,7 @@ const nearestAt = (
     cursor: { x: POINT.x - 2, y: POINT.y + distance },
     pulled: moving == null ? undefined : { pipe: moving.key, handle: moving.target },
     zoom: 1,
+    snap: { disabled: true, mode: "partner" },
     half,
   });
 
