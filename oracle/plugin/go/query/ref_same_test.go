@@ -94,9 +94,9 @@ var _ = Describe("@ref same", func() {
 		`)
 	})
 
-	// broker returns the schema of a broker with fields, which has a retrieve domain.
-	// Its
-	// other fields use each import, since a schema cannot have an unused one.
+	// broker returns the schema of a broker with fields, beside types. Its retrieve
+	// domain holds the expressions of retrieve. Its other_ fields use each import,
+	// since a schema cannot have an unused one.
 	broker := func(retrieve, types, fields string) string {
 		return `
 			import "schemas/rack"
@@ -282,6 +282,12 @@ var _ = Describe("@ref same", func() {
 			"broker.Broker: @ref field password needs the key type of one resource for "+
 				"same",
 		),
+		Entry("on a weak reference", "", `password secret.Key {
+				@ref kind      use
+				@ref on_delete weak
+				@ref same      rack
+			}`,
+			"broker.Broker: @ref field password cannot be weak for same"),
 		Entry("to a struct", "", `cabinet rack.Key {
 				@ref kind      use
 				@ref on_delete restrict
@@ -327,6 +333,18 @@ var _ = Describe("@ref same", func() {
 			"",
 			`
 			spare    rack.Key
+			password secret.Key {
+				@ref kind      use
+				@ref on_delete restrict
+				@ref same      spare
+			}`,
+			"broker.Broker: @ref field password needs one required type of spare on both "+
+				"records for same",
+		),
+		Entry(
+			"naming an optional field of the target that the entry does not have",
+			"",
+			`
 			password secret.Key {
 				@ref kind      use
 				@ref on_delete restrict

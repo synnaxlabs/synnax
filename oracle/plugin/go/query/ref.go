@@ -292,18 +292,8 @@ func extractRef(
 			ctx,
 		)
 	}
-	if plugindomain.HasExprFromField(field, "ref", sameExpr) {
-		if problem := addSameCheck(
-			&info,
-			typ,
-			field,
-			rt,
-			table,
-			r,
-			ctx,
-		); problem != "" {
-			return fail(problem)
-		}
+	if problem := addSameCheck(&info, typ, field, rt, table, r, ctx); problem != "" {
+		return fail(problem)
 	}
 	if info.Acyclic && !slices.Contains(info.Tables, ownTable) {
 		return fail("can be acyclic only when it references its own type")

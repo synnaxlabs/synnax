@@ -555,8 +555,10 @@ type nestedRef struct {
 	usesStrconv, usesFmt bool
 }
 
-// reference returns the reference that r renders. It fits lo.Map.
-func (r nestedRef) reference(int) refInfo { return r.refInfo }
+// refInfos returns the reference that each of refs renders.
+func refInfos(refs []nestedRef) []refInfo {
+	return lo.Map(refs, func(r nestedRef, _ int) refInfo { return r.refInfo })
+}
 
 // renderer writes the Go code that walks the sites of one reference, or the sites of
 // the @search fields below the top-level fields of a type.
@@ -1632,12 +1634,10 @@ func (r referencesInfo) needsFmt() bool {
 }
 
 // Inputs returns the inputs that the references read.
-func (r referencesInfo) Inputs() []refInput {
-	return refInputs(lo.Map(r.Refs, nestedRef.reference))
-}
+func (r referencesInfo) Inputs() []refInput { return refInputs(refInfos(r.Refs)) }
 
 func (r referencesInfo) needsErrors() bool {
-	return slices.ContainsFunc(r.Refs, func(ref nestedRef) bool { return ref.checks() })
+	return slices.ContainsFunc(refInfos(r.Refs), refInfo.checks)
 }
 
 func extractReferencesInfo(

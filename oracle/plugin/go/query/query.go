@@ -409,15 +409,17 @@ func (r retrieveInfo) HasIndexes() bool {
 // HasRefs reports whether the type holds any reference.
 func (r retrieveInfo) HasRefs() bool { return len(r.Refs) > 0 || len(r.NestedRefs) > 0 }
 
-// Inputs returns the inputs that the references read.
-func (r retrieveInfo) Inputs() []refInput {
-	return refInputs(slices.Concat(r.Refs, lo.Map(r.NestedRefs, nestedRef.reference)))
+// allRefs returns each reference of the type, on a top-level field or below one.
+func (r retrieveInfo) allRefs() []refInfo {
+	return slices.Concat(r.Refs, refInfos(r.NestedRefs))
 }
+
+// Inputs returns the inputs that the references read.
+func (r retrieveInfo) Inputs() []refInput { return refInputs(r.allRefs()) }
 
 // needsErrors reports whether the generated code makes a validation error.
 func (r retrieveInfo) needsErrors() bool {
-	return lo.SomeBy(r.Refs, refInfo.checks) ||
-		lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.checks() })
+	return lo.SomeBy(r.allRefs(), refInfo.checks)
 }
 
 // idRef returns the first @ref field that holds resource IDs. A union's base fields

@@ -521,7 +521,8 @@ The store checks it on every write, so no service checks it by hand. A target wh
 variant has no `rack`, such as a stored secret, passes. A record with no `rack` of its
 own takes it as an input: `newIndexes(ownRack)`, or `<type>References(ownRack)` under
 `@retrieve references`. PagerDuty alerts pass the rack of the Core. The target must be a
-union, and the field a required one of the same type on both records.
+union with a `name`, and the field a required one of the same type on both records. The
+link cannot be `on_delete weak`, since the check reads the target.
 
 ## Rules
 

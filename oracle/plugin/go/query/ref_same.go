@@ -51,11 +51,9 @@ func refParams(inputs []refInput) string {
 	}), ", ")
 }
 
-// addSameCheck sets the check of info, the reference that field of typ holds with a
-//
-//	@ref	same, or returns what is wrong with the @ref. A target passes when its variant
-//
-// does not have the field.
+// addSameCheck sets the check of info, the reference that field of typ holds, when the
+// field has a same expression, or returns what is wrong with the expression. A target
+// whose variant does not have the named field passes.
 func addSameCheck(
 	info *refInfo,
 	typ resolution.Type,
@@ -65,6 +63,9 @@ func addSameCheck(
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 ) string {
+	if !plugindomain.HasExprFromField(field, "ref", sameExpr) {
+		return ""
+	}
 	name := plugindomain.GetStringFromField(field, "ref", sameExpr)
 	if name == "" {
 		return "needs the name of a field for same"
@@ -72,33 +73,14 @@ func addSameCheck(
 	if info.IsID {
 		return "needs the key type of one resource for same"
 	}
-	// The check names the target in its error.
+	// A weak target can be gone, and then the check fails each write of the entry.
+	if info.OnDelete == "Weak" {
+		return "cannot be weak for same"
+	}
 	record := rt.records[info.Tables[0]]
-	form, isUnion := record.Form.(resolution.UnionForm)
-	fields, _ := resolution.RecordFields(record, table)
-	if !isUnion || !slices.ContainsFunc(fields, func(f resolution.Field) bool {
-		return f.Name == "name"
-	}) {
-		return fmt.Sprintf(
-			"needs a union with a name to have the same %s, not %s",
-			name,
-			record.Name,
-		)
-	}
-	var (
-		target   resolution.Field
-		variants []resolution.UnionVariant
-	)
-	for _, v := range form.Variants {
-		for _, of := range resolver.VariantFields(form, v, "go", table) {
-			if of.Field.Name == name {
-				target = of.Field
-				variants = append(variants, v)
-			}
-		}
-	}
-	if len(variants) == 0 {
-		return fmt.Sprintf("names %s for same, which no %s has", name, record.Name)
+	target, variants, problem := sameField(record, name, table)
+	if problem != "" {
+		return problem
 	}
 	own, problem := sameValue(info, typ, target, table, r, ctx)
 	if problem != "" {
@@ -109,32 +91,80 @@ func addSameCheck(
 		ctx,
 	)
 	rd := &renderer{r: r, ctx: ctx, info: *info}
-	goName := naming.GetFieldName(target)
+	info.CheckBody = rd.sameCheckBody(record, variants, target, own)
+	return ""
+}
+
+// sameField returns the field named name of record, the type of a target, and the names
+// of the variants that have it, or what keeps a check from reading it.
+func sameField(
+	record resolution.Type,
+	name string,
+	table *resolution.Table,
+) (field resolution.Field, variants []string, problem string) {
+	form, isUnion := record.Form.(resolution.UnionForm)
+	fields, _ := resolution.RecordFields(record, table)
+	// The check names the target in its error.
+	if !isUnion || !slices.ContainsFunc(fields, func(f resolution.Field) bool {
+		return f.Name == "name"
+	}) {
+		return resolution.Field{}, nil, fmt.Sprintf(
+			"needs a union with a name to have the same %s, not %s",
+			name,
+			record.Name,
+		)
+	}
+	for _, v := range form.Variants {
+		for _, of := range resolver.VariantFields(form, v, "go", table) {
+			if of.Field.Name == name {
+				field = of.Field
+				variants = append(variants, v.Name)
+			}
+		}
+	}
+	if len(variants) == 0 {
+		return resolution.Field{}, nil, fmt.Sprintf(
+			"names %s for same, which no %s has",
+			name,
+			record.Name,
+		)
+	}
+	return field, variants, ""
+}
+
+// sameCheckBody returns the code that reads the target t, a record, and refuses it when
+// it is one of variants and its field differs from own, a Go expression.
+func (rd *renderer) sameCheckBody(
+	record resolution.Type,
+	variants []string,
+	field resolution.Field,
+	own string,
+) string {
+	goName := naming.GetFieldName(field)
 	var b strings.Builder
-	b.WriteString(info.readTarget())
+	b.WriteString(rd.info.readTarget())
 	for _, v := range variants {
 		fmt.Fprintf(
 			&b,
 			"if v, ok := target.Variant.(%s); ok && v.%s != %s {\n"+
 				"return errors.Wrapf(\nvalidate.ErrValidation,\n%q,\n"+
 				"v.Name,\nv.%s,\n%s,\n)\n}\n",
-			rd.variantGoType(refStep{union: record, variant: v.Name}),
+			rd.variantGoType(refStep{union: record, variant: v}),
 			goName,
 			own,
 			fmt.Sprintf(
 				"%s %%q is a %s of %s %%v, not of %s %%v",
-				info.Tables[0],
-				v.Name,
-				name,
-				name,
+				rd.info.Tables[0],
+				v,
+				field.Name,
+				field.Name,
 			),
 			goName,
 			own,
 		)
 	}
 	b.WriteString("return nil\n")
-	info.CheckBody = b.String()
-	return ""
+	return b.String()
 }
 
 // sameValue returns the Go expression of the value that the holder of info, an entry of
@@ -148,6 +178,13 @@ func sameValue(
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 ) (value, problem string) {
+	mismatch := fmt.Sprintf(
+		"needs one required type of %s on both records for same",
+		target.Name,
+	)
+	if target.Optional {
+		return "", mismatch
+	}
 	fields, _ := resolution.RecordFields(typ, table)
 	i := slices.IndexFunc(fields, func(f resolution.Field) bool {
 		return f.Name == target.Name
@@ -161,12 +198,8 @@ func sameValue(
 		return info.Input.Name, ""
 	}
 	access, ok := matcher.Access(typ, fields[i], table)
-	if !ok || fields[i].Optional || target.Optional ||
-		fields[i].Type.Name != target.Type.Name {
-		return "", fmt.Sprintf(
-			"needs one required type of %s on both records for same",
-			target.Name,
-		)
+	if !ok || fields[i].Optional || fields[i].Type.Name != target.Type.Name {
+		return "", mismatch
 	}
 	return "e." + access, ""
 }
