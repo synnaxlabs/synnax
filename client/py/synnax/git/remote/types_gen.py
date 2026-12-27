@@ -121,7 +121,7 @@ class Remote(BaseModel):
     key: Key = Field(default_factory=uuid4)
     url: str = Field(
         min_length=1,
-        pattern="^(https://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?|ssh://([A-Za-z0-9._-]+@)?(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?)(/[A-Za-z0-9._~%+-]+)+/?$",
+        pattern="^(https://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?|ssh://[A-Za-z0-9._-]+@(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?)(/[A-Za-z0-9._~%+-]+)+/?$",
     )
     branch: str = "main"
     folder: str = ""

@@ -18,7 +18,9 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/names"
+	"github.com/synnaxlabs/cesium/internal/read"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -51,38 +53,38 @@ type StoredKey struct {
 // ErrPartReadFailed, and the Users that only that part names can stay out. A caller
 // that removes a key because it has no Users must then remove nothing.
 func (db *DB) Keys() ([]StoredKey, error) {
-	db.guard.check()
-	if db.engine.keys.closed.Load() {
+	db.guard.Check()
+	if db.engine.Keys.Closed.Load() {
 		return nil, ErrDBClosed
 	}
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
+	db.engine.Keys.RLock()
+	defer db.engine.Keys.RUnlock()
 	keys, err := db.storedKeys()
 	if err != nil {
 		return nil, err
 	}
-	for key := range db.engine.keys.deleting {
+	for key := range db.engine.Keys.Deleting {
 		keys = append(keys, StoredKey{Key: key, Deleted: true})
 	}
 	listed := func(key ChannelKey) bool {
-		return db.engine.keys.deleting.Contains(key) ||
-			db.engine.keys.torn.Contains(key) || db.engine.state.HasSegments(key)
+		return db.engine.Keys.Deleting.Contains(key) ||
+			db.engine.Keys.Torn.Contains(key) || db.engine.State.HasSegments(key)
 	}
-	// After its Drop, a key leaves deleting while a read can still hold its directory.
+	// After its Drop, a key leaves Deleting while a read can still hold its directory.
 	// The key is torn once a removal left that directory.
-	waiting, left := db.engine.droppingKeys()
+	waiting, left := db.engine.DroppingKeys()
 	for key := range waiting {
 		if !listed(key) {
 			keys = append(keys, StoredKey{Key: key, Deleted: true})
 		}
 	}
-	torn := slices.Collect(maps.Keys(db.engine.keys.torn))
+	torn := slices.Collect(maps.Keys(db.engine.Keys.Torn))
 	for key := range left {
 		if !listed(key) {
 			torn = append(torn, key)
 		}
 	}
-	for key := range db.engine.keys.skipped {
+	for key := range db.engine.Keys.Skipped {
 		size, err := db.dirSize(names.Dir(key), func(name string) bool {
 			return name == meta.File || mayHoldSamples(name)
 		})
@@ -105,21 +107,21 @@ func (db *DB) Keys() ([]StoredKey, error) {
 // storedKeys returns each key that the state holds and whose directory is whole, in no
 // order. The caller holds the lock of the keys.
 func (db *DB) storedKeys() ([]StoredKey, error) {
-	users, err := db.engine.clockUsers()
+	users, err := db.engine.ClockUsers()
 	if err != nil {
 		return nil, err
 	}
 	var keys []StoredKey
-	for key := range db.engine.state.Keys() {
-		if db.engine.keys.deleting.Contains(key) ||
-			db.engine.keys.skipped.Contains(key) ||
-			db.engine.keys.torn.Contains(key) ||
-			!db.engine.state.HasSegments(key) {
+	for key := range db.engine.State.Keys() {
+		if db.engine.Keys.Deleting.Contains(key) ||
+			db.engine.Keys.Skipped.Contains(key) ||
+			db.engine.Keys.Torn.Contains(key) ||
+			!db.engine.State.HasSegments(key) {
 			continue
 		}
 		keys = append(keys, StoredKey{
 			Key:   key,
-			Size:  storedSize(db.engine.state.Channel(key)),
+			Size:  store.StoredSize(db.engine.State.Channel(key)),
 			Users: slices.Sorted(maps.Keys(users[key])),
 		})
 	}
@@ -129,7 +131,7 @@ func (db *DB) storedKeys() ([]StoredKey, error) {
 // dirSize returns the size of the files in the directory dir whose names counts
 // reports. It is zero when there is no directory.
 func (db *DB) dirSize(dir string, counts func(name string) bool) (telem.Size, error) {
-	files, err := db.fs.List(dir)
+	files, err := db.opts.FS.List(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -169,8 +171,8 @@ func (db *DB) ClockGroups(
 	keys []ChannelKey,
 	tr telem.TimeRange,
 ) ([][]ChannelKey, error) {
-	db.guard.check()
-	return clockGroups(ctx, db.engine, keys, tr)
+	db.guard.Check()
+	return read.ClockGroups(ctx, db.engine, keys, tr)
 }
 
 // LatestClockGroups returns keys in groups by the clock of the newest visible sample of
@@ -184,8 +186,8 @@ func (db *DB) LatestClockGroups(
 	ctx context.Context,
 	keys []ChannelKey,
 ) ([][]ChannelKey, error) {
-	db.guard.check()
-	return latestClockGroups(ctx, db.engine, keys)
+	db.guard.Check()
+	return read.LatestClockGroups(ctx, db.engine, keys)
 }
 
 // TimesWithData returns the parts of tr that key holds samples for, in time order, with
@@ -199,8 +201,8 @@ func (db *DB) TimesWithData(
 	key ChannelKey,
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {
-	db.guard.check()
-	return timesWithData(ctx, db.engine, key, tr)
+	db.guard.Check()
+	return read.TimesWithData(ctx, db.engine, key, tr)
 }
 
 // Types returns the data types of the segments of key that hold a stamp in tr, each
@@ -213,23 +215,23 @@ func (db *DB) Types(
 	key ChannelKey,
 	tr telem.TimeRange,
 ) ([]telem.DataType, error) {
-	db.guard.check()
-	if err := db.engine.checkRange(ctx, tr); err != nil {
+	db.guard.Check()
+	if err := db.engine.CheckRange(ctx, tr); err != nil {
 		return nil, err
 	}
 	if tr.Start == tr.End {
 		return nil, nil
 	}
 	// The registered count keeps each part that the read of parts uses.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := db.engine.Register()
+	defer db.engine.Unregister(count)
 	return typesOf(db.engine, key, tr), nil
 }
 
 // typesOf returns the types of Types, from the records of key in parts, then from its
 // segments in memory.
-func typesOf(e *engine, key ChannelKey, tr telem.TimeRange) []telem.DataType {
-	ch := e.state.Channel(key)
+func typesOf(e *store.Engine, key ChannelKey, tr telem.TimeRange) []telem.DataType {
+	ch := e.State.Channel(key)
 	if ch == nil {
 		return nil
 	}
@@ -243,9 +245,9 @@ func typesOf(e *engine, key ChannelKey, tr telem.TimeRange) []telem.DataType {
 	)
 	if ch.Oldest != 0 {
 		p := &state.Preload{}
-		if _, err := e.ckpt.Cache().
+		if _, err := e.Ckpt.Cache().
 			Reaching(p, ch, tr.Start, tr.End-1, false); err != nil {
-			e.errorHandler(errors.Wrapf(
+			e.ErrorHandler(errors.Wrapf(
 				err,
 				"failed to read the data types of channel %d in parts",
 				key,

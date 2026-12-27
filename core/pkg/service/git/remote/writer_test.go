@@ -146,6 +146,16 @@ var _ = Describe("Writer", func() {
 					r.URL = "https://git.example.com/fridge/%zz.git"
 				},
 			),
+			Entry("an address of SSH with no user", "url", "ssh://git@host",
+				func(ctx context.Context, r *remote.Remote) {
+					_, public := testutil.NewKeyPair()
+					r.URL = "ssh://git.example.com/fridge/rig.git"
+					r.Auth.Variant = remote.SSHAuth{
+						PrivateKey: e.secret(ctx, "key"),
+						HostKey:    public,
+					}
+				},
+			),
 			Entry("a token for an address of SSH", "url", "must start with https://",
 				func(_ context.Context, r *remote.Remote) {
 					r.URL = "ssh://git@git.example.com/fridge/rig.git"

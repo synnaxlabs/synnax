@@ -314,12 +314,12 @@ remote. Its secrets stay, so delete them too, and revoke the credential on the h
 
 ## Remote options
 
-| Field    | Default  | Notes                                                                                        |
-| -------- | -------- | -------------------------------------------------------------------------------------------- |
-| `url`    |          | The address of the repository, `https://` or `ssh://`. It cannot hold a password or a token. |
-| `branch` | `"main"` | The branch that the Core follows.                                                            |
-| `folder` | `""`     | The folder of the configuration in the repository, such as `"synnax"`. Empty for the root.   |
-| `auth`   |          | The credential: a GitHub App, a GitLab token, a user name and a token, or an SSH key.        |
+| Field    | Default  | Notes                                                                                      |
+| -------- | -------- | ------------------------------------------------------------------------------------------ |
+| `url`    |          | The address of the repository, `https://` or `ssh://git@`. It holds no password or token.  |
+| `branch` | `"main"` | The branch that the Core follows.                                                          |
+| `folder` | `""`     | The folder of the configuration in the repository, such as `"synnax"`. Empty for the root. |
+| `auth`   |          | The credential: a GitHub App, a GitLab token, a user name and a token, or an SSH key.      |
 
 A repository can hold files of 10 MB at most, in older commits too, and a fetch can
 download 256 MB at most. A fetch with nothing new only reads the list of branches, tags,

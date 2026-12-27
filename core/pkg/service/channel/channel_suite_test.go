@@ -124,19 +124,24 @@ func openService(
 type fixture struct {
 	db     *gorp.DB
 	groups *group.Service
+	status *status.Service
 	svc    *channel.Service
 }
 
-// openFixture opens a fixture on a node of its own. It closes when the spec or the
-// container ends.
-func openFixture(ctx context.Context) fixture {
+// openFixture opens a fixture on a node of its own, with cfgs over the default config
+// of the channel service. It closes when the spec or the container ends.
+func openFixture(ctx context.Context, cfgs ...channel.ServiceConfig) fixture {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	cfg, groups := serviceConfig(ctx, node, node.DB)
 	return fixture{
 		db:     node.DB,
 		groups: groups,
-		svc:    MustOpen(channel.OpenService(ctx, cfg)),
+		status: cfg.Status,
+		svc: MustOpen(channel.OpenService(
+			ctx,
+			append([]channel.ServiceConfig{cfg}, cfgs...)...,
+		)),
 	}
 }
 
@@ -251,6 +256,18 @@ func (x fixture) stored(ctx context.Context, k channel.Key) channel.Channel {
 		Entry(&ch).
 		Exec(ctx, x.db)).To(Succeed())
 	return ch
+}
+
+// keysAt returns the keys of the channels that f matches in snap.
+func (x fixture) keysAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	f channel.Filter,
+) []channel.Key {
+	GinkgoHelper()
+	var chs []channel.Channel
+	Expect(x.svc.NewRetrieve().Where(f).Entries(&chs).Exec(ctx, snap)).To(Succeed())
+	return channel.KeysFromChannels(chs)
 }
 
 // virtualIn returns a virtual channel named name in the folder g.
@@ -396,4 +413,24 @@ func createFolder(
 	}
 	Expect(groups.NewWriter(tx).Create(ctx, &g)).To(Succeed())
 	return g.Key
+}
+
+// corrupt overwrites the stored T with key, so that each decode of it fails.
+func corrupt[T any, E interface {
+	*T
+	gorp.Entry[channel.Key]
+}](ctx context.Context, db *gorp.DB, key channel.Key) {
+	GinkgoHelper()
+	iter := MustSucceed(gorp.WrapReader[channel.Key, E](db).
+		OpenIterator(gorp.IterOptions{}))
+	var raw []byte
+	for iter.First(); iter.Valid(); iter.Next() {
+		if v := iter.Value(); v != nil && v.GorpKey() == key {
+			raw = slices.Clone(iter.Key())
+			break
+		}
+	}
+	Expect(iter.Close()).To(Succeed())
+	Expect(raw).ToNot(BeNil())
+	Expect(db.Set(ctx, raw, []byte("corrupt"))).To(Succeed())
 }
