@@ -47,8 +47,8 @@ type PolicyLive = ReturnType<policy.Client["watch"]>;
  * The cached read surface for permission checks, answering {@link GrantedQuery}
  * questions against the cached policies of the grantee's role. Snapshot reads memoize
  * the verdict per query object, so render-hot callers pay a policy evaluation only when
- * the policies actually change. For the logged-in user, a scope that narrows the session
- * answers in place of the policies.
+ * the policies actually change. For the logged-in user, a scope that narrows the
+ * session answers in place of the policies.
  */
 export class Granted {
   private readonly policies: policy.Client;

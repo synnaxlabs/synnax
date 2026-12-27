@@ -31,8 +31,7 @@ import (
 var _ = Describe("A narrowed subject", func() {
 	var u user.User
 	// narrowed returns the context of a session of u that allows every action on each
-	// of
-	// types.
+	// of types.
 	narrowed := func(ctx context.Context, types ...resource.Type) context.Context {
 		return SessionCtx(ctx, auth.Session{
 			Subject: u.ResourceID(),
@@ -97,9 +96,15 @@ var _ = Describe("A narrowed subject", func() {
 		})
 
 		It("Should delete a rack with what it holds", func(ctx SpecContext) {
-			grant(ctx, u, access.ActionDelete, r.Key.ResourceID())
+			grant(
+				ctx,
+				u,
+				access.ActionDelete,
+				r.Key.ResourceID(),
+				resource.ID{Type: resource.TypeStatus},
+			)
 			Expect(write(
-				narrowed(ctx, resource.TypeRack),
+				narrowed(ctx, resource.TypeRack, resource.TypeStatus),
 				func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Rack.NewWriter(tx).Delete(ctx, nil, r.Key)
 				},

@@ -483,8 +483,7 @@ func (s *Service) recordNeeds(
 		return gorp.Target{}, needs.add(actionOf(c.Kind), c.Record)
 	}
 	// Gorp makes a derived change, such as the cascade of a rack delete, so it needs
-	// only
-	// what the change that caused it needs.
+	// only what the change that caused it needs.
 	if slices.Contains(s.cfg.Held, c.Record.Table) && !c.Derived {
 		if err := checkHeld(
 			subject,
@@ -773,8 +772,7 @@ func ownerOf(c gorp.Change) (gorp.Target, error) {
 
 // checkHeld returns an error wrapping access.ErrDenied, which says that subject cannot
 // do what, when a scope narrows subject. A new credential would carry no scope, so no
-// scope
-// can allow what.
+// scope can allow what.
 func checkHeld(subject access.Subject, what string) error {
 	if subject.Scope() == nil {
 		return nil

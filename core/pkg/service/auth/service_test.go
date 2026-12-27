@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -207,6 +208,41 @@ var _ = Describe("Service", func() {
 			Expect(auth.OpenService(ctx, auth.ServiceConfig{})).Error().
 				To(MatchError(ContainSubstring("db: must be non-nil")))
 		})
+		Describe("With a session that an earlier release stored", func() {
+			var (
+				stored v3.Session
+				token  string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         db,
+					Namespace:  "Session",
+					Migrations: []gorp.Migration{v3.NewMigration(pw.Version)},
+				})).To(Succeed())
+				var p password.Password
+				Expect(pw.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
+					Exec(ctx, db)).To(Succeed())
+				stored = v3.Session{
+					Key:               uuid.New(),
+					Subject:           alice,
+					Credential:        p.Key,
+					CredentialVersion: MustSucceed(pw.Version(ctx, db, p.Key)),
+					LastActive:        telem.NewTimeStamp(clock.Now()),
+				}
+				token, _ = MustSucceed2(auth.NewToken("sys_", stored.Key))
+				_, secret := MustSucceed2(auth.ParseToken("sys_", token))
+				sum := sha256.Sum256(secret)
+				stored.Hash = sum[:]
+				Expect(gorp.WrapWriter[v3.SessionKey, *v3.Session](db).
+					Set(ctx, &stored)).To(Succeed())
+			})
+			It("Should accept its token as a full session", func(ctx SpecContext) {
+				session := MustSucceed(svc.Authenticate(ctx, token))
+				Expect(session.Key).To(Equal(stored.Key))
+				Expect(session.Subject).To(Equal(alice))
+				Expect(session.Scope).To(BeNil())
+			})
+		})
 	})
 	Describe("LogIn", func() {
 		It(
@@ -296,20 +332,41 @@ var _ = Describe("Service", func() {
 			Expect(authenticated(ctx, token)).To(BeNil())
 		})
 		DescribeTable("Should refuse an invalid scope and open no session",
-			func(ctx SpecContext, name, message string) {
-				Expect(svc.LogIn(
-					ctx,
-					proof(username, "secret"),
-					&auth.Scope{Name: name},
-				)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("scope.name: "+message)),
-				))
+			func(ctx SpecContext, scope auth.Scope, message string) {
+				Expect(svc.LogIn(ctx, proof(username, "secret"), &scope)).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("scope."+message)),
+					))
 				Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
 					Exists(ctx, db)).To(BeFalse())
 			},
-			Entry("no name", "", "required"),
-			Entry("a name that is too long", strings.Repeat("a", 257), "must be"),
+			Entry("no name", auth.Scope{}, "name: required"),
+			Entry(
+				"a name that is too long",
+				auth.Scope{Name: strings.Repeat("a", 257)},
+				"name: must be",
+			),
+			Entry(
+				"too many permissions",
+				auth.Scope{Name: "B", Permissions: make([]auth.Permission, 1025)},
+				"permissions: must hold at most 1024",
+			),
+			Entry(
+				"too many types",
+				auth.Scope{Name: "B", Permissions: []auth.Permission{
+					{Types: make([]resource.Type, 512)},
+					{Types: make([]resource.Type, 511)},
+				}},
+				"permissions: must hold at most 1024",
+			),
+			Entry(
+				"too many actions",
+				auth.Scope{Name: "B", Permissions: []auth.Permission{
+					{Actions: make([]access.Action, 1024)},
+				}},
+				"permissions: must hold at most 1024",
+			),
 		)
 		It("Should narrow a session that the Writer opens", func(ctx SpecContext) {
 			old, _ := logIn(ctx)
