@@ -447,6 +447,24 @@ describe("caseconv", () => {
       ).toEqual({ holders: { a: [{ inner_pair: "1:2" }] } });
     });
 
+    it("Should decode the marked values in the objects of a record", () => {
+      const decodedZ = caseconv.encodeWith(
+        z
+          .union([z.tuple([z.number(), z.number()]), z.string()])
+          .transform((v) => (typeof v === "string" ? v.split(":").map(Number) : v)),
+        ([a, b]) => `${a}:${b}`,
+      );
+      const docZ = z.object({
+        holders: z.record(z.string(), z.object({ innerPair: decodedZ })),
+      });
+      expect(
+        caseconv.snakeToCamel(
+          { holders: { a: { inner_pair: "1:2" } } },
+          { schema: docZ },
+        ),
+      ).toEqual({ holders: { a: { innerPair: [1, 2] } } });
+    });
+
     it("Should encode the marked values of a lazy record", () => {
       const docZ = z.object({ pairs: z.lazy(() => z.record(z.string(), pairZ)) });
       expect(caseconv.camelToSnake({ pairs: { a: [1, 2] } }, { schema: docZ })).toEqual(
@@ -711,6 +729,49 @@ describe("caseconv", () => {
           schema,
         });
         expect(convert({ my_node: 1 })).toEqual({ my_node: 1 });
+      });
+
+      it("should not snake-case the keys that the objects of a record preserve", () => {
+        const schema = z.object({
+          devices: z.record(
+            z.string(),
+            z.object({
+              nodeIds: caseconv.preserveCase(z.record(z.string(), z.number())),
+            }),
+          ),
+        });
+        expect(
+          caseconv.camelToSnake(
+            { devices: { a: { nodeIds: { myNode: 1 } } } },
+            { schema },
+          ),
+        ).toEqual({ devices: { a: { node_ids: { myNode: 1 } } } });
+      });
+
+      it("should keep the keys of a preserveKeys record in the objects of a record", () => {
+        const schema = z.object({
+          devices: z.record(
+            z.string(),
+            z.object({
+              configs: caseconv.preserveKeys(
+                z.record(z.string(), z.object({ sampleRate: z.number() })),
+              ),
+            }),
+          ),
+        });
+        // Each key is one that the conversion would change.
+        expect(
+          caseconv.snakeToCamel(
+            { devices: { a: { configs: { my_node: { sample_rate: 1 } } } } },
+            { schema },
+          ),
+        ).toEqual({ devices: { a: { configs: { my_node: { sampleRate: 1 } } } } });
+        expect(
+          caseconv.camelToSnake(
+            { devices: { a: { configs: { myNode: { sampleRate: 1 } } } } },
+            { schema },
+          ),
+        ).toEqual({ devices: { a: { configs: { myNode: { sample_rate: 1 } } } } });
       });
 
       it("should preserve case for nested objects in marked records", () => {
