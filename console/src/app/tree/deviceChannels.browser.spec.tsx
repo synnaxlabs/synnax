@@ -328,7 +328,11 @@ describe("channels of a device", () => {
     await renderRecords(Tree.toResource("opcua_server")(server));
     await open(server.name);
     const name = await screen.findByText(ch.name);
-    expect(name.getBoundingClientRect().width).toBeGreaterThan(80);
+    const text = document.createRange();
+    text.selectNodeContents(name);
+    const { width } = text.getBoundingClientRect();
+    expect(width).toBeGreaterThan(0);
+    expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(width - 1);
   });
 
   it("should read no values while its device is closed", async () => {
