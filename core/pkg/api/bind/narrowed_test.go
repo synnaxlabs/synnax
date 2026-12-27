@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("A narrowed subject", func() {
@@ -102,7 +101,7 @@ var _ = Describe("A narrowed subject", func() {
 			Expect(write(
 				narrowed(ctx, resource.TypeRack),
 				func(ctx context.Context, tx gorp.Tx) error {
-					return svc.Rack.NewWriter(tx).Delete(ctx, r.Key)
+					return svc.Rack.NewWriter(tx).Delete(ctx, nil, r.Key)
 				},
 			)).To(Succeed())
 			Expect(svc.APIKey.NewRetrieve().
