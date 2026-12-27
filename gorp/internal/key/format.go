@@ -13,7 +13,6 @@ import (
 	"encoding/hex"
 	"reflect"
 	"strconv"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/x/errors"
@@ -82,26 +81,30 @@ func Parse[K primitive](s string) (K, error) {
 		}
 		v.SetBool(b)
 	case reflect.Array:
-		if v.Len() == len(uuid.UUID{}) {
-			u, err := uuid.Parse(s)
-			if err != nil {
-				return k, parseErr(s, err)
-			}
-			reflect.Copy(v, reflect.ValueOf(u))
-			return k, nil
-		}
-		b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
+		b, err := parseArray(s, v.Len())
 		if err != nil {
 			return k, parseErr(s, err)
-		}
-		if len(b) != v.Len() {
-			return k, parseErr(s, errors.Newf("expected %d bytes", v.Len()))
 		}
 		reflect.Copy(v, reflect.ValueOf(b))
 	default:
 		panic("[gorp] - unsupported key kind " + v.Kind().String())
 	}
 	return k, nil
+}
+
+func parseArray(s string, size int) ([]byte, error) {
+	if size == len(uuid.UUID{}) {
+		u, err := uuid.Parse(s)
+		return u[:], err
+	}
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) != size {
+		return nil, errors.Newf("expected %d bytes", size)
+	}
+	return b, nil
 }
 
 func parseErr(s string, err error) error {

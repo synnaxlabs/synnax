@@ -48,10 +48,20 @@ var _ = Describe("Format", func() {
 		Entry("without hyphens", "6ba7b8109dad11d180b400c04fd430c8"),
 	)
 
+	It("Should format an array of another size as plain hex", func() {
+		k := [4]byte{0xde, 0xad, 0xbe, 0xef}
+		Expect(key.Format(k)).To(Equal("deadbeef"))
+		Expect(MustSucceed(key.Parse[[4]byte]("deadbeef"))).To(Equal(k))
+	})
+
 	It("Should reject text that is not a key", func() {
 		Expect(key.Parse[uint8]("300")).Error().
 			To(MatchError(ContainSubstring(`invalid key "300"`)))
 		Expect(key.Parse[uuid.UUID]("abcd")).Error().
 			To(MatchError(ContainSubstring(`invalid key "abcd"`)))
+		Expect(key.Parse[[4]byte]("wxyz")).Error().
+			To(MatchError(ContainSubstring(`invalid key "wxyz"`)))
+		Expect(key.Parse[[4]byte]("abcd")).Error().
+			To(MatchError(ContainSubstring("expected 4 bytes")))
 	})
 })
