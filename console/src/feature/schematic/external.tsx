@@ -45,17 +45,13 @@ const TAB = {
     { useEnsure: Base.useEnsure, useName: Base.useName, useRename: Base.useRename },
     <Icon.Schematic />,
   ),
-  restore: async ({ client, project, resource }) => {
+  restore: async ({ client, resource }) => {
     const corpse = query.requireCorpse(
       client.schematics.watch(resource.key).getCached(),
     );
-    // A restored record comes back in the project, as its group may be gone.
+    // A restored record comes back outside its group, which may be gone.
     await client.schematics.create(
-      {
-        ...corpse,
-        project,
-        group: undefined,
-      },
+      { ...corpse, group: undefined },
       { renameIfTaken: true },
     );
   },

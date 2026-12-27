@@ -77,6 +77,11 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(screen.getByText("Little-endian")).toBeTruthy();
   });
 
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
+  });
+
   it("should create a server in the typed table", async () => {
     const { rack, scan } = await createScanRack();
     const { result } = await renderModalOpener(
