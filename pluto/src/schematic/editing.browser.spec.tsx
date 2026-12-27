@@ -19,6 +19,7 @@ import { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { height } from "@synnaxlabs/lyra/styletest";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   box,
@@ -201,6 +202,8 @@ const step = async (
     await frame();
   });
 
+const STEPS = 8;
+
 /** glide moves the pointer in even steps, so each frame sees the motion. */
 const glide = async (
   from: xy.XY,
@@ -208,11 +211,10 @@ const glide = async (
   buttons: number,
   keys: Keys = {},
 ): Promise<void> => {
-  const steps = 8;
-  for (let i = 1; i <= steps; i++)
+  for (let i = 1; i <= STEPS; i++)
     await step(
       "pointermove",
-      xy.translate(from, xy.scale(xy.sub(to, from), i / steps)),
+      xy.translate(from, xy.scale(xy.sub(to, from), i / STEPS)),
       buttons,
       keys,
     );
@@ -376,6 +378,9 @@ const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;
 /** viewOf returns the transform of the view, which a fit changes. */
 const viewOf = (): string => getComputedStyle(query(".react-flow__viewport")).transform;
 
+// React Flow zooms ten times as far for the same pinch step on macOS.
+const PINCH = navigator.userAgent.includes("Mac") ? 1 : 10;
+
 /**
  * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
  * a fit after it moves the view.
@@ -390,7 +395,7 @@ const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
         cancelable: true,
         clientX: at.x,
         clientY: at.y,
-        deltaY,
+        deltaY: deltaY * PINCH,
         ctrlKey: true,
       }),
     );
@@ -518,7 +523,7 @@ const renderSchematic = async (
   edges: NewEdge[] = [],
   selected: string[] = [],
   {
-    snap,
+    snap = { disabled: true, mode: "partner" },
     editable = true,
     viewer = client,
     theme,
@@ -651,11 +656,6 @@ const renderSchematic = async (
     const [keys, setKeys] = useState(selected);
     const [edit, setEdit] = useState(editable);
     const [snapState, setSnapState] = useState(snap);
-    // The schematic places a drop by the viewport it last reported.
-    const [viewport, setViewport] = useState<Schematic.SchematicProps["viewport"]>({
-      position: xy.ZERO,
-      zoom: 1,
-    });
     const handleSelectionChange: NonNullable<
       Schematic.SchematicProps["onSelectionChange"]
     > = (next, options) => {
@@ -678,8 +678,6 @@ const renderSchematic = async (
             <Schematic.Schematic
               editable={edit}
               visible
-              viewport={viewport}
-              onViewportChange={setViewport}
               onEditableChange={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
@@ -793,6 +791,34 @@ const renderSchematic = async (
   };
 };
 
+/**
+ * countDraws counts how often each symbol and each line draws again.
+ * @returns a function that gives the draws of each key since its last call.
+ */
+const countDraws = (): (() => Record<string, number>) => {
+  const { Counted, counts, reset } = createRenderCounter();
+  const symbol = Schematic.Node.resolveSpec("symbol");
+  const line = Schematic.Edge.resolveSpec("pipe");
+  const { Node } = symbol;
+  const { Edge } = line;
+  vi.spyOn(symbol, "Node").mockImplementation((props) => (
+    <Counted id={props.nodeKey}>
+      <Node {...props} />
+    </Counted>
+  ));
+  vi.spyOn(line, "Edge").mockImplementation((props) => (
+    <Counted id={props.edgeKey}>
+      <Edge {...props} />
+    </Counted>
+  ));
+  onTestFinished(() => void vi.restoreAllMocks());
+  return () => {
+    const drawn = Object.fromEntries(counts);
+    reset();
+    return drawn;
+  };
+};
+
 const ends = (edges: schematic.Edge[]): string[] =>
   edges
     .map((e) => `${e.source.node}:${e.source.param}>${e.target.node}:${e.target.param}`)
@@ -839,6 +865,64 @@ describe("Schematic editing", () => {
   beforeAll(async () => {
     // A menu here draws each item 75 px tall, so the page is tall enough for it.
     await page.viewport(1200, 1000);
+  });
+
+  describe("what draws again", () => {
+    const renderCounted = async (options?: RenderOptions) => {
+      const drawn = countDraws();
+      // A part has no state, so no late answer from the Core draws it again.
+      const view = await renderSchematic(
+        [
+          part("a", { x: 100, y: 100 }),
+          part("b", { x: 300, y: 100 }),
+          part("c", { x: 100, y: 300 }),
+          part("d", { x: 300, y: 300 }),
+        ],
+        [pipe("ab", ["a", "2"], ["b", "1"]), pipe("cd", ["c", "2"], ["d", "1"])],
+        [],
+        options,
+      );
+      drawn();
+      return { ...view, drawn };
+    };
+
+    it("should draw only the line of a symbol, once a frame, while a drag moves it", async () => {
+      const { drawn } = await renderCounted();
+      const from = body("a");
+      const started = xy.translate(from, { x: 0, y: -20 });
+      const to = xy.translate(from, { x: 0, y: -60 });
+      await step("pointerdown", from, 1);
+      await glide(from, started, 1);
+      drawn();
+      await glide(started, to, 1);
+      expect(drawn()).toEqual({ ab: STEPS });
+      expect(body("a").y).toBeLessThan(started.y);
+      await step("pointerup", to, 0);
+    });
+
+    it("should draw nothing while the pointer crosses the symbols", async () => {
+      const { drawn, hovered } = await renderCounted({ editable: false });
+      for (const key of ["a", "b"]) {
+        await userEvent.hover(query(`.react-flow__node[data-id="${key}"]`));
+        await waitFor(() => expect(hovered()).toBe(key));
+      }
+      expect(drawn()).toEqual({});
+    });
+
+    it("should draw only the symbol that a click selects", async () => {
+      const { drawn } = await renderCounted();
+      await tap(body("a"));
+      expect(Object.keys(drawn())).toEqual(["a"]);
+    });
+
+    it("should draw only what a new group holds", async () => {
+      const { drawn } = await renderCounted();
+      await boxSelect("a", "b", ["a", "ab", "b"]);
+      drawn();
+      await press("g", { ctrlKey: true });
+      await waitFor(() => expect(selectedKeys()).toHaveLength(4));
+      expect(Object.keys(drawn()).sort()).toEqual(["a", "ab", "b"]);
+    });
   });
 
   describe("pen", () => {
@@ -3742,6 +3826,23 @@ describe("Schematic editing", () => {
       await waitFor(() =>
         expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([copy.key]),
       );
+    });
+
+    it("should select one symbol after an undo takes the copy away", async () => {
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
+      focusCanvas();
+      await pressDuplicate();
+      const copy = (await nodesOf(s, 2)).find((n) => n.key !== "a")!;
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([copy.key]),
+      );
+      s.undo();
+      await nodesOf(s, 1);
+      await tap(body("a"));
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual(["a"]),
+      );
+      expect(document.querySelector(`.${CSS.BM("schematic", "multi")}`)).toBeNull();
     });
 
     it("should repeat the person's move of the copy on a second Control+D", async () => {
@@ -7421,6 +7522,29 @@ describe("Schematic editing", () => {
       await zoomOut({ x: 700, y: 450 }, 20);
       expect(width()).toBeCloseTo(before);
     });
+
+    it.each([
+      ["pipe", 18, '.react-flow__edge[data-id="jb"] .react-flow__edge-interaction'],
+      ["drawn line", 16, `.${CSS.BE("line", "hit")}`],
+      ["box", 8, `.${CSS.B("box-frame")} rect`],
+    ])(
+      "should hold for the press band of a %s after a zoom",
+      async (_, width, part) => {
+        const box: NewNode = {
+          key: "x",
+          position: { x: 300, y: 300 },
+          config: { variant: "box", dimensions: { width: 100, height: 60 } },
+        };
+        await renderSchematic([...NODES, box], EDGES);
+        await zoomOut({ x: 700, y: 450 }, 40);
+        const zoom = new DOMMatrix(viewOf()).a;
+        expect(zoom).toBeLessThan(0.9);
+        await waitFor(() => {
+          const band = parseFloat(getComputedStyle(query(part)).strokeWidth);
+          expect(band * zoom).toBeCloseTo(width, 1);
+        });
+      },
+    );
 
     it("should hold for the ports of the symbol under the pointer", async () => {
       await renderSchematic(NODES, EDGES);
