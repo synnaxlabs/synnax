@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -584,7 +585,8 @@ func (w *Writer) adapt(ctx context.Context, cfg WriterConfig) error {
 		}
 		lw := w.groups[i]
 		lw.adapt = newAdaptive(0, moves, cfg.Holder)
-		w.skips.answers = make(map[channel.Key]bool)
+		w.skips.answered = make(set.Set[channel.Key])
+		w.skips.skipped = make(set.Set[channel.Key])
 		if err := lw.adapt.load(lw, lw.keys[1:]); err != nil {
 			for _, opened := range w.groups {
 				err = errors.Join(err, opened.close(context.WithoutCancel(ctx)))

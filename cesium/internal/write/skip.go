@@ -12,6 +12,7 @@ package write
 import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/invariants"
+	"github.com/synnaxlabs/x/set"
 )
 
 // skips holds the skip predicate of the running Write, Commit, or EndDomain of a Writer
@@ -21,17 +22,19 @@ type skips struct {
 	guard *SkipGuard
 	// ask is the predicate of the caller, or nil when it gave none.
 	ask func(channel.Key) bool
-	// answers holds the answers of ask for the keys of adaptive groups while kept is
-	// true, so that a Write asks once for each. The other groups ask at each use, since
-	// a Write can wait, and a key can lose control meanwhile.
-	answers map[channel.Key]bool
-	kept    bool
+	// answered holds the keys of adaptive groups that ask answered while kept is true,
+	// and skipped those that it skips, so that a Write asks once for each. The other
+	// groups ask at each use, since a Write can wait, and a key can lose control
+	// meanwhile.
+	answered, skipped set.Set[channel.Key]
+	kept              bool
 }
 
 // begin sets the predicate of a call. A Write keeps the answers for adaptive groups.
 func (s *skips) begin(ask func(channel.Key) bool, keep bool) {
 	s.ask, s.kept = ask, keep
-	clear(s.answers)
+	clear(s.answered)
+	clear(s.skipped)
 }
 
 // call calls ask, with the goroutine marked in a test build.
@@ -56,12 +59,13 @@ func (s *skips) asked(w *groupWriter, k channel.Key) bool {
 	if w.adapt == nil || !s.kept {
 		return s.call(k)
 	}
-	skipped, ok := s.answers[k]
-	if !ok {
-		skipped = s.call(k)
-		s.answers[k] = skipped
+	if !s.answered.Contains(k) {
+		s.answered.Add(k)
+		if s.call(k) {
+			s.skipped.Add(k)
+		}
 	}
-	return skipped
+	return s.skipped.Contains(k)
 }
 
 // holds reports whether w leaves out k, one of its keys: another writer claims k, or

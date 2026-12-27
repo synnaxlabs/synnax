@@ -263,8 +263,7 @@ func (ws *Writers) openWriters(
 	picks := false
 	opens := make([]opening, len(groups))
 	writers := make([]*groupWriter, len(groups))
-	lock, due := new(writerLock), make(chan struct{}, 1)
-	held := &skips{guard: ws.Guard}
+	lock, due, held := new(writerLock), make(chan struct{}, 1), &skips{guard: ws.Guard}
 	clocks := sync.OnceValues(func() (set.Set[channel.Key], error) {
 		return clocksOfOthers(ws.E, groups)
 	})
