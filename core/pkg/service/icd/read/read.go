@@ -51,6 +51,16 @@ type Read struct {
 	Framed bool
 }
 
+// Tag is a tag, at a path of a task config, whose values one channel takes with no ICD.
+type Tag struct {
+	// Path is the path of the tag in its config.
+	Path []string
+	// Channel is the key of the channel, or zero for a tag with no channel yet.
+	Channel channel.Key
+	// Scale is the key of the scale of the values, or nil for none.
+	Scale *scale.Key
+}
+
 // Resolver checks and hashes reads against the ICDs and the channels that they name.
 type Resolver struct {
 	icds     *icd.Service
@@ -63,17 +73,17 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 	return Resolver{icds: icds, channels: channels}
 }
 
-// NewChecker returns the Checker of reads and of tags, the channels that Tag takes
-// beyond the bindings of reads. It holds each ICD from icds or else retrieved through
-// snap, the enumerations that their fields link from enumerations or else retrieved
-// through snap, and the channels of the bindings and the tags. icds and enumerations
-// hold what a write has yet to create. Read and Tag skip an ICD or a channel that does
-// not exist, which the reference check of the write reports.
+// NewChecker returns the Checker of reads and of tags. It holds each ICD from icds or
+// else retrieved through snap, the enumerations that their fields link from
+// enumerations or else retrieved through snap, and the channels and the scales of the
+// bindings and the tags. icds and enumerations hold what a write has yet to create.
+// Read and Tag skip an ICD, a channel, or a scale that does not exist, which the
+// reference check of the write reports.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
-	tags []channel.Key,
+	tags []Tag,
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
@@ -84,8 +94,17 @@ func (r Resolver) NewChecker(
 	maps.Copy(c.icds, icds)
 	var (
 		icdKeys     []icd.Key
-		channelKeys = slices.Clone(tags)
+		channelKeys []channel.Key
+		scales      []scale.Key
 	)
+	for _, t := range tags {
+		if t.Channel != 0 {
+			channelKeys = append(channelKeys, t.Channel)
+		}
+		if t.Scale != nil {
+			scales = append(scales, *t.Scale)
+		}
+	}
 	for _, rd := range reads {
 		if _, ok := c.icds[rd.ICD]; !ok {
 			icdKeys = append(icdKeys, rd.ICD)
@@ -94,6 +113,9 @@ func (r Resolver) NewChecker(
 			for _, b := range m.Bindings {
 				if b.Channel != 0 {
 					channelKeys = append(channelKeys, b.Channel)
+				}
+				if b.Scale != nil {
+					scales = append(scales, *b.Scale)
 				}
 			}
 		}
@@ -113,6 +135,9 @@ func (r Resolver) NewChecker(
 		if c.channels, err = r.channels(ctx, snap, lo.Uniq(channelKeys)); err != nil {
 			return Checker{}, err
 		}
+	}
+	if c.scaler, err = r.icds.Scales().NewScaler(ctx, snap, scales); err != nil {
+		return Checker{}, err
 	}
 	held := slices.Collect(maps.Values(c.icds))
 	found, err := r.icds.Enumerations(ctx, snap, held...)
@@ -323,6 +348,7 @@ type Checker struct {
 	channels map[channel.Key]icdv0.Channel
 	// enumerations holds the enumerations that the fields of icds link.
 	enumerations map[enumeration.Key]enumeration.Enumeration
+	scaler       *scale.Scaler
 	// written holds the path of the binding or tag that writes to each channel.
 	written map[channel.Key]string
 }
@@ -372,28 +398,37 @@ func (c Checker) claim(key channel.Key, path []string) error {
 	return nil
 }
 
-// Tag checks key, the channel of the tag at path, and claims it. takes reports whether
-// a channel of a data type can take the values of the tag. Tag returns a validation
-// error when key cannot take the values of the tag, or when another binding or tag
-// already writes to key.
-func (c Checker) Tag(
-	key channel.Key,
-	path []string,
-	takes func(telem.DataType) bool,
-) error {
-	if ch, ok := c.channels[key]; ok && !takes(ch.DataType) {
-		return validate.PathedError(validate.Errorf(
-			"channel %s of data type %s cannot take the values of a tag",
-			ch.Name, ch.DataType,
-		), path...)
+// Tag checks the channel of t and claims it. takes reports whether a channel of a data
+// type can take the values of the tag. Tag returns a validation error when the channel
+// cannot take the values of the tag, or when another binding or tag already writes to
+// it.
+func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
+	path := slices.Concat(t.Path, []string{"channel"})
+	if ch, ok := c.channels[t.Channel]; ok {
+		if !takes(ch.DataType) {
+			return validate.PathedError(validate.Errorf(
+				"channel %s of data type %s cannot take the values of a tag",
+				ch.Name, ch.DataType,
+			), path...)
+		}
+		if t.Scale != nil && !holdsNumbers(ch.DataType) {
+			return validate.PathedError(validate.Errorf(
+				"channel %s of data type %s cannot take scaled values",
+				ch.Name, ch.DataType,
+			), path...)
+		}
 	}
-	return c.claim(key, path)
+	return c.claim(t.Channel, path)
 }
+
+// Scaler returns the Scaler of the sources of Bind and the converters of BindTag.
+func (c Checker) Scaler() *scale.Scaler { return c.scaler }
 
 // Bind returns the Source of rd, a read that passes Read and is not framed. It returns
 // a validation error at the path of the problem when the ICD of rd or the channel of a
-// binding does not exist, a binding has no channel, rd reads no messages, it reads no
-// fields of a message, or the decoder cannot tell two messages apart.
+// binding does not exist, the scale of a binding does not exist, a binding has no
+// channel, rd reads no messages, it reads no fields of a message, or the decoder cannot
+// tell two messages apart.
 func (c Checker) Bind(rd Read) (*Source, error) {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
@@ -409,20 +444,29 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 		}
 		return nil, validate.PathedError(err, rd.Path...)
 	}
-	return newSource(rd, ic, c.channels, c.enumerations)
+	return newSource(rd, ic, c.channels, c.enumerations, c.scaler)
 }
 
-// BindTag returns the channel of the tag at path, or a validation error at path when
-// the channel does not exist.
-func (c Checker) BindTag(key channel.Key, path []string) (icdv0.Channel, error) {
-	ch, ok := c.channels[key]
+// BindTag returns the channel of t and the converter of its scale, or nil for a tag
+// with no scale. It returns a validation error when either does not exist.
+func (c Checker) BindTag(t Tag) (icdv0.Channel, *scale.Converter, error) {
+	ch, ok := c.channels[t.Channel]
 	if !ok {
-		return icdv0.Channel{}, validate.PathedError(
-			validate.Errorf("channel %d does not exist", key),
-			path...,
+		return icdv0.Channel{}, nil, validate.PathedError(
+			validate.Errorf("channel %d does not exist", t.Channel),
+			slices.Concat(t.Path, []string{"channel"})...,
 		)
 	}
-	return ch, nil
+	if t.Scale == nil {
+		return ch, nil, nil
+	}
+	converter, err := c.scaler.Converter(*t.Scale, ch.Name, ch.DataType)
+	if err != nil {
+		return icdv0.Channel{}, nil, validate.PathedError(
+			err, slices.Concat(t.Path, []string{"scale"})...,
+		)
+	}
+	return ch, converter, nil
 }
 
 // message checks rm, at path, against its message in ic and the channels of its
@@ -687,15 +731,23 @@ func (f field) checkScaled(dt telem.DataType, target string) error {
 			"field %s of kind %s cannot take a scale", f.name, f.kind,
 		)
 	}
-	switch k, _ := payload.KindOf(dt); k {
-	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned:
-		return nil
-	default:
+	if !holdsNumbers(dt) {
 		return validate.Errorf(
 			"field %s with a scale cannot read into %s",
 			f.name,
 			target,
 		)
+	}
+	return nil
+}
+
+// holdsNumbers reports whether a channel of data type dt can hold a scaled value.
+func holdsNumbers(dt telem.DataType) bool {
+	switch k, _ := payload.KindOf(dt); k {
+	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned:
+		return true
+	default:
+		return false
 	}
 }
 

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -114,6 +115,8 @@ type readTask struct {
 	// config order.
 	topics []string
 	readRecords
+	// scaler scales the fields of the task that use a scale.
+	scaler *scale.Scaler
 	// gapRecords are the same records with buffers of their own, for the filler.
 	gapRecords readRecords
 	// gaps holds the records of the current run that the Core did not save.
@@ -159,7 +162,7 @@ func (f *factory) configureRead(
 		cfg:        cfg,
 	}
 	var err error
-	if rt.readRecords, rt.gapRecords, err = f.buildReadRecords(ctx, cfg); err != nil {
+	if err = f.buildReadRecords(ctx, rt); err != nil {
 		return nil, false, err
 	}
 	if rt.Runner, err = driver.NewRunner(driver.RunnerConfig{
@@ -180,31 +183,26 @@ func (f *factory) configureRead(
 	return rt, cfg.AutoStart, nil
 }
 
-// buildReadRecords resolves the enabled records of cfg against their ICDs and channels,
-// once for the live side and once for the gaps. It validates that each group writes one
-// even frame per record.
-func (f *factory) buildReadRecords(
-	ctx context.Context,
-	cfg ReadConfig,
-) (live, gaps readRecords, err error) {
-	enabled, err := enabledRecords(cfg)
+// buildReadRecords resolves the enabled records of the config of t against their ICDs
+// and channels, once for the live side and once for the gaps. It validates that each
+// group writes one even frame per record.
+func (f *factory) buildReadRecords(ctx context.Context, t *readTask) error {
+	enabled, err := enabledRecords(t.cfg)
 	if err != nil {
-		return readRecords{}, readRecords{}, err
+		return err
 	}
-	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
+	return f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		c, err := check(ctx, snap, f.reads, &t.cfg, nil, nil, nil)
 		if err != nil {
 			return err
 		}
-		if live, err = bindRecords(c, enabled); err != nil {
+		t.scaler = c.Scaler()
+		if t.readRecords, err = bindRecords(c, enabled); err != nil {
 			return err
 		}
-		gaps, err = bindRecords(c, enabled)
+		t.gapRecords, err = bindRecords(c, enabled)
 		return err
-	}); err != nil {
-		return readRecords{}, readRecords{}, err
-	}
-	return live, gaps, nil
+	})
 }
 
 // bindRecords returns enabled with buffers of their own.
@@ -360,6 +358,7 @@ func (t *readTask) open(
 	t.skips = driver.NewSkips("record", t.factoryCfg.SkipHold.Duration())
 	t.skipped = make(set.Set[recordID])
 	t.disconnected = false
+	t.scaler.Reset()
 	return func(ctx context.Context) error {
 		defer cancelWriter()
 		return t.consumeAndFill(ctx)
@@ -525,6 +524,7 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 // consume polls the topics until ctx ends. A connection failure sets a warning status
 // while the consumer retries. Any other fetch failure or a write failure ends the run.
 func (t *readTask) consume(ctx context.Context) error {
+	t.ShowScaling(ctx, t.scaler)
 	for {
 		fetches := t.poll(ctx)
 		select {
@@ -636,6 +636,7 @@ func (t *readTask) process(ctx context.Context, fetches kgo.Fetches) error {
 	})
 	keys, size := t.keepGroups()
 	t.reportSkips(ctx, time.Now())
+	t.ShowScaling(ctx, t.scaler)
 	if keys > 0 {
 		if _, err := t.writer.Write(t.frame(keys, size)); err != nil {
 			// A failed write closes the writer, and err holds its close error.
