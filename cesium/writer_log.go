@@ -1376,15 +1376,16 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 // createSegment creates the next segment of lk, and its directory when lk is new, and
 // makes it the open one.
 func (w *logWriter) createSegment(lk *logKey) error {
-	id, err := w.st.NewSegment(lk.ch.Key)
-	if err != nil {
-		return err
-	}
+	// A segment in the state tells each later writer that the directory is durable.
 	if lk.newDir {
-		if err = makeKeyDir(w.e, lk.ch.Key); err != nil {
+		if err := makeKeyDir(w.e, lk.ch.Key); err != nil {
 			return err
 		}
 		lk.newDir = false
+	}
+	id, err := w.st.NewSegment(lk.ch.Key)
+	if err != nil {
+		return err
 	}
 	h, err := w.e.files.create(lk.ch.Key, id)
 	if err != nil {
