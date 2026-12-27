@@ -44,9 +44,9 @@ var _ = Describe("ServiceConfig", func() {
 	})
 
 	DescribeTable("Should refuse a config with no",
-		func(clear func(*apicore.ServiceConfig), msg string) {
+		func(unset func(*apicore.ServiceConfig), msg string) {
 			cfg := full()
-			clear(&cfg)
+			unset(&cfg)
 			Expect(cfg.Validate()).To(MatchError(msg))
 		},
 		Entry("database", func(c *apicore.ServiceConfig) { c.DB = nil },

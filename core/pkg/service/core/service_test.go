@@ -45,8 +45,8 @@ var _ = Describe("ServiceConfig", func() {
 	})
 
 	DescribeTable("Should refuse a config with no",
-		func(clear func(*core.ServiceConfig), field string) {
-			clear(&valid)
+		func(unset func(*core.ServiceConfig), field string) {
+			unset(&valid)
 			Expect(valid.Validate()).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(field)),
