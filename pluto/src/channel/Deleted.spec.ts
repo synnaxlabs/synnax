@@ -75,19 +75,6 @@ describe("Channel.useDeleted", () => {
     await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
   });
-
-  it("should not report the zero key", async () => {
-    const { result } = await renderDeleted(client, 0);
-    expect(result.current).toBe(false);
-  });
-
-  it("should not report a channel the user cannot read", async () => {
-    const [readable, hidden] = await Promise.all([createChannel(), createChannel()]);
-    const viewer = await createViewer(readable.key);
-    const { result } = await renderDeleted(viewer, hidden.key);
-    await sleep.sleep(TimeSpan.milliseconds(300));
-    expect(result.current).toBe(false);
-  });
 });
 
 describe("Channel.useDeletedKeys", () => {
@@ -144,16 +131,30 @@ describe("Channel.useAnyDeleted", () => {
     rerender({ keys: [kept.key] });
     await waitFor(() => expect(result.current).toBe(false));
   });
+});
 
+describe.each([
+  [
+    "Channel.useDeleted",
+    async (as: Client, _: channel.Key[], key: channel.Key) =>
+      await renderDeleted(as, key),
+  ],
+  [
+    "Channel.useAnyDeleted",
+    async (as: Client, others: channel.Key[], key: channel.Key) =>
+      await renderAnyDeleted(as, [...others, key]),
+  ],
+])("%s without an answer", (_, renderHookFor) => {
   it("should not report the zero key", async () => {
-    const { result } = await renderAnyDeleted(client, [0]);
+    const { result } = await renderHookFor(client, [], 0);
+    await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
   });
 
   it("should not report a channel the user cannot read", async () => {
     const [readable, hidden] = await Promise.all([createChannel(), createChannel()]);
     const viewer = await createViewer(readable.key);
-    const { result } = await renderAnyDeleted(viewer, [readable.key, hidden.key]);
+    const { result } = await renderHookFor(viewer, [readable.key], hidden.key);
     await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
   });

@@ -2032,6 +2032,20 @@ describe("log/aether/Log", () => {
       source.notify();
       expect(rowEntries(leaf).at(-1)).toBe(99);
     });
+
+    it("should show the newest entries that a log paused while empty reads", () => {
+      const { leaf, source } = setup();
+      leaf.hold(true);
+      source.setEntries(Array.from({ length: 100 }, (_, i) => makeEntry(i)));
+      source.notify();
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
+
+    it("should show the newest entries of a log that mounts paused at no position", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, { scrolling: true });
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
   });
 
   describe("press and drag", () => {

@@ -39,7 +39,7 @@ var _ = Describe("Writes on a full disk", func() {
 		keys channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = openTestDB(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		keys = make(channel.Keys, 0, 2)
 		for range 2 {
 			key := GenerateChannelKey()
@@ -224,7 +224,7 @@ var _ = Describe("Writes on a full disk", func() {
 	DescribeTable("Should keep the samples from before the disk fills through a crash",
 		func(ctx SpecContext, autoCommit bool) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			db = openTestDB(ctx, disk)
+			db = mustOpenDBOnFS(ctx, disk)
 			key := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 				Key:      key,
@@ -246,7 +246,7 @@ var _ = Describe("Writes on a full disk", func() {
 			}
 			Eventually(func() []int64 {
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				return openTestDB(ctx, image).values(ctx, telem.TimeRangeMax, key)
+				return mustOpenDBOnFS(ctx, image).values(ctx, telem.TimeRangeMax, key)
 			}).Should(Equal([]int64{10, 11}))
 		},
 		Entry("with auto commit", true),
@@ -429,7 +429,7 @@ var _ = Describe("Writes on a full disk", func() {
 	DescribeTable("Should store again once a delete of most of the open file of the "+
 		"writer gave its space back", func(ctx SpecContext, writes bool) {
 		mem := fs.NewMem()
-		db = openTestDB(ctx, mem)
+		db = mustOpenDBOnFS(ctx, mem)
 		key := db.createStored(ctx, telem.Int64T)
 		keys = channel.Keys{channel.Key(key)}
 		cfg := controlConfig("task", 200, keys...)

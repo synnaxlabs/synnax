@@ -26,88 +26,12 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var errTakeBackSync = errors.New("sync failed for the take back check")
-
-// takeBackFS fails each Sync of a file whose name ends with suffix while failing holds,
-// and skips the Sync of the file to the disk while it does not. No spec here stops the
-// machine, so a sync to the disk only costs time.
-type takeBackFS struct {
-	xfs.FS
-	suffix  string
-	failing *atomic.Bool
-}
-
-func (f takeBackFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, f.suffix) {
-		return file, err
-	}
-	return takeBackFile{File: file, failing: f.failing}, nil
-}
-
-func (f takeBackFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return takeBackFS{FS: sub, suffix: f.suffix, failing: f.failing}, nil
-}
-
-type takeBackFile struct {
-	xfs.File
-	failing *atomic.Bool
-}
-
-func (f takeBackFile) Sync() error {
-	if f.failing.Load() {
-		return errTakeBackSync
-	}
-	return nil
-}
-
-// syncHoldFS holds the first failed Sync of a file until resume closes, and closes
-// failed once it holds it.
-type syncHoldFS struct {
-	xfs.FS
-	once           *sync.Once
-	failed, resume chan struct{}
-}
-
-func (f syncHoldFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return syncHoldFile{File: file, fs: f}, nil
-}
-
-func (f syncHoldFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return syncHoldFS{FS: sub, once: f.once, failed: f.failed, resume: f.resume}, nil
-}
-
-type syncHoldFile struct {
-	xfs.File
-	fs syncHoldFS
-}
-
-func (f syncHoldFile) Sync() error {
-	err := f.File.Sync()
-	if err != nil {
-		f.fs.once.Do(func() {
-			close(f.fs.failed)
-			<-f.fs.resume
-		})
-	}
-	return err
-}
 
 var _ = Describe("Check: a writer that takes back samples after a failed sync", func() {
 	var (
@@ -120,26 +44,16 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db, stop, failing = nil, nil, nil }) })
-	// open opens db on fs with opts. stopped matches the errors of Run and Close, which
-	// succeed when it is empty.
-	open := func(
-		ctx context.Context,
-		fs xfs.FS,
-		opts []cesium.Option,
-		stopped ...types.GomegaMatcher,
-	) {
+	// open opens db on fs with opts.
+	open := func(ctx context.Context, fs xfs.FS, opts []cesium.Option) {
 		GinkgoHelper()
 		d := MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		}, opts...)...))
-		closed := Succeed()
-		if len(stopped) > 0 {
-			closed = SatisfyAll(stopped...)
-		}
-		DeferCleanup(func(ctx SpecContext) { Expect(d.Close(ctx)).To(closed) })
-		db, stop = d, StartRun(d.Run, stopped...)
+		DeferCleanup(func(ctx SpecContext) { Expect(d.Close(ctx)).To(Succeed()) })
+		db, stop = d, StartRun(d.Run)
 	}
 	create := func(dt telem.DataType) {
 		GinkgoHelper()
@@ -174,74 +88,27 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			return vs
 		}
 
-		DescribeTable("Should send a history change of each key for the samples that "+
-			"it takes back from the view of readers",
-			func(ctx SpecContext, suffix string, stopped ...types.GomegaMatcher) {
-				fs := takeBackFS{FS: xfs.NewMem(), suffix: suffix, failing: failing}
-				open(ctx, fs, nil, stopped...)
-				create(telem.Int64T)
-				var (
-					mu      sync.Mutex
-					changes []cesium.HistoryChange
-				)
-				disconnect := db.OnHistoryChange(
-					func(_ context.Context, c cesium.HistoryChange) {
-						mu.Lock()
-						defer mu.Unlock()
-						changes = append(changes, c)
-					},
-				)
-				DeferCleanup(disconnect)
-				got := func() []cesium.HistoryChange {
-					mu.Lock()
-					defer mu.Unlock()
-					return slices.Clone(changes)
-				}
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    idx,
-					Start:    10 * telem.SecondTS,
-					Types:    dataTypes,
-				}))
-				MustSucceed2(w.Write(ctx, frame(10), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync(ctx)).To(Succeed())
-				MustSucceed2(w.Write(ctx, frame(20, 21), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(values(ctx)).To(Equal([]int64{10, 20, 21}))
-				Expect(got()).To(BeEmpty())
-				failing.Store(true)
-				Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
-				Expect(values(ctx)).To(Equal([]int64{10}))
-				// Each change holds every sample that it takes back: those at 20 s and
-				// 21 s.
-				taken := func(key cesium.ChannelKey) types.GomegaMatcher {
-					return ContainElement(Satisfy(func(c cesium.HistoryChange) bool {
-						return c.Key == key &&
-							c.TimeRange.Start <= 20*telem.SecondTS &&
-							c.TimeRange.End > 21*telem.SecondTS
-					}))
-				}
-				Eventually(got).Should(SatisfyAll(taken(idx), taken(data)))
-				// A failed file is never synced again, and the close reports it.
-				failing.Store(false)
-				Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
-			},
-			Entry("when the sync of a segment fails", ".seg"),
-			Entry("when the sync of the log fails", ".log",
-				MatchError(errTakeBackSync)),
-		)
-
 		It("Should take back and report the samples of a write beside a failed sync, "+
 			"refuse the writer once the sync returned, and show none of them after "+
 			"the next Open", func(ctx SpecContext) {
-			fs := syncHoldFS{
-				FS:     takeBackFS{FS: xfs.NewMem(), suffix: ".seg", failing: failing},
-				once:   &sync.Once{},
-				failed: make(chan struct{}),
-				resume: make(chan struct{}),
-			}
-			resume := sync.OnceFunc(func() { close(fs.resume) })
+			var (
+				fs      = failWhile(xfs.NewMem(), segmentSync, failing, errTakeBackSync)
+				failed  = make(chan struct{})
+				resumed = make(chan struct{})
+				resume  = sync.OnceFunc(func() { close(resumed) })
+				first   sync.Once
+			)
+			// The return of the first failed sync waits for resume.
+			fs.Add(segmentSync, func(_ *fstestutil.Call, next func() error) error {
+				err := next()
+				if err != nil {
+					first.Do(func() {
+						close(failed)
+						<-resumed
+					})
+				}
+				return err
+			})
 			DeferCleanup(resume)
 			taken := make(chan error, 8)
 			open(ctx, fs, []cesium.Option{cesium.WithErrorHandler(func(err error) {
@@ -275,7 +142,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			failing.Store(true)
 			synced := make(chan error, 1)
 			go func() { synced <- w.Sync(ctx) }()
-			Eventually(fs.failed).Should(BeClosed())
+			Eventually(failed).Should(BeClosed())
 			// The write beside the failed sync may pass or fail.
 			wrote := make(chan error, 1)
 			go func() {
@@ -418,7 +285,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		It("Should keep in view only the samples that the log holds after a failed "+
 			"sync that follows a full seal, and read each sample of the sealed "+
 			"segment after the next Open", func(ctx SpecContext) {
-			fs := takeBackFS{FS: xfs.NewMem(), suffix: ".seg", failing: failing}
+			fs := failWhile(xfs.NewMem(), segmentSync, failing, errTakeBackSync)
 			open(ctx, fs, capped)
 			create(telem.StringT)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

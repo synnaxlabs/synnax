@@ -63,7 +63,7 @@ protected:
     create_socket(std::optional<x::net::Endpoint> remote, bool bind_port = true) {
         synnax::udp::socket::Socket s{
             .rack = this->rack,
-            .name = "udp socket",
+            .name = make_unique_name("udp socket"),
             .local = {.host = "127.0.0.1"},
             .remote = std::move(remote),
         };
@@ -88,7 +88,8 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnSocketWithNoRemote) {
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
     EXPECT_EQ(
         statuses[0].description,
-        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
+        "The socket '" + this->socket.name +
+            "' has no remote to send to. Set a remote on the socket."
     );
 }
 
@@ -101,7 +102,8 @@ TEST_F(UDPConfigure, RefusesPolledReadTaskOnSocketWithNoRemote) {
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
         status.description,
-        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
+        "The socket '" + this->socket.name +
+            "' has no remote to send to. Set a remote on the socket."
     );
 }
 
@@ -114,7 +116,8 @@ TEST_F(UDPConfigure, RefusesStartRequestOnSocketWithNoRemote) {
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
         status.description,
-        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
+        "The socket '" + this->socket.name +
+            "' has no remote to send to. Set a remote on the socket."
     );
 }
 

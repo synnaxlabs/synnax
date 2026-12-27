@@ -14,10 +14,14 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // keys holds the keys that a call may not use as those of stored channels, because of a
@@ -55,6 +59,12 @@ type keys struct {
 	// skipped holds the keys of the channel directories that Open skipped. Their files
 	// stay until a Delete of their key.
 	skipped set.Set[ChannelKey]
+	// deletes counts the entries of delete intents. It grows after the keys of an entry
+	// are in deleting, so a read can skip its check of them while it holds.
+	deletes atomic.Uint64
+	// closed is true once Close of the DB began. It changes only under the lock, so
+	// Close waits for a call that holds the lock and read false.
+	closed atomic.Bool
 	sync.RWMutex
 }
 
@@ -80,6 +90,7 @@ func (k *keys) markDeleting(clocks []ChannelKey) {
 	k.Lock()
 	defer k.Unlock()
 	k.deleting.Add(clocks...)
+	k.deletes.Add(1)
 }
 
 // markAsked marks logged, the keys whose delete intents a delete of asked logged, and
@@ -92,6 +103,7 @@ func (k *keys) markAsked(logged, asked []ChannelKey) {
 		k.deleting.Add(key)
 	}
 	k.retry(asked)
+	k.deletes.Add(1)
 }
 
 // retry forgets the failed removal of each key of asked in a delete, and reports
@@ -250,4 +262,110 @@ func (e *engine) gone(key ChannelKey) bool {
 	e.keys.RLock()
 	defer e.keys.RUnlock()
 	return e.usable(key) != nil
+}
+
+// mayHideClock reports whether key is a hidden clock when isClock also reports it. A
+// hidden clock is a clock that SetRecordedClocks did not name: a key that an open
+// picked for a group, which holds the stamps of other keys. Before the first call of
+// SetRecordedClocks, no key is a hidden clock. The caller holds the lock, and asks
+// isClock, which can read a part, after the lock is free.
+func (k *keys) mayHideClock(key ChannelKey) bool {
+	return k.recorded != nil && !k.recorded.Contains(key) &&
+		!k.deleting.Contains(key) && !k.skipped.Contains(key)
+}
+
+// checkRange returns an error that wraps validate.ErrValidation when tr starts after
+// its end, ErrDBClosed after Close, and the error of ctx when ctx ended.
+func (e *engine) checkRange(ctx context.Context, tr telem.TimeRange) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !tr.Valid() {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"time range start %d cannot be after time range end %d",
+			tr.Start,
+			tr.End,
+		)
+	}
+	if e.keys.closed.Load() {
+		return ErrDBClosed
+	}
+	return nil
+}
+
+// writeError returns the error that refuses each stored write while the recovery entry
+// of Open is pending: its cause, or ErrDBClosed after Close. Otherwise it returns nil.
+func (e *engine) writeError() error {
+	err := e.restartError()
+	if err != nil && e.keys.closed.Load() {
+		return ErrDBClosed
+	}
+	return err
+}
+
+// anyRecorded reports whether SetRecordedClocks named one of keys. The caller does not
+// hold the lock.
+func (k *keys) anyRecorded(keys ...ChannelKey) bool {
+	k.RLock()
+	defer k.RUnlock()
+	return slices.ContainsFunc(keys, k.recorded.Contains)
+}
+
+// usedInParts reports whether a part holds a live record on clock of a key that is not
+// clock and not in gone. kills are those of each key in a snapshot of the state. A
+// clock can gain a user after it returns, unless the snapshot holds its delete intent.
+func (e *engine) usedInParts(
+	clock ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+	gone set.Set[ChannelKey],
+) (bool, error) {
+	count := e.register()
+	defer e.unregister(count)
+	// Load waits out a request of the state that drops parts.
+	e.state.Load(nil, nil)
+	return e.ckpt.Cache().Used(
+		clock,
+		e.state.Parts(),
+		func(key ChannelKey) ([]state.Kill, bool) {
+			return kills[key], !gone.Contains(key) && e.state.Channel(key) != nil
+		},
+	)
+}
+
+// clockUsers returns, for each clock, the other keys with samples on it. It reads the
+// records of all keys in one pass. A part that it cannot read goes to the error
+// handler, and the users that only that part names can stay out.
+func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
+	users := make(map[ChannelKey]set.Set[ChannelKey])
+	return users, e.scanSegments(
+		slices.Sorted(e.state.Keys()),
+		func(key ChannelKey, seg state.Segment) {
+			if seg.Clock == key || seg.Pointers.Len() == 0 {
+				return
+			}
+			if users[seg.Clock] == nil {
+				users[seg.Clock] = set.New[ChannelKey]()
+			}
+			users[seg.Clock].Add(key)
+		},
+		func(state.Part, []*state.Channel) {},
+	)
+}
+
+// clockUsers returns, for each clock in s, the other keys that store a segment on it.
+func clockUsers(s *state.Snapshot) map[ChannelKey]set.Set[ChannelKey] {
+	users := make(map[ChannelKey]set.Set[ChannelKey])
+	for _, ch := range s.Channels {
+		for seg := range ch.All() {
+			if seg.Clock == ch.Key {
+				continue
+			}
+			if users[seg.Clock] == nil {
+				users[seg.Clock] = set.New[ChannelKey]()
+			}
+			users[seg.Clock].Add(ch.Key)
+		}
+	}
+	return users
 }

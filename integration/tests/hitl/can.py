@@ -111,7 +111,8 @@ class StationCase(HardwareCase):
                 name=f"HITL CAN {backend} {bitrate}",
                 adapter=self.adapters[backend],
                 bitrate=bitrate,
-            )
+            ),
+            rename_if_taken=True,
         )
         self.track_test_can_buses([bus.key])
         return bus
