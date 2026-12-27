@@ -15,7 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/ir"
@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
-	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
@@ -235,11 +234,34 @@ func (d *document) declaredHere(sym *symbol.Symbol) *symbol.Symbol {
 // toRunes converts the character of pos from the UTF-16 units that LSP clients count to
 // the runes that ANTLR counts.
 func (d *document) toRunes(pos protocol.Position) protocol.Position {
-	if line, ok := lsp.GetLine(d.displayContent(), pos.Line); ok {
-		pos.Character = xmath.MustNarrow[uint32](
-			utf8.RuneCountInString(line[:lsp.CharacterToByte(line, pos.Character)]),
-		)
+	return runePosition(d.displayContent(), pos)
+}
+
+// runeRange converts the characters of r in content from UTF-16 units to runes.
+func runeRange(content string, r protocol.Range) protocol.Range {
+	return protocol.Range{
+		Start: runePosition(content, r.Start),
+		End:   runePosition(content, r.End),
 	}
+}
+
+// runePosition is the inverse of utf16Position, and also keeps the distance of a
+// position past the end of its line.
+func runePosition(content string, pos protocol.Position) protocol.Position {
+	line, ok := lsp.GetLine(content, pos.Line)
+	if !ok {
+		return pos
+	}
+	var units, extra uint32
+	for _, r := range line {
+		if units >= pos.Character {
+			break
+		}
+		n := uint32(utf16.RuneLen(r))
+		units += n
+		extra += n - 1
+	}
+	pos.Character -= extra
 	return pos
 }
 

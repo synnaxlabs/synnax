@@ -67,6 +67,7 @@ func (s *Server) CodeAction(
 		if c, ok := diag.Code.(protocol.String); ok {
 			code = c
 		}
+		at := runeRange(snap.Content, diag.Range)
 		if string(code) == string(codes.DeclarationAfterStep.Code) {
 			// One hoist covers the document, so every such diagnostic shares it.
 			if hoist == nil {
@@ -76,7 +77,7 @@ func (s *Server) CodeAction(
 				hoist.Diagnostics = append(hoist.Diagnostics, diag)
 			}
 		}
-		actions = append(actions, analyzedQuickFixes(snap, diag, string(code))...)
+		actions = append(actions, analyzedQuickFixes(snap, diag, at, string(code))...)
 		// Missing-import is offered for any diagnostic whose range contains
 		// a leading identifier that names an unimported ambient module.
 		// The handler's own filters (local resolution succeeds, no ambient
@@ -84,7 +85,7 @@ func (s *Server) CodeAction(
 		// a separate code to gate it.
 		actions = append(
 			actions,
-			missingImportQuickFixes(ctx, snap, diag, listModules)...,
+			missingImportQuickFixes(ctx, snap, diag, at, listModules)...,
 		)
 	}
 	if hoist != nil {
@@ -146,16 +147,19 @@ func (s *Server) moduleLister(
 	}
 }
 
-// analyzedQuickFixes builds one action for each fix the analyzer attached to diag.
+// analyzedQuickFixes builds one action for each fix the analyzer attached to diag. at
+// is
+// the range of diag in runes.
 func analyzedQuickFixes(
 	snap codeActionSnapshot,
 	diag protocol.Diagnostic,
+	at protocol.Range,
 	code string,
 ) []protocol.CommandOrCodeAction {
 	var actions []protocol.CommandOrCodeAction
 	lines := strings.Split(snap.Content, "\n")
 	for _, analyzed := range snap.Diagnostics {
-		if analyzed.Range != diag.Range || string(analyzed.Code) != code {
+		if analyzed.Range != at || string(analyzed.Code) != code {
 			continue
 		}
 		for _, fix := range analyzed.Fixes {
@@ -252,17 +256,18 @@ func tokenInRange(t antlr.Token, r protocol.Range) bool {
 	return true
 }
 
-// missingImportQuickFixes offers `Add import 'X'` for the first identifier in the
-// diagnostic range when it does not resolve there and names an ambient module or the
-// last segment of a user module path that is not imported yet. It returns none for
+// missingImportQuickFixes offers `Add import 'X'` for the first identifier in the range
+// at of diag, in runes, when it does not resolve there and names an ambient module or
+// the last segment of a user module path that is not imported yet. It returns none for
 // any other diagnostic, so it runs for every diagnostic without code-matching.
 func missingImportQuickFixes(
 	ctx context.Context,
 	snap codeActionSnapshot,
 	diag protocol.Diagnostic,
+	at protocol.Range,
 	listModules func() []*symbol.Symbol,
 ) []protocol.CommandOrCodeAction {
-	paths := missingImportPaths(ctx, snap, diag, listModules)
+	paths := missingImportPaths(ctx, snap, at, listModules)
 	var actions []protocol.CommandOrCodeAction
 	for _, path := range paths {
 		edits := buildAutoImportEditFromSnapshot(
@@ -288,17 +293,17 @@ func missingImportQuickFixes(
 }
 
 // missingImportPaths returns the module paths that could import the first identifier
-// in the range of diag, or none when that identifier resolves in its scope.
+// in the range at, or none when that identifier resolves in its scope.
 func missingImportPaths(
 	ctx context.Context,
 	snap codeActionSnapshot,
-	diag protocol.Diagnostic,
+	at protocol.Range,
 	listModules func() []*symbol.Symbol,
 ) []string {
 	if snap.Symbols == nil {
 		return nil
 	}
-	i := firstIdentifierInRange(snap.Tokens, diag.Range)
+	i := firstIdentifierInRange(snap.Tokens, at)
 	if i < 0 {
 		return nil
 	}
