@@ -129,10 +129,10 @@ describe("StreamVideo", () => {
     expect(statuses).toEqual([]);
   });
 
-  it("should give each picture the time of its sample", async () => {
+  it("should give each picture the exact time of its sample", async () => {
     await open();
     const start = NOW.add(TimeSpan.HOUR);
-    const times = BLUE.map((_, i) => start.add(TimeSpan.milliseconds(33 * i)));
+    const times = BLUE.map((_, i) => start.add(TimeSpan.milliseconds(33 * i).add(i)));
     const clock = core.index.key;
     const alignment = written;
     const data = BLUE.map(encodeVideoSample);
@@ -153,7 +153,6 @@ describe("StreamVideo", () => {
   it("should date a picture whose sample has no time from the Core's clock", async () => {
     await open();
     const { end } = source.value();
-    // Samples without a time share the clock's, so each is a microsecond later.
     expect(Math.abs(end!.span(core.now()).seconds)).toBeLessThan(1);
   });
 
@@ -172,9 +171,14 @@ describe("StreamVideo", () => {
     let behind = false;
     let decoded = 0;
     let output: VideoDecoderInit["output"] | undefined;
+    // The pictures that wait in the decoder, or null while it gives each at once.
+    let waiting: VideoFrame[] | null = null;
     class Slow extends VideoDecoder {
       constructor(init: VideoDecoderInit) {
-        super(init);
+        super({
+          ...init,
+          output: (p) => (waiting == null ? init.output(p) : waiting.push(p)),
+        });
         ({ output } = init);
       }
 
@@ -190,6 +194,12 @@ describe("StreamVideo", () => {
     vi.stubGlobal("VideoDecoder", Slow);
     await open();
     vi.unstubAllGlobals();
+    waiting = [];
+    write(...RED);
+    await expect.poll(() => waiting?.length).toEqual(RED.length);
+    const [next, ...rest] = waiting;
+    rest.forEach((p) => p.close());
+    waiting = null;
     behind = true;
     decoded = 0;
     write(...RED);
@@ -199,7 +209,7 @@ describe("StreamVideo", () => {
     expect(decoded).toEqual(0);
     behind = false;
     // The next picture shows that the decoder has room again.
-    output?.(source.value().data!.clone());
+    output?.(next);
     await expect.poll(color).toEqual("blue");
     expect(decoded).toEqual(BLUE.length);
   });
@@ -218,6 +228,16 @@ describe("StreamVideo", () => {
     await expect.poll(color).toEqual("blue");
     await settle();
     expect(changes - held).toBeLessThanOrEqual(BLUE.length);
+  });
+
+  it("should not stream until its first hold ends", async () => {
+    const subscribe = vi.spyOn(client.feed, "subscribe");
+    source.setHeld(true);
+    expect(source.value().data).toBeNull();
+    expect(subscribe).not.toHaveBeenCalled();
+    source.setHeld(false);
+    await open();
+    expect(color()).toEqual("red");
   });
 
   it("should keep its picture when samples still decode as the hold starts", async () => {

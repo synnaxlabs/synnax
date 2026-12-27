@@ -17,13 +17,13 @@ Before running this example:
 1. Start the Synnax Driver (if not already running).
 
 2. Start the Modbus TCP test server:
-   python driver/modbus/dev/server.py
+   uv run python examples/modbus/server.py
 
 3. Log in to Synnax (if not already logged in):
    uv run sy login
 
 4. Run this script:
-   uv run python examples/modbus/connect_modbus_server.py
+   uv run python examples/modbus/connect_server.py
 
 Configuration:
     Modify the constants below to match your Modbus server configuration.

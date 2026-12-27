@@ -27,6 +27,7 @@ const Wrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: { ...stringValue.REGISTRY, ...input.REGISTRY },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
@@ -62,13 +63,16 @@ const StaleWrapper = createSynnaxWrapper({
     ),
   },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
 describe("Input.Symbol staleness", () => {
-  it("should show the stale indicator on the control chip", async () => {
+  it("should show the stale indicator on the corner of the body", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
-    expect(indicator.closest(".pluto-control-state")).not.toBeNull();
+    expect(
+      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+    ).not.toBeNull();
   });
 });

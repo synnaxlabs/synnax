@@ -45,9 +45,6 @@ vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
 }));
 // An editor with only the surface that Code.Editor drives when it opens.
 const createEditor = (container: HTMLElement) => {
-  const widgets = document.createElement("div");
-  widgets.className = "overflowingContentWidgets";
-  container.append(widgets);
   const disposable = { dispose: () => {} };
   return {
     getDomNode: () => container,

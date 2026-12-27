@@ -9,6 +9,7 @@
 
 export * from "@/video/aether/codec";
 export * from "@/video/aether/telem/factory";
+export * from "@/video/aether/telem/player";
 export * from "@/video/aether/telem/sources";
 export * from "@/video/aether/telem/types";
 export * as video from "@/video/aether/Video";

@@ -13,8 +13,10 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -27,6 +29,7 @@
 #include "x/cpp/control/control.h"
 #include "x/cpp/thread/thread.h"
 
+#include "driver/common/last_stored.h"
 #include "driver/spool/drainer.h"
 
 namespace driver::spool {
@@ -88,85 +91,99 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
     return removed;
 }
 
-}
-
-std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
+/// @brief adds to times the times that the Core stores on each channel of left, within
+/// its range. Ends once half of the channels or fewer have more samples, so the caller
+/// can read those in larger chunks, or once none has.
+/// @param chunk the samples of each channel that one step reads.
+/// @param left set to the channels that can have more samples, with the ranges to read.
+x::errors::Error read_part(
     const synnax::framer::Client &client,
-    const std::uint32_t index,
-    const x::telem::TimeRange bounds,
-    const std::shared_ptr<freighter::Canceler> &canceler
+    const std::int64_t chunk,
+    const std::shared_ptr<freighter::Canceler> &canceler,
+    ChannelBounds &left,
+    StoredTimes &times
 ) {
-    auto [iter, err] = client.open_iterator(
-        {.channels = {index}, .bounds = bounds},
-        canceler
-    );
-    if (err) return {{}, err};
-    std::vector<x::telem::Timestamp> samples;
-    auto [ok, s_err] = iter.seek_ge(bounds.start);
-    while (!s_err && ok) {
+    synnax::framer::IteratorConfig config{
+        .bounds = left.begin()->second,
+        .chunk_size = chunk,
+    };
+    for (const auto &[channel, range]: left) {
+        config.channels.push_back(channel);
+        config.bounds.start = std::min(config.bounds.start, range.start);
+        config.bounds.end = std::max(config.bounds.end, range.end);
+    }
+    auto [iter, err] = client.open_iterator(config, canceler);
+    if (err) return err;
+    auto [ok, s_err] = iter.seek_ge(config.bounds.start);
+    if (!ok) left.clear();
+    while (!s_err && !left.empty()) {
         auto [read, n_err] = iter.next();
         s_err = n_err;
-        if (!read || s_err) break;
-        for (std::size_t i = 0; i < iter.value.size(); i++) {
-            if (iter.value.channels->at(i) != index) continue;
-            const auto &series = iter.value.series->at(i);
-            for (std::size_t j = 0; j < series.size(); j++)
-                samples.emplace_back(series.at<std::int64_t>(static_cast<int>(j)));
+        if (s_err) break;
+        std::set<std::uint32_t> found;
+        for (const auto &[channel, series]: iter.value) {
+            const auto range = left.find(channel);
+            if (range == left.end()) continue;
+            found.insert(channel);
+            const auto stamps = common::stamps_of(iter.value, channel, series);
+            if (!stamps) continue;
+            auto &stored = times[channel];
+            const auto &[start, end] = range->second;
+            for (const auto t: stamps->values<std::int64_t>())
+                if (const x::telem::Timestamp at(t); at >= start && at < end)
+                    stored.push_back(at);
         }
+        if (read && found.size() * 2 > config.channels.size()) continue;
+        std::erase_if(left, [&found](const auto &l) {
+            return !found.contains(l.first);
+        });
+        // The Core never splits a run of equal times between two steps.
+        for (auto &[channel, range]: left)
+            if (const auto at = times.find(channel);
+                at != times.end() && !at->second.empty())
+                range.start = std::ranges::max(at->second) + x::telem::TimeSpan(1);
+        std::erase_if(left, [](const auto &l) {
+            return l.second.start >= l.second.end;
+        });
+        break;
     }
     const auto c_err = iter.close();
-    if (s_err) return {{}, s_err};
-    if (c_err) return {{}, c_err};
-    std::ranges::sort(samples);
-    return {std::move(samples), x::errors::NIL};
+    return s_err ? s_err : c_err;
 }
 
-std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>
-Drainer::group_indexes(const Header &header) const {
-    if (header.time_groups.empty()) return {{}, x::errors::NIL};
-    std::vector<std::uint32_t> unknown;
-    for (const auto key: header.channels)
-        if (!this->index_of.contains(key)) unknown.push_back(key);
-    if (!unknown.empty()) {
-        const auto [found, err] = this->cfg.client->channels.retrieve(
-            synnax::channel::Where{.key = unknown},
-            {},
-            this->canceler
-        );
-        if (err) return {{}, err};
-        for (const auto &ch: found)
-            this->index_of[ch.key] = ch.is_index ? ch.key : ch.index;
+}
+
+std::pair<StoredTimes, x::errors::Error> read_times(
+    const synnax::framer::Client &client,
+    const ChannelBounds &bounds,
+    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    StoredTimes times;
+    ChannelBounds fixed;
+    for (const auto &[channel, range]: bounds) {
+        if (!types.at(channel).is_variable()) {
+            fixed.emplace(channel, range);
+            continue;
+        }
+        // A gRPC message holds at most 4 MiB, and one text can be long, so a message
+        // holds one text.
+        ChannelBounds text{{channel, range}};
+        if (const auto err = read_part(client, 1, canceler, text, times))
+            return {{}, err};
     }
-    return {
-        spool::group_indexes(
-            header.time_groups,
-            [this](const std::uint32_t key) -> std::uint32_t {
-                const auto it = this->index_of.find(key);
-                return it == this->index_of.end() ? 0 : it->second;
-            }
-        ),
-        x::errors::NIL,
-    };
-}
-
-x::errors::Error Drainer::write_placed(
-    synnax::framer::Writer &writer,
-    const Header &header,
-    const Reader &reader,
-    const std::vector<std::uint32_t> &map,
-    const x::telem::Frame &fr
-) const {
-    if (reader.header.time_groups.empty()) return writer.write(fr);
-    const auto placed = remap(fr, map);
-    const auto [indexes, err] = this->group_indexes(header);
-    if (err) return err;
-    return writer.write(place_times(placed, indexes));
-}
-
-Drainer::Removed &Drainer::Removed::operator+=(const Removed &other) {
-    this->deleted += other.deleted;
-    this->uncontrolled += other.uncontrolled;
-    return *this;
+    // One iterator reads every other channel, as each iterator costs round trips. The
+    // channels share a chunk, so the message stays as small as for one channel.
+    constexpr std::int64_t shared = synnax::framer::IteratorConfig{}.chunk_size;
+    while (!fixed.empty()) {
+        const auto count = static_cast<std::int64_t>(fixed.size());
+        const auto chunk = std::max<std::int64_t>(1, shared / count);
+        if (const auto err = read_part(client, chunk, canceler, fixed, times))
+            return {{}, err};
+    }
+    for (auto &[_, stamps]: times)
+        std::ranges::sort(stamps);
+    return {std::move(times), x::errors::NIL};
 }
 
 Drainer::Drainer(DrainerConfig cfg): cfg(std::move(cfg)) {
@@ -191,12 +208,6 @@ Losses Drainer::lost() {
 void Drainer::count(std::uint64_t Losses::*cause, const std::uint64_t n) {
     std::lock_guard lock(this->mu);
     this->losses.*cause += n;
-}
-
-void Drainer::count(const Removed &removed) {
-    std::lock_guard lock(this->mu);
-    this->losses.deleted_samples += removed.deleted;
-    this->losses.uncontrolled_samples += removed.uncontrolled;
 }
 
 bool Drainer::wait(const x::telem::TimeSpan span) {
@@ -242,7 +253,7 @@ void Drainer::run() {
                     *bound < *head->second.next)
                     continue;
                 std::optional<x::telem::Timestamp> paused;
-                if (!seg_err) seg_err = this->drain(key, bound, paused);
+                if (!seg_err) std::tie(paused, seg_err) = this->drain(key, bound);
                 if (!seg_err && paused) {
                     head->second.next = paused;
                     moved = true;
@@ -298,7 +309,7 @@ Drainer::heads(const std::vector<std::uint64_t> &keys) const {
         this->cfg.on_peek(key);
         Head head{.channels = reader->header.channels};
         if (auto [fr, read_err] = reader->read(); !read_err && fr)
-            head.next = first_timestamp(reader->header, *fr);
+            head.next = first_timestamp(*fr);
         heads.emplace(key, std::move(head));
     }
     return heads;
@@ -315,529 +326,434 @@ x::errors::Error Drainer::check_cluster() const {
     return x::errors::Error(BASE_ERROR, msg.str());
 }
 
-std::pair<synnax::framer::Writer, x::errors::Error>
-Drainer::open(Header &header, const x::telem::Timestamp start) const {
-    auto res = this->open_writer(header, start);
-    if (!res.second.matches(x::errors::NOT_FOUND) || !this->prune(header)) return res;
-    return this->open_writer(header, start);
-}
-
-bool Drainer::prune(Header &header) const {
-    const auto [found, err] = this->cfg.client->channels.retrieve(
-        synnax::channel::Where{.key = header.channels},
-        {},
-        this->canceler
-    );
-    if (err) return false;
-    std::set<std::uint32_t> missing(header.channels.begin(), header.channels.end());
-    for (const auto &ch: found)
-        missing.erase(ch.key);
-    if (missing.empty()) return false;
-    auto kept = subset(header, [&](const std::uint32_t key) {
-        return missing.contains(key);
-    });
-    if (kept.channels.empty()) return false;
-    LOG(WARNING) << "[spool.drainer] dropping the samples of "
-                 << header.channels.size() - kept.channels.size()
-                 << " deleted channels of " << header.subject.name;
-    header = std::move(kept);
-    return true;
-}
-
-std::pair<synnax::framer::Writer, x::errors::Error>
-Drainer::open_writer(const Header &header, const x::telem::Timestamp start) const {
-    // Each group's index is among the keys, as the clock of its group, so the Core
-    // checks the drain by the range of the index. It lands before samples that a live
-    // writer stored later, as a writer with no index of its groups cannot.
-    const auto [indexes, err] = this->group_indexes(header);
-    if (err) return {synnax::framer::Writer(), err};
-    auto channels = header.channels;
-    for (const auto &missing: missing_indexes(header.channels, indexes))
-        channels.push_back(missing.index);
-    // The samples keep the types they were spooled in, which a channel edit since then
-    // may have changed.
-    std::unordered_map<synnax::channel::Key, x::telem::DataType> types;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        types.emplace(header.channels[i], header.data_types[i]);
-    return this->cfg.client->telem.open_writer(
-        {
-            .channels = channels,
-            .start = start,
-            .authorities = {DRAIN_AUTHORITY},
-            .subject =
-                {
-                    .key = x::uuid::create().to_string(),
-                    .name = header.subject.name + " (spool)",
-                    .group = header.subject.group,
-                },
-            .mode = synnax::framer::PersistOnly,
-            .enable_auto_commit = false,
-            .err_on_unauthorized = true,
-            .time_groups = header.time_groups,
-            .data_types = std::move(types),
-        },
-        this->canceler
-    );
-}
-
-std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
-    const Header &header,
-    const Reader &reader,
-    const std::vector<x::telem::Frame> &frames,
-    const std::size_t from,
-    const std::size_t to
-) const {
-    std::vector<bool> stored(to - from, false);
-    // The first time of each group of each frame, with the index that holds it.
-    std::vector<std::vector<std::pair<std::uint32_t, std::int64_t>>> times(to - from);
-    std::map<std::uint32_t, x::telem::TimeRange> bounds;
-    std::optional<std::vector<std::vector<std::uint32_t>>> groups;
-    const auto map = group_map(reader.header, header);
-    const auto first_of =
-        [](const x::telem::Series &series) -> std::optional<std::int64_t> {
-        if (series.empty() || series.data_type() != x::telem::TIMESTAMP_T)
-            return std::nullopt;
-        return series.at<std::int64_t>(0);
-    };
-    for (std::size_t i = from; i < to; i++) {
-        const auto &fr = frames[i];
-        auto &at = times[i - from];
-        bool known = true;
-        for (std::size_t j = 0; j < fr.size(); j++) {
-            const auto key = fr.channels->at(j);
-            const auto pos = static_cast<std::size_t>(
-                std::ranges::find(header.channels, key) - header.channels.begin()
-            );
-            if (pos >= header.indexes.size() || header.indexes[pos] != key) continue;
-            if (const auto t = first_of(fr.series->at(j))) at.emplace_back(key, *t);
-        }
-        // A writer of the drainer stores the time of a group under its indexes.
-        if (fr.times != nullptr)
-            for (const auto &t: *fr.times) {
-                const auto g = t.group < map.size() ? map[t.group] : x::telem::NO_GROUP;
-                const auto first = first_of(t.series);
-                if (g == x::telem::NO_GROUP || !first) continue;
-                if (!groups) {
-                    auto [found, err] = this->group_indexes(header);
-                    if (err) return {{}, err};
-                    groups = std::move(found);
-                }
-                if (g >= groups->size() || groups->at(g).empty()) {
-                    known = false;
-                    break;
-                }
-                for (const auto index: groups->at(g))
-                    at.emplace_back(index, *first);
-            }
-        if (!known) at.clear();
-        for (const auto &[index, t]: at) {
-            const x::telem::TimeRange span{
-                x::telem::Timestamp(t),
-                x::telem::Timestamp(t + 1)
-            };
-            const auto [it, added] = bounds.try_emplace(index, span);
-            if (added) continue;
-            it->second.start = std::min(it->second.start, span.start);
-            it->second.end = std::max(it->second.end, span.end);
-        }
-    }
-    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> samples;
-    for (const auto &[index, range]: bounds) {
-        auto [found, err] = read_samples(
-            this->cfg.client->telem,
-            index,
-            range,
-            this->canceler
-        );
-        if (err) return {{}, err};
-        samples[index] = std::move(found);
-    }
-    for (std::size_t i = 0; i < times.size(); i++)
-        stored[i] = !times[i].empty() &&
-                    std::ranges::all_of(times[i], [&](const auto &index_time) {
-                        const auto &[index, t] = index_time;
-                        return std::ranges::binary_search(
-                            samples[index],
-                            x::telem::Timestamp(t)
-                        );
-                    });
-    return {std::move(stored), x::errors::NIL};
-}
-
-x::errors::Error Drainer::write_frames(
-    synnax::framer::Writer &writer,
-    const Header &header,
-    const Reader &reader,
-    std::vector<x::telem::Frame> &frames,
-    std::vector<Removed> &removed,
-    const std::size_t from,
-    const std::size_t to
-) const {
-    const auto map = group_map(reader.header, header);
-    for (std::size_t i = from; i < to; i++) {
-        if (frames[i].empty()) continue;
-        removed[i].deleted += keep_channels(header, reader, frames[i]);
-        if (const auto err = this->write_placed(writer, header, reader, map, frames[i]))
-            return err;
-    }
-    return writer.commit().second;
-}
-
-x::errors::Error Drainer::flush_each(
-    Header &header,
-    std::vector<x::telem::Frame> &frames,
-    const std::vector<std::uint64_t> &ends,
-    Reader &reader,
-    std::vector<Removed> &removed,
-    const std::size_t from,
-    const std::size_t to,
-    const std::vector<bool> *stored
-) {
-    for (std::size_t i = from; i < to; i++) {
-        auto &fr = frames[i];
-        if (fr.empty()) {
-            if (const auto commit_err = reader.commit(ends[i])) return commit_err;
-            this->count(removed[i]);
-            continue;
-        }
-        const auto start = first_timestamp(header, fr);
-        x::errors::Error err;
-        if (start) {
-            auto [writer, open_err] = this->open(header, *start);
-            err = open_err;
-            if (!err) {
-                err = this->write_frames(
-                    writer,
-                    header,
-                    reader,
-                    frames,
-                    removed,
-                    i,
-                    i + 1
-                );
-                if (const auto close_err = writer.close(); !err) err = close_err;
-            }
-        }
-        bool delivered = start && !err;
-        if (!start)
-            this->count(&Losses::frames, 1);
-        else if (err) {
-            if (retries(err)) return err;
-            // A live writer sent the frame before a Core error, so the Core holds it.
-            delivered = err.matches(x::errors::OVERLAP) && reader.sent(ends[i]);
-            if (!delivered && err.matches(x::errors::OVERLAP)) {
-                if (stored != nullptr)
-                    delivered = stored->at(i);
-                else {
-                    const auto [held, read_err] = this->stored_frames(
-                        header,
-                        reader,
-                        frames,
-                        i,
-                        i + 1
-                    );
-                    if (read_err && retries(read_err)) return read_err;
-                    delivered = !read_err && held.front();
-                }
-            }
-            if (!delivered) {
-                LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
-                             << header.subject.name << ": " << err;
-                this->count(&Losses::frames, 1);
-            }
-        }
-        // A retry starts after the frames that are done.
-        if (const auto commit_err = reader.commit(ends[i])) return commit_err;
-        // A refused frame counts in frames, and a delivered one counts the samples
-        // that the drain removed from it.
-        if (delivered) {
-            removed[i].deleted += keep_channels(header, reader, fr);
-            this->count(removed[i]);
-        }
-    }
-    return x::errors::NIL;
-}
-
-x::errors::Error Drainer::flush_refused(
-    Header &header,
-    std::vector<x::telem::Frame> &frames,
-    const std::vector<std::uint64_t> &ends,
-    Reader &reader,
-    std::vector<Removed> &removed,
-    const x::errors::Error &err
-) {
-    if (retries(err)) return err;
-    const auto size = frames.size();
-    const auto each = [&]() -> x::errors::Error {
-        if (const auto each_err = this->flush_each(
-                header,
-                frames,
-                ends,
-                reader,
-                removed,
-                0,
-                size,
-                nullptr
-            ))
-            return each_err;
-        frames.clear();
-        return x::errors::NIL;
-    };
-    if (!err.matches(x::errors::OVERLAP)) return each();
-    auto read = this->stored_frames(header, reader, frames, 0, size);
-    if (read.second) {
-        if (retries(read.second)) return read.second;
-        return each();
-    }
-    const auto stored = std::move(read.first);
-    const auto skipped = [&](const std::size_t i) {
-        return frames[i].empty() || stored[i];
-    };
-    for (std::size_t i = 0; i < size;) {
-        std::size_t j = i;
-        if (skipped(i)) {
-            // The Core stores these frames, so they need no writer.
-            Removed done;
-            for (; j < size && skipped(j); j++) {
-                removed[j].deleted += keep_channels(header, reader, frames[j]);
-                done += removed[j];
-            }
-            if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
-            this->count(done);
-            i = j;
-            continue;
-        }
-        while (j < size && !stored[j])
-            j++;
-        const auto start = first_timestamp(header, frames[i]);
-        x::errors::Error write_err;
-        if (start) {
-            auto [writer, open_err] = this->open(header, *start);
-            // A refused open is a refusal of frame i alone, so only frame i goes
-            // through its own writer, and the next frames try one writer again.
-            if (open_err && !retries(open_err)) j = i + 1;
-            write_err = open_err;
-            if (!write_err) {
-                write_err = this->write_frames(
-                    writer,
-                    header,
-                    reader,
-                    frames,
-                    removed,
-                    i,
-                    j
-                );
-                if (const auto close_err = writer.close(); !write_err)
-                    write_err = close_err;
-            }
-        } else
-            j = i + 1;
-        if (start && !write_err) {
-            if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
-            Removed done;
-            for (std::size_t k = i; k < j; k++)
-                done += removed[k];
-            this->count(done);
-        } else {
-            // flush_each counts a frame with no start as lost.
-            if (write_err && retries(write_err)) return write_err;
-            if (const auto each_err = this->flush_each(
-                    header,
-                    frames,
-                    ends,
-                    reader,
-                    removed,
-                    i,
-                    j,
-                    &stored
-                ))
-                return each_err;
-        }
-        i = j;
-    }
-    frames.clear();
-    return x::errors::NIL;
-}
-
-x::errors::Error Drainer::flush(
-    Header &header,
-    std::optional<synnax::framer::Writer> &writer,
-    std::vector<x::telem::Frame> &frames,
-    const std::vector<std::uint64_t> &ends,
-    const std::vector<std::uint64_t> &stripped,
-    Reader &reader,
-    Removed &pruned
-) {
-    if (frames.empty()) return x::errors::NIL;
-    // A retry reads the frames again, so the samples count only once their read offset
-    // moves.
-    std::vector<Removed> removed(frames.size());
-    for (std::size_t i = 0; i < frames.size(); i++)
-        removed[i].uncontrolled = stripped[i];
-    const auto first = std::ranges::find_if(frames, [](const auto &fr) {
-        return !fr.empty();
-    });
-    if (first == frames.end()) {
-        for (const auto &r: removed)
-            pruned += r;
-        frames.clear();
-        return x::errors::NIL;
-    }
-    if (!writer) {
-        const auto start = first_timestamp(header, *first);
-        if (!start) {
-            const auto size = frames.size();
-            if (const auto each_err = this->flush_each(
-                    header,
-                    frames,
-                    ends,
-                    reader,
-                    removed,
-                    0,
-                    size,
-                    nullptr
-                ))
-                return each_err;
-            frames.clear();
-            return x::errors::NIL;
-        }
-        auto [opened, open_err] = this->open(header, *start);
-        if (open_err)
-            return this->flush_refused(header, frames, ends, reader, removed, open_err);
-        writer = std::move(opened);
-    }
-    auto &w = writer.value();
-    const auto
-        err = this->write_frames(w, header, reader, frames, removed, 0, frames.size());
-    if (!err) {
-        for (const auto &r: removed)
-            pruned += r;
-        frames.clear();
-        return x::errors::NIL;
-    }
-    static_cast<void>(w.close());
-    writer.reset();
-    return this->flush_refused(header, frames, ends, reader, removed, err);
-}
-
-x::errors::Error Drainer::drain(
-    const std::uint64_t key,
-    const std::optional<x::telem::Timestamp> bound,
-    std::optional<x::telem::Timestamp> &paused
-) {
-    auto [reader, err] = this->cfg.spool->open_shared_reader(key);
-    // A running task claimed or removed the segment after the drainer listed it.
-    if (err.matches({HELD, NOT_FOUND})) return x::errors::NIL;
-    if (err) {
-        if (!is_bad(err)) return err;
-        return this->cfg.spool->set_aside(key, err);
-    }
-    if (reader->header.cluster.is_nil()) {
-        reader.reset();
-        return this->cfg.spool->set_aside(
-            key,
-            x::errors::Error(CORRUPT, "segment has no cluster")
-        );
-    }
-    if (reader->header.cluster != this->cfg.cluster) {
-        LOG(WARNING) << "[spool.drainer] deleting a segment of "
-                     << reader->header.subject.name << " for cluster "
-                     << reader->header.cluster << ", not " << this->cfg.cluster;
-        reader.reset();
-        const auto rm_err = this->cfg.spool->remove(key);
-        if (rm_err && this->cfg.spool->is_closed(key)) return rm_err;
-        this->count(&Losses::segments, 1);
-        return rm_err;
-    }
-    // The channels that the authority filter dropped from the frames since the
-    // writer opened. A change closes the writer, so the Core gets whole groups.
-    std::vector<std::uint32_t> dropped;
-    std::set<std::uint32_t> orphaned;
-    auto header = reader->header;
+/// @brief sends the frames of one segment to the Core, and moves the read offset of the
+/// segment after the frames that are done.
+class Drainer::Delivery {
+    Drainer &drainer;
+    const std::uint64_t key;
+    const std::unique_ptr<Reader> reader;
+    /// @brief the channels of the segment that the Core has and that the authority
+    /// filter kept in the frames.
+    Header header;
+    /// @brief open on the channels of header while the Core takes each frame.
     std::optional<synnax::framer::Writer> writer;
+    /// @brief the frames that are read and not done. The two lists after it hold the
+    /// read offset after each frame, and the samples of deleted channels that the
+    /// delivery removed from it.
     std::vector<x::telem::Frame> frames;
     std::vector<std::uint64_t> ends;
-    std::vector<std::uint64_t> stripped;
-    std::uint64_t bytes = 0;
-    // Sends the frames read so far and commits end as the read offset.
-    const auto send = [&](const std::uint64_t end) -> x::errors::Error {
-        Removed pruned;
-        if (const auto flush_err = this->flush(
-                header,
-                writer,
-                frames,
-                ends,
-                stripped,
-                *reader,
-                pruned
-            ))
-            return flush_err;
-        ends.clear();
-        stripped.clear();
-        bytes = 0;
-        if (const auto commit_err = reader->commit(end)) return commit_err;
-        this->count(pruned);
+    std::vector<std::uint64_t> removed;
+
+    /// @brief opens a writer for the channels of header at start. When the Core has
+    /// deleted some of the channels, it removes them from header and opens a writer for
+    /// the rest.
+    [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
+    open(Header &header, const x::telem::Timestamp start) const {
+        auto res = this->open_writer(header, start);
+        if (!res.second.matches(x::errors::NOT_FOUND) || !this->prune(header))
+            return res;
+        return this->open_writer(header, start);
+    }
+
+    [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
+    open_writer(const Header &header, const x::telem::Timestamp start) const {
+        // The samples keep the types they were spooled in, which a channel edit since
+        // then may have changed.
+        return this->drainer.cfg.client->telem.open_writer(
+            {
+                .channels = header.channels,
+                .start = start,
+                .authorities = {DRAIN_AUTHORITY},
+                .subject =
+                    {
+                        .name = header.subject.name + " (spool)",
+                        .group = header.subject.group,
+                    },
+                .mode = synnax::framer::PersistOnly,
+                .enable_auto_commit = false,
+                .err_on_unauthorized = true,
+                .time_groups = header.time_groups,
+                .data_types = types_of(header),
+            },
+            this->drainer.canceler
+        );
+    }
+
+    /// @brief removes from header each channel that the Core does not have.
+    /// @returns true if it removed a channel.
+    bool prune(Header &header) const {
+        const auto [found, err] = this->drainer.cfg.client->channels.retrieve(
+            synnax::channel::Where{.key = header.channels},
+            {},
+            this->drainer.canceler
+        );
+        if (err) return false;
+        std::set<std::uint32_t> missing(header.channels.begin(), header.channels.end());
+        for (const auto &ch: found)
+            missing.erase(ch.key);
+        if (missing.empty()) return false;
+        auto kept = subset(header, [&](const std::uint32_t ch) {
+            return missing.contains(ch);
+        });
+        if (kept.channels.empty()) return false;
+        LOG(WARNING) << "[spool.drainer] dropping the samples of "
+                     << header.channels.size() - kept.channels.size()
+                     << " deleted channels of " << header.subject.name;
+        header = std::move(kept);
+        return true;
+    }
+
+    /// @returns the times of each of the frames from from to to, as frame_times gives
+    /// them, without the channels that the Core deleted.
+    [[nodiscard]] std::vector<std::vector<ChannelTime>>
+    times_of(const std::size_t from, const std::size_t to) const {
+        const std::set<std::uint32_t> kept(
+            this->header.channels.begin(),
+            this->header.channels.end()
+        );
+        std::vector<std::vector<ChannelTime>> times;
+        times.reserve(to - from);
+        for (std::size_t i = from; i < to; i++) {
+            auto &at = times.emplace_back(frame_times(this->frames[i]));
+            std::erase_if(at, [&kept](const ChannelTime &t) {
+                return !kept.contains(t.channel);
+            });
+        }
+        return times;
+    }
+
+    /// @returns what the Core stores at times, from times_of.
+    [[nodiscard]] std::pair<HeldTimes, x::errors::Error>
+    held_times(const std::vector<std::vector<ChannelTime>> &times) const {
+        return HeldTimes::read(times, [this](const ChannelBounds &bounds) {
+            return read_times(
+                this->drainer.cfg.client->telem,
+                bounds,
+                types_of(this->header),
+                this->drainer.canceler
+            );
+        });
+    }
+
+    /// @brief removes the samples of deleted channels from frame i.
+    void keep(const std::size_t i) {
+        this->removed[i] += keep_channels(this->header, *this->reader, this->frames[i]);
+    }
+
+    /// @brief moves the read offset after the frames from from to to, which are done,
+    /// and counts what they lost. A retry reads the frames after the read offset again,
+    /// so nothing counts before it moves.
+    /// @param lost the positions of the frames that the Core refused a sample of. They
+    /// count as frames, and not with their samples of deleted channels.
+    x::errors::Error finish(
+        const std::size_t from,
+        const std::size_t to,
+        const std::set<std::size_t> &lost = {}
+    ) {
+        if (const auto err = this->reader->commit(this->ends[to - 1])) return err;
+        std::uint64_t deleted = 0;
+        for (std::size_t i = from; i < to; i++)
+            if (!lost.contains(i)) deleted += this->removed[i];
+        this->drainer.count(&Losses::deleted_samples, deleted);
+        this->drainer.count(&Losses::frames, lost.size());
         return x::errors::NIL;
-    };
-    const auto commit = [&] { return send(reader->offset()); };
-    // Sends the frames before the last one read, and closes the writer.
-    const auto settle = [&]() -> x::errors::Error {
-        if (!ends.empty())
-            if (const auto send_err = send(ends.back())) return send_err;
-        if (!writer) return x::errors::NIL;
-        const auto close_err = writer->close();
-        writer.reset();
-        return close_err;
-    };
-    const auto finish = [&](const x::errors::Error &cause) {
-        if (writer) {
-            if (const auto close_err = writer->close(); !cause && close_err)
-                return close_err;
+    }
+
+    /// @brief writes the frames from from to to through writer, and commits them.
+    x::errors::Error write_frames(
+        synnax::framer::Writer &writer,
+        const std::size_t from,
+        const std::size_t to
+    ) {
+        const auto map = group_map(this->reader->header, this->header);
+        for (std::size_t i = from; i < to; i++) {
+            if (this->frames[i].empty()) continue;
+            this->keep(i);
+            if (const auto err = writer.write(remap(this->frames[i], map))) return err;
         }
-        return cause;
-    };
-    while (true) {
-        {
-            std::lock_guard lock(this->mu);
-            if (this->stopped) return finish(x::errors::CANCELLED);
+        return writer.commit().second;
+    }
+
+    /// @brief sends the samples of the frames from from to to that the Core lacks.
+    /// @returns the positions of the frames that lost a sample, or an error when the
+    /// frames must go again later.
+    std::pair<std::set<std::size_t>, x::errors::Error>
+    send_missing(const std::size_t from, const std::size_t to, const HeldTimes &held) {
+        for (std::size_t i = from; i < to; i++)
+            this->keep(i);
+        return write_missing(
+            held.missing(this->frames, from, to),
+            [this](const MissingRun &run, const std::span<MissingRun::Part> parts)
+                -> std::pair<bool, x::errors::Error> {
+                auto part = subset(this->header, [&run](const std::uint32_t ch) {
+                    return !run.writes(ch);
+                });
+                auto [writer, err] = this->open(part, parts.front().start);
+                if (!err) {
+                    const auto map = group_map(this->reader->header, part);
+                    for (auto &[frame, start, samples]: parts) {
+                        this->removed[frame] += keep_channels(
+                            part,
+                            *this->reader,
+                            samples
+                        );
+                        err = writer.write(remap(samples, map));
+                        if (err) break;
+                    }
+                    if (!err) err = writer.commit().second;
+                    if (const auto close_err = writer.close(); !err) err = close_err;
+                }
+                if (err && retries(err)) return {false, err};
+                return {!err, x::errors::NIL};
+            }
+        );
+    }
+
+    /// @brief finishes frame i, which the Core refused alone for err, or which has no
+    /// timestamp when err is nil. After an overlap, it sends only the samples that the
+    /// Core lacks. Drops and counts the frame when the Core refuses a sample of it.
+    x::errors::Error finish_alone(const std::size_t i, const x::errors::Error &err) {
+        std::set<std::size_t> lost;
+        if (err.matches(x::errors::OVERLAP)) {
+            lost.insert(i);
+            const auto times = this->times_of(i, i + 1);
+            auto [held, held_err] = this->held_times(times);
+            // A frame with no time gives no samples to send again.
+            if (!held_err && !times.front().empty())
+                std::tie(lost, held_err) = this->send_missing(i, i + 1, held);
+            if (held_err && retries(held_err)) return held_err;
+            // A live writer sent the frame before a Core error, so the Core holds what
+            // it refuses.
+            if (this->reader->sent(this->ends[i])) lost.clear();
+        } else if (!this->frames[i].empty())
+            lost.insert(i);
+        if (lost.empty())
+            this->keep(i);
+        else if (err)
+            LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
+                         << this->header.subject.name << ": " << err;
+        return this->finish(i, i + 1, lost);
+    }
+
+    /// @brief sends the frames from from to to in groups, each through its own writer,
+    /// and finishes each group, so a retry starts after it. When the Core refuses a
+    /// group, it halves the group until it finds the refused frame, which finish_alone
+    /// takes. The groups then grow again from one frame.
+    /// @param refused true when the Core already refused these frames in one group.
+    x::errors::Error
+    send_groups(const std::size_t from, const std::size_t to, const bool refused) {
+        std::size_t size = to - from;
+        // A refused group ends here, so a smaller group before it finds the refused
+        // frame.
+        std::size_t refused_to = refused ? to : from;
+        for (std::size_t i = from; i < to;) {
+            const auto start = first_timestamp(this->frames[i]);
+            if (!start) {
+                if (const auto err = this->finish_alone(i, x::errors::NIL)) return err;
+                i++;
+                continue;
+            }
+            if (refused_to > i) size = std::max<std::size_t>((refused_to - i) / 2, 1);
+            const auto j = std::min(i + size, to);
+            auto [group, open_err] = this->open(this->header, *start);
+            auto err = open_err;
+            if (!err) {
+                err = this->write_frames(group, i, j);
+                if (const auto close_err = group.close(); !err) err = close_err;
+            }
+            if (!err) {
+                if (const auto finish_err = this->finish(i, j)) return finish_err;
+                size = std::min(2 * size, to - from);
+                i = j;
+                continue;
+            }
+            if (retries(err)) return err;
+            // A refused open is a refusal of frame i alone.
+            if (!open_err && j - i > 1) {
+                refused_to = j;
+                continue;
+            }
+            if (const auto alone_err = this->finish_alone(i, err)) return alone_err;
+            // Refused frames often come together, so the groups grow again from one
+            // frame.
+            if (!open_err) size = 1;
+            i++;
         }
-        auto [fr, read_err] = reader->read();
-        if (read_err) {
-            if (!is_bad(read_err)) return finish(read_err);
-            if (const auto commit_err = commit()) return finish(commit_err);
-            if (const auto close_err = finish(x::errors::NIL)) return close_err;
-            writer.reset();
-            reader.reset();
-            return this->cfg.spool->set_aside(key, read_err);
+        return x::errors::NIL;
+    }
+
+    /// @brief sends the frames after the Core refused them for err. After an overlap,
+    /// it skips the samples that the Core stores, and sends each set of consecutive
+    /// frames that the Core holds no part of through one writer. Else, it sends the
+    /// frames in smaller groups.
+    x::errors::Error send_refused(const x::errors::Error &err) {
+        if (retries(err)) return err;
+        const auto size = this->frames.size();
+        if (!err.matches(x::errors::OVERLAP)) return this->send_groups(0, size, true);
+        const auto times = this->times_of(0, size);
+        const auto [held, held_err] = this->held_times(times);
+        // The frames that the Core refuses alone are read again, one at a time.
+        if (held_err) return this->send_groups(0, size, true);
+        std::vector<HeldPart> parts;
+        parts.reserve(size);
+        for (const auto &at: times)
+            parts.push_back(held.part(at));
+        const auto in_part = [&](const std::size_t i) {
+            return this->frames[i].empty() || parts[i] != HeldPart::NONE;
+        };
+        for (std::size_t i = 0, j = 0; i < size; i = j) {
+            if (!in_part(i)) {
+                while (j < size && parts[j] == HeldPart::NONE)
+                    j++;
+                if (const auto group_err = this->send_groups(i, j, false))
+                    return group_err;
+                continue;
+            }
+            while (j < size && in_part(j))
+                j++;
+            const auto [lost, missing_err] = this->send_missing(i, j, held);
+            if (missing_err) return missing_err;
+            if (const auto finish_err = this->finish(i, j, lost)) return finish_err;
+            if (!lost.empty())
+                LOG(WARNING) << "[spool.drainer] the Core refused samples of "
+                             << lost.size() << " frames of "
+                             << this->header.subject.name;
         }
-        if (!fr) break;
-        if (auto next = reader->dropped(); !(next.empty() && dropped.empty())) {
+        return x::errors::NIL;
+    }
+
+    /// @brief sends the frames through writer, which it opens at their first timestamp
+    /// when it is not open. Sends no empty frame.
+    x::errors::Error send() {
+        const auto size = this->frames.size();
+        const auto first = std::ranges::find_if(this->frames, [](const auto &fr) {
+            return !fr.empty();
+        });
+        if (first == this->frames.end()) return this->finish(0, size);
+        if (!this->writer) {
+            const auto start = first_timestamp(*first);
+            if (!start) return this->send_groups(0, size, false);
+            auto [opened, err] = this->open(this->header, *start);
+            if (err) return this->send_refused(err);
+            this->writer = std::move(opened);
+        }
+        const auto err = this->write_frames(*this->writer, 0, size);
+        if (!err) return this->finish(0, size);
+        static_cast<void>(this->close());
+        return this->send_refused(err);
+    }
+
+    /// @brief finishes the frames, as send does, and drops them from the delivery.
+    x::errors::Error flush() {
+        if (this->frames.empty()) return x::errors::NIL;
+        if (const auto err = this->send()) return err;
+        this->frames.clear();
+        this->ends.clear();
+        this->removed.clear();
+        return x::errors::NIL;
+    }
+
+    x::errors::Error close() {
+        if (!this->writer) return x::errors::NIL;
+        const auto err = this->writer->close();
+        this->writer.reset();
+        return err;
+    }
+
+    /// @brief finishes the frames and closes the writer.
+    x::errors::Error settle() {
+        if (const auto err = this->flush()) return err;
+        return this->close();
+    }
+
+public:
+    Delivery(Drainer &drainer, const std::uint64_t key, std::unique_ptr<Reader> reader):
+        drainer(drainer),
+        key(key),
+        reader(std::move(reader)),
+        header(this->reader->header) {}
+
+    ~Delivery() { static_cast<void>(this->close()); }
+
+    Delivery(const Delivery &) = delete;
+    Delivery &operator=(const Delivery &) = delete;
+
+    /// @brief sends the segment. Stops before the first frame later than bound.
+    /// @returns the time of the frame it stopped at, and the error that ended it. An
+    /// error that is_bad accepts comes after it sent the frames before the damaged one.
+    std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
+    run(const std::optional<x::telem::Timestamp> bound) {
+        // The channels that the authority filter dropped from the last frame. A change
+        // closes the writer, so the Core gets whole groups.
+        std::vector<std::uint32_t> dropped;
+        std::uint64_t bytes = 0;
+        while (!this->drainer.canceler->is_cancelled()) {
+            auto [fr, err] = this->reader->read();
+            if (err && !is_bad(err)) return {std::nullopt, err};
+            if (!fr) {
+                if (const auto settle_err = this->settle())
+                    return {std::nullopt, settle_err};
+                return {std::nullopt, err};
+            }
+            auto next = this->reader->dropped();
             std::ranges::sort(next);
             if (next != dropped) {
-                if (const auto settle_err = settle()) return finish(settle_err);
+                if (const auto settle_err = this->settle())
+                    return {std::nullopt, settle_err};
+                bytes = 0;
                 dropped = std::move(next);
-                header = present(reader->header, dropped);
-                orphaned = orphans(reader->header, dropped);
+                this->header = present(this->reader->header, dropped);
             }
+            if (const auto time = bound ? first_timestamp(*fr) : std::nullopt;
+                time && *bound < *time) {
+                if (const auto settle_err = this->settle())
+                    return {std::nullopt, settle_err};
+                this->drainer.cfg.spool->order().advance(this->key, *time);
+                return {time, x::errors::NIL};
+            }
+            bytes += byte_size(*fr);
+            this->frames.push_back(std::move(*fr));
+            this->ends.push_back(this->reader->offset());
+            this->removed.push_back(0);
+            if (bytes < this->drainer.cfg.commit_bytes) continue;
+            if (const auto flush_err = this->flush()) return {std::nullopt, flush_err};
+            bytes = 0;
         }
-        if (const auto time = bound ? first_timestamp(header, *fr) : std::nullopt;
-            time && *bound < *time) {
-            if (const auto settle_err = settle()) return finish(settle_err);
-            this->cfg.spool->order().advance(key, *time);
-            paused = time;
-            return x::errors::NIL;
-        }
-        stripped.push_back(strip(orphaned, *fr));
-        bytes += byte_size(*fr);
-        frames.push_back(std::move(*fr));
-        ends.push_back(reader->offset());
-        if (bytes < this->cfg.commit_bytes) continue;
-        if (const auto commit_err = commit()) return finish(commit_err);
+        return {std::nullopt, x::errors::CANCELLED};
     }
-    if (const auto commit_err = commit()) return finish(commit_err);
-    if (const auto close_err = finish(x::errors::NIL)) return close_err;
-    writer.reset();
-    reader.reset();
-    return this->cfg.spool->remove(key);
+};
+
+std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> Drainer::drain(
+    const std::uint64_t key,
+    const std::optional<x::telem::Timestamp> bound
+) {
+    auto &spool = *this->cfg.spool;
+    auto [reader, err] = spool.open_shared_reader(key);
+    // A running task claimed or removed the segment after the drainer listed it.
+    if (err.matches({HELD, NOT_FOUND})) return {std::nullopt, x::errors::NIL};
+    if (is_bad(err)) return {std::nullopt, spool.set_aside(key, err)};
+    if (err) return {std::nullopt, err};
+    const auto &header = reader->header;
+    if (header.cluster.is_nil()) {
+        reader.reset();
+        return {
+            std::nullopt,
+            spool.set_aside(key, x::errors::Error(CORRUPT, "segment has no cluster"))
+        };
+    }
+    if (header.cluster != this->cfg.cluster) {
+        LOG(WARNING) << "[spool.drainer] deleting a segment of " << header.subject.name
+                     << " for cluster " << header.cluster << ", not "
+                     << this->cfg.cluster;
+        reader.reset();
+        const auto rm_err = spool.remove(key);
+        if (!rm_err || !spool.is_closed(key)) this->count(&Losses::segments, 1);
+        return {std::nullopt, rm_err};
+    }
+    std::optional<x::telem::Timestamp> paused;
+    std::tie(paused, err) = Delivery(*this, key, std::move(reader)).run(bound);
+    if (is_bad(err)) return {std::nullopt, spool.set_aside(key, err)};
+    if (err || paused) return {paused, err};
+    return {std::nullopt, spool.remove(key)};
 }
 }

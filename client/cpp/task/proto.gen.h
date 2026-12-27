@@ -129,7 +129,7 @@ StatusDetails::to_proto() const {
     pb.set_running(this->running);
     pb.set_cmd(this->cmd);
     pb.set_config_hash(this->config_hash);
-    pb.set_rack(this->rack);
+    if (this->rack.has_value()) pb.set_rack(*this->rack);
     if (this->data.has_value()) {
         auto [v, err] = x::json::to_struct(*this->data);
         if (err) return {{}, err};
@@ -144,7 +144,7 @@ StatusDetails::from_proto(const ::service::task::pb::StatusDetails &pb) {
     cpp.running = pb.running();
     cpp.cmd = pb.cmd();
     cpp.config_hash = pb.config_hash();
-    cpp.rack = pb.rack();
+    if (pb.has_rack()) cpp.rack = pb.rack();
     if (pb.has_data()) {
         auto [v, err] = x::json::from_struct(pb.data());
         if (err) return {{}, err};
@@ -156,7 +156,7 @@ StatusDetails::from_proto(const ::service::task::pb::StatusDetails &pb) {
 inline std::pair<::service::task::pb::Task, x::errors::Error> Task::to_proto() const {
     ::service::task::pb::Task pb;
     pb.set_key(this->key.to_string());
-    pb.set_rack(this->rack);
+    if (this->rack.has_value()) pb.set_rack(*this->rack);
     pb.set_name(this->name);
     pb.set_type(this->type);
     {
@@ -182,7 +182,7 @@ Task::from_proto(const ::service::task::pb::Task &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
-    cpp.rack = pb.rack();
+    if (pb.has_rack()) cpp.rack = pb.rack();
     cpp.name = pb.name();
     cpp.type = pb.type();
     {
@@ -243,6 +243,7 @@ inline std::pair<::service::task::pb::Where, x::errors::Error> Where::to_proto()
         if (err) return {{}, err};
         *pb.mutable_rack() = v;
     }
+    if (this->on_rack.has_value()) pb.set_on_rack(*this->on_rack);
     if (this->internal.has_value()) {
         auto [v, err] = this->internal->to_proto();
         if (err) return {{}, err};
@@ -289,6 +290,7 @@ Where::from_proto(const ::service::task::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.rack = v;
     }
+    if (pb.has_on_rack()) cpp.on_rack = pb.on_rack();
     if (pb.has_internal()) {
         auto [v, err] = ::x::filter::Bool::from_proto(pb.internal());
         if (err) return {{}, err};

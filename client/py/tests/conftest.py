@@ -68,7 +68,7 @@ def fresh_client() -> Iterator[sy.Synnax]:
 @pytest.fixture(scope="session")
 def empty_role(client: sy.Synnax) -> sy.Role:
     """A role with no policies, for users that need no permissions."""
-    return client.access.roles.create(sy.Role(name="Empty"))
+    return client.access.roles.create(sy.Role(name=f"Empty {random_name()}"))
 
 
 @pytest.fixture
@@ -132,19 +132,10 @@ def stalled_keep_alive_client(stalled_proxy: Proxy) -> sy.Synnax:
 
 
 @pytest.fixture
-def indexed_pair(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
-    v = random_name()
-    idx = client.channels.create(
-        name=f"test_{v}_time",
-        is_index=True,
-        data_type=sy.DataType.TIMESTAMP,
+def stored_channel(client: sy.Synnax) -> sy.Channel:
+    return client.channels.create(
+        name=f"test_{random_name()}_data", data_type=sy.DataType.FLOAT64
     )
-    data = client.channels.create(
-        name=f"test_{v}_data",
-        index=idx.key,
-        data_type=sy.DataType.FLOAT64,
-    )
-    return idx, data
 
 
 @pytest.fixture
@@ -169,12 +160,20 @@ def rack(client: sy.Synnax) -> sy.Rack:
 
 
 @pytest.fixture
+def logix_rack(client: sy.Synnax) -> sy.Rack:
+    """A new rack that runs Logix, as the Core needs for a Logix controller."""
+    return client.racks.create(sy.Rack(name=random_name(), integrations=["logix"]))
+
+
+@pytest.fixture
 def create_routing_key(client: sy.Synnax) -> Callable[[], UUID]:
     """Returns a function that creates a secret for a PagerDuty routing key and returns
     its key. A task config can only name a secret that exists."""
 
     def create() -> UUID:
-        return client.secrets.create(name="PagerDuty routing key", value="1" * 32).key
+        return client.secrets.create(
+            name=f"PagerDuty routing key {random_name()}", value="1" * 32
+        ).key
 
     return create
 

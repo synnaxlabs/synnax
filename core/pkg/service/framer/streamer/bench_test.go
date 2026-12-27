@@ -12,6 +12,7 @@ package streamer_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -62,6 +64,76 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
+	records := openBenchRecords(b, node)
+	writerSvc, err := writer.NewService(writer.ServiceConfig{
+		DB:      node.DB,
+		Framer:  node.Framer,
+		Channel: records.channel,
+	})
+	writerSvc = mustOpen(b, "writer service", writerSvc, err)
+	iteratorSvc, err := iterator.NewService(iterator.ServiceConfig{
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     records.channel,
+		Calculation: records.calculation,
+	})
+	iteratorSvc = mustOpen(b, "iterator service", iteratorSvc, err)
+	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
+		DB:          node.DB,
+		Calculation: records.calculation,
+		Channel:     records.channel,
+		Status:      records.status,
+		Group:       records.group,
+	})
+	channelGraph = mustOpen(b, "channel calculation graph", channelGraph, err)
+	calc, err := calculation.OpenService(ctx, calculation.ServiceConfig{
+		DB:           node.DB,
+		Framer:       node.Framer,
+		Writer:       writerSvc,
+		Iterator:     iteratorSvc,
+		Channel:      records.channel,
+		Calculation:  records.calculation,
+		ChannelGraph: channelGraph,
+	})
+	calc = mustOpen(b, "calculation service", calc, err)
+	streamerSvc, err := streamer.NewService(streamer.ServiceConfig{
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     records.channel,
+		Calculation: calc,
+	})
+	streamerSvc = mustOpen(b, "streamer service", streamerSvc, err)
+	return &benchStreamerEnv{
+		node: node,
+		closer: slices.Concat(
+			io.MultiCloser{node},
+			records.closer,
+			io.MultiCloser{channelGraph, calc},
+		),
+		channelSvc: records.channel,
+		creator: calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     records.channel,
+			Calculation: records.calculation,
+		},
+		stopCalc:    xtestutil.GoRun(ctx, calc.Run),
+		streamerSvc: streamerSvc,
+	}
+}
+
+// benchRecords holds the services of the records that a benchStreamerEnv uses.
+type benchRecords struct {
+	group       *group.Service
+	status      *status.Service
+	channel     *channel.Service
+	calculation *calcsvc.Service
+	closer      io.MultiCloser
+}
+
+// openBenchRecords opens the services of the records on node.
+func openBenchRecords(b *testing.B, node testutil.Node) benchRecords {
+	b.Helper()
+	ctx := b.Context()
 	groupSvc, err := group.OpenService(
 		ctx,
 		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
@@ -84,59 +156,14 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	calcSvc, err := calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Framer:  node.Framer,
 	})
 	calcSvc = mustOpen(b, "calculation record service", calcSvc, err)
-	writerSvc, err := writer.NewService(writer.ServiceConfig{
-		DB:      node.DB,
-		Framer:  node.Framer,
-		Channel: channelSvc,
-	})
-	writerSvc = mustOpen(b, "writer service", writerSvc, err)
-	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
-		DB:          node.DB,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groupSvc,
-	})
-	channelGraph = mustOpen(b, "channel calculation graph", channelGraph, err)
-	calc, err := calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:           node.DB,
-		Framer:       node.Framer,
-		Writer:       writerSvc,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	})
-	calc = mustOpen(b, "calculation service", calc, err)
-	streamerSvc, err := streamer.NewService(streamer.ServiceConfig{
-		DB:          node.DB,
-		Framer:      node.Framer,
-		Channel:     channelSvc,
-		Calculation: calc,
-	})
-	streamerSvc = mustOpen(b, "streamer service", streamerSvc, err)
-	return &benchStreamerEnv{
-		node: node,
-		closer: io.MultiCloser{
-			node,
-			groupSvc,
-			labelSvc,
-			statusSvc,
-			channelSvc,
-			calcSvc,
-			channelGraph,
-			calc,
-		},
-		channelSvc: channelSvc,
-		creator: calctestutil.Creator{
-			DB:          node.DB,
-			Channel:     channelSvc,
-			Calculation: calcSvc,
-		},
-		stopCalc:    xtestutil.GoRun(ctx, calc.Run),
-		streamerSvc: streamerSvc,
+	return benchRecords{
+		group:       groupSvc,
+		status:      statusSvc,
+		channel:     channelSvc,
+		calculation: calcSvc,
+		closer:      io.MultiCloser{groupSvc, labelSvc, statusSvc, channelSvc, calcSvc},
 	}
 }
 
@@ -169,29 +196,18 @@ func (e *benchStreamerEnv) createVirtualChannel(
 	return ch
 }
 
-func (e *benchStreamerEnv) createIndexedChannels(
+func (e *benchStreamerEnv) createStoredChannels(
 	b *testing.B,
 	prefix string,
 	numDataChannels int,
-) (*channel.Channel, []*channel.Channel) {
+) []*channel.Channel {
 	b.Helper()
 	ctx := b.Context()
-	indexCh := &channel.Channel{
-		Name:     prefix + "_time",
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
-	}); err != nil {
-		b.Fatalf("failed to create index channel: %v", err)
-	}
 	dataChannels := make([]*channel.Channel, numDataChannels)
 	for i := range numDataChannels {
 		dataChannels[i] = &channel.Channel{
-			Name:       fmt.Sprintf("%s_sensor_%d", prefix, i),
-			DataType:   telem.Float32T,
-			LocalIndex: indexCh.LocalKey,
+			Name:     fmt.Sprintf("%s_sensor_%d", prefix, i),
+			DataType: telem.Float32T,
 		}
 		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return e.channelSvc.NewWriter(tx).Create(ctx, dataChannels[i])
@@ -199,7 +215,7 @@ func (e *benchStreamerEnv) createIndexedChannels(
 			b.Fatalf("failed to create data channel: %v", err)
 		}
 	}
-	return indexCh, dataChannels
+	return dataChannels
 }
 
 func (e *benchStreamerEnv) createCalculation(
@@ -345,9 +361,9 @@ func BenchmarkStreamerCalc_WithCalculation(b *testing.B) {
 	env := newBenchStreamerEnv(b)
 	defer env.close(b)
 
-	indexCh, dataChannels := env.createIndexedChannels(b, "calc", 2)
+	dataChannels := env.createStoredChannels(b, "calc", 2)
 	calc := env.createCalculation(b, "calc_sum", "return calc_sensor_0 + calc_sensor_1")
-	keys := []channel.Key{indexCh.Key(), dataChannels[0].Key(), dataChannels[1].Key()}
+	keys := channel.Keys{dataChannels[0].Key(), dataChannels[1].Key()}
 
 	p := env.openPipeline(
 		b,
@@ -356,6 +372,7 @@ func BenchmarkStreamerCalc_WithCalculation(b *testing.B) {
 		100*time.Millisecond,
 	)
 	defer p.close(b)
+	keys = append(channel.Keys{p.w.Clocks()[keys[0]]}, keys...)
 
 	const samplesPerFrame = 100
 	b.ReportAllocs()
@@ -397,7 +414,7 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 			env := newBenchStreamerEnv(b)
 			defer env.close(b)
 
-			indexCh, dataChannels := env.createIndexedChannels(
+			dataChannels := env.createStoredChannels(
 				b,
 				fmt.Sprintf("chain%d", length),
 				1,
@@ -415,7 +432,7 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 				prevName = name
 			}
 
-			keys := []channel.Key{indexCh.Key(), dataChannels[0].Key()}
+			keys := channel.Keys{dataChannels[0].Key()}
 
 			p := env.openPipeline(
 				b,
@@ -424,6 +441,7 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 				100*time.Millisecond,
 			)
 			defer p.close(b)
+			keys = append(channel.Keys{p.w.Clocks()[keys[0]]}, keys...)
 
 			const samplesPerFrame = 100
 			b.ReportAllocs()

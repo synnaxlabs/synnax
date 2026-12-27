@@ -50,6 +50,10 @@ When only the network is down, the Core still runs and the Console still opens. 
 "Driver not running" and "Task stopped responding", but the tasks on the Driver still
 run and still command their outputs.
 
+A stop or a start that you press then does not reach the Driver, and Synnax does not
+send it later. When the Driver is back, the task shows "No response to the stop command"
+if it still runs. Stop it again. Only a Console that stayed open shows this message.
+
 <Divider.Divider x />
 
 ## What reaches the Core after the outage
@@ -65,6 +69,9 @@ the outage goes beside it:
   [`status.set`](/reference/control/arc/standard-library/status) for what happens when
   too many wait.
 - **Task statuses** -> the Driver sends only the last status of each task.
+
+A running task keeps the config that you last deployed. An edit that you saved before or
+during the outage waits until you deploy the task again.
 
 <Divider.Divider x />
 
@@ -101,12 +108,40 @@ channels.
 
 <Divider.Divider x />
 
+## When the clock steps back
+
+When the clock of the Driver's computer steps back, such as after a time sync, the Core
+already holds data at the new times. It refuses new samples until the clock passes the
+newest time that it holds:
+
+- **Tasks** -> they keep running. The task status shows "The Core refused frames", then
+  "Dropped frames" with a count. If the clock steps back again within a minute, a task
+  can stop. Start it again.
+- **Samples at times that the Core holds** -> the Core does not store them, and they are
+  lost.
+- **Live values** -> they stand still for about as long as the step, then go on by
+  themselves.
+
+If the clock is wrong, correct it.
+
+When the Driver cannot open the spool, the Driver status shows "Failed to open spool",
+and live values can then stand still for longer than the step. The samples that waited
+arrive at once, so an automation reads old values for a moment. After a long step, the
+queue in memory can fill, and new samples are lost until it drains. To get live values
+back sooner:
+
+1. Correct the clock.
+2. When the clock is past the newest time that the Core holds, stop and start the task.
+   This drops the samples that still wait.
+
+<Divider.Divider x />
+
 ## Set how much the Driver keeps
 
 The spool holds 10 GB by default and leaves 1 GB of the disk free. To estimate the size
 you need, multiply the bytes per second of your channels by the longest outage you
-expect. For example, 100 `float32` channels and their index at 1 kHz make about 0.4 MB
-per second, so 10 GB lasts for less than 7 hours.
+expect. For example, 100 `float32` channels and their timestamps at 1 kHz make about 0.4
+MB per second, so 10 GB lasts for less than 7 hours.
 
 To change the size, set `spool_size`. The other outage settings, such as how fast the
 Driver finds a silent network loss, are in the

@@ -25,7 +25,12 @@ import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { UnexpectedError, UnsupportedError, ValidationError } from "@/index";
+import {
+  NotFoundError,
+  UnexpectedError,
+  UnsupportedError,
+  ValidationError,
+} from "@/index";
 import { SyntheticCore, type SyntheticCoreProps } from "@/testutil";
 
 // More points than any window here holds samples, so every sample draws.
@@ -59,7 +64,7 @@ const createCore = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
 const raw = (keys: channel.Key[], span: TimeSpan): framer.SubscribeRequest => ({
   keys,
   window: dynamicWindow(span),
-  limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+  limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
 });
 
 // Returns the series of the channel once the subscription loads them.
@@ -93,10 +98,14 @@ const newestOf = (core: SyntheticCore): bigint =>
     PERIOD;
 
 // Advances the Core's clock by step on each tick of the real clock, so a writer keeps
-// writing while a spec waits. Returns a function that stops it.
-const tick = (core: SyntheticCore, step = TimeSpan.milliseconds(50)): (() => void) => {
+// writing while a spec waits. Returns a function that stops it, and dispose calls it.
+const tick = (
+  core: SyntheticCore,
+  step = TimeSpan.milliseconds(50),
+): (() => void) & Disposable => {
   const id = setInterval(() => core.advance(step), 2);
-  return () => clearInterval(id);
+  const stop = (): void => clearInterval(id);
+  return Object.assign(stop, { [Symbol.dispose]: stop });
 };
 
 // Asserts that the timestamps hold each sample of the Core once, in order, with none
@@ -200,38 +209,26 @@ describe("Feed.subscribe", () => {
 
     it.each(cases)("should join a channel streamed with %s", async (_, props) => {
       const core = createCore(props);
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.seconds(30);
       const key = core.data[0].key;
       const sub = feed.subscribe(raw([key], span));
-      const stop = tick(core);
-      try {
-        await settledData(core, sub, key, span);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _stop = tick(core);
+      await settledData(core, sub, key, span);
     });
 
     it("should hold each sample of a channel streamed apart from its index", async () => {
       const core = createCore({ dataFramedApart: true });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.seconds(30);
       const key = core.data[0].key;
       const sub = feed.subscribe(raw([key], span));
-      const stop = tick(core);
-      try {
-        await sleep.sleep(TimeSpan.milliseconds(200));
-        // The stream sends no stamps for the channel's samples, so only reads fetch
-        // them, and the newest samples wait for the read after the last frame.
-        stop();
-        await settledData(core, sub, key, span);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using stop = tick(core);
+      await sleep.sleep(TimeSpan.milliseconds(200));
+      // The stream sends no stamps for the channel's samples, so only reads fetch
+      // them, and the newest samples wait for the read after the last frame.
+      stop();
+      await settledData(core, sub, key, span);
     });
 
     it("should keep the rest of a join when the Core rejects a key", async () => {
@@ -239,7 +236,7 @@ describe("Feed.subscribe", () => {
       const [allowed, denied] = core.data.map((c) => c.key);
       core.deny(denied);
       let reads = 0;
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           if (keys.includes(allowed)) reads++;
@@ -248,48 +245,36 @@ describe("Feed.subscribe", () => {
       });
       const span = TimeSpan.seconds(30);
       const a = feed.subscribe(raw([allowed], span));
-      const stop = tick(core);
-      try {
-        await settledData(core, a, allowed, span);
-        const before = reads;
-        const b = feed.subscribe(raw([denied], span));
-        await expect
-          .poll(() => b.value(denied).status, POLL)
-          .toMatchObject({
-            variant: "error",
-            message: "Failed to read channel data",
-            description: `You do not have permission to do that. access to channel ${denied} denied`,
-          });
-        await sleep.sleep(TimeSpan.milliseconds(200));
-        expect(reads).toBe(before);
-        await settledData(core, a, allowed, span);
-        b.close();
-      } finally {
-        stop();
-        a.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      await settledData(core, a, allowed, span);
+      const before = reads;
+      const b = feed.subscribe(raw([denied], span));
+      await expect
+        .poll(() => b.value(denied).status, POLL)
+        .toMatchObject({
+          variant: "error",
+          message: "Failed to read channel data",
+          description: `You do not have permission to do that. access to channel ${denied} denied`,
+        });
+      await sleep.sleep(TimeSpan.milliseconds(200));
+      expect(reads).toBe(before);
+      await settledData(core, a, allowed, span);
+      b.close();
     });
   });
 
   describe("calculated", () => {
     it("should draw a calculated channel on the time of its primary's clock", async () => {
       const core = createCore({ derived: true });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.calculated!.key;
       const span = TimeSpan.seconds(30);
       const sub = feed.subscribe(raw([key], span));
-      const stop = tick(core);
-      try {
-        const series = await settledData(core, sub, key, span);
-        const time = sub.value(key).time;
-        expect(time?.series.map((s) => s.length)).toEqual(series.map((s) => s.length));
-        expectComplete(Array.from(time!) as bigint[]);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      const series = await settledData(core, sub, key, span);
+      const time = sub.value(key).time;
+      expect(time?.series.map((s) => s.length)).toEqual(series.map((s) => s.length));
+      expectComplete(Array.from(time!) as bigint[]);
     });
   });
 
@@ -317,7 +302,7 @@ describe("Feed.subscribe", () => {
     it("should draw streamed samples while the first history read runs", async () => {
       const core = createCore();
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           await released;
@@ -328,28 +313,20 @@ describe("Feed.subscribe", () => {
       const { key } = core.data[0];
       const { key: index } = core.index;
       const sub = feed.subscribe(raw([key, index], span));
-      const stop = tick(core);
-      try {
-        await expect
-          .poll(() => sub.value(key).series.length, POLL)
-          .toBeGreaterThan(100);
-        expect(sub.value(key).status).toMatchObject({
-          variant: "loading",
-          message: "Loading channel data",
-        });
-        const pairs = pairsOf(sub.value(index), sub.value(key));
-        expect(pairs.length).toBeGreaterThan(0);
-        pairs.forEach(([ys, times]) => {
-          expect(times[0]).toBe(ys.timeRange.start.valueOf());
-          expectComplete(times);
-        });
-        release();
-        await settledData(core, sub, key, span);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      await expect.poll(() => sub.value(key).series.length, POLL).toBeGreaterThan(100);
+      expect(sub.value(key).status).toMatchObject({
+        variant: "loading",
+        message: "Loading channel data",
+      });
+      const pairs = pairsOf(sub.value(index), sub.value(key));
+      expect(pairs.length).toBeGreaterThan(0);
+      pairs.forEach(([ys, times]) => {
+        expect(times[0]).toBe(ys.timeRange.start.valueOf());
+        expectComplete(times);
+      });
+      release();
+      await settledData(core, sub, key, span);
     });
 
     it("should draw streamed samples while every history read fails", async () => {
@@ -357,7 +334,7 @@ describe("Feed.subscribe", () => {
       let failing = true;
       // A retry redraws the line too, so retries wait out the checks of single frames.
       const interval = TimeSpan.seconds(2);
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         breaker: { baseInterval: interval, maxInterval: interval },
         readRemote: async (tr, keys, reduction) => {
@@ -369,45 +346,37 @@ describe("Feed.subscribe", () => {
       const { key } = core.data[0];
       const { key: index } = core.index;
       const sub = feed.subscribe(raw([key, index], span));
-      let stop = tick(core);
-      try {
+      using first = tick(core);
+      await expect.poll(() => sub.value(key).series.length, POLL).toBeGreaterThan(100);
+      expect(sub.value(key).status).toMatchObject({
+        variant: "error",
+        message: "Failed to read channel data",
+        description: "read failed",
+      });
+      const pairs = pairsOf(sub.value(index), sub.value(key));
+      expect(pairs.length).toBeGreaterThan(0);
+      pairs.forEach(([ys, times]) => {
+        expect(times[0]).toBe(ys.timeRange.start.valueOf());
+        expectComplete(times);
+      });
+      first();
+      // Each frame reaches the line before the window moves.
+      for (let i = 0; i < 5; i++) {
+        const newest = sub.value(key).series.series.at(-1);
+        core.advance(RATE.period);
         await expect
-          .poll(() => sub.value(key).series.length, POLL)
-          .toBeGreaterThan(100);
-        expect(sub.value(key).status).toMatchObject({
-          variant: "error",
-          message: "Failed to read channel data",
-          description: "read failed",
-        });
-        const pairs = pairsOf(sub.value(index), sub.value(key));
-        expect(pairs.length).toBeGreaterThan(0);
-        pairs.forEach(([ys, times]) => {
-          expect(times[0]).toBe(ys.timeRange.start.valueOf());
-          expectComplete(times);
-        });
-        stop();
-        // Each frame reaches the line before the window moves.
-        for (let i = 0; i < 5; i++) {
-          const newest = sub.value(key).series.series.at(-1);
-          core.advance(RATE.period);
-          await expect
-            .poll(() => sub.value(key).series.series.at(-1)?.timeRange.end.valueOf(), {
-              ...POLL,
-              timeout: 500,
-            })
-            .toBe(newestOf(core) + 1n);
-          // Each read returns the same series, so each uploads to the GPU once.
-          expect(sub.value(key).series.series.at(-2)).toBe(newest);
-        }
-        expect(sub.value(key).end?.valueOf()).toBe(newestOf(core) + 1n);
-        stop = tick(core);
-        failing = false;
-        await settledData(core, sub, key, span);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
+          .poll(() => sub.value(key).series.series.at(-1)?.timeRange.end.valueOf(), {
+            ...POLL,
+            timeout: 500,
+          })
+          .toBe(newestOf(core) + 1n);
+        // Each read returns the same series, so each uploads to the GPU once.
+        expect(sub.value(key).series.series.at(-2)).toBe(newest);
       }
+      expect(sub.value(key).end?.valueOf()).toBe(newestOf(core) + 1n);
+      using _ = tick(core);
+      failing = false;
+      await settledData(core, sub, key, span);
     });
 
     it("should place a channel's held samples by its joined index", async () => {
@@ -415,7 +384,7 @@ describe("Feed.subscribe", () => {
       const { key } = core.data[0];
       const { key: index } = core.index;
       let failing = true;
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           if (failing && keys.includes(key)) throw new Error("read failed");
@@ -424,40 +393,29 @@ describe("Feed.subscribe", () => {
       });
       const span = TimeSpan.seconds(30);
       const sub = feed.subscribe(raw([key, index], span));
-      let stop = tick(core);
-      try {
-        await settled(core, sub, index, span);
-        await expect
-          .poll(() => sub.value(key).series.length, POLL)
-          .toBeGreaterThan(100);
-        const pairs = pairsOf(sub.value(index), sub.value(key));
-        expect(pairs.length).toBeGreaterThan(0);
-        pairs.forEach(([ys, times]) => {
-          expect(times[0]).toBe(ys.timeRange.start.valueOf());
-        });
-        stop();
-        const newest = sub.value(key).series.series.at(-1);
-        core.advance(RATE.period);
-        await expect
-          .poll(
-            () => sub.value(key).series.series.at(-1)?.timeRange.end.valueOf(),
-            POLL,
-          )
-          .toBe(newestOf(core) + 1n);
-        expect(sub.value(key).series.series.at(-2)).toBe(newest);
-        stop = tick(core);
-        failing = false;
-        await settledData(core, sub, key, span);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using first = tick(core);
+      await settled(core, sub, index, span);
+      await expect.poll(() => sub.value(key).series.length, POLL).toBeGreaterThan(100);
+      const pairs = pairsOf(sub.value(index), sub.value(key));
+      expect(pairs.length).toBeGreaterThan(0);
+      pairs.forEach(([ys, times]) => {
+        expect(times[0]).toBe(ys.timeRange.start.valueOf());
+      });
+      first();
+      const newest = sub.value(key).series.series.at(-1);
+      core.advance(RATE.period);
+      await expect
+        .poll(() => sub.value(key).series.series.at(-1)?.timeRange.end.valueOf(), POLL)
+        .toBe(newestOf(core) + 1n);
+      expect(sub.value(key).series.series.at(-2)).toBe(newest);
+      using _ = tick(core);
+      failing = false;
+      await settledData(core, sub, key, span);
     });
 
     it("should draw a held write into an earlier span in time order", async () => {
       const core = createCore();
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         readRemote: async () => {
           throw new Error("read failed");
@@ -466,36 +424,30 @@ describe("Feed.subscribe", () => {
       const span = TimeSpan.seconds(30);
       const { key: index } = core.index;
       const sub = feed.subscribe(raw([index], span));
-      const stop = tick(core);
-      try {
-        await expect
-          .poll(() => sub.value(index).series.length, POLL)
-          .toBeGreaterThan(100);
-        stop();
-        // A writer fills an earlier span in a domain of its own.
-        const at = sub.value(index).series.series[0].timeRange.start.sub(PERIOD);
-        core.stream(
-          new framer.Frame(
-            index,
-            new Series({
-              data: new BigInt64Array([at.valueOf()]),
-              dataType: DataType.TIMESTAMP,
-              timeRange: new TimeRange(at, at.add(TimeSpan.NANOSECOND)),
-              alignment: 9n << 32n,
-            }),
-          ),
-        );
-        await expect
-          .poll(() => timesOf(sub.value(index)).includes(at.valueOf()), POLL)
-          .toBe(true);
-        expect(timesOf(sub.value(index))[0]).toBe(at.valueOf());
-        expectComplete(timesOf(sub.value(index)));
-        expect(sub.value(index).end?.valueOf()).toBe(newestOf(core) + 1n);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using stop = tick(core);
+      await expect
+        .poll(() => sub.value(index).series.length, POLL)
+        .toBeGreaterThan(100);
+      stop();
+      // A writer fills an earlier span in a domain of its own.
+      const at = sub.value(index).series.series[0].timeRange.start.sub(PERIOD);
+      core.stream(
+        new framer.Frame(
+          index,
+          new Series({
+            data: new BigInt64Array([at.valueOf()]),
+            dataType: DataType.TIMESTAMP,
+            timeRange: new TimeRange(at, at.add(TimeSpan.NANOSECOND)),
+            alignment: 9n << 32n,
+          }),
+        ),
+      );
+      await expect
+        .poll(() => timesOf(sub.value(index)).includes(at.valueOf()), POLL)
+        .toBe(true);
+      expect(timesOf(sub.value(index))[0]).toBe(at.valueOf());
+      expectComplete(timesOf(sub.value(index)));
+      expect(sub.value(index).end?.valueOf()).toBe(newestOf(core) + 1n);
     });
 
     it("should read a block once while the stream holds part of it", async () => {
@@ -537,22 +489,106 @@ describe("Feed.subscribe", () => {
     });
   });
 
+  describe("shared reads", () => {
+    const window = staticWindow({ start: START, end: START.add(TimeSpan.minutes(5)) });
+
+    it.each<[string, Omit<framer.SubscribeRequest, "keys">]>([
+      [
+        "points",
+        { window, limit: { variant: "points", count: 50, aggregation: "average" } },
+      ],
+      ["latest", { limit: { variant: "latest", count: 5 } }],
+    ])(
+      "should load the %s of each channel when only their shared read fails",
+      async (_, request) => {
+        const core = createCore({ channels: 2 });
+        const keys = core.data.map(({ key }) => key);
+        // The Core refuses a channel that a task creates just after the shared read.
+        let shared: channel.Key[] = [];
+        const refuse = (read: channel.Key[]): void => {
+          if (shared.length > 0 || !read.includes(keys[1])) return;
+          shared = read;
+          throw new NotFoundError("channel not found");
+        };
+        await using feed = core.openFeed({
+          ...OPTIONS,
+          batchDebounce: TimeSpan.milliseconds(50),
+          readRemote: async (tr, keys, reduction) => {
+            refuse(keys);
+            return await core.readTimed(tr, keys, reduction);
+          },
+          readLatest: async (keys, count, tr) => {
+            refuse(keys);
+            return await core.readLatestTimed(keys, count, tr);
+          },
+        });
+        const subs = keys.map((key) =>
+          feed.subscribe({ ...request, keys: [key] } as framer.SubscribeRequest),
+        );
+        for (const [i, sub] of subs.entries()) {
+          const [first] = await loaded(sub, keys[i]);
+          expect(first.length).toBeGreaterThan(0);
+        }
+        expect(shared).toHaveLength(2);
+      },
+    );
+
+    // An exact read of a calculation can hold one series for each sample.
+    it("should ask for the newest samples as one stretch first", async () => {
+      const core = createCore();
+      const asked: (boolean | undefined)[] = [];
+      await using feed = core.openFeed({
+        ...OPTIONS,
+        readLatest: async (keys, count, tr, contiguous) => {
+          asked.push(contiguous);
+          return await core.readLatestTimed(keys, count, tr);
+        },
+      });
+      const { key } = core.data[0];
+      await loaded(
+        feed.subscribe({ keys: [key], limit: { variant: "latest", count: 5 } }),
+        key,
+      );
+      expect(asked[0]).toBe(true);
+    });
+
+    it("should read the tiles of the other channels together when one fails", async () => {
+      const core = createCore({ channels: 3 });
+      const [a, bad, b] = core.data.map(({ key }) => key);
+      const reads: string[] = [];
+      await using feed = core.openFeed({
+        ...OPTIONS,
+        batchDebounce: TimeSpan.milliseconds(50),
+        readRemote: async (tr, keys, reduction) => {
+          if (reduction != null) reads.push(keys.toSorted().join());
+          if (keys.includes(bad)) throw new NotFoundError("channel not found");
+          return await core.readTimed(tr, keys, reduction);
+        },
+      });
+      const sub = feed.subscribe({
+        keys: [a, bad, b],
+        window,
+        limit: { variant: "plot", count: 100, aggregation: "min_max" },
+      });
+      // A plot reads the tiles that a call of value finds missing, so each poll asks
+      // for all three channels.
+      await expect
+        .poll(() => [a, bad, b].map((key) => sub.value(key).status.variant), POLL)
+        .toEqual(["success", "error", "success"]);
+      expect(reads).toContain([a, b].toSorted().join());
+    });
+  });
+
   describe("duplicates", () => {
     it("should show a sample that both the read and the stream hold once", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.seconds(30);
       const sub = feed.subscribe(raw([core.index.key], span));
-      const stop = tick(core);
-      try {
-        await settled(core, sub, core.index.key, span);
-        await sleep.sleep(TimeSpan.milliseconds(100));
-        expectComplete(timesOf(sub.value(core.index.key)));
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      await settled(core, sub, core.index.key, span);
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      expectComplete(timesOf(sub.value(core.index.key)));
     });
 
     it("should hold the samples of a writer that lags the commit point", async () => {
@@ -563,46 +599,34 @@ describe("Feed.subscribe", () => {
       }).start;
       const lag = TimeSpan.seconds(3);
       const core = createCore({ now: edge.add(TimeSpan.milliseconds(1500)), lag });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.minutes(1);
       const [index, data] = [core.index.key, core.data[0].key];
       const sub = feed.subscribe(raw([index, data], span));
-      const stop = tick(core, TimeSpan.milliseconds(10));
-      try {
-        await settled(core, sub, index, span, lag);
-        await settledData(core, sub, data, span, lag);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core, TimeSpan.milliseconds(10));
+      await settled(core, sub, index, span, lag);
+      await settledData(core, sub, data, span, lag);
     });
   });
 
   describe("alignment", () => {
     it("should split streamed series at block edges and keep their alignments", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.minutes(2);
       const sub = feed.subscribe(raw([core.index.key], span));
-      const stop = tick(core, TimeSpan.seconds(1));
-      try {
-        await settled(core, sub, core.index.key, span);
-        const { series } = sub.value(core.index.key);
-        series.series.forEach((s, i) => {
-          const first = new TimeStamp(s.at(0, true) as bigint);
-          const last = new TimeStamp(s.at(-1, true) as bigint);
-          expect(cacheBlock.rawTile(last)).toBe(cacheBlock.rawTile(first));
-          const prev = series.series[i - 1];
-          // A cut at a block edge keeps the Core's alignment of each sample.
-          if (prev != null)
-            expect(s.alignment).toBe(prev.alignment + BigInt(prev.length));
-        });
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core, TimeSpan.seconds(1));
+      await settled(core, sub, core.index.key, span);
+      const { series } = sub.value(core.index.key);
+      series.series.forEach((s, i) => {
+        const first = new TimeStamp(s.at(0, true) as bigint);
+        const last = new TimeStamp(s.at(-1, true) as bigint);
+        expect(cacheBlock.rawTile(last)).toBe(cacheBlock.rawTile(first));
+        const prev = series.series[i - 1];
+        // A cut at a block edge keeps the Core's alignment of each sample.
+        if (prev != null)
+          expect(s.alignment).toBe(prev.alignment + BigInt(prev.length));
+      });
     });
 
     it("should give a streamed block the offsets a fetch of it gives", async () => {
@@ -621,106 +645,85 @@ describe("Feed.subscribe", () => {
         await feed.close();
       }
       const sample = streamed.at(-2)!.at(-1, true) as bigint;
-      const fresh = core.openFeed(OPTIONS);
+      await using fresh = core.openFeed(OPTIONS);
       const read = fresh.subscribe(raw([core.index.key], span));
-      try {
-        const fetched = await loaded(read, core.index.key);
-        const offsetOf = (series: Series[], t: bigint): bigint | undefined => {
-          for (const s of series) {
-            const at = (Array.from(s) as bigint[]).indexOf(t);
-            if (at >= 0) return s.alignment + BigInt(at);
-          }
-          return undefined;
-        };
-        expect(offsetOf(streamed, sample)).toBeDefined();
-        expect(offsetOf(fetched, sample)).toBe(offsetOf(streamed, sample));
-      } finally {
-        read.close();
-        await fresh.close();
-      }
+      const fetched = await loaded(read, core.index.key);
+      const offsetOf = (series: Series[], t: bigint): bigint | undefined => {
+        for (const s of series) {
+          const at = (Array.from(s) as bigint[]).indexOf(t);
+          if (at >= 0) return s.alignment + BigInt(at);
+        }
+        return undefined;
+      };
+      expect(offsetOf(streamed, sample)).toBeDefined();
+      expect(offsetOf(fetched, sample)).toBe(offsetOf(streamed, sample));
     });
 
     it("should pair the samples of a channel with those of its index", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.minutes(2);
       const x = feed.subscribe(raw([core.index.key], span));
       const y = feed.subscribe(raw([core.data[0].key], span));
-      const stop = tick(core, TimeSpan.milliseconds(500));
-      try {
-        await settled(core, x, core.index.key, span);
-        await expect
-          .poll(() => y.value(core.data[0].key).status.variant, POLL)
-          .toBe("success");
-        const xs = x.value(core.index.key).series.series;
-        const ys = y.value(core.data[0].key).series.series;
-        // Returns true when the x series hold every alignment in [lower, upper).
-        const covered = (lower: bigint, upper: bigint): boolean => {
-          let at = lower;
-          for (const { alignmentBounds: b } of xs)
-            if (b.lower <= at && at < b.upper) at = b.upper;
-          return at >= upper;
-        };
-        const newest = xs.at(-1)!.alignmentBounds.upper;
-        ys.forEach((s) => {
-          const { lower, upper } = s.alignmentBounds;
-          // The two subscriptions draw at most one frame apart.
-          if (upper <= newest && lower >= xs[0].alignmentBounds.lower)
-            expect(covered(lower, upper)).toBe(true);
-        });
-      } finally {
-        stop();
-        x.close();
-        y.close();
-        await feed.close();
-      }
+      using _ = tick(core, TimeSpan.milliseconds(500));
+      await settled(core, x, core.index.key, span);
+      await expect
+        .poll(() => y.value(core.data[0].key).status.variant, POLL)
+        .toBe("success");
+      const xs = x.value(core.index.key).series.series;
+      const ys = y.value(core.data[0].key).series.series;
+      // Returns true when the x series hold every alignment in [lower, upper).
+      const covered = (lower: bigint, upper: bigint): boolean => {
+        let at = lower;
+        for (const { alignmentBounds: b } of xs)
+          if (b.lower <= at && at < b.upper) at = b.upper;
+        return at >= upper;
+      };
+      const newest = xs.at(-1)!.alignmentBounds.upper;
+      ys.forEach((s) => {
+        const { lower, upper } = s.alignmentBounds;
+        // The two subscriptions draw at most one frame apart.
+        if (upper <= newest && lower >= xs[0].alignmentBounds.lower)
+          expect(covered(lower, upper)).toBe(true);
+      });
     });
 
     it("should pair a channel added after its index streams", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.minutes(2);
       const { key: index } = core.index;
       const { key: data } = core.data[0];
       const x = feed.subscribe(raw([index], span));
-      const stop = tick(core, TimeSpan.milliseconds(500));
+      using stop = tick(core, TimeSpan.milliseconds(500));
       const y = feed.subscribe(raw([], span));
-      try {
-        await settled(core, x, index, span);
-        const opened = core.now();
-        await expect
-          .poll(() => core.now().sub(opened).seconds, POLL)
-          .toBeGreaterThan(30);
-        y.update(raw([data], span));
-        await expect.poll(() => y.value(data).status.variant, POLL).toBe("success");
-        stop();
-        await sleep.sleep(TimeSpan.milliseconds(100));
-        const times = new Map<bigint, bigint>();
-        x.value(index).series.series.forEach((s) => {
-          for (let i = 0; i < s.length; i++)
-            times.set(s.alignment + BigInt(i), BigInt(s.data[i]));
-        });
-        const ys = y.value(data).series;
-        // The y samples span the history read before y opened and the stream after.
-        expect(ys.length).toBeGreaterThan(RATE.sampleCount(span) / 2);
-        // The Core writes sample n of the data channel as sin(n / 1000 + key).
-        const unpaired = ys.series.flatMap((s) =>
-          Array.from({ length: s.length }, (_, i) => s.alignment + BigInt(i)).filter(
-            (a, i) => {
-              const t = times.get(a);
-              if (t == null) return true;
-              const n = Number((t - START.valueOf()) / PERIOD);
-              return Math.abs(Number(s.data[i]) - Math.sin(n / 1000 + data)) > 1e-5;
-            },
-          ),
-        );
-        expect(unpaired).toEqual([]);
-      } finally {
-        stop();
-        x.close();
-        y.close();
-        await feed.close();
-      }
+      await settled(core, x, index, span);
+      const opened = core.now();
+      await expect.poll(() => core.now().sub(opened).seconds, POLL).toBeGreaterThan(30);
+      y.update(raw([data], span));
+      await expect.poll(() => y.value(data).status.variant, POLL).toBe("success");
+      stop();
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      const times = new Map<bigint, bigint>();
+      x.value(index).series.series.forEach((s) => {
+        for (let i = 0; i < s.length; i++)
+          times.set(s.alignment + BigInt(i), BigInt(s.data[i]));
+      });
+      const ys = y.value(data).series;
+      // The y samples span the history read before y opened and the stream after.
+      expect(ys.length).toBeGreaterThan(RATE.sampleCount(span) / 2);
+      // The Core writes sample n of the data channel as sin(n / 1000 + key).
+      const unpaired = ys.series.flatMap((s) =>
+        Array.from({ length: s.length }, (_, i) => s.alignment + BigInt(i)).filter(
+          (a, i) => {
+            const t = times.get(a);
+            if (t == null) return true;
+            const n = Number((t - START.valueOf()) / PERIOD);
+            return Math.abs(Number(s.data[i]) - Math.sin(n / 1000 + data)) > 1e-5;
+          },
+        ),
+      );
+      expect(unpaired).toEqual([]);
     });
   });
 
@@ -786,85 +789,67 @@ describe("Feed.subscribe", () => {
 
     it("should hold every sample after two dropped spans within one second", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.minutes(10);
       const { key: index } = core.index;
       const { key: data } = core.data[0];
       const sub = feed.subscribe(raw([index, data], span));
-      const stop = tick(core);
-      try {
-        await settledData(core, sub, data, span);
-        stop();
-        core.advance(TimeSpan.seconds(1), false);
-        core.advance(TimeSpan.milliseconds(200));
-        await settledData(core, sub, data, span);
-        // The second marker waits for the throttle, while the join places the samples
-        // streamed after it.
-        core.advance(TimeSpan.seconds(1), false);
-        core.advance(TimeSpan.milliseconds(200));
-        await settled(core, sub, index, span);
-        const series = await settledData(core, sub, data, span);
-        const indexes = sub.value(index).series.series;
-        expect(series.at(-1)!.alignmentBounds.upper).toBe(
-          indexes.at(-1)!.alignmentBounds.upper,
-        );
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using stop = tick(core);
+      await settledData(core, sub, data, span);
+      stop();
+      core.advance(TimeSpan.seconds(1), false);
+      core.advance(TimeSpan.milliseconds(200));
+      await settledData(core, sub, data, span);
+      // The second marker waits for the throttle, while the join places the samples
+      // streamed after it.
+      core.advance(TimeSpan.seconds(1), false);
+      core.advance(TimeSpan.milliseconds(200));
+      await settled(core, sub, index, span);
+      const series = await settledData(core, sub, data, span);
+      const indexes = sub.value(index).series.series;
+      expect(series.at(-1)!.alignmentBounds.upper).toBe(
+        indexes.at(-1)!.alignmentBounds.upper,
+      );
     });
 
     it("should read no hole in a calculated channel's stream alignments", async () => {
       const core = createCore({ derived: true });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.calculated!.key;
       const sub = feed.subscribe(raw([key], TimeSpan.seconds(30)));
-      const stop = tick(core);
-      try {
-        await expect.poll(() => sub.value(key).series.length > 3000, POLL).toBe(true);
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const reads = core.reads;
-        await sleep.sleep(TimeSpan.milliseconds(200));
-        expect(core.reads).toBe(reads);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      await expect.poll(() => sub.value(key).series.length > 3000, POLL).toBe(true);
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      const reads = core.reads;
+      await sleep.sleep(TimeSpan.milliseconds(200));
+      expect(core.reads).toBe(reads);
     });
   });
 
   describe("rolling edge", () => {
     it("should never leave a span of the window blank as tiles replace raw samples", async () => {
       const core = createCore({ now: START.add(TimeSpan.hours(1)) });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.minutes(5);
       const sub = feed.subscribe({
         keys: [core.index.key],
         window: dynamicWindow(span),
-        limit: { variant: "points", count: 200, aggregation: "min_max" },
+        limit: { variant: "plot", count: 200, aggregation: "min_max" },
       });
-      const stop = tick(core, TimeSpan.seconds(2));
-      try {
-        await expect
-          .poll(() => sub.value(core.index.key).status.variant, POLL)
-          .toBe("success");
-        const end = core.now().add(TimeSpan.minutes(6));
-        while (core.now().before(end)) {
-          const home = new TimeRange(core.now().sub(span), core.now());
-          const { series } = sub.value(core.index.key);
-          const ranges = series.series.map((s) => s.timeRange);
-          expect(ranges[0].start.beforeEq(home.start)).toBe(true);
-          ranges.slice(1).forEach((r, i) => {
-            expect(r.start.valueOf() - ranges[i].end.valueOf()).toBeLessThan(PERIOD);
-          });
-          await sleep.sleep(TimeSpan.milliseconds(3));
-        }
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
+      using _ = tick(core, TimeSpan.seconds(2));
+      await expect
+        .poll(() => sub.value(core.index.key).status.variant, POLL)
+        .toBe("success");
+      const end = core.now().add(TimeSpan.minutes(6));
+      while (core.now().before(end)) {
+        const home = new TimeRange(core.now().sub(span), core.now());
+        const { series } = sub.value(core.index.key);
+        const ranges = series.series.map((s) => s.timeRange);
+        expect(ranges[0].start.beforeEq(home.start)).toBe(true);
+        ranges.slice(1).forEach((r, i) => {
+          expect(r.start.valueOf() - ranges[i].end.valueOf()).toBeLessThan(PERIOD);
+        });
+        await sleep.sleep(TimeSpan.milliseconds(3));
       }
     });
 
@@ -881,60 +866,50 @@ describe("Feed.subscribe", () => {
       );
       // The writer's clock runs ahead of the Core's, so the newest samples sit in a raw
       // block after the one of now.
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         now: () => core.now().sub(TimeSpan.seconds(2)),
       });
       const key = core.index.key;
       const sub = feed.subscribe(raw([key], TimeSpan.seconds(30)));
-      try {
-        await expect
-          .poll(() => timesOf(sub.value(key)).at(-1), POLL)
-          .toBe(newestOf(core));
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect
+        .poll(() => timesOf(sub.value(key)).at(-1), POLL)
+        .toBe(newestOf(core));
     });
   });
 
   describe("static window that ends after now", () => {
     it("should stream the window's edge without reads until its end commits", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const start = core.now().sub(TimeSpan.seconds(10));
       const end = core.now().add(TimeSpan.seconds(5));
       const sub = feed.subscribe({
         keys: [key],
         window: staticWindow(new TimeRange(start, end)),
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       const newest = (): bigint | undefined => timesOf(sub.value(key)).at(-1);
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        await expect.poll(newest, POLL).toBe(newestOf(core));
-        const reads = core.reads;
-        core.advance(TimeSpan.seconds(2));
-        await expect.poll(newest, POLL).toBe(newestOf(core));
-        expect(sub.value(key).status.variant).toBe("success");
-        expect(core.reads).toBe(reads);
-        core.advance(TimeSpan.seconds(3));
-        await expect.poll(newest, POLL).toBe(end.valueOf() - PERIOD);
-        core.advance(TimeSpan.seconds(2));
-        await expect.poll(() => (sub.value(key), core.streams(key)), POLL).toBe(false);
-        // Raw samples streamed past the end stand in until the tiles of the end land.
-        await expect.poll(newest, POLL).toBe(end.valueOf() - PERIOD);
-        const times = timesOf(sub.value(key));
-        expect(times[0] <= start.valueOf()).toBe(true);
-        expectComplete(times);
-        core.advance(TimeSpan.seconds(2));
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(timesOf(sub.value(key))).toEqual(times);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      await expect.poll(newest, POLL).toBe(newestOf(core));
+      const reads = core.reads;
+      core.advance(TimeSpan.seconds(2));
+      await expect.poll(newest, POLL).toBe(newestOf(core));
+      expect(sub.value(key).status.variant).toBe("success");
+      expect(core.reads).toBe(reads);
+      core.advance(TimeSpan.seconds(3));
+      await expect.poll(newest, POLL).toBe(end.valueOf() - PERIOD);
+      core.advance(TimeSpan.seconds(2));
+      await expect.poll(() => (sub.value(key), core.streams(key)), POLL).toBe(false);
+      // Raw samples streamed past the end stand in until the tiles of the end land.
+      await expect.poll(newest, POLL).toBe(end.valueOf() - PERIOD);
+      const times = timesOf(sub.value(key));
+      expect(times[0] <= start.valueOf()).toBe(true);
+      expectComplete(times);
+      core.advance(TimeSpan.seconds(2));
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(timesOf(sub.value(key))).toEqual(times);
     });
 
     it("should hold no sample past its end until the end's tiles land", async () => {
@@ -954,7 +929,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [index, data],
         window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       const last = end.valueOf() - PERIOD;
       const lastValue = Math.sin(
@@ -1010,7 +985,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [index, data],
         window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       const last = end.valueOf() - PERIOD;
       const lastValue = Math.sin(
@@ -1047,7 +1022,7 @@ describe("Feed.subscribe", () => {
     it("should serve the stored samples stamped after now", async () => {
       // The writer's clock runs two minutes ahead of the Core's.
       const core = createCore({ lag: TimeSpan.minutes(-2) });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const window = new TimeRange(
         core.now().sub(TimeSpan.minutes(1)),
@@ -1056,77 +1031,59 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window: staticWindow(window),
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       const newest = Array.from(core.readLatest([key], 1).get(key)).at(-1);
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        await expect.poll(() => timesOf(sub.value(key)).at(-1), POLL).toBe(newest);
-        const times = timesOf(sub.value(key));
-        expect(times[0] <= window.start.valueOf()).toBe(true);
-        expectComplete(times);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      await expect.poll(() => timesOf(sub.value(key)).at(-1), POLL).toBe(newest);
+      const times = timesOf(sub.value(key));
+      expect(times[0] <= window.start.valueOf()).toBe(true);
+      expectComplete(times);
     });
 
     it("should draw tiles up to the raw samples at the window's edge", async () => {
       const core = createCore({ now: START.add(TimeSpan.hours(1)) });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const start = START.add(TimeSpan.minutes(10));
       const sub = feed.subscribe({
         keys: [key],
         window: staticWindow(new TimeRange(start, core.now().add(TimeSpan.minutes(1)))),
-        limit: { variant: "points", count: 200, aggregation: "min_max" },
+        limit: { variant: "plot", count: 200, aggregation: "min_max" },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        core.advance(TimeSpan.seconds(10));
-        await expect
-          .poll(() => timesOf(sub.value(key)).at(-1), POLL)
-          .toBe(newestOf(core));
-        const { series } = sub.value(key);
-        // Raw samples of the whole window would be 300,000.
-        expect(series.length).toBeLessThan(15_000);
-        const ranges = series.series.map((s) => s.timeRange);
-        expect(ranges[0].start.valueOf()).toBe(start.valueOf());
-        ranges.slice(1).forEach((r, i) => {
-          expect(r.start.valueOf() - ranges[i].end.valueOf()).toBeLessThan(PERIOD);
-        });
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      core.advance(TimeSpan.seconds(10));
+      await expect
+        .poll(() => timesOf(sub.value(key)).at(-1), POLL)
+        .toBe(newestOf(core));
+      const { series } = sub.value(key);
+      // Raw samples of the whole window would be 300,000.
+      expect(series.length).toBeLessThan(15_000);
+      const ranges = series.series.map((s) => s.timeRange);
+      expect(ranges[0].start.valueOf()).toBe(start.valueOf());
+      ranges.slice(1).forEach((r, i) => {
+        expect(r.start.valueOf() - ranges[i].end.valueOf()).toBeLessThan(PERIOD);
+      });
     });
   });
 
   describe("data type change", () => {
     it("should keep a channel's history across a data type change", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
       const sub = feed.subscribe(raw([key], TimeSpan.seconds(30)));
-      const stop = tick(core);
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        core.retype(key, DataType.FLOAT64);
-        await expect
-          .poll(
-            () => [
-              ...new Set(
-                sub.value(key).series.series.map((s) => s.dataType.toString()),
-              ),
-            ],
-            POLL,
-          )
-          .toEqual([DataType.FLOAT32.toString(), DataType.FLOAT64.toString()]);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      core.retype(key, DataType.FLOAT64);
+      await expect
+        .poll(
+          () => [
+            ...new Set(sub.value(key).series.series.map((s) => s.dataType.toString())),
+          ],
+          POLL,
+        )
+        .toEqual([DataType.FLOAT32.toString(), DataType.FLOAT64.toString()]);
     });
   });
 
@@ -1135,84 +1092,67 @@ describe("Feed.subscribe", () => {
       const core = createCore();
       // The stream warns on each failed attempt to open again.
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const sub = feed.subscribe({
         keys: [key],
         window: staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(5)))),
-        limit: { variant: "points", count: 100, aggregation: "min_max" },
+        limit: { variant: "plot", count: 100, aggregation: "min_max" },
       });
       // A consumer reads a value on every change, as Pluto does.
       sub.onChange(() => sub.value(key));
-      try {
-        await historyStreamed(core);
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const { series } = sub.value(key);
-        const reads = core.reads;
-        core.disconnect();
-        await expect
-          .poll(() => warn.mock.calls.at(-1)?.[0], POLL)
-          .toMatchObject({ message: "failed to open streamer" });
-        expect(core.reads).toBe(reads);
-        expect(sub.value(key)).toMatchObject({
-          series,
-          status: { variant: "success" },
-        });
-        core.reconnect();
-        await expect.poll(() => core.reads, POLL).toBeGreaterThan(reads);
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await historyStreamed(core);
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      const { series } = sub.value(key);
+      const reads = core.reads;
+      core.disconnect();
+      await expect
+        .poll(() => warn.mock.calls.at(-1)?.[0], POLL)
+        .toMatchObject({ message: "failed to open streamer" });
+      expect(core.reads).toBe(reads);
+      expect(sub.value(key)).toMatchObject({
+        series,
+        status: { variant: "success" },
+      });
+      core.reconnect();
+      await expect.poll(() => core.reads, POLL).toBeGreaterThan(reads);
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
     });
 
     it("should keep time order across a Core restart", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.seconds(30);
       const sub = feed.subscribe(raw([core.index.key], span));
-      const stop = tick(core);
-      try {
-        await settled(core, sub, core.index.key, span);
-        const restartedAt = core.now();
-        core.restart();
-        await expect
-          .poll(() => core.now().after(restartedAt.add(TimeSpan.seconds(5))))
-          .toBe(true);
-        await settled(core, sub, core.index.key, span);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      await settled(core, sub, core.index.key, span);
+      const restartedAt = core.now();
+      core.restart();
+      await expect
+        .poll(() => core.now().after(restartedAt.add(TimeSpan.seconds(5))))
+        .toBe(true);
+      await settled(core, sub, core.index.key, span);
     });
 
     it("should report reconnecting during an outage and fill it after", async () => {
       const core = createCore();
-      const feed = core.openFeed({ ...OPTIONS, onRetry: quiet });
+      await using feed = core.openFeed({ ...OPTIONS, onRetry: quiet });
       const span = TimeSpan.seconds(30);
       const sub = feed.subscribe(raw([core.index.key], span));
-      const stop = tick(core);
-      try {
-        await settled(core, sub, core.index.key, span);
-        core.disconnect();
-        await expect
-          .poll(() => sub.value(core.index.key).status, POLL)
-          .toMatchObject({ variant: "warning", message: "reconnecting" });
-        core.reconnect();
-        await settled(core, sub, core.index.key, span);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      await settled(core, sub, core.index.key, span);
+      core.disconnect();
+      await expect
+        .poll(() => sub.value(core.index.key).status, POLL)
+        .toMatchObject({ variant: "warning", message: "reconnecting" });
+      core.reconnect();
+      await settled(core, sub, core.index.key, span);
     });
 
     it("should read raw samples after an outage only near the live edge", async () => {
       const core = createCore({ rate: Rate.hz(10), now: START.add(TimeSpan.days(2)) });
       const raw: TimeRange[] = [];
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         onRetry: quiet,
         readRemote: async (tr, keys, reduction) => {
@@ -1224,32 +1164,27 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window: dynamicWindow(TimeSpan.days(1)),
-        limit: { variant: "points", count: 100, aggregation: "min_max" },
+        limit: { variant: "plot", count: 100, aggregation: "min_max" },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        core.disconnect();
-        await expect
-          .poll(() => sub.value(key).status, POLL)
-          .toMatchObject({ variant: "warning", message: "reconnecting" });
-        core.advance(TimeSpan.hours(6));
-        const reads = raw.length;
-        core.reconnect();
-        // Only a catch-up read ends after the Core's clock.
-        await expect
-          .poll(() => raw.slice(reads).some((tr) => tr.end.after(core.now())), POLL)
-          .toBe(true);
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const edge = core.now().sub(grid.tileSpan(cacheBlock.RAW_LEVEL).mult(2));
-        raw
-          .slice(reads)
-          .forEach((tr) =>
-            expect(tr.start.valueOf()).toBeGreaterThanOrEqual(edge.valueOf()),
-          );
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      core.disconnect();
+      await expect
+        .poll(() => sub.value(key).status, POLL)
+        .toMatchObject({ variant: "warning", message: "reconnecting" });
+      core.advance(TimeSpan.hours(6));
+      const reads = raw.length;
+      core.reconnect();
+      // Only a catch-up read ends after the Core's clock.
+      await expect
+        .poll(() => raw.slice(reads).some((tr) => tr.end.after(core.now())), POLL)
+        .toBe(true);
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      const edge = core.now().sub(grid.tileSpan(cacheBlock.RAW_LEVEL).mult(2));
+      raw
+        .slice(reads)
+        .forEach((tr) =>
+          expect(tr.start.valueOf()).toBeGreaterThanOrEqual(edge.valueOf()),
+        );
     });
 
     it("should read the span an outage skips while a catch-up read runs", async () => {
@@ -1261,7 +1196,7 @@ describe("Feed.subscribe", () => {
       let read = false;
       let opens = 0;
       const { promise: reopened, resolve: reopen } = Promise.withResolvers<void>();
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           // Only a catch-up read ends after the Core's clock.
@@ -1281,55 +1216,39 @@ describe("Feed.subscribe", () => {
       });
       const span = TimeSpan.minutes(2);
       const sub = feed.subscribe(raw([key], span));
-      try {
-        await expect.poll(() => (sub.value(key), entered), POLL).toBe(true);
-        core.disconnect();
-        core.reconnect();
-        await expect.poll(() => opens, POLL).toBe(2);
-        core.advance(TimeSpan.seconds(2));
-        release();
-        await expect.poll(() => read, POLL).toBe(true);
-        core.advance(TimeSpan.seconds(2));
-        reopen();
-        const stop = tick(core, TimeSpan.milliseconds(10));
-        try {
-          await settled(core, sub, key, span);
-        } finally {
-          stop();
-        }
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => (sub.value(key), entered), POLL).toBe(true);
+      core.disconnect();
+      core.reconnect();
+      await expect.poll(() => opens, POLL).toBe(2);
+      core.advance(TimeSpan.seconds(2));
+      release();
+      await expect.poll(() => read, POLL).toBe(true);
+      core.advance(TimeSpan.seconds(2));
+      reopen();
+      using _ = tick(core, TimeSpan.milliseconds(10));
+      await settled(core, sub, key, span);
     });
   });
 
   describe("latest", () => {
     it("should keep the newest sample over all time", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 1 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        expect(sub.value(key).series.at(-1)).toBe(newestOf(core));
-        expect(sub.value(key).series.length).toBe(1);
-        core.advance(TimeSpan.seconds(1));
-        await expect
-          .poll(() => sub.value(key).series.at(-1), POLL)
-          .toBe(newestOf(core));
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      expect(sub.value(key).series.at(-1)).toBe(newestOf(core));
+      expect(sub.value(key).series.length).toBe(1);
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => sub.value(key).series.at(-1), POLL).toBe(newestOf(core));
     });
 
     it("should keep the newest count samples in the window", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const window = dynamicWindow(TimeSpan.seconds(2));
       const sub = feed.subscribe({
@@ -1337,154 +1256,124 @@ describe("Feed.subscribe", () => {
         window,
         limit: { variant: "latest", count: 1000 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        expectComplete(timesOf(sub.value(key)));
-        expect(sub.value(key).series.length).toBe(200);
-        for (let i = 0; i < 10; i++) core.advance(TimeSpan.milliseconds(500));
-        await expect
-          .poll(() => timesOf(sub.value(key)).at(-1), POLL)
-          .toBe(
-            core.now().valueOf() - (core.now().sub(START).valueOf() % PERIOD || PERIOD),
-          );
-        const times = timesOf(sub.value(key));
-        expectComplete(times);
-        // Whole series leave, so the snapshot keeps at most one series past the window.
-        expect(times.length).toBeLessThanOrEqual(250);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      expectComplete(timesOf(sub.value(key)));
+      expect(sub.value(key).series.length).toBe(200);
+      for (let i = 0; i < 10; i++) core.advance(TimeSpan.milliseconds(500));
+      await expect
+        .poll(() => timesOf(sub.value(key)).at(-1), POLL)
+        .toBe(
+          core.now().valueOf() - (core.now().sub(START).valueOf() % PERIOD || PERIOD),
+        );
+      const times = timesOf(sub.value(key));
+      expectComplete(times);
+      // Whole series leave, so the snapshot keeps at most one series past the window.
+      expect(times.length).toBeLessThanOrEqual(250);
     });
 
     it("should trim whole series past the count from the front", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 10 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const before = sub.value(key).series.series;
-        core.advance(TimeSpan.milliseconds(50));
-        await expect.poll(() => sub.value(key).series.series.length, POLL).toBe(2);
-        const after = sub.value(key).series.series;
-        expect(after[0]).toBe(before.at(-1));
-        expect(after[1].length).toBe(5);
-        core.advance(TimeSpan.milliseconds(200));
-        await expect.poll(() => sub.value(key).series.series.length, POLL).toBe(1);
-        // The stream continues the read's alignments, so its frames grow one buffer.
-        expect(sub.value(key).series.length).toBe(25);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      const before = sub.value(key).series.series;
+      core.advance(TimeSpan.milliseconds(50));
+      await expect.poll(() => sub.value(key).series.series.length, POLL).toBe(2);
+      const after = sub.value(key).series.series;
+      expect(after[0]).toBe(before.at(-1));
+      expect(after[1].length).toBe(5);
+      core.advance(TimeSpan.milliseconds(200));
+      await expect.poll(() => sub.value(key).series.series.length, POLL).toBe(1);
+      // The stream continues the read's alignments, so its frames grow one buffer.
+      expect(sub.value(key).series.length).toBe(25);
     });
 
     it("should keep the samples of a key that a new request keeps", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const [a, b] = [core.index.key, core.data[0].key];
       const limit = { variant: "latest", count: 100 } as const;
       const sub = feed.subscribe({ keys: [a], limit });
-      try {
-        await expect.poll(() => sub.value(a).status.variant, POLL).toBe("success");
-        const before = sub.value(a).series.series;
-        const reads = core.reads;
-        sub.update({ keys: [a, b], limit });
-        expect(sub.value(a).series.series).toEqual(before);
-        expect(sub.value(a).status.variant).toBe("success");
-        await expect.poll(() => sub.value(b).status.variant, POLL).toBe("success");
-        expect(core.reads).toBe(reads + 1);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(a).status.variant, POLL).toBe("success");
+      const before = sub.value(a).series.series;
+      const reads = core.reads;
+      sub.update({ keys: [a, b], limit });
+      expect(sub.value(a).series.series).toEqual(before);
+      expect(sub.value(a).status.variant).toBe("success");
+      await expect.poll(() => sub.value(b).status.variant, POLL).toBe("success");
+      expect(core.reads).toBe(reads + 1);
     });
 
     it("should count no streamed sample again after the stream reconnects", async () => {
       const core = createCore();
-      const feed = core.openFeed({ ...OPTIONS, onRetry: quiet });
+      await using feed = core.openFeed({ ...OPTIONS, onRetry: quiet });
       const key = core.index.key;
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 1000 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        core.advance(TimeSpan.milliseconds(500));
-        await expect
-          .poll(() => timesOf(sub.value(key)).at(-1), POLL)
-          .toBe(newestOf(core));
-        const { appended } = sub.value(key);
-        assert(appended != null);
-        core.disconnect();
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("warning");
-        core.advance(TimeSpan.seconds(1));
-        core.reconnect();
-        await expect
-          .poll(() => timesOf(sub.value(key)).at(-1), POLL)
-          .toBe(newestOf(core));
-        expectComplete(timesOf(sub.value(key)));
-        expect(sub.value(key).appended).toBe(appended + 100);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      core.advance(TimeSpan.milliseconds(500));
+      await expect
+        .poll(() => timesOf(sub.value(key)).at(-1), POLL)
+        .toBe(newestOf(core));
+      const { appended } = sub.value(key);
+      assert(appended != null);
+      core.disconnect();
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("warning");
+      core.advance(TimeSpan.seconds(1));
+      core.reconnect();
+      await expect
+        .poll(() => timesOf(sub.value(key)).at(-1), POLL)
+        .toBe(newestOf(core));
+      expectComplete(timesOf(sub.value(key)));
+      expect(sub.value(key).appended).toBe(appended + 100);
     });
 
     it("should read the newest samples again after the stream reconnects", async () => {
       const core = createCore();
-      const feed = core.openFeed({ ...OPTIONS, onRetry: quiet });
+      await using feed = core.openFeed({ ...OPTIONS, onRetry: quiet });
       const key = core.index.key;
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 1000 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        core.disconnect();
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("warning");
-        core.advance(TimeSpan.seconds(1));
-        core.reconnect();
-        await expect
-          .poll(() => timesOf(sub.value(key)).at(-1), POLL)
-          .toBe(newestOf(core));
-        const snap = sub.value(key);
-        expect(snap.status.variant).toBe("success");
-        expectComplete(timesOf(snap));
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      core.disconnect();
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("warning");
+      core.advance(TimeSpan.seconds(1));
+      core.reconnect();
+      await expect
+        .poll(() => timesOf(sub.value(key)).at(-1), POLL)
+        .toBe(newestOf(core));
+      const snap = sub.value(key);
+      expect(snap.status.variant).toBe("success");
+      expectComplete(timesOf(snap));
     });
 
     it("should read the newest samples again when an outage rewrites them", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const { key } = core.data[0];
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 10 },
       });
       const valuesOf = (): number[] => Array.from(sub.value(key).series) as number[];
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        await historyStreamed(core);
-        const { appended } = sub.value(key);
-        core.disconnect();
-        // The stream misses the history change, so only the reconnect can find it.
-        core.rewrite(key, new TimeRange(START, core.now()), 10);
-        core.reconnect();
-        const stored = Array.from(core.readLatest([key], 10).get(key)) as number[];
-        await expect.poll(valuesOf, POLL).toEqual(stored);
-        expect(sub.value(key).appended).toBe(appended);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      await historyStreamed(core);
+      const { appended } = sub.value(key);
+      core.disconnect();
+      // The stream misses the history change, so only the reconnect can find it.
+      core.rewrite(key, new TimeRange(START, core.now()), 10);
+      core.reconnect();
+      const stored = Array.from(core.readLatest([key], 10).get(key)) as number[];
+      await expect.poll(valuesOf, POLL).toEqual(stored);
+      expect(sub.value(key).appended).toBe(appended);
     });
 
     it("should keep the samples an outage skips when it reads the newest again", async () => {
@@ -1543,7 +1432,7 @@ describe("Feed.subscribe", () => {
       let held = false;
       let waiting = false;
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         onRetry: quiet,
         readLatest: async (keys, count, tr) => {
@@ -1561,62 +1450,52 @@ describe("Feed.subscribe", () => {
       });
       // A consumer reads a value on every change, as Pluto does.
       sub.onChange(() => sub.value(key));
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        held = true;
-        core.disconnect();
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("warning");
-        // The stream never delivers the samples written while it is down.
-        core.advance(TimeSpan.seconds(1));
-        core.reconnect();
-        await expect.poll(() => waiting, POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        await expect
-          .poll(() => timesOf(sub.value(key)).at(-1), POLL)
-          .toBe(newestOf(core));
-        release();
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        expectComplete(timesOf(sub.value(key)));
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      held = true;
+      core.disconnect();
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("warning");
+      // The stream never delivers the samples written while it is down.
+      core.advance(TimeSpan.seconds(1));
+      core.reconnect();
+      await expect.poll(() => waiting, POLL).toBe(true);
+      core.advance(TimeSpan.milliseconds(100));
+      await expect
+        .poll(() => timesOf(sub.value(key)).at(-1), POLL)
+        .toBe(newestOf(core));
+      release();
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      expectComplete(timesOf(sub.value(key)));
     });
 
     it("should leave out a streamed write older than the newest sample", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 2 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        // A writer fills an earlier span in a domain of its own.
-        const older = new Series({
-          data: new BigInt64Array([START.valueOf()]),
-          dataType: DataType.TIMESTAMP,
-          timeRange: new TimeRange(START, START.add(TimeSpan.NANOSECOND)),
-          alignment: 9n << 32n,
-        });
-        core.stream(new framer.Frame(key, older));
-        core.advance(TimeSpan.milliseconds(10));
-        await expect
-          .poll(() => timesOf(sub.value(key)).at(-1), POLL)
-          .toBe(newestOf(core));
-        const times = timesOf(sub.value(key));
-        expect(times).toHaveLength(3);
-        expectComplete(times);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      // A writer fills an earlier span in a domain of its own.
+      const older = new Series({
+        data: new BigInt64Array([START.valueOf()]),
+        dataType: DataType.TIMESTAMP,
+        timeRange: new TimeRange(START, START.add(TimeSpan.NANOSECOND)),
+        alignment: 9n << 32n,
+      });
+      core.stream(new framer.Frame(key, older));
+      core.advance(TimeSpan.milliseconds(10));
+      await expect
+        .poll(() => timesOf(sub.value(key)).at(-1), POLL)
+        .toBe(newestOf(core));
+      const times = timesOf(sub.value(key));
+      expect(times).toHaveLength(3);
+      expectComplete(times);
     });
 
     it("should keep samples after the end of a static window out of the count", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.index.key;
       const end = core.now().sub(TimeSpan.seconds(1));
       const sub = feed.subscribe({
@@ -1628,71 +1507,55 @@ describe("Feed.subscribe", () => {
         keys: [key],
         limit: { variant: "latest", count: 1 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        await expect.poll(() => marker.value(key).status.variant, POLL).toBe("success");
-        const before = timesOf(sub.value(key));
-        expect(before).toHaveLength(100);
-        core.advance(TimeSpan.seconds(1));
-        // The stream delivers each frame to every subscription before the next.
-        await expect
-          .poll(() => marker.value(key).series.at(-1), POLL)
-          .toBe(newestOf(core));
-        expect(timesOf(sub.value(key))).toEqual(before);
-      } finally {
-        marker.close();
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      await expect.poll(() => marker.value(key).status.variant, POLL).toBe("success");
+      const before = timesOf(sub.value(key));
+      expect(before).toHaveLength(100);
+      core.advance(TimeSpan.seconds(1));
+      // The stream delivers each frame to every subscription before the next.
+      await expect
+        .poll(() => marker.value(key).series.at(-1), POLL)
+        .toBe(newestOf(core));
+      expect(timesOf(sub.value(key))).toEqual(before);
     });
 
     it("should only stream a virtual channel", async () => {
       const core = createCore({ derived: true });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.virtual!.key;
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 100 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        expect(sub.value(key).series.length).toBe(0);
-        const reads = core.reads;
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => sub.value(key).series.length, POLL).toBe(10);
-        expect(core.reads).toBe(reads);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      expect(sub.value(key).series.length).toBe(0);
+      const reads = core.reads;
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => sub.value(key).series.length, POLL).toBe(10);
+      expect(core.reads).toBe(reads);
     });
 
     it("should keep every frame of a virtual channel with no index", async () => {
       const core = createCore({ derived: true });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.virtual!.key;
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 100 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => sub.value(key).series.length, POLL).toBe(10);
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => sub.value(key).series.length, POLL).toBe(20);
-        expect(sub.value(key).series.series.map((s) => s.alignment)).toEqual([0n, 0n]);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => sub.value(key).series.length, POLL).toBe(10);
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => sub.value(key).series.length, POLL).toBe(20);
+      expect(sub.value(key).series.series.map((s) => s.alignment)).toEqual([0n, 0n]);
     });
 
     it("should stream a calculation the Core cannot read, with a warning", async () => {
       const core = createCore({ derived: true });
       const { key } = core.calculated!;
       let rejected = 0;
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         readLatest: async (keys, count, tr) => {
           if (!keys.includes(key)) return core.readLatest(keys, count, tr);
@@ -1704,19 +1567,14 @@ describe("Feed.subscribe", () => {
         keys: [key],
         limit: { variant: "latest", count: 100 },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("warning");
-        expect(sub.value(key).status.message).toBe(
-          "Failed to read calculated channel history",
-        );
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => sub.value(key).series.length, POLL).toBe(10);
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(rejected).toBe(1);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("warning");
+      expect(sub.value(key).status.message).toBe(
+        "Failed to read calculated channel history",
+      );
+      core.advance(TimeSpan.milliseconds(100));
+      await expect.poll(() => sub.value(key).series.length, POLL).toBe(10);
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(rejected).toBe(1);
     });
 
     it("should give each channel of a shared read its own result", async () => {
@@ -1724,7 +1582,7 @@ describe("Feed.subscribe", () => {
       const { key: calculated } = core.calculated!;
       const { key: data } = core.data[0];
       let shared = 0;
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         batchDebounce: TimeSpan.milliseconds(50),
         readLatest: async (keys, count, tr) => {
@@ -1737,44 +1595,32 @@ describe("Feed.subscribe", () => {
         keys: [data, calculated],
         limit: { variant: "latest", count: 1 },
       });
-      try {
-        await expect.poll(() => sub.value(data).status.variant, POLL).toBe("success");
-        expect(sub.value(data).series.length).toBe(1);
-        expect(sub.value(calculated).status.variant).toBe("warning");
-        expect(shared).toBe(1);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(data).status.variant, POLL).toBe("success");
+      expect(sub.value(data).series.length).toBe(1);
+      expect(sub.value(calculated).status.variant).toBe("warning");
+      expect(shared).toBe(1);
     });
 
     it("should read the newest samples again when a history change reaches them", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const { key } = core.data[0];
       const sub = feed.subscribe({
         keys: [key],
         limit: { variant: "latest", count: 10 },
       });
       const valuesOf = (): number[] => Array.from(sub.value(key).series) as number[];
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const before = valuesOf();
-        await historyStreamed(core);
-        const reads = core.reads;
-        // A change before every sample held cannot reach the newest ten.
-        core.rewrite(key, new TimeRange(START, START.add(TimeSpan.minutes(1))), 10);
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(core.reads).toBe(reads);
-        core.rewrite(key, new TimeRange(START, core.now()), 10);
-        await expect
-          .poll(() => valuesOf().at(-1), POLL)
-          .toBeCloseTo(before.at(-1)! + 10);
-        expect(valuesOf()).toHaveLength(10);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      const before = valuesOf();
+      await historyStreamed(core);
+      const reads = core.reads;
+      // A change before every sample held cannot reach the newest ten.
+      core.rewrite(key, new TimeRange(START, START.add(TimeSpan.minutes(1))), 10);
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(core.reads).toBe(reads);
+      core.rewrite(key, new TimeRange(START, core.now()), 10);
+      await expect.poll(() => valuesOf().at(-1), POLL).toBeCloseTo(before.at(-1)! + 10);
+      expect(valuesOf()).toHaveLength(10);
     });
 
     it("should count only the samples streamed since a history change", async () => {
@@ -1941,7 +1787,7 @@ describe("Feed.subscribe", () => {
       const points: framer.SubscribeRequest = {
         keys: [key],
         window: staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8)))),
-        limit: { variant: "points", count: 100, aggregation: "min_max", view },
+        limit: { variant: "plot", count: 100, aggregation: "min_max", view },
       };
       // A view reads the oldest stored sample after its tiles.
       const ranges: TimeRange[] = [];
@@ -1961,7 +1807,7 @@ describe("Feed.subscribe", () => {
       // A subscription reads when it is first asked for its samples, so the reads of
       // both wait in one batch.
       const reads: Array<{ earliest: boolean; tr: TimeRange }> = [];
-      const feed = core.openFeed({
+      await using feed = core.openFeed({
         ...OPTIONS,
         batchDebounce: TimeSpan.milliseconds(100),
         readLatest: async (keys, count, tr) => {
@@ -1979,32 +1825,26 @@ describe("Feed.subscribe", () => {
         window: staticWindow(after),
         limit: { variant: "latest", count: 1 },
       });
-      try {
-        drawn.value(key);
-        newest.value(key);
-        await expect.poll(() => drawn.value(key).status.variant, POLL).toBe("success");
-        await expect.poll(() => newest.value(key).status.variant, POLL).toBe("success");
-        const ends = reads.filter(({ tr }) => tr.equals(after)).map((r) => r.earliest);
-        expect(ends).toHaveLength(2);
-        expect(new Set(ends)).toEqual(new Set([false, true]));
-        expect(timesOf(drawn.value(key)).at(-1)).toBe(
-          core.readEarliest([key], 1, after).get(key).at(0),
-        );
-        expect(newest.value(key).series.at(-1)).toBe(
-          core.readLatest([key], 1, after).get(key).at(-1),
-        );
-      } finally {
-        drawn.close();
-        newest.close();
-        await feed.close();
-      }
+      drawn.value(key);
+      newest.value(key);
+      await expect.poll(() => drawn.value(key).status.variant, POLL).toBe("success");
+      await expect.poll(() => newest.value(key).status.variant, POLL).toBe("success");
+      const ends = reads.filter(({ tr }) => tr.equals(after)).map((r) => r.earliest);
+      expect(ends).toHaveLength(2);
+      expect(new Set(ends)).toEqual(new Set([false, true]));
+      expect(timesOf(drawn.value(key)).at(-1)).toBe(
+        core.readEarliest([key], 1, after).get(key).at(0),
+      );
+      expect(newest.value(key).series.at(-1)).toBe(
+        core.readLatest([key], 1, after).get(key).at(-1),
+      );
     });
   });
 
   describe("timeAt", () => {
     it("should time a latest request's samples by the Core's stamps", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
       const sub = feed.subscribe({
         keys: [key],
@@ -2022,181 +1862,154 @@ describe("Feed.subscribe", () => {
           .slice(-10);
       const expected = (): bigint[] =>
         Array.from({ length: 10 }, (_, i) => newestOf(core) - BigInt(9 - i) * PERIOD);
-      try {
-        await expect.poll(timed, POLL).toEqual(expected());
-        core.advance(TimeSpan.seconds(1));
-        await expect.poll(timed, POLL).toEqual(expected());
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(timed, POLL).toEqual(expected());
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(timed, POLL).toEqual(expected());
     });
 
-    it("should return null for a points request", async () => {
+    it("should return null for a plot request", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
       const sub = feed.subscribe(raw([key], TimeSpan.seconds(1)));
-      try {
-        const [series] = await loaded(sub, key);
-        expect(sub.timeAt(key, series.alignment)).toBeNull();
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      const [series] = await loaded(sub, key);
+      expect(sub.timeAt(key, series.alignment)).toBeNull();
     });
 
     it("should throw for a channel not in the request", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const sub = feed.subscribe({
         keys: [core.data[0].key],
         limit: { variant: "latest", count: 1 },
       });
-      try {
-        expect(() => sub.timeAt(core.index.key, 0n)).toThrow(UnexpectedError);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      expect(() => sub.timeAt(core.index.key, 0n)).toThrow(UnexpectedError);
     });
   });
 
   describe("update and status", () => {
-    const createStatic = (key: channel.Key): framer.PointsRequest => ({
+    const createStatic = (key: channel.Key): framer.PlotRequest => ({
       keys: [key],
       window: staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8)))),
-      limit: { variant: "points", count: 100, aggregation: "min_max" },
+      limit: { variant: "plot", count: 100, aggregation: "min_max" },
     });
 
     it("should draw held tiles while a zoom's tiles load", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
       const request = createStatic(key);
       const sub = feed.subscribe(request);
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const view = new TimeRange(
-          START.add(TimeSpan.minutes(4)),
-          START.add(TimeSpan.minutes(5)),
-        );
-        sub.update({ ...request, limit: { ...request.limit, view } });
-        const zoomed = sub.value(key);
-        expect(zoomed.series.length).toBeGreaterThan(0);
-        expect(zoomed.status.variant).toBe("loading");
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      const view = new TimeRange(
+        START.add(TimeSpan.minutes(4)),
+        START.add(TimeSpan.minutes(5)),
+      );
+      sub.update({ ...request, limit: { ...request.limit, view } });
+      const zoomed = sub.value(key);
+      expect(zoomed.series.length).toBeGreaterThan(0);
+      expect(zoomed.status.variant).toBe("loading");
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
     });
 
     it("should do nothing for an equal request", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
       const sub = feed.subscribe(createStatic(key));
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const before = sub.value(key).series.series;
-        let changes = 0;
-        sub.onChange(() => changes++);
-        sub.update(createStatic(key));
-        expect(sub.value(key).series.series).toEqual(before);
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(changes).toBe(0);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      const before = sub.value(key).series.series;
+      let changes = 0;
+      sub.onChange(() => changes++);
+      sub.update(createStatic(key));
+      expect(sub.value(key).series.series).toEqual(before);
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(changes).toBe(0);
     });
 
     it("should move stream demand to the keys of a new request", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const [a, b] = [core.index.key, core.data[0].key];
       const sub = feed.subscribe({ keys: [a], limit: { variant: "latest", count: 1 } });
-      try {
-        await expect.poll(() => sub.value(a).status.variant, POLL).toBe("success");
-        sub.update({ keys: [b], limit: { variant: "latest", count: 1 } });
-        expect(() => sub.value(a)).toThrow(`channel ${a} is not in the subscription`);
-        await expect.poll(() => sub.value(b).status.variant, POLL).toBe("success");
-        core.advance(TimeSpan.seconds(1));
-        await expect
-          .poll(() => sub.value(b).series.series.at(-1)?.length, POLL)
-          .toBe(100);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(a).status.variant, POLL).toBe("success");
+      sub.update({ keys: [b], limit: { variant: "latest", count: 1 } });
+      expect(() => sub.value(a)).toThrow(`channel ${a} is not in the subscription`);
+      await expect.poll(() => sub.value(b).status.variant, POLL).toBe("success");
+      core.advance(TimeSpan.seconds(1));
+      await expect
+        .poll(() => sub.value(b).series.series.at(-1)?.length, POLL)
+        .toBe(100);
     });
 
     it.each([Infinity, NaN, -1])("should reject a point count of %s", async (count) => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const request = createStatic(core.data[0].key);
       const invalid = { ...request, limit: { ...request.limit, count } };
       const error = new ValidationError(
-        `points limit count ${count} must be finite and not negative`,
+        `plot limit count ${count} must be finite and at least 0`,
       );
       const sub = feed.subscribe(request);
-      try {
-        expect(() => feed.subscribe(invalid)).toThrow(error);
-        expect(() => sub.update(invalid)).toThrow(error);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      expect(() => feed.subscribe(invalid)).toThrow(error);
+      expect(() => sub.update(invalid)).toThrow(error);
     });
+
+    it.each([Infinity, NaN, 0, -1])(
+      "should reject a points limit with a count of %s",
+      async (count) => {
+        const core = createCore();
+        await using feed = core.openFeed(OPTIONS);
+        const create = (count: number): framer.PointsRequest => ({
+          ...createStatic(core.data[0].key),
+          limit: { variant: "points", count, aggregation: "average" },
+        });
+        const error = new ValidationError(
+          `points limit count ${count} must be finite and at least 1`,
+        );
+        const sub = feed.subscribe(create(1));
+        expect(() => feed.subscribe(create(count))).toThrow(error);
+        expect(() => sub.update(create(count))).toThrow(error);
+      },
+    );
 
     it("should park a channel the Core rejects with its error", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const sub = feed.subscribe(createStatic(99));
-      try {
-        await expect
-          .poll(() => sub.value(99).status, POLL)
-          .toMatchObject({
-            variant: "error",
-            message: "Failed to read channel data",
-            description: "channel 99 not found",
-          });
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(sub.value(99).series.length).toBe(0);
-        expect(sub.value(99).status.variant).toBe("error");
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect
+        .poll(() => sub.value(99).status, POLL)
+        .toMatchObject({
+          variant: "error",
+          message: "Failed to read channel data",
+          description: "channel 99 not found",
+        });
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(sub.value(99).series.length).toBe(0);
+      expect(sub.value(99).status.variant).toBe("error");
     });
   });
 
   describe("onChange", () => {
     it("should call a handler once for a frame of several channels", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.seconds(30);
       const [index, data] = [core.index.key, core.data[0].key];
       const sub = feed.subscribe(raw([index, data], span));
-      try {
-        await settled(core, sub, index, span);
-        await settledData(core, sub, data, span);
-        let calls = 0;
-        sub.onChange(() => calls++);
-        core.advance(TimeSpan.seconds(1));
-        await expect.poll(() => calls, POLL).toBeGreaterThan(0);
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(calls).toBe(1);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await settled(core, sub, index, span);
+      await settledData(core, sub, data, span);
+      let calls = 0;
+      sub.onChange(() => calls++);
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => calls, POLL).toBeGreaterThan(0);
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(calls).toBe(1);
     });
 
     it("should keep the join and later handlers going when one throws", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const span = TimeSpan.seconds(30);
       const key = core.index.key;
       const sub = feed.subscribe(raw([key], span));
@@ -2205,15 +2018,9 @@ describe("Feed.subscribe", () => {
         throw new Error("render failed");
       });
       sub.onChange(() => calls++);
-      const stop = tick(core);
-      try {
-        expectComplete(await settled(core, sub, key, span));
-        expect(calls).toBeGreaterThan(0);
-      } finally {
-        stop();
-        sub.close();
-        await feed.close();
-      }
+      using _ = tick(core);
+      expectComplete(await settled(core, sub, key, span));
+      expect(calls).toBeGreaterThan(0);
     });
   });
 
@@ -2223,33 +2030,28 @@ describe("Feed.subscribe", () => {
 
     it("should drop the samples a history change names, and keep the rest", async () => {
       const core = createCore();
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
       const window = staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(4))));
       const sub = feed.subscribe({
         keys: [key],
         window,
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const before = Array.from(sub.value(key).series) as number[];
-        await historyStreamed(core);
-        const changed = new TimeRange(
-          START.add(TimeSpan.minutes(2)),
-          START.add(TimeSpan.minutes(3)),
-        );
-        core.rewrite(key, changed, 10);
-        await expect
-          .poll(() => (Array.from(sub.value(key).series) as number[])[12_000], POLL)
-          .toBeCloseTo(before[12_000] + 10);
-        const after = Array.from(sub.value(key).series) as number[];
-        expect(after).toHaveLength(before.length);
-        expect(after[0]).toBe(before[0]);
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
+      const before = Array.from(sub.value(key).series) as number[];
+      await historyStreamed(core);
+      const changed = new TimeRange(
+        START.add(TimeSpan.minutes(2)),
+        START.add(TimeSpan.minutes(3)),
+      );
+      core.rewrite(key, changed, 10);
+      await expect
+        .poll(() => (Array.from(sub.value(key).series) as number[])[12_000], POLL)
+        .toBeCloseTo(before[12_000] + 10);
+      const after = Array.from(sub.value(key).series) as number[];
+      expect(after).toHaveLength(before.length);
+      expect(after[0]).toBe(before[0]);
     });
 
     it("should read a block again when a change names it just after the stream left it", async () => {
@@ -2258,31 +2060,26 @@ describe("Feed.subscribe", () => {
         tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
       });
       const core = createCore({ now: end.sub(TimeSpan.milliseconds(500)) });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
       const span = TimeSpan.seconds(30);
       const sub = feed.subscribe(raw([key], span));
-      try {
-        await settledData(core, sub, key, span);
-        await historyStreamed(core);
-        // The stream writes the next block, and the commit point is still in this one.
-        core.advance(TimeSpan.milliseconds(800));
-        await settledData(core, sub, key, span);
-        const before = Array.from(sub.value(key).series) as number[];
-        const changed = end.sub(TimeSpan.seconds(20)).spanRange(TimeSpan.seconds(10));
-        core.rewrite(key, changed, 10);
-        await expect
-          .poll(() => {
-            const after = Array.from(sub.value(key).series) as number[];
-            return after.filter((v, i) => v > before[i] + 9).length;
-          }, POLL)
-          .toBe(1000);
-        expect(sub.value(key).series).toHaveLength(before.length);
-        expect(sub.value(key).status.variant).toBe("success");
-      } finally {
-        sub.close();
-        await feed.close();
-      }
+      await settledData(core, sub, key, span);
+      await historyStreamed(core);
+      // The stream writes the next block, and the commit point is still in this one.
+      core.advance(TimeSpan.milliseconds(800));
+      await settledData(core, sub, key, span);
+      const before = Array.from(sub.value(key).series) as number[];
+      const changed = end.sub(TimeSpan.seconds(20)).spanRange(TimeSpan.seconds(10));
+      core.rewrite(key, changed, 10);
+      await expect
+        .poll(() => {
+          const after = Array.from(sub.value(key).series) as number[];
+          return after.filter((v, i) => v > before[i] + 9).length;
+        }, POLL)
+        .toBe(1000);
+      expect(sub.value(key).series).toHaveLength(before.length);
+      expect(sub.value(key).status.variant).toBe("success");
     });
 
     it.each([
@@ -2291,7 +2088,7 @@ describe("Feed.subscribe", () => {
     ])("should expire the blocks of a channel on %s", async (_, node) => {
       const core = createCore();
       core.node = node;
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
       const window = staticWindow(tiles);
       const load = async (): Promise<number> => {
@@ -2299,7 +2096,7 @@ describe("Feed.subscribe", () => {
         const sub = feed.subscribe({
           keys: [key],
           window,
-          limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+          limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
         });
         try {
           await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
@@ -2308,21 +2105,17 @@ describe("Feed.subscribe", () => {
         }
         return core.reads - reads;
       };
-      try {
-        await listen(core, feed);
-        const reads = await load();
-        expect(reads).toBeGreaterThan(0);
-        expect(await load()).toBe(0);
-        core.advance(TimeSpan.minutes(20));
-        expect(await load()).toBe(reads);
-      } finally {
-        await feed.close();
-      }
+      await listen(core, feed);
+      const reads = await load();
+      expect(reads).toBeGreaterThan(0);
+      expect(await load()).toBe(0);
+      core.advance(TimeSpan.minutes(20));
+      expect(await load()).toBe(reads);
     });
 
     it("should keep signaled blocks past the expiry, and expire calculated ones", async () => {
       const core = createCore({ derived: true });
-      const feed = core.openFeed(OPTIONS);
+      await using feed = core.openFeed(OPTIONS);
       const window = staticWindow(tiles);
       // Returns the Core reads that a subscription to the key's window makes.
       const load = async (key: channel.Key): Promise<number> => {
@@ -2330,7 +2123,7 @@ describe("Feed.subscribe", () => {
         const sub = feed.subscribe({
           keys: [key],
           window,
-          limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+          limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
         });
         try {
           await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
@@ -2341,22 +2134,18 @@ describe("Feed.subscribe", () => {
       };
       const { key: data } = core.data[0];
       const { key: calculated } = core.calculated!;
-      try {
-        // Blocks fetched while history changes stream stay valid until one names them.
-        const reads = await load(data);
-        expect(reads).toBeGreaterThan(0);
-        await historyStreamed(core);
-        core.rewrite(data, tiles, 0);
-        core.rewrite(calculated, tiles, 0);
-        await sleep.sleep(TimeSpan.milliseconds(50));
-        expect(await load(data)).toBe(reads);
-        expect(await load(calculated)).toBe(reads);
-        core.advance(TimeSpan.minutes(20));
-        expect(await load(data)).toBe(0);
-        expect(await load(calculated)).toBe(reads);
-      } finally {
-        await feed.close();
-      }
+      // Blocks fetched while history changes stream stay valid until one names them.
+      const reads = await load(data);
+      expect(reads).toBeGreaterThan(0);
+      await historyStreamed(core);
+      core.rewrite(data, tiles, 0);
+      core.rewrite(calculated, tiles, 0);
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(await load(data)).toBe(reads);
+      expect(await load(calculated)).toBe(reads);
+      core.advance(TimeSpan.minutes(20));
+      expect(await load(data)).toBe(0);
+      expect(await load(calculated)).toBe(reads);
     });
 
     it.each([
@@ -2367,9 +2156,9 @@ describe("Feed.subscribe", () => {
       async (_, count) => {
         // The writer trails the clock, so appends land in blocks the feed read empty.
         const core = createCore({ lag: TimeSpan.minutes(5) });
-        const feed = core.openFeed(OPTIONS);
+        await using feed = core.openFeed(OPTIONS);
         const key = core.data[0].key;
-        const request: framer.PointsRequest = {
+        const request: framer.PlotRequest = {
           keys: [key],
           window: staticWindow(
             new TimeRange(
@@ -2377,7 +2166,7 @@ describe("Feed.subscribe", () => {
               START.add(TimeSpan.minutes(7)),
             ),
           ),
-          limit: { variant: "points", count, aggregation: "min_max" },
+          limit: { variant: "plot", count, aggregation: "min_max" },
         };
         // Returns the samples that a subscription to the window draws.
         const load = async (f: framer.Feed): Promise<number[]> => {
@@ -2391,18 +2180,13 @@ describe("Feed.subscribe", () => {
             sub.close();
           }
         };
-        const fresh = core.openFeed(OPTIONS);
-        try {
-          await listen(core, feed);
-          expect(await load(feed)).toEqual([]);
-          core.advance(TimeSpan.minutes(20));
-          const drawn = await load(fresh);
-          expect(drawn.length).toBeGreaterThan(0);
-          expect(await load(feed)).toEqual(drawn);
-        } finally {
-          await fresh.close();
-          await feed.close();
-        }
+        await using fresh = core.openFeed(OPTIONS);
+        await listen(core, feed);
+        expect(await load(feed)).toEqual([]);
+        core.advance(TimeSpan.minutes(20));
+        const drawn = await load(fresh);
+        expect(drawn.length).toBeGreaterThan(0);
+        expect(await load(feed)).toEqual(drawn);
       },
     );
   });
@@ -2482,7 +2266,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window,
-        limit: { variant: "points", count, aggregation: "min_max" },
+        limit: { variant: "plot", count, aggregation: "min_max" },
       });
       const far = START.add(TimeSpan.hours(9)).spanRange(TimeSpan.seconds(1));
       await expect.poll(() => core.streams(core.historyChange.key), POLL).toBe(true);
@@ -2505,7 +2289,7 @@ describe("Feed.subscribe", () => {
       const request: framer.SubscribeRequest = {
         keys: [key],
         window,
-        limit: { variant: "points", count: 100, aggregation: "min_max" },
+        limit: { variant: "plot", count: 100, aggregation: "min_max" },
       };
       const sub = feed.subscribe(request);
       const fresh = core.openFeed(OPTIONS);

@@ -172,7 +172,7 @@ func (f *factory) buildReadRecords(
 		records = make(map[string]map[string]*readRecord, len(cfg.Topics))
 		groups  []*readGroup
 	)
-	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
@@ -313,11 +313,11 @@ func (t *readTask) open(
 		return nil, errors.Wrap(err, "connecting to cluster")
 	}
 	if t.cfg.StartOffset == StartOffsetNone {
-		if err = t.checkCommitted(pingCtx, cl); err != nil {
+		if err := t.checkCommitted(pingCtx, cl); err != nil {
 			return nil, err
 		}
 	}
-	if err = t.resetGroups(ctx); err != nil {
+	if err := t.resetGroups(ctx); err != nil {
 		return nil, err
 	}
 	// The writer outlives the start command, and a stop lets the run finish its write.
@@ -365,11 +365,7 @@ func (t *readTask) resetGroups(ctx context.Context) error {
 		if g.Virtual {
 			continue
 		}
-		keys := g.Channels
-		if g.Index != 0 {
-			keys = channel.Keys{g.Index}
-		}
-		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, keys...)
+		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, g.Channels...)
 		if err != nil {
 			return err
 		}
@@ -440,9 +436,9 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 		timeGroups []channel.Keys
 	)
 	for _, g := range t.groups {
-		g.keys = g.Keys()
+		g.keys = g.Channels
 		keys = append(keys, g.keys...)
-		if g.Index == 0 && !g.Virtual {
+		if !g.Virtual {
 			timeGroups = append(timeGroups, g.Channels)
 		}
 	}
@@ -452,8 +448,8 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 	}
 	w, err := t.factoryCfg.Framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
-			Name: t.task.Name,
-			Key:  t.task.Key.String(),
+			Name:   t.task.Name,
+			Source: framer.SubjectReference(t.task.ResourceID()),
 		},
 		Keys:              keys,
 		TimeGroups:        timeGroups,

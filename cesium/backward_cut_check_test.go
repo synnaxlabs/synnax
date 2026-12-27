@@ -61,18 +61,12 @@ var _ = Describe(
 						stamps[j] = telem.TimeStamp(start + j)
 						values[j] = first + float64(j)
 					}
-					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: keys,
-						Clock:    idx,
-						Start:    telem.TimeStamp(start),
-						Types:    types,
-					}))
-					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					fr := telem.MultiFrame(keys, []telem.Series{
 						telem.NewSeries(stamps),
 						telem.NewSeries(values),
-					}), nil))
-					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close(ctx)).To(Succeed())
+					})
+					Expect(commitOn(ctx, db, idx, telem.TimeStamp(start), types, fr)).
+						To(Succeed())
 				}
 				write(ctx, 10, 0)
 				write(ctx, 30, 100)

@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -101,9 +102,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: s.indexes.all(),
-		References: []gorp.Reference[Key, *ICD]{
+		References: append(
+			s.indexes.references(),
 			newEnumerationReference(cfg.Enumeration),
-		},
+		),
 		OnTargetSet: map[string]func(context.Context, gorp.Tx, *ICD) error{
 			"enumeration": s.dropRemovedWords(cfg.Enumeration),
 		},
@@ -162,7 +164,21 @@ func (s *Service) OnAction(
 
 // NewWriter opens a Writer that creates, edits, and deletes ICDs in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
-	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
+	return Writer{
+		tx:         tx,
+		table:      s.table,
+		named:      s.indexes.named(s.table),
+		dispatcher: s.state.Dispatcher(),
+	}
+}
+
+// NumberDuplicateNames gives a free name to each stored ICD whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of ICDs.

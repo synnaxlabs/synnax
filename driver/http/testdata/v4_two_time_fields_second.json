@@ -1,0 +1,113 @@
+{
+  "channels": [
+    {
+      "key": 2,
+      "name": "temperature",
+      "data_type": "float64"
+    }
+  ],
+  "config": {
+    "key": "00000000-0000-0000-0000-000000000001",
+    "auto_start": false,
+    "data_saving_disabled": false,
+    "rate": 1,
+    "endpoints": [
+      {
+        "key": "status",
+        "disabled": false,
+        "icd": "00000000-0000-0000-0000-000000000002",
+        "request": {
+          "message": "00000000-0000-0000-0000-000000000003",
+          "bindings": []
+        },
+        "messages": [
+          {
+            "message": "00000000-0000-0000-0000-000000000004",
+            "time": "00000000-0000-0000-0000-000000000005",
+            "bindings": [
+              {
+                "field": "00000000-0000-0000-0000-000000000006",
+                "channel": 2
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "nan_fill_enabled": false
+  },
+  "description": "The task that the upgrade creates beside the HTTP v4 read task of v0.62.1 in v4_two_time_fields.json: it reads the field that received times.",
+  "icds": [
+    {
+      "key": "00000000-0000-0000-0000-000000000002",
+      "name": "Plant status",
+      "messages": [
+        {
+          "key": "00000000-0000-0000-0000-000000000003",
+          "name": "GET /api/status",
+          "payload": {
+            "format": "text",
+            "delimiter": ",",
+            "prefix": "",
+            "fields": []
+          },
+          "replies": ["00000000-0000-0000-0000-000000000004"],
+          "http": {
+            "method": "GET",
+            "path": "/api/status",
+            "parameters": [],
+            "idempotent": true
+          }
+        },
+        {
+          "key": "00000000-0000-0000-0000-000000000004",
+          "name": "GET /api/status response",
+          "payload": {
+            "format": "json",
+            "fields": [
+              {
+                "type": "timestamp",
+                "key": "00000000-0000-0000-0000-000000000007",
+                "name": "sent",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/sent",
+                "time_format": "unix_sec"
+              },
+              {
+                "type": "float",
+                "key": "00000000-0000-0000-0000-000000000008",
+                "name": "pressure",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/pressure"
+              },
+              {
+                "type": "timestamp",
+                "key": "00000000-0000-0000-0000-000000000005",
+                "name": "received",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/received",
+                "time_format": "iso8601"
+              },
+              {
+                "type": "float",
+                "key": "00000000-0000-0000-0000-000000000006",
+                "name": "temperature",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/temperature"
+              }
+            ]
+          },
+          "replies": []
+        }
+      ]
+    }
+  ]
+}

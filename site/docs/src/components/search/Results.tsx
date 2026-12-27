@@ -47,6 +47,7 @@ const ICONS: Record<string, Icon.ReactElement> = {
   ...Nav.SECTION_ICONS,
   blog: <Icon.Guide />,
   releases: <Icon.Release />,
+  "allen-bradley": <Icon.Logo.Rockwell />,
   ni: <Icon.Logo.NI />,
   labjack: <Icon.Logo.LabJack />,
   modbus: <Icon.Logo.Modbus />,
@@ -159,7 +160,7 @@ const SUGGESTED: result.Result[] = [
   {
     key: "suggested-visualize",
     title: "Visualize",
-    excerpt: "Build line plots, schematics, tables, and logs",
+    excerpt: "Build line plots, schematics, tables, logs, and video views",
     href: "/reference/visualize",
     ancestors: ["visualize"],
   },

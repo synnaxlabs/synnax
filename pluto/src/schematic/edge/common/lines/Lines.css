@@ -19,6 +19,23 @@
     pointer-events: none;
 }
 
+/* A lens fades a line by its ink, as every line shares one drawing. Only the element
+   that sets an ink eases it: WebKit runs the eases of a parent and a child that inherits
+   from it one after the other. No lens applies while the schematic is edited. */
+.pluto-schematic:not(.lyra--editable) .pluto-lines {
+    & [color] {
+        transition: color 160ms ease-out;
+    }
+
+    & [stroke] {
+        transition: stroke 160ms ease-out;
+    }
+
+    & [style] {
+        transition: fill 160ms ease-out;
+    }
+}
+
 .pluto-lines__core {
     stroke: var(--pluto-gray-l0);
 }

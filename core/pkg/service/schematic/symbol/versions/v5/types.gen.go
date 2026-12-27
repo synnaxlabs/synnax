@@ -17,9 +17,10 @@ import (
 	"reflect"
 	"strconv"
 
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v4"
 	"github.com/synnaxlabs/x/errors"
@@ -1698,6 +1699,8 @@ type Symbol struct {
 	Data Spec `json:"data" msgpack:"data"`
 	// Group is the group the symbol sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the symbol. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Uses are the schematics that use the symbol and that the caller can read, filled
 	// only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`

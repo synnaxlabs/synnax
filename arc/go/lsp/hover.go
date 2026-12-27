@@ -44,6 +44,39 @@ func intTypeDoc(name, desc, rng string) string {
 	).Render()
 }
 
+// pathHover returns the hover of the dotted name p at pos in scope, a channel or a
+// member of an imported module. It returns false when the word at pos hovers instead. A
+// segment alone names neither.
+func (s *Server) pathHover(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	pos protocol.Position,
+	p pathToken,
+) (*protocol.Hover, bool) {
+	if h := s.channelHover(ctx, scope, p.name); h != nil {
+		return h, true
+	}
+	name := p.prefixAt(pos)
+	if member := copyMember(ctx, scope, name); member != nil {
+		return &protocol.Hover{
+			Contents: &protocol.MarkupContent{
+				Kind:  protocol.MarkupKindMarkdown,
+				Value: s.symbolHover(member, name.String()),
+			},
+		}, true
+	}
+	// Only a call knows the member, so each segment hovers the parameter.
+	if param := scope.BodyInput(p.name); param != nil {
+		return &protocol.Hover{
+			Contents: &protocol.MarkupContent{
+				Kind:  protocol.MarkupKindMarkdown,
+				Value: s.symbolHover(param, ""),
+			},
+		}, true
+	}
+	return nil, p.name.Quoted || !importsModule(ctx, scope, p.name.Head)
+}
+
 func (s *Server) Hover(
 	ctx context.Context,
 	params *protocol.HoverParams,
@@ -59,33 +92,13 @@ func (s *Server) Hover(
 	}
 
 	displayContent := d.displayContent()
-	// A dotted name is a channel or a member of an imported module, which the word
-	// hovers. A segment alone names neither.
 	if p, ok := d.pathAt(params.Position); ok {
-		scope := s.hoverScope(d, params.Position)
-		if h := s.channelHover(ctx, scope, p.name); h != nil {
+		scope, err := s.hoverScope(ctx, d, params.Position)
+		if err != nil {
+			return nil, err
+		}
+		if h, done := s.pathHover(ctx, scope, params.Position, p); done {
 			return h, nil
-		}
-		name := p.prefixAt(params.Position)
-		if member := copyMember(ctx, scope, name); member != nil {
-			return &protocol.Hover{
-				Contents: &protocol.MarkupContent{
-					Kind:  protocol.MarkupKindMarkdown,
-					Value: s.symbolHover(member, name.String()),
-				},
-			}, nil
-		}
-		// Only a call knows the member, so each segment hovers the parameter.
-		if param := scope.BodyInput(p.name); param != nil {
-			return &protocol.Hover{
-				Contents: &protocol.MarkupContent{
-					Kind:  protocol.MarkupKindMarkdown,
-					Value: s.symbolHover(param, ""),
-				},
-			}, nil
-		}
-		if p.name.Quoted || !importsModule(ctx, scope, p.name.Head) {
-			return nil, nil
 		}
 	}
 
@@ -93,13 +106,15 @@ func (s *Server) Hover(
 	if operator != "" {
 		contents := s.getOperatorHoverContents(operator)
 		if contents != "" {
-			return &protocol.Hover{
-				Contents: &protocol.MarkupContent{
-					Kind:  protocol.MarkupKindMarkdown,
-					Value: contents,
-				},
-			}, nil
+			return markdownHover(contents), nil
 		}
+	}
+
+	if param, argument := d.argumentAt(ctx, params.Position); argument {
+		if param == nil {
+			return nil, nil
+		}
+		return markdownHover(s.symbolHover(param, "")), nil
 	}
 
 	word := d.getWordAtPosition(params.Position)
@@ -112,9 +127,34 @@ func (s *Server) Hover(
 		return nil, nil
 	}
 
+	contents, err := s.wordHover(ctx, d, params.Position, displayContent, word)
+	if err != nil || contents == "" {
+		return nil, err
+	}
+	return markdownHover(contents), nil
+}
+
+// markdownHover returns the hover that shows contents, which is Markdown.
+func markdownHover(contents string) *protocol.Hover {
+	return &protocol.Hover{
+		Contents: &protocol.MarkupContent{
+			Kind:  protocol.MarkupKindMarkdown,
+			Value: contents,
+		},
+	}
+}
+
+// wordHover returns the hover contents of word, the word at position of d in content,
+// or "" when it names nothing known.
+func (s *Server) wordHover(
+	ctx context.Context,
+	d *document,
+	position protocol.Position,
+	content, word string,
+) (string, error) {
 	qualifiedWord := lsp.GetQualifiedPrefixWordAtPosition(
-		displayContent,
-		params.Position,
+		content,
+		position,
 		d.wordChars,
 	)
 	var contents string
@@ -125,27 +165,15 @@ func (s *Server) Hover(
 		contents = s.getHoverContents(word)
 	}
 	if contents == "" {
-		var scopeAtCursor *symbol.Symbol
-		if d.IR.Symbols != nil {
-			scopeAtCursor = d.findScopeAtPosition(params.Position)
-		} else {
-			scopeAtCursor = s.cfg.NewRoot()
+		scope, err := s.hoverScope(ctx, d, position)
+		if err != nil {
+			return "", err
 		}
 		contents = s.getUserSymbolHover(
-			ctx, scopeAtCursor, qualifiedWord, d.calleeAt(params.Position),
+			ctx, scope, qualifiedWord, d.calleeAt(position),
 		)
 	}
-
-	if contents == "" {
-		return nil, nil
-	}
-
-	return &protocol.Hover{
-		Contents: &protocol.MarkupContent{
-			Kind:  protocol.MarkupKindMarkdown,
-			Value: contents,
-		},
-	}, nil
+	return contents, nil
 }
 
 var operators = []string{
@@ -598,12 +626,17 @@ func variableTypeDetail(sym *symbol.Symbol) string {
 	}
 }
 
-// hoverScope returns the scope at pos, or a new root for a document with no symbols.
-func (s *Server) hoverScope(d *document, pos protocol.Position) *symbol.Symbol {
+// hoverScope returns the scope at pos, or the root of a document with no symbols.
+func (s *Server) hoverScope(
+	ctx context.Context,
+	d *document,
+	pos protocol.Position,
+) (*symbol.Symbol, error) {
 	if d.IR.Symbols != nil {
-		return d.findScopeAtPosition(pos)
+		return d.findScopeAtPosition(pos), nil
 	}
-	return s.cfg.NewRoot()
+	root, _, err := s.documentRoot(ctx, d.URI)
+	return root, err
 }
 
 // channelHover returns the hover of the channel that n names in scope, or nil when n

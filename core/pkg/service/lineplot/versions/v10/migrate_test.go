@@ -28,7 +28,10 @@ func fixed(c xcolor.Color) color.Ref {
 	return color.Ref{Variant: color.FixedRef{Value: c}}
 }
 
-func fixedHex(hex string) color.Ref { return fixed(MustSucceed(xcolor.Parse(hex))) }
+func fixedHex(hex string) color.Ref {
+	GinkgoHelper()
+	return fixed(MustSucceed(xcolor.Parse(hex)))
+}
 
 var alphaEntries = []TableEntry{
 	Entry("a transparent alpha", 0.0, uint8(0)),

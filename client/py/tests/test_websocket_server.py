@@ -24,11 +24,12 @@ class TestServerClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         created = client.websocket.servers.create(new_websocket_server(rack))
+        name = f"Renamed {uuid4()}"
         client.websocket.servers.dispatch(
             created.key,
             [
                 websocket.server.set(
-                    websocket.server.SetPayload(path=["name"], value="R")
+                    websocket.server.SetPayload(path=["name"], value=name)
                 ),
                 websocket.server.set(
                     websocket.server.SetPayload(path=["path"], value="/stream")
@@ -39,7 +40,7 @@ class TestServerClient:
             ],
         )
         stored = client.websocket.servers.retrieve(created.key)
-        assert stored.name == "R"
+        assert stored.name == name
         assert stored.path == "/stream"
         assert stored.max_message_size == 4096
         assert stored.address == net.Address(host="feed.example.com")
@@ -64,7 +65,7 @@ class TestServerClient:
 
     def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the channels that deploys made, with their keys as they are."""
-        _, y, cmd = create_channels(client)
+        y, cmd = create_channels(client)
         created = client.websocket.servers.create(new_websocket_server(rack))
         reads: dict[str, JsonValue] = {"a#m": {"channels": {"/y": y.key}}}
         writes: dict[str, JsonValue] = {"t#f": {"channel": cmd.key}}
@@ -87,7 +88,7 @@ class TestServerClient:
 
     def test_create_connection(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the transport, path, query, login, and headers of a server."""
-        token = client.secrets.create(name="Feed token", value="abc").key
+        token = client.secrets.create(name=f"Feed token {uuid4()}", value="abc").key
         server = new_websocket_server(rack)
         server.transport = sy.tls.PlaintextTransport()
         server.path = "/stream"

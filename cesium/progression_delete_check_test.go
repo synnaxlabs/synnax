@@ -86,18 +86,11 @@ var _ = Describe("A delete during an encode try", func() {
 		)
 		write := func(stamps []telem.TimeStamp) {
 			GinkgoHelper()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    stamps[0],
-				Types:    types,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			fr := telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeries(stamps),
 				telem.NewSeries(make([]int64, len(stamps))),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			})
+			Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).To(Succeed())
 		}
 		r := rand.New(rand.NewPCG(3, 4))
 		stamps := make([]telem.TimeStamp, irregular+regular)

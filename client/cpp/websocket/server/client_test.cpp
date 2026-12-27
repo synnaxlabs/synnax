@@ -18,7 +18,7 @@ namespace {
 Server feed_server(const rack::Key rack) {
     return Server{
         .rack = rack,
-        .name = "Feed",
+        .name = make_unique_name("Feed"),
         .address = x::net::Address{.host = "feed.local", .port = 4001},
     };
 }
@@ -46,7 +46,7 @@ TEST(Client, CreatesServer) {
     );
     ASSERT_EQ(servers.size(), 1);
     ASSERT_EQ(servers[0].key, srv.key);
-    ASSERT_EQ(servers[0].name, "Feed");
+    ASSERT_EQ(servers[0].name, srv.name);
     ASSERT_EQ(servers[0].address.host, "feed.local");
     ASSERT_EQ(servers[0].address.port, 4001);
 }
@@ -61,7 +61,7 @@ TEST(Client, RetrievesServerByKey) {
     const auto got = ASSERT_NIL_P(client.websocket.servers.retrieve(srv.key));
     ASSERT_EQ(got.key, srv.key);
     ASSERT_EQ(got.rack, r.key);
-    ASSERT_EQ(got.name, "Feed");
+    ASSERT_EQ(got.name, srv.name);
 }
 
 /// @brief it should refuse a server that has no name.

@@ -12,19 +12,52 @@ package cesium
 import (
 	"bytes"
 	"io"
+	"math/rand/v2"
 	"os"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 )
+
+// rootConfig configures the files and the state of the root of a DB, for its open and
+// for a repair of it.
+type rootConfig struct {
+	fs        xfs.FS
+	metaCodec encoding.Codec
+	clock     xtime.Clock
+	random    rand.Source
+	executor  func(f func())
+	// steps runs each step of the owners of the DB. It is nil without WithExecutor, so
+	// that each owner runs its steps on its own goroutine.
+	steps func(f func())
+	// identity is the database identity that the caller holds, or 0 when it holds none.
+	identity uint64
+	// identityStore has the caller store the identity that Open draws.
+	identityStore func(id uint64) error
+	// logFileSize is the size of each new log file.
+	logFileSize int64
+	// logDeleteReserve is the delete reserve of each log file.
+	logDeleteReserve int64
+	// fileSize is the size cap of a segment file.
+	fileSize telem.Size
+	// threshold is GCConfig.Threshold.
+	threshold float32
+	// version0Room returns the free space that a copy of an old data file may use. It
+	// is nil without WithVersion0Rewritable.
+	version0Room func() telem.Size
+}
 
 // recovery reads a root on the pointer log: the newest head that passes its checks,
 // then every log entry after it, in log order.
@@ -86,7 +119,7 @@ func (r *recovery) list() (old bool, err error) {
 	for _, info := range infos {
 		name := info.Name()
 		if info.IsDir() {
-			if _, err := dirNameToKey(name); err != nil {
+			if _, ok := names.ParseDir(name); !ok {
 				continue
 			}
 			if ok, err := r.fs.Exists(name + "/" + meta.File); err != nil {
@@ -96,26 +129,15 @@ func (r *recovery) list() (old bool, err error) {
 			}
 			continue
 		}
-		if g, ok := numberOf(name, ".head"); ok {
+		if g, ok := names.ParseNumber(name, ".head"); ok {
 			r.heads = append(r.heads, g)
-		} else if g, ok := numberOf(name, ".log"); ok {
+		} else if g, ok := names.ParseNumber(name, ".log"); ok {
 			r.logs = append(r.logs, g)
 		}
 	}
 	slices.Sort(r.heads)
 	slices.Sort(r.logs)
 	return old, nil
-}
-
-// numberOf parses the number of a file named by 16 hex digits and suffix: the
-// generation of a head or a log, or the identity of a segment.
-func numberOf(name, suffix string) (uint64, bool) {
-	hex, ok := strings.CutSuffix(name, suffix)
-	if !ok || len(hex) != 16 {
-		return 0, false
-	}
-	g, err := strconv.ParseUint(hex, 16, 64)
-	return g, err == nil
 }
 
 // newest returns the last of the sorted generations gs, or 0 when there is none.
@@ -242,12 +264,12 @@ func (r *recovery) dataFile() (string, error) {
 	for _, info := range infos {
 		name := info.Name()
 		if !info.IsDir() {
-			if _, ok := numberOf(name, ".part"); ok {
+			if _, ok := names.ParseNumber(name, ".part"); ok {
 				return name, nil
 			}
 			continue
 		}
-		if _, err = dirNameToKey(name); err != nil {
+		if _, ok := names.ParseDir(name); !ok {
 			continue
 		}
 		files, err := r.fs.List(name)
@@ -255,7 +277,7 @@ func (r *recovery) dataFile() (string, error) {
 			return "", err
 		}
 		for _, file := range files {
-			if segmentFile(file.Name()) {
+			if names.IsSegmentOrCheck(file.Name()) {
 				return name + "/" + file.Name(), nil
 			}
 		}
@@ -1269,4 +1291,65 @@ func (r *recovery) next() (uint32, error) {
 	}
 	r.gen, r.first, r.logHeader, r.size = gen, h.Sequence, h, r.logSize
 	return h.CRC(), nil
+}
+
+// stateConfig returns the config of the state of the root of cfg, without the hooks of
+// its owner.
+func stateConfig(cfg *rootConfig) state.Config {
+	return state.Config{
+		Versions: set.New[uint16](
+			0, segment.RawVersion, segment.ProgressionVersion, segment.KeyframeVersion,
+		),
+		Version:    segment.VersionOf,
+		Threshold:  cfg.threshold,
+		Block:      segment.BlockSize,
+		EntryLimit: log.EntryLimitAt(cfg.logDeleteReserve),
+		Executor:   cfg.steps,
+		Bounds:     state.Bounds{Length: int64(cfg.fileSize)},
+		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(cfg.clock.Now()) },
+
+		Version0Rewritable: cfg.version0Room != nil,
+	}
+}
+
+// create removes the head and log files that a cut-short create left in the root of r,
+// and draws the identity of a new database.
+func (r *recovery) create(cfg *rootConfig) error {
+	for _, g := range r.heads {
+		if err := cfg.fs.Remove(checkpoint.Name(g)); err != nil {
+			return err
+		}
+	}
+	for _, g := range r.logs {
+		if err := cfg.fs.Remove(log.Name(g)); err != nil {
+			return err
+		}
+	}
+	if err := cfg.fs.SyncDir(""); err != nil {
+		return err
+	}
+	db := cfg.random.Uint64()
+	for db == 0 {
+		db = cfg.random.Uint64()
+	}
+	r.db, r.head = db, checkpoint.Header{DB: db, Generation: 1}
+	r.parts = &checkpoint.Index{}
+	return nil
+}
+
+// commit has the caller store the identity that create drew, then writes snapshot, the
+// state of the new database, as head 1 over the file of log 1, whose header the log
+// writes at its start.
+func (r *recovery) commit(cfg *rootConfig, snapshot *state.Snapshot) error {
+	if err := log.Prepare(cfg.fs, 1, cfg.logFileSize); err != nil {
+		return err
+	}
+	if err := cfg.identityStore(r.db); err != nil {
+		return err
+	}
+	if err := checkpoint.Write(cfg.fs, r.db, 1, snapshot); err != nil {
+		return err
+	}
+	r.heads, r.logs = []uint64{1}, []uint64{1}
+	return nil
 }

@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Endpoint", func() {
-	DescribeTable("Should report a bad header or query parameter at its path",
+var _ = Describe("Inline endpoint", func() {
+	DescribeTable("Should report a bad staged header or query parameter at its path",
 		func(v interface{ Validate() error }, path string) {
 			Expect(v.Validate()).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -27,22 +27,22 @@ var _ = Describe("Endpoint", func() {
 		},
 		Entry(
 			"a read endpoint header with no name",
-			v5.ReadEndpoint{Headers: []http.Header{{Value: "1"}}},
+			v5.InlineEndpoint{Headers: []http.Header{{Value: "1"}}},
 			"headers.0.name",
 		),
 		Entry(
 			"a read endpoint query parameter with no name",
-			v5.ReadEndpoint{QueryParams: []http.QueryParam{{Value: "1"}}},
+			v5.InlineEndpoint{QueryParams: []http.QueryParam{{Value: "1"}}},
 			"query_params.0.parameter",
 		),
 		Entry(
 			"a write endpoint header value with a line break",
-			v5.WriteEndpoint{Headers: []http.Header{{Name: "A", Value: "a\nb"}}},
+			v5.InlineWriteEndpoint{Headers: []http.Header{{Name: "A", Value: "a\nb"}}},
 			"headers.0.value",
 		),
 		Entry(
 			"a write endpoint query parameter with no name",
-			v5.WriteEndpoint{QueryParams: []http.QueryParam{{Value: "1"}}},
+			v5.InlineWriteEndpoint{QueryParams: []http.QueryParam{{Value: "1"}}},
 			"query_params.0.parameter",
 		),
 	)

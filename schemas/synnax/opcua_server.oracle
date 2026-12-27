@@ -10,6 +10,7 @@
 import "schemas/synnax/certificate"
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
@@ -199,7 +200,7 @@ Read struct {
         @doc value         "is the channel that holds the samples of the node."
         @ref direction     write
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
 
@@ -223,7 +224,7 @@ Write struct {
         @doc value         "is the channel that commands the node."
         @ref direction     read
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
 
@@ -281,7 +282,9 @@ Server struct {
         @doc value         "is a human-readable name for the server."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sibling     project
         @index sorted
+        @index space       "device"
         @patch
         @search
         @validate required
@@ -317,6 +320,17 @@ Server struct {
         @patch
         @ref kind      place
         @ref on_delete detach
+    }
+    project    project.Key? {
+        @cpp omit
+        @doc value     """
+            is the project that holds the server. Absent when the server is global.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
@@ -391,14 +405,19 @@ Where filter Server {
     key
     name
     rack
-    groups  group.Key[] {
+    groups   group.Key[]   {
         @cpp omit
         @doc value "matches the servers in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @cpp omit
         @doc value "matches the servers in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the servers in any of the given projects."
+        @pb omit
     }
 
     @doc value         "is a filter that selects OPC UA servers."

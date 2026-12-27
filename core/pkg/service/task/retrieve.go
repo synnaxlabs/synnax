@@ -11,11 +11,11 @@ package task
 
 import (
 	"context"
-	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -70,16 +70,25 @@ func MatchKeys(keys ...Key) Filter {
 }
 
 // MatchRacks returns a filter for tasks whose Rack matches any of the provided values.
-// A draft on no rack matches the value 0.
 func MatchRacks(vals ...rack.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Task] {
-		if !slices.Contains(vals, 0) {
-			return r.indexes.rack.Filter(vals...)
-		}
-		return gorp.Or(
-			r.indexes.rack.Filter(vals...),
-			r.indexes.rack.FilterHolding(false),
-		)
+		return r.indexes.rack.Filter(vals...)
+	}
+}
+
+// MatchOnRack returns a filter for tasks on a rack when on is true, and for drafts on
+// no rack when on is false.
+func MatchOnRack(on bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
+		return r.indexes.rack.FilterHolding(on)
+	}
+}
+
+// MatchProjects returns a filter for tasks whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
+		return r.indexes.project.Filter(vals...)
 	}
 }
 

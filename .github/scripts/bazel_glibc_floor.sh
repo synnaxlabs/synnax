@@ -38,8 +38,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
-docker login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin <<< "${GH_TOKEN:?}"
-docker pull --quiet "$image"
+TOKEN=${GH_TOKEN:?} "$(dirname "$0")/registry_login.sh" ghcr.io "${GITHUB_ACTOR:?}"
+# The registry drops pulls at times too.
+for attempt in 1 2 3 4 5; do
+    docker pull --quiet "$image" && break
+    if [ "$attempt" = 5 ]; then
+        echo "::error::Could not pull $image after 5 attempts."
+        exit 1
+    fi
+    sleep $((attempt * 10))
+done
 # The image joins every action key, so the remote cache never serves a tool that a host
 # build linked against a newer glibc, or an LTO object from another GCC. NI Linux
 # Real-Time ships an older libstdc++ than GCC 13, so binaries link libstdc++ and libgcc

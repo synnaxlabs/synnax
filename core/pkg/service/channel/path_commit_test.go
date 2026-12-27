@@ -38,6 +38,7 @@ var _ = Describe("Paths across a commit", func() {
 		svc    *channel.Service
 	}
 	open := func(ctx SpecContext) paused {
+		GinkgoHelper()
 		owned := DeferClose(storagetestutil.OpenLayer(ctx))
 		kv := &pausingKV{DB: owned.KV}
 		gdb := gorp.Wrap(

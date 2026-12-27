@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -88,21 +89,21 @@ func (l *ckClocksLog) append(e *log.Entry) {
 }
 
 // ckClocksOpen opens and runs a state whose head holds ckClocksKey with a segment of
-// clock 9, one of clock 4, and another of clock 9.
-func ckClocksOpen(ctx context.Context) *state.State {
+// clock 9, one of clock 4, and another of clock 9, and then more.
+func ckClocksOpen(ctx context.Context, more ...state.Segment) *state.State {
 	GinkgoHelper()
-	segs := []state.Segment{
+	segs := append([]state.Segment{
 		ckClocksSegment(1, 9, 100),
 		ckClocksSegment(2, 4, 200),
 		ckClocksSegment(3, 9, 300),
-	}
+	}, more...)
 	l := &ckClocksLog{
 		entries: make(chan []log.Record, 64),
 		failed:  make(chan error, 1),
 	}
 	s := MustSucceed(state.Open(state.Config{
 		Versions: set.New[uint16](1),
-		Version:  1,
+		Version:  testutil.Version(1),
 		Append:   l.append,
 		Executor: func(f func()) { f() },
 		OnHead:   func(uint64, *state.Snapshot) {},
@@ -238,4 +239,53 @@ var _ = Describe("Clocks of a key", func() {
 			Expect(held.Clocks()).To(Equal([]uint32{2, 4, 9}))
 		},
 	)
+})
+
+var _ = Describe("Variable types of a key", func() {
+	text := func(id uint64, first telem.TimeStamp) state.Segment {
+		seg := ckClocksSegment(id, 9, first)
+		seg.DataType = uint8(telem.CodeOf(telem.StringT))
+		return seg
+	}
+
+	DescribeTable("Should report a segment of a variable type beside any other",
+		func(expected bool, segs ...state.Segment) {
+			Expect(
+				state.NewChannel(ckClocksKey, segs...).Variable(),
+			).To(Equal(expected))
+		},
+		Entry("no segment", false),
+		Entry("a fixed type", false, ckClocksSegment(1, 9, 100)),
+		Entry("a variable type", true, text(1, 100)),
+		Entry("a variable type, then a fixed one", true,
+			text(1, 100), ckClocksSegment(2, 9, 200)),
+		Entry("a fixed type, then a variable one", true,
+			ckClocksSegment(1, 9, 100), text(2, 200)),
+	)
+
+	It("Should report a variable type that the state opens with", func() {
+		s := ckClocksOpen(context.Background(), text(4, 400))
+		Expect(s.Channel(ckClocksKey).Variable()).To(BeTrue())
+	})
+
+	It("Should follow the segments of a writer of a variable type", func() {
+		ctx := context.Background()
+		s := ckClocksOpen(ctx)
+		held := s.Channel(ckClocksKey)
+		Expect(held.Variable()).To(BeFalse())
+		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
+			Keys: []state.WriterKey{{
+				Key: ckClocksKey, DataType: uint8(telem.CodeOf(telem.StringT)),
+			}},
+			Clock:   9,
+			Start:   1000,
+			Bounded: true,
+		}))
+		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+		MustSucceed(w.NewSegment(ckClocksKey))
+		Expect(s.Channel(ckClocksKey).Variable()).To(BeTrue())
+		Expect(held.Variable()).To(BeFalse())
+		MustSucceed2(w.TakeBack())
+		Expect(s.Channel(ckClocksKey).Variable()).To(BeFalse())
+	})
 })

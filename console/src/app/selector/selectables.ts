@@ -13,6 +13,7 @@ import { Log } from "@/feature/log";
 import { Schematic } from "@/feature/schematic";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
+import { Video } from "@/feature/video";
 import type { Selector } from "@/platform/selector";
 
 export const VIS_SELECTABLES: Selector.Selectable[] = [
@@ -20,10 +21,19 @@ export const VIS_SELECTABLES: Selector.Selectable[] = [
   ...Schematic.SELECTABLES,
   ...Log.SELECTABLES,
   ...Table.SELECTABLES,
+  ...Video.SELECTABLES,
 ];
 
+const VIS_SECTION: Selector.Section = {
+  key: "visualization",
+  selectables: VIS_SELECTABLES,
+};
+
+/** The one section of the picker that offers only visualizations. */
+export const VIS_SECTIONS: Selector.Section[] = [VIS_SECTION];
+
 export const SECTIONS: Selector.Section[] = [
-  { key: "visualization", title: "Visualization", selectables: VIS_SELECTABLES },
+  { ...VIS_SECTION, title: "Visualization" },
   { key: "automation", title: "Automation", selectables: Arc.SELECTABLES },
   { ...Task.SECTION, title: "Tasks" },
 ];

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -18,6 +19,8 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/loop/loop.h"
+#include "x/cpp/loop/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -964,6 +967,205 @@ TEST_F(SourceClaimTest, testUnarySourceClearsFrameOnTemporaryError) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief a polled task on a device that can restart while no request runs, on a fake
+/// clock.
+class DeviceRestartTest : public SourceClaimTest {
+protected:
+    const x::loop::HostClock clock = x::loop::fake_clock();
+    const std::shared_ptr<device::Mock> mock = std::make_shared<device::Mock>();
+    x::telem::Frame fr{0};
+    /// @brief when the timer of the device started.
+    hs_clock::time_point booted = this->clock.steady();
+    /// @brief the number of settings that one apply writes.
+    size_t settings = 0;
+
+    /// @brief starts a source on a device that has been up for uptime.
+    std::unique_ptr<UnarySource> start(const x::telem::TimeSpan uptime) {
+        this->parse_config(false);
+        this->clock.sleep(uptime);
+        this->mock->read_values = {{"AIN0", 1.5}};
+        this->mock->timer_ticks = [this] {
+            const auto up = x::telem::TimeSpan(this->clock.steady() - this->booted);
+            return static_cast<std::uint32_t>(
+                up.nanoseconds() / device::TIMER_TICK.nanoseconds()
+            );
+        };
+        this->devs->dev = this->mock;
+        auto source = std::make_unique<UnarySource>(
+            this->devs,
+            std::move(*this->cfg),
+            this->clock
+        );
+        EXPECT_NIL(source->start("start_cmd", this->cancel));
+        this->settings = this->mock->write_count();
+        EXPECT_GT(this->settings, 0);
+        return source;
+    }
+
+    /// @brief restarts the device, and lets gap pass after its timer starts.
+    void restart_device(const x::telem::TimeSpan gap) {
+        this->clock.sleep(600 * x::telem::MILLISECOND);
+        this->booted = this->clock.steady();
+        this->clock.sleep(gap);
+    }
+
+    /// @brief expects a read that writes both samples of a stream period.
+    common::ReadResult expect_samples(UnarySource &source) {
+        this->fr.clear();
+        auto res = read_once(source, this->fr);
+        EXPECT_NIL(res.error);
+        EXPECT_EQ(this->fr.size(), 1);
+        if (!this->fr.empty()) { EXPECT_EQ(this->fr.series->at(0).size(), 2); }
+        return res;
+    }
+
+    /// @brief expects a read that finds the restart: it writes no samples and sends the
+    /// settings again. Later reads write samples, and warn until the task stops.
+    void expect_recovers(UnarySource &source) {
+        this->fr.clear();
+        const auto res = read_once(source, this->fr);
+        ASSERT_NIL(res.error);
+        EXPECT_TRUE(this->fr.empty());
+        EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
+        for (int i = 0; i < 2; ++i)
+            EXPECT_EQ(this->expect_samples(source).warning.message, "Device restarted");
+        EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
+        EXPECT_EQ(this->devs->acquire_call_count, 1);
+    }
+};
+
+/// @brief it should apply the settings again, and drop the samples read without them,
+/// when the timer of the device falls back with no read error.
+TEST_F(DeviceRestartTest, testLowerCount) {
+    const auto source = this->start(x::telem::HOUR);
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_recovers(*source);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should find a restart after which the timer already passed its old count.
+TEST_F(DeviceRestartTest, testCountPassedTheOldOne) {
+    const auto source = this->start(2 * x::telem::SECOND);
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    const auto before = this->mock->timer_ticks();
+    this->restart_device(x::telem::MINUTE);
+    ASSERT_GT(this->mock->timer_ticks(), before);
+    this->expect_recovers(*source);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should write the samples and apply no settings after a long gap with no
+/// restart.
+TEST_F(DeviceRestartTest, testLongGapIsNoRestart) {
+    const auto source = this->start(2 * x::telem::SECOND);
+    this->expect_samples(*source);
+    this->clock.sleep(24 * x::telem::HOUR);
+    this->expect_samples(*source);
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    EXPECT_EQ(this->mock->write_count(), this->settings);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should read as before, and never warn, when the firmware or the LJM
+/// constants file is too old to have the timer.
+TEST_F(DeviceRestartTest, testNoTimer) {
+    for (const auto &err: {ljm::OLD_FIRMWARE, ljm::INVALID_NAME}) {
+        this->mock->timer_error = x::errors::Error(err, "no timer");
+        const auto source = this->start(x::telem::HOUR);
+        const auto writes = this->mock->write_count();
+        EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+        this->restart_device(5 * x::telem::SECOND);
+        this->expect_samples(*source);
+        EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+        EXPECT_EQ(this->mock->write_count(), writes);
+        ASSERT_NIL(source->stop());
+    }
+}
+
+/// @brief it should fail the start with any other error of the timer read, and find the
+/// timer on the next start.
+TEST_F(DeviceRestartTest, testTimerError) {
+    const auto source = this->start(x::telem::HOUR);
+    ASSERT_NIL(source->stop());
+    const auto critical = x::errors::Error(
+        ljm::CRITICAL_ERROR.sub("LJME_MBE4_SLAVE_DEVICE_FAILURE"),
+        "The device encountered an error."
+    );
+    for (const auto &err: {UNREACHABLE, critical}) {
+        this->mock->timer_error = err;
+        ASSERT_OCCURRED_AS(source->start("start_cmd", this->cancel), err);
+    }
+    EXPECT_EQ(this->mock->write_count(), this->settings);
+    this->mock->timer_error = x::errors::NIL;
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    this->expect_samples(*source);
+    this->restart_device(5 * x::telem::SECOND);
+    ASSERT_NIL(read_once(*source, this->fr).error);
+    EXPECT_TRUE(this->fr.empty());
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should show the default calibration warning over an old restart, and the
+/// restart again once no other warning is active.
+TEST_F(DeviceRestartTest, testOtherWarningsShowFirst) {
+    const auto source = this->start(x::telem::HOUR);
+    this->expect_samples(*source);
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_recovers(*source);
+    this->mock->invalid_calibration = true;
+    EXPECT_EQ(
+        this->expect_samples(*source).warning.message,
+        "Using default calibration"
+    );
+    this->mock->invalid_calibration = false;
+    EXPECT_EQ(this->expect_samples(*source).warning.message, "Device restarted");
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should warn of a restart that it finds when it claims the device again
+/// after a read error, and apply the settings once.
+TEST_F(DeviceRestartTest, testRestartWithReadError) {
+    const auto source = this->start(x::telem::HOUR);
+    this->expect_samples(*source);
+    this->mock->read_errors = {UNREACHABLE};
+    ASSERT_OCCURRED_AS(read_once(*source, this->fr).error, ljm::UNREACHABLE);
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_samples(*source);
+    EXPECT_EQ(this->expect_samples(*source).warning.message, "Device restarted");
+    EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should clear the warning on the next start.
+TEST_F(DeviceRestartTest, testStartClearsTheWarning) {
+    const auto source = this->start(x::telem::HOUR);
+    this->expect_samples(*source);
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_recovers(*source);
+    ASSERT_NIL(source->stop());
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should release the device and write no samples when the settings fail with
+/// a temporary error after a restart, then apply them on the next read.
+TEST_F(DeviceRestartTest, testSettingsFailAfterRestart) {
+    const auto source = this->start(x::telem::HOUR);
+    this->expect_samples(*source);
+    this->restart_device(5 * x::telem::SECOND);
+    this->mock->name_write_errors = {UNREACHABLE};
+    ASSERT_OCCURRED_AS(read_once(*source, this->fr).error, ljm::UNREACHABLE);
+    EXPECT_TRUE(this->fr.empty());
+    EXPECT_EQ(this->mock->write_count(), this->settings);
+    this->expect_samples(*source);
+    EXPECT_EQ(this->expect_samples(*source).warning.message, "Device restarted");
+    EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
+    EXPECT_EQ(this->devs->acquire_call_count, 2);
+    ASSERT_NIL(source->stop());
+}
+
 /// @brief it should return no series with a temporary stream read error, so the
 /// pipeline writes no empty frame before it backs off.
 TEST_F(SourceClaimTest, testStreamSourceClearsFrameOnTemporaryError) {
@@ -1069,17 +1271,10 @@ protected:
         };
     }
 
-    /// @brief returns an analog channel on the port whose channel is stored on index.
-    x::json::json
-    stored_analog(const std::string &port, const synnax::channel::Key index) {
-        const auto ch = create_indexed_channel(
-            *this->client,
-            "ai",
-            x::telem::FLOAT64_T,
-            index
-        );
+    /// @brief returns an analog channel on the port whose channel is stored.
+    x::json::json stored_analog(const std::string &port) {
         auto j = this->analog(port);
-        j["channel"] = ch.key;
+        j["channel"] = create_stored_channel(*this->client, x::telem::FLOAT64_T).key;
         return j;
     }
 
@@ -1301,21 +1496,17 @@ TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should put the channels of two indexes in one time group, open on the
-/// indexes in no group, and give each read one time.
-TEST_F(ReadTaskTest, testTwoIndexesShareOneGroup) {
-    const auto a = create_index_channel(*this->client);
-    const auto b = create_index_channel(*this->client);
+/// @brief it should put all stored channels in one time group, and give each read one
+/// time.
+TEST_F(ReadTaskTest, testStoredChannelsShareOneGroup) {
     const auto chs = x::json::json::array(
-        {this->stored_analog("AIN0", a.key), this->stored_analog("AIN1", b.key)}
+        {this->stored_analog("AIN0"), this->stored_analog("AIN1")}
     );
     auto cfg = ASSERT_NIL_P(this->parse(T7, chs));
     const auto data_a = chs[0]["channel"].get<synnax::channel::Key>();
     const auto data_b = chs[1]["channel"].get<synnax::channel::Key>();
     const auto writer = cfg.writer();
-    std::vector<synnax::channel::Key> keys{data_a, data_b, a.key, b.key};
-    std::ranges::sort(keys.begin() + 2, keys.end());
-    EXPECT_EQ(writer.channels, keys);
+    EXPECT_EQ(writer.channels, (std::vector<synnax::channel::Key>{data_a, data_b}));
     ASSERT_EQ(writer.time_groups.size(), 1);
     EXPECT_EQ(
         writer.time_groups[0],
@@ -1327,8 +1518,6 @@ TEST_F(ReadTaskTest, testTwoIndexesShareOneGroup) {
     x::telem::Frame fr(0);
     ASSERT_NIL(read_once(source, fr).error);
     ASSERT_EQ(fr.size(), 2);
-    EXPECT_FALSE(fr.contains(a.key));
-    EXPECT_FALSE(fr.contains(b.key));
     ASSERT_NE(fr.times, nullptr);
     ASSERT_EQ(fr.times->size(), 1);
     EXPECT_EQ(fr.times->at(0).group, 0);
@@ -1359,18 +1548,14 @@ TEST_F(ReadTaskTest, testUnarySourceWritesOneTime) {
 /// @brief it should leave a virtual channel out of the group, and declare no group
 /// for a task with only virtual channels.
 TEST_F(ReadTaskTest, testVirtualChannelHasNoGroup) {
-    const auto idx = create_index_channel(*this->client);
     const auto chs = x::json::json::array(
-        {this->stored_analog("AIN0", idx.key), this->analog("AIN1")}
+        {this->stored_analog("AIN0"), this->analog("AIN1")}
     );
     const auto cfg = ASSERT_NIL_P(this->parse(T7, chs));
     const auto stored = chs[0]["channel"].get<synnax::channel::Key>();
     const auto virt = chs[1]["channel"].get<synnax::channel::Key>();
     const auto writer = cfg.writer();
-    EXPECT_EQ(
-        writer.channels,
-        (std::vector<synnax::channel::Key>{stored, virt, idx.key})
-    );
+    EXPECT_EQ(writer.channels, (std::vector<synnax::channel::Key>{stored, virt}));
     ASSERT_EQ(writer.time_groups.size(), 1);
     EXPECT_EQ(writer.time_groups[0], std::vector<synnax::channel::Key>{stored});
     auto only = ASSERT_NIL_P(

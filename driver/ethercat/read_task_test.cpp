@@ -47,7 +47,7 @@ protected:
     ) const {
         synnax::ethercat::slave::Slave s{
             .rack = this->rack.key,
-            .name = "EL3102",
+            .name = make_unique_name("EL3102"),
             .serial = serial,
             .vendor_id = 0x1,
             .product_code = 0x2,
@@ -135,13 +135,18 @@ protected:
     }
 
     /// @brief returns the base config with one input channel that reads the int16 at
-    /// 0x6000:1 into a new data channel.
-    x::json::json create_int16_config() {
+    /// 0x6000:1 into a new data channel. A non-null parameters becomes the startup
+    /// parameters of the channel's device.
+    x::json::json create_int16_config(const x::json::json &parameters = nullptr) {
         const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
         auto cfg = this->create_base_config();
-        cfg["channels"].push_back(
-            this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-        );
+        const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
+        cfg["channels"].push_back(ch);
+        if (!parameters.is_null())
+            cfg["startup_parameters"] = {{
+                {"device", ch["device"]},
+                {"parameters", parameters},
+            }};
         return cfg;
     }
 
@@ -238,12 +243,7 @@ protected:
     /// @brief configures a read task of one int16 input channel through a factory over
     /// the mock master, starts it, runs check while it runs, and stops it.
     void run_int16_read(const std::function<void()> &check) {
-        const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-        auto cfg = this->create_base_config();
-        cfg["channels"].push_back(
-            this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-        );
-        auto read_task = this->configure_read(cfg);
+        auto read_task = this->configure_read(this->create_int16_config());
         ASSERT_NE(read_task, nullptr);
         synnax::task::Command start{.type = "start"};
         read_task->exec(start, this->cancel);
@@ -322,7 +322,8 @@ TEST_F(EtherCATReadTest, ParseConfigReportsAChannelWithNoEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.0.pdo");
     EXPECT_EQ(
         errors[0]["message"],
-        "'Missing' matches no input entry on module Test Module. Pick an entry."
+        "'Missing' matches no input entry on module " + this->saved_slave.name +
+            ". Pick an entry."
     );
 }
 
@@ -341,7 +342,8 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
         errors[0]["message"],
-        "another channel already uses entry 0x6000:01 on module Test Module"
+        "another channel already uses entry 0x6000:01 on module " +
+            this->saved_slave.name
     );
 }
 
@@ -436,16 +438,10 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsAScaledIntegerChannel) {
     );
 }
 
-/// @brief it should open the writer on the data channels and their index, and put
-/// the data channels in one time group.
+/// @brief it should open the writer on the data channels, and put them in one time
+/// group.
 TEST_F(EtherCATReadTest, WriterConfigGroupsTheDataChannels) {
-    const auto index = create_index_channel(*this->client);
-    const auto ch1 = create_indexed_channel(
-        *this->client,
-        "ch1",
-        x::telem::INT16_T,
-        index.key
-    );
+    const auto ch1 = create_stored_channel(*this->client, x::telem::INT16_T);
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
@@ -455,31 +451,15 @@ TEST_F(EtherCATReadTest, WriterConfigGroupsTheDataChannels) {
     ASSERT_NIL(parser.error());
 
     const auto writer_cfg = task_cfg.writer_config();
-    EXPECT_EQ(
-        writer_cfg.channels,
-        (std::vector<synnax::channel::Key>{ch1.key, index.key})
-    );
+    EXPECT_EQ(writer_cfg.channels, std::vector<synnax::channel::Key>{ch1.key});
     ASSERT_EQ(writer_cfg.time_groups.size(), 1);
     EXPECT_EQ(writer_cfg.time_groups[0], std::vector<synnax::channel::Key>{ch1.key});
 }
 
-/// @brief it should put the channels of two indexes in one time group, open on the
-/// indexes in no group, and give each read one time.
-TEST_F(EtherCATReadTest, ChannelsOfTwoIndexesShareOneGroup) {
-    const auto index = create_index_channel(*this->client);
-    const auto other_index = create_index_channel(*this->client);
-    const auto ch1 = create_indexed_channel(
-        *this->client,
-        "status",
-        x::telem::INT16_T,
-        index.key
-    );
-    const auto ch2 = create_indexed_channel(
-        *this->client,
-        "sensor",
-        x::telem::INT32_T,
-        other_index.key
-    );
+/// @brief it should put all channels in one time group, and give each read one time.
+TEST_F(EtherCATReadTest, ChannelsShareOneGroup) {
+    const auto ch1 = create_stored_channel(*this->client, x::telem::INT16_T);
+    const auto ch2 = create_stored_channel(*this->client, x::telem::INT32_T);
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
     cfg["channels"].push_back(create_input_channel_config(ch2, 0x6000, 2, "int32"));
@@ -488,14 +468,10 @@ TEST_F(EtherCATReadTest, ChannelsOfTwoIndexesShareOneGroup) {
     ASSERT_NIL(parser.error());
 
     const auto writer_cfg = task_cfg.writer_config();
-    std::vector<synnax::channel::Key> keys{
-        ch1.key,
-        ch2.key,
-        index.key,
-        other_index.key
-    };
-    std::ranges::sort(keys.begin() + 2, keys.end());
-    EXPECT_EQ(writer_cfg.channels, keys);
+    EXPECT_EQ(
+        writer_cfg.channels,
+        (std::vector<synnax::channel::Key>{ch1.key, ch2.key})
+    );
     ASSERT_EQ(writer_cfg.time_groups.size(), 1);
     EXPECT_EQ(
         writer_cfg.time_groups[0],
@@ -509,8 +485,6 @@ TEST_F(EtherCATReadTest, ChannelsOfTwoIndexesShareOneGroup) {
     x::telem::Frame frame;
     ASSERT_NIL(source.read(brk, frame).error);
     ASSERT_EQ(frame.size(), 2);
-    EXPECT_FALSE(frame.contains(index.key));
-    EXPECT_FALSE(frame.contains(other_index.key));
     ASSERT_NE(frame.times, nullptr);
     ASSERT_EQ(frame.times->size(), 1);
     EXPECT_EQ(frame.times->at(0).group, 0);
@@ -666,7 +640,10 @@ TEST_F(EtherCATReadTest, StartWaitsForASlaveOffTheBusOfItsMaster) {
     );
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    EXPECT_EQ(
+        err.data(),
+        this->saved_slave.name + " (serial 12345) is not on the bus."
+    );
     bus->add_slave(slave_properties(1, SLAVE_SERIAL));
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     ASSERT_NIL(source.stop());
@@ -692,7 +669,13 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveWithNoSerialOffTheBusOfItsMaste
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
-    EXPECT_EQ(errors[0]["message"], "module Test Module is not on the bus of eth0");
+    const auto master = ASSERT_NIL_P(
+        this->client->ethercat.masters.retrieve(no_serial.master)
+    );
+    EXPECT_EQ(
+        errors[0]["message"],
+        "module " + no_serial.name + " is not on the bus of " + master.name
+    );
 }
 
 /// @brief it should reject a task whose channels are all disabled.
@@ -812,18 +795,9 @@ TEST_F(EtherCATReadTest, SourceWarnsOfSkippedStartupSettings) {
         1,
         {{"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}}
     );
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", 6}}}},
-    }};
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}}}
+    );
     auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
 
@@ -1330,24 +1304,13 @@ TEST_F(EtherCATReadTest, StartAppliesSavedSlaveSettingsOnTheNetwork) {
 /// @brief it should write the startup parameters of each slave to it, in order, when
 /// the task starts the bus.
 TEST_F(EtherCATReadTest, StartWritesTheStartupParameters) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {
-             {{"index", 0x8040},
-              {"sub_index", 0x1C},
-              {"data_type", "float32"},
-              {"value", 5}},
-             {{"index", 0x8040},
-              {"sub_index", 1},
-              {"data_type", "uint16"},
-              {"value", 6}},
-         }},
-    }};
+    auto cfg = this->create_int16_config({
+        {{"index", 0x8040},
+         {"sub_index", 0x1C},
+         {"data_type", "float32"},
+         {"value", 5}},
+        {{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}},
+    });
     auto read_task = this->configure_read(cfg);
     ASSERT_NE(read_task, nullptr);
     synnax::task::Command start{.type = "start"};
@@ -1366,18 +1329,9 @@ TEST_F(EtherCATReadTest, StartWritesTheStartupParameters) {
 
 /// @brief it should reject a startup parameter whose value does not fit its data type.
 TEST_F(EtherCATReadTest, ParseConfigRejectsAParameterThatDoesNotFitItsType) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", -1}}}},
-    }};
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", -1}}}
+    );
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "startup_parameters.0.parameters.0.value");
@@ -1532,18 +1486,9 @@ TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
 TEST_F(EtherCATReadTest, StartWritesTheStartupParametersOfASlaveThatMoved) {
     this->mock_master->replace_slave(1, slave_properties(1, 999));
     this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", 6}}}},
-    }};
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}}}
+    );
     auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     EXPECT_TRUE(this->mock_master->config(1).startup_parameters.empty());
@@ -1568,7 +1513,10 @@ TEST_F(EtherCATReadTest, SourceStartFailsOnTopologyMismatch) {
     auto source = ReadTaskSource(create_mismatched_engine(), std::move(task_cfg));
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    EXPECT_EQ(
+        err.data(),
+        this->saved_slave.name + " (serial 12345) is not on the bus."
+    );
 }
 
 }

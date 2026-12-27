@@ -33,7 +33,8 @@ RESET = NOW + HOUR
 
 
 def login(name: str, **fields: Any) -> Login:
-    return Login(**{"name": name, "arn": "a", "agent": "claude"} | fields)
+    base: dict[str, Any] = {"name": name, "arn": "a", "agent": "claude"}
+    return Login(**base | fields)
 
 
 def logins(*found: Login) -> dict[str, Login]:

@@ -64,13 +64,10 @@ describe("LinePlot.Frame", () => {
         onRoot: (r) => roots.push(r),
       });
       const { container } = render(
-        <>
-          <div className="pluto-canvas--lower2d" />
-          <LinePlot.Frame aetherKey="plot">
-            <LinePlot.Title value="Pressure" />
-            <LinePlot.YAxis aetherKey="y1" axisKey="y1" location="left" />
-          </LinePlot.Frame>
-        </>,
+        <LinePlot.Frame aetherKey="plot">
+          <LinePlot.Title value="Pressure" />
+          <LinePlot.YAxis aetherKey="y1" axisKey="y1" location="left" />
+        </LinePlot.Frame>,
         { wrapper },
       );
       const frame = container.querySelector<HTMLElement>(".pluto-line-plot");
@@ -117,6 +114,32 @@ describe("LinePlot.Frame", () => {
       expect(box.left(plot.state.container)).toBe(0);
     });
 
+    it("should size the plot when it shows after a resize while hidden", async () => {
+      const roots: aether.Root[] = [];
+      const wrapper = await createAsyncSynnaxWrapper({
+        client: null,
+        additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+        renderContext: canvasTest.record(),
+        onRoot: (r) => roots.push(r),
+      });
+      const { container, rerender } = render(
+        <LinePlot.Frame aetherKey="plot" visible={false} />,
+        { wrapper },
+      );
+      const frame = container.querySelector(".pluto-line-plot");
+      assert(frame != null);
+      vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(
+        DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 300 }),
+      );
+      act(() => resizes.forEach((r) => r()));
+      rerender(<LinePlot.Frame aetherKey="plot" visible />);
+      await waitFor(() => {
+        const plot = roots.flatMap(all).find((c) => c instanceof lineplot.LinePlot);
+        assert(plot instanceof lineplot.LinePlot);
+        expect(box.width(plot.state.container)).toBe(400);
+      });
+    });
+
     it("should size the plot when visible is not given", async () => {
       const roots: aether.Root[] = [];
       const wrapper = await createAsyncSynnaxWrapper({
@@ -125,13 +148,7 @@ describe("LinePlot.Frame", () => {
         renderContext: canvasTest.record(),
         onRoot: (r) => roots.push(r),
       });
-      const { container } = render(
-        <>
-          <div className="pluto-canvas--lower2d" />
-          <LinePlot.Frame aetherKey="plot" />
-        </>,
-        { wrapper },
-      );
+      const { container } = render(<LinePlot.Frame aetherKey="plot" />, { wrapper });
       const frame = container.querySelector(".pluto-line-plot");
       assert(frame != null);
       vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(

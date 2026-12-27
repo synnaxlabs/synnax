@@ -19,18 +19,9 @@ def assert_eventually_channels_are_found(
     assert_eventually(lambda: client.channels.retrieve(keys))
 
 
-def create_indexed(
-    client: sy.Synnax, data_type: sy.CrudeDataType
-) -> tuple[sy.Channel, sy.Channel]:
-    """Creates an index channel and a channel of data_type on it, both with random
-    names."""
-    idx = client.channels.create(
-        name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
-    )
-    data = client.channels.create(
-        name=random_name(), index=idx.key, data_type=data_type
-    )
-    return idx, data
+def create_stored(client: sy.Synnax, data_type: sy.CrudeDataType) -> sy.Channel:
+    """Creates a channel of data_type that stores its samples, with a random name."""
+    return client.channels.create(name=random_name(), data_type=data_type)
 
 
 class RetrieveCounter:

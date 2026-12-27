@@ -224,7 +224,18 @@ var _ = Describe("Convert", func() {
 			"value NaN of a float64 series is out of range of int32"),
 		Entry("above float32", telem.NewSeriesV(1e39), telem.Float32T,
 			"of a float64 series is out of range of float32"),
+		Entry("halfway past float32", telem.NewSeriesV(0x1.ffffffp127), telem.Float32T,
+			"of a float64 series is out of range of float32"),
 	)
+
+	It("Should round a float64 past the largest float32 to it", func() {
+		converted := MustSucceed(telem.Convert(
+			telem.NewSeriesV(3.4028235e38, -3.4028235e38),
+			telem.Float32T,
+		))
+		Expect(converted.Unmarshal[float32]()).
+			To(Equal([]float32{math.MaxFloat32, -math.MaxFloat32}))
+	})
 
 	It("Should keep a NaN and an infinity from float64 to float32", func() {
 		converted := MustSucceed(telem.Convert(
@@ -235,6 +246,21 @@ var _ = Describe("Convert", func() {
 		Expect(math.IsNaN(float64(values[0]))).To(BeTrue())
 		Expect(math.IsInf(float64(values[1]), 1)).To(BeTrue())
 	})
+
+	DescribeTable("Should report the pairs of types that drop the fraction of a sample",
+		func(from, to telem.DataType, truncates bool) {
+			Expect(telem.Truncates(from, to)).To(Equal(truncates))
+		},
+		Entry("float32 to int64", telem.Float32T, telem.Int64T, true),
+		Entry("float64 to uint8", telem.Float64T, telem.Uint8T, true),
+		Entry("float64 to timestamp", telem.Float64T, telem.TimestampT, true),
+		Entry("float64 to float32", telem.Float64T, telem.Float32T, false),
+		Entry("float64 to boolean", telem.Float64T, telem.BooleanT, false),
+		Entry("float64 to string", telem.Float64T, telem.StringT, false),
+		Entry("int64 to uint8", telem.Int64T, telem.Uint8T, false),
+		Entry("string to int64", telem.StringT, telem.Int64T, false),
+		Entry("float64 to no type", telem.Float64T, telem.DataType(""), false),
+	)
 
 	Describe("ValueAs", func() {
 		It("Should return a sample converted to the type", func() {

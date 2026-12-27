@@ -11,15 +11,15 @@ import "@/platform/window/Controls.css";
 
 import { Drift, setWindowMaximized, setWindowMinimized } from "@synnaxlabs/drift";
 import { useSelectWindow } from "@synnaxlabs/drift/react";
+import { Window } from "@synnaxlabs/lyra/window";
 import { OS } from "@synnaxlabs/pluto";
 import type { runtime } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
-import { Buttons, type ButtonsProps } from "@/platform/window/Buttons";
 import { Session } from "@/session";
 
-export interface ControlsProps extends ButtonsProps {
+export interface ControlsProps extends Window.ButtonsProps {
   /** The OS to draw for, in place of the one the Console runs on. */
   forceOS?: runtime.OS;
   /** Draws nothing unless the OS is this one. */
@@ -55,7 +55,7 @@ export const Controls = ({
       <div className={CSS.BE("window", "native-controls")} data-tauri-drag-region />
     );
   return (
-    <Buttons
+    <Window.Buttons
       disabled={window?.resizable === false ? ["maximize"] : undefined}
       maximized={window?.maximized}
       inactive={window?.focus === false}

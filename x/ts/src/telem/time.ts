@@ -794,9 +794,11 @@ export class TimeSpan
   /**
    * @param format - "full" prints every non-zero unit ("2d 3h 45min 12s 500ms"),
    * "semantic" prints the one or two most significant ("2d 3h"). Defaults to "full".
+   * Both print a zero span as "0s".
    */
   override toString(format: TimeSpanStringFormat = "full"): string {
     if (format === "semantic") return this.toSemanticString();
+    if (this.isZero) return "0s";
 
     const totalDays = this.truncate(TimeSpan.DAY);
     const totalHours = this.truncate(TimeSpan.HOUR);
@@ -1322,14 +1324,14 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    */
   static readonly boundedZ = TimeRange.z
     .refine(({ isValid }) => isValid, {
-      message: "Time range start time must be before or equal to time range end time",
+      error: "Time range start time must be before or equal to time range end time",
     })
     .refine(({ end }) => end.valueOf() <= math.MAX_INT64, {
-      message:
+      error:
         "Time range end time must be less than or equal to the maximum value of an int64",
     })
     .refine(({ start }) => start.valueOf() >= math.MIN_INT64, {
-      message:
+      error:
         "Time range start time must be greater than or equal to the minimum value of an int64",
     });
 

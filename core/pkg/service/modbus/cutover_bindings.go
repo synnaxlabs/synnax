@@ -17,6 +17,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -516,11 +517,7 @@ func (m move) channels(
 		Exec(ctx, m.tx); err != nil {
 		return nil, err
 	}
-	out := make(map[channel.Key]channel.Channel, len(chs))
-	for _, ch := range chs {
-		out[ch.Key()] = ch
-	}
-	return out, nil
+	return lo.KeyBy(chs, channel.Channel.Key), nil
 }
 
 // add returns cfg with b added, or a reason that b cannot be added.

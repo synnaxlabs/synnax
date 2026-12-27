@@ -105,11 +105,11 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 		GinkgoHelper()
 		Expect(jobs.NewCreate().Entry(j).Exec(ctx, db)).To(Succeed())
 	}
-	// setEnum writes the enum with key again and returns the hooks it ran.
-	setEnum := func(ctx SpecContext, key string) []string {
+	// setEnum writes the enum "e1" again and returns the hooks it ran.
+	setEnum := func(ctx SpecContext) []string {
 		GinkgoHelper()
 		hooked = nil
-		createEnum(ctx, key)
+		createEnum(ctx, "e1")
 		return hooked
 	}
 	BeforeEach(func() { formatWatched = false })
@@ -154,7 +154,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 		func(ctx SpecContext) {
 			createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1"}})
 			createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
-			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+			Expect(setEnum(ctx)).To(Equal([]string{"job:j1"}))
 		})
 
 	It("Should run the hook of an entry that holds the target through two paths once",
@@ -162,7 +162,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 			createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1"}})
 			createFormat(ctx, &chainFormat{Key: "f2", Enums: []string{"e1"}})
 			createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1", "f2"}})
-			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+			Expect(setEnum(ctx)).To(Equal([]string{"job:j1"}))
 		})
 
 	It("Should run the hook of an entry that uses an entry placed in the target", func(
@@ -170,7 +170,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 	) {
 		createFormat(ctx, &chainFormat{Key: "f1", Home: "e1"})
 		createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
-		Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+		Expect(setEnum(ctx)).To(Equal([]string{"job:j1"}))
 	})
 
 	DescribeTable(
@@ -179,7 +179,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 			format.Key = "f1"
 			createFormat(ctx, &format)
 			createJob(ctx, &chainJob{Key: "j1", Placed: "f1"})
-			Expect(setEnum(ctx, "e1")).To(BeEmpty())
+			Expect(setEnum(ctx)).To(BeEmpty())
 		},
 		Entry("in an entry that uses the target", chainFormat{Enums: []string{"e1"}}),
 		Entry("in an entry placed in the target", chainFormat{Home: "e1"}),
@@ -195,18 +195,18 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 				Formats: []string{"f2"},
 				Placed:  "f1",
 			})
-			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+			Expect(setEnum(ctx)).To(Equal([]string{"job:j1"}))
 		},
 	)
 
 	It("Should follow the tables that are open at each write", func(ctx SpecContext) {
 		createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1"}})
 		createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
-		Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+		Expect(setEnum(ctx)).To(Equal([]string{"job:j1"}))
 		Expect(jobs.Close()).To(Succeed())
-		Expect(setEnum(ctx, "e1")).To(BeEmpty())
+		Expect(setEnum(ctx)).To(BeEmpty())
 		openJobs(ctx)
-		Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+		Expect(setEnum(ctx)).To(Equal([]string{"job:j1"}))
 	})
 
 	Context("When the format table watches the enum table", func() {
@@ -215,7 +215,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 		It("Should run the hooks of nearer holders first", func(ctx SpecContext) {
 			createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1"}})
 			createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
-			Expect(setEnum(ctx, "e1")).To(Equal([]string{"format:f1", "job:j1"}))
+			Expect(setEnum(ctx)).To(Equal([]string{"format:f1", "job:j1"}))
 		})
 
 		It("Should pass through an entry placed in the target with no hook", func(
@@ -223,7 +223,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 		) {
 			createFormat(ctx, &chainFormat{Key: "f1", Home: "e1"})
 			createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
-			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+			Expect(setEnum(ctx)).To(Equal([]string{"job:j1"}))
 		})
 
 		It("Should run each hook once through a cycle of Use references", func(
@@ -236,7 +236,7 @@ var _ = Describe("OnTargetSet through a chain of references", func() {
 				Links: []string{"f2"},
 			})
 			createFormat(ctx, &chainFormat{Key: "f2", Links: []string{"f1"}})
-			Expect(setEnum(ctx, "e1")).To(Equal([]string{"format:f1", "format:f2"}))
+			Expect(setEnum(ctx)).To(Equal([]string{"format:f1", "format:f2"}))
 		})
 	})
 })

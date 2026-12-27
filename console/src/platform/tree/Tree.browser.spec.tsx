@@ -548,7 +548,7 @@ describe("Tree.Tree", () => {
       await findTreeRow(folder.name);
       const tree = container.querySelector<HTMLElement>(".lyra-tree");
       if (tree == null) throw new Error("tree not found");
-      const { release } = holdResponses(
+      const { responded, release } = holdResponses(
         client,
         (target, req) =>
           target === "/group/retrieve" && JSON.stringify(req).includes(folder.key),
@@ -562,9 +562,11 @@ describe("Tree.Tree", () => {
       tree.addEventListener("scroll", onScroll);
       onTestFinished(() => tree.removeEventListener("scroll", onScroll));
       expandTreeRow(folder.name);
-      // One attempt sweeps the tree for longer than this timeout.
+      // The Core has answered, so the release alone decides when the leaf lands.
+      await responded;
+      // The timeout has passed before the first sweep starts.
       const { asyncUtilTimeout } = getConfig();
-      configure({ asyncUtilTimeout: 50 });
+      configure({ asyncUtilTimeout: 0 });
       onTestFinished(() => configure({ asyncUtilTimeout }));
       expect(await findTreeRow(leaf.name)).toBeTruthy();
     });

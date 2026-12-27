@@ -17,8 +17,12 @@ import { HTTP } from "@/feature/http";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import {
+  answerNextCommand,
+  commitFieldInput,
+  selectFromDropdown,
+} from "@/platform/task/testutil";
+import { findDialogTriggerByText, getSwitchInput } from "@/testutil";
 
 const client = createTestClient();
 
@@ -62,7 +66,10 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText(/^Host/), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
     pressSubmit();
@@ -92,6 +99,16 @@ describe("HTTP.Server.useConnectModal", () => {
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(name);
     expect(stored.address).toEqual(server.address);
+  });
+
+  it("should suggest a certificate name for a server with no name", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    await screen.findByText("Server trust");
+    fireEvent.click(getSwitchInput("Client certificate"));
+    fireEvent.click(await findDialogTriggerByText("Select a certificate"));
+    fireEvent.click(await screen.findByText("New certificate"));
+    const input = await screen.findByLabelText("Certificate name");
+    expect(input).toHaveProperty("value", "HTTP server client certificate");
   });
 
   it("should hide the TLS fields over plain text", async () => {
@@ -137,6 +154,17 @@ describe("HTTP.Server.useConnectModal", () => {
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
     expect(stored.address.host).toBe("gateway.example.com");
+  });
+
+  it("should ask for a name when a new server has none", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
   });
 
   it("should show the default port of the transport", async () => {
@@ -245,8 +273,124 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Basic"));
     expect(await screen.findByLabelText(/^Username/)).toBeTruthy();
     expect(screen.getByText("Password")).toBeTruthy();
-    // Basic auth needs a password, so the field offers no empty choice.
-    expect(await findDialogTriggerByText("Select a secret")).toBeTruthy();
+    expect(await findDialogTriggerByText("No secret")).toBeTruthy();
+  });
+
+  it("should save basic auth with no password", async () => {
+    const rack = await createRunningRack(client, "http");
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ rack: rack.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
+      target: { value: "weather.example.com" },
+    });
+    fireEvent.click(screen.getByText("Basic"));
+    fireEvent.change(await screen.findByLabelText(/^Username/), {
+      target: { value: "ops" },
+    });
+    pressSubmit();
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    created.push(key);
+    const server = await client.http.servers.retrieve({ key });
+    expect(server.auth).toEqual({ type: "basic", username: "ops" });
+  });
+
+  it("should save no password once the user clears it", async () => {
+    const password = await createSecret(client, secrets);
+    const server = await createServer({
+      auth: { type: "basic", username: "ops", password: password.key },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    fireEvent.keyDown(await findDialogTriggerByText(password.name), { key: "Delete" });
+    await findDialogTriggerByText("No secret");
+    pressSubmit();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({ type: "basic", username: "ops" });
+  });
+
+  describe("connection test", () => {
+    const TEST_CONNECTION = { type: HTTP.Device.TEST_CONNECTION_COMMAND_TYPE };
+
+    // A server on a running rack with a scan task that answers the test.
+    const createScannedServer = async (fields: Partial<http.server.New> = {}) => {
+      const server = await createServer(fields);
+      const rack = await client.racks.retrieve({ key: server.rack });
+      const scan = await rack.createTask({
+        name: uniqueName("http_scan"),
+        type: HTTP.Device.SCAN_TYPE,
+        config: {},
+      });
+      return { server, scan };
+    };
+
+    it("should send a server with no secret without a grant", async () => {
+      const { server, scan } = await createScannedServer();
+      const { result } = await renderModalOpener(
+        HTTP.Server.useConnectModal,
+        [{ deviceKey: server.key }],
+        { client },
+      );
+      await screen.findByDisplayValue(server.name);
+      const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+      pressSubmit();
+      const cmd = await answered;
+      expect(cmd.args).not.toHaveProperty("grant");
+      expect(cmd.args).toMatchObject({
+        server: { name: server.name, address: { host: "api.example.com" } },
+      });
+      expect(await result()).toBe(server.key);
+    });
+
+    it("should send the secret of a server through a grant", async () => {
+      const token = await createSecret(client, secrets);
+      const { server, scan } = await createScannedServer({
+        auth: { type: "bearer", token: token.key },
+      });
+      const { result } = await renderModalOpener(
+        HTTP.Server.useConnectModal,
+        [{ deviceKey: server.key }],
+        { client },
+      );
+      await screen.findByText(token.name);
+      const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+      pressSubmit();
+      expect((await answered).args).toEqual({ grant: expect.any(String) });
+      expect(await result()).toBe(server.key);
+    });
+
+    it("should save the server when the test fails", async () => {
+      const { server, scan } = await createScannedServer();
+      const { result } = await renderModalOpener(
+        HTTP.Server.useConnectModal,
+        [{ deviceKey: server.key }],
+        { client },
+      );
+      const name = uniqueName("renamed");
+      fireEvent.change(await screen.findByDisplayValue(server.name), {
+        target: { value: name },
+      });
+      const { answered } = await answerNextCommand(client, scan, {
+        ...TEST_CONNECTION,
+        variant: "error",
+        message: "Failed to reach server",
+      });
+      pressSubmit();
+      await answered;
+      expect(await result()).toBe(server.key);
+      const stored = await client.http.servers.retrieve({ key: server.key });
+      expect(stored.name).toBe(name);
+    });
   });
 
   it("should show the health check of an existing server", async () => {

@@ -34,9 +34,14 @@ field to close the search.
 You can also find a channel from anywhere in the Console. Click <Icon.Search /> at the
 top of the left bar, or press **Ctrl+P** (**Cmd+P** on macOS), to open the
 [search palette](/reference/get-started/ui-overview#search-and-command-palette). Then
-type part of the name. Select a result to open the channel. The Console uses the focused
-log if you can edit it or the focused line plot if it can show the channel. Otherwise,
-the Console opens a new line plot or [log](/reference/visualize/logs#create-a-log).
+type part of the name. For a channel that a line plot can show, the palette shows its
+newest value and a small plot of its last 2 minutes of data, with the highest and the
+lowest value. It also shows what writes and reads the channel. Select a result to open
+the channel. A video channel opens in a new [video view](/reference/visualize/video).
+For other channels, the Console uses the focused log if you can edit it or the focused
+line plot if it can show the channel. Otherwise, the Console opens a new line plot or
+[log](/reference/visualize/logs#create-a-log). A channel of another project opens in a
+new view of that project.
 
 <Video id="client/channels/find" label="Find a channel with the search palette" />
 
@@ -103,6 +108,59 @@ An array can mix names, paths, and numeric keys. `client.channels.lookUp` takes 
 array, but throws a `NotFoundError` if any lookup fails. Pass a key as a number: a
 string of digits is a name. For a single result, omit `limit` and `after`. Store keys in
 long-running programs because a rename does not change the key.
+
+  </Fragment>
+
+</Client.Tabs>
+
+### In a project
+
+Two [projects](/reference/channels#channels-in-a-project) can each have a channel at the
+same path. To choose one, pass `project`: the key of the project, its name, or the
+project itself. The path then finds a channel of that project or a global channel. With
+no `project`, a path that several projects hold fails with a `MultipleFoundError` that
+names those projects. A key needs no project.
+
+To get all the channels that belong to a project, pass its key as `projects`. This
+leaves out the global channels.
+
+<Client.Tabs
+  unavailable={{
+    console: 'See "Find a channel in the Console" for the Console steps.',
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+# The channel that "Stand 3" has at this path
+pt_01 = client.channels.retrieve("pressure.pt_01", project="Stand 3")
+
+# Every channel in the project
+stand_3 = client.projects.retrieve(name="Stand 3")
+channels = client.channels.retrieve(projects=stand_3.key)
+```
+
+`read`, `write`, `delete`, `open_writer`, `open_streamer`, and `open_iterator` take the
+same `project` for the paths that you pass them.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+// The channel that "Stand 3" has at this path
+const pt01 = await client.channels.retrieve("pressure.pt_01", {
+  project: "Stand 3",
+});
+
+// Every channel in the project
+const stand3 = await client.projects.retrieve({ name: "Stand 3" });
+const channels = await client.channels.retrieve({ projects: [stand3.key] });
+```
+
+`read`, `write`, `delete`, `openWriter`, `openStreamer`, and `openIterator` take the
+same `project` for the paths that you pass them.
 
   </Fragment>
 
@@ -184,13 +242,13 @@ import synnax as sy
 
 matches = client.channels.retrieve(search_term="pressure", limit=10)
 floats = client.channels.retrieve(
-    data_types=[sy.DataType.FLOAT32], is_index=False, virtual=False
+    data_types=[sy.DataType.FLOAT32], virtual=False
 )
 calculated = client.channels.retrieve(calculated=True)
 ```
 
-Filters include `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
-`calculated`, `builtin`, `used`, `path`, `groups`, `within`, `grouped`, `node_key`, and
+Filters include `search_term`, `data_types`, `not_data_types`, `virtual`, `calculated`,
+`builtin`, `used`, `path`, `groups`, `within`, `grouped`, `projects`, `node_key`, and
 `limit`. Results match all the filters. `used=True` keeps the channels that a record
 reads or writes, and `used=False` keeps the channels that no record uses.
 `calculated=True` keeps only the channels that calculations write. `virtual=True` keeps
@@ -225,7 +283,6 @@ const matches = await client.channels.retrieve({
 const floats = await client.channels.retrieve({
   where: {
     dataType: { eq: DataType.FLOAT32 },
-    isIndex: { eq: false },
     virtual: false,
   },
 });
@@ -240,10 +297,10 @@ const calculated = await client.channels.retrieve({ calculated: true });
 | `order`      | Sort by this field.                        |
 | `after`      | Come after this position in the order.     |
 
-A `where` filter can match `key`, `name`, `dataType`, `isIndex`, `virtual`,
-`calculated`, `builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, and
-`grouped`. You can also pass these fields at the top level. Use `and`, `or`, and `not`
-to combine filters.
+A `where` filter can match `key`, `name`, `dataType`, `virtual`, `calculated`,
+`builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, `grouped`, and `projects`.
+You can also pass these fields at the top level. Use `and`, `or`, and `not` to combine
+filters.
 
 Use `calculated: true` for the outputs of calculations. Use `virtual: true` for all
 virtual channels, including those outputs. To include stored channels and calculated

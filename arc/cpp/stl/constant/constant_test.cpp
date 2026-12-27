@@ -19,13 +19,7 @@
 #include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::constant {
-runtime::node::Context make_context() {
-    return runtime::node::Context{
-        .cycle = {.elapsed = x::telem::SECOND},
-        .mark_changed = [](size_t) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 struct TestSetup {
     ir::IR ir;
@@ -92,6 +86,13 @@ void expect_emits(
     EXPECT_EQ(output->at<T>(0), want);
 }
 
+/// @brief a float32 constant of 42.5.
+class FloatConstantTest : public ::testing::Test {
+protected:
+    TestSetup setup{types::Kind::F32, 42.5f};
+    Constant node{setup.make_node(), 42.5f, x::telem::FLOAT32_T};
+};
+
 /// @brief Test that factory returns NOT_FOUND for non-constant node types.
 TEST(ConstantModuleTest, ReturnsNotFoundForWrongType) {
     TestSetup setup(types::Kind::F32, 42.5f);
@@ -127,11 +128,8 @@ TEST(ConstantTest, NextOutputsValueOnFirstCall) {
     expect_emits(types::Kind::F32, 42.5f, 42.5f, x::telem::FLOAT32_T);
 }
 
-/// @brief Test that next() re-emits the configured value on every call.
-TEST(ConstantTest, ReEmitsTheValueOnEveryNextCall) {
-    TestSetup setup(types::Kind::F32, 42.5f);
-    Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
-
+/// @brief it should re-emit the configured value on every next() call.
+TEST_F(FloatConstantTest, ReEmitsTheValueOnEveryNextCall) {
     auto ctx = make_context();
     node.next(ctx);
 
@@ -143,11 +141,8 @@ TEST(ConstantTest, ReEmitsTheValueOnEveryNextCall) {
     EXPECT_FLOAT_EQ(output->at<float>(0), 42.5f);
 }
 
-/// @brief Test that reset() succeeds and the value is still emitted.
-TEST(ConstantTest, StillEmitsAfterReset) {
-    TestSetup setup(types::Kind::F32, 42.5f);
-    Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
-
+/// @brief it should still emit the value after reset().
+TEST_F(FloatConstantTest, StillEmitsAfterReset) {
     auto ctx = make_context();
     node.next(ctx);
 
@@ -195,22 +190,16 @@ TEST(ConstantModuleTest, CreatesBoolConstantFromJsonTrue) {
     EXPECT_EQ(output->at<uint8_t>(0), 1);
 }
 
-/// @brief Test that is_output_truthy delegates to state.
-TEST(ConstantTest, IsOutputTruthyDelegatesToState) {
-    TestSetup setup(types::Kind::F32, 42.5f);
-    Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
-
+/// @brief it should delegate is_output_truthy to the state.
+TEST_F(FloatConstantTest, IsOutputTruthyDelegatesToState) {
     auto ctx = make_context();
     node.next(ctx);
 
     EXPECT_TRUE(node.is_output_truthy(0));
 }
 
-/// @brief Test that mark_changed is called on first next().
-TEST(ConstantTest, MarkChangedCalledOnFirstNext) {
-    TestSetup setup(types::Kind::F32, 42.5f);
-    Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
-
+/// @brief it should call mark_changed on the first next().
+TEST_F(FloatConstantTest, MarkChangedCalledOnFirstNext) {
     std::vector<size_t> marked;
     auto ctx = make_context();
     ctx.mark_changed = [&](size_t i) { marked.push_back(i); };
@@ -221,11 +210,8 @@ TEST(ConstantTest, MarkChangedCalledOnFirstNext) {
     EXPECT_EQ(marked[0], 0);
 }
 
-/// @brief Test that mark_changed is called on every next() call.
-TEST(ConstantTest, MarksChangedOnEveryNextCall) {
-    TestSetup setup(types::Kind::F32, 42.5f);
-    Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
-
+/// @brief it should call mark_changed on every next() call.
+TEST_F(FloatConstantTest, MarksChangedOnEveryNextCall) {
     auto ctx = make_context();
     node.next(ctx);
 
@@ -238,11 +224,8 @@ TEST(ConstantTest, MarksChangedOnEveryNextCall) {
     EXPECT_EQ(call_count, 2);
 }
 
-/// @brief Test that the cycle stamp is populated on first next().
-TEST(ConstantTest, TimestampOutputOnFirstNext) {
-    TestSetup setup(types::Kind::F32, 42.5f);
-    Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
-
+/// @brief it should populate the cycle stamp on the first next().
+TEST_F(FloatConstantTest, TimestampOutputOnFirstNext) {
     auto ctx = make_context();
     ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
     node.next(ctx);
@@ -280,11 +263,8 @@ TEST(ConstantTest, StringStillEmitsAfterReset) {
     EXPECT_EQ(output->at<std::string>(0), val);
 }
 
-/// @brief Test that every next() carries the stamp of its own cycle.
-TEST(ConstantTest, StampsEveryNextFromItsCycle) {
-    TestSetup setup(types::Kind::F32, 42.5f);
-    Constant node(setup.make_node(), 42.5f, x::telem::FLOAT32_T);
-
+/// @brief it should stamp every next() with the stamp of its own cycle.
+TEST_F(FloatConstantTest, StampsEveryNextFromItsCycle) {
     auto ctx = make_context();
     ctx.cycle.now = x::telem::Timestamp(5 * x::telem::SECOND);
     node.next(ctx);

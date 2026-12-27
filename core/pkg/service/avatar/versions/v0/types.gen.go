@@ -16,6 +16,7 @@ import (
 	"encoding/json/v2"
 	"uuid"
 
+	oidc "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/versions/v0"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -29,6 +30,7 @@ type Source string
 
 const (
 	SourceUploaded Source = "uploaded"
+	SourceProvider Source = "provider"
 	SourceRemoved  Source = "removed"
 )
 
@@ -36,7 +38,7 @@ const (
 // values.
 func (s Source) IsValid() bool {
 	switch s {
-	case SourceUploaded, SourceRemoved:
+	case SourceUploaded, SourceProvider, SourceRemoved:
 		return true
 	default:
 		return false
@@ -81,6 +83,26 @@ func (u UploadedAvatar) Validate() error {
 	return v.Error()
 }
 
+// ProviderAvatar is a picture that the Core copied from an OpenID Connect provider.
+type ProviderAvatar struct {
+	Base
+	// Image is the picture, a square JPEG.
+	Image []byte `json:"image" msgpack:"image"`
+	// Link is the provider link whose login brought the picture. The avatar is deleted
+	// with it.
+	Link oidc.LinkKey `json:"link" msgpack:"link"`
+}
+
+func (ProviderAvatar) isAvatarVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p ProviderAvatar) Validate() error {
+	v := validate.New()
+	v.Exec(p.Base.Validate)
+	return v.Error()
+}
+
 // RemovedAvatar records that a person wants initials in place of a picture.
 type RemovedAvatar struct {
 	Base
@@ -111,6 +133,11 @@ func (u Avatar) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type Source `json:"source"`
 			UploadedAvatar
 		}{Type: SourceUploaded, UploadedAvatar: v})
+	case ProviderAvatar:
+		return json.MarshalEncode(enc, struct {
+			Type Source `json:"source"`
+			ProviderAvatar
+		}{Type: SourceProvider, ProviderAvatar: v})
 	case RemovedAvatar:
 		return json.MarshalEncode(enc, struct {
 			Type Source `json:"source"`
@@ -150,6 +177,15 @@ func (u *Avatar) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.UploadedAvatar
+	case SourceProvider:
+		var v struct {
+			Type Source `json:"source"`
+			ProviderAvatar
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ProviderAvatar
 	case SourceRemoved:
 		var v struct {
 			Type Source `json:"source"`
@@ -175,6 +211,8 @@ func (u Avatar) Source() Source {
 	switch u.Variant.(type) {
 	case UploadedAvatar:
 		return SourceUploaded
+	case ProviderAvatar:
+		return SourceProvider
 	case RemovedAvatar:
 		return SourceRemoved
 	}
@@ -189,6 +227,8 @@ func (u Avatar) Validate() error {
 	switch variant := u.Variant.(type) {
 	case UploadedAvatar:
 		v.Exec(variant.Validate)
+	case ProviderAvatar:
+		v.Exec(variant.Validate)
 	case RemovedAvatar:
 		v.Exec(variant.Validate)
 	}
@@ -200,6 +240,8 @@ func (u Avatar) Base() Base {
 	switch variant := u.Variant.(type) {
 	case UploadedAvatar:
 		return variant.Base
+	case ProviderAvatar:
+		return variant.Base
 	case RemovedAvatar:
 		return variant.Base
 	}
@@ -210,6 +252,9 @@ func (u Avatar) Base() Base {
 func (u *Avatar) SetBase(base Base) {
 	switch variant := u.Variant.(type) {
 	case UploadedAvatar:
+		variant.Base = base
+		u.Variant = variant
+	case ProviderAvatar:
 		variant.Base = base
 		u.Variant = variant
 	case RemovedAvatar:

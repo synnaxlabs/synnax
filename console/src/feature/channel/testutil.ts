@@ -11,6 +11,7 @@ import {
   channel,
   DataType,
   NotFoundError,
+  type project,
   query,
   type resource,
   type Synnax,
@@ -33,12 +34,16 @@ import {
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
-/** Creates a virtual float channel, which no index or data holds. */
-export const createVirtualChannel = async (client: Synnax): Promise<channel.Channel> =>
+/** Creates a virtual float channel, in project when given. */
+export const createVirtualChannel = async (
+  client: Synnax,
+  project?: project.Key,
+): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.FLOAT32,
     virtual: true,
+    project,
   });
 
 /** Creates a calculated channel, and returns the ID of its calculation. */
@@ -143,16 +148,6 @@ export const boxOf = (check: HTMLElement): Element => {
   const box = check.nextElementSibling;
   assertDefined(box);
   return box;
-};
-
-/** Returns the right edge of the content of the delete dialog entry that holds el. */
-export const entryEndOf = (el: Element): number => {
-  const entry = el.closest(`.${CSS.BE("impact", "entry")}`);
-  assertDefined(entry);
-  return (
-    entry.getBoundingClientRect().right -
-    parseFloat(getComputedStyle(entry).paddingRight)
-  );
 };
 
 /**

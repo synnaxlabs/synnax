@@ -30,6 +30,12 @@ func (t textMarshaler) MarshalText() ([]byte, error) { return []byte(t.text), t.
 
 var _ = Describe("String", func() {
 	Describe("Basic Parsing", func() {
+		Specify("interface destination", func() {
+			var dest any
+			Expect(zyn.String().Parse(12, &dest)).To(Succeed())
+			Expect(dest).To(Equal("12"))
+		})
+
 		Specify("string value", func() {
 			var dest string
 			Expect(zyn.String().Parse("hello", &dest)).To(Succeed())
@@ -353,6 +359,18 @@ var _ = Describe("String", func() {
 				Expect(dest).To(Equal(u.String()))
 			})
 
+			Specify("interface destination", func() {
+				var dest any
+				Expect(
+					zyn.String().
+						UUID().
+						Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
+				).To(Succeed())
+				Expect(dest).To(Equal(
+					uuid.MustParse("123e4567-e89b-12d3-a456-426614174000"),
+				))
+			})
+
 			Specify("invalid string UUID", func() {
 				var dest string
 				Expect(
@@ -362,9 +380,9 @@ var _ = Describe("String", func() {
 
 			Specify("invalid type", func() {
 				var dest string
-				Expect(
-					zyn.String().UUID().Parse(42, &dest),
-				).To(MatchError(ContainSubstring("expected UUID or string")))
+				Expect(zyn.String().UUID().Parse(42, &dest)).To(MatchError(
+					ContainSubstring("expected UUID or string but received int"),
+				))
 			})
 
 			Specify("nil value", func() {

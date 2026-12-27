@@ -28,8 +28,16 @@ import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { CSS } from "@/css";
+import {
+  createEntry,
+  createEnumeration as createEnumerationOf,
+} from "@/enumeration/testutil";
+import { Lens } from "@/schematic/lens";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { Readout } from "@/schematic/node/general/readout";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
@@ -88,6 +96,128 @@ const renderNode = async (
     </Wrapper>,
   );
 };
+
+describe("Readout under the active lens", () => {
+  fakeRest();
+
+  const BANDS = [
+    { key: "low", threshold: 0, color: "#00ff00", normal: true },
+    { key: "high", threshold: 50, color: "#ff0000" },
+  ];
+
+  const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
+
+  it.each<[string, number | undefined, boolean]>([
+    ["keep a value in a band that is not normal", 75, false],
+    ["fade a value in a normal band", 25, true],
+    ["keep a readout with no sample yet", undefined, false],
+  ])("should %s", async (_, sample, faded) => {
+    const { key } = await createChannel();
+    const { factory, sources } = TelemTest.createChannels();
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: { ...value.REGISTRY, ...bandStrip.REGISTRY },
+      telemFactories: [factory],
+      renderContext: canvasTest.record(),
+    });
+    const { getByText } = render(
+      <Wrapper>
+        <Lens.Provider lens="active">
+          <Node config={{ channel: key, redline: { bands: BANDS } }} />
+          <Probe />
+        </Lens.Provider>
+      </Wrapper>,
+    );
+    await waitFor(() => expect(sources.has(key)).toBe(true));
+    // A readout fades one second after its first sample ends the wait for data.
+    await settleAfter(() => {
+      if (sample != null) sources.get(key)?.setValue(sample);
+    });
+    getByText(String(faded));
+  });
+});
+
+describe("Readout of a name under the active lens", () => {
+  fakeRest();
+
+  const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
+
+  it.each([
+    ["keep an entry that is marked abnormal", 2, false],
+    ["fade an entry that is not", 1, true],
+  ])("should %s", async (_, sample, faded) => {
+    const { key } = await createChannel(DataType.UINT8);
+    const { key: enumeration } = await createEnumerationOf(client, [
+      createEntry("Primed", 1),
+      createEntry("Fault", 2, { abnormal: true }),
+    ]);
+    const { factory, sources } = TelemTest.createChannels();
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: stateIndicator.REGISTRY,
+      telemFactories: [factory],
+      renderContext: canvasTest.record(),
+    });
+    const { getByText } = render(
+      <Wrapper>
+        <Lens.Provider lens="active">
+          <Node config={{ channel: key, enumeration }} />
+          <Probe />
+        </Lens.Provider>
+      </Wrapper>,
+    );
+    await waitFor(() => expect(sources.has(key)).toBe(true));
+    // A readout fades one second after its first sample ends the wait for data.
+    await settleAfter(() => sources.get(key)?.setValue(sample));
+    getByText(sample === 1 ? "Primed" : "Fault");
+    getByText(String(faded));
+  });
+});
+
+describe("Readout under the controls lens", () => {
+  fakeRest();
+
+  const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
+
+  it.each<[string, DataType, () => Promise<Config>]>([
+    ["a number", DataType.FLOAT32, async () => ({})],
+    ["text", DataType.STRING, async () => ({})],
+    [
+      "a name",
+      DataType.UINT8,
+      async () => ({ enumeration: await createEnumeration() }),
+    ],
+  ])("should keep %s bright", async (_, dataType, createConfig) => {
+    const { key } = await createChannel(dataType);
+    const config = await createConfig();
+    const { factory, sources, textSources } = TelemTest.createChannels();
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: {
+        ...value.REGISTRY,
+        ...stringValue.REGISTRY,
+        ...stateIndicator.REGISTRY,
+      },
+      telemFactories: [factory],
+      renderContext: canvasTest.record(),
+    });
+    const { getByText } = render(
+      <Wrapper>
+        <Lens.Provider lens="controls">
+          <Node config={{ channel: key, ...config }} />
+          <Probe />
+        </Lens.Provider>
+      </Wrapper>,
+    );
+    await waitFor(() => expect(sources.has(key) || textSources.has(key)).toBe(true));
+    // Data that has yet to arrive also keeps a part bright, for one second.
+    await settleAfter(() => {
+      sources.get(key)?.setValue(1);
+      textSources.get(key)?.setValue("Chilldown");
+    });
+    getByText("false");
+  });
+});
 
 describe("Readout lost channel", () => {
   it.each<[string, DataType, () => Promise<Config>]>([
@@ -164,15 +294,18 @@ describe("Readout staleness", () => {
   it.each<[string, Config]>([
     ["a number", { channel: 1 }],
     ["a name", { channel: 1, enumeration: uuid.create() }],
-  ])("should show the stale indicator below the box for %s", async (_, config) => {
-    const { findByRole } = render(
-      <Wrapper>
-        <Node config={config} />
-      </Wrapper>,
-    );
-    const indicator = await findByRole("img", { name: "Stale" });
-    expect(indicator.closest(".pluto-grid__item")?.classList).toContain(
-      "lyra--location-bottom",
-    );
-  });
+  ])(
+    "should show the stale indicator on the corner of the box for %s",
+    async (_, config) => {
+      const { findByRole } = render(
+        <Wrapper>
+          <Node config={config} />
+        </Wrapper>,
+      );
+      const indicator = await findByRole("img", { name: "Stale" });
+      expect(
+        indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+      ).not.toBeNull();
+    },
+  );
 });

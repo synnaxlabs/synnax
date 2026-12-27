@@ -427,7 +427,7 @@ export const getPortLabel = (ch: Channel): string => {
  * PDO name, or the address when the slave has no PDO name, tells it apart.
  * @throws {Error} if the slave has no entry at the address.
  */
-export const getEntryChannelName = (
+const getEntryChannelName = (
   identifier: string,
   entries: ethercat.PDOEntry[],
   address: Device.Settings.Address,

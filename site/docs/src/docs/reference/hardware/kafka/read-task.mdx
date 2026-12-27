@@ -40,10 +40,9 @@ The task reads a field into a channel only when the record binds the field to on
   message picks the message for a record value.
 - **Values** -> each record value must be a JSON, text, or binary message. The task does
   not read Avro or Protobuf.
-- **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. The Console gives the fields of each
-  set of values their own index channel. For a payload whose multiplexor does not select
-  a field, the task writes the default of the field, or nothing when it has none.
+- **Multiplexed fields** -> a message can hold binary fields that different multiplexor
+  values select. For a payload whose multiplexor does not select a field, the task
+  writes the default of the field, or nothing when it has none.
 - **Strings** -> a string channel records the text. The **Enum mapping** of a string
   field maps text labels to channel values. A number or boolean field reads a
   [word](/reference/hardware/icds/reference#words) as the value of an entry of its
@@ -79,32 +78,27 @@ key reads them too, into new channels, so the key keeps every field.
 To read another topic later, click **Add data** again and select it. The tree shows each
 topic above its records. Select a topic to change its **Name**.
 
-The Console creates a channel for each field that the task reads, and an index channel
-for each message with a field of fixed size, such as a number. A message with only
-string, JSON, or bytes fields gets no index channel: its channels stream the values and
-do not store them. The Console names the channels from the cluster, the topic, the
-record key, and the field. A message after the first adds its name. To rename a channel,
-edit **Channel** after you start. Click the dot of a field to stop or start reading it.
-Click **Add message** on a record when one key carries more than one message.
+The Console creates a channel for each field that the task reads. The channels of a
+message with only string, JSON, or bytes fields stream the values and do not store them.
+The Console names the channels from the cluster, the topic, the record key, and the
+field. A message after the first adds its name. To rename a channel, edit **Channel**
+after you start. Click the dot of a field to stop or start reading it. Click **Add
+message** on a record when one key carries more than one message.
 
 <Video id="hardware/kafka/read-task" label="Create and start a Kafka read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create one index channel for each message first, and an
-ICD that holds the message.
+Python does not create channels. Create the channels and the ICD first.
 
 ```python
 import synnax as sy
 from synnax import icd, kafka
 
 cluster = client.kafka.clusters.retrieve(name="Plant cluster")
-time = client.channels.create(
-    name="oven_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 temperature = client.channels.create(
-    name="oven_temperature", index=time.key, data_type=sy.DataType.FLOAT64
+    name="oven_temperature", data_type=sy.DataType.FLOAT64
 )
 
 field = icd.FloatJSONField(name="temperature", pointer="/temperature")
@@ -143,8 +137,7 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create one index channel for each message first,
-and an ICD that holds the message.
+TypeScript does not create channels. Create the channels and the ICD first.
 
 ```typescript
 import { icd, kafka } from "@synnaxlabs/client";
@@ -152,14 +145,8 @@ import { icd, kafka } from "@synnaxlabs/client";
 const [cluster] = await client.kafka.clusters.retrieve({
   where: { name: { eq: "Plant cluster" } },
 });
-const time = await client.channels.create({
-  name: "oven_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const temperature = await client.channels.create({
   name: "oven_temperature",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -216,18 +203,15 @@ The **Source** of a message sets the timestamps of its samples:
 - **Payload value** -> a timestamp **Field** of the message: ISO 8601, or Unix time in
   seconds, milliseconds, microseconds, or nanoseconds.
 
-Each index channel takes the time of the first of these: a field of the message that
-writes the index channel, the time field when it writes no index channel, or the Kafka
-timestamp. A stored channel with no index channel takes the time field, or the Kafka
-timestamp when the message has none.
+All the samples of a record have this one time. When you set **Payload value** and the
+record has no value in the field, the task skips the stored fields of the record.
 
-Timestamps in an index channel must increase. A topic with more than one partition can
-deliver records out of time order. When a timestamp is not after the last one that the
-task wrote to the index channel, the task skips the fields of the record on that index
-channel and shows a [skip warning](#skipped-of-records). Kafka timestamps only count
-milliseconds, so a record with a Kafka timestamp in the same millisecond as the last
-written timestamp goes 1 ns after it. Stored channels with no index channel follow the
-same rules.
+These timestamps must increase. A topic with more than one partition can deliver records
+out of time order. When the timestamp of a record is not after the last one that the
+task wrote for the message, the task skips the stored fields of the record and shows a
+[skip warning](#skipped-of-records). Kafka timestamps only count milliseconds, so a
+record with a Kafka timestamp in the same millisecond as the last written timestamp goes
+1 ns after it.
 
 In code, put the key of the timestamp field in `time` on the read message.
 
@@ -249,11 +233,15 @@ where a group with no committed offset starts:
 | Earliest       | `earliest` | The oldest record that the topic keeps.                         |
 | Committed only | `none`     | Nowhere. The task does not start until the group has an offset. |
 
+While the disk of the Core is full, the task goes on with live values and commits its
+offsets, but the Core does not save the samples. The task does not read those records
+again.
+
 Delivery is at least once, so a restart or a rebalance of the group can read a record
 again. After the task starts, and after the group assigns it partitions, it skips
-records with a timestamp at or before the last one in the index channel. On a topic with
-more than one partition, a replayed record that arrives after a newer one follows the
-rules in [timestamps](#timestamps), so it can be written again.
+records with a timestamp at or before the last one that is stored. On a topic with more
+than one partition, a replayed record that arrives after a newer one follows the rules
+in [timestamps](#timestamps), so it can be written again.
 
 <Divider.Divider x />
 
@@ -300,18 +288,16 @@ settings, and [text fields](/reference/hardware/icds/reference#text-field-proper
 and [binary fields](/reference/hardware/icds/reference#binary-field-properties) have
 their own:
 
-| Field         | Default | Notes                                                                                                                                                                                                                                                          |
-| ------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pointer`     | `""`    | The JSON pointer to the value. Empty reads all of it.                                                                                                                                                                                                          |
-| `type`        |         | Must convert to the data type of the channel.                                                                                                                                                                                                                  |
-| `time_format` |         | Required for a `timestamp` field.                                                                                                                                                                                                                              |
-| `states`      |         | **Enumeration** in the Console. Links a number or boolean field to an enumeration. Absent links none. See [words](/reference/hardware/icds/reference#words).                                                                                                   |
-| `enum_values` | `[]`    | Maps text labels in the record to the values of a string field.                                                                                                                                                                                                |
-| `default`     |         | Written when the record value has nothing at the pointer. A read ignores a now or random default. Absent: a record with nothing at the pointer writes no value to any channel on the index channel of the field, and counts as [skipped](#skipped-of-records). |
+| Field         | Default | Notes                                                                                                                                                                                                                                            |
+| ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pointer`     | `""`    | The JSON pointer to the value. Empty reads all of it.                                                                                                                                                                                            |
+| `type`        |         | Must convert to the data type of the channel.                                                                                                                                                                                                    |
+| `time_format` |         | Required for a `timestamp` field.                                                                                                                                                                                                                |
+| `states`      |         | **Enumeration** in the Console. Links a number or boolean field to an enumeration. Absent links none. See [words](/reference/hardware/icds/reference#words).                                                                                     |
+| `enum_values` | `[]`    | Maps text labels in the record to the values of a string field.                                                                                                                                                                                  |
+| `default`     |         | Written when the record value has nothing at the pointer. A read ignores a now or random default. Absent: a record with nothing at the pointer writes no value to any data channel of the message, and counts as [skipped](#skipped-of-records). |
 
-The bound channels of a message can be on more than one index channel. See
-[timestamps](#timestamps) for the time that each channel takes. One index channel
-belongs to one message of the task.
+All the channels of a message take one time. See [timestamps](#timestamps).
 
 <Divider.Divider x />
 
@@ -333,12 +319,11 @@ the last one, with its partition and offset:
   or the channel. When the record key has more than one message, the name of the message
   comes first.
 - **Record stamped ... is not after the last written** -> the value of a timestamp field
-  is older than the last one in the index channel.
+  is not after the last one that the task wrote.
 
-A field that the task cannot read drops the fields on its index channel. With no index
-channel, it drops the other stored fields of its message that have none either. Fields
-that different multiplexor values select drop separately. The other fields of the record
-still write. The warning clears 5 seconds after the last skip.
+A field that the task cannot read drops the other stored fields of its message. A field
+on a virtual channel drops alone. Fields that different multiplexor values select drop
+separately. The warning clears 5 seconds after the last skip.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -392,13 +377,12 @@ read all of the messages through one record.
 <Problem.Item message={"Channel ... is also written by ..."}>
 <Problem.Cause>
 
-Two messages of the task write to the same channel or to channels on the same index
-channel.
+Two messages of the task write to the same channel.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give each message its own channels, on index channels that no other message uses.
+Give each message its own channels.
 
 </Problem.Fix>
 </Problem.Item>
