@@ -1,0 +1,228 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package unit_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+type files = map[string]string
+
+func unitOf(p *project.Key, v unit.StateVariant) unit.Unit {
+	return unit.Unit{Project: p, State: unit.State{Variant: v}}
+}
+
+var _ = Describe("Service", func() {
+	const (
+		stand = "projects/bf_03"
+		a     = stand + "/a.json"
+	)
+	var e *env
+	BeforeEach(func(ctx SpecContext) { e = openEnv(ctx) })
+
+	DescribeTable("Should refuse a configuration with no",
+		func(ctx SpecContext, drop func(*unit.ServiceConfig), field string) {
+			cfg := e.config()
+			drop(&cfg)
+			Expect(unit.OpenService(ctx, cfg)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(field+": must be non-nil")),
+			))
+		},
+		Entry("database", func(c *unit.ServiceConfig) { c.DB = nil }, "db"),
+		Entry("repository", func(c *unit.ServiceConfig) { c.Git = nil }, "git"),
+		Entry("remote", func(c *unit.ServiceConfig) { c.Remote = nil }, "remote"),
+		Entry("commits", func(c *unit.ServiceConfig) { c.Commit = nil }, "commit"),
+	)
+
+	Describe("Retrieve", func() {
+		It("Should return each unit that has applied a commit", func(ctx SpecContext) {
+			e.follow(ctx, "")
+			current, behind, missing, off, never := e.project(ctx), e.project(ctx),
+				e.project(ctx), e.project(ctx), e.project(ctx)
+			first := e.push(ctx, "main", "", files{
+				"channels/a.json":       "1",
+				"projects/bf_03/a.json": "1",
+				"projects/bf_04/a.json": "1",
+				"projects/bf_05/a.json": "1",
+			})
+			second := e.push(ctx, "main", first, files{
+				"channels/a.json":       "1",
+				"projects/bf_03/a.json": "1",
+				"projects/bf_04/a.json": "2",
+			})
+			e.push(ctx, "main", second, files{
+				"channels/a.json":       "1",
+				"projects/bf_03/a.json": "1",
+				"projects/bf_04/a.json": "3",
+			})
+			e.apply(ctx, nil, first, "")
+			e.apply(ctx, current, first, "projects/bf_03")
+			e.apply(ctx, behind, first, "projects/bf_04")
+			e.apply(ctx, missing, first, "projects/bf_05")
+			e.apply(
+				ctx, off, "2175161a62710248f09740f07840553b47c89acf", "projects/bf_06",
+			)
+			units := e.open(ctx).Retrieve()
+			Expect(units).To(ConsistOf(
+				unitOf(nil, unit.CurrentState{}),
+				unitOf(current, unit.CurrentState{}),
+				unitOf(behind, unit.BehindState{Commits: 2}),
+				unitOf(missing, unit.MissingState{}),
+				unitOf(off, unit.OffBranchState{}),
+			))
+			Expect(units).ToNot(ContainElement(HaveField("Project", Equal(never))))
+		})
+
+		It("Should read the folder of the remote", func(ctx SpecContext) {
+			e.follow(ctx, "synnax/config")
+			p := e.project(ctx)
+			first := e.push(ctx, "main", "", files{
+				"README.md":                "1",
+				"synnax/config/" + a:       "1",
+				"synnax/config/users.json": "1",
+			})
+			e.push(ctx, "main", first, files{
+				"README.md":                "2",
+				"synnax/config/" + a:       "2",
+				"synnax/config/users.json": "1",
+			})
+			e.apply(ctx, nil, first, "")
+			e.apply(ctx, p, first, stand)
+			Expect(e.open(ctx).Retrieve()).To(ConsistOf(
+				unitOf(nil, unit.CurrentState{}),
+				unitOf(p, unit.BehindState{Commits: 1}),
+			))
+		})
+
+		It("Should return none when the Core follows no branch", func(
+			ctx SpecContext,
+		) {
+			head := e.push(ctx, "main", "", files{a: "1"})
+			e.apply(ctx, e.project(ctx), head, stand)
+			Expect(e.open(ctx).Retrieve()).To(BeEmpty())
+		})
+
+		It("Should return none before the first fetch", func(ctx SpecContext) {
+			e.follow(ctx, "")
+			e.apply(
+				ctx,
+				e.project(ctx),
+				"2175161a62710248f09740f07840553b47c89acf",
+				stand,
+			)
+			Expect(e.open(ctx).Retrieve()).To(BeEmpty())
+		})
+
+		It("Should give a list that the caller can change", func(ctx SpecContext) {
+			e.follow(ctx, "")
+			head := e.push(ctx, "main", "", files{a: "1"})
+			p := e.project(ctx)
+			e.apply(ctx, p, head, stand)
+			svc := e.open(ctx)
+			svc.Retrieve()[0] = unit.Unit{}
+			Expect(svc.Retrieve()).To(Equal([]unit.Unit{
+				unitOf(p, unit.CurrentState{}),
+			}))
+		})
+	})
+
+	Describe("Run", func() {
+		var (
+			r     remote.Remote
+			p     *project.Key
+			first string
+			svc   *unit.Service
+			// changes counts the notifications, and each one says that the units
+			// changed.
+			changes chan string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			r = e.follow(ctx, "")
+			p = e.project(ctx)
+			first = e.push(ctx, "main", "", files{a: "1"})
+			e.apply(ctx, p, first, stand)
+			svc = e.open(ctx)
+			changes = make(chan string, 10)
+			DeferCleanup(svc.Observe().OnChange(func(_ context.Context, s string) {
+				changes <- s
+			}))
+			StartRun(svc.Run)
+		})
+		expectUnits := func(units ...unit.Unit) {
+			GinkgoHelper()
+			Eventually(changes).Should(Receive(Equal("units")))
+			Expect(svc.Retrieve()).To(Equal(units))
+		}
+
+		It("Should follow a fetch, and then an apply", func(ctx SpecContext) {
+			second := e.push(ctx, "main", first, files{a: "2"})
+			expectUnits(unitOf(p, unit.BehindState{Commits: 1}))
+			e.apply(ctx, p, second, stand)
+			expectUnits(unitOf(p, unit.CurrentState{}))
+		})
+
+		It("Should follow the first apply of a unit", func(ctx SpecContext) {
+			e.apply(ctx, nil, first, "")
+			Eventually(changes).Should(Receive())
+			Expect(svc.Retrieve()).To(ConsistOf(
+				unitOf(nil, unit.CurrentState{}),
+				unitOf(p, unit.CurrentState{}),
+			))
+		})
+
+		It("Should follow a new branch of the remote", func(ctx SpecContext) {
+			e.push(ctx, "stands/bf_03", "", files{"README.md": "1"})
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.remote.NewWriter(tx).Apply(ctx, r.Key, remote.NewSetAction(
+					remote.SetPayload{Path: []string{"branch"}, Value: "stands/bf_03"},
+				))
+			})
+			expectUnits(unitOf(p, unit.OffBranchState{}))
+		})
+
+		It("Should drop a project that is deleted", func(ctx SpecContext) {
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.projects.NewWriter(tx).Delete(ctx, *p)
+			})
+			expectUnits()
+		})
+
+		It("Should drop every unit when the remote is deleted", func(
+			ctx SpecContext,
+		) {
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.remote.NewWriter(tx).Delete(ctx, r.Key)
+			})
+			expectUnits()
+		})
+
+		It("Should stay silent when no unit changed", func(ctx SpecContext) {
+			other := e.push(
+				ctx,
+				"main",
+				first,
+				files{a: "1", "projects/bf_04/a.json": "1"},
+			)
+			e.push(ctx, "main", other, files{a: "2", "projects/bf_04/a.json": "1"})
+			expectUnits(unitOf(p, unit.BehindState{Commits: 1}))
+			Expect(changes).ToNot(Receive())
+		})
+	})
+})

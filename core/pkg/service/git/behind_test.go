@@ -203,13 +203,20 @@ var _ = Describe("Behind", func() {
 				return commit(stand("1"), a), a
 			},
 		),
-		Entry("a folder that is gone", git.Distance{},
+		Entry("a folder that is gone", git.Distance{Held: true, Changes: 2},
 			func(commit commitFunc) (git.Hash, git.Hash) {
 				a := commit(stand("1"))
 				return commit(content{
 					"channels/channels.json": "[]",
 					"projects/bf_3/a.json":   "1",
-				}, a), a
+				}, commit(stand("2"), a)), a
+			},
+		),
+		Entry("a folder that only another branch has", git.Distance{},
+			func(commit commitFunc) (git.Hash, git.Hash) {
+				a := commit(stand())
+				return commit(content{"channels/channels.json": "[1]"}, a),
+					commit(stand("1"), a)
 			},
 		),
 	)

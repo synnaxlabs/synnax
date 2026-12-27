@@ -17,5 +17,18 @@
     "package": "github.com/synnaxlabs/synnax/pkg/service/git",
     "name": "Author",
     "caller": "sy-8356-commit-and-push-changed-records-from-the-console"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/git",
+    "receiver": "Reader",
+    "name": "Head",
+    "caller": "sy-8356-commit-and-push-changed-records-from-the-console"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/git",
+    "name": "Commit",
+    "caller": "sy-8356-commit-and-push-changed-records-from-the-console"
   }
 ]

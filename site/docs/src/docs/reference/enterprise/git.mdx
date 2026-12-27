@@ -244,6 +244,42 @@ console.log(status.message, status.description);
 
 <Divider.Divider x />
 
+## See how far a project is behind
+
+After each fetch, the Core compares each project that has applied a commit with the
+branch. It does the same for the Global tier, the records that are in no project.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+for unit in client.git.units.retrieve():
+    print(unit.project or "Global", unit.state.type)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+for (const { project, state } of await client.git.units.retrieve())
+  console.log(project ?? "Global", state.type);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+| State        | Meaning                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------- |
+| `current`    | The branch holds the files that the project last applied.                                               |
+| `behind`     | The branch has newer files. `commits` is how many changes it got. A merge is one change.                |
+| `off_branch` | The branch never held the files that the project last applied, as after an apply from a feature branch. |
+| `missing`    | The branch has no folder where the project last applied it. Somebody moved or deleted it.               |
+
+The states are as of the last fetch, so look at the status of the remote too. They
+compare files with files: a change that you make in Synnax does not show here.
+
+<Divider.Divider x />
+
 ## Change or remove the connection
 
 Change a field with an action. The Core then fetches at once.

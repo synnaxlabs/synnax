@@ -39,7 +39,8 @@ type Distance struct {
 	// Held reports whether the branch held the files, or the commit that holds them.
 	Held bool
 	// Changes is how many changes of the folder the branch got since then. A merge is
-	// one change. It is zero when the head holds the same files, or when Held is false.
+	// one change, and so is a delete. It is zero when the head holds the same files, or
+	// when Held is false.
 	Changes int
 }
 
@@ -71,10 +72,7 @@ func (r Reader) Behind(
 		if s.now, err = atHead.version(f); err != nil {
 			return nil, err
 		}
-		if s.now.IsZero() {
-			continue
-		}
-		s.distance.Exists = true
+		s.distance.Exists = !s.now.IsZero()
 		c, err := r.commit(ctx, f.Commit)
 		if errors.Is(err, query.ErrNotFound) {
 			continue
