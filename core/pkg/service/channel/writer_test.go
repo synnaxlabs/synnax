@@ -491,7 +491,7 @@ var _ = Describe("Writer", func() {
 						),
 					)))
 					fsys.SetOptions()
-					later := createTyped(ctx, faulty.DB, faultySvc, telem.Float64T)
+					createTyped(ctx, faulty.DB, faultySvc, telem.Float64T)
 				},
 			)
 		})
