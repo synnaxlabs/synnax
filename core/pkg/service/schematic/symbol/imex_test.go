@@ -311,7 +311,7 @@ var _ = Describe("ImEx", func() {
 
 		It("Should replace the symbol that the options name", func(ctx SpecContext) {
 			env := LoadEnvelope("versions/testdata/import_v2.json")
-			opts := imex.ImportOptions{Group: createImportGroup(ctx, tx)}
+			opts := imex.ImportOptions{Group: createImportGroup(ctx, tx, nil)}
 			id := MustSucceed(imexSvc.Import(ctx, tx, env, opts))
 			env.Name, opts.Record = "Replaced", &id
 			Expect(imexSvc.Import(ctx, tx, env, opts)).To(Equal(id))
