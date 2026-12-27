@@ -156,7 +156,6 @@ func openBenchRecords(b *testing.B, node testutil.Node) benchRecords {
 	calcSvc, err := calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Framer:  node.Framer,
 	})
 	calcSvc = mustOpen(b, "calculation record service", calcSvc, err)
 	return benchRecords{

@@ -232,27 +232,8 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 		return false, nil
 	case ctx.Err() != nil:
 		return false, ctx.Err()
-	case errors.Is(err, errStopped):
-		return false, err
-	case errors.Is(err, state.ErrStale):
-		c.l.Debug(staleCheck, append(fields, zap.Error(err))...)
-		return false, nil
-	case errors.Is(err, ErrPartReadFailed):
-		// The orphan pass of a later open reads the part again.
-		c.l.Warn(unreadPart, append(fields, zap.Error(err))...)
-		return false, nil
-	case errors.Is(err, place.ErrCorrupt):
-		c.l.Error(failedRead, append(fields, zap.Error(err))...)
-		c.e.errorHandler(errors.Wrapf(
-			err,
-			"segment %d of channel %d failed its block reads and stays unchecked",
-			t.seg,
-			t.key,
-		))
-		return false, nil
 	case err != nil:
-		c.l.Warn("check of a segment failed", append(fields, zap.Error(err))...)
-		return false, c.fatal(err)
+		return false, c.readFailed(t, err, fields)
 	}
 	if c.sg.rise != nil && len(c.sg.rise.bad()) > 0 {
 		err = c.cut(ctx, t.key, c.sg.rise.bad())
@@ -274,6 +255,34 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 	return false, c.fatal(err)
 }
 
+// readFailed logs err, a failure to read t, with fields. It returns err when err must
+// end the pass, and nil when the pass goes on without t.
+func (c *checker) readFailed(t target, err error, fields []zap.Field) error {
+	if errors.Is(err, errStopped) {
+		return err
+	}
+	fields = append(fields, zap.Error(err))
+	switch {
+	case errors.Is(err, state.ErrStale):
+		c.l.Debug(staleCheck, fields...)
+	case errors.Is(err, ErrPartReadFailed):
+		// The orphan pass of a later open reads the part again.
+		c.l.Warn(unreadPart, fields...)
+	case errors.Is(err, place.ErrCorrupt):
+		c.l.Error(failedRead, fields...)
+		c.e.errorHandler(errors.Wrapf(
+			err,
+			"segment %d of channel %d failed its block reads and stays unchecked",
+			t.seg,
+			t.key,
+		))
+	default:
+		c.l.Warn("check of a segment failed", fields...)
+		return c.fatal(err)
+	}
+	return nil
+}
+
 // fatal returns err when the state failed, and nil otherwise.
 func (c *checker) fatal(err error) error {
 	if c.e.state.Err() != nil {
@@ -293,7 +302,7 @@ func (c *checker) fatal(err error) error {
 func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, error) {
 	count := c.e.register()
 	defer c.e.unregister(count)
-	segs, found, err := c.e.reaching(t.key, t.first, t.last)
+	segs, found, err := segmentsReaching(c.e, t.key, t.first, t.last)
 	if err != nil || !found {
 		return state.Segment{}, err != nil, err
 	}
@@ -345,49 +354,13 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 	return seg, true, nil
 }
 
-// reaching returns the segments of key that no part holds, and the live records of the
-// parts of key whose pointers reach the stamps from first to last, in rising order of
-// identity. It returns false when the state holds no key. Call it between a register
-// and its unregister, which keep the parts that it reads and the files of its segments.
-// It returns the errors of checkpoint.Cache.Reaching.
-func (e *engine) reaching(
-	key ChannelKey,
-	first, last telem.TimeStamp,
-) ([]state.Segment, bool, error) {
-	chs := []*state.Channel{nil}
-	e.state.Load([]uint32{key}, chs)
-	ch := chs[0]
-	if ch == nil {
-		return nil, false, nil
-	}
-	parted := ch.Oldest != 0
-	segs := make([]state.Segment, 0, ch.Len())
-	for s := range ch.All() {
-		if !parted || s.Part == 0 {
-			segs = append(segs, *s)
-		}
-	}
-	if !parted {
-		return segs, true, nil
-	}
-	p := &state.Preload{}
-	if _, err := e.ckpt.Cache().Reaching(p, ch, first, last, false); err != nil {
-		return nil, false, err
-	}
-	segs = append(segs, p.Segments...)
-	slices.SortFunc(
-		segs,
-		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
-	)
-	return segs, true, nil
-}
-
 // usersOf returns the keys other than clock with a segment of snap, or a record in the
 // parts of the last head, that names clock as its clock. It can also return a deleted
 // key, or one with no sample left on clock, until a checkpoint marks its records dead.
 // Call it between a register and its unregister. It returns the errors of
 // checkpoint.Cache.Users.
-func (e *engine) usersOf(
+func usersOf(
+	e *engine,
 	snap *state.Snapshot,
 	clock ChannelKey,
 ) (set.Set[ChannelKey], error) {
@@ -558,7 +531,7 @@ func (c *checker) cutEntry(
 	// end.
 	count := c.e.register()
 	defer c.e.unregister(count)
-	users, err := c.e.usersOf(snap, clock)
+	users, err := usersOf(c.e, snap, clock)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -662,7 +635,7 @@ func (c *checker) tombstones(
 ) ([]*log.Tombstone, error) {
 	// The state can lack key here: a removal that checked the claims before the cut
 	// began can still log its Drop. Then key holds no sample.
-	segs, _, err := c.e.reaching(key, tr.Start, tr.End-1)
+	segs, _, err := segmentsReaching(c.e, key, tr.Start, tr.End-1)
 	if err != nil {
 		return nil, channel.Wrap(key, err)
 	}

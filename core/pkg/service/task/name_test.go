@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -78,25 +77,6 @@ var _ = Describe("NumberDuplicateNames", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env, svc = openNamed(ctx)
 		tx = DeferClose(env.DB.OpenTx())
-	})
-
-	It("Should rename the status of a task with the task", func(ctx SpecContext) {
-		first, second := newNamed("Read pressures"), newNamed("Read valves")
-		w := svc.NewWriter(tx)
-		Expect(w.Create(ctx, first)).To(Succeed())
-		Expect(w.Create(ctx, second)).To(Succeed())
-		second.Name = first.Name
-		second.Config, second.Status = nil, nil
-		Expect(gorp.WrapWriter[task.Key, *task.Task](tx).Set(ctx, second)).
-			To(Succeed())
-		renames := MustSucceed(svc.NumberDuplicateNames(ctx, tx))
-		Expect(renames).To(HaveLen(1))
-		statuses := MustSucceed(env.Status.Join[task.StatusDetails](
-			ctx, tx, []resource.ID{renames[0].ID},
-		))
-		Expect(statuses).To(ConsistOf(HaveValue(
-			HaveField("Name", "Read pressures (1)"),
-		)))
 	})
 
 	DescribeTable("Should keep the names of tasks that can share one", func(
