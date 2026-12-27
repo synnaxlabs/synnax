@@ -631,7 +631,7 @@ func splitStatus(name string, further []string) status.Status[any] {
 }
 
 // retiredChannelNames are the internal channels the Core announced ontology, range
-// alias, and legacy device changes on.
+// alias, legacy device, and calculation status changes on.
 var retiredChannelNames = []string{
 	"sy_ontology_resource_set",
 	"sy_ontology_resource_delete",
@@ -643,6 +643,8 @@ var retiredChannelNames = []string{
 	"sy_device_action_set",
 	"sy_device_set",
 	"sy_device_delete",
+	"sy_calculation_status",
+	"sy_calculation_state",
 }
 
 // deleteRetiredChannels deletes the retired channels an upgraded store still holds. It
