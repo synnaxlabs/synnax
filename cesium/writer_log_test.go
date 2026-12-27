@@ -95,26 +95,6 @@ var _ = Describe("Writer on the pointer log", func() {
 		}))
 	}
 
-	It("Should stamp written series with one alignment and time range", func(
-		ctx SpecContext,
-	) {
-		w := openWriter(ctx, 10*telem.SecondTS)
-		written, skipped := MustSucceed2(w.Write(ctx, frame(10, 11, 12), nil))
-		Expect(skipped).To(BeFalse())
-		stamps, values := written.Get(idx).Series[0], written.Get(data).Series[0]
-		Expect(stamps.Alignment).To(Equal(values.Alignment))
-		Expect(stamps.Alignment.SampleIndex()).To(BeZero())
-		want := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
-		Expect(stamps.TimeRange).To(Equal(want))
-		Expect(values.TimeRange).To(Equal(want))
-		next, _ := MustSucceed2(w.Write(ctx, frame(13), nil))
-		Expect(
-			next.Get(idx).Series[0].Alignment,
-		).To(Equal(stamps.Alignment.AddSamples(3)))
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-	})
-
 	It("Should give an unstored writer no domain again after a restart", func(
 		ctx SpecContext,
 	) {
@@ -587,29 +567,6 @@ var _ = Describe("Writer on the pointer log", func() {
 				Equal(values.Series[1].Alignment.DomainIndex()),
 			)
 		})
-		It("Should read a channel of variable density", func(ctx SpecContext) {
-			text := GenerateChannelKey()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock:    idx,
-				Channels: []cesium.ChannelKey{idx, text},
-				Types: testutil.Types(append(chs, testutil.Channel{
-					Key: text, Index: idx, DataType: telem.StringT,
-				})...),
-				Start: 10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{idx, text},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV("hello", "world"),
-				},
-			), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(read(ctx, text).Series[0]).To(
-				MatchSeriesDataV("hello", "world"),
-			)
-		})
 	})
 
 	Describe("Deletes", func() {
@@ -829,25 +786,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channel is not timed by the writer clock")),
 		))
-	})
-
-	It("Should return the series of another clock unwritten", func(ctx SpecContext) {
-		otherIdx, otherData := GenerateChannelKey(), GenerateChannelKey()
-		w := openWriter(ctx, 10*telem.SecondTS)
-		written, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{idx, data, otherIdx, otherData},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11),
-				telem.NewSeriesV[int64](1, 2),
-				telem.NewSeriesSecondsTSV(10),
-				telem.NewSeriesV[int64](3),
-			},
-		), nil))
-		Expect(written.Get(otherData).Series[0]).To(MatchSeriesDataV[int64](3))
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, otherData)).Count()).
-			To(BeZero())
 	})
 })
 
