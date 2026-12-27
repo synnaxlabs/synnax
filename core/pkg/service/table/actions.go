@@ -23,22 +23,6 @@ import (
 // minCellDim is the floor enforced on row and column sizes.
 const minCellDim = 32
 
-// baseRow and baseCol are the entries an action gives the opposing axis when it
-// bootstraps that axis on an empty table. Both take their size from the schema.
-func baseRow(key string) Row {
-	var r Row
-	r.SetDefaults()
-	r.Key = key
-	return r
-}
-
-func baseCol(key string) Column {
-	var c Column
-	c.SetDefaults()
-	c.Key = key
-	return c
-}
-
 // deriveKey returns the index-th key derived from base. Both reducers run the same
 // scheme so optimistic client state agrees with the server.
 func deriveKey(base string, index int) string {
@@ -48,27 +32,15 @@ func deriveKey(base string, index int) string {
 	return base[:32] + fmt.Sprintf("%04x", index)
 }
 
-// expandTemplate returns count replicas of template with keys derived via deriveKey.
-func expandTemplate(template Cell, count int) []Cell {
-	cells := make([]Cell, count)
-	for i := range cells {
-		cells[i] = template
-		cells[i].Key = deriveKey(template.Key, i)
+// cellAt returns the cell of a new row or column where it crosses the index-th column
+// or row, which has the given key: the one that cells holds for it, or else a copy of
+// the template.
+func cellAt(cells map[string]Cell, template Cell, key string, index int) Cell {
+	if c, ok := cells[key]; ok {
+		return c
 	}
-	return cells
-}
-
-// fitCells returns the cells for a new row or column across an axis of n entries. A
-// template fills the entries that cells does not reach, and with one, extra cells are
-// dropped. Another client can change the axis after the cells were made.
-func fitCells(cells []Cell, template *Cell, n int) []Cell {
-	if template == nil {
-		return cells
-	}
-	if len(cells) >= n {
-		return cells[:n]
-	}
-	return slices.Concat(cells, expandTemplate(*template, n-len(cells)))
+	template.Key = deriveKey(template.Key, index)
+	return template
 }
 
 // rowIndex returns the index of the row with the given key, or -1 if no row has it.
@@ -88,28 +60,21 @@ func (CreatePayload) Handle(Table) (Table, error) {
 	return Table{}, actions.CoreOnlyError("a table create")
 }
 
-// Handle inserts a row with the given key at the given index. When CellTemplate is
-// non-nil, Cells is cut or filled with replicas to hold one cell per existing column,
-// or at least one when the table is empty. An empty table also gets default columns
-// keyed from the row's key. When both are absent against a column-less table, the new
-// row is inserted with no cells. Sizes clamp up to minCellDim; indices clamp down to
-// the end of the rows slice. Returns a validation error if the key is empty.
+// Handle inserts a row with the given key at the given index, with one cell for each
+// column. Sizes clamp up to minCellDim; indices clamp down to the end of the rows
+// slice. Returns a validation error if the key is empty.
 func (p AddRowPayload) Handle(state Table) (Table, error) {
 	if p.Key == "" {
 		return Table{}, errors.Wrap(validate.ErrValidation, "row key is required")
 	}
-	n := len(state.Columns)
-	if n == 0 && len(state.Rows) == 0 {
-		n = max(1, len(p.Cells))
+	row := Row{
+		Key:   p.Key,
+		Size:  max(p.Size, minCellDim),
+		Cells: make([]Cell, len(state.Columns)),
 	}
-	cells := fitCells(p.Cells, p.CellTemplate, n)
-	if len(state.Columns) == 0 && len(cells) > 0 {
-		state.Columns = make([]Column, len(cells))
-		for i := range state.Columns {
-			state.Columns[i] = baseCol(deriveKey(p.Key, i))
-		}
+	for i, c := range state.Columns {
+		row.Cells[i] = cellAt(p.Cells, p.CellTemplate, c.Key, i)
 	}
-	row := Row{Key: p.Key, Size: max(p.Size, minCellDim), Cells: slices.Clone(cells)}
 	idx := min(int(p.Index), len(state.Rows))
 	state.Rows = slices.Insert(state.Rows, idx, row)
 	return state, nil
@@ -125,33 +90,20 @@ func (p RemoveRowPayload) Handle(state Table) (Table, error) {
 	return state, nil
 }
 
-// Handle inserts a column with the given key at the given index, mirroring AddRow with
-// axes swapped. Cells whose index exceeds the row count are dropped. Returns a
-// validation error if the key is empty.
+// Handle inserts a column with the given key at the given index, with one cell for each
+// row, mirroring AddRow with axes swapped. Returns a validation error if the key is
+// empty.
 func (p AddColPayload) Handle(state Table) (Table, error) {
 	if p.Key == "" {
 		return Table{}, errors.Wrap(validate.ErrValidation, "column key is required")
 	}
-	n := len(state.Rows)
-	if n == 0 && len(state.Columns) == 0 {
-		n = max(1, len(p.Cells))
-	}
-	cells := fitCells(p.Cells, p.CellTemplate, n)
-	if len(state.Rows) == 0 && len(cells) > 0 {
-		state.Rows = make([]Row, len(cells))
-		for i := range state.Rows {
-			state.Rows[i] = baseRow(deriveKey(p.Key, i))
-		}
-	}
 	idx := min(int(p.Index), len(state.Columns))
-	state.Columns = slices.Insert(
-		state.Columns,
-		idx,
-		Column{Key: p.Key, Size: max(p.Size, minCellDim)},
-	)
-	for i := range min(len(state.Rows), len(cells)) {
+	col := Column{Key: p.Key, Size: max(p.Size, minCellDim)}
+	state.Columns = slices.Insert(state.Columns, idx, col)
+	for i := range state.Rows {
 		row := &state.Rows[i]
-		row.Cells = slices.Insert(row.Cells, min(idx, len(row.Cells)), cells[i])
+		cell := cellAt(p.Cells, p.CellTemplate, row.Key, i)
+		row.Cells = slices.Insert(row.Cells, idx, cell)
 	}
 	return state, nil
 }
@@ -164,16 +116,14 @@ func (p RemoveColPayload) Handle(state Table) (Table, error) {
 		return state, nil
 	}
 	state.Columns = slices.Delete(state.Columns, idx, idx+1)
-	for i := range state.Rows {
-		deleteCell(&state.Rows[i], idx)
-	}
+	deleteCells(state.Rows, idx)
 	return state, nil
 }
 
-// deleteCell removes the cell at idx from the row. No-op if the row is shorter.
-func deleteCell(row *Row, idx int) {
-	if idx < len(row.Cells) {
-		row.Cells = slices.Delete(row.Cells, idx, idx+1)
+// deleteCells removes the cell at index idx from each row.
+func deleteCells(rows []Row, idx int) {
+	for i := range rows {
+		rows[i].Cells = slices.Delete(rows[i].Cells, idx, idx+1)
 	}
 }
 
@@ -218,8 +168,7 @@ func (p MoveRowPayload) Handle(state Table) (Table, error) {
 }
 
 // Handle moves the column with key p.Key to index p.To, clamping p.To to the last
-// column, and moves the matching cell in every row that holds both indices. No-op if no
-// column has the key.
+// column, and moves the matching cell in every row. No-op if no column has the key.
 func (p MoveColPayload) Handle(state Table) (Table, error) {
 	from := colIndex(state.Columns, p.Key)
 	if from == -1 {
@@ -228,9 +177,7 @@ func (p MoveColPayload) Handle(state Table) (Table, error) {
 	to := min(int(p.To), len(state.Columns)-1)
 	state.Columns = move(state.Columns, from, to)
 	for i := range state.Rows {
-		if max(from, to) < len(state.Rows[i].Cells) {
-			state.Rows[i].Cells = move(state.Rows[i].Cells, from, to)
-		}
+		state.Rows[i].Cells = move(state.Rows[i].Cells, from, to)
 	}
 	return state, nil
 }
@@ -298,9 +245,7 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	}
 	for _, idx := range slices.Backward(fullColIdx) {
 		state.Columns = slices.Delete(state.Columns, idx, idx+1)
-		for r := range state.Rows {
-			deleteCell(&state.Rows[r], idx)
-		}
+		deleteCells(state.Rows, idx)
 	}
 	posOf = cellPositions(state.Rows)
 	for k := range selected {

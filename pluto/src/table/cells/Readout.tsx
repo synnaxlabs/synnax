@@ -9,7 +9,7 @@
 
 import "@/table/cells/Readout.css";
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -19,8 +19,8 @@ import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { Cell as Base } from "@/table/cells/Cell";
-import type { CellProps } from "@/table/cells/Cells";
+import { Content } from "@/table/cells/Cell";
+import type { VariantProps } from "@/table/cells/Cells";
 import { StaleBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
@@ -31,16 +31,10 @@ import { StringValue } from "@/vis/stringValue";
 import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
-export const readoutConfigZ = table.readoutCellConfigZ;
-export type ReadoutConfig = table.ReadoutCellConfig;
-
 interface KindProps
   extends
-    CellProps<ReadoutConfig>,
+    VariantProps<table.ReadoutCellConfig>,
     Pick<BaseReadout.UseKindReturn, "loading" | "deleted"> {}
-
-/** @returns the key of the canvas element that draws the redline of a readout. */
-export const redlineKey = (cellKey: string): string => `${cellKey}-redline`;
 
 const STATE = CSS.variable("table-state");
 const BAR_ROOM = CSS.variable("table-bar-room");
@@ -59,7 +53,7 @@ const footerOf = (bottomInset: number): number => bottomInset + BAR_BOTTOM + BAR
 const barBox = (cell: box.Box, bottomInset: number): box.Box => {
   const inset = Math.min(BAR_INSET, box.width(cell) / 4);
   return box.construct(
-    { x: box.left(cell) + inset, y: box.bottom(cell) - footerOf(bottomInset) },
+    { x: inset, y: box.height(cell) - footerOf(bottomInset) },
     { width: box.width(cell) - 2 * inset, height: BAR_HEIGHT },
   );
 };
@@ -75,7 +69,7 @@ interface BarProps {
 const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
   const bar = barBox(cell, bottomInset);
   const style: CSSProperties = {
-    left: box.left(bar) - box.left(cell),
+    left: box.left(bar),
     bottom: BAR_BOTTOM + bottomInset,
     width: box.width(bar),
     height: BAR_HEIGHT,
@@ -90,15 +84,7 @@ const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
 
 interface FrameProps extends Pick<
   KindProps,
-  | "cellKey"
-  | "box"
-  | "borderRadius"
-  | "selected"
-  | "onSelect"
-  | "fill"
-  | "bottomInset"
-  | "level"
-  | "deleted"
+  "box" | "bottomInset" | "level" | "deleted"
 > {
   stale: boolean;
   /** What the bar under the content shows. A cell with no bar leaves it out. */
@@ -107,12 +93,7 @@ interface FrameProps extends Pick<
 }
 
 const Frame = ({
-  cellKey,
   box: b,
-  borderRadius,
-  selected,
-  onSelect,
-  fill,
   bottomInset = 0,
   level,
   deleted,
@@ -125,20 +106,11 @@ const Frame = ({
   // clear the bar. The text on the page gets the room that moves it the same way.
   const digits = typography[level].size * sizes.base * DIGIT_HEIGHT;
   const room = 2 * (footerOf(bottomInset) + value.FOOTER_GAP) + digits - box.height(b);
-  const cellStyle = {
+  const style = {
     [BAR_ROOM]: bar == null ? undefined : `${Math.max(0, room)}px`,
   };
   return (
-    <Base
-      cellKey={cellKey}
-      box={b}
-      borderRadius={borderRadius}
-      fill={fill}
-      selected={selected}
-      onSelect={onSelect}
-      style={cellStyle}
-      className={CSS.BEM("table", "cell", "readout")}
-    >
+    <Content kind="readout" style={style}>
       {deleted && <Channel.Deleted />}
       {stale && !deleted && <StaleBadge />}
       {children}
@@ -147,7 +119,7 @@ const Frame = ({
           {bar}
         </Bar>
       )}
-    </Base>
+    </Content>
   );
 };
 
@@ -232,7 +204,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
       bar={
         hasRedline ? (
           <BandStrip.BandStrip
-            aetherKey={redlineKey(cellKey)}
+            aetherKey={`${cellKey}-redline`}
             box={barBox(b, bottomInset)}
             source={source}
             scale={redline}
@@ -265,7 +237,7 @@ const TextReadout = (props: KindProps): ReactElement => {
     fill,
     aetherKey: cellKey,
     box: box.construct(
-      { x: box.left(b) + TEXT_INSET, y: box.top(b) },
+      { x: TEXT_INSET, y: 0 },
       { width: Math.max(box.width(b) - 2 * TEXT_INSET, 0), height: box.height(b) },
     ),
     justify: "center",
@@ -359,7 +331,7 @@ const KINDS: Record<BaseReadout.Kind, FC<KindProps>> = {
 };
 
 /** Readout is a cell that shows the latest sample of any channel. */
-export const Readout = (props: CellProps<ReadoutConfig>): ReactElement => {
+export const Readout = (props: VariantProps<table.ReadoutCellConfig>): ReactElement => {
   const { kind, loading, deleted } = BaseReadout.useKind(props);
   const Kind = KINDS[kind];
   return <Kind {...props} loading={loading} deleted={deleted} />;
