@@ -25,6 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -33,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -131,6 +134,47 @@ var _ = Describe("ExportTree", func() {
 		Expect(export(ctx, u, req)).Error().To(MatchError(access.ErrDenied))
 		Expect(export(ctx, u, apiimpact.TreeExportRequest{})).
 			Error().To(MatchError(access.ErrDenied))
+	})
+
+	It("Should refuse a calculation that reads a channel the subject cannot read", func(
+		ctx SpecContext,
+	) {
+		// No file of the project shows a global channel, only the expression names it.
+		hidden := channel.Channel{
+			Name: "site_pressure", DataType: telem.Float32T, Virtual: true,
+		}
+		out := channel.Channel{
+			Name:     "doubled",
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Project:  &proj.Key,
+		}
+		calc := calculation.Calculation{Expression: "return site_pressure * 2"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := layer.Channel.NewWriter(tx)
+			if err := w.Create(ctx, &hidden); err != nil {
+				return err
+			}
+			if err := w.Create(ctx, &out); err != nil {
+				return err
+			}
+			calc.Output = out.Key()
+			return layer.Calculation.NewWriter(tx).Create(ctx, &calc)
+		})).To(Succeed())
+		req := apiimpact.TreeExportRequest{Projects: []project.Key{proj.Key}}
+		shown := []resource.ID{
+			proj.ResourceID(), events.ResourceID(), program.ResourceID(),
+			channel.ResourceID(out.Key()), calculation.ResourceID(calc.Key),
+		}
+		Expect(export(ctx, reader(ctx, shown...), req)).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring("a record that it cannot retrieve")),
+			Not(MatchError(ContainSubstring(hidden.Key().String()))),
+			Not(MatchError(ContainSubstring(hidden.Name))),
+		))
+		shown = append(shown, channel.ResourceID(hidden.Key()))
+		Expect(export(ctx, reader(ctx, shown...), req)).
+			To(HaveKey("projects/stand/channels/channels.json"))
 	})
 
 	It("Should refuse a project that the subject cannot read", func(ctx SpecContext) {

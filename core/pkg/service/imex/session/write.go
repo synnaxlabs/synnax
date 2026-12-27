@@ -11,7 +11,6 @@ package session
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
 
@@ -120,26 +119,18 @@ func (w *writer) readable(id resource.ID) bool {
 // write writes rec in place of the stored record, or as a new record when stored is
 // nil. The record gets the name and the folder of rec. An update keeps what an export
 // leaves out. write leaves out each link to a record of the type of rec, since that
-// record may not be there yet: call complete once each record of the type is written.
+// record may not be there yet: call complete once each record of the type is written. A
+// file from before trees goes to its importer as it is.
 func (w *writer) write(rec fileRecord, stored *resource.ID) (resource.ID, error) {
 	env, format, err := w.read(rec)
 	if err != nil {
 		return resource.ID{}, err
 	}
 	whole := true
-	if env, err = env.MapLinks(recordLinks(format), func(
-		l imex.Link,
-		_ []string,
-		name imex.Name,
-	) (imex.Name, bool, error) {
-		own := l.Type == rec.typ && name.Project == ""
-		whole = whole && !own
-		return name, !own, nil
-	}); err != nil {
-		return resource.ID{}, err
-	}
-	if env, err = w.link(rec, env, format); err != nil {
-		return resource.ID{}, err
+	if !beforeTrees(env) {
+		if env, whole, err = w.linkOthers(rec, env, format); err != nil {
+			return resource.ID{}, err
+		}
 	}
 	if stored == nil && w.opts.change != nil {
 		if env, err = w.opts.change(rec, env, format); err != nil {
@@ -157,6 +148,30 @@ func (w *writer) write(rec fileRecord, stored *resource.ID) (resource.ID, error)
 		w.halves = append(w.halves, half{rec: rec, id: id})
 	}
 	return id, nil
+}
+
+// linkOthers returns env, the file of rec, with the key of a record in each of its
+// links, and without each link to a record of the type of rec. whole is false when it
+// leaves one out.
+func (w *writer) linkOthers(
+	rec fileRecord,
+	env imex.Envelope,
+	format imex.Format,
+) (linked imex.Envelope, whole bool, err error) {
+	whole = true
+	if env, err = env.MapLinks(recordLinks(format), func(
+		l imex.Link,
+		_ []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		own := l.Type == rec.typ && name.Project == ""
+		whole = whole && !own
+		return name, !own, nil
+	}); err != nil {
+		return imex.Envelope{}, false, err
+	}
+	linked, err = w.link(rec, env, format)
+	return linked, whole, err
 }
 
 // complete writes the links that write left out of the records of type t.
@@ -342,7 +357,7 @@ func (w *writer) withoutTask(
 	env imex.Envelope,
 ) (imex.Envelope, error) {
 	var body struct {
-		Task jsontext.Value `json:"task"`
+		Task *struct{} `json:"task"`
 	}
 	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
 		return imex.Envelope{}, err

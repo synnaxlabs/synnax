@@ -132,7 +132,9 @@ var _ = Describe("Visualization exports", Ordered, func() {
 	It("Should leave the placement out of every file of a project copy", func(
 		ctx SpecContext,
 	) {
-		files, _ := MustSucceed2(l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, nil))
+		files := MustSucceed(
+			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(
 			files,
 		).To(HaveKey("projects/exported/schematics/propulsion/schematic.json"))

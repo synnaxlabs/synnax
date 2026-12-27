@@ -40,8 +40,8 @@ func (w *unitApply) renameFolder(m folderMove) error {
 
 // moveFolder gives the stored folder of m its new name and its new place, and returns
 // the folder. Each text that names a channel by a path through the folder follows. It
-// returns query.ErrNotFound when the unit has no such folder, and a
-// validation error when the new place is not free.
+// returns query.ErrNotFound when the unit has no such folder, and a validation error
+// when the new place is not free.
 func (w *unitApply) moveFolder(m folderMove) (resource.ID, error) {
 	if err := w.list(m.scope); err != nil {
 		return resource.ID{}, err
@@ -147,12 +147,13 @@ func (w *unitApply) removeFolders(base, target []*unitRecord) error {
 			}
 			continue
 		}
+		dirs := slices.Sorted(maps.Keys(f.dirs))
 		if err := w.removeFolder(id); err != nil {
-			return err
+			return errors.Wrap(err, dirs[0])
 		}
 		delete(w.folders, at)
 		w.recs.forget(id.Type)
-		for _, dir := range slices.Sorted(maps.Keys(f.dirs)) {
+		for _, dir := range dirs {
 			if err := w.checkFolderPick(dir); err != nil {
 				return err
 			}

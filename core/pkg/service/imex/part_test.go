@@ -88,6 +88,16 @@ var _ = Describe("Part", func() {
 		Entry("of the part", channel, `{"name":`),
 	)
 
+	DescribeTable("Outside", func(field string, outside bool) {
+		Expect(part.Outside(field)).To(Equal(outside))
+	},
+		Entry("the version", "version", true),
+		Entry("the type", "type", true),
+		Entry("the name", "name", true),
+		Entry("a shared field", "data_type", true),
+		Entry("a field of the part", "expression", false),
+	)
+
 	Describe("In a list file", func() {
 		format := imex.Format{List: "channels", Part: &part}
 		read := func(text string) imex.Envelope {
