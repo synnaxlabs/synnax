@@ -516,12 +516,20 @@ var _ = Describe("Project files", func() {
 			bench := plotIn(ctx, c, "Bench", &lab.Key)
 			// The path of this plot names a plot of the project too.
 			pressure := plotIn(ctx, c, "Pressure", &lab.Key)
-			p := create(ctx, layout(
-				bench,
-				plotIn(ctx, c, "Pressure", &proj.Key),
-				pressure,
-				pumpIn(ctx, c),
-			))
+			plotIn(ctx, c, "Pressure", &proj.Key)
+			p := layout(bench, plotIn(ctx, c, "Vent", nil), pressure, pumpIn(ctx, c))
+			p.Project = &lab.Key
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Panel.NewWriter(tx)
+				if err := w.Create(ctx, &p); err != nil {
+					return err
+				}
+				// A panel keeps its tabs when it moves into another project.
+				return w.Apply(ctx, p.Key, panel.NewSetAction(panel.SetPayload{
+					Path: []string{"project"}, Value: proj.Key,
+				}))
+			})
+			p.Project = &proj.Key
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			Expect(files[0].Unnamed).To(ConsistOf(
 				HaveField("Target", bench), HaveField("Target", pressure),
