@@ -251,8 +251,7 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 		))
 		return false, nil
 	case err != nil:
-		c.l.Warn("check of a segment failed", append(fields, zap.Error(err))...)
-		return false, c.fatal(err)
+		return false, c.failed(err, fields)
 	}
 	if c.sg.rise != nil && len(c.sg.rise.bad()) > 0 {
 		err = c.cut(ctx, t.key, c.sg.rise.bad())
@@ -270,8 +269,14 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 		c.l.Debug(staleCheck, append(fields, zap.Error(err))...)
 		return true, nil
 	}
+	return false, c.failed(err, fields)
+}
+
+// failed logs err, which failed the check of the segment that fields name, and returns
+// what fatal does.
+func (c *checker) failed(err error, fields []zap.Field) error {
 	c.l.Warn("check of a segment failed", append(fields, zap.Error(err))...)
-	return false, c.fatal(err)
+	return c.fatal(err)
 }
 
 // fatal returns err when the state failed, and nil otherwise.

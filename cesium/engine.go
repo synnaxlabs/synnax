@@ -976,14 +976,13 @@ func (e *engine) orphansOf(
 	changed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
-		if stored || e.opened.Converted {
-			switch {
-			case strings.HasSuffix(name, truncatedTmpSuffix):
-				copies = append(copies, name)
-			case strings.HasSuffix(name, convert.TempSuffix),
-				strings.HasSuffix(name, convert.GCSuffix):
-				changed = e.oldCompaction(name, infos, olds) || changed
-			}
+		switch {
+		case !stored && !e.opened.Converted:
+		case strings.HasSuffix(name, truncatedTmpSuffix):
+			copies = append(copies, name)
+		case strings.HasSuffix(name, convert.TempSuffix),
+			strings.HasSuffix(name, convert.GCSuffix):
+			changed = e.oldCompaction(name, infos, olds) || changed
 		}
 		if !names.IsSegmentOrCheck(name) {
 			if stored && !e.opened.Converted && e.rewritesOld {
