@@ -28,6 +28,7 @@ import { useRead, useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import type { Hits } from "@/schematic/useHits";
 import { Synnax } from "@/synnax";
+import { Diagram } from "@/vis/diagram";
 
 // The space, in diagram pixels, between the tops of the symbols in a column.
 const STEP = 90;
@@ -107,8 +108,6 @@ const useDropChannels = ({
     }, "Failed to drop channels");
 };
 
-const NODE_SELECTOR = ".react-flow__node";
-
 export interface UseDropParams extends UseDropChannelsParams {
   editable: boolean;
   hits: Hits;
@@ -141,7 +140,7 @@ export const useDrop = ({
       const target = event.target instanceof Element ? event.target : null;
       const node =
         hits.nodeInBox(target, client) ??
-        target?.closest(NODE_SELECTOR)?.getAttribute("data-id");
+        target?.closest(Diagram.NODE_SELECTOR)?.getAttribute("data-id");
       dropChannels(
         channels.map((c) => c.key),
         position,

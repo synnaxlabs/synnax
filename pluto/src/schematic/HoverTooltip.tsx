@@ -14,9 +14,9 @@ import { Control } from "@/schematic/control";
 import { Node } from "@/schematic/node";
 import { useElementConfig } from "@/schematic/queries";
 import { Tooltip } from "@/schematic/tooltip";
+import { Diagram } from "@/vis/diagram";
 
 const CONTROL_ICON_SELECTOR = `.${Control.ICON_CLASS}`;
-const NODE_SELECTOR = ".react-flow__node";
 
 interface SymbolTooltipProps {
   anchor: HTMLElement;
@@ -48,7 +48,9 @@ export const HoverTooltip = (): ReactElement | null => {
     const handleMove = ({ target }: MouseEvent): void => {
       const el = target instanceof Element ? target : null;
       const overControl = el?.closest(CONTROL_ICON_SELECTOR) != null;
-      setAnchor(overControl ? null : (el?.closest<HTMLElement>(NODE_SELECTOR) ?? null));
+      setAnchor(
+        overControl ? null : (el?.closest<HTMLElement>(Diagram.NODE_SELECTOR) ?? null),
+      );
     };
     const handleLeave = (): void => setAnchor(null);
     domNode.addEventListener("mousemove", handleMove);
