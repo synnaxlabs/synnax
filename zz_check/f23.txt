@@ -1,0 +1,10 @@
+package log
+
+import "os"
+
+var brk = os.Getenv("BREAK")
+
+func broken(id string) bool { return brk == id }
+
+// BrokenFull is of the play only.
+func (l *Log) BrokenFull() bool { return l.fencedFull }
