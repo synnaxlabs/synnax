@@ -38,11 +38,7 @@ import (
 )
 
 var _ = Describe("Tree", func() {
-	const (
-		colors = "colors/colors.json"
-		// coreRack is the one rack of a new Core.
-		coreRack rack.Key = 65537
-	)
+	const colors = "colors/colors.json"
 	var (
 		l    *service.Layer
 		core *gorp.DB
@@ -50,9 +46,22 @@ var _ = Describe("Tree", func() {
 		// that has a global color.
 		files zip.Files
 	)
+	// runArc makes the rack with key one that runs Arc programs, as its Driver does.
+	runArc := func(ctx SpecContext, key rack.Key) {
+		GinkgoHelper()
+		Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Rack.NewWriter(tx).Apply(ctx, key, rack.NewSetAction(
+				rack.SetPayload{
+					Path:  []string{"integrations"},
+					Value: []rack.Integration{rack.IntegrationArc},
+				},
+			))
+		})).To(Succeed())
+	}
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		l, core = MustOpenContext(layer.Open(ctx, node)), node.DB
+		runArc(ctx, l.Rack.EmbeddedKey)
 		red := color.Named{
 			Name: "Alarm red", Light: MustSucceed(xcolor.Parse("#ff0000")),
 		}
@@ -76,7 +85,7 @@ var _ = Describe("Tree", func() {
 				return err
 			}
 			if _, err := w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
-				Rack: new(coreRack),
+				Rack: &l.Rack.EmbeddedKey,
 			}); err != nil {
 				return err
 			}
@@ -132,11 +141,12 @@ var _ = Describe("Tree", func() {
 		return out
 	}
 
-	It("Should make a new project, with the task of its Arc on the only rack", func(
+	// The Core has a rack of its own too, which runs no Arc.
+	It("Should put the task of an Arc on the only rack that runs Arcs", func(
 		ctx SpecContext,
 	) {
 		p := load(ctx)
-		Expect(p.Name).To(Equal("Stand 3 (2)"))
+		Expect(p.Name).To(Equal("Stand 3 (1)"))
 		Expect(statusesOf(ctx, p.Name)).To(BeEmpty())
 		var tasks []task.Task
 		Expect(l.Task.NewRetrieve().
@@ -144,15 +154,19 @@ var _ = Describe("Tree", func() {
 			Entries(&tasks).
 			Exec(ctx, core)).To(Succeed())
 		Expect(tasks).To(HaveLen(2))
-		Expect(tasks).To(HaveEach(HaveField("Rack", HaveValue(Equal(coreRack)))))
+		Expect(tasks).To(HaveEach(
+			HaveField("Rack", HaveValue(Equal(l.Rack.EmbeddedKey))),
+		))
 	})
 
-	It("Should tell the Arcs that got no task because there are several racks", func(
+	It("Should tell the Arcs that got no task because several racks run Arcs", func(
 		ctx SpecContext,
 	) {
+		other := rack.Rack{Name: "Stand 4 rack"}
 		Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Rack.NewWriter(tx).Create(ctx, &rack.Rack{Name: "Stand 4 rack"})
+			return l.Rack.NewWriter(tx).Create(ctx, &other)
 		})).To(Succeed())
+		runArc(ctx, other.Key)
 		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Imported with empty links"),

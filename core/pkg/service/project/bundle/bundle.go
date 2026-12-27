@@ -686,8 +686,8 @@ func (s *Service) decodeMembers(
 // import through the leaf registry, and panels are recreated at the project top with
 // their resource tabs resolved to the minted IDs. A group or member whose name is taken
 // gets a free one. A tree also makes the tasks, the Arcs, and each shared item that is
-// not on this Core. The tasks of its Arcs go to the only rack. Import stores a status
-// that lists each link of a tree that it left empty.
+// not on this Core. The tasks of its Arcs go to the only rack that runs Arc programs.
+// Import stores a status that lists each link of a tree that it left empty.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

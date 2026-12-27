@@ -46,7 +46,7 @@ func (s *Service) importTree(
 	tx gorp.Tx,
 	b Bundle,
 ) (project.Project, error) {
-	in, err := s.onlyRack(ctx, tx, b.readable)
+	in, err := s.arcRack(ctx, tx, b.readable)
 	if err != nil {
 		return project.Project{}, err
 	}
@@ -74,15 +74,18 @@ func (s *Service) importTree(
 	return made.Project, nil
 }
 
-// onlyRack returns the rack that readable allows, or the zero ID when there is none or
-// more than one.
-func (s *Service) onlyRack(
+// arcRack returns the one rack that runs Arc programs and that readable allows, or the
+// zero ID when there is none or more than one.
+func (s *Service) arcRack(
 	ctx context.Context,
 	tx gorp.Tx,
 	readable func(resource.ID) bool,
 ) (resource.ID, error) {
 	var racks []rack.Rack
-	if err := s.cfg.Rack.NewRetrieve().Entries(&racks).Exec(ctx, tx); err != nil {
+	if err := s.cfg.Rack.NewRetrieve().
+		Where(rack.MatchIntegration(rack.IntegrationArc)).
+		Entries(&racks).
+		Exec(ctx, tx); err != nil {
 		return resource.ID{}, err
 	}
 	var only resource.ID
@@ -130,8 +133,8 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 func unmatchedLine(u session.Unmatched) string {
 	if u.Type == resource.TypeRack {
 		return fmt.Sprintf(
-			"- the rack of the Arc in `%s`: this Core has no rack or several, so "+
-				"deploy the Arc to one",
+			"- the rack of the Arc in `%s`: this Core has no rack that runs Arc "+
+				"programs, or several. Deploy the Arc to one.",
 			u.File,
 		)
 	}
