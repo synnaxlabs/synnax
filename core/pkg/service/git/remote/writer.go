@@ -124,3 +124,17 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Where(gorp.MatchKeys[Key, *Remote](keys...)).
 		Exec(ctx, w.tx)
 }
+
+// transport returns the TLS settings of r, and false for a remote over SSH.
+func transport(r Remote) (tls.TLS, bool) {
+	switch auth := r.Auth.Variant.(type) {
+	case GithubAppAuth:
+		return auth.TLS, true
+	case GitlabTokenAuth:
+		return auth.TLS, true
+	case TokenAuth:
+		return auth.TLS, true
+	default:
+		return tls.TLS{}, false
+	}
+}

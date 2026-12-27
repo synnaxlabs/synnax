@@ -15,7 +15,12 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // tableName names the Remote table for references. Pass it as
@@ -34,16 +39,241 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	authPrivateKey *gorp.KeyReference[Key, *Remote, secret.Key]
-	authToken      *gorp.KeyReference[Key, *Remote, secret.Key]
-	search         *gorp.SearchIndex[Key, *Remote]
+	authServerTrustCertificate *gorp.KeyReference[Key, *Remote, certificate.Key]
+	authClientCertificate      *gorp.KeyReference[Key, *Remote, certificate.Key]
+	authPrivateKey             *gorp.KeyReference[Key, *Remote, secret.Key]
+	authToken                  *gorp.KeyReference[Key, *Remote, secret.Key]
+	search                     *gorp.SearchIndex[Key, *Remote]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
 // index. Call once per Service in OpenService and store the result on the
 // Service struct.
-func newIndexes() indexes {
+//
+// ownRack stands in for the rack field, which Remote does not
+// have.
+func newIndexes(ownRack rack.Key) indexes {
 	return indexes{
+		authServerTrustCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Remote, certificate.Key]{
+			Name:     "auth.server_trust.certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Remote) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Auth.Variant.(type) {
+				case GithubAppAuth:
+					switch v2 := v1.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						targets = append(targets, v2.Certificate)
+					}
+				case GitlabTokenAuth:
+					switch v3 := v1.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						targets = append(targets, v3.Certificate)
+					}
+				case TokenAuth:
+					switch v4 := v1.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						targets = append(targets, v4.Certificate)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Remote, t certificate.Key) {
+				switch v5 := e.Auth.Variant.(type) {
+				case GithubAppAuth:
+					switch v6 := v5.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						if v6.Certificate == t {
+							v5.ServerTrust.Variant = tls.SystemRootsServerTrust{}
+						}
+					}
+					e.Auth.Variant = v5
+				}
+				switch v7 := e.Auth.Variant.(type) {
+				case GitlabTokenAuth:
+					switch v8 := v7.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						if v8.Certificate == t {
+							v7.ServerTrust.Variant = tls.SystemRootsServerTrust{}
+						}
+					}
+					e.Auth.Variant = v7
+				}
+				switch v9 := e.Auth.Variant.(type) {
+				case TokenAuth:
+					switch v10 := v9.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						if v10.Certificate == t {
+							v9.ServerTrust.Variant = tls.SystemRootsServerTrust{}
+						}
+					}
+					e.Auth.Variant = v9
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Remote,
+				to map[certificate.Key]certificate.Key,
+			) error {
+				switch v11 := e.Auth.Variant.(type) {
+				case GithubAppAuth:
+					switch v12 := v11.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						if t, ok := to[v12.Certificate]; ok {
+							v12.Certificate = t
+						}
+						v11.ServerTrust.Variant = v12
+					}
+					e.Auth.Variant = v11
+				case GitlabTokenAuth:
+					switch v13 := v11.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						if t, ok := to[v13.Certificate]; ok {
+							v13.Certificate = t
+						}
+						v11.ServerTrust.Variant = v13
+					}
+					e.Auth.Variant = v11
+				case TokenAuth:
+					switch v14 := v11.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						if t, ok := to[v14.Certificate]; ok {
+							v14.Certificate = t
+						}
+						v11.ServerTrust.Variant = v14
+					}
+					e.Auth.Variant = v11
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Remote,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != ownRack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						ownRack,
+					)
+				}
+				return nil
+			},
+		}),
+		authClientCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Remote, certificate.Key]{
+			Name:     "auth.client_certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Remote) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Auth.Variant.(type) {
+				case GithubAppAuth:
+					if v1.ClientCertificate != nil {
+						targets = append(targets, *v1.ClientCertificate)
+					}
+				case GitlabTokenAuth:
+					if v1.ClientCertificate != nil {
+						targets = append(targets, *v1.ClientCertificate)
+					}
+				case TokenAuth:
+					if v1.ClientCertificate != nil {
+						targets = append(targets, *v1.ClientCertificate)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Remote, t certificate.Key) {
+				switch v2 := e.Auth.Variant.(type) {
+				case GithubAppAuth:
+					if v2.ClientCertificate != nil && *v2.ClientCertificate == t {
+						v2.ClientCertificate = nil
+					}
+					e.Auth.Variant = v2
+				case GitlabTokenAuth:
+					if v2.ClientCertificate != nil && *v2.ClientCertificate == t {
+						v2.ClientCertificate = nil
+					}
+					e.Auth.Variant = v2
+				case TokenAuth:
+					if v2.ClientCertificate != nil && *v2.ClientCertificate == t {
+						v2.ClientCertificate = nil
+					}
+					e.Auth.Variant = v2
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Remote,
+				to map[certificate.Key]certificate.Key,
+			) error {
+				switch v3 := e.Auth.Variant.(type) {
+				case GithubAppAuth:
+					if v3.ClientCertificate != nil {
+						if t, ok := to[*v3.ClientCertificate]; ok {
+							*v3.ClientCertificate = t
+						}
+					}
+					e.Auth.Variant = v3
+				case GitlabTokenAuth:
+					if v3.ClientCertificate != nil {
+						if t, ok := to[*v3.ClientCertificate]; ok {
+							*v3.ClientCertificate = t
+						}
+					}
+					e.Auth.Variant = v3
+				case TokenAuth:
+					if v3.ClientCertificate != nil {
+						if t, ok := to[*v3.ClientCertificate]; ok {
+							*v3.ClientCertificate = t
+						}
+					}
+					e.Auth.Variant = v3
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Remote,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != ownRack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						ownRack,
+					)
+				}
+				return nil
+			},
+		}),
 		authPrivateKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Remote, secret.Key]{
 			Name:     "auth.private_key",
 			Table:    "secret",
@@ -76,6 +306,31 @@ func newIndexes() indexes {
 						v2.PrivateKey = t
 					}
 					e.Auth.Variant = v2
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Remote,
+				t secret.Key,
+			) error {
+				var target secret.Secret
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[secret.Key, *secret.Secret]().
+						Where(gorp.MatchKeys[secret.Key, *secret.Secret](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(secret.FileSecret); ok && v.Rack != ownRack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"secret %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						ownRack,
+					)
 				}
 				return nil
 			},
@@ -115,6 +370,31 @@ func newIndexes() indexes {
 				}
 				return nil
 			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Remote,
+				t secret.Key,
+			) error {
+				var target secret.Secret
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[secret.Key, *secret.Secret]().
+						Where(gorp.MatchKeys[secret.Key, *secret.Secret](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(secret.FileSecret); ok && v.Rack != ownRack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"secret %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						ownRack,
+					)
+				}
+				return nil
+			},
 		}),
 		search: gorp.NewSearchIndex[Key, *Remote](
 			"search",
@@ -137,6 +417,8 @@ func (i indexes) all() []gorp.Index[Key, *Remote] {
 // gorp.TableConfig.References when opening the underlying table.
 func (i indexes) references() []gorp.Reference[Key, *Remote] {
 	return []gorp.Reference[Key, *Remote]{
+		i.authServerTrustCertificate,
+		i.authClientCertificate,
 		i.authPrivateKey,
 		i.authToken,
 	}

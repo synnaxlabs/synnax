@@ -17,11 +17,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -76,6 +81,18 @@ var _ = Describe("Writer", func() {
 		})).To(Succeed())
 		Expect(e.git.NewReader(e.db).RemoteHead(ctx, "main")).To(Equal(hash))
 		return hash
+	}
+
+	// newOtherRack stores a rack that is not the rack of the Core, and returns its key.
+	newOtherRack := func(ctx context.Context) rack.Key {
+		GinkgoHelper()
+		racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
+			DB:   e.db,
+			Name: "rack",
+		}))
+		other := rack.Rack{Key: secrettestutil.CoreRack + 1, Name: "Stand 3"}
+		Expect(racks.NewCreate().Entry(&other).Exec(ctx, e.db)).To(Succeed())
+		return other.Key
 	}
 
 	Describe("Create", func() {
@@ -214,6 +231,42 @@ var _ = Describe("Writer", func() {
 						Username: "rig",
 						Token:    uuid.New(),
 					}
+				},
+			),
+			Entry("a secret in a file of another rack", "auth.token",
+				"is a file of rack 2, not of rack 1",
+				func(ctx context.Context, r *remote.Remote) {
+					s := secret.Secret{Variant: secret.FileSecret{
+						Base:     secret.Base{Name: "Rig token"},
+						Filename: "token",
+						Rack:     newOtherRack(ctx),
+					}}
+					Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+						return e.secrets.NewWriter(tx).Create(ctx, &s, nil)
+					})).To(Succeed())
+					auth := r.Auth.Variant.(remote.TokenAuth)
+					auth.Token = s.Base().Key
+					r.Auth.Variant = auth
+				},
+			),
+			Entry("a certificate in a file of another rack",
+				"auth.server_trust.certificate", "is a file of rack 2, not of rack 1",
+				func(ctx context.Context, r *remote.Remote) {
+					c := certificate.Certificate{Variant: certificate.FileCertificate{
+						Base: certificate.Base{Name: "Rig authority"},
+						Path: "/ca.pem",
+						Rack: newOtherRack(ctx),
+					}}
+					Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+						return e.certs.NewWriter(tx).Create(ctx, &c, nil)
+					})).To(Succeed())
+					auth := r.Auth.Variant.(remote.TokenAuth)
+					auth.ServerTrust = tls.ServerTrust{
+						Variant: tls.CertificateAuthorityServerTrust{
+							Certificate: c.Base().Key,
+						},
+					}
+					r.Auth.Variant = auth
 				},
 			),
 			Entry("a client certificate with no key", "auth.client_certificate",
