@@ -31,8 +31,7 @@ import (
 var _ = Describe("A narrowed subject", func() {
 	var u user.User
 	// narrowed returns the context of a session of u that allows every action on each
-	// of
-	// types.
+	// of types.
 	narrowed := func(ctx context.Context, types ...resource.Type) context.Context {
 		return SessionCtx(ctx, auth.Session{
 			Subject: u.ResourceID(),

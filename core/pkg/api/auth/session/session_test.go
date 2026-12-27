@@ -238,6 +238,18 @@ var _ = Describe("Renew of a narrowed session", func() {
 		Expect(res.Session.Key).To(Equal(created.Session.Key))
 		Expect(res.Session.Scope).To(Equal(scope))
 	})
+	It("Should return the user with no username", func(ctx SpecContext) {
+		created := MustSucceed(apiSvc.Create(requestCtx(ctx), session.CreateRequest{
+			Proof: passwordProof(creds.Username, creds.Password),
+			Scope: &auth.Scope{Name: "Alice, through Core B"},
+		}))
+		res := MustSucceed(apiSvc.Renew(authed(ctx, created.Token), struct{}{}))
+		for _, u := range []*session.User{created.User, res.User} {
+			Expect(u).ToNot(BeNil())
+			Expect(u.Key).To(Equal(root.Key))
+			Expect(u.Username).To(BeEmpty())
+		}
+	})
 })
 
 var _ = Describe("Respond", func() {

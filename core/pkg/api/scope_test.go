@@ -164,8 +164,14 @@ var _ = Describe("A narrowed session", func() {
 					"current_password": "root",
 				}
 			}),
+			Entry("the logins of its user", "/auth/oidc/retrieve", func() any {
+				return struct{}{}
+			}),
 			Entry("an invite of its user", "/auth/oidc/invite/create", func() any {
 				return map[string]any{"user": root.Key}
+			}),
+			Entry("the invites of its user", "/auth/oidc/invite/retrieve", func() any {
+				return struct{}{}
 			}),
 			Entry("a new user", "/user/create", func() any {
 				return apiuser.CreateRequest{
@@ -283,8 +289,7 @@ var _ = Describe("A narrowed session", func() {
 		})
 
 		// No importer reads these files yet, so the import refuses them for any
-		// session.
-		// An importer for one of them must refuse a narrowed session here.
+		// session. An importer for one of them must refuse a narrowed session here.
 		DescribeTable("Should import no file that changes what a user may do",
 			func(typ resource.Type) {
 				Expect(post(token, "/api/v1/imex/import", map[string]any{

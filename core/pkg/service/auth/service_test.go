@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -206,6 +207,41 @@ var _ = Describe("Service", func() {
 		It("Should return an error when the config is invalid", func(ctx SpecContext) {
 			Expect(auth.OpenService(ctx, auth.ServiceConfig{})).Error().
 				To(MatchError(ContainSubstring("db: must be non-nil")))
+		})
+		Describe("With a session that an earlier release stored", func() {
+			var (
+				stored v3.Session
+				token  string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         db,
+					Namespace:  "Session",
+					Migrations: []gorp.Migration{v3.NewMigration(pw.Version)},
+				})).To(Succeed())
+				var p password.Password
+				Expect(pw.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
+					Exec(ctx, db)).To(Succeed())
+				stored = v3.Session{
+					Key:               uuid.New(),
+					Subject:           alice,
+					Credential:        p.Key,
+					CredentialVersion: MustSucceed(pw.Version(ctx, db, p.Key)),
+					LastActive:        telem.NewTimeStamp(clock.Now()),
+				}
+				token, _ = MustSucceed2(auth.NewToken("sys_", stored.Key))
+				_, secret := MustSucceed2(auth.ParseToken("sys_", token))
+				sum := sha256.Sum256(secret)
+				stored.Hash = sum[:]
+				Expect(gorp.WrapWriter[v3.SessionKey, *v3.Session](db).
+					Set(ctx, &stored)).To(Succeed())
+			})
+			It("Should accept its token as a full session", func(ctx SpecContext) {
+				session := MustSucceed(svc.Authenticate(ctx, token))
+				Expect(session.Key).To(Equal(stored.Key))
+				Expect(session.Subject).To(Equal(alice))
+				Expect(session.Scope).To(BeNil())
+			})
 		})
 	})
 	Describe("LogIn", func() {
