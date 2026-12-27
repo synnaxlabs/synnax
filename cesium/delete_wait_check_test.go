@@ -95,13 +95,7 @@ func (f segReadHoldFile) ReadAt(p []byte, off int64) (int, error) {
 // function that stops and closes it once, which a DeferCleanup also calls.
 func waitCheckOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	GinkgoHelper()
-	db := MustSucceed(cesium.Open(
-		ctx,
-		"",
-		cesium.WithFS(fs), heldIdentity(fs),
-		cesium.WithLogFileSize(minLogFileSize),
-		cesium.WithRandom(rand.NewPCG(1, 2)),
-	))
+	db := openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
 	stop := StartRun(db.Run)
 	closeDB := sync.OnceFunc(func() {
 		stop()
@@ -120,22 +114,14 @@ func waitCheckWrite(
 	seconds ...telem.TimeStamp,
 ) {
 	GinkgoHelper()
-	keys := []cesium.ChannelKey{index, key}
-	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    index,
-		Start:    seconds[0] * telem.SecondTS,
-		Types: map[cesium.ChannelKey]telem.DataType{
-			index: telem.TimestampT,
-			key:   values.DataType,
-		},
-	}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-		telem.NewSeriesSecondsTSV(seconds...),
-		values,
-	}), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	Expect(commitOn(
+		ctx, db, index, seconds[0]*telem.SecondTS,
+		testutil.Types(withIndex(index, key, values.DataType)...),
+		telem.MultiFrame([]cesium.ChannelKey{index, key}, []telem.Series{
+			telem.NewSeriesSecondsTSV(seconds...),
+			values,
+		}),
+	)).To(Succeed())
 }
 
 // waitCheckDelete deletes the seconds from start to end from keys on a goroutine of its

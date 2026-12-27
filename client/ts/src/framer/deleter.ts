@@ -8,21 +8,36 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { TimeRange } from "@synnaxlabs/x";
+import { type CrudeTimeRange, TimeRange } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { channel } from "@/channel";
-import { project } from "@/project";
-
-const reqZ = z.object({
-  keys: channel.keyZ.array().optional(),
-  bounds: TimeRange.z,
-  names: channel.nameZ.array().optional(),
-  project: project.keyZ.optional(),
-});
-interface Request extends z.infer<typeof reqZ> {}
+import type { channel } from "@/channel";
+import {
+  type DeletePreview,
+  deletePreviewZ,
+  deleteRequestZ,
+  previewDeleteRequestZ,
+} from "@/framer/types.gen";
+import type { project } from "@/project";
 
 const resZ = z.object({});
+
+/** The channels of a request, as the Core takes them. */
+export interface Channels {
+  keys: channel.Key[];
+  names: channel.Name[];
+  /** The project to read each of names in. */
+  project?: project.Key;
+}
+
+/** Options for a delete of samples, and for the preview of one. */
+export interface DeleteOptions extends channel.ProjectOptions {
+  /**
+   * Keeps the samples inside every range that exists when the delete starts, also a
+   * range that the user cannot see. Defaults to false.
+   */
+  keepRanges?: boolean;
+}
 
 /** Deletes a time range of telemetry from a Core. Reach it through `client.delete`. */
 export class Deleter {
@@ -32,7 +47,31 @@ export class Deleter {
     this.client = client;
   }
 
-  async delete(props: Request): Promise<void> {
-    await this.client.send("/frame/delete", props, reqZ, resZ);
+  async delete(
+    channels: Channels,
+    timeRange: CrudeTimeRange,
+    keepRanges: boolean,
+  ): Promise<void> {
+    // An older Core ignores a field that it does not know, and would delete the samples
+    // in the ranges. It answers an unknown route with an error.
+    await this.client.send(
+      keepRanges ? "/frame/delete/outside-ranges" : "/frame/delete",
+      { ...channels, bounds: new TimeRange(timeRange) },
+      deleteRequestZ,
+      resZ,
+    );
+  }
+
+  async preview(
+    channels: Channels,
+    timeRange: CrudeTimeRange,
+    keepRanges: boolean,
+  ): Promise<DeletePreview> {
+    return await this.client.send(
+      "/frame/delete/preview",
+      { ...channels, bounds: new TimeRange(timeRange), keepRanges },
+      previewDeleteRequestZ,
+      deletePreviewZ,
+    );
   }
 }

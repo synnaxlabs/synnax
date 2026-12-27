@@ -92,7 +92,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		}
 		tsk := task.Task{
 			Key:  key,
-			Name: typ,
+			Name: typ + "_" + uuid.New().String(),
 			Type: typ,
 			Config: msgpack.EncodedJSON{
 				"device":   dev.Key,

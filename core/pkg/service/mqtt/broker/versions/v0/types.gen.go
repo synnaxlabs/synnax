@@ -838,8 +838,7 @@ type Broker struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the broker sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the broker. Absent when the broker is
-	// Core-wide.
+	// Project is the project that holds the broker. Absent when the broker is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

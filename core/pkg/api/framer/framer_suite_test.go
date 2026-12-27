@@ -25,6 +25,7 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -154,6 +155,7 @@ func openService(
 		Rack:        l.Rack,
 		Task:        l.Task,
 		Activity:    l.Activity,
+		Ranger:      l.Ranger,
 	}
 	return MustSucceed(apiframer.NewService(
 		append([]apiframer.ServiceConfig{base}, overrides...)...,
@@ -280,4 +282,31 @@ func countingClockKeys() func(context.Context, int) ([]cesium.ChannelKey, error)
 		}
 		return keys, nil
 	}
+}
+
+// writeStored writes series to ch, one sample each second from start on, and
+// returns the clock of the samples.
+func writeStored(
+	ctx SpecContext,
+	ch channel.Channel,
+	start telem.TimeStamp,
+	series telem.Series,
+) channel.Key {
+	GinkgoHelper()
+	w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+		Start:          start,
+		Keys:           channel.Keys{ch.Key()},
+		ControlSubject: testSubject,
+	}))
+	stamps := make([]telem.TimeStamp, series.Len())
+	for i := range stamps {
+		stamps[i] = start + telem.TimeStamp(i)*telem.SecondTS
+	}
+	clock := w.Clocks()[ch.Key()]
+	Expect(w.Write(frame.NewMulti(
+		channel.Keys{clock, ch.Key()},
+		[]telem.Series{telem.NewSeries(stamps), series},
+	))).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
+	return clock
 }

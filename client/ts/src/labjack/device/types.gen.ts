@@ -466,9 +466,7 @@ const deviceZSchema = z.object({
   ports: portsZ,
   /** group is the group the device sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
-  /**
-   * project is the project that holds the device. Absent when the device is Core-wide.
-   */
+  /** project is the project that holds the device. Absent when the device is global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type DeviceZSchema = typeof deviceZSchema;

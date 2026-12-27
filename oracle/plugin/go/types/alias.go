@@ -75,13 +75,11 @@ type aliasData struct {
 // needs a name that its package does not have.
 func (d aliasData) SingleImport() string {
 	nonStd := d.NonStdImports()
-	if len(d.StdImports()) > 0 || len(nonStd) != 1 {
+	if len(d.StdImports()) > 0 || len(nonStd) != 1 ||
+		(nonStd[0].Alias != "" && nonStd[0].Alias != path.Base(nonStd[0].Path)) {
 		return ""
 	}
-	if imp := nonStd[0]; imp.Alias == "" || imp.Alias == path.Base(imp.Path) {
-		return imp.Path
-	}
-	return ""
+	return nonStd[0].Path
 }
 
 // newAliasTemplateData returns the template data that resolves types for the alias file

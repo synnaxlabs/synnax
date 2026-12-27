@@ -51,6 +51,9 @@ const (
 	passN                     = 40
 )
 
+// unpaced is a Rate at which no background work waits for the clock.
+const unpaced telem.Size = 1 << 60
+
 // The logs of the check pass that the specs wait on.
 const (
 	roundDone   = "finished a round of the check pass"
@@ -186,7 +189,7 @@ func checkFiles(
 
 // startPass opens fs on the pointer log as openConverted does, calls opened once the
 // open, and with it the conversion, is done, and then runs the DB until closeDB or the
-// end of the spec.
+// end of the spec. The background work has no pace, unless opts give it one.
 func startPass(
 	ctx context.Context,
 	fs xfs.FS,
@@ -194,7 +197,8 @@ func startPass(
 	opts ...cesium.Option,
 ) (db *cesium.DB, closeDB func()) {
 	GinkgoHelper()
-	db = openDBOnFS(ctx, fs, opts...)
+	pace := cesium.WithGCConfig(cesium.GCConfig{Rate: unpaced})
+	db = openDBOnFS(ctx, fs, append([]cesium.Option{pace}, opts...)...)
 	opened()
 	stop := StartRun(db.Run)
 	closeOnce := sync.OnceValue(func() error {
@@ -762,6 +766,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithInstrumentation(ins),
 				cesium.WithIdentity(id),
+				cesium.WithGCConfig(cesium.GCConfig{Rate: unpaced}),
 			)
 			if err != nil {
 				return err
@@ -954,7 +959,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 			cesium.WithInstrumentation(ins),
 			cesium.WithClock(fake),
 			cesium.WithGCConfig(
-				cesium.GCConfig{Rate: 1 << 40, TryInterval: tryInterval},
+				cesium.GCConfig{Rate: unpaced, TryInterval: tryInterval},
 			),
 		)
 		Eventually(gate.waiting).Should(Receive())

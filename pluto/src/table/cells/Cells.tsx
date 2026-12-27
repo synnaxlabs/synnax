@@ -9,7 +9,7 @@
 
 import "@/table/cells/Cells.css";
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -17,13 +17,11 @@ import { type border, type box, color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
-import { CSS } from "@/css";
-import { Cell as Base } from "@/table/cells/Cell";
+import { Content } from "@/table/cells/Cell";
+import { useEditable } from "@/table/cells/editable";
 
-export const textConfigZ = table.textCellConfigZ;
-export type TextConfig = table.TextCellConfig;
-
-export type CellProps<C extends table.CellConfig = table.CellConfig> = C & {
+/** What the table gives the content of a cell, beside its config. */
+export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
   cellKey: string;
   box: box.Box;
   /**
@@ -35,27 +33,23 @@ export type CellProps<C extends table.CellConfig = table.CellConfig> = C & {
   fill?: color.Color;
   /** The height that the line on the bottom edge takes from the cell. */
   bottomInset?: number;
-  selected: boolean;
-  editable: boolean;
-  onSelect: (key: string, ev: React.MouseEvent) => void;
   onChange: (config: C) => void;
 };
+
+/** @returns the DOM id of the text of a cell, which an edit in place starts from. */
+export const textID = (cellKey: string): string => `${cellKey}-text`;
 
 export const Text = ({
   cellKey,
   onChange,
-  value = "",
-  selected,
-  editable,
-  onSelect,
-  box: b,
-  borderRadius,
-  align = "center",
-  level = "h5",
-  weight = 400,
+  value,
+  align,
+  level,
+  weight,
   fill,
   textColor,
-}: CellProps<TextConfig>): ReactElement => {
+}: VariantProps<table.TextCellConfig>): ReactElement => {
+  const editable = useEditable();
   const resolve = Color.useResolve();
   const t = Theming.use();
   const text = resolve(textColor) ?? theme.textOn(t, t.colors.text, fill);
@@ -63,16 +57,9 @@ export const Text = ({
     onChange({ variant: "text", value, level, weight, align, textColor });
   const editableStyle = { justifyContent: align };
   return (
-    <Base
-      cellKey={cellKey}
-      box={b}
-      borderRadius={borderRadius}
-      fill={fill}
-      selected={selected}
-      onSelect={onSelect}
-      className={CSS.BEM("table", "cell", "text")}
-    >
+    <Content kind="text">
       <BaseText.Editable
+        id={textID(cellKey)}
         level={level}
         value={value}
         weight={weight}
@@ -83,6 +70,6 @@ export const Text = ({
         allowEmpty
         outline={false}
       />
-    </Base>
+    </Content>
   );
 };

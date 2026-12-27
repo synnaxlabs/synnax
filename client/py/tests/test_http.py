@@ -101,7 +101,7 @@ def create_read_task(
     request = request_message(path=path, parameters=parameters, replies=[reply.key])
     ic = client.icds.create(name=random_name(), messages=[request, reply])
     return sy.http.ReadTask(
-        name="test-http-read-task",
+        name=f"test-http-read-task {uuid4()}",
         device=server,
         endpoints=[
             sy.http.ReadEndpoint(
@@ -620,7 +620,7 @@ class TestHTTPWriteTask:
             )
 
         task = sy.http.WriteTask(
-            name="test-http-write-task",
+            name=f"test-http-write-task {uuid4()}",
             device=http_server,
             endpoints=[endpoint(setpoint), endpoint(off, disabled=True)],
         )
@@ -746,7 +746,7 @@ class TestHTTPServerBindings:
             parameters=[unit, given, default, open_, header],
             replies=[reply.key],
         )
-        ic = sy.icd.ICD(name="API", messages=[request, reply])
+        ic = sy.icd.ICD(name=random_name(), messages=[request, reply])
         ep = sy.http.ReadEndpoint(
             icd=ic.key,
             request=sy.icd.WriteMessage(
@@ -785,7 +785,7 @@ class TestHTTPServerBindings:
         temp = sy.icd.FloatJSONField(name="temp", pointer="/temp")
         reply = sy.icd.Message(name="reply", payload=sy.icd.JSONPayload(fields=[temp]))
         request = sy.icd.Message(name="request", payload=sy.icd.TextPayload())
-        ic = sy.icd.ICD(name="API", messages=[request, reply])
+        ic = sy.icd.ICD(name=random_name(), messages=[request, reply])
         read = sy.icd.ReadMessage(
             message=reply.key,
             bindings=[sy.icd.ReadBinding(field=temp.key, channel=5)],
@@ -811,7 +811,7 @@ class TestHTTPServerBindings:
             parameters=[mode],
             payload=sy.icd.JSONPayload(fields=[value]),
         )
-        ic = sy.icd.ICD(name="API", messages=[message])
+        ic = sy.icd.ICD(name=random_name(), messages=[message])
 
         def endpoint(channel: int, disabled: bool) -> sy.http.WriteEndpoint:
             return sy.http.WriteEndpoint(

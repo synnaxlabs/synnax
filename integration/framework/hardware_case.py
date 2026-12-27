@@ -103,7 +103,10 @@ class HardwareCase(TestCase):
     def create_test_line_icd(self, name: str, message: sy.icd.Message) -> sy.ICD:
         """Create an ICD of message in delimited lines, which teardown deletes."""
         ic = self.client.icds.create(
-            sy.icd.ICD(name=name, messages=[message], framing=sy.icd.DelimitedFraming())
+            sy.icd.ICD(
+                name=name, messages=[message], framing=sy.icd.DelimitedFraming()
+            ),
+            rename_if_taken=True,
         )
         self.track_test_icds([ic])
         return ic

@@ -386,7 +386,7 @@ Device struct {
     }
     project    project.Key? {
         @doc value """
-            is the project that holds the device. Absent when the device is Core-wide.
+            is the project that holds the device. Absent when the device is global.
         """
     }
 

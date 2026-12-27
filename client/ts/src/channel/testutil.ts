@@ -37,12 +37,20 @@ export const createPathFixtures = (client: Synnax) => ({
     }),
 });
 
-/** Returns a policy that lets the role retrieve the objects. */
+/**
+ * Returns a policy that lets the role retrieve the objects. An id after its name keeps
+ * the name unique.
+ */
 export const createRetrievePolicy = (
   r: role.Role,
   name: string,
   objects: resource.ID[],
-): policy.New => ({ name, role: r.key, objects, actions: ["retrieve"] });
+): policy.New => ({
+  name: `${name} ${id.create()}`,
+  role: r.key,
+  objects,
+  actions: ["retrieve"],
+});
 
 /** Returns whether a request reads the folders above a folder. */
 export const readsAncestors = (req: unknown): boolean =>

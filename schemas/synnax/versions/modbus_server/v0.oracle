@@ -405,7 +405,7 @@ Server struct {
     }
     project        project.Key?  {
         @doc value """
-            is the project that holds the server. Absent when the server is Core-wide.
+            is the project that holds the server. Absent when the server is global.
         """
     }
 
