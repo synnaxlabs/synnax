@@ -207,7 +207,7 @@ var _ = Describe("Copier", func() {
 			var (
 				p   = c.createProject(ctx, "Stand 3")
 				red = c.createColor(ctx, "Alarm red", nil, nil)
-				e   = enumeration.Enumeration{
+				es  = []enumeration.Enumeration{{
 					Name: "Valve state",
 					Entries: []enumeration.Entry{{
 						Key:   "open",
@@ -215,10 +215,10 @@ var _ = Describe("Copier", func() {
 						Name:  "Open",
 						Color: &color.Ref{Variant: color.NamedRef{Key: red.Key}},
 					}},
-				}
+				}}
 			)
 			c.write(ctx, func(tx gorp.Tx) error {
-				if err := c.Enumeration.NewWriter(tx).Create(ctx, &e); err != nil {
+				if err := c.Enumeration.NewWriter(tx).CreateMany(ctx, es); err != nil {
 					return err
 				}
 				sym := defaults.Fill(
@@ -229,7 +229,7 @@ var _ = Describe("Copier", func() {
 						States: []symbol.State{{Variant: symbol.EnumerationState{
 							Key:         "active",
 							Name:        "Active",
-							Enumeration: &e.Key,
+							Enumeration: &es[0].Key,
 							Match:       symbol.Matcher{Variant: symbol.ExactMatcher{}},
 						}}},
 					}},
