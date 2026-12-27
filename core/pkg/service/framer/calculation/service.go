@@ -13,7 +13,7 @@ package calculation
 
 import (
 	"context"
-	"fmt"
+	"reflect"
 	"slices"
 	"sync"
 
@@ -45,10 +45,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
-
-// legacyStatusChannels are channels used in previous versions to store calculation
-// status updates before the status service was introduced.
-var legacyStatusChannels = []string{"sy_calculation_status", "sy_calculation_state"}
 
 // Status is an alias for the calculation status type.
 type Status = calculation.Status
@@ -204,7 +200,7 @@ var errNotStarted = errors.New("calculation request held but not started")
 
 // OpenService opens the service with the provided configuration. The service must be
 // closed when it is no longer needed.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
+func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(
 		ServiceConfig{
 			RetryDelay:      100 * telem.Millisecond,
@@ -238,19 +234,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s.state.refused = make(map[channel.Key]refusal)
 	s.disconnectFromChannelChanges = cfg.ChannelGraph.Observe().OnChange(s.handleChange)
 
-	if err := cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return cfg.Channel.NewWriter(tx).DeleteManyByNames(
-			ctx,
-			legacyStatusChannels,
-			true,
-		)
-	}); err != nil {
-		cfg.L.Debug("failed to delete legacy status channels", zap.Error(err))
-	}
-
 	s.cfg.L.Info("calculation service initialized")
-
 	return s, nil
+}
+
+// logStatusError logs err, the error of a write of the status of the channel with key,
+// unless it is nil.
+func (s *Service) logStatusError(key channel.Key, err error) {
+	if err != nil {
+		s.cfg.L.Error(
+			"failed to save status", zap.Error(err), zap.Stringer("channel", key),
+		)
+	}
 }
 
 // report saves a status that a calculator, which ran expression, reports for the
@@ -262,20 +257,9 @@ func (s *Service) report(
 	st Status,
 ) bool {
 	st.Time = telem.Now()
-	if err := s.cfg.ChannelGraph.SetRuntimeStatus(
-		ctx,
-		key,
-		expression,
-		&st,
-	); err != nil {
-		s.cfg.L.Error(
-			"failed to set status",
-			zap.Error(err),
-			zap.Stringer("channel", key),
-		)
-		return false
-	}
-	return true
+	err := s.cfg.ChannelGraph.SetRuntimeStatus(ctx, key, expression, &st)
+	s.logStatusError(key, err)
+	return err == nil
 }
 
 // rejectDefinition reports that the Service cannot compile or request ch.
@@ -293,33 +277,7 @@ func (s *Service) rejectDefinition(
 		Time:        telem.Now(),
 	}
 	s.cfg.L.Warn(st.String())
-	if err := s.cfg.ChannelGraph.RejectDefinition(ctx, ch.Key(), st); err != nil {
-		s.cfg.L.Error(
-			"failed to set status",
-			zap.Error(err),
-			zap.Stringer("channel", ch.Key()),
-		)
-	}
-}
-
-func (s *Service) clearStatus(ctx context.Context, key channel.Key) {
-	if err := s.cfg.ChannelGraph.ClearRuntimeStatus(ctx, key); err != nil {
-		s.cfg.L.Error(
-			"failed to clear status",
-			zap.Error(err),
-			zap.Stringer("channel", key),
-		)
-	}
-}
-
-func (s *Service) acceptDefinition(ctx context.Context, key channel.Key) {
-	if err := s.cfg.ChannelGraph.AcceptDefinition(ctx, key); err != nil {
-		s.cfg.L.Error(
-			"failed to clear status",
-			zap.Error(err),
-			zap.Stringer("channel", key),
-		)
-	}
+	s.logStatusError(ch.Key(), s.cfg.ChannelGraph.RejectDefinition(ctx, ch.Key(), st))
 }
 
 func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
@@ -498,7 +456,7 @@ func (s *Service) apply(
 			refuse("Failed to compile calculation", err)
 		} else {
 			r.stale, took = false, true
-			s.acceptDefinition(ctx, key)
+			s.logStatusError(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
 		}
 	}
 	for r.requests > 0 {
@@ -535,7 +493,7 @@ func (s *Service) start(
 	// Dependencies start with the channel that reads them.
 	for k := range s.state.graph.CalculatedKeys() {
 		if !running.Contains(k) {
-			s.clearStatus(ctx, k)
+			s.logStatusError(k, s.cfg.ChannelGraph.ClearRuntimeStatus(ctx, k))
 		}
 	}
 	return s.rebuildGroups(ctx)
@@ -626,7 +584,15 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 // types and clocks. The names of the channels can differ.
 func sameModule(a, b compiler.Module) bool {
 	return a.Channel.Equals(b.Channel, "Name") &&
-		sameCalculation(a.Calculation, b.Calculation) &&
+		a.Calculation.Key == b.Calculation.Key &&
+		a.Calculation.Expression == b.Calculation.Expression &&
+		// A primary with no stamps of its own is not in the Primary of the module.
+		reflect.DeepEqual(a.Calculation.Primary, b.Calculation.Primary) &&
+		slices.EqualFunc(
+			a.Calculation.Operations,
+			b.Calculation.Operations,
+			func(x, y calculation.Operation) bool { return reflect.DeepEqual(x, y) },
+		) &&
 		a.Clock == b.Clock &&
 		a.Primary == b.Primary &&
 		digests(a).Equal(digests(b))
@@ -640,43 +606,6 @@ func digests(m compiler.Module) set.Set[channels.Digest] {
 		ds.Add(d)
 	}
 	return ds
-}
-
-// sameCalculation reports whether a and b compute the same samples into the same
-// output.
-func sameCalculation(a, b calculation.Calculation) bool {
-	return a.Key == b.Key &&
-		a.Output == b.Output &&
-		a.Expression == b.Expression &&
-		samePointee(a.Primary, b.Primary) &&
-		slices.EqualFunc(a.Operations, b.Operations, sameOperation)
-}
-
-func sameOperation(a, b calculation.Operation) bool {
-	switch av := a.Variant.(type) {
-	case calculation.MinOperation:
-		bv, ok := b.Variant.(calculation.MinOperation)
-		return ok && sameWindow(av.Window, bv.Window)
-	case calculation.MaxOperation:
-		bv, ok := b.Variant.(calculation.MaxOperation)
-		return ok && sameWindow(av.Window, bv.Window)
-	case calculation.AvgOperation:
-		bv, ok := b.Variant.(calculation.AvgOperation)
-		return ok && sameWindow(av.Window, bv.Window)
-	case calculation.DerivativeOperation:
-		_, ok := b.Variant.(calculation.DerivativeOperation)
-		return ok
-	default:
-		panic(fmt.Sprintf("operation of unknown type %T", a.Variant))
-	}
-}
-
-func sameWindow(a, b calculation.Window) bool {
-	return samePointee(a.Duration, b.Duration) && samePointee(a.Reset, b.Reset)
-}
-
-func samePointee[T comparable](a, b *T) bool {
-	return a == b || (a != nil && b != nil && *a == *b)
 }
 
 // updateGroup makes the group with key run mods, in the place of its running group and
@@ -991,7 +920,7 @@ func (s *Service) applyRequests(
 			s.keep(key, r)
 			// The error of a request goes with the last one.
 			if r.requests == 0 && !r.stale {
-				s.acceptDefinition(ctx, key)
+				s.logStatusError(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
 			}
 			continue
 		}
