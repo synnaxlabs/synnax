@@ -31,7 +31,7 @@ message StatusDetails {
 
 // Server is a TCP server that a rack's Driver connects to.
 message Server {
-  reserved 5, 6;
+  reserved 5, 6, 9;
   // key uniquely identifies the server.
   string key = 1;
   // rack is the key of the rack whose Driver connects to the server.
@@ -78,6 +78,7 @@ message GroupKeyList {
 
 // Where is a filter that selects TCP servers.
 message Where {
+  reserved 9;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

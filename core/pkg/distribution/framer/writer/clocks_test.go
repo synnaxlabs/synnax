@@ -76,7 +76,7 @@ var _ = Describe("Clocks of many channels", func() {
 			series []telem.Series
 		)
 		for _, group := range groups {
-			keys = append(append(keys, w.Clocks[group[0]]), group...)
+			keys = append(append(keys, w.Clocks()[group[0]]), group...)
 			series = append(series, telem.NewSeriesSecondsTSV(s))
 			for range group {
 				series = append(series, telem.NewSeriesV(int64(s)))
@@ -205,7 +205,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 		// interleaved returns a frame at second 10 whose keys alternate between the
 		// first two groups of w, with the value of each channel set to its key.
 		interleaved := func(w *writer.Writer) frame.Frame {
-			a, b := w.Clocks[clockA[0]], w.Clocks[clockB[0]]
+			a, b := w.Clocks()[clockA[0]], w.Clocks()[clockB[0]]
 			keys := channel.Keys{clockB[0], a, clockA[1], b, clockA[0], clockB[1]}
 			series := make([]telem.Series, len(keys))
 			for i, key := range keys {
@@ -244,7 +244,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			w := openGroups(ctx, db, "w", 100, clockA, clockB)
 			Expect(w.Write(interleaved(w))).To(BeFalse())
 			Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key{
-				w.Clocks[clockA[0]], clockA[1], clockA[0],
+				w.Clocks()[clockA[0]], clockA[1], clockA[0],
 			}))
 		})
 
@@ -252,7 +252,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			ctx SpecContext,
 		) {
 			w := openGroups(ctx, db, "w", 100, clockA, clockB)
-			keys := append(channel.Keys{w.Clocks[clockB[0]]}, clockB...)
+			keys := append(channel.Keys{w.Clocks()[clockB[0]]}, clockB...)
 			fr := frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(10),
 				telem.NewSeriesV[int64](1),
@@ -270,7 +270,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				series []telem.Series
 			)
 			for _, group := range groups {
-				keys = append(append(keys, w.Clocks[group[0]]), group...)
+				keys = append(append(keys, w.Clocks()[group[0]]), group...)
 				series = append(series, telem.NewSeriesSecondsTSV(10))
 				for _, key := range group {
 					series = append(series, telem.NewSeriesV(int64(key)))
@@ -312,8 +312,8 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				relayed(ctx),
 				fr,
 				slices.Concat(
-					channel.Keys{w.Clocks[clockC[0]]}, clockC[:len(clockC)-1],
-					channel.Keys{w.Clocks[clockB[0]]}, clockB,
+					channel.Keys{w.Clocks()[clockC[0]]}, clockC[:len(clockC)-1],
+					channel.Keys{w.Clocks()[clockB[0]]}, clockB,
 				),
 			)
 		})
@@ -353,7 +353,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 		It("Should relay the pieces of a series that a time_of writer writes on two "+
 			"runs of stamps", func(ctx SpecContext) {
 			source := openGroups(ctx, db, "source", 100, clockA[:1])
-			clock := source.Clocks[clockA[0]]
+			clock := source.Clocks()[clockA[0]]
 			for _, stamps := range [][]telem.TimeStamp{{10, 11}, {20, 21}} {
 				Expect(source.Write(frame.NewMulti(
 					channel.Keys{clock, clockA[0]},
@@ -395,7 +395,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			expectRelayed(
 				relayed(ctx),
 				fr,
-				append(channel.Keys{w.Clocks[clockB[0]]}, clockB...),
+				append(channel.Keys{w.Clocks()[clockB[0]]}, clockB...),
 			)
 		})
 	})

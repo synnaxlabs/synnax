@@ -746,6 +746,48 @@ describe("Store", () => {
     });
   });
 
+  it("should seal a passed data block as complete when its clock's stamps cover part of its tile", () => {
+    const now = (): TimeStamp => BLOCK.end.add(TimeSpan.minutes(10));
+    const [index, data] = [1, 2];
+    const store = new cacheStore.Store({ now });
+    // The stamps end short of the tile's end.
+    const stamps = new cacheBlock.Raw(index, 100, now);
+    const covered = BLOCK.start.add(TimeSpan.seconds(30));
+    stamps.fill([createStampsOf(index, 10, 10)], covered, [index]);
+    store.set(cacheBlock.rawKey(index, 100), stamps);
+    // The channel streams a sample into tile 100, then moves on to tile 101. That seals
+    // tile 100 as passed.
+    const first = store.raw(data, 100);
+    store.append(first, createPiece(10, [1], index), true);
+    store.append(store.raw(data, 101), createPiece(10, [2], index, 101), true);
+    expect(first.joined).toBe(false);
+    // Each sample keeps its Core alignment, so the seal needs no stamp of the clock.
+    expect(first.covers(first.range)).toBe(true);
+    expect(first.fetchedOf(index).map((s) => s.alignment)).toEqual([
+      alignmentOf(100, 10),
+    ]);
+    // A read fetches the rest of the stamps.
+    expect(stamps.covers(stamps.range)).toBe(false);
+  });
+
+  it("should keep one clock's series when the floor of another clock passes", () => {
+    const now = (): TimeStamp => BLOCK.end.add(TimeSpan.minutes(10));
+    const [old, current, data] = [1, 2, 3];
+    const store = new cacheStore.Store({ liveSamples: 8, now });
+    // The channel's block holds a sample on the clock it had before, and knows the
+    // clock it has now.
+    const block = new cacheBlock.Raw(data, 100, now);
+    const covered = BLOCK.start.add(TimeSpan.seconds(5));
+    block.fill([createPiece(1, [1], old)], covered, [old, current]);
+    store.set(cacheBlock.rawKey(data, 100), block);
+    // The current clock streams one sample per run until its floor moves twice.
+    const stamps = store.raw(current, 100);
+    for (let i = 0; i < 16; i++)
+      store.append(stamps, createStampsOf(current, 10 + i, 1), true);
+    expect(store.floor(current)?.kept).toBeDefined();
+    expect(block.fetchedOf(old).flatMap((s) => Array.from(s))).toEqual([1]);
+  });
+
   describe("calculations", () => {
     // The index of the calculation's primary input, which clocks the calculation.
     const index = new channel.Channel({
@@ -886,6 +928,19 @@ describe("Store", () => {
       clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+    });
+
+    it("should give back a calculation's block whose stamps it does not hold", () => {
+      const store = createStore({ now: () => BLOCK.end });
+      const block = store.raw(calc.key, 100);
+      block.fill(
+        [createAt(calc.key, 100, 0, secondsOf(100, [1, 63]), [1, 63])],
+        BLOCK.end,
+      );
+      store.set(cacheBlock.rawKey(calc.key, 100), block);
+      store.settle(calc.key);
+      expect(store.raw(calc.key, 100).coveredEnd).toEqual(BLOCK.start);
+      expect(held(store, calc.key)).toBe(0);
     });
 
     it("should give only a calculated channel the long commit margin", () => {

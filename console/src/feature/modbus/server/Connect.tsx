@@ -36,6 +36,7 @@ import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
+import { Serial } from "@/platform/serial";
 
 const connectionPath = formPath.connection;
 const tcp = deep.variant(connectionPath, "transport", "tcp");
@@ -165,11 +166,10 @@ const Connect = ({
               ) : (
                 <>
                   <Flex.Box x>
-                    <Form.TextField
+                    <Serial.PortField
                       path={serial.serialPort}
                       label="Serial port"
-                      padHelpText={false}
-                      inputProps={SERIAL_PORT_INPUT_PROPS}
+                      autoFocus
                     />
                     <Device.BaudRateField path={serial.baudRate} />
                   </Flex.Box>
@@ -295,11 +295,6 @@ const NAME_INPUT_PROPS = {
 const DEFAULT_TCP_PORT = 502;
 
 const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "localhost" } as const;
-
-const SERIAL_PORT_INPUT_PROPS = {
-  autoFocus: true,
-  placeholder: "/dev/ttyUSB0",
-} as const;
 
 const UNIT_ID_INPUT_PROPS = {
   tcp: { bounds: { lower: 0, upper: 255 }, integer: true },

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("ICD", func() {
@@ -33,8 +34,7 @@ var _ = Describe("ICD", func() {
 		}}
 
 		It("Should return the message with a key", func() {
-			m, ok := ic.Message(ic.Messages[1].Key)
-			Expect(ok).To(BeTrue())
+			m := MustBeOK(ic.Message(ic.Messages[1].Key))
 			Expect(m.Name).To(Equal("fault"))
 		})
 

@@ -455,7 +455,7 @@ const Internal = ({
     store,
     root,
     resolveItem,
-    rootItem,
+    rootItem: RootItem,
     selectedRef,
     contract,
     getResource,

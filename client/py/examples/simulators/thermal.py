@@ -128,10 +128,9 @@ class ThermalSimDAQ(SimDAQ):
                     if force_overheat or heater_state == 1:
                         temp_sensor += self.HEAT_RATE
                     else:
-                        if temp_sensor > self.AMBIENT_TEMP:
-                            temp_sensor -= self.COOL_RATE
-                        if temp_sensor < self.AMBIENT_TEMP:
-                            temp_sensor = self.AMBIENT_TEMP
+                        temp_sensor = max(
+                            temp_sensor - self.COOL_RATE, self.AMBIENT_TEMP
+                        )
 
                     temp_sensor += random.uniform(-self.NOISE, self.NOISE)
                     writer.write(

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
@@ -38,6 +39,7 @@ var (
 	distFramer *distframer.Service
 	db         *gorp.DB
 	channelSvc *channel.Service
+	calcSvc    *calculation.Service
 	framerSvc  *framer.Service
 )
 
@@ -48,6 +50,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	distFramer = node.Framer
 	svcs := framertestutil.OpenServices(ctx, node)
 	channelSvc = svcs.Channel
+	calcSvc = svcs.Calculation
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,

@@ -1259,42 +1259,36 @@ func (c *logCursor) Location() domain.Location {
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	c.live()
 	r, e, key := c.cur, c.src.view.e, c.src.view.keys[c.src.nth]
-	com, err := e.readCommitted(key, *r.Segment)
+	com, err := e.files.readCommitted(key, *r.Segment)
 	if err != nil {
 		return nil, err
 	}
-	hs := e.readHandles(key, r.Segment.ID, r.Segment.File)
-	h := hs.take(e.budget, e.dataFS(r.Segment.File))
-	file, err := h.Hold()
+	file, err := e.files.hold(key, *r.Segment)
 	if err != nil {
-		hs.give(h)
 		return nil, err
 	}
 	lr, ok := e.readers.Get().(*logReader)
 	if !ok {
 		lr = &logReader{}
 	}
+	if c.rd == nil {
+		c.rd = e.files.reader()
+	}
 	var lender *logCursor
-	if e.readsChecked {
-		if c.rd == nil {
-			c.rd = e.segmentReader()
-		}
+	var own *segment.Reader
+	if c.rd != nil {
 		c.rd.UseCache(c.seeked)
 		lender = c
 		c.open++
+	} else {
+		own = e.files.decoder()
 	}
 	c.seeked = false
-	var own *segment.Reader
-	if lender == nil {
-		own = e.decoder()
-	}
 	*lr = logReader{
 		e:      e,
 		lender: lender,
 		own:    own,
 		seg:    com,
-		hs:     hs,
-		h:      h,
 		file:   file,
 		offset: r.Pointer.Offset,
 		size:   r.Pointer.Length,
@@ -1320,7 +1314,7 @@ func (c *logCursor) Close() error {
 	}
 	s := c.src
 	e := s.view.e
-	e.giveSegmentReader(c.rd)
+	e.files.giveReader(c.rd)
 	if !s.clock {
 		if c.counted {
 			s.view.release(c.from, 1)
@@ -1345,9 +1339,7 @@ type logReader struct {
 	// own is the reader that r reads through when lender is nil.
 	own    *segment.Reader
 	seg    segment.Committed
-	hs     *segmentHandles
-	h      *segment.Handle
-	file   io.ReaderAt
+	file   heldFile
 	offset uint32
 	size   uint32
 	// sought is the position and the offset of the last sample that SampleOffset found.
@@ -1376,13 +1368,13 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 			return 0, errors.Newf("read of %d bytes at offset %d of a version 2 "+
 				"segment holds no whole stamps", n, at)
 		}
-		err = r.reader().Stamps(r.file, r.seg, p[:n], at/stampSize)
+		err = r.reader().Stamps(r.file.ReaderAt, r.seg, p[:n], at/stampSize)
 	} else if r.lender != nil {
-		err = r.lender.rd.Read(r.file, r.seg, p[:n], at)
+		err = r.lender.rd.Read(r.file.ReaderAt, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
-		err = r.own.ReadStored(r.file, r.seg, p[:n], at)
-	} else if _, rerr := r.file.ReadAt(p[:n], fileOff); rerr != nil {
-		err = r.seg.ReadError(rerr, at)
+		err = r.own.ReadStored(r.file.ReaderAt, r.seg, p[:n], at)
+	} else if _, readErr := r.file.ReaderAt.ReadAt(p[:n], fileOff); readErr != nil {
+		err = r.seg.ReadError(readErr, at)
 	}
 	if err != nil {
 		return 0, err
@@ -1409,7 +1401,7 @@ func (r *logReader) SampleOffset(n int64) (int64, error) {
 	}
 	from := int64(r.offset) + r.sought.off
 	rd, buf := r.seeker()
-	at, err := r.seg.SeekFrom(rd, r.file, buf, from, uint32(n-r.sought.n))
+	at, err := r.seg.SeekFrom(rd, r.file.ReaderAt, buf, from, uint32(n-r.sought.n))
 	if err != nil {
 		return 0, err
 	}
@@ -1427,7 +1419,7 @@ func (r *logReader) CountWithin(off int64, size telem.Size) (int64, error) {
 	r.live()
 	from := int64(r.offset) + off
 	rd, buf := r.seeker()
-	n, err := r.seg.CountWithin(rd, r.file, buf, from, from+int64(size))
+	n, err := r.seg.CountWithin(rd, r.file.ReaderAt, buf, from, from+int64(size))
 	return int64(n), err
 }
 
@@ -1452,7 +1444,7 @@ func (r *logReader) Search(
 		return domain.SearchStamps(r, telem.Size(r.size), stamp)
 	}
 	return r.reader().Search(
-		r.file,
+		r.file.ReaderAt,
 		r.seg,
 		int64(stamp),
 		int64(r.offset)/stampSize,
@@ -1481,10 +1473,9 @@ func (r *logReader) Close() error {
 	if r.lender != nil {
 		r.lender.open--
 	}
-	r.h.Release()
-	r.hs.give(r.h)
+	r.file.release()
 	e := r.e
-	e.giveSegmentReader(r.own)
+	e.files.giveReader(r.own)
 	*r = logReader{buf: r.buf}
 	e.readers.Put(r)
 	return nil

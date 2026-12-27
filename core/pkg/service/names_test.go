@@ -551,11 +551,10 @@ var _ = Describe("Name upgrade", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
 			key := stored[0].Key()
-			planned := MustSucceed(l.Tree.PlanRename(
+			planned := MustSucceed(l.Tree.Plan(
 				ctx,
 				n.DB,
-				key,
-				"cpu",
+				l.Tree.Rename(key, "cpu"),
 				nil,
 				impact.PlanOptions{},
 			))

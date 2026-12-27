@@ -41,6 +41,21 @@ const qB: Q = { k: "b" };
 const newTable = () =>
   new query.Table<string, Rec>({ name: "documents", onError: () => {} });
 
+/** Closes the space when its spec ends, so that no timer of it fires in a later one. */
+const createSpace = <
+  P extends query.Params,
+  D extends query.Data,
+  K extends string,
+  V extends record.Keyed<K>,
+>(
+  config: space.Config<P, D, K, V>,
+  hooks?: space.Hooks,
+): space.Space<P, D, K, V> => {
+  const created = new space.Space(config, hooks);
+  onTestFinished(() => created.close());
+  return created;
+};
+
 /** Rule-1 space: the query addresses one record by key; answers compose to
  *  that record's value. */
 const singleSpace = (
@@ -48,7 +63,7 @@ const singleSpace = (
   fetch: (query: Q) => Promise<string[]>,
   hooks?: space.Hooks,
 ) =>
-  new space.Space<Q, number, string, Rec>(
+  createSpace<Q, number, string, Rec>(
     {
       name: "thing",
       table,
@@ -58,6 +73,25 @@ const singleSpace = (
       single: true,
     },
     hooks,
+  );
+
+type SearchQ = { searchTerm: string };
+
+/** A space of answers that only the Core computes. */
+const searchSpace = (
+  table: query.Table<string, Rec>,
+  fetch: (query: SearchQ) => Promise<string[]>,
+  hooks?: space.Hooks,
+) =>
+  createSpace<SearchQ, Rec[], string, Rec>(
+    {
+      name: "things",
+      table,
+      fetch,
+      compose: (records) => records,
+      serverFields: ["searchTerm"],
+    },
+    { teardownGrace: TimeSpan.seconds(5), ...hooks },
   );
 
 describe("Answers", () => {
@@ -123,7 +157,7 @@ describe("Answers", () => {
         table.set("a", rec("a", 7));
         return ["a"];
       });
-      const answers = new space.Space<Record<string, number>, number, string, Rec>({
+      const answers = createSpace<Record<string, number>, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -148,7 +182,7 @@ describe("Answers", () => {
         table.set("a", rec("a", 7));
         return ["a"];
       });
-      const answers = new space.Space<{ k: Wrapper }, number, string, Rec>({
+      const answers = createSpace<{ k: Wrapper }, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -332,7 +366,7 @@ describe("Answers", () => {
 
     it("interns a composed answer while subscribed even when compose allocates", async () => {
       const table = newTable();
-      const answers = new space.Space<Q, number[], string, Rec>({
+      const answers = createSpace<Q, number[], string, Rec>({
         name: "things",
         table,
         fetch: async () => {
@@ -355,7 +389,7 @@ describe("Answers", () => {
 
     it("recomposes on every read once unsubscribed", async () => {
       const table = newTable();
-      const answers = new space.Space<Q, number[], string, Rec>({
+      const answers = createSpace<Q, number[], string, Rec>({
         name: "things",
         table,
         fetch: async () => {
@@ -386,7 +420,7 @@ describe("Answers", () => {
       const foreign = newTable();
       table.set("a", rec("a", 1));
       foreign.set("x", rec("x", 10));
-      const answers = new space.Space<Q, number, string, Rec>({
+      const answers = createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch: async () => ["a"],
@@ -598,7 +632,7 @@ describe("Answers", () => {
       table: query.Table<string, Rec>,
       fetch: (query: { min: number }) => Promise<string[]>,
     ) =>
-      new space.Space<{ min: number }, Rec[], string, Rec>(
+      createSpace<{ min: number }, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -662,7 +696,7 @@ describe("Answers", () => {
     it("leaves an idle answer stale instead of refetching it", async () => {
       const table = newTable();
       const fetch = vi.fn(async () => []);
-      const answers = new space.Space<{ searchTerm: string }, Rec[], string, Rec>(
+      const answers = createSpace<{ searchTerm: string }, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -686,7 +720,7 @@ describe("Answers", () => {
     it("refetches a stale idle answer on read", async () => {
       const table = newTable();
       const fetch = vi.fn(async () => []);
-      const answers = new space.Space<{ searchTerm: string }, Rec[], string, Rec>(
+      const answers = createSpace<{ searchTerm: string }, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -707,22 +741,6 @@ describe("Answers", () => {
   });
 
   describe("refetchMatching", () => {
-    type SearchQ = { searchTerm: string };
-    const searchSpace = (
-      table: query.Table<string, Rec>,
-      fetch: (query: SearchQ) => Promise<string[]>,
-    ) =>
-      new space.Space<SearchQ, Rec[], string, Rec>(
-        {
-          name: "things",
-          table,
-          fetch,
-          compose: (records) => records,
-          serverFields: ["searchTerm"],
-        },
-        { teardownGrace: TimeSpan.seconds(5) },
-      );
-
     it("refetches only the subscribed answers that match", async () => {
       const table = newTable();
       const fetch = vi.fn(async (_: SearchQ): Promise<string[]> => []);
@@ -768,7 +786,7 @@ describe("Answers", () => {
       fetch: (query: Q) => Promise<string[]>,
       hooks?: space.Hooks,
     ) =>
-      new space.Space<Q, number, string, Rec>(
+      createSpace<Q, number, string, Rec>(
         {
           name: "thing",
           table,
@@ -888,7 +906,7 @@ describe("Answers", () => {
         .mockRejectedValueOnce(new Error("boom"))
         .mockResolvedValue(["a"]);
       const onError = vi.fn();
-      const answers = new space.Space<Q, number, string, Rec>(
+      const answers = createSpace<Q, number, string, Rec>(
         {
           name: "thing",
           table,
@@ -920,7 +938,7 @@ describe("Answers", () => {
         .fn<() => Promise<string[]>>()
         .mockRejectedValue(new Error("boom"));
       const onError = vi.fn();
-      const answers = new space.Space<Q, number, string, Rec>(
+      const answers = createSpace<Q, number, string, Rec>(
         {
           name: "thing",
           table,
@@ -954,7 +972,7 @@ describe("Answers", () => {
         .fn<() => Promise<string[]>>()
         .mockRejectedValue(new Error("boom"));
       const onError = vi.fn();
-      const answers = new space.Space<Q, number, string, Rec>(
+      const answers = createSpace<Q, number, string, Rec>(
         {
           name: "thing",
           table,
@@ -1190,7 +1208,7 @@ describe("Answers", () => {
       table: query.Table<string, Rec>,
       fetch: (query: Q) => Promise<string[]>,
     ) =>
-      new space.Space<Q, number, string, Rec>({
+      createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -1278,7 +1296,7 @@ describe("Answers", () => {
         table.ingest("a", rec("a", 6));
         return ["a"];
       });
-      const answers = new space.Space<Q, number, string, Rec>({
+      const answers = createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -1306,7 +1324,7 @@ describe("Answers", () => {
       const fetch = vi.fn(async (): Promise<string[]> => {
         throw new NotFoundError("thing not found");
       });
-      const answers = new space.Space<Q, number, string, Rec>({
+      const answers = createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -1333,7 +1351,7 @@ describe("Answers", () => {
         table.set("a", rec("a", 6));
         return ["a"];
       });
-      const answers = new space.Space<Q, number, string, Rec>({
+      const answers = createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -1373,7 +1391,7 @@ describe("Answers", () => {
         await gate;
         throw new NotFoundError("thing not found");
       });
-      const answers = new space.Space<Q, number, string, Rec>({
+      const answers = createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -1405,7 +1423,7 @@ describe("Answers", () => {
             return ["a"];
           }),
       );
-      const answers = new space.Space<Q, number, string, Rec>({
+      const answers = createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -1435,7 +1453,7 @@ describe("Answers", () => {
             return ["a"];
           }),
       );
-      const answers = new space.Space<Q, number | undefined, string, Rec>({
+      const answers = createSpace<Q, number | undefined, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -1462,7 +1480,7 @@ describe("Answers", () => {
         table.ingest("a", rec("a", 6));
         return ["a"];
       });
-      const answers = new space.Space<Q, number, string, Rec>({
+      const answers = createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -1519,7 +1537,7 @@ describe("Answers", () => {
       fetch: (query: ListQ) => Promise<string[]>,
       hooks?: space.Hooks,
     ) =>
-      new space.Space<ListQ, Rec[], string, Rec>(
+      createSpace<ListQ, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -1550,7 +1568,7 @@ describe("Answers", () => {
         table.set(members);
         return members.map(({ key }) => key);
       });
-      const answers = new space.Space<ListQ, Rec[], string, Rec>({
+      const answers = createSpace<ListQ, Rec[], string, Rec>({
         name: "things",
         table,
         fetch,
@@ -1568,7 +1586,7 @@ describe("Answers", () => {
 
     it("notifies an edit to a member that matches cannot decide", async () => {
       const table = newTable();
-      const answers = new space.Space<ListQ, Rec[], string, Rec>({
+      const answers = createSpace<ListQ, Rec[], string, Rec>({
         name: "things",
         table,
         fetch: async () => {
@@ -1686,7 +1704,7 @@ describe("Answers", () => {
         table.ingest("a", rec("a", 5));
         return ["a"];
       });
-      const answers = new space.Space<ListQ, Rec[], string, Rec>({
+      const answers = createSpace<ListQ, Rec[], string, Rec>({
         name: "things",
         table,
         fetch,
@@ -1833,7 +1851,7 @@ describe("Answers", () => {
           table.ingest([rec("a", 5), rec("b", 5)]);
           return ["a", "b"];
         });
-      const answers = new space.Space<ListQ, Rec[], string, Rec>({
+      const answers = createSpace<ListQ, Rec[], string, Rec>({
         name: "things",
         table,
         fetch,
@@ -1957,7 +1975,7 @@ describe("Answers", () => {
       fetch: (query: KeysQ) => Promise<string[]>,
       hooks?: space.Hooks,
     ) =>
-      new space.Space<KeysQ, Rec[], string, Rec>(
+      createSpace<KeysQ, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -2092,7 +2110,7 @@ describe("Answers", () => {
       fetch: (query: ListQ) => Promise<string[]>,
     ) => {
       const composes = vi.fn((records: Rec[]) => records);
-      const answers = new space.Space<ListQ, Rec[], string, Rec>({
+      const answers = createSpace<ListQ, Rec[], string, Rec>({
         name: "things",
         table,
         fetch,
@@ -2174,7 +2192,7 @@ describe("Answers", () => {
       table: query.Table<string, Rec>,
       fetch: (query: LimitQ) => Promise<string[]>,
     ) =>
-      new space.Space<LimitQ, Rec[], string, Rec>({
+      createSpace<LimitQ, Rec[], string, Rec>({
         name: "things",
         table,
         fetch,
@@ -2303,7 +2321,7 @@ describe("Answers", () => {
       const table = newTable();
       const fetch = fetchOf(table, [rec("a", 5), rec("b", 4)]);
       let bump = (_: number): void => {};
-      const answers = new space.Space<LimitQ, Rec[], string, Rec>(
+      const answers = createSpace<LimitQ, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -2327,7 +2345,7 @@ describe("Answers", () => {
       const table = newTable();
       const fetch = fetchOf(table, [rec("a", 5)]);
       let miss = (): void => {};
-      const answers = new space.Space<LimitQ, Rec[], string, Rec>(
+      const answers = createSpace<LimitQ, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -2352,7 +2370,7 @@ describe("Answers", () => {
         return found.map(({ key }) => key);
       });
       let miss = (): void => {};
-      const answers = new space.Space<LimitQ, Rec[], string, Rec>(
+      const answers = createSpace<LimitQ, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -2383,7 +2401,7 @@ describe("Answers", () => {
       const table = newTable();
       const fetch = fetchOf(table, [rec("a", 5)]);
       let miss = (): void => {};
-      const answers = new space.Space<LimitQ, Rec[], string, Rec>(
+      const answers = createSpace<LimitQ, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -2412,7 +2430,7 @@ describe("Answers", () => {
         const table = newTable();
         const fetches: Array<PromiseWithResolvers<string[]>> = [];
         let bump = (_: number): void => {};
-        const answers = new space.Space<LimitQ, Rec[], string, Rec>(
+        const answers = createSpace<LimitQ, Rec[], string, Rec>(
           {
             name: "things",
             table,
@@ -2495,7 +2513,7 @@ describe("Answers", () => {
       fetch: (query: SearchQ) => Promise<string[]>,
       hooks?: space.Hooks,
     ) =>
-      new space.Space<SearchQ, Rec[], string, Rec>(
+      createSpace<SearchQ, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -2691,7 +2709,7 @@ describe("Answers", () => {
         table.set("a", rec("a", 1));
         return ["a"];
       });
-      const answers = new space.Space<{ regex?: string }, Rec[], string, Rec>({
+      const answers = createSpace<{ regex?: string }, Rec[], string, Rec>({
         name: "things",
         table,
         fetch,
@@ -2890,6 +2908,120 @@ describe("Answers", () => {
     });
   });
 
+  describe("one refetch in flight per server-computed answer", () => {
+    const q: SearchQ = { searchTerm: "x" };
+    const debounce = space.DEFAULT_DEBOUNCE.milliseconds;
+
+    /** Retrieves q from a new space with a listener, then fakes timers. */
+    const retrieveListened = async (hooks?: space.Hooks) => {
+      const fetch = vi.fn(async (_: SearchQ): Promise<string[]> => ["a"]);
+      const table = newTable();
+      table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
+      const answers = searchSpace(table, fetch, { onError: () => {}, ...hooks });
+      answers.onChange(q, vi.fn());
+      await answers.retrieve(q);
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      return { fetch, table, answers };
+    };
+
+    /** Starts a refetch of q whose answer waits until the returned promise resolves. */
+    const holdRefetch = async ({
+      fetch,
+      table,
+    }: Awaited<ReturnType<typeof retrieveListened>>) => {
+      const held = Promise.withResolvers<string[]>();
+      fetch.mockImplementationOnce(async () => await held.promise);
+      table.set("z", rec("z", 9));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      return held;
+    };
+
+    it("should fetch nothing after a close during a refetch that a change raced", async () => {
+      const spc = await retrieveListened();
+      const { fetch, table, answers } = spc;
+      const held = await holdRefetch(spc);
+      table.set("z", rec("z", 10));
+      answers.close();
+      held.resolve(["b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10 * debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("should fetch nothing after a close during a refetch", async () => {
+      const spc = await retrieveListened();
+      const { fetch, answers } = spc;
+      const held = await holdRefetch(spc);
+      answers.close();
+      held.resolve(["b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10 * debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("should refetch a change after a reset while the replaced refetch is in flight", async () => {
+      const spc = await retrieveListened();
+      const { fetch, table, answers } = spc;
+      const held = await holdRefetch(spc);
+      answers.reset();
+      fetch.mockImplementationOnce(async () => ["c"]);
+      table.set("z", rec("z", 10));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(answers.getCached(q)).toEqual([rec("c", 3)]);
+      held.resolve(["b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answers.getCached(q)).toEqual([rec("c", 3)]);
+    });
+
+    it("should refetch once more after a failed refetch of a ready answer that a change raced", async () => {
+      const { fetch, table, answers } = await retrieveListened();
+      const failed = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await failed.promise)
+        .mockImplementationOnce(async () => ["b"]);
+      table.set("z", rec("z", 9));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      table.set("z", rec("z", 10));
+      failed.reject(new Error("unavailable"));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(answers.getCached(q)).toEqual([rec("b", 2)]);
+    });
+
+    it("should publish the newest answer when an epoch bump replaces a refetch that a change raced", async () => {
+      let bump!: (epoch: number) => void;
+      const { fetch, table, answers } = await retrieveListened({
+        onEpoch: (callback) => ((bump = callback), () => {}),
+      });
+      const older = Promise.withResolvers<string[]>();
+      const epoch = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await older.promise)
+        .mockImplementationOnce(async () => await epoch.promise)
+        .mockImplementationOnce(async () => ["c"]);
+      table.set("z", rec("z", 9));
+      await vi.advanceTimersByTimeAsync(debounce);
+      table.set("z", rec("z", 10));
+      bump(2);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      epoch.resolve(["b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answers.getCached(q)).toEqual([rec("b", 2)]);
+      older.resolve(["a"]);
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(answers.getCached(q)).toEqual([rec("c", 3)]);
+    });
+  });
+
   describe("watches", () => {
     interface Rel extends record.Keyed<string> {
       key: string;
@@ -2906,7 +3038,7 @@ describe("Answers", () => {
       });
       primary.set("a", rec("a", 1));
       const fetch = vi.fn(async () => ["a"]);
-      const answers = new space.Space<{ tag: string }, Rec[], string, Rec>({
+      const answers = createSpace<{ tag: string }, Rec[], string, Rec>({
         name: "things",
         table: primary,
         fetch,
@@ -2936,7 +3068,7 @@ describe("Answers", () => {
         onError: () => {},
       });
       foreign.set("a", { key: "a" });
-      const answers = new space.Space<{ tag: string }, Rec[], string, Rec>({
+      const answers = createSpace<{ tag: string }, Rec[], string, Rec>({
         name: "things",
         table: primary,
         fetch: async () => {
@@ -2999,7 +3131,7 @@ describe("Answers", () => {
         onError: () => {},
       });
       const onError = vi.fn();
-      const answers = new space.Space<{ tag: string }, Rec[], string, Rec>(
+      const answers = createSpace<{ tag: string }, Rec[], string, Rec>(
         {
           name: "things",
           table: primary,
@@ -3034,7 +3166,7 @@ describe("Answers", () => {
         table.set("a", rec("a", 1));
         return ["a"];
       });
-      const answers = new space.Space<Q, number, string, Rec>({
+      const answers = createSpace<Q, number, string, Rec>({
         name: "thing",
         table,
         fetch,
@@ -3050,18 +3182,6 @@ describe("Answers", () => {
   });
 
   describe("close", () => {
-    const searchSpace = (
-      table: query.Table<string, Rec>,
-      fetch: (query: { searchTerm: string }) => Promise<string[]>,
-    ) =>
-      new space.Space<{ searchTerm: string }, Rec[], string, Rec>({
-        name: "things",
-        table,
-        fetch,
-        compose: (records) => records,
-        serverFields: ["searchTerm"],
-      });
-
     it("notifies no subscriber of a first fetch that ends after a close", async () => {
       const table = newTable();
       table.set([rec("a", 1)]);
@@ -3101,7 +3221,7 @@ describe("Answers", () => {
       table.set([rec("a", 5)]);
       const fetch = vi.fn(async () => ["a"]);
       let bump!: (epoch: number) => void;
-      const answers = new space.Space<{ min: number }, Rec[], string, Rec>(
+      const answers = createSpace<{ min: number }, Rec[], string, Rec>(
         {
           name: "things",
           table,
@@ -3248,7 +3368,7 @@ describe("referential stability", () => {
     table: query.Table<string, Doc>,
     fetch: (query: Q) => Promise<string[]>,
   ) =>
-    new space.Space<Q, Doc, string, Doc>({
+    createSpace<Q, Doc, string, Doc>({
       name: "doc",
       table,
       fetch,
@@ -3264,7 +3384,7 @@ describe("referential stability", () => {
     suffix: () => string,
     fetch: (query: Q) => Promise<string[]> = async () => ["a"],
   ) =>
-    new space.Space<Q, Doc, string, Doc>({
+    createSpace<Q, Doc, string, Doc>({
       name: "doc",
       table,
       fetch,
@@ -3317,7 +3437,7 @@ describe("referential stability", () => {
       onError: () => {},
     });
     let suffix = "";
-    const answers = new space.Space<Q, Doc, string, Doc>({
+    const answers = createSpace<Q, Doc, string, Doc>({
       name: "doc",
       table,
       fetch: async () => {
@@ -3433,7 +3553,7 @@ describe("failed refetch", () => {
     const fetch = vi.fn(async (_: SearchQ): Promise<string[]> => ["a"]);
     const table = new query.Table<string, Rec>({ name: "documents", onError });
     table.set([rec("a", 1), rec("b", 2)]);
-    const answers = new space.Space<SearchQ, Rec[], string, Rec>(
+    const answers = createSpace<SearchQ, Rec[], string, Rec>(
       {
         name: "things",
         table,
@@ -3517,7 +3637,7 @@ describe("failed refetch", () => {
         onError: () => {},
       });
       table.set([rec("a", 1), rec("b", 2)]);
-      const answers = new space.Space<SearchQ, Rec[], string, Rec>(
+      const answers = createSpace<SearchQ, Rec[], string, Rec>(
         {
           name: "things",
           table,

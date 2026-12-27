@@ -103,6 +103,34 @@ TEST(TestTaskStateHandler, testStartCommunication) {
     EXPECT_EQ(second.description, "task validation error");
 }
 
+/// @brief it should show a running task in a warning that comes before the start
+/// answer, and keep the text of the warning in the answer.
+TEST(TestTaskStateHandler, WarningBeforeTheStartAnswer) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "arc_runtime"};
+    StatusHandler handler(ctx, task);
+    handler.set_running();
+    EXPECT_TRUE(ctx->snapshot().empty());
+    handler.send_warning("Node failed", "Divide by zero.");
+    handler.send_start("start");
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 2);
+    EXPECT_EQ(statuses[0].details.cmd, driver::task::NO_COMMAND);
+    EXPECT_EQ(statuses[1].details.cmd, "start");
+    for (const auto &s: statuses) {
+        EXPECT_TRUE(s.details.running);
+        EXPECT_EQ(s.variant, synnax::status::VARIANT_WARNING);
+        EXPECT_EQ(s.message, "Node failed");
+        EXPECT_EQ(s.description, "Divide by zero.");
+    }
+
+    handler.send_stop("stop");
+    handler.reset();
+    handler.send_start("again");
+    EXPECT_EQ(ctx->snapshot().back().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot().back().message, "Started task");
+}
+
 /// @brief it should send nothing for a start that its cancel ended, and answer the stop
 /// that follows as stopped.
 TEST(TestTaskStateHandler, testCancelledStartSendsNothing) {

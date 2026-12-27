@@ -315,6 +315,18 @@ describe("MQTT.Broker.useConnectModal", () => {
       ).toBeTruthy();
     });
 
+    it("should refuse a keep alive longer than MQTT allows", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key);
+      await openAdvanced(broker.key, broker.name);
+      const input = await screen.findByDisplayValue<HTMLInputElement>("30s");
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: "65536s" } });
+      expect(
+        await screen.findByText("Keep alive must be 18h 12min 15s or less"),
+      ).toBeTruthy();
+    });
+
     it("should show the advanced settings of a broker with a client ID", async () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key, {

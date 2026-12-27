@@ -18,6 +18,7 @@ import {
   createTestClient,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -415,6 +416,13 @@ describe("LabJack device", async () => {
         key,
         id: labjack.device.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a device into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.labjack.devices, key });
     });
   });
 });

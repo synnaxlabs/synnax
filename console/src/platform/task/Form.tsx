@@ -11,6 +11,7 @@ import "@/platform/task/Form.css";
 
 import {
   DisconnectedError,
+  type project,
   type rack,
   status,
   type Synnax,
@@ -35,13 +36,18 @@ import { Rack } from "@/platform/task/Rack";
 import { ConfigFieldError, fieldErrorsZ, formPath } from "@/platform/task/types";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
+import { Session } from "@/session";
 
 export interface OnConfigure<Config extends z.ZodType = z.ZodType> {
+  /**
+   * @param openProject - The open project, in which a channel path is read.
+   */
   (
     client: Synnax,
     config: z.infer<Config>,
     name: string,
     key: task.Key,
+    openProject?: project.Key,
   ): Promise<[z.infer<Config>, rack.Key]>;
 }
 
@@ -230,6 +236,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   };
   const Wrapped: FC<FormTabProps> = ({ taskKey }) => {
     const client = PSynnax.use();
+    const openProject = Session.Project.useSelectOptionalSelected();
     const handleError = Status.useErrorHandler();
     const isShown = Panel.useGetIsShown();
     const { capture } = Analytics.use();
@@ -307,6 +314,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           copyConfig(config),
           name,
           taskKey,
+          openProject,
         );
         // Another client can edit the task while onConfigure runs, so only the
         // values onConfigure changed are written.

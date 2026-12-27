@@ -132,7 +132,7 @@ func writeWith(
 	cfg.Start = stamps.ValueAt[telem.TimeStamp](0)
 	cfg.ControlSubject = testSubject
 	w := MustSucceed(node.Framer.OpenWriter(ctx, cfg))
-	clock := w.Clocks[cfg.Keys[0]]
+	clock := w.Clocks()[cfg.Keys[0]]
 	Expect(w.Write(frame.NewMulti(
 		append(channel.Keys{clock}, cfg.Keys...),
 		append([]telem.Series{stamps}, samples...),
@@ -169,7 +169,7 @@ func writeTimedBy(
 		ControlSubject: testSubject,
 	}))
 	Expect(w.Write(frame.NewMulti(
-		channel.Keys{w.Clocks[key], key},
+		channel.Keys{w.Clocks()[key], key},
 		[]telem.Series{stamps, samples},
 	))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())

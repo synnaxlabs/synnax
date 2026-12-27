@@ -22,6 +22,7 @@ export interface CommandProps extends List.ItemProps<string> {}
 export interface Command extends FC<CommandProps> {
   key: string;
   commandName: string;
+  icon: Icon.ReactElement;
   /** The keys that run the command, such as "Mod+Shift+P". */
   keys: string[];
   /**
@@ -203,6 +204,7 @@ export const create = ({
   };
   Cmd.key = key;
   Cmd.commandName = name;
+  Cmd.icon = icon;
   Cmd.keys = keys;
   if (useOnSelect == null) {
     const useAvailable = (): boolean => {

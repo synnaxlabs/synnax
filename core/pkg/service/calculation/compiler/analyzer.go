@@ -289,11 +289,8 @@ func (a *Analyzer) AnalyzeExpression(
 			root: root,
 		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
-	chanType := types.Chan(dataType)
-	if output.Key().Assigned() {
-		a.resolver.temp.stored[output.Key()] = chanType
-	} else if placeErr := a.placeUnstored(ctx, output, chanType); placeErr != nil {
-		return AnalysisResult{}, placeErr
+	if err = a.place(ctx, output, types.Chan(dataType)); err != nil {
+		return AnalysisResult{}, err
 	}
 	readNames := readsOf(aCtx, t)
 	if derivative {
@@ -308,6 +305,19 @@ func (a *Analyzer) AnalyzeExpression(
 		Stateful:             declaresState(root),
 		root:                 root,
 	}, nil
+}
+
+// place makes later calls resolve output with the type t.
+func (a *Analyzer) place(
+	ctx context.Context,
+	output channel.Channel,
+	t types.Type,
+) error {
+	if !output.Key().Assigned() {
+		return a.placeUnstored(ctx, output, t)
+	}
+	a.resolver.temp.stored[output.Key()] = t
+	return nil
 }
 
 // declaresState returns true when scope or a scope in it declares a stateful variable.

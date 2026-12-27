@@ -12,6 +12,8 @@ package listener_test
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"io/fs"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,9 +26,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/tailscale"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func addr(host string, port uint16) net.Address {
@@ -49,7 +53,7 @@ var _ = Describe("Listener", func() {
 	Describe("Parse", func() {
 		It("Should parse a scalar address into a single file-source listener", func() {
 			viper.Set(listener.FlagListen, "localhost:9091")
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(1))
 			Expect(configs[0].Address).To(Equal(addr("localhost", 9091)))
 			Expect(configs[0].Advertise).To(BeTrue())
@@ -60,20 +64,20 @@ var _ = Describe("Listener", func() {
 
 		It("Should parse an unset flag as an empty address", func() {
 			viper.Reset()
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(1))
 			Expect(configs[0].Address).To(Equal(net.Address{}))
 		})
 
 		It("Should parse a bracketed IPv6 address", func() {
 			viper.Set(listener.FlagListen, "[::1]:9091")
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs[0].Address).To(Equal(addr("::1", 9091)))
 		})
 
 		It("Should parse an address with no port that Validate rejects", func() {
 			viper.Set(listener.FlagListen, "localhost")
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs.Validate()).
 				To(MatchError(ContainSubstring("a listener requires a port")))
 		})
@@ -81,7 +85,10 @@ var _ = Describe("Listener", func() {
 		DescribeTable("Should reject a bad port",
 			func(listen any, msg string) {
 				viper.Set(listener.FlagListen, listen)
-				Expect(listener.Parse()).Error().To(MatchError(ContainSubstring(msg)))
+				Expect(
+					listener.Parse(viper.GetViper()),
+				).Error().
+					To(MatchError(ContainSubstring(msg)))
 			},
 			Entry("scalar", "localhost:abc", `invalid --listen: invalid port "abc"`),
 			Entry(
@@ -104,7 +111,7 @@ var _ = Describe("Listener", func() {
 				},
 				listenerObj("node01:9091", "tailscale"),
 			})
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(2))
 			Expect(configs[0].Address).To(Equal(addr("core01", 9090)))
 			Expect(configs[0].Cert.Cert).To(Equal("d.crt"))
@@ -113,22 +120,38 @@ var _ = Describe("Listener", func() {
 			Expect(configs[1].Advertise).To(BeFalse())
 		})
 
-		It("Should parse the loopback field, false when absent", func() {
-			loopback := listenerObj("localhost:9090", "file")
-			loopback["loopback"] = true
-			viper.Set(listener.FlagListen, []any{
-				loopback,
-				listenerObj("node01:9091", "file"),
-			})
-			configs := MustSucceed(listener.Parse())
-			Expect(configs[0].Loopback).To(BeTrue())
-			Expect(configs[1].Loopback).To(BeFalse())
+		DescribeTable("Should parse a boolean field, false when absent",
+			func(key string, field func(listener.Config) bool) {
+				set := listenerObj("localhost:9090", "file")
+				set[key] = true
+				viper.Set(listener.FlagListen, []any{
+					set,
+					listenerObj("node01:9091", "file"),
+				})
+				configs := MustSucceed(listener.Parse(viper.GetViper()))
+				Expect(field(configs[0])).To(BeTrue())
+				Expect(field(configs[1])).To(BeFalse())
+			},
+			Entry("loopback", "loopback",
+				func(c listener.Config) bool { return c.Loopback }),
+			Entry("plain-loopback", "plain-loopback",
+				func(c listener.Config) bool { return c.PlainLoopback }),
+		)
+
+		It("Should ignore a key of a newer Core", func() {
+			known := listenerObj("localhost:9090", "auto")
+			viper.Set(listener.FlagListen, []any{known})
+			want := MustSucceed(listener.Parse(viper.GetViper()))
+			newer := listenerObj("localhost:9090", "auto")
+			newer["key-of-a-newer-core"] = true
+			viper.Set(listener.FlagListen, []any{newer})
+			Expect(listener.Parse(viper.GetViper())).To(Equal(want))
 		})
 
 		It("Should reject a list combined with --auto-cert", func() {
 			viper.Set(cmdcert.FlagAutoCert, true)
 			viper.Set(listener.FlagListen, []any{listenerObj("core01:9090", "auto")})
-			Expect(listener.Parse()).
+			Expect(listener.Parse(viper.GetViper())).
 				Error().
 				To(MatchError(ContainSubstring("cannot be combined with a listen list")))
 		})
@@ -140,7 +163,7 @@ var _ = Describe("Listener", func() {
 					listener.FlagListen,
 					[]any{listenerObj("core01:9090", "auto")},
 				)
-				Expect(listener.Parse()).
+				Expect(listener.Parse(viper.GetViper())).
 					Error().
 					To(MatchError(ContainSubstring("cannot be combined with a listen list")))
 			},
@@ -155,7 +178,7 @@ var _ = Describe("Listener", func() {
 			)
 			viper.SetDefault(cmdcert.FlagNodeKey, cert.DefaultLoaderConfig.NodeKeyPath)
 			viper.Set(listener.FlagListen, []any{listenerObj("core01:9090", "auto")})
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(1))
 		})
 
@@ -167,7 +190,7 @@ var _ = Describe("Listener", func() {
 			viper.Set(cmdcert.FlagNodeCert, "")
 			viper.Set(cmdcert.FlagNodeKey, "")
 			viper.Set(listener.FlagListen, []any{listenerObj("core01:9090", "auto")})
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(1))
 		})
 
@@ -198,7 +221,7 @@ var _ = Describe("Listener", func() {
 					},
 					listenerObj("core01.example-tailnet.ts.net:9089", "tailscale"),
 				})
-				configs := MustSucceed(listener.Parse())
+				configs := MustSucceed(listener.Parse(viper.GetViper()))
 				Expect(configs).To(HaveLen(3))
 				Expect(configs.Validate()).To(Succeed())
 				Expect(
@@ -386,6 +409,84 @@ var _ = Describe("Listener", func() {
 		})
 	})
 
+	Describe("DriverConnection", func() {
+		var (
+			bound = addr("localhost", 9191)
+			lc    cert.LoaderConfig
+		)
+		BeforeEach(func() {
+			lc = cert.LoaderConfig{FS: xfs.NewMem()}
+			testutil.GenerateCerts(lc.FS)
+		})
+
+		DescribeTable("Should connect without TLS, at 127.0.0.1",
+			func(host string, loopback bool) {
+				Expect(listener.Configs{{
+					Address:       addr(host, 0),
+					Loopback:      loopback,
+					PlainLoopback: true,
+				}}.DriverConnection(
+					addr(host, 9191),
+					false,
+					// It reads no certificate.
+					cert.LoaderConfig{FS: xfs.NewMem()},
+				)).To(Equal(listener.DriverConnection{
+					Address:  addr("127.0.0.1", 9191),
+					Insecure: true,
+				}))
+			},
+			Entry("to a listener on this computer", "localhost", true),
+			Entry("to a listener on every interface", "localhost", false),
+			Entry("to a listener on every IPv4 interface", "0.0.0.0", false),
+		)
+
+		DescribeTable("Should verify the certificate of the Core",
+			func(host string, plain bool) {
+				connection := MustSucceed(listener.Configs{{
+					Address:       addr(host, 9191),
+					PlainLoopback: plain,
+				}}.DriverConnection(addr(host, 9191), false, lc))
+				Expect(connection.Address).To(Equal(addr(host, 9191)))
+				Expect(connection.Insecure).To(BeFalse())
+				loader := MustSucceed(cert.NewLoader(lc))
+				Expect(connection.TrustAnchorsPEM).
+					To(Equal(MustSucceed(loader.TrustAnchorsPEM())))
+			},
+			Entry("with no plain loopback", "localhost", false),
+			// On macOS and Windows, another program can answer at 127.0.0.1.
+			Entry("on one address of a network", "192.0.2.10", true),
+			Entry("on a name of a network", "test-cell-2", true),
+		)
+
+		It("Should connect to the advertised listener", func() {
+			connection := MustSucceed(listener.Configs{
+				{Address: addr("localhost", 9090), PlainLoopback: true},
+				{Address: bound, Advertise: true},
+			}.DriverConnection(bound, false, lc))
+			Expect(connection.Address).To(Equal(bound))
+			Expect(connection.Insecure).To(BeFalse())
+		})
+
+		It("Should connect to the address of a Core without TLS", func() {
+			Expect(listener.Configs{{
+				Address:       addr("0.0.0.0", 9191),
+				PlainLoopback: true,
+			}}.DriverConnection(addr("0.0.0.0", 9191), true, cert.LoaderConfig{})).
+				To(Equal(listener.DriverConnection{
+					Address:  addr("0.0.0.0", 9191),
+					Insecure: true,
+				}))
+		})
+
+		It("Should fail when it needs a certificate and finds none", func() {
+			Expect(listener.Configs{{Address: bound}}.DriverConnection(
+				bound,
+				false,
+				cert.LoaderConfig{FS: xfs.NewMem()},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+
 	Describe("Resolve", func() {
 		var (
 			prov      security.Provider
@@ -409,6 +510,63 @@ var _ = Describe("Listener", func() {
 				FS:      foreignFS,
 				KeySize: testutil.SmallKeySize,
 			}
+		})
+
+		It("Should carry the plain loopback field to a secure server listener", func() {
+			configs := listener.Configs{
+				{
+					Address:       addr("localhost", 9090),
+					Cert:          listener.CertConfig{Source: auto.SourceType},
+					PlainLoopback: true,
+				},
+				{
+					Address: addr("localhost", 9091),
+					Cert:    listener.CertConfig{Source: auto.SourceType},
+				},
+			}
+			listeners := MustSucceed(configs.Resolve(prov, coreFC, false, false))
+			Expect(listeners[0].PlainLoopback).To(BeTrue())
+			Expect(listeners[1].PlainLoopback).To(BeFalse())
+		})
+
+		Describe("With no node certificate on the disk", func() {
+			var (
+				emptyFC   cert.FactoryConfig
+				emptyProv security.Provider
+			)
+			BeforeEach(func() {
+				emptyFC = cert.FactoryConfig{
+					FS:      xfs.NewMem(),
+					KeySize: testutil.SmallKeySize,
+				}
+				emptyProv = MustSucceed(security.NewProvider(security.ProviderConfig{
+					LoaderConfig: emptyFC.LoaderConfig,
+					Insecure:     new(false),
+				}))
+			})
+			It(
+				"Should serve a listener that signs its own, also to the Driver",
+				func() {
+					listeners := MustSucceed(listener.Configs{{
+						Address:   addr("localhost", 9090),
+						Cert:      listener.CertConfig{Source: auto.SourceType},
+						Advertise: true,
+					}}.Resolve(emptyProv, emptyFC, false, true))
+					Expect(listeners[0].TLS).ToNot(BeNil())
+				},
+			)
+			It("Should refuse a listener that serves it", func() {
+				Expect(listener.Configs{{
+					Address: addr("localhost", 9090),
+					Cert:    listener.CertConfig{Source: file.SourceType},
+				}}.Resolve(emptyProv, emptyFC, false, false)).Error().To(And(
+					MatchError(ContainSubstring("node certificate not found")),
+					MatchError(func(err error) bool {
+						return errors.Is(err, cert.ErrInvalid) &&
+							errors.Is(err, validate.ErrValidation)
+					}, "an invalid certificate that a person must fix"),
+				))
+			})
 		})
 
 		DescribeTable("Should carry the loopback field to the server listener",
@@ -603,6 +761,97 @@ var _ = Describe("Listener", func() {
 					To(MatchError(ContainSubstring("the embedded Driver cannot verify it")))
 			},
 		)
+
+		Describe("A CA outside its dates", func() {
+			const year = 365 * 24 * time.Hour
+			// resolve resolves c, which the embedded Driver connects to, with a CA that
+			// was made age ago.
+			resolve := func(
+				age time.Duration,
+				c listener.Config,
+			) ([]listener.Listener, error) {
+				GinkgoHelper()
+				fc := cert.FactoryConfig{
+					FS:      xfs.NewMem(),
+					KeySize: testutil.SmallKeySize,
+				}
+				made := cert.FactoryConfig{
+					Now: func() time.Time { return time.Now().Add(-age) },
+				}
+				Expect(MustSucceed(cert.NewFactory(fc, made)).CreateCAPair()).
+					To(Succeed())
+				p := MustSucceed(security.NewProvider(security.ProviderConfig{
+					LoaderConfig: fc.LoaderConfig,
+					Insecure:     new(false),
+				}))
+				c.Cert.Source = auto.SourceType
+				return listener.Configs{c}.Resolve(p, fc, false, true)
+			}
+			DescribeTable("Should serve a listener that the Driver needs no CA for",
+				func(age time.Duration, host string, loopback bool) {
+					listeners := MustSucceed(resolve(age, listener.Config{
+						Address:       addr(host, 9090),
+						Loopback:      loopback,
+						PlainLoopback: true,
+					}))
+					Expect(listeners[0].TLS).ToNot(BeNil())
+				},
+				Entry("from the future, on this computer", -year, "localhost", true),
+				Entry("from the future, on every interface", -year, "localhost", false),
+				Entry("that ended, on this computer", 21*year, "localhost", true),
+				Entry("that ended, on every interface", 21*year, "localhost", false),
+			)
+			DescribeTable(
+				"Should refuse a listener that the Driver verifies",
+				func(age time.Duration, host string, plain bool) {
+					Expect(resolve(age, listener.Config{
+						Address:       addr(host, 9090),
+						PlainLoopback: plain,
+					})).Error().To(MatchError(And(
+						ContainSubstring("the embedded Driver cannot verify it"),
+						ContainSubstring("certificate has expired or is not yet valid"),
+					)))
+				},
+				Entry(
+					"from the future, with no plain loopback",
+					-year,
+					"localhost",
+					false,
+				),
+				Entry(
+					"from the future, on a network address",
+					-year,
+					"192.0.2.10",
+					true,
+				),
+				Entry(
+					"that ended, with no plain loopback",
+					21*year,
+					"localhost",
+					false,
+				),
+				Entry("that ended, on a network address", 21*year, "192.0.2.10", true),
+			)
+		})
+
+		It("Should refuse a CA with no key", func() {
+			fc := cert.FactoryConfig{
+				FS:      xfs.NewMem(),
+				KeySize: testutil.SmallKeySize,
+			}
+			f := MustSucceed(cert.NewFactory(fc))
+			Expect(f.CreateCAPair()).To(Succeed())
+			Expect(fc.FS.Remove(f.Config().AbsoluteCAKeyPath())).To(Succeed())
+			p := MustSucceed(security.NewProvider(security.ProviderConfig{
+				LoaderConfig: fc.LoaderConfig,
+				Insecure:     new(false),
+			}))
+			Expect(listener.Configs{{
+				Address:       addr("localhost", 9090),
+				Cert:          listener.CertConfig{Source: auto.SourceType},
+				PlainLoopback: true,
+			}}.Resolve(p, fc, false, true)).Error().To(MatchError(fs.ErrNotExist))
+		})
 
 		Describe("ML-DSA certificates", func() {
 			var mldsaFS xfs.FS

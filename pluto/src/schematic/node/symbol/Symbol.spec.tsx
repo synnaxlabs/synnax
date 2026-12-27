@@ -13,7 +13,7 @@ import {
   createTestClientWithPolicy,
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
-import { id, Rate, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
@@ -23,6 +23,7 @@ import type { z } from "zod";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { TestProvider } from "@/schematic/control/testutil";
 import { Lens } from "@/schematic/lens";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import type { telem } from "@/telem/aether";
@@ -103,7 +104,7 @@ const createCustomSymbol = async (
 ): Promise<{ key: string; client: Synnax; Wrapper: FC<PropsWithChildren> }> => {
   const client = createTestClient();
   const { key } = await client.schematics.symbols.create({
-    name: "Custom",
+    name: `Custom ${id.create()}`,
     data: { drawing: { type: "svg", markup }, ...data },
   });
   const Wrapper = await createAsyncSynnaxWrapper({
@@ -180,6 +181,8 @@ describe("Symbol node", () => {
   );
 
   describe("lens", () => {
+    fakeRest();
+
     const CHANNEL = 5;
     const RATE_CHANNEL = 6;
     const COMMAND = 7;
@@ -278,7 +281,7 @@ describe("Symbol node", () => {
         { [CHANNEL]: 40 },
       );
       // Data that has yet to arrive also keeps a part bright, for one second.
-      await act(async () => await sleep.sleep(TimeSpan.milliseconds(1500)));
+      await settleAfter(() => {});
       getByText("false");
     });
 
@@ -344,10 +347,7 @@ describe("Symbol node", () => {
       );
       await waitFor(() => expect(sources.has(channel)).toBe(true));
       // Data that has yet to arrive also keeps a part bright, for one second.
-      await act(async () => {
-        sources.get(channel)?.setValue(0);
-        await sleep.sleep(TimeSpan.milliseconds(2500));
-      });
+      await settleAfter(() => sources.get(channel)?.setValue(0));
       getByText(String(!abnormal));
     });
 
@@ -431,7 +431,7 @@ describe("Symbol node", () => {
       value: { type: "fixed", value: 1 },
     });
     const { key } = await client.schematics.symbols.create({
-      name: "Pair",
+      name: `Pair ${id.create()}`,
       data: {
         drawing: { type: "svg", markup: MARKUP },
         states: [state("a"), state("b")],
@@ -801,7 +801,7 @@ describe("Symbol node", () => {
   it("should stroke a valve in the color of its entry in a colored node", async () => {
     const client = createTestClient();
     const { key: enumeration } = await client.enumerations.create({
-      name: "Colored valve",
+      name: `Colored valve ${id.create()}`,
       entries: [
         { key: "closed", value: 0, name: "Closed" },
         {
@@ -1040,7 +1040,7 @@ describe("Symbol node", () => {
   it("should show the unknown indicator for a local value that names no entry", async () => {
     const client = createTestClient();
     const { key: enumeration } = await client.enumerations.create({
-      name: "Valve",
+      name: `Valve ${id.create()}`,
       entries: [
         { key: "closed", value: 0, name: "Closed" },
         { key: "open", value: 1, name: "Open" },
@@ -1268,13 +1268,14 @@ describe("Symbol node", () => {
   describe("deleted channel", () => {
     const client = createTestClient();
 
-    // The control icon is hidden, as it needs a schematic's controller.
+    // The control icon is hidden, as it needs the control store of a schematic.
     const renderValve = async (state: channel.Key, command: channel.Key) => {
       const Wrapper = await createAsyncSynnaxWrapper({
         client,
         additionalRegistry: REGISTRY,
         renderContext: canvasTest.record(),
         telemFactories: [],
+        controlled: true,
       });
       return renderNode(
         {
