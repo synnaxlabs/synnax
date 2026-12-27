@@ -215,8 +215,7 @@ func takeover(
 		lk.id, lk.committed, lk.dirty = 0, 0, false
 	}
 	old.signalDue()
-	old.readUnclaimed()
-	next.readUnclaimed()
+	next.rereadRoom()
 	return to.fail(next.takeOver(taken, next.start))
 }
 

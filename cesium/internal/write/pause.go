@@ -509,11 +509,8 @@ func (w *logWriter) leave(p *logWriter, keys []*logKey) error {
 		delete(w.byKey, k)
 		delete(w.adapt.pauses, k)
 		w.keys = slices.DeleteFunc(w.keys, func(o *logKey) bool { return o == lk })
-		lk.unclaimed = w.st.Unclaimed(k)
 		w.extra = append(w.extra, lk)
 	}
-	w.readUnclaimed()
-	p.readUnclaimed()
 	var taken []*logKey
 	for _, lk := range p.keys {
 		if lk.ch.Key != p.clock && lk.w == nil {

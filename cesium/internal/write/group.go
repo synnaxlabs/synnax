@@ -64,8 +64,6 @@ type logWriter struct {
 	// room is the stamp of the first stored sample after the stretch of a writer with
 	// skipsLate, or telem.TimeStampMin when the next write must read it again.
 	room telem.TimeStamp
-	// unclaimed counts the keys of w that another writer claims.
-	unclaimed int
 	// in is the part of the frame of the running Write that w checked.
 	in logFrame
 	// skips holds the skip predicate of the running call of the Writer that holds w.
@@ -217,8 +215,6 @@ type logKey struct {
 	// newDir is true for a key with no segment and no part until its directory is
 	// durable.
 	newDir bool
-	// unclaimed is the refusal of a write of the key while another writer claims it.
-	unclaimed error
 	// committed is the committed stream length, and dirty is true when bytes since the
 	// last sync are unsynced, or when the file is new.
 	committed int64
@@ -677,7 +673,6 @@ func (w *logWriter) openState(ctx context.Context, cfg state.WriterConfig) error
 		return err
 	}
 	w.st = st
-	w.readUnclaimed()
 	if err = w.takeOver(w.keys, cfg.Start); err != nil {
 		for _, lk := range w.keys {
 			if lk.h != nil {
@@ -877,19 +872,19 @@ func (w *logWriter) claim(ctx context.Context) error {
 	if w.skipsLate && !w.unstored && w.st != nil && w.stamps == nil {
 		return w.claimRoom(ctx)
 	}
-	if w.idle {
-		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
-			return err
-		}
-		w.idle, w.start = false, w.in.first
-	} else if w.st != nil && w.stamps == nil && w.in.first < w.start {
-		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
-			return err
-		}
-		w.start = w.in.first
+	if !w.idle && (w.st == nil || w.stamps != nil || w.in.first >= w.start) {
+		return nil
 	}
+	if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
+		return err
+	}
+	w.idle, w.start = false, w.in.first
 	return nil
 }
+
+// rereadRoom makes the next write read the room of the stretch again, since the other
+// writer of a key that comes back to w can have stored samples in it.
+func (w *logWriter) rereadRoom() { w.room = telem.TimeStampMin }
 
 // claimRoom claims the time of the checked frame. A frame that comes after stored
 // samples that w has not passed ends the stretch, since the time of a stretch holds no
@@ -1968,18 +1963,19 @@ func (w *logWriter) resetStretch() {
 
 // holdsClock returns true when w writes its clock and claims it.
 func (w *logWriter) holdsClock() bool {
-	lk, ok := w.byKey[w.clock]
-	return ok && lk.unclaimed == nil
+	_, ok := w.byKey[w.clock]
+	return ok && w.unclaimed(w.clock) == nil
 }
 
 // movable returns each of keys that w claims and that to writes and does not claim.
 func (w *logWriter) movable(to *logWriter, keys []channel.Key) []*logKey {
 	var moved []*logKey
 	for _, dst := range to.keys {
-		if dst.unclaimed == nil || !slices.Contains(keys, dst.ch.Key) {
+		k := dst.ch.Key
+		if to.unclaimed(k) == nil || !slices.Contains(keys, k) {
 			continue
 		}
-		if lk, ok := w.byKey[dst.ch.Key]; ok && lk.unclaimed == nil {
+		if lk, ok := w.byKey[k]; ok && w.unclaimed(k) == nil {
 			moved = append(moved, lk)
 		}
 	}
@@ -1997,22 +1993,19 @@ func (w *logWriter) syncStored(ctx context.Context) error {
 	return w.syncIn(ctx, false, false)
 }
 
-// readUnclaimed reads the refusal of a write of each key of w that another writer
-// claims from the state. The other writer of a key that comes back to w can have stored
-// samples in the room of the stretch, so the next write reads the room again.
-func (w *logWriter) readUnclaimed() {
-	w.unclaimed = 0
-	if w.unstored {
-		return
+// unclaimed returns the refusal of a write of k while another writer claims it, or nil
+// for a key that w claims or does not write. A takeover changes the claims of w, so the
+// caller holds the lock of w.
+func (w *logWriter) unclaimed(k channel.Key) error {
+	if w.st == nil {
+		return nil
 	}
-	for _, lk := range w.keys {
-		held := lk.unclaimed != nil
-		if lk.unclaimed = w.st.Unclaimed(lk.ch.Key); lk.unclaimed != nil {
-			w.unclaimed++
-		} else if held {
-			w.room = telem.TimeStampMin
-		}
+	err := w.st.Unclaimed(k)
+	// The state also holds the refusal of a key that a pause moved out of w.
+	if err != nil && w.byKey[k] == nil {
+		return nil
 	}
+	return err
 }
 
 // claimWanted claims each key of fr that no writer claims any more, with its open
@@ -2020,9 +2013,6 @@ func (w *logWriter) readUnclaimed() {
 // another writer claims and that the write does not skip, the clock included. It asks
 // skip once for each key that w does not claim.
 func (w *logWriter) claimWanted(ctx context.Context, fr channel.Frame) error {
-	if w.unclaimed == 0 && w.clockKey == nil {
-		return nil
-	}
 	w.wanted = w.wanted[:0]
 	for i, k := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) {
@@ -2034,7 +2024,7 @@ func (w *logWriter) claimWanted(ctx context.Context, fr channel.Frame) error {
 			}
 			continue
 		}
-		if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil && !w.skips.asked(w, k) {
+		if w.unclaimed(k) != nil && !w.skips.asked(w, k) {
 			w.wanted = append(w.wanted, k)
 		}
 	}
@@ -2065,7 +2055,9 @@ func (w *logWriter) claimFree(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	w.readUnclaimed()
+	if len(claimed) > 0 {
+		w.rereadRoom()
+	}
 	keys := make([]*logKey, len(claimed))
 	for i, k := range claimed {
 		keys[i] = w.byKey[k]
@@ -2076,7 +2068,7 @@ func (w *logWriter) claimFree(ctx context.Context) error {
 	}
 	w.placeAfter(keys)
 	for _, k := range w.wanted {
-		if err = w.byKey[k].unclaimed; err != nil {
+		if err = w.unclaimed(k); err != nil {
 			return err
 		}
 	}
@@ -2233,9 +2225,7 @@ func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
 	}
 	if err != nil {
 		err = w.takeBackAll(ctx, err, false)
-		for _, s := range w.sealed {
-			err = errors.Join(err, s.h.Close())
-		}
+		err = errors.Join(err, closeAll(w.sealed))
 		w.sealed = w.sealed[:0]
 		return err
 	}
@@ -2371,7 +2361,13 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 	case f.pinned:
 		err = w.st.Unpin()
 	}
-	for _, s := range f.sealed {
+	return errors.Join(err, closeAll(f.sealed))
+}
+
+// closeAll closes the segment files of hs.
+func closeAll(hs []keyedHandle) error {
+	var err error
+	for _, s := range hs {
 		err = errors.Join(err, s.h.Close())
 	}
 	return err
@@ -2524,10 +2520,7 @@ func (w *logWriter) sealReclaimable(goesOn bool) error {
 
 // closeFiles closes the segment files of w.
 func (w *logWriter) closeFiles() error {
-	var err error
-	for _, s := range w.sealed {
-		err = errors.Join(err, s.h.Close())
-	}
+	err := closeAll(w.sealed)
 	w.sealed = w.sealed[:0]
 	for lk := range w.segments() {
 		if lk.h != nil {

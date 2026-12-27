@@ -70,8 +70,5 @@ func (s *skips) holds(w *logWriter, k channel.Key) bool {
 	if s == nil {
 		return false
 	}
-	if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil {
-		return true
-	}
-	return s.asked(w, k)
+	return w.unclaimed(k) != nil || s.asked(w, k)
 }
