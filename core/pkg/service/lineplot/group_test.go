@@ -190,13 +190,15 @@ func moves() svctestutil.Moves[lineplot.Key, *lineplot.LinePlot, lineplot.Action
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key lineplot.Key,
-		) (e *lineplot.LinePlot, err error) {
-			e = new(lineplot.LinePlot)
-			err = svc.NewRetrieve().
+		) (*lineplot.LinePlot, error) {
+			var e lineplot.LinePlot
+			if err := svc.NewRetrieve().
 				Where(lineplot.MatchKeys(key)).
-				Entry(e).
-				Exec(ctx, snap)
-			return e, err
+				Entry(&e).
+				Exec(ctx, snap); err != nil {
+				return nil, err
+			}
+			return &e, nil
 		},
 		Location: func(e *lineplot.LinePlot) (*group.Key, *project.Key) {
 			return e.Group, e.Project

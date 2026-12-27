@@ -200,9 +200,16 @@ class AccountLinked(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.account_linked"
 
 
-def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
+def _too_large(
+    subject: Literal["change", "file", "unit"], e: freighter.RequestTooLarge
+) -> str:
     if e.size is None or e.limit is None:
         return f"the Core or a proxy on the way refused the {subject} as too large"
+    if subject == "unit":
+        return (
+            f"the files of the unit have {e.size:,} bytes when compressed, and one "
+            f"request takes at most {e.limit:,}"
+        )
     if subject == "change":
         return "the change is larger than the Core takes in one request"
     return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"

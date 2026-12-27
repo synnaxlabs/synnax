@@ -1,0 +1,233 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import io
+import json
+import zipfile
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+import synnax as sy
+from synnax.exceptions import TooLargeError
+from tests.git import commit, git, init, write
+from tests.http_core import HTTPCore
+
+UNIT = "projects/stand 3"
+PROJECT = "7d3c5a0e-54a5-4c43-9a4e-6f7a0d2f1b11"
+LOG = '{"type": "log", "version": 6, "name": "Events"}'
+FILES = {
+    "synnax.json": '{"format": 1}',
+    f"{UNIT}/project.json": '{"type": "project", "version": 4, "name": "Stand 3"}',
+    f"{UNIT}/logs/events.json": LOG,
+}
+
+
+class Core(HTTPCore):
+    """Answers the calls of the client of trees."""
+
+    @property
+    def tree(self) -> sy.tree.Client:
+        return sy.tree.Client(
+            client=self.http,
+            file_transport=self.http,
+            projects=sy.project.Client(client=self.http, file_transport=self.http),
+        )
+
+    def reply_export(self, files: dict[str, str]) -> None:
+        """Answers an export with files."""
+        body = io.BytesIO()
+        with zipfile.ZipFile(body, "w") as archive:
+            for path, text in files.items():
+                archive.writestr(path, text)
+        self.replies.append((200, body.getvalue()))
+
+    def reply_find(self, **fields: object) -> None:
+        """Answers the find of a project with fields."""
+        found = {"project": PROJECT, "candidates": [], **fields}
+        self.replies.append((200, json.dumps(found)))
+
+    def reply_plan(self) -> None:
+        """Answers a plan or an apply with a plan that has no lines."""
+        holders = {"entries": [], "kept": 0, "token": "", "records": []}
+        plan = {"project": PROJECT, "lines": [], "holders": holders, "token": "5e"}
+        self.replies.append((200, json.dumps(plan)))
+
+    @property
+    def uploaded(self) -> set[str]:
+        """The paths of the files that the last request uploaded."""
+        with zipfile.ZipFile(io.BytesIO(self.sent[-1][1])) as archive:
+            return set(archive.namelist())
+
+
+@pytest.fixture
+def core() -> Iterator[Core]:
+    c = Core()
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    """A committed tree with one project."""
+    root = init(tmp_path / "rig")
+    write(root, FILES)
+    commit(root)
+    return root
+
+
+def files_of(root: Path) -> set[str]:
+    return {f.relative_to(root).as_posix() for f in root.rglob("*") if f.is_file()}
+
+
+@pytest.mark.tree
+class TestExport:
+    def test_prune_other_folder(self, core: Core, tmp_path: Path) -> None:
+        """Should refuse to prune a folder with records that is no root of a tree, and
+        write nothing.
+        """
+        write(tmp_path, {"logs/events.json": LOG})
+        with pytest.raises(sy.ValidationError, match=r"such as logs/events\.json"):
+            core.tree.export(tmp_path, prune=True)
+        assert core.sent == []
+        assert files_of(tmp_path) == {"logs/events.json"}
+
+    def test_prune_new_folder(self, core: Core, tmp_path: Path) -> None:
+        """Should export with prune to a folder with no records."""
+        write(tmp_path, {"README.md": "# Rig"})
+        core.reply_export(FILES)
+        assert core.tree.export(tmp_path, prune=True) == []
+        assert files_of(tmp_path) == {"README.md", *FILES}
+
+    def test_prune_tree_in_folder(self, core: Core, tmp_path: Path) -> None:
+        """Should leave a tree in a folder of the root alone."""
+        write(tmp_path, {"synnax.json": "{}", "logs/old.json": LOG})
+        write(tmp_path / "bench", FILES)
+        core.reply_export(FILES)
+        assert core.tree.export(tmp_path, prune=True) == ["logs/old.json"]
+        assert files_of(tmp_path / "bench") == set(FILES)
+
+    def test_prune_other_path_of_file(self, core: Core, tmp_path: Path) -> None:
+        """Should keep a written file that the disk holds by another path, such as one
+        in another letter case.
+        """
+        write(tmp_path, {"synnax.json": "{}", f"{UNIT}/logs/EVENTS.json": LOG})
+        if not (tmp_path / UNIT / "logs" / "events.json").exists():
+            (tmp_path / UNIT / "logs" / "EVENTS.json").unlink()
+            (tmp_path / UNIT / "logs" / "EVENTS.json").symlink_to("events.json")
+        core.reply_export(FILES)
+        assert core.tree.export(tmp_path, prune=True) == []
+        assert (tmp_path / UNIT / "logs" / "events.json").read_text("utf-8") == LOG
+
+
+@pytest.mark.tree
+class TestPlan:
+    def test_files(self, core: Core, root: Path) -> None:
+        """Should send the format of the tree with the files, and with those of the
+        last apply.
+        """
+        first = git(root, "rev-parse", "HEAD")
+        git(root, "mv", UNIT, "projects/stand 4")
+        commit(root)
+        core.reply_find(commit=first, commit_path=UNIT)
+        core.reply_plan()
+        core.tree.plan(root / "projects" / "stand 4")
+        assert core.uploaded == {
+            "params.json",
+            "files/synnax.json",
+            "files/projects/stand 4/project.json",
+            "files/projects/stand 4/logs/events.json",
+            *(f"base/{path}" for path in FILES),
+        }
+
+    def test_apply_again(self, core: Core, root: Path) -> None:
+        """Should apply the plan that an apply returns."""
+        core.reply_find()
+        for _ in range(3):
+            core.reply_plan()
+        core.tree.apply(core.tree.apply(core.tree.plan(root / UNIT)))
+        assert [path for path, _ in core.sent][1:] == [
+            "/impact/unit/plan",
+            "/impact/unit/apply",
+            "/impact/unit/apply",
+        ]
+
+    @pytest.mark.parametrize(
+        ("options", "fetch"),
+        [([], "`git fetch`"), (["--depth=1"], "`git fetch --unshallow`")],
+    )
+    def test_missing_base(
+        self, core: Core, root: Path, tmp_path: Path, options: list[str], fetch: str
+    ) -> None:
+        """Should say how to get the commit of the last apply that a checkout lacks."""
+        write(root, {"README.md": "# Rig"})
+        commit(root)
+        git(tmp_path, "clone", *options, root.as_uri(), "clone")
+        core.reply_find(commit="1" * 40, commit_path=UNIT)
+        with pytest.raises(sy.tree.GitError, match=f"Get it with {fetch}"):
+            core.tree.plan(tmp_path / "clone" / UNIT)
+
+    def test_older_checkout(self, core: Core, root: Path) -> None:
+        """Should warn when the last applied commit is not in the history."""
+        first = git(root, "rev-parse", "HEAD")
+        write(root, {f"{UNIT}/logs/alarms.json": LOG})
+        applied = commit(root)
+        git(root, "switch", "--detach", first)
+        core.reply_find(commit=applied, commit_path=UNIT)
+        core.reply_plan()
+        (warning,) = core.tree.plan(root / UNIT).warnings
+        assert f"{applied[:7]}, which is not in the history of {first[:7]}" in warning
+
+    def test_ignored(self, core: Core, root: Path) -> None:
+        """Should warn of a record that Git ignores, and of no other file."""
+        write(root, {".gitignore": "tables/\n.cache/\nnode_modules/\n"})
+        commit(root)
+        core.reply_find()
+        core.reply_plan()
+        write(
+            root / UNIT,
+            {
+                ".cache/a.json": LOG,
+                "node_modules/zod/package.json": '{"type": "module", "version": "4"}',
+            },
+        )
+        assert core.tree.plan(root / UNIT).warnings == []
+        write(root / UNIT, {"tables/pumps/a.json": LOG})
+        core.reply_find()
+        core.reply_plan()
+        (warning,) = core.tree.plan(root / UNIT).warnings
+        assert warning.startswith(f"Git ignores {UNIT}/tables/, so")
+
+    @pytest.mark.parametrize(
+        ("text", "what"),
+        [
+            (None, r"no project\.json"),
+            ("{", "not JSON with a name"),
+            ("{}", "not JSON with a name"),
+        ],
+    )
+    def test_project_file(
+        self, core: Core, root: Path, text: str | None, what: str
+    ) -> None:
+        """Should refuse a project whose file is missing or holds no name."""
+        file = root / UNIT / "project.json"
+        file.unlink()
+        if text is not None:
+            file.write_text(text, encoding="utf-8")
+        commit(root)
+        with pytest.raises(sy.ValidationError, match=f"^At the commit .*{what}"):
+            core.tree.plan(root / UNIT)
+
+    def test_too_large(self, core: Core, root: Path) -> None:
+        """Should say that the files of the unit are too large."""
+        core.reply_find()
+        core.replies.append((413, ""))
+        with pytest.raises(TooLargeError, match="refused the unit as too large"):
+            core.tree.plan(root / UNIT)

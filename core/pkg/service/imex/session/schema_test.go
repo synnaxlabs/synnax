@@ -78,10 +78,11 @@ var _ = Describe("Schema", Ordered, func() {
 
 	It("Should hold each type but the ones that no tree holds", func() {
 		formats := c.ImEx.Formats()
-		without := lo.PickBy(formats, func(_ string, f imex.Format) bool {
-			return f.Definition == ""
+		// The entry of a channel holds its calculation.
+		without := lo.PickBy(formats, func(typ string, f imex.Format) bool {
+			return f.Definition == "" || typ == string(resource.TypeCalculation)
 		})
-		Expect(lo.Keys(without)).To(ConsistOf("arc"))
+		Expect(lo.Keys(without)).To(ConsistOf("arc", "calculation"))
 		// A project has no Importer.
 		Expect(MustSucceed(session.Schema(c.ImEx)).Properties["type"].Enum).
 			To(HaveLen(len(formats) - len(without) + 1))
@@ -97,6 +98,11 @@ var _ = Describe("Schema", Ordered, func() {
 			`"name":"Read","channels":[{"type":"coil","key":"a","address":1}]`),
 		Entry("a record that is a union", "secret", `"name":"a","source":"file"`),
 		Entry("a built-in record", "enumeration", `"name":"Pump","builtin":"Pump"`),
+		Entry("a channel with a calculation", "channel",
+			`"calculation_version":0,"channels":[{"name":"double",`+
+				`"data_type":"float32","virtual":true,"calculation":{`+
+				`"expression":"return supply * 2","operations":[{"type":"max",`+
+				`"reset":"start"}],"primary":"supply"}}]`),
 		Entry("an Arc with a task", "arc-automation",
 			`"name":"a","source":{"mode":"text"},"task":{"auto_start":true}`),
 	)
@@ -141,6 +147,18 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a list entry with a version", "color",
 			`"colors":[{"version":1,"name":"Red","light":"#ff0000"}]`,
 			"at '/colors/0'"),
+		Entry("the channel of a calculation", "channel",
+			`"calculation_version":0,"channels":[{"name":"double",`+
+				`"data_type":"float32","calculation":{"expression":"return 1",`+
+				`"output":"double"}}]`,
+			"additional properties 'output' not allowed"),
+		Entry("the data type of a calculation", "channel",
+			`"calculation_version":0,"channels":[{"name":"double",`+
+				`"data_type":"float32","calculation":{"expression":"return 1",`+
+				`"data_type":"float32"}}]`,
+			"additional properties 'data_type' not allowed"),
+		Entry("a calculation of another version", "channel",
+			`"calculation_version":7,"channels":[]`, "at '/calculation_version'"),
 	)
 
 	DescribeTable("Should accept a file that holds no record", func(text string) {
@@ -165,5 +183,7 @@ var _ = Describe("Schema", Ordered, func() {
 			`{"version":1,"type":"log","name":"Events"}`, "at '/version'"),
 		Entry("of a type that no tree holds", `{"version":1,"type":"range"}`,
 			"at '/type'"),
+		Entry("of a calculation with no channel",
+			`{"version":0,"type":"calculation","name":"double"}`, "at '/type'"),
 	)
 })

@@ -134,8 +134,9 @@ const unitLineZSchema = z.object({
    */
   choice: unitChoiceZ.optional(),
   /**
-   * running reports whether the record is a task that runs now. The apply does not
-   * deploy it, so it goes on with its old config.
+   * running reports whether the record is a task that runs now, or an Arc whose task
+   * does. The apply does not deploy a changed task, so it goes on with its old config.
+   * The apply stops a task before it deletes it.
    */
   running: z.boolean(),
 });
@@ -145,7 +146,10 @@ export interface UnitLineZ extends UnitLineZSchema {}
 export const unitLineZ: UnitLineZ = unitLineZSchema;
 export interface UnitLine extends z.infer<typeof unitLineZ> {}
 const unitPickZSchema = z.object({
-  /** path is the path of the lines that the pick is for. */
+  /**
+   * path is the path of the lines that the pick is for. A plan refuses a path that no
+   * file and no record has, and a second pick for one path.
+   */
   path: z.string(),
   /** choice is what the apply does with the lines. Absent takes the default. */
   choice: unitChoiceZ.optional(),

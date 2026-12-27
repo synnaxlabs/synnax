@@ -111,11 +111,21 @@ class Client:
         :param global_: Whether to write the records in no project.
         :param prune: Whether to delete each file whose record the Core does not have.
             Such a record can be one that a person deleted in the Core, or one that an
-            apply left out.
+            apply left out. It does not delete the files of a tree in a folder of root.
         :returns: The paths of the files whose record the Core does not have.
         :raises NotFoundError: If a project does not exist.
         :raises AccessDenied: If the caller cannot retrieve one of the records.
+        :raises ValidationError: If prune would delete the files of a folder that is not
+            the root of a tree. Then it writes nothing.
         """
+        if prune and not (Path(root) / git.FORMAT_FILE).is_file():
+            others = _without_record(Path(root), set(), every=True)
+            if len(others) > 0:
+                raise ValidationError(
+                    f"{root} is not the root of a tree, which holds {git.FORMAT_FILE}, "
+                    f"and it holds other files, such as {others[0]}. Export to it with "
+                    "no prune first."
+                )
         keys = list[project.Key]()
         if projects is not None:
             given = projects if isinstance(projects, list) else [projects]
@@ -184,14 +194,18 @@ class Client:
         unit.check_clean()
         found_files = unit.read(
             unit.commit,
-            lambda p: git.in_unit(p, unit.unit) or git.is_project_file(p),
+            lambda p: _is_sent(p, unit.unit) or git.is_project_file(p),
         )
-        files = {p: c for p, c in found_files.items() if git.in_unit(p, unit.unit)}
-        if unit.unit != "" and f"{unit.unit}/{git.PROJECT_FILE}" not in files:
-            raise ValidationError(f"{unit.unit} has no {git.PROJECT_FILE}")
-        found = self._find(
-            unit.unit, git.project_names(found_files), project, new_project
-        )
+        files = {p: c for p, c in found_files.items() if _is_sent(p, unit.unit)}
+        names = git.project_names(found_files)
+        if unit.unit != "" and unit.unit not in names:
+            what = f"no {git.PROJECT_FILE}"
+            if f"{unit.unit}/{git.PROJECT_FILE}" in files:
+                what = f"a {git.PROJECT_FILE} that is not JSON with a name"
+            raise ValidationError(
+                f"At the commit {unit.commit[:7]}, {unit.unit} has {what}"
+            )
+        found = self._find(unit.unit, names, project, new_project)
         base_commit, base = None, dict[str, bytes]()
         if found.commit is not None and not no_base:
             base_commit, base = found.commit, _read_base(unit, found)
@@ -208,6 +222,22 @@ class Client:
             base=base,
         )
         warnings = []
+        ignored = [
+            path
+            for path in unit.ignored()
+            if not git.is_hidden(path) and _holds_record(unit.root / path)
+        ]
+        if len(ignored) > 0:
+            warnings.append(
+                f"Git ignores {', '.join(ignored)}, so the files there are in no "
+                "commit and the plan does not have them. Look in .gitignore."
+            )
+        if base_commit is not None and not unit.builds_on(base_commit):
+            warnings.append(
+                f"The unit was last applied at the commit {base_commit[:7]}, which is "
+                f"not in the history of {unit.commit[:7]}. The apply takes back each "
+                "change that only that commit has."
+            )
         if unit.is_published() is False:
             warnings.append(
                 f"The commit {unit.commit[:7]} is not on the default branch of the "
@@ -218,7 +248,7 @@ class Client:
     def apply(self, plan: Plan) -> Plan:
         """Makes the records of the Core match the files of plan, with the picks that
         the plan was made with, in one transaction. It deploys nothing: a running task
-        goes on with its old config.
+        goes on with its old config. It stops a running task that it deletes.
 
         :returns: The plan that was applied.
         :raises PlanChangedError: If the plan is no longer the same, before any write.
@@ -226,7 +256,9 @@ class Client:
             holds a deleted one refuses the delete.
         :raises AccessDenied: If the caller cannot make each change.
         """
-        params = UnitApplyParams(**dict(plan._upload.params), token=plan._token)
+        params = UnitApplyParams.model_validate(
+            {**dict(plan._upload.params), "token": plan._token}
+        )
         upload = replace(plan._upload, params=params)
         return self._send("/impact/unit/apply", upload, plan.warnings)
 
@@ -258,13 +290,16 @@ class Client:
         found = self._client.send("/impact/unit/find", req, UnitFindResponse)
         if unit == "" or found.project is not None or new_project:
             return found
-        candidates = list[project.Project]()
-        if len(found.candidates) > 0:
-            candidates = self._projects.retrieve(keys=found.candidates)
+        if len(found.candidates) == 0:
+            raise UnknownProjectError(
+                f"The Core has no project that {unit} belongs to. Pick a project, or "
+                "make a new one.",
+                [],
+            )
         raise UnknownProjectError(
-            f"The Core has no project that {unit} belongs to. Pick a project, or make "
-            "a new one.",
-            candidates,
+            f"The Core cannot tell which project {unit} belongs to. Pick a project, or "
+            "make a new one.",
+            self._projects.retrieve(keys=found.candidates),
         )
 
     def _send(self, target: str, upload: _Upload, warnings: list[str]) -> Plan:
@@ -286,7 +321,7 @@ class Client:
             try:
                 res = self._file_transport.upload(target, body, UnitPlan)
             except RequestTooLarge as e:
-                raise TooLargeError(_too_large("file", e)) from e
+                raise TooLargeError(_too_large("unit", e)) from e
         return Plan(
             unit=params.path,
             project=res.project,
@@ -309,15 +344,23 @@ def _one_per_path(picks: list[UnitPick]) -> list[UnitPick]:
     return picks
 
 
+def _is_sent(path: str, unit: str) -> bool:
+    """Returns whether a plan of unit sends the file at path in a tree: a file of the
+    unit, or the format of the tree.
+    """
+    return path == git.FORMAT_FILE or git.in_unit(path, unit)
+
+
 def _read_base(unit: git.Checkout, found: UnitFindResponse) -> dict[str, bytes]:
     """Returns the files of the unit at the commit that it applied last."""
     commit, folder = found.commit or "", found.commit_path or ""
     name = unit.unit or "The root of the tree"
     if not unit.has(commit):
+        fetch = "git fetch --unshallow" if unit.is_shallow() else "git fetch"
         raise GitError(
             f"{name} was last applied at commit {commit}, which this checkout does not "
-            "have. Fetch the full history, such as with `git fetch --unshallow`. When "
-            "no remote has the commit now, plan with no base."
+            f"have. Get it with `{fetch}`. When no remote has the commit now, plan "
+            "with no base."
         )
     base = unit.read(commit, lambda p: git.in_unit(p, folder), folder)
     if len(base) == 0:
@@ -325,14 +368,18 @@ def _read_base(unit: git.Checkout, found: UnitFindResponse) -> dict[str, bytes]:
             f"{name} was last applied from the folder {folder or '.'} at commit "
             f"{commit}, which holds no files there. Plan with no base."
         )
+    if folder != "":
+        base |= unit.read(commit, lambda p: p == git.FORMAT_FILE, git.FORMAT_FILE)
     return base
 
 
 def _without_record(root: Path, written: set[str], *, every: bool) -> list[str]:
     """Returns the paths of the files with a record in the tree at root that an export
     did not write, sorted. It looks only in the units of written, unless the export
-    wrote every one.
+    wrote every one, and in no tree in a folder of root.
     """
+    # A disk that ignores case can hold a written file by another case of its name.
+    same = {_identity(root / p) for p in written}
     projects = {str(PurePosixPath(p).parent) for p in written if git.is_project_file(p)}
     # A tree always holds its format file, so that file alone is not the unit.
     rest = any(git.in_unit(p, "") for p in written - {git.FORMAT_FILE})
@@ -346,7 +393,12 @@ def _without_record(root: Path, written: set[str], *, every: bool) -> list[str]:
 
     out = []
     for folder, folders, names in os.walk(root):
-        folders[:] = [name for name in folders if not name.startswith(".")]
+        folders[:] = [
+            name
+            for name in folders
+            if not name.startswith(".")
+            and not (Path(folder) / name / git.FORMAT_FILE).is_file()
+        ]
         for name in names:
             file = Path(folder) / name
             path = file.relative_to(root).as_posix()
@@ -354,10 +406,29 @@ def _without_record(root: Path, written: set[str], *, every: bool) -> list[str]:
                 path not in written
                 and git.is_tree_file(path)
                 and exported(path)
+                and file.is_file()
+                and _identity(file) not in same
                 and _has_record(file)
             ):
                 out.append(path)
     return sorted(out)
+
+
+def _identity(file: Path) -> tuple[int, int]:
+    """Returns what is the same for every path of file on the disk."""
+    found = file.stat()
+    return found.st_dev, found.st_ino
+
+
+def _holds_record(path: Path) -> bool:
+    """Returns whether path is a file with a record, or a folder with one in its first
+    two levels. A deeper look would read each file of a folder such as node_modules.
+    """
+    files = [path] if path.is_file() else [*path.glob("*"), *path.glob("*/*")]
+    return any(
+        git.is_tree_file(file.name) and file.is_file() and _has_record(file)
+        for file in files
+    )
 
 
 def _has_record(file: Path) -> bool:

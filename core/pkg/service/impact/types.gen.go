@@ -237,8 +237,9 @@ type UnitLine struct {
 	// Choice is what the apply does: the pick, or else the default. Absent when a
 	// person must pick, and then the apply fails.
 	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`
-	// Running reports whether the record is a task that runs now. The apply does not
-	// deploy it, so it goes on with its old config.
+	// Running reports whether the record is a task that runs now, or an Arc whose task
+	// does. The apply does not deploy a changed task, so it goes on with its old
+	// config. The apply stops a task before it deletes it.
 	Running bool `json:"running" msgpack:"running"`
 }
 
@@ -260,7 +261,8 @@ func (u UnitLine) Validate() error {
 
 // UnitPick is what a person picks for the lines of a unit plan at one path.
 type UnitPick struct {
-	// Path is the path of the lines that the pick is for.
+	// Path is the path of the lines that the pick is for. A plan refuses a path that no
+	// file and no record has, and a second pick for one path.
 	Path string `json:"path" msgpack:"path"`
 	// Choice is what the apply does with the lines. Absent takes the default.
 	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`

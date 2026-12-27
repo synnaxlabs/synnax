@@ -44,7 +44,9 @@ type records struct {
 	byPlace map[place][]record
 	// matched holds the records that match gave a path, by the type and that path.
 	matched map[place][]record
-	folders map[resource.ID]resource.Placed
+	// siblings holds each record of types in the project of the files.
+	siblings map[sibling]resource.ID
+	folders  map[resource.ID]resource.Placed
 	// listed are the types of folder that folders holds.
 	listed set.Set[resource.Type]
 	// gone are the records that no name may resolve to, since a delete follows.
@@ -71,6 +73,7 @@ func newRecords(
 		byID:      make(map[resource.ID]record),
 		byPlace:   make(map[place][]record),
 		matched:   make(map[place][]record),
+		siblings:  make(map[sibling]resource.ID),
 		folders:   make(map[resource.ID]resource.Placed),
 		listed:    make(set.Set[resource.Type]),
 	}
@@ -103,6 +106,14 @@ type place struct {
 	path    string
 }
 
+// sibling is the name of a record of one type in a folder. The zero folder is the place
+// outside every folder.
+type sibling struct {
+	typ    resource.Type
+	folder resource.ID
+	name   string
+}
+
 // folder returns the folder that holds the record, or the zero ID for none.
 func (r record) folder() resource.ID {
 	if len(r.folders) == 0 {
@@ -126,16 +137,11 @@ func (r *records) at(
 	folder resource.ID,
 	name string,
 ) (id resource.ID, ok bool, err error) {
-	all, err := r.of(t)
-	if err != nil {
+	if _, err = r.of(t); err != nil {
 		return resource.ID{}, false, err
 	}
-	for _, rec := range all {
-		if rec.Name == name && rec.project == r.project && rec.folder() == folder {
-			return rec.ID, true, nil
-		}
-	}
-	return resource.ID{}, false, nil
+	id, ok = r.siblings[sibling{typ: t, folder: folder, name: name}]
+	return id, ok, nil
 }
 
 // match makes path name the record id, in project or outside every project for the zero
@@ -374,6 +380,9 @@ func (r *records) of(t resource.Type) ([]record, error) {
 		}
 		all = append(all, rec)
 		r.byID[rec.ID] = rec
+		if rec.project == r.project {
+			r.siblings[sibling{typ: t, folder: rec.folder(), name: rec.Name}] = rec.ID
+		}
 		if rec.readable {
 			at := place{typ: t, project: rec.project, path: rec.path()}
 			r.byPlace[at] = append(r.byPlace[at], rec)
@@ -391,6 +400,10 @@ func (r *records) forget(t resource.Type) {
 	}
 	delete(r.types, t)
 	maps.DeleteFunc(r.byPlace, func(p place, _ []record) bool { return p.typ == t })
+	maps.DeleteFunc(
+		r.siblings,
+		func(s sibling, _ resource.ID) bool { return s.typ == t },
+	)
 	clear(r.folders)
 	clear(r.listed)
 }
@@ -400,6 +413,7 @@ func (r *records) forgetAll() {
 	clear(r.types)
 	clear(r.byID)
 	clear(r.byPlace)
+	clear(r.siblings)
 	clear(r.folders)
 	clear(r.listed)
 }

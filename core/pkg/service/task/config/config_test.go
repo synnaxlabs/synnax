@@ -1182,22 +1182,6 @@ var _ = Describe("Service", func() {
 			Expect(imported).To(Equal([]string{"Tank farm"}))
 		})
 
-		It("Should not lift an older entry that a read of the Core finishes", func(
-			ctx SpecContext,
-		) {
-			env := imex.Envelope{Type: "t", Name: "n"}
-			Expect(decoding.Lift(ctx, 0, msgpack.EncodedJSON{
-				"module": uuid.New().String(),
-			}, &env)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("version 0 is too old for a tree")),
-			))
-			Expect(migrated).To(BeEmpty())
-			Expect(decoding.Lift(ctx, arcversions.Latest, msgpack.EncodedJSON{
-				"arc_key": uuid.New().String(),
-			}, &env)).To(Succeed())
-		})
-
 		It("Should finish the change of an older entry with its old data", func(
 			ctx SpecContext,
 		) {

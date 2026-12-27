@@ -100,14 +100,17 @@ var _ = Describe("Applier.Export", func() {
 		}, nil))
 		unit := contents(files)
 		delete(unit, "synnax.json")
-		tx := c.db.OpenTx()
-		defer func() { Expect(tx.Close()).To(Succeed()) }()
-		Expect(MustSucceed(applier.Plan(ctx, tx, session.Unit{
+		read := MustSucceed(applier.Read(ctx, session.Unit{
 			Path:    "projects/stand 3",
 			Project: &first.Key,
 			Files:   unit,
 			Commit:  firstCommit,
-		}, session.UnitOptions{})).Lines).To(BeEmpty())
+		}))
+		tx := c.db.OpenTx()
+		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		Expect(MustSucceed(applier.Plan(
+			ctx, tx, read, session.UnitOptions{},
+		)).Lines).To(BeEmpty())
 	})
 
 	It("Should return each record and folder that the files show", func(

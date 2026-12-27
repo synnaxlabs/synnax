@@ -46,13 +46,15 @@ func moves() svctestutil.Moves[table.Key, *table.Table, table.Action, table.Writ
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key table.Key,
-		) (e *table.Table, err error) {
-			e = new(table.Table)
-			err = svc.NewRetrieve().
+		) (*table.Table, error) {
+			var e table.Table
+			if err := svc.NewRetrieve().
 				Where(table.MatchKeys(key)).
-				Entry(e).
-				Exec(ctx, snap)
-			return e, err
+				Entry(&e).
+				Exec(ctx, snap); err != nil {
+				return nil, err
+			}
+			return &e, nil
 		},
 		Location: func(e *table.Table) (*group.Key, *project.Key) {
 			return e.Group, e.Project

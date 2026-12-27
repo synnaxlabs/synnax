@@ -1,0 +1,340 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package calculation
+
+import (
+	"context"
+	"slices"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ imex.ImportExporter = (*Service)(nil)
+
+// Type implements imex.ImportExporter.
+func (*Service) Type() resource.Type { return resource.TypeCalculation }
+
+// Match reports false: calculations have no Console-era file shape to recognize.
+func (*Service) Match(map[string]any) bool { return false }
+
+// RequiresLinks reports false: a calculation works with no primary and no reset
+// channel.
+func (*Service) RequiresLinks() bool { return false }
+
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:       resource.TypeCalculation,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Absent:     coreFields(),
+		Links:      versions.Links,
+	}
+}
+
+// coreFields returns the fields of a calculation that its file leaves out: the output,
+// which is the channel that holds the file, and the reads, which a compile finds.
+func coreFields() []string { return []string{"output", "reads"} }
+
+// file is the body of the file of a calculation, which has the name of its output.
+type file struct {
+	// DataType is the data type of the output.
+	DataType telem.DataType `json:"data_type"`
+	Calculation
+}
+
+// Export retrieves the calculation identified by id from snap and serializes it with
+// the name and the data type of its output, stamping versions.Latest. Export returns
+// query.ErrNotFound if no calculation has id.Key.
+func (s *Service) Export(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	id resource.ID,
+) (imex.Envelope, error) {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	var f file
+	if err = s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&f.Calculation).
+		Exec(ctx, snap); err != nil {
+		return imex.Envelope{}, err
+	}
+	output, err := s.output(ctx, snap, f.Calculation)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	f.DataType = output.DataType
+	return s.envelopeOf(output.Name, f)
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	c, dataType, err := decodeFile(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(env.Name, file{DataType: dataType, Calculation: c})
+}
+
+func (s *Service) envelopeOf(name string, f file) (imex.Envelope, error) {
+	env := imex.Envelope{
+		Version: versions.Latest, Type: string(s.Type()), Name: name,
+	}
+	if err := env.Encode(f, coreFields()...); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env, nil
+}
+
+// decodeFile returns the calculation that env holds, and the data type of its output.
+func decodeFile(
+	ctx context.Context,
+	env imex.Envelope,
+) (Calculation, telem.DataType, error) {
+	c, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return Calculation{}, "", err
+	}
+	f, err := env.Decode[struct {
+		DataType telem.DataType `json:"data_type"`
+	}]()
+	return c, f.DataType, err
+}
+
+// Decode decodes env into a Calculation that its Write persists on the channel with the
+// name of env in opts.Group, or with no group at the top of the project of the tree
+// (project.SharedOwner). The Write runs after that channel and each channel that the
+// expression reads exist, and after the write of each calculation that it reads. It
+// returns a path-scoped validation error for a file outside a tree, when the folder has
+// no such channel, and when the expression does not give the data type of the file. It
+// fails as Writer.Create and Writer.Apply do.
+func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
+	c, dataType, err := decodeFile(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		opts imex.ImportOptions,
+	) (resource.ID, error) {
+		if err := opts.CheckTree(s.Type()); err != nil {
+			return resource.ID{}, err
+		}
+		output, err := s.outputAt(ctx, tx, env.Name, opts)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		c := c
+		c.Output = output.Key()
+		w := s.importWriter(tx, opts)
+		if opts.Record != nil {
+			err = w.update(ctx, *opts.Record, &c)
+		} else {
+			err = withoutOutput(w.Create(ctx, &c))
+		}
+		if err != nil {
+			return resource.ID{}, err
+		}
+		output, err = s.output(ctx, tx, c)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		if output.DataType != dataType {
+			return resource.ID{}, validate.PathedError(errors.Wrapf(
+				validate.ErrValidation,
+				"the expression gives %s, but the file says %s",
+				output.DataType,
+				dataType,
+			), "data_type")
+		}
+		return ResourceID(c.Key), nil
+	}, nil
+}
+
+// ImportFile is the file of a calculation in a tree, and the options of its import.
+type ImportFile struct {
+	Envelope imex.Envelope
+	Options  imex.ImportOptions
+}
+
+// ImportOrder returns the indexes of files in the order in which the writes that Decode
+// returns for them succeed: each calculation after those of files that it reads. The
+// channels of files must exist in tx. The place of a calculation that is not valid, or
+// that reads itself through others, means nothing, and its write returns the error.
+func (s *Service) ImportOrder(
+	ctx context.Context,
+	tx gorp.Tx,
+	files []ImportFile,
+) ([]int, error) {
+	var (
+		reads    = make([][]channel.Key, len(files))
+		byOutput = make(map[channel.Key]int, len(files))
+		analyzer = s.NewWriter(tx).newAnalyzer()
+	)
+	for i, f := range files {
+		c, output, err := s.importedAt(ctx, tx, f)
+		if errors.Is(err, validate.ErrValidation) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		byOutput[output.Key()] = i
+		result, err := analyzer.AnalyzeExpression(
+			ctx, output, c.Expression, compiler.HasDerivative(c.Operations),
+		)
+		if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		reads[i] = slices.Concat(result.Deps, resets(c.Operations))
+	}
+	order := make([]int, 0, len(files))
+	seen := make(set.Set[int], len(files))
+	var add func(i int)
+	add = func(i int) {
+		if seen.Contains(i) {
+			return
+		}
+		seen.Add(i)
+		for _, read := range reads[i] {
+			if j, ok := byOutput[read]; ok {
+				add(j)
+			}
+		}
+		order = append(order, i)
+	}
+	for i := range files {
+		add(i)
+	}
+	return order, nil
+}
+
+// importedAt returns the calculation that f holds, and its output.
+func (s *Service) importedAt(
+	ctx context.Context,
+	tx gorp.Tx,
+	f ImportFile,
+) (Calculation, channel.Channel, error) {
+	c, err := versions.DecodeImExEnvelope(ctx, f.Envelope)
+	if err != nil {
+		return Calculation{}, channel.Channel{}, err
+	}
+	output, err := s.outputAt(ctx, tx, f.Envelope.Name, f.Options)
+	return c, output, err
+}
+
+// outputAt returns the channel with name at the place of opts.
+func (s *Service) outputAt(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+	opts imex.ImportOptions,
+) (channel.Channel, error) {
+	place := group.Sibling{Name: name}
+	if opts.Group != nil {
+		place.Parent = *opts.Group
+	} else {
+		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		if owner != nil {
+			place.Project = *owner
+		}
+	}
+	var output channel.Channel
+	err := s.channels.NewRetrieve().
+		Where(channel.MatchSiblings(place)).
+		Entry(&output).
+		Exec(ctx, tx)
+	if errors.Is(err, query.ErrNotFound) {
+		return channel.Channel{}, validate.PathedError(errors.Wrapf(
+			validate.ErrValidation, "the folder has no channel named %q", name,
+		), "name")
+	}
+	if err != nil {
+		return channel.Channel{}, err
+	}
+	return output, nil
+}
+
+// importWriter returns a writer whose errors name only the channels that
+// opts.Retrievable allows.
+func (s *Service) importWriter(tx gorp.Tx, opts imex.ImportOptions) Writer {
+	allowed := opts.Retrievable
+	if allowed == nil {
+		allowed = func(resource.ID) bool { return false }
+	}
+	return s.NewWriter(tx).WithAllowed(allowed)
+}
+
+// update gives c the key of the stored calculation id and writes what differs in c to
+// it.
+func (w Writer) update(
+	ctx context.Context,
+	id resource.ID,
+	c *Calculation,
+) (err error) {
+	if c.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	var prev Calculation
+	if err := w.svc.NewRetrieve().
+		Where(MatchKeys(c.Key)).
+		Entry(&prev).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if prev.Output != c.Output {
+		return validate.PathedError(errors.Wrap(
+			validate.ErrValidation, "a calculation cannot move to another channel",
+		), "name")
+	}
+	acts := changes(prev, *c)
+	// Without a set, the save drops a primary that does not fit the new expression.
+	if c.Primary != nil && samePrimary(c.Primary, prev.Primary) {
+		acts = append(acts, primaryAction(c.Primary))
+	}
+	// Also with no action, Apply gives the output the data type of the expression.
+	_, err = w.Apply(ctx, c.Key, acts...)
+	return err
+}
+
+// withoutOutput returns err without the path of the output, which no file holds.
+func withoutOutput(err error) error {
+	pe, ok := errors.AsType[validate.PathError](err)
+	if !ok || !slices.Equal(pe.Path, []string{"output"}) {
+		return err
+	}
+	return pe.Err
+}

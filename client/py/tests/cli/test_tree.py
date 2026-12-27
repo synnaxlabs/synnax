@@ -13,13 +13,16 @@ from pathlib import Path
 import pytest
 
 import synnax as sy
+from synnax import schematic
 from synnax.cli import tree
 from synnax.cli.synnax import synnax
 from synnax.exceptions import ConfigurationError
+from synnax.schematic import symbol
 from tests.cli.scripted import Scripted
 from tests.conftest import HOST, PASSWORD, PORT, USERNAME
 from tests.git import commit, git
 from tests.rig import Rig
+from x import spatial
 from x.strings import random_name
 
 
@@ -177,6 +180,52 @@ class TestTree:
         )
         assert code == 0
         assert rig.client.logs.retrieve(key=rig.log.key).name == "Notes"
+
+    def test_holder(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should name the schematic that draws a deleted symbol, and take the pick for
+        it.
+        """
+        symbols = rig.client.groups.create(
+            "Valves",
+            parent=sy.project.resource_id(rig.project.key),
+            scope="schematic_symbol",
+        )
+        valve = rig.client.schematics.symbols.create(
+            symbol.Symbol(
+                name="Ball valve",
+                data=symbol.Spec(drawing=symbol.SVGDrawing(markup="<svg></svg>")),
+                group=symbols.key,
+            )
+        )
+        rig.client.tree.export(rig.root, projects=[rig.project.key])
+        commit(rig.root)
+        rig.apply()
+        view = rig.client.schematics.create(
+            sy.Schematic(
+                project=rig.project.key,
+                name="Overview",
+                nodes=[
+                    schematic.Node(
+                        key="valve",
+                        position=spatial.XY(x=0, y=0),
+                        config=schematic.SymbolNodeConfig(
+                            spec=symbol.CustomRef(key=valve.key)
+                        ),
+                    )
+                ],
+            )
+        )
+        (rig.folder / "symbols" / "valves" / "ball valve.json").unlink()
+        commit(rig.root)
+        record = str(schematic.resource_id(view.key))
+        code, out, _ = sy_command(monkeypatch, "plan", rig.folder)
+        assert code == 3
+        assert f'    restrict  "Overview"  {record}  To change it: --holder ID' in out
+        argv = ["apply", rig.folder, "--yes", "--holder", record, "delete"]
+        code, _, err = sy_command(monkeypatch, *argv)
+        assert (code, err) == (0, "")
+        with pytest.raises(sy.NotFoundError):
+            rig.client.schematics.retrieve(key=view.key)
 
     def test_unknown_project(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
         """Should name the options when the Core cannot tell the project."""

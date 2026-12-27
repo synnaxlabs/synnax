@@ -16,11 +16,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/jsonschema"
+	"github.com/synnaxlabs/x/set"
 )
 
 // recordSchemas is the JSON Schema document that Oracle writes for the records of the
@@ -47,11 +49,16 @@ func Schema(registry *imex.Service) (jsonschema.Schema, error) {
 	}
 	root.Title, root.Description = "Synnax tree file", ""
 	root.Types = jsonschema.Types{jsonschema.TypeObject}
-	b := schemaBuilder{root: &root}
-	formats := registry.Formats()
-	for _, typ := range slices.Sorted(maps.Keys(formats)) {
-		format := formats[typ]
-		if format.Definition == "" {
+	b := schemaBuilder{root: &root, formats: registry.Formats()}
+	parts := make(set.Set[string])
+	for _, format := range b.formats {
+		if format.Part != nil {
+			parts.Add(string(format.Part.Type))
+		}
+	}
+	for _, typ := range slices.Sorted(maps.Keys(b.formats)) {
+		format := b.formats[typ]
+		if format.Definition == "" || parts.Contains(typ) {
 			continue
 		}
 		file, err := b.file(typ, format)
@@ -74,7 +81,11 @@ func Schema(registry *imex.Service) (jsonschema.Schema, error) {
 }
 
 // schemaBuilder adds the schemas of files to root, which holds the ones of the records.
-type schemaBuilder struct{ root *jsonschema.Schema }
+type schemaBuilder struct {
+	root *jsonschema.Schema
+	// formats holds the format of each type of the registry.
+	formats map[string]imex.Format
+}
 
 // file returns the schema of a file of a tree whose type is typ. A record that is a
 // union has one schema for each of its variants.
@@ -82,9 +93,9 @@ func (b *schemaBuilder) file(
 	typ string,
 	format imex.Format,
 ) (*jsonschema.Schema, error) {
-	def, ok := b.root.Defs[format.Definition]
-	if !ok {
-		return nil, errors.Newf("there is no schema %q", format.Definition)
+	def, err := b.definition(format)
+	if err != nil {
+		return nil, err
 	}
 	if def.AllOf == nil {
 		return b.record(typ, format, def)
@@ -106,25 +117,43 @@ func (b *schemaBuilder) file(
 	return &union, nil
 }
 
+// definition returns the schema of a record whose file has format.
+func (b *schemaBuilder) definition(format imex.Format) (*jsonschema.Schema, error) {
+	def, ok := b.root.Defs[format.Definition]
+	if !ok {
+		return nil, errors.Newf("there is no schema %q", format.Definition)
+	}
+	return def, nil
+}
+
+// dropFields returns a copy of def that has no field that drop reports.
+func dropFields(
+	def *jsonschema.Schema,
+	drop func(field string) bool,
+) *jsonschema.Schema {
+	out := *def
+	out.Required = slices.DeleteFunc(slices.Clone(def.Required), drop)
+	out.Properties = lo.OmitBy(
+		def.Properties,
+		func(name string, _ *jsonschema.Schema) bool { return drop(name) },
+	)
+	return &out
+}
+
 // record returns the schema of a file of a tree that holds a record of the schema def.
 func (b *schemaBuilder) record(
 	typ string,
 	format imex.Format,
 	def *jsonschema.Schema,
 ) (*jsonschema.Schema, error) {
-	rec := *def
-	rec.Required = slices.Clone(def.Required)
-	rec.Properties = make(map[string]*jsonschema.Schema, len(def.Properties))
-	for name, field := range def.Properties {
-		if !slices.Contains(format.Absent, name) {
-			rec.Properties[name] = field
-		}
-	}
+	rec := dropFields(def, func(name string) bool {
+		return slices.Contains(format.Absent, name)
+	})
 	maps.Copy(rec.Properties, format.Added)
 	if _, ok := rec.Properties[nameField]; !ok {
 		rec.Properties[nameField] = text()
 	}
-	require(&rec, nameField)
+	require(rec, nameField)
 	if len(format.Builtins) > 0 {
 		builtin := &jsonschema.Schema{
 			Description: "builtin is the name that the built-in record ships with.",
@@ -139,20 +168,50 @@ func (b *schemaBuilder) record(
 		rec.Properties[imex.BuiltinField] = builtin
 	}
 	if format.Text != (imex.TextFile{}) {
-		if err := b.dropText(&rec, format.Text); err != nil {
+		if err := b.dropText(rec, format.Text); err != nil {
 			return nil, err
 		}
 	}
 	if format.List == "" {
-		return &rec, b.setHeaders(&rec, typ, format.Version)
+		return rec, b.setHeaders(rec, typ, format.Version)
 	}
 	name := format.Definition + ".entry"
-	b.root.Defs[name] = &rec
+	b.root.Defs[name] = rec
 	list := object(map[string]*jsonschema.Schema{format.List: {
 		Types: jsonschema.Types{jsonschema.TypeArray},
 		Items: &jsonschema.Schema{Ref: jsonschema.DefRef(name)},
 	}}, format.List)
+	if format.Part != nil {
+		if err := b.addPart(list, rec, *format.Part); err != nil {
+			return nil, err
+		}
+	}
 	return list, b.setHeaders(list, typ, format.Version)
+}
+
+// addPart gives entry, the schema of an entry of list, the field of the part p, and
+// list the version of the parts.
+func (b *schemaBuilder) addPart(list, entry *jsonschema.Schema, p imex.Part) error {
+	format := b.formats[string(p.Type)]
+	def, err := b.definition(format)
+	if err != nil {
+		return err
+	}
+	version, err := jsonschema.Value(format.Version)
+	if err != nil {
+		return err
+	}
+	name := format.Definition + ".part"
+	b.root.Defs[name] = dropFields(def, func(field string) bool {
+		return slices.Contains(format.Absent, field) || p.Outside(field)
+	})
+	entry.Properties[p.Field] = &jsonschema.Schema{Ref: jsonschema.DefRef(name)}
+	list.Properties[p.VersionField()] = &jsonschema.Schema{
+		Description: p.VersionField() + " is the version of the form of each " +
+			p.Field + ". A file with a " + p.Field + " must hold it.",
+		Const: version,
+	}
+	return nil
 }
 
 // dropText takes the field that t keeps in a file of its own out of the schema of rec.

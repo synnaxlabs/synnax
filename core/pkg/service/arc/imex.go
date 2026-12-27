@@ -142,8 +142,9 @@ type RetiredIndexes struct {
 // of its channel. An unknown envelope version is a path-scoped validation error.
 //
 // The Write puts the Arc of a file of a tree in the project and the directory of opts,
-// or changes the Arc opts.Record, and gives the Arc the task of the file. From any
-// other file, it makes a new global Arc in the root directory, with no task.
+// or changes the Arc opts.Record, and gives the Arc the task of the file. It refuses a
+// file older than versions.PathVersion there, whose text names channels in another way.
+// From any other file, it makes a new global Arc in the root directory, with no task.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {
@@ -158,6 +159,11 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
 		if opts.Tree {
+			if env.Version < versions.PathVersion {
+				return resource.ID{}, imex.NewErrTooOld(
+					env.Type, env.Version, versions.PathVersion,
+				)
+			}
 			return s.writeTree(ctx, tx, a, fields, opts)
 		}
 		var reads, writes []channel.Key

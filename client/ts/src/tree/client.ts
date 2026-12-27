@@ -27,12 +27,14 @@ export interface Unit {
   path: string;
   /**
    * project is the project that the files belong to, as {@link Client.find} finds it.
-   * Absent for the records in no project, and to make a new project.
+   * Absent for the records in no project, and with newProject.
    */
   project?: project.Key;
+  /** newProject tells whether the apply makes a new project for the files. */
+  newProject?: boolean;
   /** commit is the full hash of the commit that holds the files. */
   commit: string;
-  /** files are the files of the unit at commit. */
+  /** files are the files of the unit at commit, and the synnax.json of the tree. */
   files: Files;
   /**
    * base is what the unit applied last. Without it, the plan deletes nothing, and each
@@ -59,8 +61,8 @@ export interface PlanOptions {
 
 /** The picks and the token of {@link Client.apply}. */
 export interface ApplyOptions extends PlanOptions {
-  /** token is the token of the plan that the caller saw. Absent skips the check. */
-  token?: string;
+  /** token is the token of the plan that the caller saw. */
+  token: string;
 }
 
 /** The units that {@link Client.export} writes. */
@@ -147,10 +149,10 @@ export class Client {
 
   /**
    * Returns what an apply of unit does with the picks of options. Writes nothing.
-   * Throws a {@link ValidationError} when a file cannot be applied, or two picks name
-   * one path or record, a `TooLargeError` when the files are too large for one request,
-   * and an `AccessDeniedError` when the plan holds a record that the caller cannot
-   * retrieve.
+   * Throws a {@link ValidationError} when a file cannot be applied, two picks name one
+   * path or record, or the folder of a project comes with neither a project nor
+   * newProject, a `TooLargeError` when the files are too large for one request, and an
+   * `AccessDeniedError` when the plan holds a record that the caller cannot retrieve.
    */
   async plan(unit: Unit, options: PlanOptions = {}): Promise<impact.UnitPlan> {
     const params = impact.unitPlanParamsZ.parse(toParams(unit, options));
@@ -160,14 +162,15 @@ export class Client {
   /**
    * Makes the records of the Core match the files of unit, with the picks of options,
    * in one transaction, and returns the plan that it applied. It deploys nothing: a
-   * running task goes on with its old config. Throws what {@link plan} throws, a
-   * `PlanChangedError` before any write when the plan is no longer the one that the
-   * token names, a {@link ValidationError} when a line of the plan needs a pick, and an
-   * `AccessDeniedError` when the caller cannot make each change.
+   * running task goes on with its old config. It stops a running task that it deletes.
+   * Throws what {@link plan} throws, a `PlanChangedError` before any write when the
+   * plan is no longer the one that the token names, a {@link ValidationError} when a
+   * line of the plan needs a pick, and an `AccessDeniedError` when the caller cannot
+   * make each change.
    */
   async apply(
     unit: Unit,
-    { token, ...options }: ApplyOptions = {},
+    { token, ...options }: ApplyOptions,
   ): Promise<impact.UnitPlan> {
     const params = impact.unitApplyParamsZ.parse({ ...toParams(unit, options), token });
     return await this.send("/impact/unit/apply", unit, params, impact.unitApplyParamsZ);
@@ -195,15 +198,17 @@ export class Client {
     return await sizeChecked(
       async () =>
         await this.cfg.file.upload(target, body, { encoding: "ZIP" }, impact.unitPlanZ),
-      "file",
+      "unit",
     );
   }
 }
 
 const toParams = (
-  { path, project, commit, base }: Unit,
+  { path, project, newProject = false, commit, base }: Unit,
   { picks = [], holderPicks }: PlanOptions,
 ): z.input<typeof impact.unitPlanParamsZ> => {
+  if (path !== "" && project == null && !newProject)
+    throw new ValidationError(`${path} needs a project, or newProject`);
   const paths = new Set<string>();
   for (const { path } of picks) {
     if (paths.has(path)) throw new ValidationError(`two picks for the path ${path}`);

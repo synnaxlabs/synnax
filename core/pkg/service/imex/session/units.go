@@ -95,7 +95,7 @@ func (a *Applier) Export(
 	}
 	var global []resource.Type
 	if units.Global {
-		global = applyTypes
+		global = treeTypes
 	}
 	if err := add(resource.ID{}, global); err != nil {
 		return nil, nil, err

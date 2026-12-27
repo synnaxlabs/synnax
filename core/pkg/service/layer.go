@@ -723,6 +723,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 		Group:           l.Group,
+		Internal:        metrics.Keeps,
 		Computes: func(u channel.Use) bool {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
@@ -1405,6 +1406,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Some of these services open before the registry, so none registers itself.
 	for _, ie := range []imex.ImportExporter{
+		l.Channel,
+		l.Calculation,
 		l.Label,
 		l.Color,
 		l.Enumeration,
@@ -1779,16 +1782,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Bundle, err = bundle.NewService(bundle.Config{
-		Resource: l.Resource,
-		Project:  l.Project,
-		Group:    l.Group,
-		Panel:    l.Panel,
-		ImEx:     l.ImEx,
-		Channel:  l.Channel,
-		Arc:      l.Arc,
-		Task:     l.Task,
-		Status:   l.Status,
-		DB:       cfg.Distribution.DB,
+		Resource:    l.Resource,
+		Project:     l.Project,
+		Group:       l.Group,
+		Panel:       l.Panel,
+		ImEx:        l.ImEx,
+		Channel:     l.Channel,
+		Calculation: l.Calculation,
+		Arc:         l.Arc,
+		Task:        l.Task,
+		Status:      l.Status,
+		DB:          cfg.Distribution.DB,
 
 		Instrumentation: cfg.Child("bundle"),
 	}); !ok(err, nil) {
@@ -2065,17 +2069,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Applier, err = session.NewApplier(session.ApplierConfig{
-		ImEx:     l.ImEx,
-		Channel:  l.Channel,
-		Resource: l.Resource,
-		Project:  l.Project,
-		Group:    l.Group,
-		Arc:      l.Arc,
-		Task:     l.Task,
-		Impact:   l.Impact,
-		Commit:   l.Commit,
-		Rack:     l.Rack,
-		Stopper:  l.TaskStopper,
+		ImEx:        l.ImEx,
+		Channel:     l.Channel,
+		Calculation: l.Calculation,
+		Resource:    l.Resource,
+		Project:     l.Project,
+		Group:       l.Group,
+		Arc:         l.Arc,
+		Task:        l.Task,
+		ChannelTree: l.Tree,
+		Impact:      l.Impact,
+		Commit:      l.Commit,
+		Rack:        l.Rack,
+		Stopper:     l.TaskStopper,
 	}); !ok(err, nil) {
 		return nil, err
 	}

@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import argparse
+import io
 import sys
 from collections.abc import Sequence
 
@@ -100,6 +101,10 @@ def parser() -> argparse.ArgumentParser:
 
 def synnax(argv: Sequence[str] | None = None) -> None:
     """Runs the sy command. Exits with a non-zero code when the command fails."""
+    for stream in (sys.stdout, sys.stderr):
+        # Windows writes to a file or a pipe in a code page that lacks most names.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     args = parser().parse_args(argv)
     try:
         ok = args.run(args)

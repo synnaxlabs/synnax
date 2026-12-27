@@ -834,9 +834,6 @@ func (s *Service[T, E]) Lift(
 	if err != nil {
 		return err
 	}
-	if d.older && s.cfg.MigrateEntry != nil {
-		return imex.NewErrTooOld(s.cfg.Type, version, s.cfg.Ladder.Latest)
-	}
 	return env.Encode(*d.entry, s.cfg.Ladder.Omit...)
 }
 

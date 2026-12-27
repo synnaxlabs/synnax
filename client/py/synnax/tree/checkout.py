@@ -8,6 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import os
+import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,12 +27,16 @@ PROJECT_FILE = "project.json"
 _EXTENSIONS = {".json", ".arc"}
 
 
+def is_hidden(path: str) -> bool:
+    """Returns whether path is a hidden file or folder, or in a hidden folder."""
+    return any(part.startswith(".") for part in PurePosixPath(path).parts)
+
+
 def is_tree_file(path: str) -> bool:
     """Returns whether the Core reads the file at path in a tree. It reads no hidden
     file, and no file of another kind, such as a README.
     """
-    p = PurePosixPath(path)
-    return p.suffix in _EXTENSIONS and not any(part.startswith(".") for part in p.parts)
+    return PurePosixPath(path).suffix in _EXTENSIONS and not is_hidden(path)
 
 
 def in_unit(path: str, unit: str) -> bool:
@@ -78,17 +84,28 @@ class Checkout:
                     f"{path} is not the root of a tree, which holds {FORMAT_FILE}, and "
                     f"not a folder in {PROJECTS_FOLDER} of one"
                 )
-        prefix, commit = (
-            _git(root, "rev-parse", *args).decode().rstrip("\n")
-            for args in (["--show-prefix"], ["--verify", "HEAD^{commit}"])
-        )
+        prefix = _prefix(root)
+        if unit != "":
+            # A disk that ignores case also finds the folder by another case than Git
+            # has, and only Git tells the right one.
+            inside = _prefix(at)
+            unit = "/".join(inside.rstrip("/").split("/")[-2:])
+            if inside != f"{prefix}{unit}/":
+                raise GitError(f"{path} is in another Git repository than its tree")
+        head = "HEAD^{commit}"
+        if not _succeeds(root, "rev-parse", "--verify", "--quiet", head):
+            raise GitError(f"{root} is in a repository with no commit. Commit first.")
+        commit = _git(root, "rev-parse", "--verify", head).decode().rstrip("\n")
         return cls(root=root, unit=unit, prefix=prefix, commit=commit)
+
+    def _spec(self) -> list[str]:
+        """Returns the arguments that limit a git command to the files of the unit."""
+        if self.unit == "":
+            return ["--", ".", f":(exclude,literal){PROJECTS_FOLDER}"]
+        return ["--", f":(literal){self.unit}"]
 
     def check_clean(self) -> None:
         """Raises GitError when a file of the unit has changes that are in no commit."""
-        spec = [f":(literal){self.unit}"]
-        if self.unit == "":
-            spec = [".", f":(exclude,literal){PROJECTS_FOLDER}"]
         out = _git(
             self.root,
             "status",
@@ -96,8 +113,7 @@ class Checkout:
             "-z",
             "--no-renames",
             "--untracked-files=all",
-            "--",
-            *spec,
+            *self._spec(),
         )
         changed = [
             path
@@ -107,6 +123,23 @@ class Checkout:
         if len(changed) > 0:
             listed = "\n".join(f"  {path}" for path in changed)
             raise GitError(f"Commit or discard these changes first:\n{listed}")
+
+    def ignored(self) -> list[str]:
+        """Returns the files of the unit that Git ignores, by their paths from the root
+        of the tree. A folder that Git ignores whole ends with a slash.
+        """
+        out = _git(
+            self.root,
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+            *self._spec(),
+        )
+        # With --directory, Git takes no notice of the part that excludes a folder.
+        return [path for path in _split(out) if in_unit(path, self.unit)]
 
     def read(
         self, commit: str, keep: Callable[[str], bool], folder: str = ""
@@ -146,6 +179,17 @@ class Checkout:
         """Returns whether the checkout holds commit. A shallow one can lack it."""
         return _succeeds(self.root, "cat-file", "-e", f"{commit}^{{commit}}")
 
+    def is_shallow(self) -> bool:
+        """Returns whether the checkout lacks a part of the history."""
+        out = _git(self.root, "rev-parse", "--is-shallow-repository")
+        return out.strip() == b"true"
+
+    def builds_on(self, commit: str) -> bool:
+        """Returns whether commit is in the history of the commit that is checked
+        out.
+        """
+        return _succeeds(self.root, "merge-base", "--is-ancestor", commit, self.commit)
+
     def is_published(self) -> bool | None:
         """Returns whether the commit is on the default branch of the remote origin, or
         None when the checkout does not know that branch.
@@ -184,15 +228,32 @@ def _split(out: bytes) -> list[str]:
     return [line for line in out.decode(errors="surrogateescape").split("\0") if line]
 
 
+def _prefix(folder: Path) -> str:
+    """Returns the path of folder in its repository, which is empty or ends with a
+    slash.
+    """
+    out = _git(folder, "rev-parse", "--show-prefix")
+    return out.decode(errors="surrogateescape").rstrip("\n")
+
+
+def _find_git() -> str:
+    """Returns the path of the git command. Windows looks for a command in the current
+    folder first, where a repository can hold a git.exe of its own, so this looks only
+    in the folders of PATH.
+    """
+    for folder in filter(None, os.get_exec_path()):
+        found = shutil.which(os.path.join(folder, "git"))
+        if found is not None:
+            return found
+    raise GitError("Cannot find the git command. Install Git first.")
+
+
 def _start(
     root: Path, args: tuple[str, ...], input: bytes | None = None
 ) -> subprocess.CompletedProcess[bytes]:
-    try:
-        return subprocess.run(
-            ["git", *args], cwd=root, input=input, capture_output=True, check=False
-        )
-    except FileNotFoundError as e:
-        raise GitError("Cannot find the git command. Install Git first.") from e
+    return subprocess.run(
+        [_find_git(), *args], cwd=root, input=input, capture_output=True, check=False
+    )
 
 
 def _succeeds(root: Path, *args: str) -> bool:

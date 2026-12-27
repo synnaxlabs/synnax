@@ -10,6 +10,7 @@
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import type { impact } from "@/impact";
 import {
   NotFoundError,
   PlanChangedError,
@@ -79,6 +80,15 @@ const editUnit = (unit: tree.Unit, fields: Record<string, unknown>): tree.Unit =
   };
 };
 
+/** Plans unit with options and applies the plan. */
+const planAndApply = async (
+  unit: tree.Unit,
+  options?: tree.PlanOptions,
+): Promise<impact.UnitPlan> => {
+  const { token } = await client.tree.plan(unit, options);
+  return await client.tree.apply(unit, { ...options, token });
+};
+
 describe("Tree", () => {
   describe("export", () => {
     const exportText = async (options?: tree.ExportOptions): Promise<string> =>
@@ -133,7 +143,7 @@ describe("Tree", () => {
         project: project.key,
         candidates: [],
       });
-      await client.tree.apply(unit);
+      await planAndApply(unit);
       expect(await client.tree.find(req)).toEqual({
         project: project.key,
         commit: unit.commit,
@@ -155,8 +165,9 @@ describe("Tree", () => {
       const { unit } = await createRig();
       const project = unit.files[`${unit.path}/project.json`];
       const path = `projects/${name.toLowerCase()}`;
-      const { project: key } = await client.tree.apply({
+      const { project: key } = await planAndApply({
         path,
+        newProject: true,
         commit: createCommit(),
         files: {
           [`${path}/project.json`]: editText(project, { name }),
@@ -166,9 +177,16 @@ describe("Tree", () => {
       expect((await client.projects.retrieve({ name })).key).toEqual(key);
     });
 
+    it("should refuse the folder of a project with no project", async () => {
+      const { unit } = await createRig();
+      await expect(client.tree.plan({ ...unit, project: undefined })).rejects.toThrow(
+        new ValidationError(`${unit.path} needs a project, or newProject`),
+      );
+    });
+
     it("should write what changed in a file since the last apply", async () => {
       const { log, unit } = await createRig();
-      expect((await client.tree.apply(unit)).lines).toEqual([]);
+      expect((await planAndApply(unit)).lines).toEqual([]);
       const next = editUnit(unit, { timestamp_precision: 3 });
       const plan = await client.tree.plan(next);
       expect(plan.lines).toHaveLength(1);
@@ -185,9 +203,9 @@ describe("Tree", () => {
 
     it("should leave the Core as it is where a pick keeps it", async () => {
       const { log, unit } = await createRig();
-      await client.tree.apply(unit);
+      await planAndApply(unit);
       const next = editUnit(unit, { timestamp_precision: 3 });
-      const { lines } = await client.tree.apply(next, {
+      const { lines } = await planAndApply(next, {
         picks: [{ path: EVENTS, choice: "keep" }],
       });
       expect(lines[0].choice).toEqual("keep");
@@ -197,7 +215,7 @@ describe("Tree", () => {
 
     it("should refuse a token of a plan that changed", async () => {
       const { unit } = await createRig();
-      await client.tree.apply(unit);
+      await planAndApply(unit);
       const { token } = await client.tree.plan(
         editUnit(unit, { timestamp_precision: 3 }),
       );
