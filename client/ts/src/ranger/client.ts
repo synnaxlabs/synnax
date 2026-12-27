@@ -25,6 +25,7 @@ import * as z from "zod";
 import { actions } from "@/actions";
 import type { channel } from "@/channel";
 import { color } from "@/color";
+import { InternalError } from "@/errors";
 import type { framer } from "@/framer";
 import type { label } from "@/label";
 import { query } from "@/query";
@@ -343,7 +344,16 @@ export class Client extends query.Retriever<
     // places under a parent marks the parent here. A move or a delete can take the last
     // child from a parent, so either reads the marked ranges again. The read runs off
     // the stream, so it does not hold back later changes.
-    const readParents = () => void this.readParents().catch(cache.onError);
+    const readParents = () =>
+      void this.readParents().catch((exc: unknown) => {
+        // The next reconnect reads the ranges again.
+        if (query.isOffline(exc)) return;
+        cache.onError(
+          new InternalError("cacheRefresh", {
+            cause: new Error("failed to read the parents of ranges", { cause: exc }),
+          }),
+        );
+      });
     cache.listen({
       ...listener,
       onChange: (frames) => {
