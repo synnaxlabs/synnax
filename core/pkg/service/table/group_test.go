@@ -39,6 +39,9 @@ func moves() svctestutil.Moves[table.Key, *table.Table, table.Action, table.Writ
 		New: func(name string, p project.Key) *table.Table {
 			return new(defaults.Fill(table.Table{Name: name, Project: &p}))
 		},
+		NewInGroup: func(name string, g group.Key, p *project.Key) *table.Table {
+			return new(defaults.Fill(table.Table{Name: name, Group: &g, Project: p}))
+		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
