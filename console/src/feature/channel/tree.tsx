@@ -172,20 +172,6 @@ export const GROUP_MEMBER: Group.Member = {
   CreateItems,
 };
 
-/** Lists the top level of the channel tree: its groups and the channels in no group. */
-export const listTreeRoot = (client: Synnax): Tree.Source[] => [
-  Tree.createSource(
-    client.groups,
-    { scope: "channel", nested: false },
-    Tree.toResource("group"),
-  ),
-  Tree.createSource(
-    client.channels,
-    { where: { grouped: false, builtin: { eq: false } } },
-    toResource,
-  ),
-];
-
 /**
  * Lists the top level of the channels of a tier: its groups and its channels in no
  * group.

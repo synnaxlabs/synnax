@@ -22,6 +22,7 @@ import { createActiveState } from "@/platform/project/testutil";
 import {
   findTreeRow,
   itemName,
+  openTreeRootContextMenu,
   openTreeRowContextMenu,
   renderToolbar,
   retrieveChildGroupKeys,
@@ -474,6 +475,26 @@ describe("channel/Toolbar menus", () => {
       const [key] = await retrieveChildGroupKeys(client, parent);
       const read = await createTestClient().channels.retrieve(ch.key);
       expect([read.group, read.project]).toEqual([key, open.key]);
+    });
+  });
+
+  it("should put a group from the menu of the empty space in the open project", async () => {
+    const open = await createProject();
+    const ch = await createVirtualChannel(client, open.key);
+    await renderChannelToolbar({ open });
+    await findTreeRow(ch.name);
+    await openTreeRootContextMenu();
+    fireEvent.click(await screen.findByText("New group"));
+    const editable = await awaitTextEditingElement();
+    const name = uniqueName("made");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    await waitFor(async () => {
+      const made = await client.groups.retrieve({
+        parents: [project.resourceID(open.key)],
+      });
+      expect(made.map((g) => [g.name, g.scope])).toEqual([[name, "channel"]]);
     });
   });
 });

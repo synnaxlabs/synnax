@@ -7,4 +7,5 @@ section: minor
   or a group from one part to the other to move it, or right-click it and select **Move
   to Global** or **Move to** your project. See
   [channels in the Console](/reference/channels#channels-in-the-console).
-- A channel made in the Console now goes in the open project.
+- A channel that you create in the Console now goes in the open project. A channel that
+  a task creates stays global.

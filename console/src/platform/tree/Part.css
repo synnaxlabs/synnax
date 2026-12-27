@@ -14,3 +14,8 @@
     flex-direction: column;
     min-height: 0;
 }
+
+/* A part fills its toolbar, unless what renders it sets another size. */
+:where(.console-tree__part) {
+    flex: 1 1 auto;
+}

@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/channel/Toolbar.css";
-
 import { channel, project } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Channel } from "@synnaxlabs/pluto";
@@ -17,7 +15,6 @@ import type { ReactElement } from "react";
 import { Explorer } from "@/feature/channel/explorer";
 import { createListTier } from "@/feature/channel/tree";
 import { Channel as PlatformChannel } from "@/platform/channel";
-import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Group } from "@/platform/group";
 import { Impact } from "@/platform/impact";
@@ -130,7 +127,6 @@ const Body = ({ search }: BodyProps): ReactElement => {
         root={channel.TYPE_RESOURCE_ID}
         tier={open}
         onMove={async (items) => await move(items, open)}
-        className={CSS.BE("channel-toolbar", "project")}
       >
         <Tree.Tree
           root={channel.TYPE_RESOURCE_ID}
@@ -148,7 +144,7 @@ const Body = ({ search }: BodyProps): ReactElement => {
           <Tree.Tree
             root={channel.TYPE_RESOURCE_ID}
             listRoot={listGlobal}
-            emptyContent={<Empty.Action message="No Global channels" />}
+            emptyContent={<Empty.Action message="No global channels" />}
           />
         </Project.GlobalSection>
       )}

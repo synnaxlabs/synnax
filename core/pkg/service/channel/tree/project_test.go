@@ -41,6 +41,15 @@ var _ = Describe("Projects", Ordered, func() {
 		svc            *tree.Service
 		stand3, stand4 *project.Key
 	)
+	createProject := func(ctx SpecContext, name string) *project.Key {
+		GinkgoHelper()
+		p := project.Project{Name: name}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Project.NewWriter(tx).Create(ctx, &p)
+		})).To(Succeed())
+		return &p.Key
+	}
+
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
@@ -48,15 +57,8 @@ var _ = Describe("Projects", Ordered, func() {
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 		StartRun(layer.Arc.Run)
 		svc = layer.Tree
-		create := func(name string) *project.Key {
-			GinkgoHelper()
-			p := project.Project{Name: name}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Project.NewWriter(tx).Create(ctx, &p)
-			})).To(Succeed())
-			return &p.Key
-		}
-		stand3, stand4 = create("stand_3"), create("stand_4")
+		stand3 = createProject(ctx, "stand_3")
+		stand4 = createProject(ctx, "stand_4")
 	})
 
 	// folderAt creates a folder at the top of the project p, or of Global for nil.
@@ -764,7 +766,9 @@ var _ = Describe("Projects", Ordered, func() {
 		It("Should refuse a channel and a folder of one name", func(ctx SpecContext) {
 			ch := channelAt(ctx, stand3, UniqueChannelName())
 			g := folderAt(ctx, stand4, ch.Name)
-			move := svc.MoveToTier([]channel.Key{ch.Key()}, []group.Key{g.Key}, nil)
+			// Neither name is taken in the project that both move to.
+			to := createProject(ctx, "stand_"+ch.Name)
+			move := svc.MoveToTier([]channel.Key{ch.Key()}, []group.Key{g.Key}, to)
 			refused := MatchError(
 				"name: a channel named " + ch.Name + " already exists",
 			)
