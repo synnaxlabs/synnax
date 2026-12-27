@@ -182,6 +182,7 @@ copyrightignore
 coverprofile
 cppjson
 cppnaming
+cpath
 cppprimitives
 cpptypes
 cpufreq
