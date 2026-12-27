@@ -896,8 +896,7 @@ var _ = Describe("Repair", func() {
 
 	// Each entry gives the number of samples of each commit. A mark frame between two
 	// commits comes only when the log is idle, so two bad frames side by side can read
-	// as
-	// one. A valid commit between them keeps two.
+	// as one. A valid commit between them keeps two.
 	DescribeTable("Should rebuild the lost commits of two bad frames",
 		func(ctx SpecContext, sizes ...int) {
 			var batches [][]telem.TimeStamp
@@ -1454,8 +1453,7 @@ var _ = Describe("Repair", func() {
 	}
 
 	// crashSwitch leaves the root as a crash in the switch to log 2 does, before head
-	// 2:
-	// head 1 and both logs stay. before and after commit on each side of the switch.
+	// 2: head 1 and both logs stay. before and after commit on each side of the switch.
 	crashSwitch := func(
 		ctx context.Context,
 		before [][]telem.TimeStamp,
@@ -3026,8 +3024,7 @@ var _ = Describe("Repair", func() {
 			// from and to are the first and the last Commit of the gap.
 			from, to int
 			// start and end bound the delete that the repair doubts, in seconds. It is
-			// a
-			// delete of the clock when stampsOnly is set, and of the data if not.
+			// a delete of the clock when stampsOnly is set, and of the data if not.
 			start, end telem.TimeStamp
 			stampsOnly bool
 			// clocks counts the segments of the clock that the delete leaves.
@@ -3056,8 +3053,7 @@ var _ = Describe("Repair", func() {
 			}
 		}
 		// otherStretch makes and fills a segment of the clock at 50 to 56 seconds in
-		// the
-		// gap, and deletes it with a stamp that the repair knows.
+		// the gap, and deletes it with a stamp that the repair knows.
 		otherStretch := func(start, end telem.TimeStamp) func(context.Context, *cesium.DB) {
 			return func(ctx context.Context, db *cesium.DB) {
 				GinkgoHelper()
@@ -3249,8 +3245,7 @@ var _ = Describe("Repair", func() {
 				fileCap: 56,
 				write: func(ctx context.Context, db *cesium.DB) {
 					// The clock goes on at 30 seconds in its segment at 10 to 13
-					// seconds,
-					// and another segment holds the stamps between the two.
+					// seconds, and another segment holds the stamps between the two.
 					w := behind(ctx, db, 10, idx)
 					step(ctx, w, keys[:1], stretch(10, 4)...)
 					commitEach(ctx, db, keys[1:], stretch(13, 1))
