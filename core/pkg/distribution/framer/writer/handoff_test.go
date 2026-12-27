@@ -715,7 +715,7 @@ var _ = Describe("Stored samples across a handoff", func() {
 	eio := MatchError(syscall.EIO)
 	auto := func(cfg writer.Config) writer.Config { return autoCommits(cfg, telem.Hour) }
 	// The holder is a, and b takes its channels.
-	a, b := groupsConfig("a", 5, groupA), groupsConfig("b", 6, groupA)
+	a, b := keysConfig("a", 5, groupA...), keysConfig("b", 6, groupA...)
 
 	DescribeTable("Should store and make durable the samples of the last holder when",
 		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
@@ -747,7 +747,7 @@ var _ = Describe("Stored samples across a handoff", func() {
 		),
 		Entry(
 			"an earlier commit of a third writer waits for a sync",
-			openStep(auto(groupsConfig("early", 4, groupA))),
+			openStep(auto(keysConfig("early", 4, groupA...))),
 			writeStep("early", 10, keyA).holds("A 10").syncs(),
 			openStep(a),
 			writeStep("a", 11, keyA).syncs("A 10"),
@@ -861,7 +861,7 @@ var _ = Describe("Stored samples across a handoff", func() {
 		Entry(
 			"it closes in control, before a writer that never had it",
 			openStep(a),
-			openStep(groupsConfig("never", 4, groupA)),
+			openStep(keysConfig("never", 4, groupA...)),
 			writeStep("a", 10, keyA),
 			closeStep("a"),
 			closeStep("never"),
@@ -869,7 +869,7 @@ var _ = Describe("Stored samples across a handoff", func() {
 		Entry(
 			"it closes in control, after a writer that never had it",
 			openStep(a),
-			openStep(groupsConfig("never", 4, groupA)),
+			openStep(keysConfig("never", 4, groupA...)),
 			writeStep("a", 10, keyA),
 			closeStep("never"),
 			closeStep("a"),
@@ -890,7 +890,7 @@ var _ = Describe("Stored samples across a handoff", func() {
 				failedCommit("b", eio),
 			).syncs("A 10"),
 			failedClose("b", eio),
-			openStep(from(groupsConfig("later", 7, groupA), 12)),
+			openStep(from(keysConfig("later", 7, groupA...), 12)),
 			writeStep("later", 12, keyA),
 			commitStep("later", after(12), true).holds("A 10 | 12"),
 			closeStep("later"),
@@ -948,7 +948,7 @@ var _ = Describe("Stored samples across a handoff", func() {
 		),
 		Entry(
 			"the next holder has one of the two channels of the last one",
-			openStep(groupsConfig("a", 5, groupAA)),
+			openStep(keysConfig("a", 5, groupAA...)),
 			writeStep("a", 10, groupAA...),
 			openStep(b),
 			whileSyncsFail(writeStep("b", 12, keyA)),

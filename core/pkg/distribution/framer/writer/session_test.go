@@ -321,6 +321,16 @@ func groupsConfig(
 	return from(cfg, 10)
 }
 
+// keysConfig returns the configuration of controlConfig on keys, which share one time
+// without a time group, for a writer that starts at 10.
+func keysConfig(
+	name string,
+	auth control.Authority,
+	keys ...channel.Key,
+) writer.Config {
+	return from(controlConfig(name, auth, keys...), 10)
+}
+
 // persistOnly returns cfg for a writer that streams nothing.
 func persistOnly(cfg writer.Config) writer.Config {
 	cfg.Mode = writer.ModePersistOnly

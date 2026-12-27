@@ -44,16 +44,16 @@ var _ = Describe("Data at the stamps of a source", func() {
 		auth control.Authority,
 		keys ...channel.Key,
 	) writer.Config {
-		return timeOf(from(controlConfig(name, auth, keys...), 10), keyA)
+		return timeOf(keysConfig(name, auth, keys...), keyA)
 	}
-	src := groupsConfig("src", 5, groupA)
+	src := keysConfig("src", 5, groupA...)
 	notStored := SatisfyAll(
 		MatchError(validate.ErrValidation),
 		MatchError(ContainSubstring("has no stored sample at")),
 	)
 	// goOn is a session on the source and the data after the others closed.
 	goOn := []storeStep{
-		openStep(from(groupsConfig("next", 5, channel.Keys{keyA, keyB}), 20)),
+		openStep(from(keysConfig("next", 5, keyA, keyB), 20)),
 		writeStep("next", 20, keyA, keyB),
 		commitStep("next", after(20), true),
 		closeStep("next"),
@@ -70,10 +70,10 @@ var _ = Describe("Data at the stamps of a source", func() {
 		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
 		Entry(
 			"two writers wrote the source, and the first one came back",
-			openStep(auto(groupsConfig("first", 5, groupA))),
+			openStep(auto(keysConfig("first", 5, groupA...))),
 			writeStep("first", 10, keyA).holds("A 10"),
 			writeStep("first", 11, keyA).holds("A 10 11"),
-			openStep(auto(from(groupsConfig("live", 6, groupA), 20))),
+			openStep(auto(from(keysConfig("live", 6, groupA...), 20))),
 			writeStep("live", 20, keyA).holds("A 10 11 | 20"),
 			closeStep("live"),
 			writeStep("first", 30, keyA).holds("A 10 11 | 20 | 30"),
@@ -95,7 +95,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(auto(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 11", "B 10"),
 			writeStep("d", 11, keyB).holds("A 10 11", "B 10 11"),
-			openStep(from(groupsConfig("live", 6, groupA), 12)),
+			openStep(from(keysConfig("live", 6, groupA...), 12)),
 			writeStep("live", 12, keyA),
 			commitStep("live", after(12), true).holds("A 10 11 | 12", "B 10 11"),
 			writeStep("d", 12, keyB).holds("A 10 11 | 12", "B 10 11 | 12"),
@@ -103,7 +103,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 		),
 		Entry(
 			"the same writer commits it in front of old samples",
-			openStep(auto(from(groupsConfig("old", 5, groupA), 100))),
+			openStep(auto(from(keysConfig("old", 5, groupA...), 100))),
 			writeStep("old", 100, keyA).holds("A 100"),
 			closeStep("old"),
 			openStep(auto(src)),
@@ -112,7 +112,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(auto(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 11 | 100", "B 10"),
 			writeStep("d", 11, keyB).holds("A 10 11 | 100", "B 10 11"),
-			openStep(from(groupsConfig("live", 6, groupA), 12)),
+			openStep(from(keysConfig("live", 6, groupA...), 12)),
 			writeStep("live", 12, keyA),
 			commitStep("live", after(12), true).holds("A 10 11 | 12 | 100", "B 10 11"),
 			writeStep("d", 12, keyB).holds("A 10 11 | 12 | 100", "B 10 11 | 12"),
@@ -182,7 +182,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(data("d", 1, keyB, keyA2)),
 			writeStep("d", 10, keyB, keyA2),
 			openStep(
-				streamsOnly(from(groupsConfig("viewer", 9, channel.Keys{keyA2}), 10)),
+				streamsOnly(keysConfig("viewer", 9, keyA2)),
 			),
 			commitStep("d", 0, false).holds("A 10 11 | 20", "B 10"),
 			spanStep("d", channel.Keys{keyA2}, channel.Keys{keyB, keyA2}, 11, 20),
@@ -207,7 +207,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			closeStep("src"),
 			openStep(data("d", 1, keyB, keyA2)),
 			openStep(
-				streamsOnly(from(groupsConfig("viewer", 9, channel.Keys{keyA2}), 10)),
+				streamsOnly(keysConfig("viewer", 9, keyA2)),
 			),
 			spanStep("d", channel.Keys{keyA2}, channel.Keys{keyB, keyA2}, 10, 11, 20),
 			commitStep("d", after(20), false).holds("A 10 11 | 20", "B 10 11 | 20"),
@@ -255,10 +255,10 @@ var _ = Describe("Data at the stamps of a source", func() {
 			s = newStoreSpec(ctx, cesium.WithFileSizeCap(16*telem.Byte))
 			s.play(
 				ctx, s.visible,
-				openStep(auto(groupsConfig("first", 5, groupA))),
+				openStep(auto(keysConfig("first", 5, groupA...))),
 				writeStep("first", 10, keyA).holds("A 10"),
 				writeStep("first", 11, keyA).holds("A 10 11"),
-				openStep(auto(from(groupsConfig("live", 6, groupA), 20))),
+				openStep(auto(from(keysConfig("live", 6, groupA...), 20))),
 				writeStep("live", 20, keyA).holds("A 10 11 | 20"),
 				closeStep("live"),
 				writeStep("first", 30, keyA).holds("A 10 11 | 20 | 30"),
@@ -283,7 +283,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			writeStep("src", 10, keyA).holds("A 10"),
 			openStep(auto(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10", "B 10"),
-			openStep(from(groupsConfig("live", 6, groupA), 12)),
+			openStep(from(keysConfig("live", 6, groupA...), 12)),
 			writeStep("live", 12, keyA),
 			failedWrite("d", 12, notStored, keyB),
 			failedClose("d", notStored),
@@ -292,14 +292,14 @@ var _ = Describe("Data at the stamps of a source", func() {
 		),
 		Entry(
 			"the same writer did not commit it in front of old samples",
-			openStep(auto(from(groupsConfig("old", 5, groupA), 100))),
+			openStep(auto(from(keysConfig("old", 5, groupA...), 100))),
 			writeStep("old", 100, keyA).holds("A 100"),
 			closeStep("old"),
 			openStep(auto(src)),
 			writeStep("src", 10, keyA).holds("A 10 | 100"),
 			openStep(auto(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 | 100", "B 10"),
-			openStep(from(groupsConfig("live", 6, groupA), 12)),
+			openStep(from(keysConfig("live", 6, groupA...), 12)),
 			writeStep("live", 12, keyA),
 			failedWrite("d", 12, notStored, keyB),
 			failedClose("d", notStored),
@@ -313,7 +313,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			failedOpen(data("early", 5, keyB), noStart),
 			commitStep("src", after(10), true).holds("A 10"),
 			spanStep("src", nil, groupA, 11, 12, 13),
-			openStep(from(groupsConfig("other", 6, groupA), 14)),
+			openStep(from(keysConfig("other", 6, groupA...), 14)),
 			commitStep("src", 0, false),
 			failedOpen(from(data("early", 5, keyB), 11), noStart),
 			openStep(data("d", 5, keyB)),
@@ -459,7 +459,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				source = "A 10 11"
 				steps = append(
 					steps,
-					openStep(auto(persistOnly(groupsConfig("again", 5, groupA)))),
+					openStep(auto(persistOnly(keysConfig("again", 5, groupA...)))),
 					spanStep("again", nil, groupA, 10, 11).holds(source),
 				)
 			}
