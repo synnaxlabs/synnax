@@ -960,7 +960,7 @@ TEST(TestCommonWriteTask, NamesADropWhenTheNewestCommandIsRefused) {
     EXPECT_EQ(
         t.ctx->snapshot().back().description,
         "The hardware did not take the last command on valve within 5 s. Check the "
-        "hardware, then send the command again."
+        "hardware and the connection of the sender, then send the command again."
     );
 }
 
@@ -1864,7 +1864,8 @@ TEST(TestCommonWriteTask, NamesACommandThatTheSinkDropped) {
         [&] { return w.description(); },
         std::string(
             "The hardware did not take the last command on channel 1 within 5 s. "
-            "Check the hardware, then send the command again."
+            "Check the hardware and the connection of the sender, then send the "
+            "command again."
         )
     );
     EXPECT_EQ(w.message(), "Dropped command");

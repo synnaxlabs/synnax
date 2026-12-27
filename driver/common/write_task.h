@@ -478,10 +478,13 @@ class WriteTask final : public driver::task::Task {
                 join(dropped),
                 this->p.max_command_age.seconds()
             );
-            if (!this->dropped_names.empty() && this->dropped_err)
-                description += " " + error_sentence(this->dropped_err);
-            description += std::string(" Check the hardware, then send the ") +
-                           (one ? "command" : "commands") + " again.";
+            const bool failed = !this->dropped_names.empty() && this->dropped_err;
+            if (failed) description += " " + error_sentence(this->dropped_err);
+            // With no error, the time can have passed before the command arrived.
+            description += std::string(" Check the hardware") +
+                           (failed ? "" : " and the connection of the sender") +
+                           ", then send the " + (one ? "command" : "commands") +
+                           " again.";
             if (!skips.empty()) description += " " + skips;
             return {
                 .message = one ? "Dropped command" : "Dropped commands",

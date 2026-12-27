@@ -176,10 +176,10 @@ Two warnings tell you that the hardware may not be in the state that you command
 one names the command channels, and stays until the hardware takes a later command on
 them:
 
-| Warning                  | Meaning                                                                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Dropped command          | The last command waited more than 5 seconds. Check the hardware, then send the command again.                                     |
-| Skipped earlier commands | The hardware took the last command, but may have missed earlier ones. For a pulse of 1 and then 0, it may have gotten only the 0. |
+| Warning                  | Meaning                                                                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dropped command          | The last command waited more than 5 seconds, here or in the Driver that sent it. Check the hardware and the connection of the sender, then send the command again. |
+| Skipped earlier commands | The hardware took the last command, but may have missed earlier ones. For a pulse of 1 and then 0, it may have gotten only the 0.                                  |
 
 These rules apply to Allen-Bradley, CAN, EtherCAT, LabJack, Modbus, NI, OPC UA, serial,
 TCP, UDP, and WebSocket write tasks, with these limits:
