@@ -18,10 +18,11 @@ import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
+import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
-export type MenuItemKey = "openCalculated";
+export type MenuItemKey = "open" | "openCalculated";
 
 export interface ContextMenuProps {
   /** The keys of the channels the menu acts on. */
@@ -62,7 +63,8 @@ export const ContextMenu = ({
   const { rename } = Tree.useMenuCommands();
   const handleLink = Core.useCopyLinkToClipboard();
   const openCalculated = Channel.useCalculatedModal();
-  const openEdit = Channel.useEditModal();
+  const openTab = Panel.useOpenTab();
+  const canOpenTab = Panel.useCanOpenTab() === true;
   const openDelete = Impact.useDialog();
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
@@ -75,6 +77,17 @@ export const ContextMenu = ({
   return (
     <Base.Menu>
       {primaryMenuItems}
+      {single != null && canOpenTab && !replacedItems.includes("open") && (
+        <Menu.Item
+          itemKey="open"
+          onClick={() =>
+            openTab({ variant: "resource", resource: channel.resourceID(single.key) })
+          }
+        >
+          <Icon.Details />
+          Open
+        </Menu.Item>
+      )}
       <Menu.Divider />
       {canUpdate &&
         single != null &&
@@ -93,15 +106,6 @@ export const ContextMenu = ({
         <>
           {single != null && onRename != null && !single.builtin && (
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
-          )}
-          {single != null && !single.builtin && (
-            <Menu.Item
-              itemKey="edit"
-              onClick={() => openEdit({ payload: single.payload })}
-            >
-              <Icon.Edit />
-              Edit channel
-            </Menu.Item>
           )}
           {editMenuItems}
         </>

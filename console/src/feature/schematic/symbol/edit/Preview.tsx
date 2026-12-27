@@ -384,11 +384,8 @@ export const Preview = ({
     if (filename != null && form.get(path.name).value === "")
       form.set(path.name, filename);
 
-    const parser = new DOMParser();
-    const svgDoc = parser.parseFromString(processedSVG, "image/svg+xml");
-    const svgElement = svgDoc.documentElement as unknown as SVGElement;
     // The drawing keeps its own colors, so its parts need no looks.
-    const parts = Schematic.Node.Region.extract(svgElement).map(
+    const parts = Schematic.Node.Region.extract(Spec.parseDrawing(processedSVG)).map(
       ({ key, name, selectors }) => ({ key, name, selectors }),
     );
     form.set(path.data.parts, parts);

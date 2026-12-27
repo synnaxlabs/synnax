@@ -42,13 +42,33 @@ func MirrorTables() []string {
 	}
 }
 
+// WithoutTombstones returns effects less those on tombstones, and the keys of those
+// tombstones. A tombstone is no resource, so the plan of a delete lists it by the key
+// of its channel.
+func WithoutTombstones(
+	effects []gorp.DeleteEffect,
+) ([]gorp.DeleteEffect, []Key, error) {
+	var (
+		rest = make([]gorp.DeleteEffect, 0, len(effects))
+		keys []Key
+	)
+	for _, e := range effects {
+		if e.Holder.Table != tombstoneTableName {
+			rest = append(rest, e)
+			continue
+		}
+		k, err := ParseKey(e.Holder.Key)
+		if err != nil {
+			return nil, nil, err
+		}
+		keys = append(keys, k)
+	}
+	return rest, keys, nil
+}
+
 // tombstonePlace returns the place of the deleted channel of t.
 func tombstonePlace(t Tombstone) group.Sibling {
-	place := siblingOf(t.Group, t.Name)
-	if t.Project != nil {
-		place.Project = *t.Project
-	}
-	return place
+	return placeOf(Channel{Name: t.Name, Group: t.Group, Project: t.Project})
 }
 
 type tombstones struct {
@@ -76,7 +96,7 @@ func openTombstones(
 			gorp.KeyReferenceConfig[Key, *Tombstone, group.Key]{
 				Name:     "group",
 				Table:    "group",
-				OnDelete: gorp.Restrict,
+				OnDelete: gorp.Cascade,
 				Kind:     gorp.Place,
 				Targets: func(t *Tombstone) []group.Key {
 					if t.Group == nil {
@@ -143,13 +163,15 @@ func (t *tombstones) write(
 	_ []gorp.Dependent,
 ) error {
 	if err := t.table.NewDelete().
-		Where(t.places.Filter(siblingOf(c.Group, c.Name))).
+		Where(t.places.Filter(placeOf(*c))).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	return t.table.NewCreate().
-		Entry(&Tombstone{Key: c.Key(), Name: c.Name, Group: c.Group}).
-		Exec(ctx, tx)
+	dead := Tombstone{Key: c.Key(), Name: c.Name, Group: c.Group}
+	if c.Group == nil {
+		dead.Project = c.Project
+	}
+	return t.table.NewCreate().Entry(&dead).Exec(ctx, tx)
 }
 
 // Tombstones returns the tombstones of the channels deleted from groups, as seen by
@@ -207,7 +229,7 @@ func (s *Service) Replaced(
 	var places []group.Sibling
 	for _, c := range deleted {
 		if held.Contains(c.Key()) {
-			places = append(places, siblingOf(c.Group, c.Name))
+			places = append(places, placeOf(c))
 		}
 	}
 	if len(places) == 0 {
@@ -290,7 +312,7 @@ func (s *Service) tombstoneMoves(
 	targets := make([]group.Sibling, len(dead))
 	names := make([]Name, len(dead))
 	for i, t := range dead {
-		targets[i] = folders.placeOf(t.Group, t.Name)
+		targets[i] = folders.moved(tombstonePlace(t))
 		names[i] = t.Name
 	}
 	var live []Channel
@@ -302,7 +324,7 @@ func (s *Service) tombstoneMoves(
 	}
 	taken := make(set.Set[group.Sibling], len(live)+len(dead))
 	for _, c := range live {
-		taken.Add(folders.placeOf(c.Group, c.Name))
+		taken.Add(folders.moved(placeOf(c)))
 	}
 	var waiting []Tombstone
 	if err = gorp.BindValues(s.tombstones.table.NewRetrieve().
@@ -361,15 +383,14 @@ func movedFolders(
 	return folders, nil
 }
 
-// placeOf returns the place of the member named name of the folder g after the moves.
-func (m folderMoves) placeOf(g *group.Key, name string) group.Sibling {
-	if g != nil {
-		if place, ok := m[*g]; ok {
-			place.Name = name
-			return place
-		}
+// moved returns the place that a channel or a tombstone at place has after the moves.
+func (m folderMoves) moved(place group.Sibling) group.Sibling {
+	to, ok := m[place.Parent]
+	if !ok {
+		return place
 	}
-	return siblingOf(g, name)
+	to.Name = place.Name
+	return to
 }
 
 // Heal heals the channels with keys at their current paths, as a create does, in the
@@ -452,7 +473,7 @@ func (w Writer) takenTombstones(
 		dead, found, err := w.svc.tombstones.places.Key(
 			ctx,
 			w.tx,
-			siblingOf(c.Group, c.Name),
+			placeOf(c),
 		)
 		if err != nil {
 			return nil, err
@@ -492,9 +513,10 @@ type Heal struct {
 }
 
 // Heals returns the heals that Writer.Heal makes after each channel in moves moves to
-// the folder that it maps to, or out of any folder for nil, and each channel in renames
-// takes the name that it maps to, as snap sees them, sorted by tombstone key. A channel
-// that keeps its path heals nothing. Until Service.Heal runs, Heals returns none.
+// the folder that it maps to, or for nil out of any folder to the top of its tree, and
+// each channel in renames takes the name that it maps to, as snap sees them, sorted by
+// tombstone key. A channel that keeps its place heals nothing. Until Service.Heal runs,
+// Heals returns none.
 func (s *Service) Heals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -571,16 +593,15 @@ func (s *Service) arrivals(
 	}
 	arrivals := make(map[group.Sibling]Key, len(changing))
 	for _, c := range changing {
-		g, moved := moves[c.Key()]
-		if !moved {
-			g = c.Group
+		from := placeOf(c)
+		if g, ok := moves[c.Key()]; ok {
+			c.Group = g
 		}
-		name := c.Name
 		if n, ok := renames[c.Key()]; ok {
-			name = normalizeName(n)
+			c.Name = normalizeName(n)
 		}
-		if name != c.Name || !sameGroup(c.Group, g) {
-			arrivals[siblingOf(g, name)] = c.Key()
+		if to := placeOf(c); to != from {
+			arrivals[to] = c.Key()
 		}
 	}
 	return arrivals, nil

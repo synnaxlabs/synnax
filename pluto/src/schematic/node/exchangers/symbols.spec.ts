@@ -10,9 +10,9 @@
 import type { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
-import { COIL_MIN_SCALE } from "@/schematic/assembly/geometry";
 import { Node } from "@/schematic/node";
 import { Exchangers } from "@/schematic/node/exchangers";
+import { Coil } from "@/schematic/node/vessels/coil";
 import { handleOf, parseDrawing, sizedOf, specOf } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
@@ -134,7 +134,7 @@ describe("Exchangers", () => {
     expect((right - outlet) * 0.5).toBeCloseTo(1);
   });
 
-  it.each([COIL_MIN_SCALE, 0.35, 0.6, 1, 1.5, 2])(
+  it.each([Coil.MIN_SCALE, 0.35, 0.6, 1, 1.5, 2])(
     "should hold the coil ports fixed and separate every turn at scale %d",
     (scale) => {
       const ports = coil({ scale }).handles;
@@ -205,7 +205,7 @@ describe("Exchangers", () => {
     expect(path).not.toContain("NaN");
   });
 
-  it.each([COIL_MIN_SCALE, 0.35, 0.6, 1, 1.5, 2])(
+  it.each([Coil.MIN_SCALE, 0.35, 0.6, 1, 1.5, 2])(
     "should keep the winding inside its frame and its turns separate at scale %d",
     (scale) => {
       const ports = coil({ scale }).handles;

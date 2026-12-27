@@ -1,0 +1,50 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package labjack
+
+import (
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+)
+
+// readPoints returns the port that c reads each channel from.
+func readPoints(c *ReadConfig) []config.Point {
+	dev := config.DeviceID(c.Device, device.ResourceID)
+	return lo.FilterMap(c.Channels, func(ch ReadChannel, _ int) (config.Point, bool) {
+		if ch.Variant == nil {
+			return config.Point{}, false
+		}
+		base := ch.Base()
+		return config.Point{
+			Channel:  base.Channel,
+			Device:   dev,
+			Address:  base.Port,
+			Disabled: base.Disabled,
+		}, true
+	})
+}
+
+// writePoints returns the port that c drives with the command channel of each entry and
+// reports on its state channel.
+func writePoints(c *WriteConfig) []config.Point {
+	dev := config.DeviceID(c.Device, device.ResourceID)
+	return lo.FlatMap(c.Channels, func(ch WriteChannel, _ int) []config.Point {
+		if ch.Variant == nil {
+			return nil
+		}
+		base := ch.Base()
+		return config.CommandPoints(base.CmdChannel, base.StateChannel, config.Point{
+			Device:   dev,
+			Address:  base.Port,
+			Disabled: base.Disabled,
+		})
+	})
+}

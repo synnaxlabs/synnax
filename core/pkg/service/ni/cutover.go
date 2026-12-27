@@ -156,6 +156,25 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 		props[i].ResourceName = cmp.Or(props[i].ResourceName, d.Key)
 		decoded[i] = true
 	}
+	if err := c.moveRows(ctx, rows, props, decoded); err != nil {
+		return err
+	}
+	for _, d := range rows {
+		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveRows moves each of rows that decoded marks, whose properties props holds. The
+// chassis move first, since a module names its chassis.
+func (c cutover) moveRows(
+	ctx context.Context,
+	rows []legacy.Device,
+	props []legacyProperties,
+	decoded []bool,
+) error {
 	for i, d := range rows {
 		if decoded[i] && props[i].IsChassis {
 			if err := c.moveChassis(ctx, d, props[i]); err != nil {
@@ -168,11 +187,6 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			if err := c.moveDevice(ctx, d, props[i]); err != nil {
 				return err
 			}
-		}
-	}
-	for _, d := range rows {
-		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
-			return err
 		}
 	}
 	return nil
@@ -204,18 +218,9 @@ func (c cutover) moveChassis(
 	if err := next.Validate(); err != nil {
 		return c.drop(ctx, d, err.Error())
 	}
-	// Simulated hardware matches by resource name only on its own rack.
-	match := chassis.MatchSerials(next.Serial)
-	if next.Serial == "" {
-		match = chassis.And(
-			chassis.MatchResourceNames(next.ResourceName),
-			chassis.MatchRacks(next.Rack),
-			chassis.MatchSerials(""),
-		)
-	}
 	var found []chassis.Chassis
 	if err := c.svc.Chassis.NewRetrieve().
-		Where(match).
+		Where(matchChassis(next)).
 		Entries(&found).
 		Exec(ctx, c.tx); err != nil {
 		return err
@@ -254,6 +259,19 @@ func (c cutover) moveChassis(
 	c.moved.Add(next.Key)
 	return legacy.CarryStatus[chassis.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
+	)
+}
+
+// matchChassis matches the stored chassis that is the same hardware as c. Simulated
+// hardware has no serial, and matches by resource name only on its own rack.
+func matchChassis(c chassis.Chassis) chassis.Filter {
+	if c.Serial != "" {
+		return chassis.MatchSerials(c.Serial)
+	}
+	return chassis.And(
+		chassis.MatchResourceNames(c.ResourceName),
+		chassis.MatchRacks(c.Rack),
+		chassis.MatchSerials(""),
 	)
 }
 

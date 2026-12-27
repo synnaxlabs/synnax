@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -254,11 +255,11 @@ type Service struct {
 }
 
 // checkedRoot builds the production analysis root: the STL, status, and ranges modules,
-// the Core channel resolver, and the user modules below Arcs that the Arc with base,
-// which the root compiles, sees. The root looks up channels and modules in snap and
-// records each lookup in lookups. A root resolves each channel name and module the same
-// way for its lifetime, so build one per compile. The returned guard checks the bare
-// names of the text for the kept channels, the lists of the Arc (resolver.BareGuard).
+// and the channels and the user modules below Arcs that the Arc with base, which the
+// root compiles, sees. The root looks up channels and modules in snap and records each
+// lookup in lookups. A root resolves each channel name and module the same way for its
+// lifetime, so build one per compile. The returned guard checks the bare names of the
+// text for the kept channels, the lists of the Arc (resolver.BareGuard).
 func (s *Service) checkedRoot(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -266,7 +267,9 @@ func (s *Service) checkedRoot(
 	base Base,
 ) (*symbol.Symbol, *resolver.BareGuard, error) {
 	channels := readOnlyTimes{
-		Resolver:     resolver.NewChecked(s.cfg.Channel, snap, lookups),
+		Resolver: resolver.NewChecked(
+			s.cfg.Channel, snap, base.Project, lookups,
+		),
 		calculations: s.cfg.Calculation,
 		snap:         snap,
 	}
@@ -448,24 +451,41 @@ func projectChanged(_ context.Context, c gorp.Commit) (struct{}, bool) {
 
 // newLSPRoot builds a root that reads the DB with no snapshot, since the LSP analyzes
 // outside any scope the Core holds. It hides the records that allowed rejects and the
-// modules of every project.
+// channels and modules of every project.
 func (s *Service) newLSPRoot(
 	allowed func(context.Context) (func(resource.ID) bool, error),
 ) *symbol.Symbol {
-	access := s.newReadAccess(allowed)
-	return s.lspRoot(access, access.channels, nil)
+	access := newReadAccess(allowed)
+	channels := s.lspChannels(access, nil)
+	return s.lspRoot(access, channels, channels, nil)
+}
+
+// lspChannels returns a resolver of the channels that access allows and that a program
+// of the project reader can name.
+func (s *Service) lspChannels(
+	access *readAccess,
+	reader *project.Key,
+) arc.SymbolResolver {
+	return resolver.NewConsistent(readOnlyTimes{
+		Resolver: resolver.NewSubject(
+			s.cfg.Channel, s.cfg.DB, reader, access.predicate,
+		),
+		calculations: s.cfg.Calculation,
+		snap:         s.cfg.DB,
+	})
 }
 
 // lspRoot builds the root of an LSP analysis for access, which resolves channel names
-// with channels and sees the modules that a program of the project reader sees.
+// with channels, and those of each module that it imports with modules, and sees the
+// modules that a program of the project reader sees.
 func (s *Service) lspRoot(
 	access *readAccess,
-	channels symbol.Resolver,
+	channels, modules symbol.Resolver,
 	reader *project.Key,
 ) *symbol.Symbol {
 	return s.newRoot(
 		channels,
-		access.channels,
+		modules,
 		s.moduleSource(s.cfg.DB, reader, access.readable()),
 		s.modulePaths(reader, access.allows),
 		false,
@@ -475,20 +495,23 @@ func (s *Service) lspRoot(
 // newDocumentRoot builds the root and the check of each analysis of the document at
 // doc. When doc names a stored Arc, or the output channel of a calculation, that the
 // subject can retrieve, the check refuses what the stored compile refuses
-// (resolver.BareGuard), and the root of an Arc sees the modules that the Arc sees. Any
-// other document gets the root of newLSPRoot and no check.
+// (resolver.BareGuard), and the root sees the channels and modules that the record
+// sees. When doc names a project or a channel folder that the subject can retrieve, the
+// root sees what a new record there sees. Any other document gets the root of
+// newLSPRoot and no check.
 func (s *Service) newDocumentRoot(
 	ctx context.Context,
 	allowed func(context.Context) (func(resource.ID) bool, error),
 	doc uri.URI,
 ) (*symbol.Symbol, lsp.Check, error) {
-	access := s.newReadAccess(allowed)
+	access := newReadAccess(allowed)
 	edited, ok, err := s.retrieveEdited(ctx, access, doc)
 	if err != nil {
 		return nil, nil, err
 	}
+	channels := s.lspChannels(access, edited.project)
 	if !ok {
-		return s.lspRoot(access, access.channels, nil), nil, nil
+		return s.lspRoot(access, channels, channels, nil), nil, nil
 	}
 	predicate, err := access.predicate(ctx)
 	if err != nil {
@@ -499,29 +522,30 @@ func (s *Service) newDocumentRoot(
 		s.cfg.Channel,
 		s.cfg.DB,
 		new(resolver.Lookups),
-		access.channels,
+		channels,
 		edited.kept,
 		predicate,
 	)
 	if err != nil {
 		return nil, nil, err
 	}
-	root := s.lspRoot(access, guard, edited.project)
+	root := s.lspRoot(access, guard, channels, edited.project)
 	guard.Bind(root)
 	return root, guard.Check, nil
 }
 
 // edited is what the analysis of a document reads from the stored record that the
-// document edits.
+// document edits, or from the place of a new record.
 type edited struct {
 	// kept holds the channels that the last compile of the record used.
 	kept []channel.Key
-	// project is the project of an Arc.
+	// project is the project of an Arc, of the output of a calculation, or of the
+	// place.
 	project *project.Key
 }
 
-// retrieveEdited returns the record that the document at doc edits, and false when doc
-// names no record that access allows.
+// retrieveEdited returns the record that the document at doc edits, or the place of the
+// new record that it is for, and false when doc names nothing that access allows.
 func (s *Service) retrieveEdited(
 	ctx context.Context,
 	access *readAccess,
@@ -541,7 +565,35 @@ func (s *Service) retrieveEdited(
 			return s.retrieveEditedCalculation(ctx, access, key)
 		}
 	}
+	if id.Type == resource.TypeProject || id.Type == resource.TypeGroup {
+		if key, err := resource.ParseUUIDKey(id); err == nil {
+			return s.retrieveEditedPlace(ctx, access, id, key)
+		}
+	}
 	return edited{}, false, nil
+}
+
+// retrieveEditedPlace returns the project of a new channel in place, the project or
+// folder with key. It returns false when access refuses place, or when no channel can
+// be there.
+func (s *Service) retrieveEditedPlace(
+	ctx context.Context,
+	access *readAccess,
+	place resource.ID,
+	key uuid.UUID,
+) (edited, bool, error) {
+	allowed, err := access.allows(ctx, place)
+	if err != nil || !allowed {
+		return edited{}, false, err
+	}
+	if place.Type == resource.TypeProject {
+		return edited{project: &key}, true, nil
+	}
+	p, err := project.GroupProject(ctx, s.cfg.DB, &key, resource.TypeChannel)
+	if errors.Is(err, validate.ErrValidation) {
+		return edited{}, false, nil
+	}
+	return edited{project: p}, err == nil, err
 }
 
 // documentResource returns the resource that the document at doc edits, which the first
@@ -580,8 +632,8 @@ func (s *Service) retrieveEditedArc(
 }
 
 // retrieveEditedCalculation returns the reads of the calculation whose output is the
-// channel with key, and false when access refuses a retrieve of it or no calculation
-// has that output.
+// channel with key, and the project of the output. It returns false when access refuses
+// a retrieve of it or no calculation has that output.
 func (s *Service) retrieveEditedCalculation(
 	ctx context.Context,
 	access *readAccess,
@@ -601,7 +653,14 @@ func (s *Service) retrieveEditedCalculation(
 	if _, denied := s.cfg.Calculation.Denied(calcs[0], allowed); denied {
 		return edited{}, false, nil
 	}
-	return edited{kept: calcs[0].Reads}, true, nil
+	var ch channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(output)).
+		Entry(&ch).
+		Exec(ctx, s.cfg.DB); err != nil {
+		return edited{}, false, err
+	}
+	return edited{kept: calcs[0].Reads, project: ch.Project}, true, nil
 }
 
 // readAccess reads the access of an LSP subject at the first lookup of one root.
@@ -610,21 +669,13 @@ type readAccess struct {
 	once    sync.Once
 	allowed func(resource.ID) bool
 	err     error
-	// channels resolves the channels that the subject can retrieve.
-	channels arc.SymbolResolver
 }
 
 // newReadAccess returns the readAccess of the subject whose access allowed reads.
-func (s *Service) newReadAccess(
+func newReadAccess(
 	allowed func(context.Context) (func(resource.ID) bool, error),
 ) *readAccess {
-	a := &readAccess{read: allowed}
-	a.channels = resolver.NewConsistent(readOnlyTimes{
-		Resolver:     resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
-		calculations: s.cfg.Calculation,
-		snap:         s.cfg.DB,
-	})
-	return a
+	return &readAccess{read: allowed}
 }
 
 // readable returns a filter for the Arcs that the subject can retrieve.

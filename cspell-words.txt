@@ -262,6 +262,7 @@ driftv
 dsamples
 dsymutil
 dtestutil
+dwfvabp
 DWMWA
 DWMWCP
 DWMWINDOWATTRIBUTE
@@ -308,6 +309,7 @@ fhttptestutil
 fieldtest
 findstr
 flatnonzero
+flippable
 flowmeters
 fmock
 forbidigo
@@ -434,6 +436,7 @@ ingestv
 instdir
 interleavings
 interner
+invalidf
 ioav
 iovs
 issubdtype
@@ -852,6 +855,7 @@ tailscaled
 tareable
 taskconfig
 taskkill
+tasklegacy
 taskreporter
 taskset
 tasktestutil

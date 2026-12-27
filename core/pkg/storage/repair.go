@@ -98,6 +98,7 @@ func repairAndOpen(
 	cfg LayerConfig,
 	fs xfs.FS,
 	db kv.DB,
+	backups *Backups,
 	held uint64,
 	damage error,
 ) (*cesium.DB, error) {
@@ -140,7 +141,7 @@ func repairAndOpen(
 			"repaired the time-series files, and failed to set their damaged files aside",
 		))
 	}
-	return openTS(ctx, cfg, fs, db)
+	return openTS(ctx, cfg, fs, db, backups)
 }
 
 // oldLayoutMsg says why a data directory on the old storage layout has nothing to
