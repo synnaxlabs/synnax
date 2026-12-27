@@ -40,7 +40,6 @@ export interface Content extends FC<record.Empty> {}
 
 export interface RestoreParams {
   client: Synnax;
-  project: project.Key;
   resource: resource.ID;
 }
 

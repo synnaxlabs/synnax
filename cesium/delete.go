@@ -11,52 +11,10 @@ package cesium
 
 import (
 	"context"
-	"time"
 
-	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/cesium/internal/remove"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
-
-type GCConfig struct {
-	// TryInterval is the time that the check of the converted segments waits before it
-	// tries again a cut that a claim held back.
-	//
-	// [OPTIONAL] Default: 30 seconds
-	TryInterval time.Duration
-	// Threshold is the minimum tombstone proportion of the Filesize to trigger a GC.
-	// Must be in (0, 1]. Zero takes the default, so set a small positive value instead.
-	//
-	// [OPTIONAL] Default: 0.2
-	Threshold float32
-	// Rate is the most bytes a second that the background reads of the pointer log
-	// layout take together: the rewrites of the segments that pass Threshold, and the
-	// check of the converted segments. It also limits the files that this work makes,
-	// each of which counts as 4 MiB. A file that frees space does not count.
-	//
-	// [OPTIONAL] Default: 16 MiB
-	Rate telem.Size
-}
-
-var _ config.Config[GCConfig] = GCConfig{}
-
-// Override implements config.Config.
-func (cfg GCConfig) Override(other GCConfig) GCConfig {
-	cfg.TryInterval = override.Numeric(cfg.TryInterval, other.TryInterval)
-	cfg.Threshold = override.Numeric(cfg.Threshold, other.Threshold)
-	cfg.Rate = override.Numeric(cfg.Rate, other.Rate)
-	return cfg
-}
-
-// Validate implements config.Config.
-func (cfg GCConfig) Validate() error {
-	v := validate.New()
-	v.Positive("gc_try_interval", cfg.TryInterval)
-	v.Positive("gc_threshold", cfg.Threshold)
-	v.Positive("gc_rate", cfg.Rate)
-	return v.Error()
-}
 
 // Delete deletes the channels with the given keys and skips keys with no channel. It
 // never refuses. It returns once the delete is durable, so a crash before the files go
@@ -83,12 +41,12 @@ func (cfg GCConfig) Validate() error {
 // that are not durable, or a segment of another key on it keeps it, and Delete then
 // leaves it with no error.
 func (db *DB) Delete(keys []ChannelKey) error {
-	db.guard.check()
-	if err := db.engine.writeError(); err != nil {
+	db.guard.Check()
+	if err := db.engine.WriteError(); err != nil {
 		return err
 	}
-	<-db.engine.ready
-	return deleteChannels(db.reads, keys)
+	<-db.engine.Ready
+	return remove.DeleteChannels(db.reads, keys)
 }
 
 // WaitRemoved returns nil once the removal by Run ended for each key of keys. It
@@ -104,7 +62,7 @@ func (db *DB) Delete(keys []ChannelKey) error {
 // returns an error when Run returns before the removals end, and ctx.Err() when ctx
 // ends.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
-	return db.engine.keys.waitRemoved(ctx, keys)
+	return db.engine.Keys.WaitRemoved(ctx, keys)
 }
 
 // Clocks returns, in rising order, the clocks with no channel that the deletes of keys
@@ -126,8 +84,8 @@ func (db *DB) Clocks(
 	keys []ChannelKey,
 	tr telem.TimeRange,
 ) ([]ChannelKey, error) {
-	db.guard.check()
-	return clocksOfDelete(ctx, db.engine, keys, tr)
+	db.guard.Check()
+	return remove.ClocksOfDelete(ctx, db.engine, keys, tr)
 }
 
 // DeleteTimeRange deletes the data of the given channels in each of timeRanges. It
@@ -180,8 +138,8 @@ func (db *DB) DeleteTimeRange(
 	keys, clocks []ChannelKey,
 	timeRanges ...telem.TimeRange,
 ) error {
-	db.guard.check()
-	return deleteTimeRanges(
+	db.guard.Check()
+	return remove.DeleteTimeRanges(
 		ctx,
 		db.engine,
 		db.historyChanges.Notify,
@@ -208,6 +166,9 @@ func (db *DB) PreviewDelete(
 	keys, clocks []ChannelKey,
 	timeRanges, inside []telem.TimeRange,
 ) (DeletePreview, error) {
-	db.guard.check()
-	return previewDelete(ctx, db.reads, keys, clocks, timeRanges, inside)
+	db.guard.Check()
+	return remove.PreviewDelete(ctx, db.reads, keys, clocks, timeRanges, inside)
 }
+
+// DeletePreview is the answer of DB.PreviewDelete.
+type DeletePreview = remove.DeletePreview

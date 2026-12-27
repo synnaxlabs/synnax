@@ -98,6 +98,23 @@ func killsByKey(kills []state.Kill) map[uint32][]state.Kill {
 	return byKey
 }
 
+// KillsIn returns the kills lookup of Scan and Salvage for the part p. keys rise, and
+// chs holds the channel of each, or nil for none. The lookup returns false for a key
+// whose channel cannot hold a live record of p.
+func KillsIn(
+	p state.Part,
+	keys []uint32,
+	chs []*state.Channel,
+) func(key uint32) ([]state.Kill, bool) {
+	return func(key uint32) ([]state.Kill, bool) {
+		i, ok := slices.BinarySearch(keys, key)
+		if !ok || !chs[i].MayHold(p.ID) {
+			return nil, false
+		}
+		return chs[i].Kills, true
+	}
+}
+
 // read reads the key table of p through c, unless p has it. It returns a PartError.
 func (p *indexed) read(c *Cache) error {
 	if !p.unread {
