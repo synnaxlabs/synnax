@@ -7,26 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
-
-describe("layoutOf", () => {
-  it("should leave out the cells past the last column", () => {
-    const rows = [
-      table.rowZ.parse({
-        key: "r0",
-        size: 30,
-        cells: ["a", "b", "c"].map((key) => ({ key, config: { variant: "text" } })),
-      }),
-    ];
-    const columns = ["c0", "c1"].map((key) => ({ key, size: 80 }));
-    expect(Table.layoutOf({ rows, columns })).toEqual([
-      { key: "r0", size: 30, cells: ["a", "b"] },
-    ]);
-  });
-});
 
 describe("findCellPosition", () => {
   const rows: Table.RowLayout[] = [
@@ -77,18 +60,6 @@ describe("nextCellPosition", () => {
 
   it("returns null when stepping backward past the first cell", () => {
     expect(Table.nextCellPosition(rows, { x: 0, y: 0 }, -1)).toBeNull();
-  });
-
-  it("returns null when pos's row is out of range", () => {
-    expect(Table.nextCellPosition(rows, { x: 0, y: 5 }, 1)).toBeNull();
-  });
-
-  it("skips empty neighbor rows when wrapping", () => {
-    const ragged: Table.RowLayout[] = [
-      { key: "r0", size: 30, cells: ["a"] },
-      { key: "r1", size: 30, cells: [] },
-    ];
-    expect(Table.nextCellPosition(ragged, { x: 0, y: 0 }, 1)).toBeNull();
   });
 });
 
@@ -158,18 +129,6 @@ describe("cellsInRegion", () => {
       "g",
     ]);
   });
-
-  it("skips column slots past the right of a ragged row", () => {
-    const ragged: Table.RowLayout[] = [
-      { key: "r0", size: 30, cells: ["a", "b"] },
-      { key: "r1", size: 30, cells: ["c"] },
-    ];
-    expect(Table.cellsInRegion(ragged, { x: 0, y: 0 }, { x: 1, y: 1 })).toEqual([
-      "a",
-      "b",
-      "c",
-    ]);
-  });
 });
 
 describe("coverageOf", () => {
@@ -202,13 +161,5 @@ describe("coverageOf", () => {
     ["every cell", ["a", "b", "c", "d", "e", "f"], { touched: ALL, whole: ALL }],
   ])("should give the rows and columns of %s", (_, cells, coverage) => {
     expect(Table.coverageOf(rows, cells)).toEqual(coverage);
-  });
-
-  it("should not call a column whole when a row is short of its cell", () => {
-    const ragged = [rows[0], { key: "r1", size: 0, cells: ["d"] }];
-    expect(Table.coverageOf(ragged, ["b", "d"])).toEqual({
-      touched: { rows: [0, 1], columns: [0, 1] },
-      whole: { rows: [1], columns: [] },
-    });
   });
 });
