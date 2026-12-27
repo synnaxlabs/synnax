@@ -136,6 +136,7 @@ func (db *DB) logDelete(
 			return closedError(err)
 		}
 	}
+	db.engine.askAgain(asked)
 	if len(keys) == 0 {
 		if db.engine.keys.retry(asked) {
 			db.engine.askDelete()
@@ -225,7 +226,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			if err != nil {
 				pending.Remove(key)
 				err = removeFailedError(key, err)
-				db.engine.keys.removalEnded(key, false, false, err)
+				db.engine.removalEnded(key, false, false, err)
 				db.errorHandler(err)
 				continue
 			}
@@ -260,7 +261,11 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 	if err != nil && !stopped {
 		err = removeFailedError(key, err)
 	}
-	db.engine.keys.removalEnded(key, dropped, stopped, err)
+	for db.engine.removalEnded(key, dropped, stopped, err) {
+		if err = db.engine.dropDir(key); err != nil {
+			err = removeFailedError(key, err)
+		}
+	}
 	switch {
 	case err == nil:
 	case stopped:
