@@ -49,6 +49,7 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 		apply func(freighter.Context, upload) (impact.Plan, error)
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = uploadOf(svc.ImportPlanHandler(binder))

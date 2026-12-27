@@ -41,6 +41,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		svc    *apiimpact.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder = openRoutes(db, layer)
 	})

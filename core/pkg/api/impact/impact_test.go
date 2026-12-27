@@ -55,6 +55,7 @@ var _ = Describe("Routes", Ordered, func() {
 		apply  freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		StartRun(layer.Arc.Run)
 		var svc *apiimpact.Service

@@ -56,6 +56,7 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = ungroupPlanOf(svc.PlanHandler(binder))

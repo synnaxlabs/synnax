@@ -42,6 +42,7 @@ var _ = Describe("Kept of a delete through the routes", Ordered, func() {
 		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = planOf(svc.PlanHandler(binder))
@@ -198,6 +199,7 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = treePlanOf(svc.PlanHandler(binder))

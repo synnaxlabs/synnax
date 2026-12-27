@@ -50,6 +50,7 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 		l    log.Log
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder = openRoutes(db, layer)
 		del = svc.DeleteHandler(binder, apiproject.DeleteRequest.Records)

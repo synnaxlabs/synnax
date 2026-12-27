@@ -105,6 +105,7 @@ var _ = Describe("Imports", Ordered, func() {
 		apply    func(freighter.Context, upload) (impact.Plan, error)
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		handlers = []freighter.UnaryHandler[apiimpact.ImportFile, apiimpact.Response]{

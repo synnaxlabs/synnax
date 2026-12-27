@@ -46,6 +46,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		answer freighter.UnaryHandler[apiimpact.PlanRequest, apiimpact.Response]
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		answer = svc.PlanHandler(binder)

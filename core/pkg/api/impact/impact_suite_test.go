@@ -47,7 +47,6 @@ import (
 // node.
 func openLayer(ctx SpecContext) (*service.Layer, *gorp.DB) {
 	GinkgoHelper()
-	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	return MustOpenContext(svclayer.Open(ctx, node)), node.DB
 }

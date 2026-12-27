@@ -41,6 +41,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 		apply freighter.UnaryHandler[apiimpact.ApplyRequest, apiimpact.Response]
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = svc.PlanHandler(binder)

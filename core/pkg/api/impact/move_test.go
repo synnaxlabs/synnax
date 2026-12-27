@@ -47,6 +47,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 		applyAnswer freighter.UnaryHandler[apiimpact.ApplyRequest, apiimpact.Response]
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		answer = svc.PlanHandler(binder)
