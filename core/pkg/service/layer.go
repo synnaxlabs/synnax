@@ -1859,6 +1859,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.RBAC.Policy,
 				l.Secret,
 				l.Certificate,
+				// A chassis keeps a name that a module of it has too.
+				l.NI.Devices,
+				l.NI.Chassis,
 			),
 		),
 	}); !ok(err, nil) {

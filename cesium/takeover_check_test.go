@@ -265,61 +265,6 @@ func takeoverRecord(id uint64) crash.Record {
 	return crash.Record{ID: id, Payload: p}
 }
 
-// segments returns the names of the segment files of key in fs.
-func segments(fs xfs.FS, key cesium.ChannelKey) []string {
-	GinkgoHelper()
-	dir := strconv.FormatUint(uint64(key), 10)
-	var names []string
-	for _, info := range MustSucceed(fs.List(dir)) {
-		if strings.HasSuffix(info.Name(), ".seg") {
-			names = append(names, path.Join(dir, info.Name()))
-		}
-	}
-	return names
-}
-
-// logHoldFS holds each Sync of a log file while armed holds, until release closes. It
-// sends on entered when a Sync starts to wait.
-type logHoldFS struct {
-	xfs.FS
-	armed   *atomic.Bool
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (f logHoldFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") {
-		return file, err
-	}
-	return logHoldFile{File: file, fs: f}, nil
-}
-
-func (f logHoldFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-type logHoldFile struct {
-	xfs.File
-	fs logHoldFS
-}
-
-func (f logHoldFile) Sync() error {
-	if f.fs.armed.Load() {
-		select {
-		case f.fs.entered <- struct{}{}:
-		default:
-		}
-		<-f.fs.release
-	}
-	return f.File.Sync()
-}
-
 // Each entry holds on the pointer log when each session takes over the open segments of
 // the session before it. Reads check no segment byte by default, so the corruption
 // profiles and Mixed, whose read faults can give back a wrong block, are left out.
@@ -661,7 +606,7 @@ var _ = Describe("Takeover check", func() {
 		open := func(ctx context.Context) *takeoverEngine {
 			GinkgoHelper()
 			failing = &atomic.Bool{}
-			fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
+			fs := failWhile(xfs.NewMem(), segmentSync, failing, syscall.EIO)
 			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable))
 			DeferCleanup(e.Close)
 			return e
@@ -699,7 +644,7 @@ var _ = Describe("Takeover check", func() {
 				})
 			}
 			failing = &atomic.Bool{}
-			fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
+			fs := failWhile(xfs.NewMem(), segmentSync, failing, syscall.EIO)
 			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
 			DeferCleanup(e.Close)
 			Expect(session(ctx, e.db, takeoverRecord(1))).To(Succeed())
@@ -752,7 +697,7 @@ var _ = Describe("Takeover check", func() {
 				return cesium.WithFileSizeCap(telem.Megabyte)
 			}
 			failing = &atomic.Bool{}
-			fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
+			fs := failWhile(xfs.NewMem(), segmentSync, failing, syscall.EIO)
 			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, capped, opts))
 			DeferCleanup(e.Close)
 			text := strings.Repeat("x", 100_000)
@@ -824,7 +769,7 @@ var _ = Describe("Takeover check", func() {
 					return cesium.WithFileSizeCap(telem.Megabyte)
 				}
 				failing = &atomic.Bool{}
-				fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
+				fs := failWhile(xfs.NewMem(), segmentSync, failing, syscall.EIO)
 				e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, capped))
 				DeferCleanup(e.Close)
 				text := strings.Repeat("x", 100_000)
@@ -916,17 +861,7 @@ var _ = Describe("Takeover check", func() {
 
 	It("Should refuse a writer on the clock while the session before it closes, then "+
 		"take over its segments", func(ctx SpecContext) {
-		var (
-			armed   atomic.Bool
-			entered = make(chan struct{}, 1)
-			release = make(chan struct{})
-		)
-		fs := logHoldFS{
-			FS:      xfs.NewMem(),
-			armed:   &armed,
-			entered: entered,
-			release: release,
-		}
+		fs := fstestutil.Intercept(xfs.NewMem())
 		e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable))
 		DeferCleanup(e.Close)
 		first, second := takeoverRecord(1), takeoverRecord(2)
@@ -939,20 +874,10 @@ var _ = Describe("Takeover check", func() {
 		}))
 		MustSucceed2(w.Write(ctx, takeoverFrame(start, first.Payload), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		armed.Store(true)
-		// A failure below still frees the held log sync, so the close of w and the
-		// cleanup of e end.
-		var unhold sync.Once
-		free := func() {
-			unhold.Do(func() {
-				armed.Store(false)
-				close(release)
-			})
-		}
-		DeferCleanup(free)
+		hold := fs.Hold(logSync)
 		closed := make(chan error, 1)
 		go func() { closed <- w.Close(ctx) }()
-		Eventually(entered).Should(Receive())
+		Eventually(hold.Held).Should(BeClosed())
 		opened := make(chan error, 1)
 		go func() {
 			defer GinkgoRecover()
@@ -969,7 +894,7 @@ var _ = Describe("Takeover check", func() {
 		}()
 		var err error
 		Eventually(opened).Should(Receive(&err))
-		free()
+		hold.Release()
 		held := telem.TimeRange{Start: 2 * telem.SecondTS, End: telem.TimeStampMax}
 		Expect(err).To(SatisfyAll(
 			MatchError(MatchRegexp(`^writer of key 1[123] starting at 2000000000 `+

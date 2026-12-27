@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { control, DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { calculation } from "@/calculation";
@@ -455,7 +456,7 @@ describe("Channel", () => {
       const rack = await client.racks.create({ name: "test" });
       const device = await client.modbus.servers.create({
         rack: rack.key,
-        name: "plc",
+        name: uniqueName("plc"),
         connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({

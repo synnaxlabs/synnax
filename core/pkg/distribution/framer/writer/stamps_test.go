@@ -34,7 +34,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 		source, data cesium.ChannelKey
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		source = db.createStored(ctx, telem.Int64T)
 		data = db.createStored(ctx, telem.Int64T)
 	})

@@ -112,7 +112,7 @@ export const INITIAL_CONNECTIONS: Record<
 export const INITIAL_VALUES: FormValues = {
   key: "",
   rack: 0,
-  name: "Modbus server",
+  name: "",
   connection: INITIAL_CONNECTIONS.tcp,
   requestPolicy: modbus.server.requestPolicyZ.parse({}),
 };

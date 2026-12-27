@@ -315,6 +315,14 @@ export interface CreateResultSelector<
   ): UseResult<ExtendedQuery, Selected>;
 }
 
+/**
+ * Returns a function that reads the live cached answer when it is called, or undefined
+ * while the cache holds none. The caller does not render again when the answer changes.
+ */
+export interface UseRead<Query extends query.Params, Data extends query.Data> {
+  (query: Query): () => Data | undefined;
+}
+
 export interface CreateRetrieveReturn<
   Query extends query.Params,
   Data extends state.State,
@@ -325,6 +333,7 @@ export interface CreateRetrieveReturn<
   useInvalidate: UseInvalidate<Query>;
   useRefresh: UseRefresh<Query>;
   useTombstone: UseTombstone<Query>;
+  useRead: UseRead<Query, Data>;
   createSelector: CreateSelector<Query, Data>;
   createResultSelector: CreateResultSelector<Query, Data>;
 }
@@ -617,6 +626,21 @@ const useTombstone = <Query extends query.Params, Data extends query.Data>(
   return Deleted.matches<Data>(cached) ? tombstoneOf(cached.corpse) : null;
 };
 
+const useRead = <Query extends query.Params, Data extends query.Data>(
+  { name, getCached, normalizeQuery }: Context<Query, Data>,
+  query: Query,
+): (() => Data | undefined) => {
+  const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
+  const client = Synnax.use();
+  if (getCached == null)
+    throw new UnexpectedError(`Cannot read ${name}: no getCached defined.`);
+  return () => {
+    if (client == null) return undefined;
+    const cached = getCached({ client, query: memoQuery });
+    return isLive<Data>(cached) ? cached : undefined;
+  };
+};
+
 const createSelector = <
   Query extends query.Params,
   Data extends query.Data,
@@ -827,6 +851,7 @@ export const createRetrieve = <Query extends query.Params, Data extends query.Da
       useInvalidate<Query, Data>(locals, createParams.normalizeQuery),
     useRefresh: () => useRefresh<Query, Data>(context),
     useTombstone: (query: Query) => useTombstone(context, query),
+    useRead: (query: Query) => useRead(context, query),
     createSelector: <Selected, ExtendedQuery extends Query = Query>(
       select: Select<Data, ExtendedQuery, Selected>,
       equal?: (a: Selected, b: Selected) => boolean,

@@ -37,6 +37,15 @@ import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
+const createChannel = async (): Promise<channel.Key> => {
+  const { key } = await client.channels.create({
+    name: `control_${uuid.create()}`,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
+  return key;
+};
+
 describe("Schematic editing", () => {
   beforeAll(async () => {
     // A menu here draws each item 75 px tall, so the page is tall enough for it.
@@ -44,15 +53,6 @@ describe("Schematic editing", () => {
   });
 
   describe("live values", () => {
-    const createChannel = async (): Promise<channel.Key> => {
-      const { key } = await client.channels.create({
-        name: `live_${uuid.create().replaceAll("-", "_")}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      return key;
-    };
-
     interface Drawn {
       texts: Record<string, xy.XY>;
       rects: box.Box[];
@@ -235,14 +235,6 @@ describe("Schematic editing", () => {
   });
 
   describe("control icon", () => {
-    const createChannel = async (): Promise<channel.Key> => {
-      const { key } = await client.channels.create({
-        name: `control_icon_${uuid.create()}`,
-        dataType: DataType.FLOAT64,
-        virtual: true,
-      });
-      return key;
-    };
     const boxIn = (node: string, selector: string): box.Box =>
       box.construct(query(`.react-flow__node[data-id="${node}"] ${selector}`));
 

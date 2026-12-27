@@ -89,7 +89,7 @@ var _ = Describe("Environment scan", func() {
 		var e environment.Environment
 		e.SetDefaults()
 		e.Rack = rackKey
-		e.Name = "Production"
+		e.Name = "Production " + uuid.New().String()
 		e.Address = addr
 		e.Transport = environment.Transport{Variant: environment.PlaintextTransport{}}
 		e.APIKey = new(createAPIKey(ctx, key))
@@ -139,7 +139,7 @@ var _ = Describe("Environment scan", func() {
 		start(ctx)
 		stat := eventualStatus(ctx, e, status.VariantSuccess)
 		Expect(stat.Message).To(Equal("Connected to Sift"))
-		Expect(stat.Name).To(Equal("Production"))
+		Expect(stat.Name).To(Equal(e.Name))
 		Expect(stat.Details).To(Equal(environment.StatusDetails{
 			Rack:        rackKey,
 			Environment: e.Key,
