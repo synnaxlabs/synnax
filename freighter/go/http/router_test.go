@@ -1008,6 +1008,25 @@ var _ = Describe("ConnContext", func() {
 	)
 })
 
+var _ = Describe("TLSConn", func() {
+	var plain net.Conn
+	BeforeEach(func() {
+		plain, _ = net.Pipe()
+		DeferCleanup(plain.Close)
+	})
+	It("should find the TLS connection under a wrapped connection", func() {
+		want := tls.Server(plain, &tls.Config{})
+		Expect(MustBeOK(fhttp.TLSConn(want))).To(BeIdenticalTo(want))
+		wrapped := netConn{Conn: &cmux.MuxConn{Conn: netConn{Conn: want}}}
+		Expect(MustBeOK(fhttp.TLSConn(wrapped))).To(BeIdenticalTo(want))
+	})
+	It("should find none under a plain connection", func() {
+		got, ok := fhttp.TLSConn(netConn{Conn: plain})
+		Expect(ok).To(BeFalse())
+		Expect(got).To(BeNil())
+	})
+})
+
 var _ = Describe("Router.Run", func() {
 	// newEchoRouter returns a router with an echo stream server at /stream, whose
 	// handler sends each ctx it runs on to handled.

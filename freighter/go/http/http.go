@@ -43,6 +43,7 @@ const (
 	headerContentType          = "Content-Type"
 	headerCookie               = "Cookie"
 	headerHost                 = "Host"
+	headerOrigin               = "Origin"
 	headerSecWebSocketProtocol = "Sec-WebSocket-Protocol"
 )
 
@@ -89,12 +90,13 @@ func parseRequest(
 	if cookies := r.Header.Values(headerCookie); len(cookies) > 1 {
 		ctx.Params[headerCookie] = strings.Join(cookies, "; ")
 	}
-	// A page picks its query string but not every header, such as Origin, so a query
-	// param never replaces a header the request carries.
+	// A page picks its query string but not every header, so a query param never
+	// replaces a header the request carries, and never sets one that only the browser
+	// can.
 	if r.URL.RawQuery != "" {
 		for k, v := range r.URL.Query() {
 			name, ok := strings.CutPrefix(k, freighterCtxPrefix)
-			if !ok || len(v) == 0 {
+			if !ok || len(v) == 0 || setByBrowser(name) {
 				continue
 			}
 			if _, set := ctx.Params[http.CanonicalHeaderKey(name)]; !set {
@@ -109,6 +111,12 @@ func parseRequest(
 		}
 	}
 	return ctx
+}
+
+// setByBrowser reports whether name is a header that says which page sent a request.
+func setByBrowser(name string) bool {
+	name = http.CanonicalHeaderKey(name)
+	return name == headerOrigin || strings.HasPrefix(name, "Sec-Fetch-")
 }
 
 // requestSecurityInfo reads the TLS state of the connection that carries r.
@@ -136,16 +144,25 @@ type tlsConnKey struct{}
 // multiplexer cannot tell that the request came over TLS. It also unwraps a connection
 // that has a NetConn method, as *tls.Conn does.
 func ConnContext(ctx context.Context, conn net.Conn) context.Context {
+	if c, ok := TLSConn(conn); ok {
+		return context.WithValue(ctx, tlsConnKey{}, c)
+	}
+	return ctx
+}
+
+// TLSConn returns the TLS connection under conn, which ConnContext keeps, or false when
+// there is none.
+func TLSConn(conn net.Conn) (*tls.Conn, bool) {
 	for {
 		switch c := conn.(type) {
 		case *tls.Conn:
-			return context.WithValue(ctx, tlsConnKey{}, c)
+			return c, true
 		case *cmux.MuxConn:
 			conn = c.Conn
 		case interface{ NetConn() net.Conn }:
 			conn = c.NetConn()
 		default:
-			return ctx
+			return nil, false
 		}
 	}
 }

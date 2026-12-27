@@ -55,7 +55,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func openLicensed(ctx SpecContext, creds auth.Credentials) *fhttp.Router {
+func openLicensed(
+	ctx SpecContext,
+	creds auth.Credentials,
+) (*api.Layer, *service.Layer) {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	signer := svctestutil.NewSigner()
@@ -74,13 +77,16 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fhttp.Router {
 		SecretsKey:         secret.NewEncryptionKey(),
 		WeakPasswordHashes: new(true),
 	}))
-	errs := api.NewErrorCodec()
-	layer := MustSucceed(api.NewLayer(api.LayerConfig{
+	return MustSucceed(api.NewLayer(api.LayerConfig{
 		Service:      svc,
 		Distribution: node.Layer,
-		Errors:       errs,
-	}))
-	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
+		Errors:       api.NewErrorCodec(),
+	})), svc
+}
+
+func bindRouter(layer *api.Layer) *fhttp.Router {
+	GinkgoHelper()
+	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: layer.Errors()}))
 	thttp.Bind(layer, router)
 	return router
 }
@@ -697,6 +703,88 @@ var _ = Describe("HTTP", func() {
 		}
 
 		DescribeTable(
+			"Should put each route but these behind",
+			func(token func() string, code string, open ...string) {
+				StartRun(app.Run)
+				srv := httptest.NewServer(app)
+				DeferCleanup(srv.Close)
+				headers := http.Header{}
+				headers.Set("Content-Type", "application/json")
+				if tk := token(); tk != "" {
+					headers.Set("Authorization", "Bearer "+tk)
+				}
+				// refusal returns the type of the error of a request that no handler
+				// can decode, so only a middleware can refuse it for another reason.
+				refusal := func(method, path string) string {
+					GinkgoHelper()
+					if method == http.MethodGet {
+						conn, _ := MustSucceed2(fhttptestutil.Dial(
+							context.Background(),
+							websocket.DefaultDialer,
+							"ws"+strings.TrimPrefix(srv.URL, "http")+path,
+							headers,
+						))
+						_, data := MustSucceed2(conn.ReadMessage())
+						Expect(conn.Close()).To(Succeed())
+						var msg fhttp.WSMessage[struct{}]
+						Expect(json.Unmarshal(data, &msg)).To(Succeed())
+						return msg.Err.Type
+					}
+					req := httptest.NewRequest(method, path, strings.NewReader("!"))
+					req.Header = headers.Clone()
+					res := httptestutil.Serve(app, req)
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest), path)
+					var pld errors.Payload
+					Expect(json.Unmarshal(res.Body, &pld)).To(Succeed(), path)
+					return pld.Type
+				}
+				patterns, ok := app.Report()["routes"].([]string)
+				Expect(ok).To(BeTrue())
+				Expect(patterns).ToNot(BeEmpty())
+				Expect(lo.Reject(patterns, func(pattern string, _ int) bool {
+					method, path, ok := strings.Cut(pattern, " ")
+					Expect(ok).To(BeTrue(), pattern)
+					return refusal(method, path) == code
+				})).To(ConsistOf(open))
+			},
+			Entry(
+				"the login",
+				func() string { return "" },
+				"sy.auth.missing_credentials",
+				"POST /api/v1/auth/methods",
+				"POST /api/v1/auth/session/create",
+				"POST /api/v1/auth/oidc/invite/redeem",
+				"POST /api/v1/auth/oidc/invite/redeem-password",
+				"POST /api/v1/connectivity/check",
+			),
+			Entry(
+				"the license",
+				func() string { return logIn() },
+				"sy.license.missing",
+				"POST /api/v1/auth/methods",
+				"POST /api/v1/auth/session/create",
+				"POST /api/v1/auth/oidc/invite/redeem",
+				"POST /api/v1/auth/oidc/invite/redeem-password",
+				"POST /api/v1/connectivity/check",
+				"POST /api/v1/auth/session/renew",
+				"POST /api/v1/auth/session/retrieve",
+				"POST /api/v1/auth/session/delete",
+				"POST /api/v1/auth/api-key/rotate",
+				"POST /api/v1/auth/password/set",
+				"POST /api/v1/license/retrieve",
+				"POST /api/v1/license/activate",
+				"POST /api/v1/license/deactivate",
+				"POST /api/v1/installation/retrieve",
+				"POST /api/v1/installation/log/retrieve",
+				"POST /api/v1/installation/support-file",
+				"POST /api/v1/installation/restart",
+				"POST /api/v1/installation/update",
+				"POST /api/v1/installation/update/resume",
+				"POST /api/v1/installation/update/cancel",
+			),
+		)
+
+		DescribeTable(
 			"Should reject a MessagePack request",
 			func(path string) {
 				req := httptest.NewRequest(
@@ -866,7 +954,19 @@ var _ = Describe("HTTP", func() {
 	Describe("Session cookie", func() {
 		var app *fhttp.Router
 		creds := auth.Credentials{Username: "root", Password: "root"}
-		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
+		BeforeEach(func(ctx SpecContext) {
+			layer, svc := openLicensed(ctx, creds)
+			app = MustSucceed(
+				fhttp.NewRouter(fhttp.RouterConfig{Errors: layer.Errors()}),
+			)
+			raw := app.NewRawServer("/api/v1/raw")
+			raw.BindHandler(func(_ http.ResponseWriter, r *http.Request) error {
+				apiauth.GetSession(r.Context())
+				return nil
+			})
+			thttp.Bind(layer, app)
+			raw.Use(apiauth.Middleware(svc.Auth))
+		})
 		post := func(path string, headers map[string]string, body any) httptestutil.Response {
 			GinkgoHelper()
 			return postJSON(app, path, headers, body)
@@ -974,6 +1074,88 @@ var _ = Describe("HTTP", func() {
 				"http://localhost:9091",
 			),
 		)
+		It("Should refuse a cookie that a page on another port sent with no origin",
+			func() {
+				headers := withCookie(
+					"localhost:9090",
+					loginWithCookie("localhost:9090"),
+				)
+				headers["Sec-Fetch-Site"] = "same-site"
+				res := post("/api/v1/auth/session/renew", headers, struct{}{})
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(string(res.Body)).To(ContainSubstring("sy.auth.access_denied"))
+			},
+		)
+		Describe("Raw route", func() {
+			BeforeEach(func() { StartRun(app.Run) })
+			send := func(
+				method, query string,
+				headers map[string]string,
+			) httptestutil.Response {
+				req := httptest.NewRequest(method, "/api/v1/raw"+query, nil)
+				for k, v := range headers {
+					req.Header.Set(k, v)
+				}
+				req.Host = "localhost:9090"
+				return httptestutil.Serve(app, req)
+			}
+			DescribeTable(
+				"Should take a cookie only from a page of the Core",
+				func(method, query, origin, site string, allowed bool) {
+					headers := withCookie(
+						"localhost:9090",
+						loginWithCookie("localhost:9090"),
+					)
+					if origin != "" {
+						headers["Origin"] = origin
+					}
+					if site != "" {
+						headers["Sec-Fetch-Site"] = site
+					}
+					res := send(method, query, headers)
+					if allowed {
+						Expect(
+							res.StatusCode,
+						).To(Equal(http.StatusOK), string(res.Body))
+						return
+					}
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					Expect(string(res.Body)).
+						To(ContainSubstring("sy.auth.access_denied"))
+				},
+				Entry("a POST of the Core's page", http.MethodPost, "",
+					"http://localhost:9090", "", true),
+				Entry("a POST of a page on another port", http.MethodPost, "",
+					"http://localhost:9091", "", false),
+				Entry("a GET of the Core's page", http.MethodGet, "", "",
+					"same-origin", true),
+				Entry("an address that a person opens", http.MethodGet, "", "",
+					"none", true),
+				Entry("a GET of a page on another port", http.MethodGet, "", "",
+					"same-site", false),
+				Entry("a GET of a page on another host", http.MethodGet, "", "",
+					"cross-site", false),
+				Entry("a GET that names no page", http.MethodGet, "", "", "", false),
+				Entry("a GET that names the Core's origin in its query",
+					http.MethodGet, "?freighterctxOrigin=http://localhost:9090",
+					"", "", false),
+				Entry("a GET that names its site in its query", http.MethodGet,
+					"?freighterctxSec-Fetch-Site=same-origin", "", "", false),
+			)
+			It("Should refuse a request without a login", func() {
+				res := send(http.MethodGet, "", nil)
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(string(res.Body)).
+					To(ContainSubstring("sy.auth.missing_credentials"))
+			})
+			It("Should take a token in a header on a GET that names no page", func() {
+				token := loginWithCookie("localhost:9090").Value
+				res := send(http.MethodGet, "", map[string]string{
+					"Authorization": "Bearer " + token,
+				})
+				Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
+			})
+		})
 		It("Should authenticate a header client from any origin", func() {
 			cookie := loginWithCookie("localhost:9090")
 			res := post(
@@ -1248,7 +1430,10 @@ var _ = Describe("HTTP", func() {
 	Describe("Credentials", func() {
 		var app *fhttp.Router
 		creds := auth.Credentials{Username: "root", Password: "root"}
-		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
+		BeforeEach(func(ctx SpecContext) {
+			layer, _ := openLicensed(ctx, creds)
+			app = bindRouter(layer)
+		})
 		call := func(path, token string, body, res any) int {
 			GinkgoHelper()
 			r := postJSON(

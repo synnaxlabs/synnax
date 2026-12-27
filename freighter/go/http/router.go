@@ -107,8 +107,10 @@ func NewRouter(configs ...RouterConfig) (*Router, error) {
 	}, nil
 }
 
-// Router collects unary and stream servers and serves them as one http.Handler. Run
-// owns the WebSocket streams, which net/http does not track.
+// Router collects unary, stream, and raw servers and serves them as one http.Handler.
+// Run
+// owns the WebSocket streams and the raw calls, which net/http does not track once a
+// handler hijacks their connection.
 type Router struct {
 	cfg   RouterConfig
 	guard lifetime.Guard
@@ -155,7 +157,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mux.ServeHTTP(w, req)
 }
 
-// Run runs each stream that the stream servers of the router open, in its own goroutine
+// Run runs each stream and each raw call of the router in its own goroutine
 // on a child of ctx, until ctx ends. A stream that opens before Run starts waits for
 // it. When ctx ends, Run ends every stream, waits for its handler to return, and
 // returns nil. A stream that opens after that fails. Run returns an error when it runs
@@ -230,15 +232,17 @@ func (r *Router) Use(middleware ...freighter.Middleware) {
 	}
 }
 
-func (r *Router) register(method, path string, transport interface {
+func (r *Router) register(pattern string, transport interface {
 	freighter.Transport
 	http.Handler
 },
 ) {
-	pattern := method + " " + path
 	r.mux.Handle(pattern, transport)
-	// The Python client ends every path with a slash.
-	r.mux.Handle(method+" "+strings.TrimSuffix(path, "/")+"/{$}", transport)
+	// The Python client ends every path with a slash. A pattern with a wildcard for the
+	// rest of the path matches that already.
+	if !strings.HasSuffix(pattern, "...}") {
+		r.mux.Handle(strings.TrimSuffix(pattern, "/")+"/{$}", transport)
+	}
 	r.transports = append(r.transports, transport)
 	r.patterns = append(r.patterns, pattern)
 }
@@ -261,7 +265,7 @@ func (r *Router) NewStreamServer[RQ, RS freighter.Payload](
 		messageSizeLimit:    r.cfg.StreamMessageSizeLimit,
 		partSize:            r.cfg.StreamPartSize,
 	}
-	r.register(http.MethodGet, path, s)
+	r.register(http.MethodGet+" "+path, s)
 	return s
 }
 
@@ -288,6 +292,6 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 			func(e Encoder, _ int) []string { return []string{e.ContentType()} },
 		),
 	}
-	r.register(http.MethodPost, path, us)
+	r.register(http.MethodPost+" "+path, us)
 	return us
 }

@@ -80,7 +80,9 @@ import (
 )
 
 // Bind registers an HTTP endpoint for every API service onto router and binds the API
-// layer's handlers and middleware to them. The frame codec resolves channel keys
+// layer's handlers and middleware to them. Every route of router reads the session
+// cookie, also one that router held before the call. The frame codec resolves channel
+// keys
 // through the API layer's channel service.
 func Bind(layer *api.Layer, router *http.Router) {
 	framerServerOption := framer.WithCodec(
@@ -88,7 +90,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		router.StreamMessageSizeLimit(),
 	)
 	csvEncoder := framer.NewCSVEncoder()
-	layer.BindTo(api.Transport{
+	t := api.Transport{
 		// AUTH
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
 			router,
@@ -1225,5 +1227,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/imex/export",
 			http.WithResponseEncoders(http.NewEncoder(imex.JSONCodec)),
 		),
-	})
+	}
+	// The router puts it on each route that it holds, before the login that reads it.
+	router.Use(sessionCookieMiddleware())
+	layer.BindTo(t)
 }
