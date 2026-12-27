@@ -130,6 +130,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Slaves) {
 		return nil, err
 	}
+	s.Masters.OnProjectSet(s.Slaves.FollowMaster)
 	slaves := slavesOf(s.Slaves)
 	if cfg.Legacy != nil {
 		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -145,6 +146,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
+			Points:          readPoints,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_read",
 			Rates:           readRates,
@@ -186,6 +188,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
+			Points:          writePoints,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_write",
 			Rates:           writeRates,

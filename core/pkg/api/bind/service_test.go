@@ -29,6 +29,7 @@ var _ = Describe("ServiceConfig", func() {
 			Held:              []string{"held"},
 			Owned:             []string{"owned"},
 			OwnedPlaces:       []string{"place"},
+			Carriers:          map[string]string{"carrier": "place"},
 			Mirrors:           []string{"mirror"},
 			Compound:          []string{"compound"},
 			Now:               telem.Now,
@@ -94,6 +95,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Held).To(Equal(cfg.Held))
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
+			Expect(merged.Carriers).To(Equal(cfg.Carriers))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
 			Expect(merged.Compound).To(Equal(cfg.Compound))
@@ -109,6 +111,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Held).To(Equal(cfg.Held))
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
+			Expect(merged.Carriers).To(Equal(cfg.Carriers))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
 			Expect(merged.Compound).To(Equal(cfg.Compound))

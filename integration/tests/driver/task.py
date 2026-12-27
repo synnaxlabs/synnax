@@ -84,6 +84,7 @@ def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.Stat
         entries=[
             sy.enumeration.Entry(key=w, value=i, name=w) for i, w in enumerate(words)
         ],
+        rename_if_taken=True,
     )
     return sy.icd.States(
         enumeration=created.key,
@@ -109,7 +110,7 @@ def create_json_read(
     timed = [] if time is None else [time]
     fields = list({f.key: f for f in [*timed, *(f for f, _ in bindings)]}.values())
     message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return ic.key, sy.icd.ReadMessage(
         message=message.key,
         time=None if time is None else time.key,
@@ -133,7 +134,7 @@ def create_json_write(
         name=name,
         payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
     )
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return ic.key, sy.icd.WriteMessage(
         message=message.key,
         bindings=[

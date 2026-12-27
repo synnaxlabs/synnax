@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { ReactElement } from "react";
 

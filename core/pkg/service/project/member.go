@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -33,23 +34,83 @@ func CheckMember(proj *Key) error {
 	)
 }
 
+// Follow returns the project of a record that holder holds, such as an NI device in a
+// chassis, after a write changes the project of the record from prev to next. Pass a
+// nil prev for a new record. A holder in a project keeps each record it holds in that
+// project, so Follow returns the holder's project when the write leaves the project as
+// it was. With a Core-wide holder, it returns next. It returns a validation error on
+// the project field when the write moves the record to a project that is not its
+// holder's.
+func Follow(
+	ctx context.Context,
+	tx gorp.Tx,
+	holder resource.ID,
+	prev, next *Key,
+) (*Key, error) {
+	held, err := holderProject(ctx, tx, holder)
+	if err != nil {
+		return nil, err
+	}
+	if held == nil {
+		return next, nil
+	}
+	if lo.FromPtr(next) != lo.FromPtr(prev) && lo.FromPtr(next) != *held {
+		return nil, validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"must be the project of %s %s, which holds it",
+			holder.Type,
+			holder.Key,
+		), "project")
+	}
+	return held, nil
+}
+
+// holderProject returns the project that holder is placed in. It returns nil when
+// holder is Core-wide, or when it does not exist, since the store refuses a record with
+// a missing holder and names the field.
+func holderProject(
+	ctx context.Context,
+	tx gorp.Tx,
+	holder resource.ID,
+) (*Key, error) {
+	links, err := gorp.LinksOf(
+		ctx, tx, gorp.Target{Table: string(holder.Type), Key: holder.Key},
+	)
+	if err != nil {
+		return nil, errors.Skip(err, query.ErrNotFound)
+	}
+	l, ok := lo.Find(links, func(l gorp.Link) bool {
+		return l.Kind == gorp.Place && l.Target.Table == string(resource.TypeProject)
+	})
+	if !ok {
+		return nil, nil
+	}
+	k, err := KeyFromResourceID(
+		resource.ID{Type: resource.TypeProject, Key: l.Target.Key},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &k, nil
+}
+
 // GroupProject returns the project that a record of type t in the group with key
 // belongs to: the parent at the top of the group's chain. It returns nil for a nil key
 // and for a Core-wide group, and a validation error on the group field when the group
 // cannot hold t.
 func GroupProject(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	key *group.Key,
 	t resource.Type,
 ) (*Key, error) {
 	if key == nil {
 		return nil, nil
 	}
-	if err := group.CheckMember(ctx, tx, key, t, nil); err != nil {
+	if err := group.CheckMember(ctx, snap, key, t, nil); err != nil {
 		return nil, err
 	}
-	top, err := group.TopParent(ctx, tx, *key)
+	top, err := group.TopParent(ctx, snap, *key)
 	if err != nil {
 		return nil, validate.PathedError(err, "group")
 	}
@@ -94,14 +155,14 @@ type Placement struct {
 // hold t.
 func Place[A any](
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	t resource.Type,
 	prev, next Placement,
 	set func(patch.Set) A,
 	remove func(patch.Remove) A,
 ) (Placement, []A, error) {
 	if !groupsEqual(prev.Group, next.Group) {
-		p, err := GroupProject(ctx, tx, next.Group, t)
+		p, err := GroupProject(ctx, snap, next.Group, t)
 		if err != nil {
 			return Placement{}, nil, err
 		}

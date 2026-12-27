@@ -61,7 +61,7 @@ var _ = Describe("Clocks of many channels", func() {
 		clockA, clockB channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		clockA, clockB = createGroup(ctx, db, dataCount), createGroup(ctx, db, 1)
 	})
 	// frameOf returns a frame with the stamp s on the clock of each group of w and the

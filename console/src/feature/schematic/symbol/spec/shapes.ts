@@ -57,6 +57,15 @@ const filename = (shape: Element): string | undefined => {
   return text === "" ? undefined : `Text "${text}"`;
 };
 
+/**
+ * @returns the root of the drawing that markup holds, to look up its shapes. Nothing
+ * sanitizes it, so never mount it: Region.parseSVG parses a drawing to mount. Markup
+ * that is no drawing gives a root with none of its shapes.
+ */
+export const parseDrawing = (markup: string): SVGSVGElement =>
+  new DOMParser().parseFromString(markup, "image/svg+xml")
+    .documentElement as unknown as SVGSVGElement;
+
 /** Shape is a shape that a part picks with one of its selectors. */
 export interface Shape {
   selector: string;

@@ -681,7 +681,7 @@ var _ = Describe("Read task", func() {
 		DeferCleanup(https.Close)
 		cam := newCamera(cameraConfig{format: h264Format(), tls: https.TLS})
 		ca := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Camera CA"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem: string(pem.EncodeToMemory(&pem.Block{
 				Type: "CERTIFICATE", Bytes: https.Certificate().Raw,
 			})),

@@ -11,11 +11,16 @@ import { logix, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
-import { createController, expectTagError } from "@/feature/logix/testutil";
+import {
+  createBrowsedController,
+  createController,
+  createItem,
+  expectTagError,
+} from "@/feature/logix/testutil";
 import {
   awaitEditableForm,
   clickFailedDeploy,
@@ -25,6 +30,7 @@ import {
   reportTaskStopped,
   selectFromDropdown,
 } from "@/platform/task/testutil";
+import { dragOnto } from "@/testutil";
 
 const client = createTestClient();
 
@@ -43,7 +49,7 @@ const createDraft = async (
 ) =>
   await client.tasks.create(
     {
-      name: "Allen-Bradley write task",
+      name: uniqueName("logix_write"),
       type: Logix.Task.WRITE_TYPE,
       config: Logix.Task.WRITE_SCHEMAS.config.parse({ device, channels }),
     },
@@ -85,7 +91,7 @@ describe("Logix write task form", () => {
     const tag = uniqueName("Setpoint");
     const draft = await createDraft(client, controller.key, [
       createChannel(tag),
-      createChannel(`${tag}.Open`, { dataType: "uint8" }),
+      createChannel(`${tag}.Open`, { dataType: "boolean" }),
     ]);
     const { rack, config } = await deploy(draft.key);
     expect(rack).toBe(controller.rack);
@@ -95,7 +101,7 @@ describe("Logix write task form", () => {
     );
     expect(created.map((c) => [c.name, c.dataType.toString()])).toEqual([
       [`${tag}_cmd`, "float32"],
-      [`${tag}_Open_cmd`, "uint8"],
+      [`${tag}_Open_cmd`, "boolean"],
     ]);
     expect(await retrieveWrites(controller.key)).toEqual([
       { tag, channel: keys[0] },
@@ -119,7 +125,7 @@ describe("Logix write task form", () => {
     expect(await retrieveWrites(controller.key)).toHaveLength(1);
   });
 
-  it("should replace the command channel of a tag for a new data type", async () => {
+  it("should change the data type of the command channel for a new data type", async () => {
     const controller = await createController(client);
     const tag = uniqueName("Setpoint");
     const draft = await createDraft(client, controller.key, [createChannel(tag)]);
@@ -127,18 +133,40 @@ describe("Logix write task form", () => {
     const { container } = await renderWrite(draft.key);
     await screen.findByText(`${tag}_cmd`);
     await selectFromDropdown("float32", "int32");
+    await waitFor(async () => {
+      const { dataType } = await client.channels.retrieve(before.cmdChannel);
+      expect(dataType.toString()).toBe("int32");
+    });
     const { config } = await deployAndAwaitTask(
       client,
       container,
       draft.key,
       Logix.Task.WRITE_SCHEMAS,
     );
-    const [after] = config.channels;
-    expect(after.cmdChannel).not.toBe(before.cmdChannel);
-    // A controller binds one write to a tag.
+    expect(config.channels[0].cmdChannel).toBe(before.cmdChannel);
     expect(await retrieveWrites(controller.key)).toEqual([
-      { tag, channel: after.cmdChannel },
+      { tag, channel: before.cmdChannel },
     ]);
+  });
+
+  it("should add a command channel for a dropped tag", async () => {
+    const { controller } = await createBrowsedController(client, {
+      tags: [createItem("Program:Main.Rate", { type: "DINT", dataType: "int32" })],
+    });
+    const draft = await createDraft(client, controller.key, []);
+    await renderWrite(draft.key);
+    dragOnto(await screen.findByText("Main"), screen.getByText(/^No channels in task/));
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    await screen.findByText("Main_Rate_cmd");
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Logix.Task.WRITE_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([
+        { tag: "Program:Main.Rate", dataType: "int32", cmdChannel: 0 },
+      ]);
+    });
   });
 
   it("should not start with two writes of one tag", async () => {

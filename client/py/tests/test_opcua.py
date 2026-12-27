@@ -25,7 +25,7 @@ def opc_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.opcua.server.
     return client.opcua.servers.create(
         sy.opcua.server.Server(
             rack=task_targets.rack,
-            name="PLC",
+            name=random_name(),
             connection=sy.opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
         )
     ).key
@@ -130,6 +130,22 @@ class TestOPCReadTask:
         task = sy.opcua.ReadTask(device=uuid4())
         assert task.config.model_dump()["sampling"] == {"type": "unary"}
 
+    def test_schema_rates_by_default(self) -> None:
+        """Should sample at 50 Hz and stream at 25 Hz when no rates are given."""
+        task = sy.opcua.ReadTask(device=uuid4())
+        assert task.config.sample_rate == sy.Rate(50)
+        assert task.config.stream_rate == sy.Rate(25)
+
+    def test_stream_rate_at_most_a_low_sample_rate(self) -> None:
+        """Should stream at the sample rate when only a rate below 25 Hz is given."""
+        task = sy.opcua.ReadTask(device=uuid4(), sample_rate=10)
+        assert task.config.stream_rate == sy.Rate(10)
+
+    def test_given_stream_rate(self) -> None:
+        """Should keep a stream rate that the caller gives."""
+        task = sy.opcua.ReadTask(device=uuid4(), sample_rate=10, stream_rate=2)
+        assert task.config.stream_rate == sy.Rate(2)
+
     def test_array_sampling(self) -> None:
         """Should write the array sampling and its size."""
         task = sy.opcua.ReadTask(
@@ -231,7 +247,7 @@ class TestOPCReadTask:
         """Should bind only the read channels, not the time node."""
         ch = create_stored(client, sy.DataType.FLOAT32)
         task = sy.opcua.ReadTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             time=sy.opcua.TimeNode(node_id="i=2258", node_name="CurrentTime"),
             channels=[sy.opcua.ReadChannel(node_id="i=2256", channel=ch.key)],
@@ -254,7 +270,7 @@ class TestOPCReadTask:
             ]
         )
         task = sy.opcua.ReadTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             channels=[
                 sy.opcua.ReadChannel(
@@ -299,7 +315,7 @@ class TestOPCReadTask:
 
         def read_task(node: str) -> sy.opcua.ReadTask:
             return sy.opcua.ReadTask(
-                name="test-task",
+                name=f"test-task {uuid4()}",
                 device=opc_server,
                 channels=[sy.opcua.ReadChannel(node_id=node, channel=ch.key)],
             )
@@ -322,7 +338,7 @@ class TestOPCReadTask:
         """Should rebind a channel whose field changes on the same node."""
         ch = create_stored(client, sy.DataType.FLOAT32)
         task = sy.opcua.ReadTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             channels=[
                 sy.opcua.ReadChannel(
@@ -349,7 +365,7 @@ class TestOPCReadTask:
             ]
         )
         task = sy.opcua.ReadTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             channels=[
                 sy.opcua.ReadChannel(node_id="nsu=urn:test;s=A", channel=first.key),
@@ -439,7 +455,7 @@ class TestOPCWriteTask:
     def test_write_task_disabled_channels(self, client: sy.Synnax) -> None:
         """Test that disabled channels are handled correctly."""
         task = sy.opcua.WriteTask(
-            name="test-disabled-channels",
+            name=f"test-disabled-channels {uuid4()}",
             device=uuid4(),
             auto_start=False,
             channels=[
@@ -534,7 +550,7 @@ class TestOPCWriteTask:
             name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True
         )
         task = sy.opcua.WriteTask(
-            name="test-task",
+            name=f"test-task {uuid4()}",
             device=opc_server,
             channels=[sy.opcua.WriteChannel(node_id="i=2258", cmd_channel=cmd.key)],
         )

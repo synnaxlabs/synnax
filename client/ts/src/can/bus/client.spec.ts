@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { can } from "@/can";
@@ -18,6 +19,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -28,7 +30,7 @@ const other = createTestClient();
 describe("CAN bus", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "can-bus-test" });
-  const createNew = (name = "Engine bus"): can.bus.New => ({
+  const createNew = (name = uniqueName("Engine bus")): can.bus.New => ({
     rack: rack.key,
     name,
     adapter: { backend: "socketcan", interface: "can0" },
@@ -80,11 +82,13 @@ describe("CAN bus", async () => {
     });
 
     it("should create several buses", async () => {
-      const buses = await client.can.buses.create([createNew("A"), createNew("B")]);
-      expect(buses.map((s) => s.name)).toEqual(["A", "B"]);
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
+      const buses = await client.can.buses.create([createNew(a), createNew(b)]);
+      expect(buses.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.can.buses.create(
         { ...createNew(), key },
@@ -92,12 +96,12 @@ describe("CAN bus", async () => {
       );
       const renamed = client.can.buses.dispatch(
         key,
-        can.bus.set({ path: ["name"], value: "Right after" }),
+        can.bus.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
       const retrieved = await client.can.buses.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should throw a ValidationError for a key that another bus holds", async () => {
@@ -211,15 +215,14 @@ describe("CAN bus", async () => {
 
   describe("dispatch", () => {
     it("should apply the actions to the cached bus before the Core replies", async () => {
+      const name = uniqueName("Pending");
       const s = await create();
       await client.can.buses.retrieve({ key: s.key });
       const sent = client.can.buses.dispatch(
         s.key,
-        can.bus.set({ path: ["name"], value: "Pending" }),
+        can.bus.set({ path: ["name"], value: name }),
       );
-      expect(expectLive(client.can.buses.watch(s.key).getCached()).name).toBe(
-        "Pending",
-      );
+      expect(expectLive(client.can.buses.watch(s.key).getCached()).name).toBe(name);
       await sent;
     });
 
@@ -245,13 +248,14 @@ describe("CAN bus", async () => {
     });
 
     it("should apply the actions and keep the other fields", async () => {
+      const name = uniqueName("Renamed");
       const s = await create();
       await client.can.buses.dispatch(s.key, [
-        can.bus.set({ path: ["name"], value: "Renamed" }),
+        can.bus.set({ path: ["name"], value: name }),
         can.bus.set({ path: ["bitrate"], value: 250000 }),
       ]);
       const retrieved = await client.can.buses.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.bitrate).toBe(250000);
       expect(retrieved.adapter).toEqual({ backend: "socketcan", interface: "can0" });
       expect(retrieved.rack).toBe(rack.key);
@@ -315,6 +319,7 @@ describe("CAN bus", async () => {
     });
 
     it("should receive a bus another client renames", async () => {
+      const name = uniqueName("Streamed");
       const s = await create();
       await other.can.buses.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
@@ -322,9 +327,9 @@ describe("CAN bus", async () => {
       const stop = other.can.buses.onSet((bus) => seen.push(bus.name));
       await client.can.buses.dispatch(
         s.key,
-        can.bus.set({ path: ["name"], value: "Streamed" }),
+        can.bus.set({ path: ["name"], value: name }),
       );
-      await expect.poll(() => seen).toContain("Streamed");
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 
@@ -355,6 +360,13 @@ describe("CAN bus", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("project", () => {
+    it("should move a bus into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.can.buses, key });
     });
   });
 });

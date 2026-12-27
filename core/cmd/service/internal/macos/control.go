@@ -26,6 +26,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/unix"
@@ -148,7 +149,8 @@ const (
 	verbCoreWhenIdle = "core-update-when-idle"
 	verbCoreResume   = "core-update-resume"
 
-	maxRequest     = 64
+	// maxRequest is the size of the longest request, with the end of its line.
+	maxRequest     = len(verbCoreWhenIdle+" ") + installation.MaxVersion + 1
 	requestTimeout = 5 * time.Second
 	answerTimeout  = 30 * time.Second
 )
@@ -311,12 +313,12 @@ func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool)
 		return request{do: actions.SupportFile, administrator: true}, true
 	case verbResume:
 		return request{do: change(func() error {
-			_, err := h.startForCore(conn, []string{"update", "resume", "--when-idle"})
+			_, err := h.startForCore(conn, launch.ResumeArgs(true))
 			return err
 		})}, true
 	case verbCoreResume:
 		return request{do: func() ([]byte, error) {
-			return h.startForCore(conn, []string{"update", "resume"})
+			return h.startForCore(conn, launch.ResumeArgs(false))
 		}}, true
 	default:
 		return request{}, false

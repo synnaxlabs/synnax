@@ -581,7 +581,7 @@ func (s *Service) load(
 func (s *Service) openCalculator(
 	ctx context.Context,
 	mod compiler.Module,
-) (*calculator.Calculator, error) {
+) (*calculator.Member, error) {
 	failed, err := s.cfg.ChannelGraph.Failed(ctx, mod.Channel.Key())
 	if err != nil {
 		return nil, err
@@ -591,7 +591,6 @@ func (s *Service) openCalculator(
 		calculator.Config{
 			Module:   mod,
 			TimeKeys: &s.state.timeKeys,
-			Failed:   failed,
 			Load:     s.load,
 		},
 	)
@@ -600,14 +599,14 @@ func (s *Service) openCalculator(
 			err, "failed to open calculator for channel %s", mod.Channel,
 		)
 	}
-	return calc, nil
+	return &calculator.Member{Calculator: calc, Failed: failed}, nil
 }
 
 func groupEquals(mods []compiler.Module, g *group) bool {
 	return g != nil && slices.EqualFunc(
 		mods,
 		g.Calculators,
-		func(m compiler.Module, c *calculator.Calculator) bool {
+		func(m compiler.Module, c *calculator.Member) bool {
 			return sameModule(m, c.Module())
 		},
 	)
@@ -692,25 +691,8 @@ func (s *Service) updateGroup(
 	if g != nil {
 		replaces = append(replaces, g)
 	}
-	var (
-		calculators     = make(calculator.Group, len(mods))
-		opened, leaving calculator.Group
-	)
-	index := make(map[channel.Key]int, len(mods))
-	for i, m := range mods {
-		index[m.Channel.Key()] = i
-	}
-	for _, old := range replaces {
-		for _, c := range old.Calculators {
-			i, ok := index[c.Channel().Key()]
-			if ok && calculators[i] == nil && !old.ended() &&
-				sameModule(mods[i], c.Module()) {
-				calculators[i] = c
-			} else {
-				leaving = append(leaving, c)
-			}
-		}
-	}
+	calculators, leaving := takeCalculators(replaces, mods)
+	var opened calculator.Group
 	for i, m := range mods {
 		if calculators[i] != nil {
 			continue
@@ -752,6 +734,32 @@ func (s *Service) updateGroup(
 		s.cfg.L.Error("failed to close calculators", zap.Error(err))
 	}
 	return nil
+}
+
+// takeCalculators returns the calculators of replaces that run mods and can move, each
+// at the index of its module, with nil for the other modules. leaving holds the other
+// calculators of replaces.
+func takeCalculators(
+	replaces []*group,
+	mods []compiler.Module,
+) (calculators, leaving calculator.Group) {
+	calculators = make(calculator.Group, len(mods))
+	index := make(map[channel.Key]int, len(mods))
+	for i, m := range mods {
+		index[m.Channel.Key()] = i
+	}
+	for _, old := range replaces {
+		for _, c := range old.Calculators {
+			i, ok := index[c.Channel().Key()]
+			if ok && calculators[i] == nil && !old.ended() &&
+				sameModule(mods[i], c.Module()) {
+				calculators[i] = c
+			} else {
+				leaving = append(leaving, c)
+			}
+		}
+	}
+	return calculators, leaving
 }
 
 func (s *Service) rebuildGroups(ctx context.Context) error {

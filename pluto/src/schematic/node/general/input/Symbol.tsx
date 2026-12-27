@@ -10,18 +10,18 @@
 import type { channel, schematic } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { primitive, type xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
-import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control as aetherControl } from "@/telem/control/aether";
 import { Input as InputTelem } from "@/vis/input";
 import { StringValue } from "@/vis/stringValue";
 
@@ -64,12 +64,11 @@ const useReadback = ({
 export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElement => {
   const {
     nodeKey,
-    name,
     position,
     config: {
-      label,
-      control,
-      places,
+      label: _label,
+      control: _control,
+      places: _places,
       commandChannel,
       stateChannel,
       stalenessTimeout,
@@ -80,10 +79,9 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
     },
   } = props;
   const resolve = Color.useResolve();
-  const sink = Command.stringSink(commandChannel);
+  const sink = aetherControl.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,
@@ -91,15 +89,9 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
     size,
     stalenessTimeout,
   });
-  const controlled = rest.disabled ? [] : [commandChannel];
-  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
-  Lens.useReport(nodeKey, {
-    control: primitive.isNonZero(commandChannel) && !rest.disabled,
-    reading: primitive.isNonZero(stateChannel),
-    lost: taken || Lens.isLost({ channel: stateChannel, stale, received, deleted }),
-  });
+  const { guard, disabled, ...field } = Control.useField(props, { stale, received });
   return (
-    <Control.Frame {...props} channels={controlled} deleted={deleted} stale={stale}>
+    <Control.Field {...props} {...field}>
       <Primitive.Input
         onSend={guard(set)}
         fillColor={resolve(fillColor)}
@@ -112,8 +104,27 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
           )
         }
         {...rest}
-        disabled={rest.disabled || deleted}
+        disabled={disabled}
       />
-    </Control.Frame>
+    </Control.Field>
+  );
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  fillColor,
+  orientation,
+  size,
+}: schematic.InputNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Input
+      value="send message"
+      fillColor={resolve(fillColor)}
+      orientation={orientation}
+      size={size}
+      disabled
+      className={CSS.BM("input-symbol", "preview")}
+    />
   );
 };

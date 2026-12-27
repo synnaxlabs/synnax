@@ -26,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -108,6 +110,22 @@ var _ = Describe("Tasks", func() {
 		data := MustSucceed(svc.Config.Read(ctx, db, key))
 		Expect(data["arc_key"]).To(Equal(arcKey.String()))
 		Expect(data["performance"]).To(Equal("auto"))
+	})
+
+	It("Should give each task a name of its own", func(ctx SpecContext) {
+		names := make(set.Set[string])
+		for range 2 {
+			key := MustSucceed(tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+				"arc_key": arcKey.String(),
+			}))
+			names.Add(MustSucceed(tasks.Name(ctx, key)))
+		}
+		Expect(names).To(HaveLen(2))
+		Expect(names).ToNot(ContainElement(""))
+	})
+
+	It("Should return no name for a task that does not exist", func(ctx SpecContext) {
+		Expect(tasks.Name(ctx, uuid.New())).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return the error of a config the store rejects", func(ctx SpecContext) {

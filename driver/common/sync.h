@@ -86,8 +86,8 @@ struct Store {
     /// @returns no resource when none matches.
     virtual std::pair<std::optional<D>, x::errors::Error> find(const D &found) = 0;
 
-    /// @brief creates the resources, and sets the key of each one. It creates all of
-    /// them or none.
+    /// @brief creates the resources, and sets the key and the name of each one. The
+    /// Core numbers a name that is taken. It creates all of them or none.
     virtual x::errors::Error create(std::vector<D> &resources) = 0;
 
     /// @brief writes the identity fields of merged that differ from stored, and keeps
@@ -157,8 +157,10 @@ class Sync {
         }
         const auto batch_err = this->store->create(batch);
         if (!batch_err) {
-            for (std::size_t i = 0; i < batch.size(); i++)
+            for (std::size_t i = 0; i < batch.size(); i++) {
+                batch[i].status->name = batch[i].name;
                 to_create[i].resource = std::move(batch[i]);
+            }
             return "";
         }
         if (!batch_err.matches(x::errors::VALIDATION)) {
@@ -175,6 +177,7 @@ class Sync {
             const auto err = to_create.size() == 1 ? batch_err
                                                    : this->store->create(one);
             if (!err) {
+                one.at(0).status->name = one.at(0).name;
                 res.resource = std::move(one.at(0));
                 created.push_back(std::move(res));
                 continue;

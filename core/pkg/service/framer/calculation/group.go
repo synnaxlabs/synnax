@@ -129,38 +129,10 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		return nil, err
 	}
 
-	readKeys := cfg.calculators.ReadFrom()
-	writeKeys := cfg.calculators.WriteTo()
-
-	cfg.L.Debug("opening group pipeline",
-		zap.Int("calculator_count", len(cfg.calculators)),
-		zap.Int("read_channel_count", len(readKeys)),
-		zap.Int("write_channel_count", len(writeKeys)),
-	)
-
-	replaces := make([]framer.Streamer, len(cfg.replaces))
-	for i, old := range cfg.replaces {
-		replaces[i] = old.streamer
-	}
-	strm, err := cfg.framer.NewStreamer(framer.StreamerConfig{
-		Keys:        readKeys,
-		SendOpenAck: new(true),
-		Replaces:    replaces,
-	})
+	strm, wrt, err := openStreams(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-
-	wrt, err := cfg.writer.NewStream(ctx, writer.Config{
-		ControlSubject: control.Subject{Name: "Calculation"},
-		Keys:           writeKeys,
-		Start:          telem.Now(),
-		Aligned:        new(true),
-	})
-	if err != nil {
-		return nil, err
-	}
-
 	streamerRequests := confluence.NewStream[framer.StreamerRequest](10)
 	strm.InFrom(streamerRequests)
 	opened, start := make(chan struct{}), make(chan struct{})
@@ -211,6 +183,46 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		zap.Int("calculator_count", len(cfg.calculators)),
 	)
 	return g, nil
+}
+
+// openStreams opens the streamer of the channels that the calculators of cfg read and
+// the writer of those that they write.
+func openStreams(
+	ctx context.Context,
+	cfg groupConfig,
+) (framer.Streamer, writer.StreamWriter, error) {
+	readKeys := cfg.calculators.ReadFrom()
+	writeKeys := cfg.calculators.WriteTo()
+
+	cfg.L.Debug("opening group pipeline",
+		zap.Int("calculator_count", len(cfg.calculators)),
+		zap.Int("read_channel_count", len(readKeys)),
+		zap.Int("write_channel_count", len(writeKeys)),
+	)
+
+	replaces := make([]framer.Streamer, len(cfg.replaces))
+	for i, old := range cfg.replaces {
+		replaces[i] = old.streamer
+	}
+	strm, err := cfg.framer.NewStreamer(framer.StreamerConfig{
+		Keys:        readKeys,
+		SendOpenAck: new(true),
+		Replaces:    replaces,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	wrt, err := cfg.writer.NewStream(ctx, writer.Config{
+		ControlSubject: control.Subject{Name: "Calculation"},
+		Keys:           writeKeys,
+		Start:          telem.Now(),
+		Aligned:        new(true),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return strm, wrt, nil
 }
 
 // newGroupPipeline returns a pipeline that streams the reads of the calculators of the

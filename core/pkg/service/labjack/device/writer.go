@@ -36,6 +36,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Device]
+	named      group.NamedTable[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -43,6 +44,13 @@ type Writer struct {
 // actions it broadcasts, so the client that sent them recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a device whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -292,10 +300,10 @@ func validateDevice(d Device) error {
 
 // Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one. It returns a
-// validation error when d is invalid, its key exists, its ports are for another model,
-// it gives a pin two roles, it maps a Mux80 port or address line against the Mux80
-// state, or its rack does not exist. After the transaction commits, Create broadcasts a
-// create action that carries the stored device.
+// validation error when d is invalid, its key exists, its name is taken, its ports are
+// for another model, it gives a pin two roles, it maps a Mux80 port or address line
+// against the Mux80 state, or its rack does not exist. After the transaction commits,
+// Create broadcasts a create action that carries the stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := validateDevice(*d); err != nil {
 		return err
@@ -306,7 +314,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := w.checkGroup(ctx, *d); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, d); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *d); err != nil {
@@ -352,7 +360,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

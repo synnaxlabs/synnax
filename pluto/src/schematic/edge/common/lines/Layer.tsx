@@ -44,7 +44,7 @@ import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { Part } from "@/schematic/node/common/part";
 import { GroupBox } from "@/schematic/node/groupBox";
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { Tube } from "@/schematic/tube";
 
 const { WALL } = Tube;
@@ -537,7 +537,7 @@ export const Paths = ({
   // the lines that moved.
   const configs = new Map(
     edges
-      ?.filter((e) => e.config.states.some(bind.sourced))
+      ?.filter((e) => e.config.states.some(Bind.sourced))
       .map((e) => [e.key, e.config]),
   );
   const distance = offsets(lines, configs);

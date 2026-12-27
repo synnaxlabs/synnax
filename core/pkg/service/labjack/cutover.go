@@ -68,9 +68,11 @@ func (s *Service) legacyMigration(
 			if err != nil {
 				return err
 			}
+			var renames legacy.Renames
 			for _, d := range rows {
 				if err := s.move(
 					ctx, tx, ins, statuses, channels, d, paired[legacy.TypedKey(d.Key)],
+					&renames,
 				); err != nil {
 					return err
 				}
@@ -78,7 +80,7 @@ func (s *Service) legacyMigration(
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, statuses)
 		},
 	)
 }
@@ -155,6 +157,7 @@ func (s *Service) move(
 	channels *channel.Service,
 	d legacy.Device,
 	paired map[channel.Key]set.Set[string],
+	renames *legacy.Renames,
 ) error {
 	next, unknown, err := typedDevice(d)
 	if err != nil {
@@ -163,23 +166,7 @@ func (s *Service) move(
 	if err = s.dropChannels(ctx, tx, ins, channels, d, &next); err != nil {
 		return err
 	}
-	if shared := resolvePins(&next); len(shared) > 0 {
-		ins.L.Warn(
-			"dropped LabJack ports whose pin has another role",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-			zap.Strings("ports", shared),
-		)
-	}
-	for _, pc := range dropRepeats(&next, paired) {
-		ins.L.Warn(
-			"dropped a LabJack port that repeats the channel of another port",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-			zap.String("port", pc.Port),
-			zap.Uint32("channel", uint32(pc.Channel)),
-		)
-	}
+	dropPorts(ins, d, &next, paired)
 	var found []device.Device
 	if err = s.Devices.NewRetrieve().
 		Where(device.MatchSerials(next.Serial)).
@@ -187,7 +174,7 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := s.Devices.NewWriter(tx)
+	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true)
 	next.Key = legacy.TypedKey(d.Key)
 	if next.Group, err = legacy.KeepGroup(
 		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),
@@ -200,6 +187,8 @@ func (s *Service) move(
 		}
 		return err
 	}
+	renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if len(found) > 0 && found[0].Key != next.Key {
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
@@ -211,6 +200,34 @@ func (s *Service) move(
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, tx, statuses, d.Key, next.ResourceID(),
 	)
+}
+
+// dropPorts drops from next, the typed form of d, each port whose pin has another role
+// and each port that repeats a channel, and logs them. paired holds the ports that a
+// channel is paired with.
+func dropPorts(
+	ins alamos.Instrumentation,
+	d legacy.Device,
+	next *device.Device,
+	paired map[channel.Key]set.Set[string],
+) {
+	if shared := resolvePins(next); len(shared) > 0 {
+		ins.L.Warn(
+			"dropped LabJack ports whose pin has another role",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.Strings("ports", shared),
+		)
+	}
+	for _, pc := range dropRepeats(next, paired) {
+		ins.L.Warn(
+			"dropped a LabJack port that repeats the channel of another port",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.String("port", pc.Port),
+			zap.Uint32("channel", uint32(pc.Channel)),
+		)
+	}
 }
 
 func optional(k channel.Key) *channel.Key {

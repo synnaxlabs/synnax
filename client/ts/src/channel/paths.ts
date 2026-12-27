@@ -246,7 +246,7 @@ export class Paths {
 
   /**
    * @returns the one cached channel whose known path is the text in NFC, from the top
-   * of the Core-wide part or of the given project. It returns undefined when no cached
+   * of the Global tier or of the given project. It returns undefined when no cached
    * channel or more than one has that path, or when the path holds an edit that the
    * Core has not applied. With no project, it also returns undefined for a path that
    * starts in a project, since only the Core knows if another project holds it too.
@@ -256,20 +256,12 @@ export class Paths {
     let found: Channel | undefined;
     for (const ch of this.byName.get(path.slice(path.lastIndexOf(SEPARATOR) + 1))) {
       if (!this.known(ch) || this.get(ch) !== path) continue;
-      const at = this.projectOf(ch);
-      if (at != null && at !== unit) continue;
+      if (ch.project != null && ch.project !== unit) continue;
       if (found != null) return undefined;
       found = ch;
     }
     // The Core can still refuse the edit.
     return found == null || this.edited(found) ? undefined : found;
-  }
-
-  /** @returns the project at the top of which the known path of the channel starts. */
-  private projectOf({ group: g }: Channel): project.Key | undefined {
-    if (g == null) return undefined;
-    const parent = this.cfg.groups.getCachedChain(g).groups.at(-1)?.parent;
-    return parent?.type === "project" ? parent.key : undefined;
   }
 
   /**
