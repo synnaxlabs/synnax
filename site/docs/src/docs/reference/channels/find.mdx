@@ -49,6 +49,33 @@ new view of that project.
 
 <Divider.Divider x />
 
+## Channel explorer
+
+The channel explorer lists all the channels in Synnax with their newest values. To open
+it, click <Icon.Explore /> in the channels toolbar, or run the "Open channel explorer"
+command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette).
+
+Each channel shows the task that writes it, and the device and port that it reads from.
+In the channel explorer, you can:
+
+- Search for a channel by its name, folder, task, device, or port.
+- Click **Filter** to filter the channels by group, data type, or kind.
+- Group the channels by folder, device, or task.
+- Click a channel to open its page.
+- Hold **Shift** or **Ctrl** (**Cmd** on macOS) and click to select more than one
+  channel. Press **Ctrl+A** (**Cmd+A** on macOS) to select all of them.
+- Right-click a channel to plot, rename, copy, download, or delete it. The menu acts on
+  every selected channel.
+
+To move channels to a folder, select them, right-click one of them, and select **Move to
+folder**. Pick a folder, or type a new name to create one.
+
+The explorer keeps its filters and its grouping in
+[views](/reference/ranges/find#views), as the range explorer does.
+
+<Divider.Divider x />
+
 ## Retrieve channels in code
 
 A script gets a channel from the Core before it reads or writes its data. Retrieve

@@ -99,7 +99,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
           </Flex.Box>
           <Form.Field path={path.group} label="Folder">
             {({ value, onChange }) => (
-              <FolderSelect value={value} onChange={onChange} tier={project ?? null} />
+              <FolderSelect value={value} onChange={onChange} project={project} />
             )}
           </Form.Field>
           <DescriptionField />

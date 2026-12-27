@@ -406,7 +406,11 @@ class ChannelClient(ResourceClient):
         :param name: The name of the channel to copy link for.
         :returns: The copied link (if clipboard access is available).
         """
-        self._ctx_menu_action(name, "Copy link")
+        self.show_channels()
+        item = self._find_channel_item(name)
+        if item is None:
+            raise ValueError(f"Channel {name} not found")
+        self.ctx_menu.sub_action(item, "Copy", "Link")
         self.hide_channels()
         return self.layout.read_clipboard()
 

@@ -11,18 +11,20 @@ import { channel, impact } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
+import { DataType, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
+import { Copy } from "@/feature/channel/Copy";
+import { PlotItems } from "@/feature/channel/PlotItems";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
-import { Core } from "@/platform/core";
+import { Framer } from "@/platform/framer";
 import { Impact } from "@/platform/impact";
-import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
-export type MenuItemKey = "open" | "openCalculated";
+export type MenuItemKey = "open" | "openCalculated" | "plot";
 
 export interface ContextMenuProps {
   /** The keys of the channels the menu acts on. */
@@ -39,10 +41,12 @@ export interface ContextMenuProps {
   extraMenuItems?: ReactNode;
 }
 
-const toResource = Tree.toResource("channel");
+/** What the download starts from. The user sets the times in its dialog. */
+const DOWNLOAD_SPAN = TimeSpan.HOUR;
 
-const retrieve: Tree.Retrieve = async (client, key) =>
-  (await client.channels.retrieve(Number(key))).payload;
+/** @returns whether a file can hold the samples of the channel. */
+const isDownloadable = ({ virtual, calculated, dataType }: channel.Channel): boolean =>
+  (!virtual || calculated) && !dataType.equals(DataType.VIDEO);
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
 
@@ -55,17 +59,23 @@ export const ContextMenu = ({
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
-  const channels =
-    PChannel.useResultMultiple({ where: { key: { in: keys } } }).data ?? [];
+  const { data = [] } = PChannel.useResultMultiple({
+    where: { key: { in: keys } },
+    includePath: true,
+  });
+  // The Core answers in its own order, and a copy or a plot follows that of the keys.
+  const places = new Map(keys.map((key, i) => [key, i]));
+  const placeOf = ({ key }: channel.Channel): number => places.get(key) ?? keys.length;
+  const channels = data.toSorted((a, b) => placeOf(a) - placeOf(b));
   const ids = channel.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const { rename } = Tree.useMenuCommands();
-  const handleLink = Core.useCopyLinkToClipboard();
   const openCalculated = Channel.useCalculatedModal();
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const openDelete = Impact.useDialog();
+  const openDownload = Framer.useDownloadModal();
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
     return (
@@ -74,6 +84,18 @@ export const ContextMenu = ({
       </Base.Menu>
     );
   const single = channels.length === 1 ? channels[0] : null;
+  // The Core keeps its own channels in place.
+  const movable = channels.filter(({ builtin }) => !builtin);
+  const downloadable = channels.filter(isDownloadable);
+  const handleDownload = (): void => {
+    const now = TimeStamp.now();
+    openDownload({
+      timeRanges: [new TimeRange(now.sub(DOWNLOAD_SPAN), now)],
+      channels: downloadable.map(({ key }) => key),
+      name: single?.name ?? `${downloadable.length} channels`,
+      icon: <Icon.Channel />,
+    });
+  };
   return (
     <Base.Menu>
       {primaryMenuItems}
@@ -91,45 +113,36 @@ export const ContextMenu = ({
           Open
         </Menu.Item>
       )}
-      <Menu.Divider />
-      {canUpdate &&
-        single != null &&
-        channel.isCalculationReadable(single.payload) &&
-        !replacedItems.includes("openCalculated") && (
-          <Menu.Item
-            itemKey="openCalculated"
-            onClick={() => openCalculated({ channelKey: single.key })}
-          >
-            <Icon.Edit />
-            Edit calculation
-          </Menu.Item>
-        )}
+      <PlotItems channels={channels} newHidden={replacedItems.includes("plot")} />
       <Menu.Divider />
       {canUpdate && (
         <>
+          {single != null &&
+            channel.isCalculationReadable(single.payload) &&
+            !replacedItems.includes("openCalculated") && (
+              <Menu.Item
+                itemKey="openCalculated"
+                onClick={() => openCalculated({ channelKey: single.key })}
+              >
+                <Icon.Edit />
+                Edit calculation
+              </Menu.Item>
+            )}
           {single != null && onRename != null && !single.builtin && (
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
+          {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
+          <Impact.MoveToTierItem ids={ids} />
           {editMenuItems}
         </>
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem resources={channels.map(toResource)} />
-      {single != null && (
-        <>
-          <Link.CopyContextMenuItem
-            onClick={() =>
-              handleLink({
-                name: single.name,
-                resourceID: channel.resourceID(single.key),
-              })
-            }
-          />
-          <Tree.CopyJSONContextMenuItem
-            resource={toResource(single)}
-            retrieve={retrieve}
-          />
-        </>
+      <Copy channels={channels} />
+      {downloadable.length > 0 && (
+        <Menu.Item itemKey="download" onClick={handleDownload}>
+          <Icon.DownloadData />
+          Download data
+        </Menu.Item>
       )}
       {extraMenuItems}
       <Menu.Divider />

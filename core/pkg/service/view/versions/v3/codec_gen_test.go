@@ -288,7 +288,7 @@ var _ = Describe("Codec", func() {
 					Projects:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567854")},
 					Global:     new(bool(true)),
 				}),
-				Layout: v3.ChannelLayout("tree"),
+				Grouping: v3.ChannelGrouping("folder"),
 			}}),
 		)
 		It("should keep the stored name", func() {
@@ -678,7 +678,7 @@ func FuzzDecodeView(f *testing.F) {
 				Projects:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567854")},
 				Global:     new(bool(true)),
 			}),
-			Layout: v3.ChannelLayout("tree"),
+			Grouping: v3.ChannelGrouping("folder"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -199,7 +199,7 @@ const Calculated = ({
           {!isEdit && (
             <Form.Field path={path.group} label="Folder">
               {({ value, onChange }) => (
-                <FolderSelect value={value} onChange={onChange} tier={open ?? null} />
+                <FolderSelect value={value} onChange={onChange} project={open} />
               )}
             </Form.Field>
           )}

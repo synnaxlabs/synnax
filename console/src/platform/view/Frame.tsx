@@ -60,7 +60,7 @@ const ZERO_VARIANTS: {
 } = {
   range: { type: "range", sort: "newest", layout: "tree" },
   status: { type: "status", sort: "newest" },
-  channel: { type: "channel", layout: "tree" },
+  channel: { type: "channel", grouping: "folder" },
 };
 
 /**
