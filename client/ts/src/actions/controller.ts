@@ -50,21 +50,24 @@ export interface StackEntry<Action> {
   ts: TimeStamp;
   /** Tick of the earliest push, used to order the entry against transactions. */
   tick: number;
-  /** Tick at which the inverse was made. A later remote touch makes the entry stale. */
-  madeAt: number;
   targets: readonly string[];
 }
 
+interface Entry<Action> extends StackEntry<Action> {
+  /** Tick at which the inverse was made. A later remote touch makes the entry stale. */
+  madeAt: number;
+}
+
 interface UndoState<Action> {
-  undo: StackEntry<Action>[];
-  redo: StackEntry<Action>[];
+  undo: Entry<Action>[];
+  redo: Entry<Action>[];
   /** The ticks of the remote touches of each target, in order. */
   remoteTouched: Record<string, number[]>;
 }
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
-const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
+const join = <A>(top: Entry<A>, next: Entry<A>): Entry<A> => ({
   key: top.key,
   forward: [...top.forward, ...next.forward],
   inverse: [...next.inverse, ...top.inverse],
@@ -75,17 +78,17 @@ const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
   targets: [...new Set([...top.targets, ...next.targets])],
 });
 
-const capped = <A>(stack: StackEntry<A>[], cap: number): StackEntry<A>[] =>
+const capped = <A>(stack: Entry<A>[], cap: number): Entry<A>[] =>
   stack.length > cap ? stack.slice(stack.length - cap) : stack;
 
 // A remade entry merges only into the entry it merged into the first time.
 const pushOnto = <A>(
-  stack: StackEntry<A>[],
-  next: StackEntry<A>,
+  stack: Entry<A>[],
+  next: Entry<A>,
   window: TimeSpan,
   cap: number,
   remade: boolean,
-): StackEntry<A>[] => {
+): Entry<A>[] => {
   const top = stack.at(-1);
   const mergeable =
     top != null &&
@@ -101,14 +104,14 @@ const pushOnto = <A>(
 };
 
 /** The first push of an entry, which a failed send makes again. */
-type Pushed = Pick<StackEntry<unknown>, "key" | "ts" | "tick">;
+type Pushed = Pick<Entry<unknown>, "key" | "ts" | "tick">;
 
 /** Opened is the undo stack as a transaction that gathers found it when it began. */
 interface Opened<A> {
   /** tick is the last tick before the transaction began. */
   tick: number;
   /** below is the top entry of the stack when the transaction began. */
-  below?: StackEntry<A>;
+  below?: Entry<A>;
   /** A queued undo still names this group if its last edit fails. */
   groupKey?: string;
 }
@@ -118,11 +121,11 @@ interface Opened<A> {
 // back out of it with a new key and the first tick after the open, so a transaction
 // that opened at the same tick or before also gathers it.
 const gatherOnto = <A>(
-  stack: StackEntry<A>[],
-  next: StackEntry<A> | null,
+  stack: Entry<A>[],
+  next: Entry<A> | null,
   { tick, below, groupKey }: Opened<A>,
   cap: number,
-): StackEntry<A>[] => {
+): Entry<A>[] => {
   let start = stack.length;
   while (start > 0 && stack[start - 1].tick > tick) start--;
   const rest = stack.slice(0, start);
@@ -1101,7 +1104,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       const forward = processed.filter(this.params.isUndoable);
       if (forward.length === 0) return destructor.NOOP;
       const madeAt = ++this.tick;
-      const entry: StackEntry<Action> = {
+      const entry: Entry<Action> = {
         key: pushed?.key ?? id.create(),
         forward,
         inverse,
