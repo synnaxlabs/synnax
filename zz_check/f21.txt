@@ -1,0 +1,14 @@
+package cesium
+
+import "os"
+import "time"
+
+var brk = os.Getenv("BREAK")
+
+func broken(id string) bool { return brk == id }
+
+func late(id string) {
+	if broken(id) {
+		time.Sleep(400 * time.Millisecond)
+	}
+}

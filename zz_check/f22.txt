@@ -1,0 +1,7 @@
+package state
+
+import "os"
+
+var brk = os.Getenv("BREAK")
+
+func broken(id string) bool { return brk == id }
