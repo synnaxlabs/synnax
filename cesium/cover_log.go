@@ -12,6 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -492,6 +493,31 @@ func (e *engine) dropping(key ChannelKey) bool {
 	defer e.cover.Unlock()
 	_, dropped := e.cover.dropped[key]
 	return dropped
+}
+
+// createChecks writes b to the check file name of key, and syncs and closes it, under
+// the lock that a Drop takes to mark key. A Drop then never removes the directory of
+// key while the file is open or not yet made. It writes nothing once a Drop took key.
+func (e *engine) createChecks(key ChannelKey, name string, b []byte) error {
+	e.cover.marking.Lock()
+	defer e.cover.marking.Unlock()
+	if e.dropping(key) {
+		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of %s",
+			key, name)
+	}
+	f, err := e.fs.Open(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of "+
+			"%s: %v", key, name, err)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
 }
 
 // rewriteSignal wakes the owner of the rewrites when the engine made a candidate, or

@@ -207,6 +207,13 @@ struct MissingRun {
     [[nodiscard]] bool writes(std::uint32_t channel) const;
 };
 
+/// @brief the time range to read of each channel.
+using ChannelBounds = std::map<std::uint32_t, x::telem::TimeRange>;
+
+/// @brief the times that the Core stores on each channel, in order. A channel with none
+/// may be absent.
+using StoredTimes = std::map<std::uint32_t, std::vector<x::telem::Timestamp>>;
+
 /// @brief the times that the Core stores on the channels of a set of frames.
 class HeldTimes {
     /// @brief each distinct list of stored times. The channels of a time group most
@@ -217,14 +224,14 @@ class HeldTimes {
 
 public:
     /// @param frames the times of each frame, from frame_times.
-    /// @param read reads the times that the Core stores on a channel within bounds, in
-    /// order. Called at most once for each channel.
+    /// @param read reads the times that the Core stores on each channel of bounds,
+    /// within its range. Called once with every channel, as each call costs round
+    /// trips, and not at all when no frame has a time.
     /// @returns the stored times over the span of frames, or the first error of read.
     static std::pair<HeldTimes, x::errors::Error> read(
         const std::vector<std::vector<ChannelTime>> &frames,
-        const std::function<std::pair<
-            std::vector<x::telem::Timestamp>,
-            x::errors::Error>(std::uint32_t channel, x::telem::TimeRange bounds)> &read
+        const std::function<
+            std::pair<StoredTimes, x::errors::Error>(const ChannelBounds &bounds)> &read
     );
 
     /// @returns ALL when the Core stores the first and last times of the frame on each

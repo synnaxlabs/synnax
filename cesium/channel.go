@@ -64,7 +64,7 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	}
 	listed := func(key ChannelKey) bool {
 		return db.engine.keys.deleting.Contains(key) ||
-			db.engine.keys.torn.Contains(key) || db.engine.known(key)
+			db.engine.keys.torn.Contains(key) || db.engine.state.HasSegments(key)
 	}
 	// After its Drop, a key leaves deleting while a read can still hold its directory.
 	// The key is torn once a removal left that directory.
@@ -112,7 +112,7 @@ func (db *DB) storedKeys() ([]StoredKey, error) {
 		if db.engine.keys.deleting.Contains(key) ||
 			db.engine.keys.skipped.Contains(key) ||
 			db.engine.keys.torn.Contains(key) ||
-			!db.engine.known(key) {
+			!db.engine.state.HasSegments(key) {
 			continue
 		}
 		keys = append(keys, StoredKey{

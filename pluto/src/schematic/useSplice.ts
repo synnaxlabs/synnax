@@ -120,13 +120,12 @@ export const useSplice = (
           ),
         );
         out.push(
-          ...schematic.setChanged({
-            key: tank,
-            base,
-            next: {
-              ...base,
-              nozzles: Node.Tank.add(base.nozzles, held, param, spot.nozzle),
-            },
+          ...Node.Tank.add({
+            tank,
+            config: base,
+            held,
+            key: param,
+            nozzle: spot.nozzle,
           }),
         );
       }
