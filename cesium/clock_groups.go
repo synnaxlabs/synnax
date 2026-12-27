@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"maps"
 	"slices"
+	"sort"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -157,4 +158,42 @@ func memoryClocks(ch *state.Channel, times ...telem.TimeRange) set.Set[ChannelKe
 		}
 	}
 	return clocks
+}
+
+// partClocks returns the clocks of the records of ch in parts: those whose pointers
+// reach one of times, which rise and do not overlap, or each clock of a part that holds
+// a record of ch when there is no time.
+func partClocks(
+	e *engine,
+	ch *state.Channel,
+	times ...telem.TimeRange,
+) ([]ChannelKey, error) {
+	if len(times) == 0 {
+		return e.ckpt.Cache().Clocks(ch)
+	}
+	p := &state.Preload{}
+	first, last := times[0].Start, times[len(times)-1].End-1
+	if _, err := e.ckpt.Cache().Reaching(p, ch, first, last, false); err != nil {
+		return nil, err
+	}
+	return lo.FilterMap(p.Segments, func(s state.Segment, _ int) (ChannelKey, bool) {
+		return s.Clock, len(times) == 1 || reaches(s.Pointers, times...)
+	}), nil
+}
+
+// reaches reports whether a pointer of ptrs holds a stamp in one of times, which rise
+// and do not overlap.
+func reaches(ptrs state.Pointers, times ...telem.TimeRange) bool {
+	for _, p := range ptrs.All() {
+		if i := timeAfter(times, p.First); i < len(times) && times[i].Start <= p.Last {
+			return true
+		}
+	}
+	return false
+}
+
+// timeAfter returns the index of the first of times, which rise and do not overlap,
+// that ends after stamp, or their count when none does.
+func timeAfter(times []telem.TimeRange, stamp telem.TimeStamp) int {
+	return sort.Search(len(times), func(i int) bool { return times[i].End > stamp })
 }

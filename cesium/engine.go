@@ -1251,3 +1251,11 @@ func (e *engine) variableOffset(
 	}
 	return uint32(at), nil
 }
+
+// closedError joins ErrDBClosed to err when the log closed before it took an entry.
+func closedError(err error) error {
+	if errors.Is(err, log.ErrClosed) {
+		return errors.Join(err, ErrDBClosed)
+	}
+	return err
+}

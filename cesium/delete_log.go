@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"sort"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -152,14 +151,6 @@ func logDelete(
 	return nil
 }
 
-// closedError joins ErrDBClosed to err when the log closed before it took an entry.
-func closedError(err error) error {
-	if errors.Is(err, log.ErrClosed) {
-		return errors.Join(err, ErrDBClosed)
-	}
-	return err
-}
-
 // beginIntents begins the delete of keys and clocks through their delete intents, as
 // state.BeginIntents does. It returns ErrDBClosed once the engine starts to close.
 func beginIntents(e *engine, keys, clocks []ChannelKey) (*state.Delete, error) {
@@ -280,23 +271,6 @@ func removeKey(ctx context.Context, e *engine, key ChannelKey) (dropped bool) {
 	return dropped
 }
 
-// clockUsers returns, for each clock in s, the other keys that store a segment on it.
-func clockUsers(s *state.Snapshot) map[ChannelKey]set.Set[ChannelKey] {
-	users := make(map[ChannelKey]set.Set[ChannelKey])
-	for _, ch := range s.Channels {
-		for seg := range ch.All() {
-			if seg.Clock == ch.Key {
-				continue
-			}
-			if users[seg.Clock] == nil {
-				users[seg.Clock] = set.New[ChannelKey]()
-			}
-			users[seg.Clock].Add(ch.Key)
-		}
-	}
-	return users
-}
-
 // markDropped writes names.Dropped in the channel directory dir when dir holds a file
 // that cutShortFile does not report. The caller syncs dir.
 func markDropped(fs xfs.FS, dir string) error {
@@ -340,56 +314,6 @@ func dropKey(e *engine, key ChannelKey) (uint64, error) {
 	var entry log.Entry
 	entry.Add(&log.Drop{Key: key})
 	return e.log.Append(&entry).Wait()
-}
-
-// removeLogDir removes the channel directory name from fs, with the files in it, and
-// reports whether it kept the directory. It keeps the files of an undone pointer log
-// layout and the segment files that a repair set aside, and then syncs the directory
-// so that the removals of the other files last. A failed sync is marked with
-// errUnsynced. It removes names.Dropped only once the removals of the other files last,
-// so a removal that a crash or a failed sync cuts short leaves it for the next Open. A
-// missing directory counts as removed.
-func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
-	entries, err := fs.List(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	dropped := false
-	for _, e := range entries {
-		dropped = dropped || e.Name() == names.Dropped
-		kept = kept || names.IsUndone(e.Name()) || names.IsUnrecovered(e.Name())
-	}
-	if !kept && !dropped {
-		return false, fs.Remove(name)
-	}
-	for _, e := range entries {
-		file := e.Name()
-		if names.IsUndone(file) || names.IsUnrecovered(file) || file == names.Dropped {
-			continue
-		}
-		if err = fs.Remove(path.Join(name, file)); err != nil {
-			return true, err
-		}
-	}
-	if err = fs.SyncDir(name); err != nil {
-		return true, errors.Mark(err, errUnsynced)
-	}
-	if !dropped {
-		return true, nil
-	}
-	if !kept {
-		return false, fs.Remove(name)
-	}
-	if err = fs.Remove(path.Join(name, names.Dropped)); err != nil {
-		return true, err
-	}
-	if err = fs.SyncDir(name); err != nil {
-		return true, errors.Mark(err, errUnsynced)
-	}
-	return true, nil
 }
 
 // removeDropped hands the directory of the dropped key to the engine once the log
@@ -649,44 +573,6 @@ func clocksOf(
 		}
 	}
 	return slices.Sorted(maps.Keys(clocks))
-}
-
-// partClocks returns the clocks of the records of ch in parts: those whose pointers
-// reach one of times, which rise and do not overlap, or each clock of a part that holds
-// a record of ch when there is no time.
-func partClocks(
-	e *engine,
-	ch *state.Channel,
-	times ...telem.TimeRange,
-) ([]ChannelKey, error) {
-	if len(times) == 0 {
-		return e.ckpt.Cache().Clocks(ch)
-	}
-	p := &state.Preload{}
-	first, last := times[0].Start, times[len(times)-1].End-1
-	if _, err := e.ckpt.Cache().Reaching(p, ch, first, last, false); err != nil {
-		return nil, err
-	}
-	return lo.FilterMap(p.Segments, func(s state.Segment, _ int) (ChannelKey, bool) {
-		return s.Clock, len(times) == 1 || reaches(s.Pointers, times...)
-	}), nil
-}
-
-// reaches reports whether a pointer of ptrs holds a stamp in one of times, which rise
-// and do not overlap.
-func reaches(ptrs state.Pointers, times ...telem.TimeRange) bool {
-	for _, p := range ptrs.All() {
-		if i := timeAfter(times, p.First); i < len(times) && times[i].Start <= p.Last {
-			return true
-		}
-	}
-	return false
-}
-
-// timeAfter returns the index of the first of times, which rise and do not overlap,
-// that ends after stamp, or their count when none does.
-func timeAfter(times []telem.TimeRange, stamp telem.TimeStamp) int {
-	return sort.Search(len(times), func(i int) bool { return times[i].End > stamp })
 }
 
 // readRangeDelete returns each key of keys once, the hidden clocks among clocks, and
@@ -1075,173 +961,64 @@ func (c *cutter) search(
 	return found, nil
 }
 
-// stampSpan is the run of stamps of a stampReader that one pointer of the clock holds:
-// those of samples lo to below hi of the reader. The pointer starts at stream offset
-// off of seg, and its first sample has index start in the domain.
-type stampSpan struct {
-	seg    state.Segment
-	lo, hi int
-	off    int64
-	start  uint32
-}
-
-// stampReader reads the stamps of samples of a clock for a search by time, through rd.
-type stampReader struct {
-	e     *engine
-	rd    *segment.Reader
-	clock ChannelKey
-	// from is the index in the domain of the first sample.
-	from    uint32
-	samples int
-	spans   []stampSpan
-	// h is the handle of segment hSeg, whose committed part is com, or nil.
-	h    *segment.Handle
-	hSeg uint64
-	com  segment.Committed
-	// own is the reader that r takes to decode a version 2 segment when rd is nil.
-	own *segment.Reader
-}
-
-// openStamps returns the reader of the stamps of the samples of the pointer of edge,
-// which the pointers in edge.Stamps of clock hold, through rd. The caller closes it.
-func openStamps(
-	e *engine,
-	rd *segment.Reader,
-	clock ChannelKey,
-	edge *state.Edge,
-) *stampReader {
-	p := edge.Pointer
-	r := &stampReader{
-		e:       e,
-		rd:      rd,
-		clock:   clock,
-		from:    p.Alignment.SampleIndex(),
-		samples: int(p.Samples),
-		spans:   make([]stampSpan, 0, len(edge.Stamps)),
-	}
-	for _, q := range edge.Stamps {
-		start := q.Pointer.Alignment.SampleIndex()
-		lo := max(r.from, start)
-		hi := min(r.from+p.Samples, start+q.Pointer.Samples)
-		r.spans = append(r.spans, stampSpan{
-			seg:   q.Segment,
-			lo:    int(lo - r.from),
-			hi:    int(hi - r.from),
-			off:   int64(q.Pointer.Offset),
-			start: start,
-		})
-	}
-	return r
-}
-
-// search returns k, the index of the first stamp at or after at, by a binary search
-// that reads one stamp at each step. It also returns the stamp at k-1 when left is
-// true, and the stamp at k otherwise, or zero when that index holds no stamp.
-func (r *stampReader) search(
-	at telem.TimeStamp,
-	left bool,
-) (int, telem.TimeStamp, error) {
-	var err error
-	n := r.samples
-	k := sort.Search(n, func(i int) bool {
-		if err != nil {
-			return true
-		}
-		var stamp telem.TimeStamp
-		stamp, err = r.at(i)
-		return err != nil || stamp >= at
-	})
-	if err != nil {
-		return 0, 0, err
-	}
-	i := k
-	if left {
-		i = k - 1
-	}
-	if i < 0 || i >= n {
-		return k, 0, nil
-	}
-	stamp, err := r.at(i)
-	if err != nil {
-		return 0, 0, err
-	}
-	return k, stamp, nil
-}
-
-// at returns the stamp of sample i.
-func (r *stampReader) at(i int) (telem.TimeStamp, error) {
-	s, _ := slices.BinarySearchFunc(r.spans, i, func(sp stampSpan, i int) int {
-		if i >= sp.hi {
-			return -1
-		}
-		if i < sp.lo {
-			return 1
-		}
-		return 0
-	})
-	sp := r.spans[s]
-	rd, err := r.open(sp)
-	if err != nil {
-		return 0, err
-	}
-	stamp, err := r.com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
-	return telem.TimeStamp(stamp), err
-}
-
-// read reads the stamps of every sample into dst, each an int64, little-endian, in one
-// read for each stored pointer.
-func (r *stampReader) read(dst []byte) error {
-	for _, sp := range r.spans {
-		rd, err := r.open(sp)
-		if err != nil {
-			return err
-		}
-		to := dst[sp.lo*stampSize : sp.hi*stampSize]
-		i := int(r.from + uint32(sp.lo) - sp.start)
-		if err = r.com.Stamps(rd, r.h, to, sp.off, i); err != nil {
+// waitForRanges returns the errors of waitForRange for each of trs, and waits once.
+func waitForRanges(ctx context.Context, e *engine, trs []telem.TimeRange) error {
+	for _, tr := range trs {
+		if err := e.checkRange(ctx, tr); err != nil {
 			return err
 		}
 	}
-	return nil
+	return waitForRange(ctx, e, telem.TimeRange{})
 }
 
-// open makes r hold the handle of the segment of sp, and returns the reader that
-// decodes it.
-func (r *stampReader) open(sp stampSpan) (*segment.Reader, error) {
-	if r.h == nil || r.hSeg != sp.seg.ID {
-		if err := r.closeHandle(); err != nil {
-			return nil, err
+// recordedAmong returns each of keys whose samples the records tell of, and apart from
+// them each one whose directory Open skipped or found torn. It leaves out a key that a
+// delete removes, whose records stay until Run drops them.
+func recordedAmong(e *engine, keys []ChannelKey) (recorded, others []ChannelKey) {
+	e.keys.RLock()
+	defer e.keys.RUnlock()
+	for _, key := range keys {
+		switch {
+		case e.deleteRunning(key):
+		case e.keys.skipped.Contains(key) || e.keys.torn.Contains(key):
+			others = append(others, key)
+		default:
+			recorded = append(recorded, key)
 		}
-		com, err := r.e.files.readCommitted(r.clock, sp.seg)
-		if err != nil {
-			return nil, err
-		}
-		r.h = r.e.files.open(r.clock, sp.seg)
-		r.hSeg, r.com = sp.seg.ID, com
 	}
-	rd := r.rd
-	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
-		if r.own == nil {
-			r.own = r.e.files.decoder()
-		}
-		rd = r.own
-	}
-	return rd, nil
+	return recorded, others
 }
 
-// close closes the handle of the segment that r reads, and gives back the reader that r
-// took to decode a version 2 segment.
-func (r *stampReader) close() error {
-	r.e.files.giveReader(r.own)
-	r.own = nil
-	return r.closeHandle()
+// hiddenAmong returns each of clocks, the clocks of samples, that has no channel and
+// that keys, which rise, do not hold.
+func hiddenAmong(e *engine, clocks, keys []ChannelKey) []ChannelKey {
+	e.keys.RLock()
+	defer e.keys.RUnlock()
+	return lo.Filter(clocks, func(clock ChannelKey, _ int) bool {
+		_, asked := slices.BinarySearch(keys, clock)
+		return !asked && e.keys.mayHideClock(clock)
+	})
 }
 
-func (r *stampReader) closeHandle() error {
-	if r.h == nil {
-		return nil
-	}
-	h := r.h
-	r.h = nil
-	return h.Close()
+// clockInUse returns the refusal of a delete of tr from clock while dependent, a
+// channel that clock times, holds data in tr.
+func clockInUse(clock, dependent ChannelKey, tr telem.TimeRange) error {
+	return channel.Wrap(clock, errors.Wrapf(
+		channel.Wrap(dependent, errors.New("needs these timestamps")),
+		"cannot delete the timestamps in the time range %s",
+		tr,
+	))
+}
+
+// uncheckedFall returns the refusal of a delete of tr from key, which would cut a
+// pointer at a stamp above its last one, where converted stamps fall that no check
+// cut yet.
+func uncheckedFall(key ChannelKey, tr telem.TimeRange) error {
+	return channel.Wrap(key, errors.Wrapf(
+		validate.ErrValidation,
+		"cannot delete the time range %s yet, since the stamps of the converted data "+
+			"fall at one of its ends; the delete works once the check has checked "+
+			"those samples",
+		tr,
+	))
 }

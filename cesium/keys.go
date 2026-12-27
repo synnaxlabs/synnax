@@ -351,3 +351,20 @@ func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
 		func(state.Part, []*state.Channel) {},
 	)
 }
+
+// clockUsers returns, for each clock in s, the other keys that store a segment on it.
+func clockUsers(s *state.Snapshot) map[ChannelKey]set.Set[ChannelKey] {
+	users := make(map[ChannelKey]set.Set[ChannelKey])
+	for _, ch := range s.Channels {
+		for seg := range ch.All() {
+			if seg.Clock == ch.Key {
+				continue
+			}
+			if users[seg.Clock] == nil {
+				users[seg.Clock] = set.New[ChannelKey]()
+			}
+			users[seg.Clock].Add(ch.Key)
+		}
+	}
+	return users
+}

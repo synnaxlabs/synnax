@@ -14,11 +14,9 @@ import (
 	"path"
 	"time"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
@@ -111,15 +109,6 @@ func (db *DB) Delete(keys []ChannelKey) error {
 // ends.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 	return db.engine.keys.waitRemoved(ctx, keys)
-}
-
-// removeFailedError returns err, a failed removal of the files of the deleted key,
-// marked with ErrRemoveFailed.
-func removeFailedError(key ChannelKey, err error) error {
-	return channel.Wrap(key, errors.Mark(
-		errors.Wrap(err, "failed to remove the files of a deleted channel"),
-		ErrRemoveFailed,
-	))
 }
 
 // removeChannelDir removes the data files of the channel directory name in fs, then its
@@ -256,27 +245,4 @@ func (db *DB) PreviewDelete(
 ) (DeletePreview, error) {
 	db.guard.check()
 	return previewDelete(ctx, db.reads, keys, clocks, timeRanges, inside)
-}
-
-// clockInUse returns the refusal of a delete of tr from clock while dependent, a
-// channel that clock times, holds data in tr.
-func clockInUse(clock, dependent ChannelKey, tr telem.TimeRange) error {
-	return channel.Wrap(clock, errors.Wrapf(
-		channel.Wrap(dependent, errors.New("needs these timestamps")),
-		"cannot delete the timestamps in the time range %s",
-		tr,
-	))
-}
-
-// uncheckedFall returns the refusal of a delete of tr from key, which would cut a
-// pointer at a stamp above its last one, where converted stamps fall that no check
-// cut yet.
-func uncheckedFall(key ChannelKey, tr telem.TimeRange) error {
-	return channel.Wrap(key, errors.Wrapf(
-		validate.ErrValidation,
-		"cannot delete the time range %s yet, since the stamps of the converted data "+
-			"fall at one of its ends; the delete works once the check has checked "+
-			"those samples",
-		tr,
-	))
 }

@@ -1,0 +1,146 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium
+
+import (
+	"context"
+	"slices"
+
+	"github.com/synnaxlabs/cesium/internal/names"
+	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// maxKeyReads is the largest number of keys whose records eachRecord reads one key at a
+// time. A scan of whole parts is faster for more.
+const maxKeyReads = 64
+
+// eachRecord calls f with each live record of keys, which rise. The records of a key
+// with a part that it cannot read are not whole: it sends the error to the error
+// handler and calls unread with the key. One call at a time scans whole parts, and
+// another waits for it until ctx ends.
+func (r *reads) eachRecord(
+	ctx context.Context,
+	keys []ChannelKey,
+	f func(key ChannelKey, seg state.Segment),
+	unread func(key ChannelKey),
+) error {
+	if len(keys) <= maxKeyReads {
+		return readRecords(ctx, r.e, keys, f, unread)
+	}
+	select {
+	case r.scan <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-r.scan }()
+	return r.e.scanSegments(keys, f, func(p state.Part, chs []*state.Channel) {
+		for i, ch := range chs {
+			if mayHold(p, ch) {
+				unread(keys[i])
+			}
+		}
+	})
+}
+
+// readRecords is eachRecord for few keys. It reads only the chunks of parts that hold
+// their records.
+func readRecords(
+	ctx context.Context,
+	e *engine,
+	keys []ChannelKey,
+	f func(key ChannelKey, seg state.Segment),
+	unread func(key ChannelKey),
+) error {
+	// The registered count keeps the parts that the load names.
+	count := e.register()
+	defer e.unregister(count)
+	chs := make([]*state.Channel, len(keys))
+	e.state.Load(keys, chs)
+	for _, ch := range chs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if ch == nil {
+			continue
+		}
+		for seg := range ch.All() {
+			if seg.Part == 0 {
+				f(ch.Key, *seg)
+			}
+		}
+		if ch.Oldest == 0 {
+			continue
+		}
+		p := &state.Preload{}
+		if _, err := e.ckpt.Cache().Reaching(
+			p,
+			ch,
+			telem.TimeStampMin,
+			telem.TimeStampMax,
+			false,
+		); err != nil {
+			if !errors.Is(err, ErrPartReadFailed) {
+				return err
+			}
+			e.errorHandler(err)
+			unread(ch.Key)
+			continue
+		}
+		for _, seg := range p.Segments {
+			f(ch.Key, seg)
+		}
+	}
+	return nil
+}
+
+// liveKeys returns, in rising order, each stored key that no delete removes.
+func liveKeys(e *engine) []ChannelKey {
+	e.keys.RLock()
+	defer e.keys.RUnlock()
+	var keys []ChannelKey
+	for key := range e.state.Keys() {
+		if !e.deleteRunning(key) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// diskSizes returns the size of the file of seg, a segment of key, up to its committed
+// length, and the part of it that its samples use. For a segment in an old data file,
+// both leave out what other segments use of that file.
+func diskSizes(e *engine, key ChannelKey, seg state.Segment) (file, live telem.Size) {
+	com := e.files.committed(key, seg)
+	file, live = telem.Size(com.FileOffset(com.Length)), seg.Pointers.Size()
+	switch {
+	case live == 0:
+	case seg.Version == segment.ProgressionVersion:
+		// Its pointers keep the offsets of raw stamps, so they do not tell how much of
+		// the file is deleted.
+		live = file
+	default:
+		live = telem.Size(com.FileOffset(int64(live)))
+	}
+	return file, live
+}
+
+// oldFileSize returns the size of the old data file f.
+func oldFileSize(e *engine, f oldFile) (telem.Size, error) {
+	name := names.Data(f.key, 0, f.n)
+	info, err := e.files.data(f.n).Stat(name)
+	if err != nil {
+		return 0, errors.Wrapf(err, "failed to read the size of old data file %s", name)
+	}
+	return telem.Size(info.Size()), nil
+}

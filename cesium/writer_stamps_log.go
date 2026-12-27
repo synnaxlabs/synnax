@@ -11,7 +11,6 @@ package cesium
 
 import (
 	"context"
-	"encoding/binary"
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -384,78 +383,6 @@ func searchStamps(
 	sr := openStamps(e, rd, clock, &state.Edge{Ref: ref, Stamps: []state.Ref{ref}})
 	k, stamp, err := sr.search(at, false)
 	return k, stamp, errors.Join(err, sr.close())
-}
-
-// stampSeries returns the stamps of clock of the first of the n samples from alignment
-// a whose stamps the visible pointers hold, as a series at a. Their stamps lie at or
-// after from. It reads them in one read for each stored pointer. The series is empty
-// when no sample has a stamp.
-func stampSeries(
-	e *engine,
-	clock ChannelKey,
-	a telem.Alignment,
-	n uint32,
-	from telem.TimeStamp,
-) (telem.Series, error) {
-	s := telem.Series{DataType: telem.TimestampT, Alignment: a, Clock: clock}
-	edge, err := stampEdge(e, clock, a, n, from)
-	if err != nil {
-		return telem.Series{}, err
-	}
-	if edge.Pointer.Samples == 0 {
-		return s, nil
-	}
-	s.Data = make([]byte, int(edge.Pointer.Samples)*stampSize)
-	rd := e.files.reader()
-	defer e.files.giveReader(rd)
-	sr := openStamps(e, rd, clock, edge)
-	if err = errors.Join(sr.read(s.Data), sr.close()); err != nil {
-		return telem.Series{}, err
-	}
-	first := telem.TimeStamp(binary.LittleEndian.Uint64(s.Data))
-	last := telem.TimeStamp(binary.LittleEndian.Uint64(s.Data[len(s.Data)-stampSize:]))
-	s.TimeRange = telem.TimeRange{Start: first, End: last + 1}
-	return s, nil
-}
-
-// stampEdge returns the edge of the stamped prefix of the n samples from alignment a:
-// its pointer holds the k samples whose stamps of clock the visible pointers hold, and
-// its stamps those pointers. Their stamps lie at or after from.
-func stampEdge(
-	e *engine,
-	clock ChannelKey,
-	a telem.Alignment,
-	n uint32,
-	from telem.TimeStamp,
-) (*state.Edge, error) {
-	edge := &state.Edge{
-		Pointer: state.Pointer{Alignment: a, Samples: n},
-	}
-	// need is the alignment of the first sample that no pointer in edge holds yet. The
-	// pointers must touch, from a to the last sample.
-	need, end := a, a.AddSamples(n)
-	for need < end {
-		ref, ok, err := e.nextPointer(clock, from)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			break
-		}
-		p := ref.Pointer
-		from = p.Last + 1
-		if p.Alignment.DomainIndex() != a.DomainIndex() ||
-			p.Alignment.AddSamples(p.Samples) <= need {
-			continue
-		}
-		if !holds(p, need) {
-			break
-		}
-		edge.Stamps = append(edge.Stamps, ref)
-		need = p.Alignment.AddSamples(p.Samples)
-	}
-	edge.Pointer.Samples = min(need.SampleIndex(), end.SampleIndex()) - a.SampleIndex()
-	return edge, nil
 }
 
 // stampPlan is the place of each sample of the checked frame of a writer that does not
