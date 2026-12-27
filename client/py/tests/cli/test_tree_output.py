@@ -251,6 +251,22 @@ class TestTreeOutput:
         picks = core.params("/impact/unit/plan")["holder_picks"]
         assert picks == {OVERVIEW: "delete"}
 
+    def test_kept_links(self, core: Core, command: Command) -> None:
+        """Should print how many records keep a link to a deleted one."""
+        plan = core.plan(line(change="delete"))
+        core.reply({"project": PROJECT, "candidates": []})
+        core.reply(
+            {
+                **plan,
+                "holders": {"entries": [], "kept": 4, "token": "", "records": []},
+            }
+        )
+        core.reply({"projects": [{"key": PROJECT, "name": "Stand 3"}]})
+        _, out, _ = command("plan")
+        assert out.endswith(
+            "  Records that keep a link to a deleted one, which then shows nothing: 4\n"
+        )
+
     @pytest.mark.parametrize(
         ("record", "effect"),
         [(OVERVIEW, "explode"), ("sheet:1", "delete"), ("Overview", "delete")],
