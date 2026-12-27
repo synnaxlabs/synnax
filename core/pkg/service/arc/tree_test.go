@@ -254,11 +254,12 @@ var _ = Describe("Files of a tree", func() {
 			return graph.Node{Key: key, Position: spatial.XY{X: x}}
 		}
 		edge := func(key, from, to string) graph.Edge {
-			return graph.Edge{Key: key, Edge: ir.Edge{
+			return graph.Edge{
+				Key:    key,
 				Source: ir.Handle{Node: from, Param: ir.DefaultOutputParam},
 				Target: ir.Handle{Node: to, Param: ir.DefaultInputParam},
 				Kind:   ir.EdgeKindContinuous,
-			}}
+			}
 		}
 		constant := func(value any) msgpack.EncodedJSON {
 			return msgpack.EncodedJSON{"type": "constant", "value": value}

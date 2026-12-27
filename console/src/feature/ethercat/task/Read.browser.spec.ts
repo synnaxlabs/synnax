@@ -435,6 +435,33 @@ describe("Read", () => {
     });
   });
 
+  it("should keep the key of the settings of a slave when one of them changes", async () => {
+    const slave = await createStrainSlave();
+    const { draft } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
+      startupParameters: [
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 0 }] },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Measurement/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Bridge/ }));
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: EtherCAT.Task.READ_SCHEMAS,
+      });
+      expect(saved.config.startupParameters).toEqual([
+        {
+          key: "held",
+          device: slave.key,
+          parameters: expect.arrayContaining([{ ...MEASUREMENT, value: 6 }]),
+        },
+      ]);
+    });
+  });
+
   it("should name a channel in the list by its entry, then its address", async () => {
     const slave = await createSharedSlave();
     await renderRead({

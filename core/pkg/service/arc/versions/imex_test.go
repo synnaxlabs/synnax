@@ -303,8 +303,9 @@ var _ = Describe("RewriteText", func() {
 			Raw: "stage hold() {\n    1 -> out\n    limit := abs (5)\n}",
 		}}
 		got := versions.RewriteText(automation(versions.Source{Variant: src})).Base()
-		Expect(got.Source.Variant.(versions.TextSource).Text.Raw).
-			To(Equal("stage hold() {\n    limit := abs(5)\n    1 -> out\n}"))
+		Expect(got.Source.Variant).To(HaveField(
+			"Text.Raw", "stage hold() {\n    limit := abs(5)\n    1 -> out\n}",
+		))
 	})
 
 	It("Should give each function body of a graph that form", func() {
@@ -312,7 +313,8 @@ var _ = Describe("RewriteText", func() {
 			Key: "size", Body: ir.Body{Raw: "{ x := abs (2) }"},
 		}}}}
 		got := versions.RewriteText(automation(versions.Source{Variant: src})).Base()
-		Expect(got.Source.Variant.(versions.GraphSource).Graph.Functions[0].Body.Raw).
-			To(Equal("{ x := abs(2) }"))
+		Expect(got.Source.Variant).To(HaveField(
+			"Graph.Functions", ConsistOf(HaveField("Body.Raw", "{ x := abs(2) }")),
+		))
 	})
 })

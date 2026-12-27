@@ -407,9 +407,10 @@ var _ = Describe("Project files", func() {
 			})
 			return p.ResourceID()
 		}
-		icdIn := func(ctx SpecContext, to core, name string) resource.ID {
+		// pumpIn stores a global ICD with the name Pump.
+		pumpIn := func(ctx SpecContext, to core) resource.ID {
 			GinkgoHelper()
-			i := defaults.Fill(icd.ICD{Name: name})
+			i := defaults.Fill(icd.ICD{Name: "Pump"})
 			to.write(ctx, func(tx gorp.Tx) error {
 				return to.ICD.NewWriter(tx).Create(ctx, &i)
 			})
@@ -475,7 +476,7 @@ var _ = Describe("Project files", func() {
 				rng,
 				plotIn(ctx, c, "Pressure", &proj.Key),
 				plotIn(ctx, c, "Flow", &proj.Key),
-				icdIn(ctx, c, "Pump"),
+				pumpIn(ctx, c),
 			)
 			view.Color = &color.Ref{Variant: color.NamedRef{Key: red.Key}}
 			p := create(ctx, view)
@@ -518,7 +519,7 @@ var _ = Describe("Project files", func() {
 				bench,
 				plotIn(ctx, c, "Pressure", &proj.Key),
 				pressure,
-				icdIn(ctx, c, "Pump"),
+				pumpIn(ctx, c),
 			))
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			Expect(files[0].Unnamed).To(ConsistOf(
@@ -547,7 +548,7 @@ var _ = Describe("Project files", func() {
 				inFolder.ResourceID(),
 				plotIn(ctx, c, "Pressure", &proj.Key),
 				top,
-				icdIn(ctx, c, "Pump"),
+				pumpIn(ctx, c),
 			))
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			Expect(files[0].Unnamed).To(ConsistOf(
@@ -589,14 +590,14 @@ var _ = Describe("Project files", func() {
 				rng,
 				plotIn(ctx, c, "Pressure", &proj.Key),
 				plotIn(ctx, c, "Flow", &proj.Key),
-				icdIn(ctx, c, "Pump"),
+				pumpIn(ctx, c),
 			))
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			next := openCore(ctx)
 			nextProj := next.createProject(ctx, "Stand 3")
 			plotIn(ctx, next, "Pressure", &nextProj.Key)
 			plotIn(ctx, next, "Flow", &nextProj.Key)
-			icdIn(ctx, next, "Pump")
+			pumpIn(ctx, next)
 			next.apply(ctx, files, nextProj.ResourceID(), resource.TypePanel)
 			Expect(texts(next.files(
 				ctx, nextProj.ResourceID(), nil, resource.TypePanel,
@@ -610,7 +611,7 @@ var _ = Describe("Project files", func() {
 				plotIn(ctx, c, "Pressure", &proj.Key),
 				rng,
 				plotIn(ctx, c, "Flow", &proj.Key),
-				icdIn(ctx, c, "Pump"),
+				pumpIn(ctx, c),
 			))
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			c.apply(ctx, files, proj.ResourceID(), resource.TypePanel)
@@ -622,7 +623,7 @@ var _ = Describe("Project files", func() {
 				rng,
 				plotIn(ctx, c, "Pressure", &proj.Key),
 				plotIn(ctx, c, "Flow", &proj.Key),
-				icdIn(ctx, c, "Pump"),
+				pumpIn(ctx, c),
 			))
 			before := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			c.write(ctx, func(tx gorp.Tx) error {
