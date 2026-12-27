@@ -210,6 +210,20 @@ var _ = Describe("RawServer", func() {
 			Expect(errorCodec().Decode(pld)).To(MatchError(testutil.ErrCustom))
 		})
 
+		It("should drop the encoding of a response that fails before a write", func(
+			ctx SpecContext,
+		) {
+			bind(func(w http.ResponseWriter, _ *http.Request) error {
+				w.Header().Set("Content-Encoding", "gzip")
+				return testutil.ErrCustom
+			})
+			res := send(request(ctx, http.MethodGet, url, nil))
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			var pld errors.Payload
+			Expect(json.Codec.Decode(res.Body, &pld)).To(Succeed())
+			Expect(errorCodec().Decode(pld)).To(MatchError(testutil.ErrCustom))
+		})
+
 		DescribeTable(
 			"should cut off a response that it started",
 			func(ctx SpecContext, start func(http.ResponseWriter) error, end func() error) {
@@ -338,6 +352,33 @@ var _ = Describe("RawServer", func() {
 			Eventually(entered).Should(BeClosed())
 			leave()
 			Eventually(ended).Should(BeClosed())
+		})
+
+		It("should set no deadline on a connection that outlives its handler", func(
+			ctx SpecContext,
+		) {
+			hijacked := make(chan net.Conn, 1)
+			bind(func(w http.ResponseWriter, _ *http.Request) error {
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if err == nil {
+					hijacked <- conn
+				}
+				return err
+			})
+			host := strings.TrimSuffix(strings.TrimPrefix(url, "http://"), "/files")
+			peer := MustSucceed((&net.Dialer{}).DialContext(ctx, "tcp", host))
+			DeferCleanup(peer.Close)
+			MustSucceed(io.WriteString(
+				peer, "GET /files HTTP/1.1\r\nHost: "+host+"\r\n\r\n",
+			))
+			var conn net.Conn
+			Eventually(hijacked).Should(Receive(&conn))
+			DeferCleanup(conn.Close)
+			time.Sleep(2 * deadline)
+			MustSucceed(io.WriteString(conn, "late"))
+			got := make([]byte, 4)
+			MustSucceed(io.ReadFull(peer, got))
+			Expect(string(got)).To(Equal("late"))
 		})
 
 		It("should wait for a handler that hijacked its connection when Run ends", func(

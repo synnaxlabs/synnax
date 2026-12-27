@@ -179,29 +179,41 @@ var _ = Describe("Connections", func() {
 		return tls.Server(far, &tls.Config{})
 	}
 
-	DescribeTable("Should serve a connection like one of a Listener",
-		func(ctx SpecContext, usesTLS bool) {
-			var (
-				lis    = newConnections(nil)
-				tlsCfg *tls.Config
-			)
-			if usesTLS {
-				lis, tlsCfg = newConnections(carrierTLS()), &tls.Config{}
-			}
-			open(lis, tlsCfg)
-			for _, http2 := range []bool{false, true} {
-				client := dialer(lis, http2)
-				res := call(ctx, client, "Bearer key")
-				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				var got int
-				Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
-				Expect(got).To(Equal(2))
-				Expect(secure).To(Receive(Equal(usesTLS)))
+	// given opens a Server that takes the connections of the listener it returns.
+	given := func(usesTLS bool) *connections {
+		GinkgoHelper()
+		if !usesTLS {
+			lis := newConnections(nil)
+			open(lis, nil)
+			return lis
+		}
+		lis := newConnections(carrierTLS())
+		open(lis, &tls.Config{})
+		return lis
+	}
 
-				Expect(call(ctx, client, "").StatusCode).
-					To(Equal(http.StatusBadRequest))
-				Expect(secure).To(Receive(Equal(usesTLS)))
-			}
+	DescribeTable("Should serve HTTP like on a connection of a Listener",
+		func(ctx SpecContext, usesTLS, http2 bool) {
+			client := dialer(given(usesTLS), http2)
+			res := call(ctx, client, "Bearer key")
+			Expect(res.StatusCode).To(Equal(http.StatusOK))
+			var got int
+			Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
+			Expect(got).To(Equal(2))
+			Expect(secure).To(Receive(Equal(usesTLS)))
+
+			Expect(call(ctx, client, "").StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(secure).To(Receive(Equal(usesTLS)))
+		},
+		Entry("HTTP/1 on a Core that uses TLS", true, false),
+		Entry("HTTP/2 on a Core that uses TLS", true, true),
+		Entry("HTTP/1 on a Core that does not", false, false),
+		Entry("HTTP/2 on a Core that does not", false, true),
+	)
+
+	DescribeTable("Should serve gRPC like on a connection of a Listener",
+		func(ctx SpecContext, usesTLS bool) {
+			lis := given(usesTLS)
 			conn := MustSucceed(grpc.NewClient(
 				"passthrough:///core",
 				grpc.WithTransportCredentials(insecure.NewCredentials()),
