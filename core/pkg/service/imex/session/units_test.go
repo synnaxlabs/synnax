@@ -44,18 +44,7 @@ var _ = Describe("Applier.Export", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		c = openCore(ctx)
-		applier = MustSucceed(session.NewApplier(session.ApplierConfig{
-			ImEx:     c.ImEx,
-			Channel:  c.Channel,
-			Resource: c.Resource,
-			Project:  c.Project,
-			Group:    c.Group,
-			Arc:      c.Arc,
-			Impact:   c.Impact,
-			Commit:   c.Commit,
-			Rack:     c.Rack,
-			Stopper:  c.TaskStopper,
-		}))
+		applier = c.applier()
 		first = c.createProject(ctx, "Stand 3")
 		second = c.createProject(ctx, "Stand 4")
 		alarms = c.createGroup(ctx, group.Group{
