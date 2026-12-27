@@ -332,20 +332,41 @@ var _ = Describe("Service", func() {
 			Expect(authenticated(ctx, token)).To(BeNil())
 		})
 		DescribeTable("Should refuse an invalid scope and open no session",
-			func(ctx SpecContext, name, message string) {
-				Expect(svc.LogIn(
-					ctx,
-					proof(username, "secret"),
-					&auth.Scope{Name: name},
-				)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("scope.name: "+message)),
-				))
+			func(ctx SpecContext, scope auth.Scope, message string) {
+				Expect(svc.LogIn(ctx, proof(username, "secret"), &scope)).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("scope."+message)),
+					))
 				Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
 					Exists(ctx, db)).To(BeFalse())
 			},
-			Entry("no name", "", "required"),
-			Entry("a name that is too long", strings.Repeat("a", 257), "must be"),
+			Entry("no name", auth.Scope{}, "name: required"),
+			Entry(
+				"a name that is too long",
+				auth.Scope{Name: strings.Repeat("a", 257)},
+				"name: must be",
+			),
+			Entry(
+				"too many permissions",
+				auth.Scope{Name: "B", Permissions: make([]auth.Permission, 1025)},
+				"permissions: must hold at most 1024",
+			),
+			Entry(
+				"too many types",
+				auth.Scope{Name: "B", Permissions: []auth.Permission{
+					{Types: make([]resource.Type, 512)},
+					{Types: make([]resource.Type, 511)},
+				}},
+				"permissions: must hold at most 1024",
+			),
+			Entry(
+				"too many actions",
+				auth.Scope{Name: "B", Permissions: []auth.Permission{
+					{Actions: make([]access.Action, 1024)},
+				}},
+				"permissions: must hold at most 1024",
+			),
 		)
 		It("Should narrow a session that the Writer opens", func(ctx SpecContext) {
 			old, _ := logIn(ctx)
