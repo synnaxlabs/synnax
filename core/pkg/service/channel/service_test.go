@@ -16,39 +16,40 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
-	Describe("NewRetrieve", func() {
-		It(
-			"Should retrieve a channel created through the service",
-			func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-					Virtual:  true,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				var retrieved channel.Channel
-				Expect(svc.NewRetrieve().Where(
-					channel.MatchKeys(ch.Key()),
-				).Entry(&retrieved).Exec(ctx, db)).To(Succeed())
-				Expect(retrieved.Name).To(Equal(ch.Name))
-			},
-		)
-	})
+	DescribeTable("Should fail to open without", func(
+		ctx SpecContext,
+		remove func(*channel.ServiceConfig),
+		message string,
+	) {
+		node := testutil.NewNode(ctx)
+		cfg, _ := serviceConfig(ctx, node, node.DB)
+		remove(&cfg)
+		Expect(channel.OpenService(ctx, cfg)).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(message)),
+		))
+	},
+		Entry("a time-series database", func(c *channel.ServiceConfig) {
+			c.TS = nil
+		}, "ts: must be non-nil"),
+		Entry("a folder service", func(c *channel.ServiceConfig) {
+			c.Group = nil
+		}, "group: must be non-nil"),
+		Entry("a framer", func(c *channel.ServiceConfig) {
+			c.Framer = nil
+		}, "framer: must be non-nil"),
+	)
 
 	Describe("Observe", func() {
-		It("Should return a non-nil observable", func() {
-			obs := svc.Observe()
-			Expect(obs).ToNot(BeNil())
-		})
 		It("Should notify when a channel is created", func(ctx SpecContext) {
 			var called atomic.Bool
 			disconnect := svc.Observe().OnChange(

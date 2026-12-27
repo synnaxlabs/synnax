@@ -128,6 +128,25 @@ var _ = Describe("Writer", func() {
 				Entry("no name", "", []string{"1", "name"}),
 			)
 		})
+		It(
+			"Should free the name of a create whose commit fails",
+			func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+				}
+				again := ch
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
+						return err
+					}
+					return laterHookFails(tx)
+				})).To(MatchError(errRollback))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &again)
+				})).To(Succeed())
+			},
+		)
 		It("Should retrieve a free channel again by its name", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			ch := channel.Channel{
@@ -1257,171 +1276,103 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	Describe("ChangeDataType", Ordered, func() {
-		var (
-			db  *gorp.DB
-			svc *channel.Service
-		)
+	Describe("Data type", Ordered, func() {
+		var x fixture
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			dist := testutil.NewNode(ctx)
-			db = dist.DB
-			svc = openService(ctx, dist)
+			x = openFixture(ctx)
 		})
-		It(
-			"Should change the data type of a virtual channel",
-			func(ctx SpecContext) {
-				base := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).
-						ChangeDataType(ctx, base.Key(), telem.Float32T)
-				})).To(Succeed())
-				var retrieved channel.Channel
-				Expect(
-					svc.NewRetrieve().
-						Where(channel.MatchKeys(base.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db),
-				).To(Succeed())
-				Expect(retrieved.DataType).To(Equal(telem.Float32T))
-			},
+		refused := SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("data_type")),
 		)
-		It("Should change the data type of a channel that stores its samples", func(
-			ctx SpecContext,
-		) {
-			ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float64T)
-			})).To(Succeed())
-			var retrieved channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(ch.Key())).
-				Entry(&retrieved).
-				Exec(ctx, db)).To(Succeed())
-			Expect(retrieved.DataType).To(Equal(telem.Float64T))
-		})
-		It("Should return a validation error when changing the data type to an "+
-			"unknown type", func(ctx SpecContext) {
-			base := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Int64T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).ChangeDataType(ctx, base.Key(), "f64")
-			})).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("data_type")),
-				MatchError(ContainSubstring(`unknown data type "f64"`)),
-			))
-		})
-		It(
-			"Should return a validation error when changing the data type to none",
-			func(ctx SpecContext) {
-				base := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).
-						ChangeDataType(ctx, base.Key(), "")
-				})).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("data_type")),
-				))
-			},
-		)
-	})
-
-	Describe("Create without a data type", Ordered, func() {
-		var (
-			db  *gorp.DB
-			svc *channel.Service
-		)
-		BeforeAll(func(ctx SpecContext) {
-			ShouldNotLeakGoroutines()
-			dist := testutil.NewNode(ctx)
-			db = dist.DB
-			svc = openService(ctx, dist)
-		})
-		It("Should reject a channel with a free leaseholder and no data type", func(
-			ctx SpecContext,
-		) {
+		change := func(ctx SpecContext, k channel.Key, next telem.DataType) error {
+			return x.write(ctx, func(w channel.Writer) error {
+				return w.ChangeDataType(ctx, k, next)
+			})
+		}
+		// storeUntyped stores a channel with no data type past the writer, as an older
+		// Core could store it.
+		storeUntyped := func(ctx SpecContext, localKey distchannel.LocalKey) channel.Key {
+			GinkgoHelper()
 			ch := channel.Channel{
 				Name:    UniqueChannelName(),
+				RawKey:  distchannel.NewKey(node.KeyFree, localKey),
 				Virtual: true,
-				RawKey:  channel.FreeKey,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("data_type")),
-			))
-		})
+			Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
+				Entry(&ch).
+				Exec(ctx, x.db)).To(Succeed())
+			return ch.Key()
+		}
 
-		It("Should refuse a rename of a stored channel with no data type",
-			func(ctx SpecContext) {
-				untyped := channel.Channel{
-					Name:    UniqueChannelName(),
-					RawKey:  distchannel.NewKey(node.KeyFree, 9002),
-					Virtual: true,
-				}
-				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
-					Entry(&untyped).
-					Exec(ctx, db)).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := svc.NewWriter(tx).Apply(ctx, untyped.Key(),
-						channel.NewRenameAction(channel.RenamePayload{
-							Name: UniqueChannelName(),
-						}),
-					)
-					return err
-				})).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("data_type")),
+		DescribeTable("Should refuse a create with none", func(
+			ctx SpecContext,
+			ch channel.Channel,
+		) {
+			ch.Name = UniqueChannelName()
+			Expect(x.create(ctx, &ch)).To(refused)
+			Expect(x.svc.NewRetrieve().
+				Where(channel.MatchNames(ch.Name)).
+				Exists(ctx, x.db)).To(BeFalse())
+		},
+			Entry("of a stored channel", channel.Channel{}),
+			Entry("of a virtual channel", channel.Channel{Virtual: true}),
+			Entry(
+				"of a free channel",
+				channel.Channel{RawKey: channel.FreeKey, Virtual: true},
+			),
+		)
+
+		DescribeTable("Should change", func(ctx SpecContext, virtual bool) {
+			ch := channel.Channel{
+				Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: virtual,
+			}
+			Expect(x.create(ctx, &ch)).To(Succeed())
+			Expect(change(ctx, ch.Key(), telem.Float32T)).To(Succeed())
+			Expect(x.stored(ctx, ch.Key()).DataType).To(Equal(telem.Float32T))
+		},
+			Entry("on a virtual channel", true),
+			Entry("on a channel that stores its samples", false),
+		)
+
+		DescribeTable(
+			"Should refuse a change",
+			func(
+				ctx SpecContext,
+				next telem.DataType,
+				message string,
+			) {
+				ch := x.createIn(ctx, UniqueChannelName(), nil)
+				Expect(change(ctx, ch.Key(), next)).To(SatisfyAll(
+					refused,
+					MatchError(ContainSubstring(message)),
 				))
 			},
+			Entry(
+				"to an unknown type",
+				telem.DataType("f64"),
+				`unknown data type "f64"`,
+			),
+			Entry("to none", telem.DataType(""), `unknown data type ""`),
 		)
-		It("Should move a stored channel with no data type off its name with Rename",
-			func(ctx SpecContext) {
-				untyped := channel.Channel{
-					Name:    UniqueChannelName(),
-					RawKey:  distchannel.NewKey(node.KeyFree, 9003),
-					Virtual: true,
-				}
-				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
-					Entry(&untyped).
-					Exec(ctx, db)).To(Succeed())
-				name := UniqueChannelName()
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, untyped.Key(), name, false)
-				})).To(Succeed())
-				var renamed channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(untyped.Key())).
-					Entry(&renamed).
-					Exec(ctx, db)).To(Succeed())
-				Expect(renamed.Name).To(Equal(name))
-				Expect(renamed.DataType).To(BeEmpty())
-			},
-		)
+
+		It("Should refuse a rename through Apply of a stored channel with none", func(
+			ctx SpecContext,
+		) {
+			Expect(x.apply(ctx, storeUntyped(ctx, 9002), channel.NewRenameAction(
+				channel.RenamePayload{Name: UniqueChannelName()},
+			))).To(refused)
+		})
+
+		It("Should move a stored channel with none off its name with Rename", func(
+			ctx SpecContext,
+		) {
+			k, name := storeUntyped(ctx, 9003), UniqueChannelName()
+			Expect(x.rename(ctx, k, name)).To(Succeed())
+			renamed := x.stored(ctx, k)
+			Expect(renamed.Name).To(Equal(name))
+			Expect(renamed.DataType).To(BeEmpty())
+		})
 	})
 })
