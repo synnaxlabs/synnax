@@ -671,7 +671,7 @@ var _ = Describe("Session", func() {
 				writeStep("before", 12, keyA),
 				commitStep("before", after(12), true).holds("A 10 11 12"),
 				closeStep("before"),
-				openStep(groupsConfig("first", 7, groupA)),
+				openStep(from(groupsConfig("first", 7, groupA), 9)),
 			)
 			failing := MustSucceed(s.db.svc.Open(
 				context.WithoutCancel(ctx),
