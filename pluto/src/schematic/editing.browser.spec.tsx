@@ -867,12 +867,13 @@ describe("Schematic editing", () => {
   describe("what draws again", () => {
     const renderCounted = async (options?: RenderOptions) => {
       const drawn = countDraws();
+      // A part has no state, so no late answer from the Core draws it again.
       const view = await renderSchematic(
         [
-          valve("a", { x: 100, y: 100 }),
-          valve("b", { x: 300, y: 100 }),
-          valve("c", { x: 100, y: 300 }),
-          valve("d", { x: 300, y: 300 }),
+          part("a", { x: 100, y: 100 }),
+          part("b", { x: 300, y: 100 }),
+          part("c", { x: 100, y: 300 }),
+          part("d", { x: 300, y: 300 }),
         ],
         [pipe("ab", ["a", "2"], ["b", "1"]), pipe("cd", ["c", "2"], ["d", "1"])],
         [],
