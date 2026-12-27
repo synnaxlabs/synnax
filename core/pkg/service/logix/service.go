@@ -97,6 +97,7 @@ func (s *Service) openRead(
 	return config.OpenService(ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
+		Points:          readPoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
 		Rates:           readRates,
@@ -124,6 +125,7 @@ func (s *Service) openWrite(
 	return config.OpenService(ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
+		Points:          writePoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            WriteTaskType,
 		Ladder:          versions.WriteConfigLadder,
