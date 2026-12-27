@@ -13,9 +13,11 @@ import (
 	"context"
 	"fmt"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -23,8 +25,13 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // gatedService is a service whose compiles fail while failure holds an error.
@@ -35,11 +42,11 @@ type gatedService struct {
 	compiles, failures atomic.Int32
 }
 
-func openGated(ctx context.Context, failure error) *gatedService {
+func openGated(failure error) *gatedService {
 	GinkgoHelper()
 	g := &gatedService{}
 	g.fail(failure)
-	g.Service = openService(ctx, calculation.ServiceConfig{Compile: compileWith(func(
+	g.Service = openService(calculation.ServiceConfig{Compile: compileWith(func(
 		_ channel.Key,
 		compile func() (compiler.Module, error),
 	) (compiler.Module, error) {
@@ -121,7 +128,7 @@ var _ = Describe("Request", func() {
 		"rejected closes", func(ctx SpecContext) {
 		base := virtual(ctx, telem.Int64T)
 		output := calculate(ctx, "return %s * 2", base)
-		svc := openGated(ctx, errCompile)
+		svc := openGated(errCompile)
 		w := openSource(ctx, []channel.Channel{base})
 		out := openStream(output)
 		rejected := openRequest(ctx, svc.Service, output)
@@ -137,7 +144,7 @@ var _ = Describe("Request", func() {
 		bases := virtuals(ctx, telem.Int64T, 2)
 		healthy := calculate(ctx, "return %s * 2", bases[0])
 		broken := calculate(ctx, "return %s * 2", bases[1])
-		svc := openService(ctx, calculation.ServiceConfig{Compile: compileWith(func(
+		svc := openService(calculation.ServiceConfig{Compile: compileWith(func(
 			output channel.Key,
 			compile func() (compiler.Module, error),
 		) (compiler.Module, error) {
@@ -158,6 +165,22 @@ var _ = Describe("Request", func() {
 		out.expect(healthy, ints(2, 4))
 	})
 
+	It("Should keep a calculation that another request holds when a request that "+
+		"names a deleted channel closes", func(ctx SpecContext) {
+		base, gone := virtual(ctx, telem.Int64T), virtual(ctx, telem.Int64T)
+		output := calculate(ctx, "return %s * 2", base)
+		deleteChannel(ctx, gone)
+		w := openSource(ctx, []channel.Channel{base})
+		out := openStream(output)
+		openRequest(ctx, live, output)
+		failed := openRequest(ctx, live)
+		Expect(failed.Set(ctx, channel.Keys{output.Key(), gone.Key()})).
+			To(MatchError(query.ErrNotFound))
+		failed.Close()
+		w.writeOnce(base, ints(1, 2))
+		out.expect(output, ints(2, 4))
+	})
+
 	It("Should start again when the calculation that another one reads is created "+
 		"again", func(ctx SpecContext) {
 		base := virtual(ctx, telem.Int64T)
@@ -175,7 +198,7 @@ var _ = Describe("Request", func() {
 			default:
 			}
 		}
-		svc := openService(ctx, calculation.ServiceConfig{Compile: func(
+		svc := openService(calculation.ServiceConfig{Compile: func(
 			ctx context.Context,
 			db *gorp.DB,
 			cfgs ...compiler.Config,
@@ -434,7 +457,7 @@ var _ = Describe("Request", func() {
 		) {
 			base, x := broken(ctx)
 			z := virtual(ctx, telem.Int64T)
-			svc := openGated(ctx, nil)
+			svc := openGated(nil)
 			rm := openRequest(ctx, svc.Service, x)
 			openRequest(ctx, svc.Service, z)
 			w := openSource(ctx, []channel.Channel{base})
@@ -476,7 +499,7 @@ var _ = Describe("Request", func() {
 			GinkgoHelper()
 			r := rejecting{base: virtual(ctx, telem.Int64T)}
 			r.calc = calculate(ctx, "return %s * 2", r.base)
-			r.svc = openGated(ctx, errCompile)
+			r.svc = openGated(errCompile)
 			r.w = openSource(ctx, []channel.Channel{r.base})
 			r.out = openStream(r.calc)
 			return r
@@ -560,6 +583,34 @@ var _ = Describe("Request", func() {
 				Expect(r.svc.failures.Load()).To(BeEquivalentTo(4))
 			},
 		)
+
+		It("Should keep a request of a calculation that a reader started, when that "+
+			"calculation is deleted and created again", func(ctx SpecContext) {
+			r := open(ctx)
+			reader := calculate(ctx, "return %s + 1", r.calc)
+			openRequest(ctx, r.svc.Service, r.calc)
+			r.svc.fail(nil)
+			reading := openRequest(ctx, r.svc.Service, reader)
+			expect(r, 1, 2)
+			commit(ctx, func(tx gorp.Tx) error { return undefine(ctx, tx, r.calc) })
+			settle(ctx)
+			reading.Close()
+			save(ctx, r.calc, "return %s * 3", r.base)
+			expect(r, 1, 3)
+		})
+
+		It("Should compile an edit once, and not again at the next request", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx)
+			r.svc.fail(nil)
+			openRequest(ctx, r.svc.Service, r.calc)
+			save(ctx, r.calc, "return %s * 3", r.base)
+			settle(ctx)
+			Expect(r.svc.compiles.Load()).To(BeEquivalentTo(2))
+			openRequest(ctx, r.svc.Service, r.calc)
+			Expect(r.svc.compiles.Load()).To(BeEquivalentTo(2))
+		})
 
 		It("Should not compile again for a change that the calculation does not read",
 			func(ctx SpecContext) {
@@ -731,7 +782,7 @@ var _ = Describe("Request", func() {
 			joined := calculate(ctx, "return %s * 3", base)
 			reqCtx, cancelReq := context.WithCancel(ctx)
 			defer cancelReq()
-			svc := openService(ctx, calculation.ServiceConfig{Compile: compileWith(func(
+			svc := openService(calculation.ServiceConfig{Compile: compileWith(func(
 				output channel.Key,
 				compile func() (compiler.Module, error),
 			) (compiler.Module, error) {
@@ -748,6 +799,47 @@ var _ = Describe("Request", func() {
 			out.expect(held, ints(2, 4))
 		})
 
+		It("Should calculate each sample once after groups merge", func(
+			ctx SpecContext,
+		) {
+			bases := virtuals(ctx, telem.Int64T, 3)
+			outputs := make([]channel.Channel, len(bases))
+			for i, base := range bases {
+				outputs[i] = calculate(ctx, "return %s * 2", base)
+			}
+			openRequest(ctx, live, outputs...)
+			w := openSource(ctx, bases)
+			out := openStream(outputs...)
+			openRequest(ctx, live, calculate(ctx, "return %s + %s + %s", outputs...))
+			for range 2 {
+				for i, base := range bases {
+					w.writeOnce(base, ints(1, 2))
+					out.expect(outputs[i], ints(2, 4))
+				}
+				Consistently(out.out, 50*time.Millisecond).ShouldNot(Receive())
+				// The groups update again, after the merge.
+				openRequest(ctx, live, calculate(
+					ctx, "return %s", virtual(ctx, telem.Int64T),
+				))
+			}
+		})
+
+		It("Should start only the group of a new request", func(ctx SpecContext) {
+			core, logs := observer.New(zapcore.InfoLevel)
+			svc := openService(calculation.ServiceConfig{Instrumentation: alamos.New(
+				"test",
+				alamos.WithLogger(MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				}))),
+			)})
+			for range 2 {
+				openRequest(ctx, svc, calculate(
+					ctx, "return %s", virtual(ctx, telem.Int64T),
+				))
+			}
+			Expect(logs.FilterMessage("group started").Len()).To(Equal(2))
+		})
+
 		It("Should keep the group when a calculator that joins it fails to open", func(
 			ctx SpecContext,
 		) {
@@ -755,7 +847,7 @@ var _ = Describe("Request", func() {
 			held := calculate(ctx, "return %s * 2", base)
 			joined := calculate(ctx, "return %s * 3", base)
 			var compiled atomic.Int32
-			svc := openService(ctx, calculation.ServiceConfig{Compile: compileWith(func(
+			svc := openService(calculation.ServiceConfig{Compile: compileWith(func(
 				output channel.Key,
 				compile func() (compiler.Module, error),
 			) (compiler.Module, error) {

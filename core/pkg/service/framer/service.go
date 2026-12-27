@@ -186,7 +186,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
+	if s.calculation, err = calcruntime.OpenService(calcruntime.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,

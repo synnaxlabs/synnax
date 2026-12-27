@@ -33,7 +33,7 @@ var _ = Describe("Service", func() {
 	Describe("Run", func() {
 		var svc *calculation.Service
 		BeforeEach(func(ctx SpecContext) {
-			svc = DeferClose(MustSucceed(calculation.OpenService(ctx, config)))
+			svc = DeferClose(MustSucceed(calculation.OpenService(config)))
 		})
 		// open creates a calculation of twice base, and requests it from svc.
 		open := func(ctx context.Context) (
@@ -81,7 +81,7 @@ var _ = Describe("Service", func() {
 			compiling, release := make(chan struct{}), make(chan struct{})
 			block := sync.OnceFunc(func() { close(compiling); <-release })
 			unblock := sync.OnceFunc(func() { close(release) })
-			blocked := openService(ctx, calculation.ServiceConfig{
+			blocked := openService(calculation.ServiceConfig{
 				Compile: compileWith(func(
 					_ channel.Key,
 					compile func() (compiler.Module, error),
@@ -210,7 +210,7 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			c := &changingService{changed: make(chan struct{}, 10)}
 			keys := channel.KeysFromChannels(targets)
-			c.Service = openService(ctx, calculation.ServiceConfig{
+			c.Service = openService(calculation.ServiceConfig{
 				RetryDelay: retryDelay,
 				Compile: compileWith(func(
 					output channel.Key,

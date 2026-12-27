@@ -864,7 +864,7 @@ var _ = Describe("Output", func() {
 			expectEach(live, 0.5, 12, 13, 14, 40, 41, 42, 1000)
 			// A day later, on a stream that opens then.
 			expectEach(live, 0.5, 86_400, 86_401)
-			expectEach(openService(ctx), 0.5, 172_800)
+			expectEach(openService(), 0.5, 172_800)
 			Expect(storedStatus(ctx, output)).Error().To(MatchError(query.ErrNotFound))
 		})
 

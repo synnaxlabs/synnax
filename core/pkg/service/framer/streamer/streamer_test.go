@@ -98,7 +98,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Status:      statusSvc,
 			Group:       groups,
 		}))
-		calc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		calc = MustOpen(calculation.OpenService(calculation.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
@@ -886,7 +886,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				}))
 			}
 			broken, healthy := createDouble(), createDouble()
-			calc := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
+			calc := MustSucceed(calculation.OpenService(calculation.ServiceConfig{
 				DB:           node.DB,
 				Framer:       node.Framer,
 				Writer:       writerSvc,
