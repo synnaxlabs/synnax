@@ -34,11 +34,16 @@ type RouterConfig struct {
 	//
 	// [REQUIRED]
 	Errors *errors.Codec
-	// StreamWriteDeadline bounds each write to a peer of a stream, of a raw response,
-	// and of a unary response that streams. A write that takes longer ends the call.
+	// StreamWriteDeadline sets the default duration for the write deadline of a stream
+	// transport. After the duration has been exceeded, the transport will be closed.
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
 	StreamWriteDeadline time.Duration
+	// ResponseWriteDeadline bounds each write of a raw response and of a unary response
+	// that streams, such as a download. A write that takes longer ends the call.
+	//
+	// [OPTIONAL] - Defaults to one minute.
+	ResponseWriteDeadline time.Duration
 	// StreamMessageSizeLimit is the largest message in bytes that a stream server reads
 	// from a peer. A larger message fails the stream.
 	//
@@ -76,6 +81,9 @@ func (r RouterConfig) Override(other RouterConfig) RouterConfig {
 	r.StreamWriteDeadline = override.Numeric(
 		r.StreamWriteDeadline, other.StreamWriteDeadline,
 	)
+	r.ResponseWriteDeadline = override.Numeric(
+		r.ResponseWriteDeadline, other.ResponseWriteDeadline,
+	)
 	r.StreamMessageSizeLimit = override.Numeric(
 		r.StreamMessageSizeLimit, other.StreamMessageSizeLimit,
 	)
@@ -90,6 +98,7 @@ func NewRouter(configs ...RouterConfig) (*Router, error) {
 	cfg, err := config.New(
 		RouterConfig{
 			StreamWriteDeadline:    10 * time.Second,
+			ResponseWriteDeadline:  time.Minute,
 			StreamMessageSizeLimit: 256 << 20,
 			StreamPartSize:         1 << 20,
 			RequestSizeLimit:       4 << 20,
@@ -283,7 +292,7 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
 		bodyLimit:          r.cfg.RequestSizeLimit,
-		writeDeadline:      r.cfg.StreamWriteDeadline,
+		writeDeadline:      r.cfg.ResponseWriteDeadline,
 		responseTypes: lo.Map(
 			options.responseEncoders,
 			func(e Encoder, _ int) string { return e.ContentType() },

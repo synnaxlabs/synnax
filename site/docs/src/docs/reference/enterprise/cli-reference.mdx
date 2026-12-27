@@ -282,9 +282,8 @@ environment, or `--api-key` cannot renew it. See
 
 <Field.Item name="--slow-consumer-timeout" type="duration" default='"2.5s"' env="SYNNAX_SLOW_CONSUMER_TIMEOUT">
 
-The time after which the Core closes a telemetry stream, a download, or an export whose
-client takes no data. A slow client that still takes data is never closed. You rarely
-need to change it.
+The time after which the Core closes a telemetry streamer that stops receiving messages.
+You rarely need to change it.
 
 </Field.Item>
 

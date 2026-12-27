@@ -986,8 +986,8 @@ var _ = Describe("Unary", func() {
 			) *http.Response {
 				GinkgoHelper()
 				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
-					Errors:              errorCodec(),
-					StreamWriteDeadline: deadline,
+					Errors:                errorCodec(),
+					ResponseWriteDeadline: deadline,
 				}))
 				router.NewUnaryServer[int, int](
 					"/export",
