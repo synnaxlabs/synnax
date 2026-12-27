@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -24,6 +25,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -161,6 +165,61 @@ var _ = Describe("Units", func() {
 		Expect(last.Hash).To(Equal(hash))
 		Expect(last.User).To(HaveValue(Equal(u.Key)))
 	})
+
+	DescribeTable("Should refuse a policy file until the user can", func(
+		ctx SpecContext,
+		held, missing access.Action,
+	) {
+		lead := role.Role{Name: "Shift lead"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.RBAC.Role.NewWriter(tx, false).Create(ctx, &lead)
+		})).To(Succeed())
+		objects := map[access.Action]resource.ID{
+			access.ActionCreate: {Type: resource.TypePolicy},
+			access.ActionUpdate: role.ResourceID(lead.Key),
+		}
+		u := createUser(ctx)
+		grant(ctx, u, access.ActionRetrieve, lo.Map([]resource.Type{
+			resource.TypeColor,
+			resource.TypeEnumeration,
+			resource.TypeGroup,
+			resource.TypeLog,
+			resource.TypePolicy,
+			resource.TypeRole,
+		}, func(t resource.Type, _ int) resource.ID {
+			return resource.ID{Type: t}
+		})...)
+		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeCommit})
+		grant(ctx, u, held, objects[held])
+		body := func() apiimpact.UnitFiles {
+			return apiimpact.UnitFiles{"files/policies/read logs.json": fmt.Appendf(nil,
+				`{"type":"policy","version":%d,"name":"Read logs","role":"Shift lead",`+
+					`"objects":[{"type":"log","key":""}],"actions":["retrieve"]}`,
+				policyversions.Latest,
+			)}
+		}
+		req := apiimpact.UnitApplyParams{
+			UnitPlanParams: apiimpact.UnitPlanParams{Commit: hash},
+		}
+		stored := func() []policy.Policy {
+			GinkgoHelper()
+			var all []policy.Policy
+			Expect(layer.RBAC.Policy.NewRetrieve().
+				Where(policy.MatchNames("Read logs")).
+				Entries(&all).
+				Exec(ctx, db)).To(Succeed())
+			return all
+		}
+		Expect(apply(AuthedCtx(ctx, u), body(), req)).
+			Error().To(MatchError(access.ErrDenied))
+		Expect(stored()).To(BeEmpty())
+		grant(ctx, u, missing, objects[missing])
+		MustSucceed(apply(AuthedCtx(ctx, u), body(), req))
+		Expect(stored()).To(HaveLen(1))
+	},
+		Entry("create policies", access.ActionUpdate, access.ActionCreate),
+		Entry("update the role", access.ActionCreate, access.ActionUpdate),
+	)
 
 	It("Should refuse a plan of a project that the subject cannot read", func(
 		ctx SpecContext,

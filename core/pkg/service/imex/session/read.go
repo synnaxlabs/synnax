@@ -337,17 +337,25 @@ func checkPlaces(units []unitFiles) error {
 		for _, rec := range u.records {
 			at := rec.place()
 			if other, ok := held[at]; ok {
-				wrong = append(wrong, rec.at(validate.PathedError(errors.Wrapf(
-					validate.ErrValidation,
-					"%s holds a %s with the name %q too",
-					other.file,
-					rec.typ,
-					rec.env.Name,
-				), "name")))
+				wrong = append(wrong, rec.at(errDouble(rec, other.file)))
 				continue
 			}
 			held[at] = rec
 		}
 	}
 	return errors.Join(wrong...)
+}
+
+// errDouble returns the error for rec, whose place the file at other takes too.
+func errDouble(rec fileRecord, other string) error {
+	if shipped, ok := rec.env.Field(imex.BuiltinField); ok {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"%s holds the built-in %s %q too", other, rec.typ, shipped,
+		), imex.BuiltinField)
+	}
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"%s holds a %s with the name %q too", other, rec.typ, rec.env.Name,
+	), "name")
 }

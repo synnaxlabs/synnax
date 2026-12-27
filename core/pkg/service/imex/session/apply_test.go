@@ -10,6 +10,7 @@
 package session_test
 
 import (
+	"encoding/json/v2"
 	"maps"
 	"regexp"
 	"strings"
@@ -21,6 +22,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -30,8 +33,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -154,6 +160,20 @@ var _ = Describe("Applier", func() {
 			BaseFiles: files,
 		}
 	}
+	// appliedGlobal does for the global records what applied does for a project.
+	appliedGlobal := func(ctx SpecContext) session.Unit {
+		GinkgoHelper()
+		files := filesOf(ctx, nil)
+		MustSucceed(apply(
+			ctx, session.Unit{Files: files, Commit: firstCommit}, session.UnitOptions{},
+		))
+		return session.Unit{
+			Files:     maps.Clone(files),
+			Commit:    secondCommit,
+			Base:      new(firstCommit),
+			BaseFiles: files,
+		}
+	}
 	edit := func(files map[string]string, at, from, to string) {
 		GinkgoHelper()
 		Expect(files[at]).To(ContainSubstring(from))
@@ -223,6 +243,96 @@ var _ = Describe("Applier", func() {
 			Expect(unit.Files[at]).ToNot(Equal(unit.BaseFiles[at]))
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
+		})
+
+		It("Should not take the line breaks of Windows for a change", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			createAutomation(ctx, c, p, "interlock")
+			unit := applied(ctx, p)
+			edit(unit.Files, standFolder+"/arc/interlock.arc", "\n", "\r\n")
+			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
+				To(BeEmpty())
+		})
+
+		It("Should mark the line of a task that is running", func(ctx SpecContext) {
+			p := c.createProject(ctx, "Stand 3")
+			key := createAutomation(ctx, c, p, "interlock")
+			createAutomation(ctx, c, p, "purge")
+			unit := applied(ctx, p)
+			keys := MustSucceed(c.Arc.TaskKeys(ctx, c.db, key))
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Status.NewWriter(tx).Set(ctx, &task.Status{
+					Owner:   new(task.ResourceID(keys[0])),
+					Variant: status.VariantSuccess,
+					Message: "Task is running",
+					Time:    telem.Now(),
+					Details: task.StatusDetails{Running: true},
+				})
+			})
+			edit(unit.Files, standFolder+"/arc/interlock.arc", "x := 1", "x := 2")
+			edit(unit.Files, standFolder+"/arc/purge.arc", "x := 1", "x := 2")
+			res := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			Expect(line(res, "arc/interlock.json").Running).To(BeTrue())
+			Expect(line(res, "arc/interlock.json").AfterText).
+				To(HaveValue(Equal("x := 2\n")))
+			Expect(line(res, "arc/purge.json").Running).To(BeFalse())
+		})
+
+		It("Should name a file that turns the text of an Arc into a graph", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			createAutomation(ctx, c, p, "interlock")
+			drawn := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:    "drawn",
+				Project: &p.Key,
+				Source:  arc.Source{Variant: arc.GraphSource{}},
+			}}}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Arc.NewWriter(tx).Create(ctx, &drawn)
+			})
+			unit := applied(ctx, p)
+			unit.Files[standFolder+"/arc/interlock.json"] = strings.Replace(
+				unit.Files[standFolder+"/arc/drawn.json"], "drawn", "interlock", 1,
+			)
+			delete(unit.Files, standFolder+"/arc/interlock.arc")
+			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("arc/interlock.json")),
+				MatchError(ContainSubstring("text")),
+			))
+		})
+
+		It("Should name a secret that the Core does not have", func(ctx SpecContext) {
+			c.createSecret(ctx, "PLC password", "value")
+			unit := session.Unit{Files: filesOf(ctx, nil), Commit: firstCommit}
+			edit(
+				unit.Files,
+				"secrets/plc password.json",
+				"PLC password",
+				"Pump password",
+			)
+			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("secrets/plc password.json")),
+				MatchError(ContainSubstring(`no secret is named "Pump password"`)),
+			))
+		})
+
+		It("Should refuse two entries of one built-in color", func(ctx SpecContext) {
+			unit := session.Unit{Files: filesOf(ctx, nil), Commit: firstCommit}
+			edit(
+				unit.Files,
+				"colors/series/colors.json",
+				`"builtin":"Series 2"`,
+				`"builtin":"Series 1"`,
+			)
+			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`holds the built-in color "Series 1" too`)),
+			))
 		})
 
 		It("Should store nothing", func(ctx SpecContext) {
@@ -619,6 +729,61 @@ var _ = Describe("Applier", func() {
 				MatchError(ContainSubstring("Alarm")),
 			))
 		})
+
+		It("Should take an Arc automation off its rack when its file has no task", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			key := createAutomation(ctx, c, p, "interlock")
+			unit := applied(ctx, p)
+			at := standFolder + "/arc/interlock.json"
+			var fields map[string]any
+			Expect(json.Unmarshal([]byte(unit.Files[at]), &fields)).To(Succeed())
+			Expect(fields).To(HaveKey("task"))
+			delete(fields, "task")
+			unit.Files[at] = string(MustSucceed(json.Marshal(fields)))
+			l := line(
+				MustSucceed(
+					apply(ctx, unit, session.UnitOptions{}),
+				),
+				"arc/interlock.json",
+			)
+			Expect(l.Change).To(Equal(impact.UnitChangeUpdate))
+			Expect(l.Before).To(HaveValue(ContainSubstring(`"task"`)))
+			Expect(l.After).ToNot(HaveValue(ContainSubstring(`"task"`)))
+			Expect(c.Arc.TaskKeys(ctx, c.db, key)).To(BeEmpty())
+		})
+
+		It(
+			"Should delete a certificate with its key, and only when both files go",
+			func(
+				ctx SpecContext,
+			) {
+				pem, key := certtestutil.NewPair()
+				plant := certificate.Certificate{Variant: certificate.StoredCertificate{
+					Base: certificate.Base{Name: "Plant"}, Pem: pem,
+				}}
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Certificate.NewWriter(tx).Create(ctx, &plant, []byte(key))
+				})
+				unit := appliedGlobal(ctx)
+				delete(unit.Files, "certificates/plant.json")
+				Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("secrets/plant private key.json")),
+					MatchError(ContainSubstring("deletes this one too")),
+				))
+				delete(unit.Files, "secrets/plant private key.json")
+				Expect(linePaths(MustSucceed(apply(ctx, unit, session.UnitOptions{})))).
+					To(Equal([]string{
+						"certificates/plant.json", "secrets/plant private key.json",
+					}))
+				Expect(filesOf(ctx, nil)).ToNot(SatisfyAny(
+					HaveKey("certificates/plant.json"),
+					HaveKey("secrets/plant private key.json"),
+				))
+			},
+		)
 
 		It("Should write the global records and leave the projects", func(
 			ctx SpecContext,
