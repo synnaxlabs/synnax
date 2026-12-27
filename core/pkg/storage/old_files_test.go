@@ -18,6 +18,7 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -163,6 +164,7 @@ var _ = Describe("Old time-series files", func() {
 		ctx SpecContext,
 		free telem.Size,
 		readErr error,
+		unreadLogs types.GomegaMatcher,
 	) {
 		convert(ctx)
 		dropBackup()
@@ -189,15 +191,20 @@ var _ = Describe("Old time-series files", func() {
 		stop()
 		Expect(olds()).To(HaveLen(2))
 		Expect(files("*.seg")()).To(BeEmpty())
-		Expect(logs.FilterMessage(unread).Len() > 0).To(Equal(readErr != nil))
+		Expect(logs.FilterMessage(unread).All()).To(unreadLogs)
 
 		disk.set(3*gb, nil)
 		_, stop = start(ctx, storage.LayerConfig{KVFS: disk})
 		Eventually(olds).Should(BeEmpty())
 		stop()
 	},
-		Entry("with twice the reserve and a byte", 2*gb+1, nil),
-		Entry("with less than the reserve", gb/2, nil),
-		Entry("with a failed reading", 500*gb, errors.New("no reading")),
+		Entry("with twice the reserve and a byte", 2*gb+1, nil, BeEmpty()),
+		Entry("with less than the reserve", gb/2, nil, BeEmpty()),
+		Entry(
+			"with a failed reading",
+			500*gb,
+			errors.New("no reading"),
+			Not(BeEmpty()),
+		),
 	)
 })
