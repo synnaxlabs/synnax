@@ -24,9 +24,9 @@ import (
 type Retrieve struct {
 	gorp    gorp.Retrieve[Key, *Channel]
 	indexes indexes
-	// paths is shared by each copy of the Retrieve, so a filter that Where added reads
+	// access is shared by each copy of the Retrieve, so a filter that Where added reads
 	// what Allow and InUnit set when the query runs.
-	paths *pathAccess
+	access *access
 	// builtin holds the filters of MatchBuiltin.
 	builtin *builtinFilters
 	filters *queryFilters
@@ -43,8 +43,8 @@ type queryFilters struct {
 	used       usedFilters
 }
 
-// pathAccess holds where a path starts and the records that a filter can read.
-type pathAccess struct {
+// access holds the records that a filter can read, and where a path starts.
+type access struct {
 	// allowed reports whether a filter can read the folder or the device with an ID, or
 	// is nil when it can read any.
 	allowed func(resource.ID) bool
@@ -57,7 +57,7 @@ type pathAccess struct {
 // and MatchDevices matches the channels of only those devices. It applies whether it
 // comes before or after Where.
 func (r Retrieve) Allow(allowed func(resource.ID) bool) Retrieve {
-	r.paths.allowed = allowed
+	r.access.allowed = allowed
 	return r
 }
 
@@ -67,7 +67,7 @@ func (r Retrieve) Allow(allowed func(resource.ID) bool) Retrieve {
 // and of every project, so one path can match a channel in each of several projects. It
 // applies whether it comes before or after Where.
 func (r Retrieve) InUnit(project uuid.UUID) Retrieve {
-	r.paths.unit = &project
+	r.access.unit = &project
 	return r
 }
 

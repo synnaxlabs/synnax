@@ -43,7 +43,7 @@ func MatchDevices(devices ...resource.ID) Filter {
 				return nil, errNoDeviceChannels
 			}
 			readable := devices
-			if allowed := r.paths.allowed; allowed != nil {
+			if allowed := r.access.allowed; allowed != nil {
 				readable = lo.Filter(devices, func(id resource.ID, _ int) bool {
 					return allowed(id)
 				})

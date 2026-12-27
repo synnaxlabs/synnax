@@ -78,7 +78,7 @@ func MatchSiblings(places ...group.Sibling) Filter {
 func MatchWithin(keys ...group.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
-			return r.groups.Within(ctx, ctx.Snapshot, r.paths.allowed, keys...)
+			return r.groups.Within(ctx, ctx.Snapshot, r.access.allowed, keys...)
 		})
 	}
 }
@@ -184,7 +184,7 @@ func (r Retrieve) topsAt(
 	name string,
 ) ([]top, error) {
 	at := group.Sibling{Name: name}
-	if unit := r.paths.unit; unit != nil {
+	if unit := r.access.unit; unit != nil {
 		if *unit == uuid.Nil() {
 			holder, found, err := r.indexes.sibling.Holder(ctx, snap, at)
 			if err != nil || !found {
@@ -223,7 +223,7 @@ func (r Retrieve) folderOf(holder gorp.Target) (group.Key, bool, error) {
 		if err != nil {
 			return group.Key{}, false, err
 		}
-		return key, r.paths.allowed == nil || r.paths.allowed(id), nil
+		return key, r.access.allowed == nil || r.access.allowed(id), nil
 	default:
 		return group.Key{}, false, errors.Newf(
 			"%s %s holds a name among channels",

@@ -326,7 +326,7 @@ func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
-		paths:   &pathAccess{},
+		access:  &access{},
 		builtin: &s.builtinFilters,
 		filters: &s.filters,
 		groups:  s.cfg.Group,

@@ -707,10 +707,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	policies := channelPolicies(l.TaskHolders)
 	// The calculation graph changes data types on a goroutine of its own from the time
 	// it opens, which is before the line plot service opens.
-	var (
-		linePlots   linePlotHandoff
-		taskConfigs taskconfig.Registry
-	)
+	var linePlots linePlotHandoff
+	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
