@@ -115,8 +115,8 @@ func (s *Service) Format(typ string) imex.Format {
 //
 // The Write creates the task in the project of a tree file (project.SharedOwner), and
 // as a global task from any other file. It takes no group from its options, because a
-// task has none. It warns the user of each channel that a tree file leaves to a device
-// that does not hold it.
+// task has none. It warns the user of each channel that a tree file leaves out and that
+// the task cannot take from its device.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	store, ok := s.cfg.Configs.Store(env.Type)
 	if !ok {
@@ -210,8 +210,8 @@ func fileError(err error) error {
 	return pathErr
 }
 
-// unwiredWarning returns the warning for the task named name, whose file leaves the
-// channel of each of slots to a device that does not hold it.
+// unwiredWarning returns the warning for the task named name, whose file leaves out the
+// channel of each of slots, which the task cannot take from its device.
 func unwiredWarning(name string, slots []wiring.Slot) status.Status[any] {
 	places := make([]string, len(slots))
 	for i, s := range slots {

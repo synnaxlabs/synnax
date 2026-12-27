@@ -638,6 +638,24 @@ var _ = Describe("Wired task files", func() {
 		Entry("HTTP write", "http_write", bench.httpWrite),
 	)
 
+	It("Should keep the channels of a task whose ICD no path names alone", func(
+		ctx SpecContext,
+	) {
+		b.createTask(ctx, "http_read", b.httpRead(ctx))
+		b.write(ctx, func(tx gorp.Tx) error {
+			return b.ICD.NewWriter(tx).Create(
+				ctx, new(defaults.Fill(icd.ICD{Name: "Pump"})),
+			)
+		})
+		files := b.files(ctx, b.proj.ResourceID(), nil, resource.TypeTask)
+		Expect(files).To(HaveLen(1))
+		Expect(files[0].Unnamed).To(HaveExactElements(
+			HaveField("Path", []string{"endpoints", "0", "icd"}),
+		))
+		Expect(lo.Values(texts(files))).
+			To(HaveExactElements(ContainSubstring(`"channel":"pump_speed"`)))
+	})
+
 	Describe("One port", func() {
 		// wire creates a T7 that holds ports, and a task that reads AIN0 into ch.
 		wire := func(ctx SpecContext, ch, held channel.Key) {
@@ -683,6 +701,31 @@ var _ = Describe("Wired task files", func() {
 				To(HaveExactElements(ContainSubstring(`"channel":"pump_speed"`)))
 		})
 
+		It("Should keep the channel of a device that no path names alone", func(
+			ctx SpecContext,
+		) {
+			wire(ctx, b.speed, b.speed)
+			b.write(ctx, func(tx gorp.Tx) error {
+				return b.LabJack.Devices.NewWriter(tx).Create(
+					ctx, new(defaults.Fill(labjack.Device{
+						Rack:       coreRack,
+						Name:       "T7",
+						Serial:     470010002,
+						Connection: labjack.ConnectionUSB,
+						Model:      labjack.ModelT7,
+						Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
+					})),
+				)
+			})
+			files := b.files(ctx, b.proj.ResourceID(), nil, resource.TypeTask)
+			Expect(files).To(HaveLen(1))
+			Expect(files[0].Unnamed).To(HaveExactElements(
+				HaveField("Path", []string{"device"}),
+			))
+			Expect(lo.Values(texts(files))).
+				To(HaveExactElements(ContainSubstring(`"channel":"pump_speed"`)))
+		})
+
 		It("Should take the channel that the file of the device moves to", func(
 			ctx SpecContext,
 		) {
@@ -713,22 +756,26 @@ var _ = Describe("Wired task files", func() {
 			)))
 		})
 
-		It("Should give an empty entry the channel of the device", func(
+		It("Should keep an entry that the file holds as empty", func(
 			ctx SpecContext,
 		) {
 			wire(ctx, 0, b.speed)
 			file := b.text(ctx, resource.TypeTask)
 			Expect(file).To(ContainSubstring(`"channel":0`))
 			b.apply(ctx, file)
-			Expect(read(ctx)).To(BeNumerically("==", b.speed))
+			Expect(read(ctx)).To(BeNumerically("==", 0))
+			Expect(b.warnings(ctx)).To(BeEmpty())
+			Expect(b.text(ctx, resource.TypeTask)).To(Equal(file))
 		})
 
-		It("Should not warn of an entry that the file holds as empty", func(
+		It("Should fill an entry whose channel a person deletes from the file", func(
 			ctx SpecContext,
 		) {
-			wire(ctx, 0, 0)
-			b.apply(ctx, b.text(ctx, resource.TypeTask))
-			Expect(read(ctx)).To(BeNumerically("==", 0))
+			wire(ctx, b.flow, b.speed)
+			file := b.text(ctx, resource.TypeTask)
+			Expect(file).To(ContainSubstring(`"channel":"pump_flow",`))
+			b.apply(ctx, strings.Replace(file, `"channel":"pump_flow",`, "", 1))
+			Expect(read(ctx)).To(BeNumerically("==", b.speed))
 			Expect(b.warnings(ctx)).To(BeEmpty())
 		})
 

@@ -42,9 +42,8 @@ type PointsFunc func(
 	holder gorp.Target,
 ) (map[channel.Key][]Point, error)
 
-// WiredFunc returns the channel fields of the task of type typ with key that a file of
-// a
-// tree leaves out, as Registry.Wired does.
+// WiredFunc returns the channel fields that a file of a tree leaves out for the config
+// with key of type typ, as Registry.Wired does.
 type WiredFunc func(
 	ctx context.Context,
 	snap gorp.Snapshot,

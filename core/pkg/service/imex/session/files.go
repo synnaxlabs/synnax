@@ -18,7 +18,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -124,9 +123,9 @@ type Tree struct {
 // NewTree returns a Tree for the records of project in snap, or for the global records
 // when project is zero. No link of a file names a record that readable refuses. Nil
 // accepts every record. wired finds the channels that the file of a task leaves out,
-// because the file of its device holds them, or is nil to leave none out. The file
-// keeps
-// a channel of a device that readable refuses.
+// because the file of its device holds them, or is nil to leave none out. A file that
+// leaves out a link to a device or an ICD keeps every channel, because an import needs
+// both to find them.
 func NewTree(
 	ctx context.Context,
 	registry *imex.Service,
@@ -443,6 +442,10 @@ func (t *Tree) withoutWired(
 	if len(slots) == 0 {
 		return env, nil
 	}
+	wired := make(set.Set[string], len(slots))
+	for _, s := range slots {
+		wired.Add(strings.Join(s.Path, pathSeparator))
+	}
 	var links []imex.Link
 	for _, l := range format.Links {
 		if l.Type == resource.TypeChannel {
@@ -454,9 +457,7 @@ func (t *Tree) withoutWired(
 		at []string,
 		from imex.Name,
 	) (imex.Name, bool, error) {
-		return from, !slices.ContainsFunc(slots, func(s wiring.Slot) bool {
-			return slices.Equal(s.Path, at) && t.recs.readable(s.Device)
-		}), nil
+		return from, !wired.Contains(strings.Join(at, pathSeparator)), nil
 	})
 }
 
@@ -474,9 +475,6 @@ func (t *Tree) file(
 		return imex.Envelope{}, imex.Format{}, nil, err
 	}
 	if env, err = env.WithoutFields(format.Carried...); err != nil {
-		return imex.Envelope{}, imex.Format{}, nil, err
-	}
-	if env, err = t.withoutWired(id, env, format); err != nil {
 		return imex.Envelope{}, imex.Format{}, nil, err
 	}
 	var unnamed []Unnamed
@@ -500,6 +498,11 @@ func (t *Tree) file(
 		return imex.Name{}, false, nil
 	}); err != nil {
 		return imex.Envelope{}, imex.Format{}, nil, err
+	}
+	if len(unnamed) == 0 {
+		if env, err = t.withoutWired(id, env, format); err != nil {
+			return imex.Envelope{}, imex.Format{}, nil, err
+		}
 	}
 	for shipped, key := range format.Builtins {
 		if key != id.Key {

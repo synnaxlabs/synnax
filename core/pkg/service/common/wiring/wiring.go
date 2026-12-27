@@ -13,7 +13,6 @@ package wiring
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"uuid"
 
@@ -28,7 +27,7 @@ import (
 type Slot struct {
 	// Device is the device, or the zero ID when the config names none.
 	Device resource.ID
-	// Place names the place on Device. Slots with the same text use the same place.
+	// Place names the place on Device, in the text that a Reader gives it.
 	Place string
 	// Path is the path of the field in the config.
 	Path []string
@@ -62,10 +61,6 @@ func (s Slot) In(config map[string]any) bool {
 		}
 	}
 	return true
-}
-
-func (s Slot) sharesPlace(other Slot) bool {
-	return s.Device == other.Device && s.Place == other.Place
 }
 
 // EntryPath returns the path of field in the channel at position i of a task config.
@@ -143,36 +138,27 @@ func Of[C any](
 	}
 }
 
-// Covered returns the slots of one task whose channel Take puts back after it is left
-// out of the config: the device holds exactly that channel for the place, and each slot
-// at the place holds it too.
+// Covered returns the slots whose channel Take puts back after it is left out of the
+// config, because the device holds exactly that channel for the place.
 func Covered(slots []Slot) []Slot {
 	var covered []Slot
 	for _, s := range slots {
-		if s.Channel == 0 || !slices.Equal(s.Wired, []channel.Key{s.Channel}) {
-			continue
-		}
-		if !slices.ContainsFunc(slots, func(other Slot) bool {
-			return s.sharesPlace(other) && other.Channel != s.Channel
-		}) {
+		if s.Channel != 0 && len(s.Wired) == 1 && s.Wired[0] == s.Channel {
 			covered = append(covered, s)
 		}
 	}
 	return covered
 }
 
-// Take gives each empty slot of one task the channel that its device holds for the
-// place. A slot stays empty when the device holds none or several, or when another slot
-// at the place holds a channel. Take returns the slots that stay empty.
+// Take gives each empty slot the channel that its device holds for the place. It
+// returns the slots that stay empty, because the device holds none or several.
 func Take(slots []Slot) []Slot {
 	var empty []Slot
 	for _, s := range slots {
 		if s.Channel != 0 {
 			continue
 		}
-		if len(s.Wired) != 1 || slices.ContainsFunc(slots, func(other Slot) bool {
-			return s.sharesPlace(other) && other.Channel != 0
-		}) {
+		if len(s.Wired) != 1 {
 			empty = append(empty, s)
 			continue
 		}

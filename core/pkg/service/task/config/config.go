@@ -171,9 +171,9 @@ func (d Decoded) Normalize(
 // Import returns the config as Normalize does, for a file whose task takes the name
 // name, with its targets moved by opts.Move first (gorp.Table.MoveTargets). It makes
 // the changes that only an import needs, and it can report them to the user through tx.
-// With opts.Tree, a field that holds no channel takes the one that its device holds for
-// the same place. unwired are the fields that the file leaves out and that stay without
-// a channel.
+// With opts.Tree, a channel field that the file leaves out takes the channel that its
+// device holds for the same place. unwired are the ones that find none there, or
+// several.
 func (d Decoded) Import(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -888,10 +888,13 @@ func (s *Service[T, E]) Decode(
 				if err != nil {
 					return err
 				}
-				unwired = slices.DeleteFunc(
-					wiring.Take(slots),
-					func(slot wiring.Slot) bool { return slot.In(data) },
-				)
+				// A field that the file holds as empty stays empty.
+				unwired = wiring.Take(slices.DeleteFunc(
+					slots,
+					func(slot wiring.Slot) bool {
+						return slot.Channel == 0 && slot.In(data)
+					},
+				))
 				return nil
 			})
 			return out, unwired, err

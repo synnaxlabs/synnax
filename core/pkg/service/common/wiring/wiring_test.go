@@ -156,66 +156,51 @@ var _ = Describe("Wiring", func() {
 	})
 
 	DescribeTable("Covered",
-		func(covered bool, ch channel.Key, wired []channel.Key, others ...channel.Key) {
+		func(covered bool, ch channel.Key, wired ...channel.Key) {
 			slots := []wiring.Slot{field(&ch, "AIN0", wired...)}
-			for _, other := range others {
-				slots = append(slots, field(&other, "AIN0", wired...))
+			if covered {
+				Expect(wiring.Covered(slots)).
+					To(HaveExactElements(HaveField("Channel", ch)))
+			} else {
+				Expect(wiring.Covered(slots)).To(BeEmpty())
 			}
-			found := false
-			for _, s := range wiring.Covered(slots) {
-				found = found || s.Channel == ch
-			}
-			Expect(found).To(Equal(covered))
 		},
 		Entry("the device holds exactly the channel",
-			true, channel.Key(1), []channel.Key{1}),
-		Entry("the device holds none", false, channel.Key(1), nil),
-		Entry("the device holds another", false, channel.Key(1), []channel.Key{2}),
-		Entry("the device holds several", false, channel.Key(1), []channel.Key{1, 2}),
-		Entry("the slot is empty", false, channel.Key(0), []channel.Key{1}),
-		Entry("a second slot holds the same channel",
-			true, channel.Key(1), []channel.Key{1}, channel.Key(1)),
-		Entry("a second slot holds another channel",
-			false, channel.Key(1), []channel.Key{1}, channel.Key(2)),
-		Entry("a second slot is empty",
-			false, channel.Key(1), []channel.Key{1}, channel.Key(0)),
+			true, channel.Key(1), channel.Key(1)),
+		Entry("the device holds none", false, channel.Key(1)),
+		Entry("the device holds another", false, channel.Key(1), channel.Key(2)),
+		Entry("the device holds several",
+			false, channel.Key(1), channel.Key(1), channel.Key(2)),
+		Entry("the slot is empty", false, channel.Key(0), channel.Key(1)),
 	)
 
-	Describe("Take", func() {
-		DescribeTable("Should fill an empty slot from its device",
-			func(want, ch channel.Key, wired []channel.Key, others ...channel.Key) {
-				slots := []wiring.Slot{field(&ch, "AIN0", wired...)}
-				for i := range others {
-					slots = append(slots, field(&others[i], "AIN0", wired...))
-				}
-				empty := wiring.Take(slots)
-				Expect(ch).To(Equal(want))
-				if want == 0 {
-					Expect(empty).To(ContainElement(HaveField("Place", "AIN0")))
-				} else {
-					Expect(empty).To(BeEmpty())
-				}
-			},
-			Entry("the device holds one", channel.Key(1), channel.Key(0),
-				[]channel.Key{1}),
-			Entry("the device holds none", channel.Key(0), channel.Key(0), nil),
-			Entry("the device holds several",
-				channel.Key(0), channel.Key(0), []channel.Key{1, 2}),
-			Entry("the slot holds a channel",
-				channel.Key(2), channel.Key(2), []channel.Key{1}),
-			Entry("a second slot holds a channel",
-				channel.Key(0), channel.Key(0), []channel.Key{1}, channel.Key(1)),
-			Entry("a second slot is empty too",
-				channel.Key(1), channel.Key(0), []channel.Key{1}, channel.Key(0)),
-		)
+	DescribeTable("Take",
+		func(want, ch channel.Key, wired ...channel.Key) {
+			empty := wiring.Take([]wiring.Slot{field(&ch, "AIN0", wired...)})
+			Expect(ch).To(Equal(want))
+			if want == 0 {
+				Expect(empty).To(HaveExactElements(HaveField("Place", "AIN0")))
+			} else {
+				Expect(empty).To(BeEmpty())
+			}
+		},
+		Entry("the device holds one", channel.Key(1), channel.Key(0), channel.Key(1)),
+		Entry("the device holds none", channel.Key(0), channel.Key(0)),
+		Entry("the device holds several",
+			channel.Key(0), channel.Key(0), channel.Key(1), channel.Key(2)),
+		Entry("the slot holds a channel",
+			channel.Key(2), channel.Key(2), channel.Key(1)),
+	)
 
-		It("Should keep apart the same place of two devices", func() {
-			var first, second channel.Key = 0, 2
-			other := field(&second, "AIN0", 2)
-			other.Device = t8
-			Expect(wiring.Take([]wiring.Slot{field(&first, "AIN0", 1), other})).
-				To(BeEmpty())
-			Expect(first).To(Equal(channel.Key(1)))
-		})
+	It("Should put back every channel that Covered finds", func() {
+		// Two entries read one port, and one of them holds another channel.
+		first, second := channel.Key(1), channel.Key(2)
+		slots := []wiring.Slot{field(&first, "AIN0", 1), field(&second, "AIN0", 1)}
+		covered := wiring.Covered(slots)
+		Expect(covered).To(HaveLen(1))
+		first, covered[0].Channel = 0, 0
+		Expect(wiring.Take([]wiring.Slot{covered[0], slots[1]})).To(BeEmpty())
+		Expect(first).To(Equal(channel.Key(1)))
+		Expect(second).To(Equal(channel.Key(2)))
 	})
 })

@@ -357,13 +357,15 @@ scan finds the second kind, but the Driver writes two fields of an OPC UA server
   a channel path (RFC 0081 port maps). A task entry names the device and the port, and
   how to sample it. The task file leaves out the channel of an entry when the stored
   device holds exactly that channel for its place. Any other entry keeps its path, such
-  as one whose place the device does not wire, or wires to another channel. So each file
-  holds what its own record holds, and no export loses a channel.
-- **A channel from the device**: An apply gives an entry with no channel the one that
-  its device holds for its place. A path in the task file wins. When the device holds
-  none or several, the entry stays empty, and the apply warns and names the place. The
-  config keeps its copy of the channel until a follow-up to RFC 0120 Phase 54 removes
-  it.
+  as one whose place the device does not wire, or wires to another channel. A file that
+  cannot name its device or its ICD keeps every path. So each file holds what its own
+  record holds, and no export loses a channel.
+- **A channel from the device**: When the task file leaves out the channel of an entry,
+  an apply gives the entry the one that its device holds for its place. When the device
+  holds none or several, the entry stays empty, and the apply warns and names the place.
+  A path in the task file wins, and an entry with no channel says `"channel": 0`, so it
+  stays empty. The config keeps its copy of the channel until a follow-up to RFC 0120
+  Phase 54 removes it.
 - **A change of only the device file**: A stored task keeps its copy of the old channel
   until an apply writes the task again. So the plan gives a line to each task of a
   device that it changes, and writes the task after the device.

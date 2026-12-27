@@ -118,8 +118,9 @@ var _ = Describe("Wired", func() {
 	})
 
 	Describe("Decoded.Import", func() {
-		// importFile imports a file that holds the field "held" and not "gone". Both
-		// are empty. The device holds channel 1 for "gone" when fills is true.
+		// importFile imports a file that holds the field "held" as empty, and leaves
+		// out the field "gone". The device holds channel 2 for "held", and channel 1
+		// for "gone" when fills is true.
 		importFile := func(ctx SpecContext, tree, fills bool) (
 			unwired []wiring.Slot, set []channel.Key,
 		) {
@@ -136,9 +137,9 @@ var _ = Describe("Wired", func() {
 				context.Context, gorp.Snapshot, *arctask.Config,
 			) ([]wiring.Slot, error) {
 				if fills {
-					return []wiring.Slot{slot("gone", 1), slot("held")}, nil
+					return []wiring.Slot{slot("gone", 1), slot("held", 2)}, nil
 				}
-				return []wiring.Slot{slot("gone"), slot("held")}, nil
+				return []wiring.Slot{slot("gone"), slot("held", 2)}, nil
 			})
 			decoded := MustSucceed(store.Decode(
 				ctx, arcversions.Latest, msgpack.EncodedJSON{"held": 0},
@@ -149,7 +150,7 @@ var _ = Describe("Wired", func() {
 			return unwired, set
 		}
 
-		It("Should give an empty field of a tree file the channel of its device", func(
+		It("Should fill only the field that the file leaves out", func(
 			ctx SpecContext,
 		) {
 			unwired, set := importFile(ctx, true, true)
