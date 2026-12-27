@@ -36,7 +36,6 @@ import (
 	securitycert "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -92,21 +91,6 @@ var _ = Describe("Core", func() {
 		}})
 		inUse := MustBeOK(errors.AsType[*server.PortInUseError](newCore().Run(ctx)))
 		Expect(occupier.Addr().String()).To(HaveSuffix(":%d", inUse.Port))
-	})
-
-	It("Should not be valid without a service readiness", func() {
-		Expect(start.CoreConfig{}.Validate()).
-			To(MatchError(ContainSubstring("service_ready")))
-	})
-
-	It("Should not start when its services name no readiness", func(ctx SpecContext) {
-		viper.Set(start.FlagMem, true)
-		core := newCore(start.CoreConfig{
-			ServiceReady: func(*service.Layer) []<-chan struct{} { return nil },
-		})
-		Expect(core.Run(ctx)).
-			To(MatchError(ContainSubstring("service_ready returned no channels")))
-		Expect(core.Ready()).ToNot(BeClosed())
 	})
 
 	It("Should commit an update before it serves clients", func(ctx SpecContext) {
@@ -385,22 +369,6 @@ var _ = Describe("Core", func() {
 			Expect(core.Ready()).ToNot(BeClosed())
 			Expect(filepath.Join(data, "VERSION")).ToNot(BeAnExistingFile())
 			Expect(filepath.Join(data, "cesium")).ToNot(BeAnExistingFile())
-		})
-
-		It("Should end a Core that waits for its services", func(ctx SpecContext) {
-			viper.Set(start.FlagMem, true)
-			awaiting := make(chan struct{})
-			core := newCore(start.CoreConfig{
-				ServiceReady: func(*service.Layer) []<-chan struct{} {
-					close(awaiting)
-					return []<-chan struct{}{make(chan struct{})}
-				},
-			})
-			errs := runCore(ctx, core)
-			Eventually(awaiting).WithTimeout(startTimeout).Should(BeClosed())
-			core.Stop()
-			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-			Expect(core.Ready()).ToNot(BeClosed())
 		})
 
 		It("Should end a Core that serves clients, and do nothing after", func(

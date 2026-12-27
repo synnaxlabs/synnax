@@ -69,12 +69,6 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL] - Defaults to version.Get()
 	Version string
-	// ServiceReady returns the channels that close once the service layer can take
-	// clients. The Core opens its server after each one closes. Run fails when it
-	// returns no channels.
-	//
-	// [OPTIONAL] - Defaults to the readiness of the Driver and the signals writer.
-	ServiceReady func(*service.Layer) []<-chan struct{}
 	// Stderr gets the root password that an in-memory Core generates.
 	//
 	// [OPTIONAL] - Defaults to os.Stderr
@@ -131,7 +125,6 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		Version:            version.Get(),
-		ServiceReady:       serviceReady,
 		Stderr:             os.Stderr,
 		certFactoryConfig:  cert.DefaultFactoryConfig(),
 		weakPasswordHashes: new(false),
@@ -155,7 +148,6 @@ func (c CoreConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("stderr", c.Stderr)
 	v.NotNil("insecure", c.insecure)
-	v.NotNil("service_ready", c.ServiceReady)
 	v.Ternaryf(
 		"key_exchange",
 		!c.keyExchange.IsValid(),
@@ -239,13 +231,8 @@ func checkIntegrations(v *validate.Validator, field string, values []string) {
 
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	return CoreConfig{
-		Version: override.String(c.Version, other.Version),
-		Stderr:  override.Nil(c.Stderr, other.Stderr),
-		ServiceReady: override.If(
-			c.ServiceReady,
-			other.ServiceReady,
-			other.ServiceReady != nil,
-		),
+		Version:         override.String(c.Version, other.Version),
+		Stderr:          override.Nil(c.Stderr, other.Stderr),
 		Reporter:        override.Nil(c.Reporter, other.Reporter),
 		Installation:    override.Nil(c.Installation, other.Installation),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
@@ -498,22 +485,13 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
-	ready := b.cfg.ServiceReady(b.service)
-	if len(ready) == 0 {
-		return errors.New("service_ready returned no channels to wait on")
-	}
-	if !b.lifetimes.Await(runCtx, ready...) {
+	if !b.service.AwaitReady(runCtx, b.lifetimes) {
 		return nil
 	}
 	if err = b.listen(routerLife); err != nil || runCtx.Err() != nil {
 		return err
 	}
 	return b.serve(runCtx, c.ready)
-}
-
-// serviceReady returns the readiness of the Driver and of the signals writer of l.
-func serviceReady(l *service.Layer) []<-chan struct{} {
-	return []<-chan struct{}{l.Driver.Ready(), l.Signals.Ready()}
 }
 
 // boot holds what one Run of a Core opens.
