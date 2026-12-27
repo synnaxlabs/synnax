@@ -594,7 +594,7 @@ var _ = Describe("Control", func() {
 			})
 
 		It("Should answer every command after a failed write as authorized, with the "+
-			"error", func(ctx SpecContext) {
+			"error, and hand its channel over once it closes", func(ctx SpecContext) {
 			clocks, requests, responses, wait := flow(
 				ctx,
 				controlConfig("a", 1, s1, v1),
