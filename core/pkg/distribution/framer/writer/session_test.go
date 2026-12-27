@@ -507,8 +507,7 @@ func (s *storeSpec) expectPlaced(
 }
 
 // notePlace notes that a write streamed samples of key at p, and expects no earlier one
-// to
-// lie there.
+// to lie there.
 func (s *storeSpec) notePlace(key channel.Key, p place) {
 	GinkgoHelper()
 	for _, q := range s.streamed[key] {
@@ -522,7 +521,8 @@ func (s *storeSpec) notePlace(key channel.Key, p place) {
 // expectTimed expects fr, a frame that name streamed, to hold the pairs of times of
 // each of keys, whose data take the stamps of another channel. Its clocks are those
 // that the stamps lie on, so the samples of a key can come in several series. Each one
-// lies beside one series of its times, and the frame holds no other times.
+// names its clock and lies beside one series of its times, and the frame holds no other
+// times.
 func (s *storeSpec) expectTimed(
 	name string,
 	fr frame.Frame,
@@ -554,6 +554,7 @@ func (s *storeSpec) expectTimed(
 				)
 			})
 			Expect(beside).To(HaveLen(1), "the clocks beside %v", part)
+			Expect(series.Clock).To(Equal(uint32(beside[0])))
 			p := place{writer: name, clock: beside[0], bounds: series.AlignmentBounds()}
 			s.notePlace(key, p)
 			placed.Add(p)
