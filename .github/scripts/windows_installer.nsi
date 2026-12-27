@@ -29,6 +29,11 @@ Var FinishText
 ; The management tool, which comes with the service.
 !define TOOL "$INSTDIR\Manager\synnax-manager.exe"
 
+; The entry in the list of installed programs of Windows. The Console installs for one
+; user with the key up to 0.62, and Windows lists only one program for a key.
+!define LISTED "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax Core"
+!define LISTED_BEFORE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
+
 ; NSIS takes only bitmaps of these sizes: 164 x 314 for the side of the first and the
 ; last page, and 150 x 57 for the top of the others.
 !define MUI_ICON "${__FILEDIR__}\..\..\manager\src-tauri\icons\icon.ico"
@@ -48,7 +53,7 @@ Page custom ServiceOptionsPage ServiceOptionsPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-Name "Synnax"
+Name "Synnax Core"
 OutFile "synnax-setup-v${VERSION}.exe"
 BrandingText "Synnax Core ${VERSION}"
 RequestExecutionLevel admin
@@ -196,10 +201,29 @@ Section "MainSection" SEC01
         InitPluginsDir
         SetOutPath "$PLUGINSDIR"
         File /oname=synnax-update.exe "synnax-server.exe"
-        nsExec::ExecToLog '"$PLUGINSDIR\synnax-update.exe" update --file "$PLUGINSDIR\synnax-update.exe"'
+        ; The details show each step as it comes. The error goes to a file for the box.
+        nsExec::ExecToLog '"$SYSDIR\cmd.exe" /s /c ""$PLUGINSDIR\synnax-update.exe" update --file "$PLUGINSDIR\synnax-update.exe" 2>"$PLUGINSDIR\error.txt""'
         Pop $0
         ${If} $0 != 0
-            MessageBox MB_ICONSTOP "The update of the Synnax Core failed. The details list the cause and the state of the Synnax service." /SD IDOK
+            StrCpy $1 ""
+            FileOpen $2 "$PLUGINSDIR\error.txt" r
+            ${Do}
+                ClearErrors
+                FileRead $2 $3
+                ${If} ${Errors}
+                    ${Break}
+                ${EndIf}
+                StrCpy $1 "$1$3"
+            ${Loop}
+            FileClose $2
+            StrCpy $2 $1 7
+            ${If} $2 == "Error: "
+                StrCpy $1 $1 "" 7
+            ${ElseIf} $1 == ""
+                StrCpy $1 "The update returned: $0"
+            ${EndIf}
+            DetailPrint "$1"
+            MessageBox MB_ICONSTOP "The Synnax Core is not updated.$\r$\n$\r$\n$1" /SD IDOK
             Abort
         ${EndIf}
         SetOutPath "$INSTDIR"
@@ -270,19 +294,16 @@ Section "MainSection" SEC01
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
-    # Add to Add/Remove Programs
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "DisplayName" "Synnax Server"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "UninstallString" "$INSTDIR\uninstall.exe"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "InstallLocation" "$INSTDIR"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "Publisher" "Synnax Labs"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "DisplayVersion" "${VERSION}"
+    WriteRegStr HKLM "${LISTED}" "DisplayName" "Synnax Core"
+    WriteRegStr HKLM "${LISTED}" "DisplayIcon" "$INSTDIR\uninstall.exe"
+    WriteRegStr HKLM "${LISTED}" "UninstallString" "$INSTDIR\uninstall.exe"
+    WriteRegStr HKLM "${LISTED}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKLM "${LISTED}" "Publisher" "Synnax Labs"
+    ; The Core changes this one when it gets another version with no installer.
+    WriteRegStr HKLM "${LISTED}" "DisplayVersion" "${VERSION}"
+    DeleteRegKey HKLM "${LISTED_BEFORE}"
 
-    StrCpy $FinishText "Synnax ${VERSION} is on this computer."
+    StrCpy $FinishText "Synnax Core ${VERSION} is on this computer."
     ${IfNot} ${Silent}
     ${AndIf} $InstallService == ${BST_CHECKED}
         ; After an update from a Core with no tool, the new Core adds it once it serves.
@@ -371,7 +392,7 @@ Section "Uninstall"
     ${EndIf}
     Delete "$SMPROGRAMS\Synnax\Synnax.lnk"
 
-    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
+    DeleteRegKey HKLM "${LISTED}"
 
     RMDir "$SMPROGRAMS\Synnax"
     RMDir "$INSTDIR"
