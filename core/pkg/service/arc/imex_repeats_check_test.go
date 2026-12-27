@@ -20,7 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -57,12 +57,12 @@ func createRepeatHolders(
 	holders := make([]repeatHolder, len(places))
 	for i, place := range places {
 		holders[i] = repeatHolder{
-			Name:        name,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-			path:        name,
-			text:        name,
+			Name:     name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
+			path:     name,
+			text:     name,
 		}
 		if place == placeTop {
 			continue
@@ -132,7 +132,10 @@ func importArc(
 	Expect(json.Unmarshal(file, &env)).To(Succeed())
 	var id resource.ID
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{Parent: testParent})
+		id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+			Parent: testParent,
+			Allows: func(access.Action, resource.ID) bool { return true },
+		})
 		return err
 	})).To(Succeed())
 	key := MustSucceed(uuid.Parse(id.Key))
@@ -149,10 +152,10 @@ func importArc(
 func createIn(ctx context.Context, folder, name string) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:        name,
-		DataType:    telem.Float32T,
-		Virtual:     true,
-		Leaseholder: node.KeyFree,
+		Name:     name,
+		DataType: telem.Float32T,
+		Virtual:  true,
+		RawKey:   channel.FreeKey,
 	}
 	if folder != "" {
 		f := MustSucceed(groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
@@ -173,13 +176,13 @@ func createNested(
 ) (channel.Channel, channel.Channel) {
 	GinkgoHelper()
 	chs := []channel.Channel{
-		{Name: top, DataType: telem.Float32T, Virtual: true, Leaseholder: node.KeyFree},
+		{Name: top, DataType: telem.Float32T, Virtual: true, RawKey: channel.FreeKey},
 		{
-			Name:        nested,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-			Group:       &folder,
+			Name:     nested,
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
+			Group:    &folder,
 		},
 	}
 	createChannels(ctx, chs)

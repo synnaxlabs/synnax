@@ -28,10 +28,8 @@ it runs while the task runs.
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).
 
-Two tasks whose channels share an index channel, such as two tasks of a device from an
-earlier version, cannot run at the same time, because only one writer can hold an index
-channel. The second task stops right after it starts, with an error that names the
-running task.
+Two tasks that write to the same channel cannot run at the same time. The second task
+stops right after it starts, with an error that names the running task.
 
 <Divider.Divider x />
 
@@ -72,20 +70,11 @@ from synnax import ni
 from x import spatial
 
 dev = client.ni.devices.retrieve(key="<device key>")
-state_time = client.channels.create(
-    name="dev1_ao_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 state = client.channels.create(
     name="valve_setpoint_state",
-    index=state_time.key,
     data_type=sy.DataType.FLOAT32,
 )
-cmd_time = client.channels.create(
-    name="valve_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="valve_setpoint_cmd", index=cmd_time.key, data_type=sy.DataType.FLOAT32
-)
+cmd = client.channels.create(name="valve_setpoint_cmd", data_type=sy.DataType.FLOAT32)
 
 task = ni.AnalogWriteTask(
     name="Valve setpoint",
@@ -342,7 +331,7 @@ Select a **Channel type** that the port takes.
 <Problem.Item message={"... has no control authority - it is currently held by ..."}>
 <Problem.Cause>
 
-Another running task writes to the same index channel. The error names that task.
+Another running task writes to the same channel. The error names that task.
 
 </Problem.Cause>
 <Problem.Fix>

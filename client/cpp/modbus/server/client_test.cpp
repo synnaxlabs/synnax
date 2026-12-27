@@ -54,11 +54,11 @@ TEST(Client, CreatesServerWithWrites) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "modbus_server_rack"};
     ASSERT_NIL(client.racks.create(r));
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("modbus_server_valve"),
+    const auto ch = create_virtual_channel(
+        client,
         x::telem::FLOAT64_T,
-        true
-    ));
+        "modbus_server_valve"
+    );
     auto srv = tcp_server(r.key);
     HoldingRegisterWriteLocation loc;
     loc.address = 40;

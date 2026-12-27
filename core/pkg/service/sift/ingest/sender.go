@@ -17,7 +17,6 @@ import (
 	"time"
 
 	ingestv1 "github.com/sift-stack/sift/go/gen/sift/ingest/v1"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/grpc/codes"
@@ -41,11 +40,8 @@ type sender struct {
 	cancel context.CancelCauseFunc
 	// cause returns why the ctx of stream ended, or nil while it has not.
 	cause func() error
-	// sent holds the position of each index and of each channel with no index after the
-	// last batch sent.
+	// sent holds the position of each channel after the last batch sent.
 	sent Positions
-	// values holds, for each data channel, the time after the last value sent.
-	values map[channel.Key]telem.TimeStamp
 	// pending counts the values sent since the last checkpoint.
 	pending uint64
 	// live is set once the reader sends live samples.
@@ -60,7 +56,6 @@ func newSender(e *Engine, p *progress) *sender {
 		progress: p,
 		engine:   e,
 		sent:     maps.Clone(p.confirmed),
-		values:   maps.Clone(p.confirmedValues),
 	}
 }
 
@@ -84,20 +79,14 @@ func (s *sender) send(ctx context.Context, in <-chan batch) (err error) {
 }
 
 func (s *sender) sendBatch(ctx context.Context, b batch) error {
-	// Marking first keeps the marks of a batch that fails to send.
-	s.merge(b.marked)
 	for _, req := range b.requests {
 		if err := s.sendRequest(ctx, req); err != nil {
 			return err
 		}
 	}
-	b.move(s.sent)
-	b.advance(s.values)
+	b.advance(s.sent)
 	s.pending += b.samples
 	s.live = b.live
-	if err := s.engine.report(ctx, s.progress); err != nil {
-		return err
-	}
 	if b.checkpoint == nil {
 		return nil
 	}
@@ -148,33 +137,22 @@ func (s *sender) confirm(ctx context.Context, cp checkpoint) error {
 		return err
 	}
 	s.idle = cp.idle
-	maps.Copy(s.confirmedValues, s.values)
-	for index, keys := range cp.cleared {
-		for key := range keys {
-			s.unindexed[index].Remove(key)
-		}
-	}
 	s.engine.cfg.Fills.confirm(cp.filled)
 	through := s.through()
 	if !cp.always && len(cp.filled) == 0 && s.pending == 0 &&
 		maps.Equal(s.sent, s.confirmed) && through == s.reported {
-		return s.engine.report(ctx, s.progress)
+		return nil
 	}
 	maps.Copy(s.confirmed, s.sent)
 	s.confirms++
 	samples := s.pending
 	s.pending = 0
 	s.reported = through
-	if err := s.engine.cfg.OnCheckpoint(ctx, Checkpoint{
+	return s.engine.cfg.OnCheckpoint(ctx, Checkpoint{
 		Positions: maps.Clone(s.confirmed),
 		Through:   through,
 		Samples:   samples,
-		Behind:    s.behind(),
-	}); err != nil {
-		return err
-	}
-	s.unreported = false
-	return nil
+	})
 }
 
 func (s *sender) through() telem.TimeStamp {

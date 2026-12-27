@@ -19,14 +19,11 @@ import (
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -74,31 +71,12 @@ func openServices(ctx context.Context, node testutil.Node) {
 	}))
 }
 
-// onPointerLog runs each spec of the container on a node of its own whose storage is on
-// the pointer log layout, where a backfill takes a higher alignment number than the
-// data written after it.
-func onPointerLog() {
-	BeforeEach(func(ctx SpecContext) {
-		suiteDB, suiteChannel, suiteFramer := db, channelSvc, framerSvc
-		suiteCreator, suiteAPIChannel := creator, apiChannelSvc
-		DeferCleanup(func() {
-			db, channelSvc, framerSvc = suiteDB, suiteChannel, suiteFramer
-			creator, apiChannelSvc = suiteCreator, suiteAPIChannel
-		})
-		st := DeferClose(storagetestutil.OpenLayer(
-			GinkgoT().Context(),
-			storage.LayerConfig{},
-		))
-		openServices(ctx, testutil.NewNode(
-			ctx,
-			distribution.LayerConfig{Storage: st.Layer},
-		))
-	})
-}
-
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// testWriter is what a client writer tells about its subject.
+var testWriter = control.WriterSubject{Name: "test_writer"}
 
 // encode writes value with e and returns the body.
 func encode(ctx context.Context, e http.Encoder, value any) ([]byte, error) {

@@ -19,7 +19,6 @@ export * from "@/feature/video/commands";
 export * from "@/feature/video/ContextMenu";
 export * from "@/feature/video/link";
 export * from "@/feature/video/search";
-export * from "@/feature/video/Selectable";
 export * from "@/feature/video/tree";
 export * from "@/platform/video/external";
 
@@ -41,7 +40,10 @@ const TAB = {
   restore: async ({ client, project, resource }) => {
     const corpse = query.requireCorpse(client.videos.watch(resource.key).getCached());
     // A restored record comes back in the project, as its group may be gone.
-    await client.videos.create({ ...corpse, project, group: undefined });
+    await client.videos.create(
+      { ...corpse, project, group: undefined },
+      { renameIfTaken: true },
+    );
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),

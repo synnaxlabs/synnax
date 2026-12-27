@@ -99,7 +99,7 @@ var _ = Describe("Discover", func() {
 		// description that gives advice.
 		expectFailure := func(err error, message, advice string) {
 			GinkgoHelper()
-			f := MustBeOk(errors.AsType[driver.Failure](err))
+			f := MustBeOK(errors.AsType[driver.Failure](err))
 			Expect(f.Message).To(Equal(message))
 			Expect(f.Description).To(ContainSubstring(advice))
 		}
@@ -164,7 +164,7 @@ var _ = Describe("Discover", func() {
 				curves := RecordCurves(server.TLS)
 				server.StartTLS()
 				DeferCleanup(server.Close)
-				f := MustBeOk(
+				f := MustBeOK(
 					errors.AsType[driver.Failure](handshake(ctx, server, nil)),
 				)
 				Expect(f.Message).To(Equal("Certificate not trusted"))

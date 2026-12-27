@@ -19,6 +19,7 @@ import pluralize from "pluralize";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Server } from "@/feature/http/server";
+import { httpOf, messageName } from "@/feature/http/task/request";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
 import { Modals } from "@/platform/modals";
@@ -33,7 +34,7 @@ export interface HeldMessage {
   pointers: string[];
 }
 
-/** An endpoint whose response Add data shows. */
+/** An endpoint whose response Add data shows, with the request that it sends. */
 export interface Source extends Server.SampleRequest {
   key: string;
   /** The JSON messages that the endpoint reads, in the order of its reads. */
@@ -60,8 +61,8 @@ export interface Params {
 }
 
 /** @returns the name of an endpoint, such as `GET /status`. */
-const nameOf = ({ method, path }: Pick<Server.SampleRequest, "method" | "path">) =>
-  `${method} ${path}`.trim();
+const nameOf = ({ message }: Pick<Server.SampleRequest, "message">): string =>
+  messageName(httpOf(message));
 
 type Sampled =
   | { variant: "loading" }

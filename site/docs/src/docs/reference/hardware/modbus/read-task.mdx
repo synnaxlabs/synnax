@@ -105,15 +105,8 @@ import synnax as sy
 from synnax import modbus
 
 dev = client.modbus.servers.retrieve(name="Pump skid PLC")
-time = client.channels.create(
-    name="plc_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-level = client.channels.create(
-    name="tank_level", index=time.key, data_type=sy.DataType.FLOAT32
-)
-pump_on = client.channels.create(
-    name="pump_on", index=time.key, data_type=sy.DataType.UINT8
-)
+level = client.channels.create(name="tank_level", data_type=sy.DataType.FLOAT32)
+pump_on = client.channels.create(name="pump_on", data_type=sy.DataType.UINT8)
 
 task = modbus.ReadTask(
     name="Pump skid",
@@ -140,14 +133,8 @@ TypeScript does not create channels. Create them first.
 import { modbus } from "@synnaxlabs/client";
 
 const dev = await client.modbus.servers.retrieve({ name: "Pump skid PLC" });
-const time = await client.channels.create({
-  name: "plc_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const level = await client.channels.create({
   name: "tank_level",
-  index: time.key,
   dataType: "float32",
 });
 

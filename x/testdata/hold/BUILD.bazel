@@ -10,6 +10,8 @@
 filegroup(
     name = "vectors",
     srcs = [
+        "lead.json",
+        "lead_live.json",
         "live.json",
         "vectors.json",
     ],

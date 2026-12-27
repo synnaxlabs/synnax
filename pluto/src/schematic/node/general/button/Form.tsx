@@ -7,18 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Channel } from "@/channel";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Button as BaseButton } from "@/vis/button";
+import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.ButtonNodeConfig>();
@@ -28,24 +27,12 @@ export const colorFallbacks = {
 } satisfies ColorFallbacks;
 
 const ButtonTelemForm = (): ReactElement => {
-  const { value, onChange } = Base.useField(path);
-  const handleSinkChange = (v: channel.Key | null): void =>
-    onChange({
-      ...value,
-      commandChannel: v ?? 0,
-    });
-
+  const mode = Base.useFieldValue(path.mode);
   return (
     <Base.Sections x>
       <Base.Section title="Command">
-        <Input.Item label="Channel" padHelpText={false}>
-          <Channel.SelectSingle
-            allowNone
-            value={value.commandChannel}
-            onChange={handleSinkChange}
-          />
-        </Input.Item>
-        <Form.ControlChipField />
+        <Command.ChannelField />
+        <Form.ControlIconField />
       </Base.Section>
       <Base.Section title="Actuation">
         <Base.Field path={path.mode} label="Mode">
@@ -55,7 +42,7 @@ const ButtonTelemForm = (): ReactElement => {
         </Base.Field>
         {/* The delay gates single-shot actuation (fire, pulse). Momentary's
             hold is the actuation, so the field is hidden there. */}
-        {value.mode !== "momentary" && <Form.ActivationDelayField />}
+        {mode !== "momentary" && <Command.DelayField />}
       </Base.Section>
     </Base.Sections>
   );

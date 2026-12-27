@@ -11,20 +11,39 @@ package group
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Sibling is the name of a record or a group in the group with key Parent, or at the
-// top when Parent is the zero key. A namespaced scope keeps each Sibling unique among
-// its records and its groups.
+// Sibling is the place of a record or a group: its name in the group with key Parent,
+// or at the top of a tree when Parent is the zero key. A scope has one global tree and
+// one for each project, and the device scope has one for each rack. A name at the top
+// of the global tree is at the top of no project. A namespaced scope keeps each Sibling
+// unique among its records and its groups. Any other scope keeps it unique among its
+// groups, and NewNameIndex keeps it unique among the records of one type.
 type Sibling struct {
+	// Project is the project whose tree has Name at its top, and the zero key in a
+	// group and at the top of any other tree.
+	Project uuid.UUID
+	// Rack is the key of the rack whose tree has Name at its top, and empty in a group
+	// and at the top of any other tree.
+	Rack   string
 	Parent Key
 	Name   string
+}
+
+// Unowned implements gorp.Owned. The owner of a Sibling is its project.
+func (s Sibling) Unowned() (Sibling, bool) {
+	owned := s.Project != uuid.Nil()
+	s.Project = uuid.Nil()
+	return s, owned
 }
 
 // SiblingSpace returns the name of the unique space of the siblings of scope.
@@ -38,7 +57,7 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 	scope resource.Type,
 	sibling func(E) Sibling,
 ) *gorp.UniqueIndex[K, E, Sibling] {
-	return gorp.NewUniqueIndex(
+	return gorp.NewOwnedUniqueIndex(
 		"sibling",
 		SiblingSpace(scope),
 		func(e E) (Sibling, bool) { return sibling(e), true },
@@ -46,8 +65,10 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 }
 
 // SiblingError returns err as a validation error that names the kind of the holder of
-// the name when err is a clash of sibling names, and returns err unchanged otherwise.
-// errors.As finds the gorp.UniqueError of the clash in the error.
+// the name, and its tier when the clash is between a project and Global, when err is a
+// clash of sibling names. It returns err unchanged otherwise. errors.As finds the
+// gorp.UniqueError of the clash in the error, whose Held is the Sibling of the holder,
+// with its project.
 func SiblingError(err error) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {
@@ -57,70 +78,136 @@ func SiblingError(err error) error {
 	if !ok {
 		return err
 	}
-	where := " in the same group"
-	if s.Parent == uuid.Nil() {
-		where = ""
+	held, _ := clash.Held.(Sibling)
+	var where string
+	switch {
+	case s.Parent != uuid.Nil():
+		where = " in the same group"
+	case s.Rack != "":
+		where = " in the same rack"
+	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
+		where = " in a project"
+	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
+		where = " in Global"
 	}
 	return validate.PathedError(validate.WithCause(
 		err,
-		"a %s named %s already exists%s",
-		clash.Holder.Table,
+		"%s named %s already exists%s",
+		kindOf(resource.Type(clash.Holder.Table)),
 		s.Name,
 		where,
 	), "name")
 }
 
-// siblingIndex is the index of the names of the groups of one namespaced scope.
+// vowelTypes holds the types whose words take "an".
+var vowelTypes = set.New(resource.TypeEnumeration, resource.TypeICD)
+
+// kindOf returns the words for a record of type t, with their article.
+func kindOf(t resource.Type) string {
+	if vowelTypes.Contains(t) {
+		return "an " + resource.Noun(t)
+	}
+	return "a " + resource.Noun(t)
+}
+
+// siblingIndex is the index of the names of the groups of one scope.
 type siblingIndex = *gorp.UniqueIndex[Key, *Group, Sibling]
 
-// newSiblingIndexes returns the index of the names of the groups of each namespaced
-// scope.
+// newSiblingIndexes returns the index of the names of the groups of each scope that
+// holds a record type.
 func newSiblingIndexes() map[resource.Type]siblingIndex {
 	indexes := make(map[resource.Type]siblingIndex)
 	for _, r := range memberRules {
-		if r.namespaced {
+		if _, ok := indexes[r.scope]; !ok {
 			indexes[r.scope] = newSiblingIndex(r.scope)
 		}
 	}
 	return indexes
 }
 
-// newSiblingIndex returns the index that keeps the names of the groups of the
-// namespaced scope unique among siblings, compared as stored: the rule of the scope
-// (ServiceConfig.NameRules) puts each name in its stored form. A group of that scope
-// sits at the top or in a group, since only a pinned scope takes another parent. The
-// index exempts a group whose parent is not a group, as it has no place among siblings.
+// newSiblingIndex returns the index that keeps the names of the groups of scope unique
+// among siblings, compared as stored: the rule of the scope (ServiceConfig.NameRules)
+// puts each name in its stored form. A group sits at the top of the global tree, of a
+// project, or of a rack, or in a group. The index exempts a group with any other
+// parent, as it has no place among siblings.
 func newSiblingIndex(scope resource.Type) siblingIndex {
-	return gorp.NewUniqueIndex(
+	return gorp.NewOwnedUniqueIndex(
 		"sibling_"+string(scope),
 		SiblingSpace(scope),
-		func(g *Group) (Sibling, bool) {
-			if g.Scope != scope {
-				return Sibling{}, false
-			}
-			return siblingOf(*g)
-		},
+		siblingInScope(scope),
 	)
 }
 
+// siblingInScope returns a function that returns the place of a group of scope among
+// its siblings, and false for any other group and for one with no place.
+func siblingInScope(scope resource.Type) func(*Group) (Sibling, bool) {
+	return func(g *Group) (Sibling, bool) {
+		if g.Scope != scope {
+			return Sibling{}, false
+		}
+		return siblingOf(*g)
+	}
+}
+
 // siblingOf returns the place of g among the siblings of its scope, and false when the
-// parent of g is not a group.
+// parent of g is no group, project, or rack. A raw write can store a malformed parent
+// key. That group has no place either, so the Core still opens over it.
 func siblingOf(g Group) (Sibling, bool) {
 	s := Sibling{Name: g.Name}
 	if g.Parent == nil {
 		return s, true
 	}
-	if g.Parent.Type != resource.TypeGroup {
-		return Sibling{}, false
+	var err error
+	if g.Parent.Type == resource.TypeGroup {
+		s.Parent, err = KeyFromResourceID(*g.Parent)
+		return s, err == nil
 	}
-	parent, err := KeyFromResourceID(*g.Parent)
-	if err != nil {
-		// A raw write can store a malformed key. The group stays out of the index, so
-		// the Core still opens over it.
-		return Sibling{}, false
+	if g.Parent.Type == resource.TypeProject {
+		s.Project, err = uuid.Parse(g.Parent.Key)
+		return s, err == nil
 	}
-	s.Parent = parent
-	return s, true
+	s.Rack = g.Parent.Key
+	return s, g.Parent.Type == resource.TypeRack
+}
+
+// named returns the table of the groups of scope. A scope with no index has no unique
+// names.
+func (s *Service) named(scope resource.Type) NamedTable[Key, *Group] {
+	index, indexed := s.siblings[scope]
+	return NamedTable[Key, *Group]{
+		Type:  tableName,
+		Table: s.table,
+		Index: index,
+		SiblingOf: func(g *Group) (Sibling, bool) {
+			if !indexed {
+				return Sibling{}, false
+			}
+			return siblingInScope(scope)(g)
+		},
+		SetName: func(g *Group, name string) { g.Name = name },
+	}
+}
+
+// NumberDuplicateNames gives a free name to each stored group whose name another group
+// holds at its place, as NamedTable.NumberDuplicates does, and returns the renames. It
+// passes over the groups of a scope with a name rule, whose names have always been
+// unique.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]Rename, error) {
+	var renames []Rename
+	for _, scope := range slices.Sorted(maps.Keys(s.siblings)) {
+		if _, ruled := s.cfg.NameRules[scope]; ruled {
+			continue
+		}
+		renamed, err := s.named(scope).NumberDuplicates(ctx, tx, s.cfg.Builtins...)
+		if err != nil {
+			return nil, err
+		}
+		renames = append(renames, renamed...)
+	}
+	return renames, nil
 }
 
 // CheckRename returns the error that Writer.Rename of the group key to name returns for

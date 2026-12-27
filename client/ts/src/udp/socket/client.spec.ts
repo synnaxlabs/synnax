@@ -17,6 +17,7 @@ import {
   createTestClient,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -50,8 +51,7 @@ describe("UDP socket", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [, lat, cmd] = await client.channels.create([
-        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
@@ -68,8 +68,7 @@ describe("UDP socket", async () => {
     });
 
     it("should set the reads and writes of a socket", async () => {
-      const [, lat, cmd] = await client.channels.create([
-        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
@@ -421,6 +420,13 @@ describe("UDP socket", async () => {
         key,
         id: udp.socket.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a socket into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.udp.sockets, key });
     });
   });
 });

@@ -19,45 +19,52 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// Services is an in-memory database with the services that the records on a rack need.
+// Services is a database with the services that the records on a rack need.
 type Services struct {
-	// DB is the in-memory database. It closes when the spec or the container ends.
+	// DB is the database.
 	DB *gorp.DB
+	// Group stores the folders of the records, with the folder name rules of channels.
+	Group *group.Service
 	// Status stores the statuses of the records.
 	Status *status.Service
 	// Rack stores the racks that the records sit on.
 	Rack *rack.Service
 }
 
-// OpenServices opens an in-memory database with a group, label, status, role, and rack
-// service on it. The rack service runs on host 1.
+// OpenServices opens an in-memory database with the services of OpenServicesOn on it.
+// The database closes when the spec or the container ends, and the rack service runs
+// on host 1.
 func OpenServices(ctx context.Context) *Services {
 	ginkgo.GinkgoHelper()
 	db := testutil.DeferClose(gorp.Wrap(memkv.New()))
 	testutil.StartRun(db.Run)
-	testutil.MustOpen(group.OpenService(
-		ctx,
-		group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-	))
+	return OpenServicesOn(ctx, db, 1)
+}
+
+// OpenServicesOn opens a group, label, status, role, and rack service on db. The rack
+// service runs on host.
+func OpenServicesOn(ctx context.Context, db *gorp.DB, host node.Key) *Services {
+	ginkgo.GinkgoHelper()
+	groups := channeltestutil.OpenGroups(ctx, db)
 	testutil.MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	stat := testutil.MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roles := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	return &Services{
 		DB:     db,
+		Group:  groups,
 		Status: stat,
 		Rack: testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      db,
-			HostKey: 1,
-			Status:  stat,
-			DriverRole: testutil.MustSucceed(
-				CreateDriverRole(ctx, db, roles),
-			),
+			DB:         db,
+			HostKey:    host,
+			Status:     stat,
+			DriverRole: testutil.MustSucceed(CreateDriverRole(ctx, db, roles)),
 		})),
 	}
 }

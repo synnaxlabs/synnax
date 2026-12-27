@@ -698,6 +698,32 @@ var _ = Describe("Validation Rules", func() {
 	)
 
 	It(
+		"Should bind a generic struct's type arguments in a struct default",
+		func() {
+			source := `
+			@ts output "out"
+
+			Level enum {
+				low  = "low"
+				high = "high"
+			}
+
+			Box struct<T> {
+				value T
+			}
+
+			Item struct {
+				b Box<Level> = { value = high }
+			}
+		`
+			resp := MustGenerate(source, "item", loader, p)
+			Expect(MustContentOf(resp, "types.gen.ts")).To(
+				ContainSubstring(`b: boxZ(levelZ).prefault({ value: "high" }),`),
+			)
+		},
+	)
+
+	It(
 		"Should emit .prefault() for a struct override in an extending input struct, not .partial()",
 		func() {
 			source := `

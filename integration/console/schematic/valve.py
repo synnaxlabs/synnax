@@ -24,7 +24,7 @@ class Valve(Symbol):
         label: str,
         state_channel: str | None = None,
         command_channel: str | None = None,
-        show_control_chip: bool = True,
+        show_control_icon: bool = True,
         activation_delay: float | None = None,
         symbol_type: str = "Gate",
         rotatable: bool = True,
@@ -35,7 +35,7 @@ class Valve(Symbol):
         :param state_channel: Channel name for valve state. Defaults to no channel.
         :param command_channel: Channel name for valve commands. Defaults to no
             channel.
-        :param show_control_chip: Whether to show the control chip (optional)
+        :param show_control_icon: Whether to show the control icon (optional)
         :param activation_delay: Milliseconds the valve must be held before it actuates
             (optional)
         :param symbol_type: The name of the symbol in the toolbar (default: "Gate")
@@ -44,7 +44,7 @@ class Valve(Symbol):
         super().__init__(label=label, symbol_type=symbol_type, rotatable=rotatable)
         self.state_channel = state_channel
         self.command_channel = command_channel
-        self.show_control_chip = show_control_chip
+        self.show_control_icon = show_control_icon
         self.activation_delay = activation_delay
 
     def _apply_properties(self) -> None:
@@ -52,7 +52,7 @@ class Valve(Symbol):
         self.set_properties(
             state_channel=self.state_channel,
             command_channel=self.command_channel,
-            show_control_chip=self.show_control_chip,
+            show_control_icon=self.show_control_icon,
             activation_delay=self.activation_delay,
         )
 
@@ -61,36 +61,36 @@ class Valve(Symbol):
         *,
         state_channel: str | None = None,
         command_channel: str | None = None,
-        show_control_chip: bool | None = None,
+        show_control_icon: bool | None = None,
         activation_delay: float | None = None,
     ) -> None:
         """Set the channels of the valve's state and its click settings."""
         if state_channel is not None or command_channel is not None:
             self.bind_state(channel=state_channel, command=command_channel)
-        if show_control_chip is None and activation_delay is None:
+        if show_control_icon is None and activation_delay is None:
             return
         self.open_form_tab("control")
         if activation_delay is not None:
             self.layout.fill_input_field("Delay", str(activation_delay))
             self.page.keyboard.press("Enter")
-        if show_control_chip is not None:
-            chip_toggle = self._control_chip_toggle()
-            if chip_toggle.is_checked() != show_control_chip:
-                chip_toggle.click()
+        if show_control_icon is not None:
+            icon_toggle = self._control_icon_toggle()
+            if icon_toggle.is_checked() != show_control_icon:
+                icon_toggle.click()
 
     def get_properties(self) -> Properties:
-        """Get the channels of the valve's state and its control chip."""
+        """Get the channels of the valve's state and its control icon."""
         state_channel, command_channel = self.state_channels()
         self.open_form_tab("control")
         return {
             "state_channel": state_channel,
             "command_channel": command_channel,
-            "show_control_chip": self._control_chip_toggle().is_checked(),
+            "show_control_icon": self._control_icon_toggle().is_checked(),
         }
 
-    def _control_chip_toggle(self) -> Locator:
+    def _control_icon_toggle(self) -> Locator:
         return (
-            self.page.locator("text=Control chip")
+            self.page.locator("text=Control icon")
             .locator("..")
             .locator("input[type='checkbox']")
         )

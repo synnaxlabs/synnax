@@ -51,8 +51,9 @@ const entryZSchema = z.object({
   default: effectZ.optional(),
   /**
    * path is the path of the channel that a tombstone entry or an import entry names,
-   * with its segments joined by a dot. Absent on other entries, and on an import entry
-   * whose path passes a group that the caller cannot retrieve.
+   * with its segments joined by a dot. Absent on other entries, on an import entry of a
+   * key of no live channel, and on one whose channel, or a group above it, the caller
+   * cannot retrieve.
    */
   path: z.string().optional(),
   /** notes are what the plan notes about the record, empty when none. */
@@ -73,6 +74,11 @@ const importPlanParamsZSchema = z.object({
   parent: resource.idZ.optional(),
   /** group is the group to put the imported record in. */
   group: group.keyZ.optional(),
+  /**
+   * renameIfTaken gives the imported record the first free number, such as "Overview
+   * (1)", when its name is taken. Without it, a taken name fails the import.
+   */
+  renameIfTaken: z.boolean().default(false),
   /** picks maps the text form of the record of an entry to the pick for it. */
   picks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
 });

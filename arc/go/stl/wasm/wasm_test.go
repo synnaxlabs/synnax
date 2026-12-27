@@ -121,8 +121,24 @@ func newHarnessOn(
 ) *testHarness {
 	GinkgoHelper()
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
-	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
+	parsed := MustSucceed(graph.Parse(g))
+	analyzed, diagnostics := graph.Analyze(ctx, parsed, NewGraphRoot(nil, chans...))
 	Expect(diagnostics).To(HaveNoDiagnostics())
+	h := newProgramHarness(ctx, cfg, prog, analyzed, channelDigests...)
+	h.graph = g
+	return h
+}
+
+// newProgramHarness creates a test harness that runs prog, whose analyzed IR is
+// analyzed, on a runtime with cfg.
+func newProgramHarness(
+	ctx context.Context,
+	cfg wazero.RuntimeConfig,
+	prog program.Program,
+	analyzed ir.IR,
+	channelDigests ...channels.Digest,
+) *testHarness {
+	GinkgoHelper()
 	s := MustSucceed(node.New(analyzed))
 
 	stringsState := stlstrings.NewProgramState()
@@ -165,7 +181,6 @@ func newHarnessOn(
 	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
 		module:       module,
-		graph:        g,
 		prog:         prog,
 		analyzed:     analyzed,
 		state:        s,
@@ -262,56 +277,9 @@ func newTextHarness(
 		root.Parent.AddChild(&s)
 	}
 	prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
-	s := MustSucceed(node.New(prog.IR))
-
-	stringsState := stlstrings.NewProgramState()
-	seriesState := series.NewProgramState()
-	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
-		return d.Key
-	})...)
-	channelState := channels.NewProgramState(
-		channelDigests,
-		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
+	return newProgramHarness(
+		ctx, wazero.NewRuntimeConfigCompiler(), prog, prog.IR, channelDigests...,
 	)
-
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
-	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
-	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
-	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
-	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	MustSucceed(stltime.NewHost(
-		ctx,
-		wasmRT,
-		stringsState,
-		channelState,
-		discardReport,
-	))
-	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
-
-	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
-	stringsMod.SetMemory(guest.Memory())
-	errorsMod.SetMemory(guest.Memory())
-
-	module := &wasm.Module{
-		Module:        guest,
-		Memory:        guest.Memory(),
-		Strings:       stringsState,
-		Channels:      channelState,
-		NodeKeySetter: statefulMod,
-		BatchCapacity: wasm.DefaultBatchCapacity,
-	}
-	factory := node.CompoundFactory{module, channelMod, mathMod}
-	return &testHarness{
-		module:       module,
-		prog:         prog,
-		analyzed:     prog.IR,
-		state:        s,
-		wasmRT:       wasmRT,
-		guest:        guest,
-		channelState: channelState,
-		factory:      factory,
-	}
 }
 
 // singleFunctionGraph creates a simple graph with one function and one node.
@@ -3167,8 +3135,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 100, Index: 101, DataType: telem.Int32T},
+						channels.Digest{Key: 100, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(100, 101)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "write_indexed")
@@ -3203,8 +3172,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 200, Index: 201, DataType: telem.Int32T},
+						channels.Digest{Key: 200, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(200, 201)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "write_ts")
@@ -3246,9 +3216,11 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 10, Index: 11, DataType: telem.Int32T},
-						channels.Digest{Key: 20, Index: 21, DataType: telem.Int32T},
+						channels.Digest{Key: 10, DataType: telem.Int32T},
+						channels.Digest{Key: 20, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(10, 11)
+					h.ChannelState().SetClock(20, 21)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "multi_write")
@@ -3287,8 +3259,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 300, Index: 301, DataType: telem.Int32T},
+						channels.Digest{Key: 300, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(300, 301)
 					DeferCleanup(h.Close)
 
 					n := h.CreateNode(ctx, "seq_write")
@@ -3334,8 +3307,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 700, Index: 701, DataType: telem.Int32T},
+					channels.Digest{Key: 700, DataType: telem.Int32T},
 				)
+				h.ChannelState().SetClock(700, 701)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "i32_write")
@@ -3364,8 +3338,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 800, Index: 801, DataType: telem.Uint8T},
+					channels.Digest{Key: 800, DataType: telem.Uint8T},
 				)
+				h.ChannelState().SetClock(800, 801)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "u8_write")
@@ -3396,8 +3371,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 1100, Index: 1101, DataType: telem.Float64T},
+					channels.Digest{Key: 1100, DataType: telem.Float64T},
 				)
+				h.ChannelState().SetClock(1100, 1101)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "f64_write")
@@ -3426,8 +3402,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 1200, Index: 1201, DataType: telem.Float32T},
+					channels.Digest{Key: 1200, DataType: telem.Float32T},
 				)
+				h.ChannelState().SetClock(1200, 1201)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "f32_write")
@@ -3475,7 +3452,7 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 900, Index: 0, DataType: telem.Int32T},
+						channels.Digest{Key: 900, DataType: telem.Int32T},
 					)
 					DeferCleanup(h.Close)
 
@@ -3645,8 +3622,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 1000, Index: 1001, DataType: telem.Int32T},
+						channels.Digest{Key: 1000, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(1000, 1001)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "imperative_vs_decl")

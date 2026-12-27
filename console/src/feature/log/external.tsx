@@ -19,7 +19,6 @@ export * from "@/feature/log/commands";
 export * from "@/feature/log/ContextMenu";
 export * from "@/feature/log/link";
 export * from "@/feature/log/search";
-export * from "@/feature/log/Selectable";
 export * from "@/feature/log/tree";
 export * from "@/platform/log/external";
 
@@ -41,11 +40,14 @@ const TAB = {
   restore: async ({ client, project, resource }) => {
     const corpse = query.requireCorpse(client.logs.watch(resource.key).getCached());
     // A restored record comes back in the project, as its group may be gone.
-    await client.logs.create({
-      ...corpse,
-      project,
-      group: undefined,
-    });
+    await client.logs.create(
+      {
+        ...corpse,
+        project,
+        group: undefined,
+      },
+      { renameIfTaken: true },
+    );
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),

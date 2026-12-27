@@ -67,7 +67,6 @@ describe("channels", () => {
         [`${prefix}_label`]: [fields[1].channel, true],
         [`${prefix}_ts`]: [fields[2].channel, false],
       });
-      expect(created.map(({ index }) => index)).toEqual([0, 0, 0]);
       expect(read.src.channels).toEqual({
         "/temperature": fields[0].channel,
         "/label": fields[1].channel,
@@ -204,16 +203,10 @@ describe("channels", () => {
       expect(read).toEqual({});
     });
 
-    it("should give a new field no index beside channels of an older release", async () => {
-      const index = await client.channels.create({
-        name: uniqueName("idx"),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+    it("should keep the channel of a field and store a new field beside it", async () => {
       const old = await client.channels.create({
         name: uniqueName("old"),
         dataType: "float64",
-        index: index.key,
       });
       const fields = [
         { ...createField("f1", "/old"), channel: old.key },
@@ -222,7 +215,6 @@ describe("channels", () => {
       await configure({ fields, namePrefix: uniqueName("src") });
       expect(fields[0].channel).toBe(old.key);
       expect(await client.channels.retrieve(fields[1].channel)).toMatchObject({
-        index: 0,
         virtual: false,
       });
     });
@@ -500,7 +492,6 @@ describe("channels", () => {
       expect(await client.channels.retrieve(key)).toMatchObject({
         name,
         virtual: false,
-        index: 0,
       });
       expect(await client.channels.retrieve([`${name}_time`])).toEqual([]);
     });
@@ -775,7 +766,6 @@ describe("channels", () => {
       });
       const ch = await client.channels.retrieve(key);
       expect(ch.virtual).toBe(true);
-      expect(ch.index).toBe(0);
     });
   });
 });
@@ -788,7 +778,7 @@ describe("withNewChannels", () => {
       return ch.key;
     });
     const created = await client.channels.retrieve(key);
-    expect([created.name, created.index, created.virtual]).toEqual([name, 0, false]);
+    expect([created.name, created.virtual]).toEqual([name, false]);
   });
 
   it("should delete every channel that it created when the deploy fails", async () => {

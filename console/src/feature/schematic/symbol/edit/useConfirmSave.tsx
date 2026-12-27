@@ -69,8 +69,6 @@ const Use = ({ schematic: s, stored, spec }: UseProps): ReactElement => {
   );
 };
 
-interface UsesProps extends ConfirmSaveParams {}
-
 /** Orders schematics by name, then by key, so equal names keep one order. */
 const ORDER = compare.chain<schematic.Schematic>(
   compare.by((s) => s.name, compare.natural),
@@ -78,7 +76,7 @@ const ORDER = compare.chain<schematic.Schematic>(
 );
 
 /** Lists the schematics that use the symbol. Suspends while they load. */
-const Uses = ({ uses, ...rest }: UsesProps): ReactElement => (
+const Uses = ({ uses, ...rest }: ConfirmSaveParams): ReactElement => (
   <Flex.Box y gap="medium" aria-label="Schematics">
     {Schematic.useMultiple({ keys: uses.map((u) => u.key) })
       .toSorted(ORDER)

@@ -23,6 +23,7 @@ import (
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
@@ -565,7 +566,7 @@ var _ = Describe("Service", func() {
 				ch := MustSucceed(
 					channeltestutil.CreateVirtual(ctx, stored.DB, channelSvc, 1),
 				)[0]
-				servers := MustSucceed(server.OpenService(ctx, server.ServiceConfig{
+				servers := MustSucceed(server.OpenService(ctx, hardware.Config{
 					DB:     stored.DB,
 					Status: statusSvc,
 				}))

@@ -73,12 +73,12 @@ class Counter {
                this->describe(this->old) +
                ". Each one was more than 1 s older than a command from another source. "
                "The last one has the time " +
-               newest.stamp.iso8601() + " on the clock `" + this->name(newest.clock) +
-               "`, " + (newest.last - newest.stamp).to_string() +
+               newest.stamp.iso8601() + ", " +
+               (newest.last - newest.stamp).to_string() +
                " before the other command (" + newest.last.iso8601() +
-               "). If it was not old, that clock is behind: check the clocks of the "
-               "Driver and its devices. Hardware on the same Driver as the automation "
-               "can have acted on them already. ";
+               "). If it was not old, the clock that gave its time is behind: check the "
+               "clocks of the Driver and its devices. Hardware on the same Driver as the "
+               "automation can have acted on them already. ";
     }
 
     /// @brief describes the samples that the Core left out. Requires mu.

@@ -10,8 +10,3 @@
 export { connector } from "@/schematic/edge/common/segmented/connector";
 export * from "@/schematic/edge/common/segmented/Form";
 export * from "@/schematic/edge/common/segmented/Segmented";
-export {
-  changeVariant,
-  showsState,
-  states,
-} from "@/schematic/edge/common/segmented/states";

@@ -104,9 +104,13 @@ integration/integration
 core/synnax
 core/pkg/driver/assets/*
 !core/pkg/driver/assets/.gitkeep
+core/pkg/manager/assets/*
+!core/pkg/manager/assets/.gitkeep
 core/pkg/console/update/*
 !core/pkg/console/update/.gitkeep
 console/src-tauri/release.tauri.conf.json
+manager/src-tauri/release.tauri.conf.json
+manager/src-tauri/version
 
 # |||| PROFILING ||||
 

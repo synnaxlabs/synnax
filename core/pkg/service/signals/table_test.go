@@ -36,6 +36,7 @@ import (
 	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	logixcontrollerversions "github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions"
 	modbusserverversions "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions"
 	mqttbrokerversions "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions"
 	nichassisversions "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions"
@@ -351,6 +352,12 @@ var _ = Describe("Table", func() {
 				"sy_kafka_cluster_delete",
 			),
 			Entry(
+				"logixcontroller.Controller",
+				defaultChannelNames[logixcontrollerversions.Key, logixcontrollerversions.Controller](),
+				"sy_logix_controller_set",
+				"sy_logix_controller_delete",
+			),
+			Entry(
 				"modbusserver.Server",
 				defaultChannelNames[modbusserverversions.Key, modbusserverversions.Server](),
 				"sy_modbus_server_set",
@@ -480,8 +487,8 @@ var _ = Describe("Table", func() {
 			sample := receiveSamples(sets)[0]
 			record := sigs.Records()[set.Key()]
 			admit := func(id resource.ID) bool { return id == marker }
-			Expect(MustBeOk(record.Check(sample))(admit)).To(BeTrue())
-			Expect(MustBeOk(record.Check(sample))(
+			Expect(MustBeOK(record.Check(sample))(admit)).To(BeTrue())
+			Expect(MustBeOK(record.Check(sample))(
 				func(resource.ID) bool { return false },
 			)).To(BeFalse())
 			Expect(checks).To(Equal(1))

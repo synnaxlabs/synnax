@@ -17,13 +17,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -49,19 +46,9 @@ var _ = Describe("Service", func() {
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		stat = env.Status
+		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
 			ctx,
 			db,
@@ -118,7 +105,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Cluster password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -126,7 +113,7 @@ var _ = Describe("Service", func() {
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     r,
 		}}
@@ -145,7 +132,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Cluster CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -160,7 +147,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		pemText, keyText := certtestutil.NewPair()
 		c := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Cluster client"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  pemText,
 		}}
 		var key []byte

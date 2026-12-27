@@ -26,6 +26,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//driver/common",
         "//driver/errors",
         "//driver/ethercat/dc",
         "//driver/ethercat/errors",

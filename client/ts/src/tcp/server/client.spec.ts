@@ -19,6 +19,7 @@ import {
   describeNameOrder,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -229,8 +230,7 @@ describe("TCP server", async () => {
     });
 
     it("should replace the reads and writes that deploys made", async () => {
-      const [, y, cmd] = await client.channels.create([
-        { name: `tcp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [y, cmd] = await client.channels.create([
         { name: `tcp_y_${id.create()}`, dataType: "float64", virtual: true },
         { name: `tcp_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
@@ -352,6 +352,13 @@ describe("TCP server", async () => {
         key,
         id: tcp.server.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a server into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.tcp.servers, key });
     });
   });
 });

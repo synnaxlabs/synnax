@@ -212,6 +212,9 @@ type AnalysisResult struct {
 	Reads map[uint32]string
 	// Unresolved lists symbol names that could not be resolved during analysis.
 	Unresolved []string
+	// Stateful is true when the expression declares a variable that keeps its value
+	// from one output to the next.
+	Stateful bool
 	// root is the scope of the analysis, positioned in the wrapped block. It is nil
 	// when the expression does not parse or a channel read fails.
 	root *symbol.Symbol
@@ -286,11 +289,8 @@ func (a *Analyzer) AnalyzeExpression(
 			root: root,
 		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
-	chanType := types.Chan(dataType)
-	if output.LocalKey != 0 {
-		a.resolver.temp.stored[output.Key()] = chanType
-	} else if placeErr := a.placeUnstored(ctx, output, chanType); placeErr != nil {
-		return AnalysisResult{}, placeErr
+	if err = a.place(ctx, output, types.Chan(dataType)); err != nil {
+		return AnalysisResult{}, err
 	}
 	readNames := readsOf(aCtx, t)
 	if derivative {
@@ -302,8 +302,28 @@ func (a *Analyzer) AnalyzeExpression(
 		TextOrder:            a.resolver.textOrder(readNames),
 		Reads:                readNames,
 		ExpressionReturnType: dataType,
+		Stateful:             declaresState(root),
 		root:                 root,
 	}, nil
+}
+
+// place makes later calls resolve output with the type t.
+func (a *Analyzer) place(
+	ctx context.Context,
+	output channel.Channel,
+	t types.Type,
+) error {
+	if !output.Key().Assigned() {
+		return a.placeUnstored(ctx, output, t)
+	}
+	a.resolver.temp.stored[output.Key()] = t
+	return nil
+}
+
+// declaresState returns true when scope or a scope in it declares a stateful variable.
+func declaresState(scope *symbol.Symbol) bool {
+	return scope.Kind == symbol.KindStatefulVariable ||
+		slices.ContainsFunc(scope.Children(), declaresState)
 }
 
 // guard returns the channel resolver of an analysis that keeps the channels with keys

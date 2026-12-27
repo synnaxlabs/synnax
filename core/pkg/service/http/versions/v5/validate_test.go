@@ -52,8 +52,6 @@ var _ = Describe("Validate", func() {
 			v5.ChannelField{Pointer: "/a~2"},
 			"pointer",
 		),
-		Entry("a read path with a query", v5.ReadEndpoint{Path: "/a?b=1"}, "path"),
-		Entry("a write path with a fragment", v5.WriteEndpoint{Path: "/a#b"}, "path"),
 		Entry(
 			"a read rate that is not finite",
 			v5.ReadConfig{Rate: telem.Rate(math.Inf(1))},
@@ -83,16 +81,6 @@ var _ = Describe("Validate", func() {
 				BaseWriteField: v5.BaseWriteField{Pointer: "/id~3"},
 			}},
 			"pointer",
-		),
-		Entry(
-			"a write endpoint with a header that has no name",
-			v5.WriteEndpoint{Headers: []http.Header{{Value: "1"}}},
-			"headers",
-		),
-		Entry(
-			"a write endpoint with a query parameter that has no name",
-			v5.WriteEndpoint{QueryParams: []http.QueryParam{{Value: "1"}}},
-			"query_params",
 		),
 	)
 

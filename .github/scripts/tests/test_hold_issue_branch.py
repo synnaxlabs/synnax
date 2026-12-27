@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 SCRIPT = SCRIPTS / "hold_issue_branch.sh"
@@ -37,12 +36,11 @@ class Harness:
         self.gh = FakeGH(path)
         self.output = path / "output"
         self.output.touch()
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_OUTPUT": str(self.output),
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_OUTPUT=str(self.output),
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+        )
         self.verdicts()
         self.permission("maintainer", "write")
 
@@ -141,6 +139,8 @@ class TestWorkflow:
             ("ci.yaml", "changes"),
             ("preview.yaml", "build"),
             ("check.classify.yaml", "pick"),
+            ("codeql.yaml", "changes"),
+            ("preview.site.yaml", "deploy"),
         ],
     )
     def test_should_hold_right_after_the_checkout(
@@ -156,8 +156,12 @@ class TestWorkflow:
         # A branch that is not an issue agent's never runs the script, which main may
         # not have yet.
         assert steps[hold].get("if") == ONLY_ISSUE_BRANCHES
-        before = [step.get("uses", "") for step in steps[:hold]]
-        assert all(uses.startswith("actions/checkout@") for uses in before)
+        # The merge ref check of CodeQL holds its whole script in the workflow.
+        assert all(
+            s.get("uses", "").startswith("actions/checkout@")
+            or s.get("name") == "Fail without the merge ref"
+            for s in steps[:hold]
+        )
         # The checkout of the scripts gets more tries, which run only after the first.
         [scripts] = [s for s in steps[:hold] if s.get("id") == "scripts-checkout"]
         assert scripts["with"]["ref"] == "${{ github.event.repository.default_branch }}"
@@ -171,13 +175,13 @@ class TestWorkflow:
         env = steps[hold]["env"]
         assert env["HEAD_REF"] == "${{ github.event.pull_request.head.ref }}"
         assert env["HEAD_SHA"] == "${{ github.event.pull_request.head.sha }}"
-        assert job["permissions"]["pull-requests"] == "read"
+        assert job["permissions"]["pull-requests"] in ("read", "write")
 
     def test_should_hold_every_ci_job_that_can_run_code(self) -> None:
-        # Format and Copyright run on hosted runners with no secret, Dependency review
-        # runs no code of the branch, and Fail fast runs only in a merge group.
+        # Dependency review runs no code of the branch, and Fail fast runs only in a
+        # merge group.
         outside = set(jobs("ci.yaml")) - held("ci.yaml", "changes")
-        assert outside == {"copyright", "dependency-review", "fail-fast", "format"}
+        assert outside == {"dependency-review", "fail-fast"}
 
     def test_should_hold_the_deploy_of_a_preview(self) -> None:
         # Mark and Teardown run only scripts in .github/scripts/, which the agent
@@ -188,8 +192,19 @@ class TestWorkflow:
     def test_should_hold_every_compare_of_the_classifier(self) -> None:
         assert held("check.classify.yaml", "pick") == set(jobs("check.classify.yaml"))
 
-    def test_should_not_wake_the_shepherd_for_a_held_head(self) -> None:
-        graph = jobs("ci.yaml")
+    def test_should_hold_every_codeql_job(self) -> None:
+        assert held("codeql.yaml", "changes") == set(jobs("codeql.yaml"))
+        analyze = jobs("codeql.yaml")["analyze"]
+        assert "needs.changes.result != 'failure'" in analyze["if"]
+
+    def test_should_hold_every_job_of_a_site_preview(self) -> None:
+        assert set(jobs("preview.site.yaml")) == {"deploy"}
+        for job in jobs("preview.sites.yaml").values():
+            assert job["uses"] == "./.github/workflows/preview.site.yaml"
+
+    @pytest.mark.parametrize("workflow", ["ci.yaml", "codeql.yaml"])
+    def test_should_not_wake_the_shepherd_for_a_held_head(self, workflow: str) -> None:
+        graph = jobs(workflow)
         assert graph["changes"]["outputs"]["held"] == "${{ steps.hold.outputs.held }}"
         shepherd = graph["shepherd"]
         assert "changes" in needs(shepherd)

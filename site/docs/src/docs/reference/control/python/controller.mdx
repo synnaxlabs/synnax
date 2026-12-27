@@ -50,16 +50,14 @@ that do not exist, with no error.
 
 <Field.Item name="write" type="channels or None" required id="acquire-write">
 
-One channel or a list of channels to command, or `None`. The controller also takes
-control of their index channels.
+One channel or a list of channels to command, or `None`.
 
 </Field.Item>
 
 <Field.Item name="write_authorities" type="int or list[int]" default="255" id="acquire-write_authorities">
 
 The authority on the `write` channels: one value for all of them, or a list with one
-value for each channel, in the same order. An index channel that is not in `write` gets
-the highest authority of its data channels.
+value for each channel, in the same order.
 
 </Field.Item>
 
@@ -102,17 +100,15 @@ The value for one channel. Leave it out with a dictionary.
 
 </Field.List>
 
-The Core stamps each command when it arrives, so `set` takes no index channel. A
-dictionary sends every value in one write. Values are converted to the data type of the
-channel. If a different writer controls a channel, Synnax drops the value and `set`
-raises no error.
+The Core stamps each command when it arrives, so `set` takes no time. A dictionary sends
+every value in one write. Values are converted to the data type of the channel. If a
+different writer controls a channel, Synnax drops the value and `set` raises no error.
 
-| Raises            | When                                                    |
-| ----------------- | ------------------------------------------------------- |
-| `NotFoundError`   | A channel does not exist.                               |
-| `ValidationError` | A channel is an index channel.                          |
-| `PathError`       | A channel is not in `write`. It is a `ValidationError`. |
-| `AssertionError`  | `channel` is one channel and `value` is `None`.         |
+| Raises           | When                                                    |
+| ---------------- | ------------------------------------------------------- |
+| `NotFoundError`  | A channel does not exist.                               |
+| `PathError`      | A channel is not in `write`. It is a `ValidationError`. |
+| `AssertionError` | `channel` is one channel and `value` is `None`.         |
 
 The Core reports a write error after `set` returns. The next `set` raises the error, and
 the controller cannot write again.
@@ -137,15 +133,14 @@ ctrl.set_authority(channel, *, authority) -> None
 ctrl.set_authority({channel: authority, ...}) -> None
 ```
 
-| Form                 | Sets the authority of                                 |
-| -------------------- | ----------------------------------------------------- |
-| `authority` only     | Every `write` channel and its index channel.          |
-| `channel, authority` | One channel and its index channel.                    |
-| A dictionary         | Each channel in the dictionary and its index channel. |
+| Form                 | Sets the authority of           |
+| -------------------- | ------------------------------- |
+| `authority` only     | Every `write` channel.          |
+| `channel, authority` | One channel.                    |
+| A dictionary         | Each channel in the dictionary. |
 
-An `int` with no `authority` is always an authority, not a channel key. Channels that
-share an index channel share its authority, and the index channel decides for its data
-channels. See [how authority works](/reference/control/authority#how-authority-works).
+An `int` with no `authority` is always an authority, not a channel key. See
+[how authority works](/reference/control/authority#how-authority-works).
 
 | Raises          | When                                              |
 | --------------- | ------------------------------------------------- |
@@ -357,6 +352,11 @@ controller.
 | `keys=`           | A list with one `State` for each controlled channel.             |
 | No parameters     | A list with one `State` for each controlled channel in the Core. |
 
-A `State` has `subject.name` and `subject.key` (the writer), `resource` (the channel
-key), and `authority`. Raises `NotFoundError` if the channel given by `name` or `key`
-does not exist. `names=` drops names that do not exist, with no error.
+A `State` has `subject` (the writer), `resource` (the channel key), and `authority`. The
+subject has a `name` and a `key`. Its `source` is what opened the writer, such as a task
+or a schematic, and its `owner` is the user or rack that logged in. Each of the two has
+a `type` and a `key`, or is `None`: a script has no `source`, and a writer that the Core
+opens for itself has no `owner`.
+
+Raises `NotFoundError` if the channel given by `name` or `key` does not exist. `names=`
+drops names that do not exist, with no error.

@@ -18,6 +18,7 @@ const at = (...thresholds: number[]): color.Band[] =>
     threshold,
     color: [0, 0, 0, 255],
     flashing: false,
+    normal: false,
   }));
 
 describe("extent", () => {

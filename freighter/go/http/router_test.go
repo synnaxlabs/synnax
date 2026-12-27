@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -334,9 +335,12 @@ var _ = Describe("Router", func() {
 			// closes the connection after it.
 			receive := func() (status int, closes bool) {
 				GinkgoHelper()
-				res := MustSucceed(http.ReadResponse(reader, nil))
-				MustSucceed(io.Copy(io.Discard, res.Body))
-				Expect(res.Body.Close()).To(Succeed())
+				res := MustSucceed(httptestutil.Send(
+					func(req *http.Request) (*http.Response, error) {
+						return http.ReadResponse(reader, req)
+					},
+					nil,
+				))
 				return res.StatusCode, res.Close
 			}
 			BeforeEach(func(ctx SpecContext) {
@@ -478,7 +482,7 @@ var _ = Describe("Router", func() {
 				To(Equal(strconv.Itoa(rec.Body.Len())))
 		})
 
-		It("should declare the length of a small response", func() {
+		It("should declare the length of a small response", func(ctx SpecContext) {
 			router := MustSucceed(fhttp.NewRouter(
 				fhttp.RouterConfig{Errors: errorCodec()},
 			))
@@ -493,15 +497,16 @@ var _ = Describe("Router", func() {
 			DeferCleanup(srv.Close)
 			client := srv.Client()
 			DeferCleanup(client.CloseIdleConnections)
-			res := MustSucceed(client.Post(
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
 				srv.URL+"/echo",
-				"application/json",
 				strings.NewReader(`{"id":1}`),
 			))
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.Body.Close()).To(Succeed())
+			req.Header.Set("Content-Type", "application/json")
+			res := MustSucceed(httptestutil.Send(client.Do, req))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(res.ContentLength).To(Equal(int64(len(body))))
+			Expect(res.ContentLength).To(Equal(int64(len(res.Body))))
 		})
 
 		It("should answer a call whose error encodes as no error", func() {
@@ -622,11 +627,9 @@ var _ = Describe("Router", func() {
 			))
 			req.Header.Set("Content-Type", "application/json")
 			req.Close = true
-			res := MustSucceed(srv.Client().Do(req))
-			DeferCleanup(res.Body.Close)
+			res := MustSucceed(httptestutil.Send(srv.Client().Do, req))
 			var got testutil.Response
-			Expect(json.Codec.Decode(MustSucceed(io.ReadAll(res.Body)), &got)).
-				To(Succeed())
+			Expect(json.Codec.Decode(res.Body, &got)).To(Succeed())
 			Expect(got.Message).To(Equal("true true"))
 		})
 
@@ -653,8 +656,7 @@ var _ = Describe("Router", func() {
 					bytes.NewReader(body),
 				))
 				req.Header.Set("Content-Type", "application/json")
-				res := MustSucceed(http.DefaultClient.Do(req))
-				Expect(res.Body.Close()).To(Succeed())
+				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 				Expect(res.StatusCode).To(Equal(status))
 			},
 			Entry(
@@ -931,7 +933,7 @@ var _ = Describe("ConnContext", func() {
 			router := MustSucceed(
 				fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 			)
-			secure := make(chan bool, 1)
+			secure, usesTLS := make(chan bool, 1), make(chan bool, 1)
 			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 			server.Use(freighter.MiddlewareFunc(func(
 				ctx freighter.Context,
@@ -953,7 +955,12 @@ var _ = Describe("ConnContext", func() {
 			mux := cmux.New(lis)
 			matched := mux.Match(cmux.Any())
 			srv := &http.Server{
-				Handler:           router,
+				Handler: http.HandlerFunc(
+					func(w http.ResponseWriter, r *http.Request) {
+						usesTLS <- fhttp.UsesTLS(r)
+						router.ServeHTTP(w, r)
+					},
+				),
 				ReadHeaderTimeout: 5 * time.Second,
 				ConnContext:       fhttp.ConnContext,
 			}
@@ -988,10 +995,10 @@ var _ = Describe("ConnContext", func() {
 				bytes.NewReader([]byte(`{}`)),
 			))
 			req.Header.Set("Content-Type", "application/json")
-			res := MustSucceed(client.Do(req))
-			Expect(res.Body.Close()).To(Succeed())
+			res := MustSucceed(httptestutil.Send(client.Do, req))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			Eventually(secure).Should(Receive(BeTrue()))
+			Eventually(usesTLS).Should(Receive(BeTrue()))
 		},
 		Entry("as accepted", func(l net.Listener) net.Listener { return l }),
 		Entry(

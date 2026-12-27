@@ -140,7 +140,7 @@ var _ = Describe("Sibling names", Ordered, func() {
 	})
 
 	It("Should leave the names of other scopes alone", func(ctx SpecContext) {
-		g := group.Group{Name: "plots.v2", Scope: resource.TypeProject}
+		g := group.Group{Name: "plots.v2", Scope: resource.TypeSchematicSymbol}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())

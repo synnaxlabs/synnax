@@ -29,8 +29,8 @@ var _ = Describe(
 						"commit, and return no error, when the holder closes in control",
 					func(ctx SpecContext, neverFirst bool) {
 						db := mustOpenDBOnFS(ctx, openFS())
-						idx, data := db.createIndexed(ctx, telem.Int64T)
-						keys := []cesium.ChannelKey{idx, data}
+						data := db.createStored(ctx, telem.Int64T)
+						keys := []cesium.ChannelKey{data}
 						open := func(name string, auth xcontrol.Authority) *storageWriter {
 							GinkgoHelper()
 							return MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -42,18 +42,12 @@ var _ = Describe(
 						}
 						stored := func() []telem.Series {
 							GinkgoHelper()
-							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
-							return append(fr.Get(idx).Series, fr.Get(data).Series...)
+							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+							return fr.Get(data).Series
 						}
 						holder := open("holder", 2)
 						never := open("never", 1)
-						MustSucceed(holder.Write(ctx, telem.MultiFrame(
-							keys,
-							[]telem.Series{
-								telem.NewSeriesSecondsTSV(10, 11),
-								telem.NewSeriesV[int64](1, 2),
-							},
-						)))
+						MustSucceed(holder.Write(ctx, holder.frame(keys, 10, 11)))
 						first, second := holder, never
 						if neverFirst {
 							first, second = never, holder

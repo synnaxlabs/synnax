@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -49,10 +50,20 @@ func (w Writer) prepare(ctx context.Context, c Cluster) error {
 	if err := validateFields(&c); err != nil {
 		return err
 	}
-	if err := w.checkRack(ctx, c); err != nil {
+	if err := hardware.CheckRack(
+		ctx,
+		w.tx,
+		w.racks,
+		c.Rack,
+		Integration,
+	); err != nil {
 		return err
 	}
-	return w.checkClientCertificate(ctx, c)
+	t, ok := c.Transport.Variant.(TLSTransport)
+	if !ok {
+		return nil
+	}
+	return hardware.CheckClientCertificate(ctx, w.tx, w.certs, t.TLS)
 }
 
 func (w Writer) setStatus(ctx context.Context, c Cluster) error {
@@ -144,7 +155,7 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = w.prepare(ctx, updated); err != nil {
+			if err := w.prepare(ctx, updated); err != nil {
 				return nil, err
 			}
 			next = updated

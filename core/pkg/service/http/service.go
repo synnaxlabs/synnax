@@ -122,6 +122,9 @@ type Service struct {
 	cfg      ServiceConfig
 }
 
+// ScanTaskType is the type of the task that tests, samples, and watches HTTP servers.
+const ScanTaskType = "http_scan"
+
 // OpenService opens the HTTP service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
@@ -144,12 +147,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
+	writes := write.NewResolver(cfg.ICD, channels)
 	s.resolver = readResolver{
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
+		imported:     icd.ImportChannels(cfg.Channel),
 		servers:      s.Servers,
 		reads:        read.NewResolver(cfg.ICD, channels),
+		statuses:     cfg.Status,
+		writes:       writes,
 		ins:          cfg.Instrumentation,
 	}
 	s.writes = writeResolver{
@@ -157,7 +164,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		enumerations: cfg.Enumeration,
 		channels:     channels,
 		servers:      s.Servers,
-		writes:       write.NewResolver(cfg.ICD, channels),
+		writes:       writes,
 		ins:          cfg.Instrumentation,
 	}
 	hashedTables := slices.Concat(icd.HashedTables(), server.HashedTables())
@@ -179,6 +186,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DetachReferences: s.resolver.detachReferences,
 			HashedTables:     hashedTables,
 			ResolveEntry:     s.resolver.resolve,
+			ImportEntry:      s.resolver.importInline,
 			ValidateEntry:    (*ReadConfig).Validate,
 			ReconcileEntry:   reconcileRead,
 		},
@@ -204,6 +212,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashedTables:     hashedTables,
 			ResolveEntry:     s.writes.resolve,
 			ReconcileEntry:   reconcileWrite,
+			InlineReads:      inlineReads,
 			ValidateEntry:    (*WriteConfig).Validate,
 		},
 	); !ok(err, s.Write) {
@@ -213,7 +222,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "http_scan",
+			Type:            ScanTaskType,
 			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
@@ -236,6 +245,19 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+// inlineReads returns the fields of c that hold a channel to send, in a config from
+// before ICDs.
+func inlineReads(c *WriteConfig) []*channel.Key {
+	if c.Inline == nil {
+		return nil
+	}
+	keys := make([]*channel.Key, len(c.Inline.Endpoints))
+	for i := range c.Inline.Endpoints {
+		keys[i] = &c.Inline.Endpoints[i].Channel.Channel
+	}
+	return keys
 }
 
 func scanRates(c *ScanConfig) []*telem.Rate {

@@ -50,6 +50,7 @@ PROTECTED = (
     ".github/agents/",
     ".github/scripts/",
     ".github/actions/",
+    "infra/agent-cli/",
 )
 # GitHub refuses a longer body or title.
 MAX_TEXT = 60_000

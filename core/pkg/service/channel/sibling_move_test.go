@@ -180,8 +180,6 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		folder(ctx, taken, &dest.Key)
 		ch := virtualIn(UniqueChannelName(), nil)
 		ch.Virtual = false
-		ch.DataType = telem.TimestampT
-		ch.IsIndex = true
 		Expect(create(ctx, &ch)).To(Succeed())
 		Expect(apply(ctx, ch.Key(), renameTo(taken), moveTo(&dest.Key))).
 			To(MatchError(ContainSubstring("already exists in the same group")))

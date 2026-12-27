@@ -28,7 +28,7 @@ var _ = Describe("Errors", func() {
 		})
 		It("Should carry the key of the channel through outer wraps", func() {
 			err := errors.Wrap(channel.Wrap(5, errors.New("bad error")), "write")
-			Expect(MustBeOk(errors.AsType[channel.Error](err)).Key).
+			Expect(MustBeOK(errors.AsType[channel.Error](err)).Key).
 				To(Equal(channel.Key(5)))
 		})
 		It("Should unwrap to its cause", func() {

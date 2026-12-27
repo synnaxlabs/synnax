@@ -96,12 +96,15 @@ export const use = (): ((
       }
       const project = getSelectedProject();
       if (view === "log") {
-        const { key } = await client.logs.create({
-          project,
-          name: "Log",
-          timestampPrecision: Log.DEFAULT_TIMESTAMP_PRECISION,
-          channels: [{ channel: channelKey }],
-        });
+        const { key } = await client.logs.create(
+          {
+            project,
+            name: "Log",
+            timestampPrecision: Log.DEFAULT_TIMESTAMP_PRECISION,
+            channels: [{ channel: channelKey }],
+          },
+          { renameIfTaken: true },
+        );
         store.dispatch(Session.Log.create({ key }));
         openTab({ variant: "resource", resource: log.resourceID(key) });
         return;

@@ -116,7 +116,7 @@ var _ = Describe("Part reads", func() {
 	checkFailure := func(err error) {
 		GinkgoHelper()
 		Expect(err).To(MatchError(place.ErrCorrupt))
-		Expect(MustBeOk(errors.AsType[cesium.ChannelError](err)).Key).
+		Expect(MustBeOK(errors.AsType[cesium.ChannelError](err)).Key).
 			To(Equal(cesium.ChannelKey(1)))
 		Expect(strings.Count(err.Error(), "channel <1>")).To(Equal(1))
 	}
@@ -1214,7 +1214,7 @@ var _ = Describe("Two windows on the same clock", func() {
 			}))
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(MustBeOk(errors.AsType[cesium.ChannelError](iter.Error())).Key).
+			Expect(MustBeOK(errors.AsType[cesium.ChannelError](iter.Error())).Key).
 				To(Equal(data2))
 			Expect(db.fs.Rename("held", parts[1])).To(Succeed())
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
@@ -1450,7 +1450,7 @@ var _ = Describe("Claims over parts", func() {
 	})
 
 	DescribeTable(
-		"Should check the commits of a writer that got a handoff against the "+
+		"Should check the commits of a writer that waited for a close against the "+
 			"stored data of a part that fails to read",
 		func(
 			ctx SpecContext,
@@ -1471,12 +1471,12 @@ var _ = Describe("Claims over parts", func() {
 				Start:      2 * telem.SecondTS,
 				Inheriting: true,
 			}))
-			Expect(db.Handoff(ctx, 1, from, to)).To(Succeed())
+			Expect(from.Close(ctx)).To(Succeed())
 			MustSucceed2(to.Write(ctx, telem.UnaryFrame(
 				cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(at),
 			), nil))
 			_, _, err := to.Commit(ctx, nil)
-			Expect(errors.Join(err, to.Close(ctx), from.Close(ctx))).To(result)
+			Expect(errors.Join(err, to.Close(ctx))).To(result)
 		},
 		Entry("at a stamp in the part", false, telem.TimeStamp(2),
 			MatchError(place.ErrCorrupt)),
@@ -1493,6 +1493,15 @@ var _ = Describe("Claims over parts", func() {
 				exists, err := mem.Exists(strconv.Itoa(int(key)))
 				return !exists, err
 			}
+		}
+
+		// expectRefused asserts that key is refused until its delete ends.
+		expectRefused := func(key cesium.ChannelKey) {
+			GinkgoHelper()
+			Expect(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{key},
+			})).Error().To(MatchError(cesium.ErrChannelNotFound))
 		}
 
 		It(
@@ -1538,6 +1547,7 @@ var _ = Describe("Claims over parts", func() {
 					beMarked(cesium.ErrRemoveFailed),
 				)))
 				Expect(removed(2)()).To(BeFalse())
+				expectRefused(2)
 				restore()
 				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
 				Eventually(removed(2)).Should(BeTrue())
@@ -1554,6 +1564,7 @@ var _ = Describe("Claims over parts", func() {
 					beMarked(cesium.ErrRemoveFailed),
 				)))
 				Expect(removed(4)()).To(BeFalse())
+				expectRefused(4)
 				restore()
 				Expect(db.Delete([]cesium.ChannelKey{4})).To(Succeed())
 				Eventually(removed(4)).Should(BeTrue())

@@ -372,6 +372,17 @@ describe("staleness", () => {
 
   // Arrival state belongs to the source that produced it. A leaf that swaps sources has
   // never read a sample from the new one, so it must start over as empty.
+  describe("received", () => {
+    it("should say when the first sample of a source arrives", () => {
+      const { leaf, swapSource } = mount();
+      expect(leaf.state.received).toBe(false);
+      leaf.received();
+      expect(leaf.state.received).toBe(true);
+      swapSource(0);
+      expect(leaf.state.received).toBe(false);
+    });
+  });
+
   describe("source swap", () => {
     it("should not carry the old source's arrivals into the new one", () => {
       const { leaf, swapSource } = mountLive({ timeouts: [5] });

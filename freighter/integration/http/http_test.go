@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter/http/testutil"
 	ihttp "github.com/synnaxlabs/freighter/integration/http"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -306,12 +307,12 @@ var _ = Describe("Test error over a stream", func() {
 		StartRun(app.Run)
 		srv := httptest.NewServer(app)
 		DeferCleanup(srv.Close)
-		conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
+		conn, _ := MustSucceed2(testutil.Dial(
 			ctx,
+			websocket.DefaultDialer,
 			"ws://"+srv.Listener.Addr().String()+"/stream/echo",
 			http.Header{"Content-Type": {"application/json"}},
 		))
-		Expect(res.Body.Close()).To(Succeed())
 		DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 		var open wsMessage
 		Expect(conn.ReadJSON(&open)).To(Succeed())

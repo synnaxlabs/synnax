@@ -17,6 +17,31 @@ export const lengthOf = (points: xy.XY[]): number => {
   return total;
 };
 
+/** Leave is how a path leaves one of its ends. */
+export interface Leave {
+  /** at is the end. */
+  at: xy.XY;
+  /** u is the unit direction from the end into the path. */
+  u: xy.XY;
+  /** len is the length to the first point apart from the end. */
+  len: number;
+  /** next is the index of that point. */
+  next: number;
+}
+
+/** leave returns how a path leaves its first point, or its last when first is false. It
+ * returns null for a path with no length. */
+export const leave = (points: xy.XY[], first: boolean): Leave | null => {
+  const at = first ? points[0] : points[points.length - 1];
+  const step = first ? 1 : -1;
+  for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
+    const len = xy.distance(at, points[i]);
+    if (len > 0)
+      return { at, u: xy.scale(xy.sub(points[i], at), 1 / len), len, next: i };
+  }
+  return null;
+};
+
 /** Nearest is the point of a path nearest another point. */
 export interface Nearest {
   /** part is the index of the part that holds the point, from points[part]. */

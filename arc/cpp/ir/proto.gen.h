@@ -508,9 +508,16 @@ Authorities::to_proto() const {
 inline std::pair<Authorities, x::errors::Error>
 Authorities::from_proto(const ::arc::ir::pb::Authorities &pb) {
     Authorities cpp;
-    if (pb.has_default_()) cpp.default_ = pb.default_();
-    for (const auto &[k, v]: pb.channels())
-        cpp.channels[k] = v;
+    if (pb.has_default_()) {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.default_());
+        if (err) return {{}, err};
+        cpp.default_ = v;
+    }
+    for (const auto &[k, v]: pb.channels()) {
+        auto [cpp_v, err] = x::pb::narrow<std::uint8_t>(v);
+        if (err) return {{}, err};
+        cpp.channels[k] = cpp_v;
+    }
     return {cpp, x::errors::NIL};
 }
 

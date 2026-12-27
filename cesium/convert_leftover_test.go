@@ -18,7 +18,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -186,53 +185,37 @@ var _ = Describe("Leftovers of the old layout", func() {
 			))
 		})
 
-	It("Should clean every channel directory when the removal of a renamed directory "+
-		"fails, and remove that directory at the next open", func(ctx SpecContext) {
-		// 1-DELETE-7 sorts before the directory of key 2 in a listing of the root.
+	DescribeTable("Should clean every channel directory when a removal fails, and "+
+		"remove what it left at the next open", func(
+		ctx SpecContext,
+		failed string,
+		// orphan is in a directory that the clean reaches after failed.
+		orphan string,
+	) {
 		writeInPlace(disk, "1-DELETE-7/meta.json", []byte{1})
 		id := convert(ctx)
-		const orphan = "2/00000000000000ff.seg"
 		writeInPlace(disk, orphan, []byte{1})
 		// Each open also reports the skipped directory 50.
 		errs := make(chan error, 16)
 		db, closeDB := openConverted(
 			ctx,
-			WrapFaultyFS(disk, WithFailRemove("1-DELETE-7")),
+			WrapFaultyFS(disk, WithFailRemove(failed)),
 			cesium.WithIdentity(id),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		)
 		Expect(afterOrphans(ctx, db)).To(Succeed())
 		Eventually(errs).Should(Receive(beMarked(cesium.ErrCleanFailed)))
 		Expect(disk.Exists(orphan)).To(BeFalse())
-		closeDB()
-		reopen(ctx, id)
-		Expect(disk.Exists("1-DELETE-7")).To(BeFalse())
-	})
-
-	It("Should clean every channel directory when the removal of a truncate copy "+
-		"fails, and remove that copy at the next open", func(ctx SpecContext) {
-		id := convert(ctx)
-		// The directory of key 3 sorts after the directory of key 2, which holds the
-		// copy.
-		const orphan = "3/00000000000000ff.seg"
-		writeInPlace(disk, orphan, []byte{1})
-		// Each open also reports the skipped directory 50.
-		errs := make(chan error, 16)
-		db, closeDB := openConverted(
-			ctx,
-			WrapFaultyFS(disk, WithFailRemove("2/1-5.truncated.tmp")),
-			cesium.WithIdentity(id),
-			cesium.WithErrorHandler(func(err error) { errs <- err }),
-		)
-		Expect(afterOrphans(ctx, db)).To(Succeed())
-		Eventually(errs).Should(Receive(beMarked(cesium.ErrCleanFailed)))
-		Expect(disk.Exists(orphan)).To(BeFalse())
+		Expect(disk.Exists(failed)).To(BeTrue())
 		Expect(disk.Exists("9-DELETE-77")).To(BeTrue())
 		closeDB()
 		reopen(ctx, id)
-		Expect(disk.Exists("2/1-5.truncated.tmp")).To(BeFalse())
+		Expect(disk.Exists(failed)).To(BeFalse())
 		Expect(disk.Exists("9-DELETE-77")).To(BeFalse())
-	})
+	},
+		Entry("of a renamed directory", "1-DELETE-7", "2/00000000000000ff.seg"),
+		Entry("of a truncate copy", "2/1-5.truncated.tmp", "3/00000000000000ff.seg"),
+	)
 
 	It("Should remove the renamed directories and the truncate copies at an open "+
 		"that holds the identity, and keep every other leftover and each skipped "+
@@ -401,7 +384,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 	It("Should keep the old data files of each channel whose index file the "+
 		"conversion leaves unread", func(ctx SpecContext) {
 		before := filesOf(disk)
-		db, closeDB := openConverted(ctx, unsteadyFS{FS: disk, name: "1/index.domain"})
+		db, closeDB := openConverted(ctx, unsteady(disk, "1/index.domain"))
 		Expect(db.Identity().Unread).To(ContainElement(
 			HaveField("Name", "1/index.domain"),
 		))
@@ -475,40 +458,10 @@ var _ = Describe("Leftovers of the old layout", func() {
 			}
 			return done(image)
 		}
-		var (
-			mu       sync.Mutex
-			taking   = true
-			images   int
-			failures []string
-		)
-		take := func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if !taking {
-				return
-			}
-			image, err := disk.Crash(fault.CrashConfig{
-				RunKey:            uint64(images),
-				EntrySurvivalRate: 0.5,
-				DataSurvivalRate:  0.5,
-			})
-			if err == nil {
-				err = check(image)
-			}
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("image %d: %v", images, err))
-			}
-			images++
-		}
-		db, closeDB := openConverted(
-			ctx,
-			eventFS{FS: disk, onEvent: take},
-			cesium.WithIdentity(id),
-		)
+		crashFS, stopCrashes := takeCrashes(disk, check)
+		db, closeDB := openConverted(ctx, crashFS, cesium.WithIdentity(id))
 		Expect(afterOrphans(ctx, db)).To(Succeed())
-		mu.Lock()
-		taking = false
-		mu.Unlock()
+		images, failures := stopCrashes()
 		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 		Expect(images).To(BeNumerically(">", 3))

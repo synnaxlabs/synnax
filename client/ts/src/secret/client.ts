@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, caseconv, id, uuid } from "@synnaxlabs/x";
+import { array, caseconv, id, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -53,7 +53,7 @@ export const DELETE_CHANNEL_NAME = "sy_secret_delete";
 
 const newStoredZ = storedSecretZ.omit({ updated: true, uses: true }).extend({
   /** value is the hidden value. No client can read it back. */
-  value: z.string(),
+  value: zod.sensitive(z.string()),
 });
 const newFileZ = fileSecretZ.omit({ updated: true, uses: true });
 
@@ -64,7 +64,10 @@ const newFileZ = fileSecretZ.omit({ updated: true, uses: true });
 export const newZ = z.discriminatedUnion("source", [newStoredZ, newFileZ]);
 export type New = z.input<typeof newZ>;
 
-const createReqZ = z.object({ secrets: newZ.array() });
+const createReqZ = z.object({
+  secrets: newZ.array(),
+  renameIfTaken: z.boolean().optional(),
+});
 const createResZ = z.object({ secrets: secretZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -189,9 +192,12 @@ export class Client extends query.Retriever<
    * @throws {ValidationError} if a secret with one of the keys exists.
    * @throws {AccessDeniedError} if the caller cannot create secrets.
    */
-  async create(secret: New): Promise<Secret>;
-  async create(secrets: New[]): Promise<Secret[]>;
-  async create(secrets: New | New[]): Promise<Secret | Secret[]> {
+  async create(secret: New, opts?: query.NameOptions): Promise<Secret>;
+  async create(secrets: New[], opts?: query.NameOptions): Promise<Secret[]>;
+  async create(
+    secrets: New | New[],
+    opts: query.NameOptions = {},
+  ): Promise<Secret | Secret[]> {
     const isMany = Array.isArray(secrets);
     // A secret with no key is new and has no uses, so a list admits it with no fetch. A
     // given key may belong to a deleted secret that a device still uses.
@@ -207,7 +213,7 @@ export class Client extends query.Retriever<
       commit: async () =>
         await this.cfg.unary.send(
           "/secret/create",
-          { secrets: keyed },
+          { secrets: keyed, renameIfTaken: opts.renameIfTaken },
           createReqZ,
           createResZ,
         ),

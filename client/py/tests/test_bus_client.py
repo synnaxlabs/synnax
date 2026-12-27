@@ -212,7 +212,7 @@ class TestBusClient:
 
     def test_channels(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the channels that deploys made."""
-        _, data, cmd = create_channels(client)
+        data, cmd = create_channels(client)
         resource = res.new(rack, "A")
         resource.reads = {
             "entry#message": res.module.ReadChannels(channels={"/data": data.key})

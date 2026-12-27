@@ -18,7 +18,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <numeric>
 #include <optional>
 #include <shared_mutex>
 #include <unordered_map>
@@ -30,8 +29,6 @@
 #include "client/cpp/channel/types.gen.h"
 #include "x/cpp/telem/frame.h"
 
-#include "driver/bypass/clocks.h"
-
 namespace driver::bypass {
 /// @brief maximum number of frames buffered per subscription before the oldest frames
 /// are dropped to make room for new ones.
@@ -41,68 +38,6 @@ constexpr size_t QUEUE_CAP = 2048;
 /// The stretches below it belong to the Core: stored data has those below 2^31, and
 /// data that is not stored has the rest.
 constexpr std::uint32_t FIRST_STRETCH = 3U << 30;
-
-/// @brief the time groups of a writer, merged where they share an index channel.
-struct MergedGroups {
-    /// @brief the merged group of each time group, by the position of the time group.
-    std::vector<std::uint32_t> of;
-    /// @brief the index channels of each merged group, empty for a group with none.
-    std::vector<std::vector<synnax::channel::Key>> indexes;
-};
-
-/// @brief merges the time groups that share an index channel. Merges chain: a group
-/// that shares one index with a second group and another index with a third joins
-/// both.
-/// @param groups the time groups of a writer.
-/// @param index_of returns the index channel of a key, or zero when the channel has
-/// no index or the bus does not know it yet.
-template<typename IndexOf>
-[[nodiscard]] MergedGroups merge_groups(
-    const std::vector<std::vector<synnax::channel::Key>> &groups,
-    const IndexOf &index_of
-) {
-    const auto n = static_cast<std::uint32_t>(groups.size());
-    std::vector<std::uint32_t> root(n);
-    std::ranges::iota(root, std::uint32_t{0});
-    const auto find = [&root](std::uint32_t g) {
-        while (root[g] != g) {
-            root[g] = root[root[g]];
-            g = root[g];
-        }
-        return g;
-    };
-    std::unordered_map<synnax::channel::Key, std::uint32_t> first_group;
-    for (std::uint32_t g = 0; g < n; g++)
-        for (const auto key: groups[g]) {
-            const synnax::channel::Key index = index_of(key);
-            if (index == 0) continue;
-            const auto [it, added] = first_group.try_emplace(index, g);
-            if (added) continue;
-            const auto a = find(g);
-            const auto b = find(it->second);
-            if (a != b) root[std::max(a, b)] = std::min(a, b);
-        }
-    MergedGroups merged;
-    merged.of.resize(n);
-    std::vector<std::uint32_t> id(n, x::telem::NO_GROUP);
-    for (std::uint32_t g = 0; g < n; g++) {
-        const auto r = find(g);
-        if (id[r] == x::telem::NO_GROUP) {
-            id[r] = static_cast<std::uint32_t>(merged.indexes.size());
-            merged.indexes.emplace_back();
-        }
-        merged.of[g] = id[r];
-    }
-    for (std::uint32_t g = 0; g < n; g++)
-        for (const auto key: groups[g]) {
-            const synnax::channel::Key index = index_of(key);
-            if (index == 0) continue;
-            auto &indexes = merged.indexes[merged.of[g]];
-            if (std::ranges::find(indexes, index) == indexes.end())
-                indexes.push_back(index);
-        }
-    return merged;
-}
 
 /// @brief a local writer that publishes to the bus, and the time groups it opened
 /// with.
@@ -310,87 +245,29 @@ private:
 /// are tracked via weak_ptr so that destroying a subscription automatically expires its
 /// route entries — no explicit unsubscribe required.
 ///
-/// The Bus gives each frame one alignment, for all of its series and times, and each
-/// series the clock of its channel, as the Core does for the frames it relays. Each
-/// writer that opens takes a stretch of its own, and its alignments only rise in it.
+/// The Bus gives each frame one alignment, for all of its series and times. Its series
+/// have clock 0, so a reader finds the time of a series by its time group. Each writer
+/// that opens takes a stretch of its own, and its alignments only rise in it.
 /// Alignments compare only inside one stretch, so no writer, on the bus or in the Core,
-/// can make a sample of another one look old. A bus with clocks keeps the clock of each
-/// registered channel on the disk, so restore_clocks can give it while the Core is
-/// unreachable.
+/// can make a sample of another one look old.
 class Bus {
     mutable std::shared_mutex mu;
     std::vector<std::weak_ptr<Subscription>> subscribers;
 
-    /// @brief an open writer.
-    struct OpenWriter {
-        std::shared_ptr<const Origin> origin;
-        MergedGroups merged;
-        /// @brief the alignment of the next frame. It changes under a shared hold of
-        /// stamps_mu.
-        std::atomic<std::uint64_t> next;
-
-        OpenWriter(
-            std::shared_ptr<const Origin> origin,
-            MergedGroups merged,
-            const std::uint64_t next
-        ):
-            origin(std::move(origin)), merged(std::move(merged)), next(next) {}
-    };
-
-    /// @brief guards indexes, writers, and the merged groups of each writer.
+    /// @brief guards writers.
     mutable std::shared_mutex stamps_mu;
-    /// @brief the clock of each registered channel: its index, or zero with none.
-    std::unordered_map<synnax::channel::Key, std::uint32_t> indexes;
-    /// @brief the open writers, by id.
-    std::unordered_map<std::uint64_t, OpenWriter> writers;
+    /// @brief the alignment of the next frame of each open writer, by id. It changes
+    /// under a shared hold of stamps_mu.
+    std::unordered_map<std::uint64_t, std::atomic<std::uint64_t>> writers;
     /// @brief the number of stretches that the bus gave.
     std::atomic<std::uint32_t> stretches{0};
-    std::shared_ptr<Clocks> clocks;
 
 public:
-    /// @param clocks keeps the clocks of the channels across restarts. Null keeps
-    /// them only in memory.
-    explicit Bus(std::shared_ptr<Clocks> clocks = nullptr): clocks(std::move(clocks)) {}
-
-    /// @brief registers the clock that the bus gives each series of channels, which is
-    /// the index of the channel, or zero for a channel with no index. Merges the time
-    /// groups of each open writer by the indexes it now knows.
-    void register_channels(const std::vector<synnax::channel::Channel> &channels) {
-        {
-            std::unique_lock lock(this->stamps_mu);
-            for (const auto &ch: channels)
-                this->indexes[ch.key] = clock_of(ch);
-            this->remerge_locked();
-        }
-        if (this->clocks == nullptr) return;
-        if (const auto err = this->clocks->set(channels))
-            LOG(WARNING) << "[bus] failed to save the clocks of " << channels.size()
-                         << " channels: " << err;
-    }
-
-    /// @brief gives each of keys the clock that the clocks of the bus kept for it.
-    /// A key with no kept clock keeps the clock it has.
-    void restore_clocks(const std::vector<synnax::channel::Key> &keys) {
-        if (this->clocks == nullptr) return;
-        const auto known = this->clocks->get(keys);
-        if (known.empty()) return;
+    /// @brief gives the writer with the id writer a stretch of its own.
+    void open_writer(const std::uint64_t writer) {
         std::unique_lock lock(this->stamps_mu);
-        for (const auto &[key, clock]: known)
-            this->indexes[key] = clock;
-        this->remerge_locked();
-    }
-
-    /// @brief gives the writer of origin a stretch of its own.
-    void open_writer(const std::shared_ptr<const Origin> &origin) {
-        std::unique_lock lock(this->stamps_mu);
-        auto merged = this->merge_locked(origin->time_groups);
-        this->writers.erase(origin->writer);
-        this->writers.try_emplace(
-            origin->writer,
-            origin,
-            std::move(merged),
-            this->take_stretch()
-        );
+        this->writers.erase(writer);
+        this->writers.try_emplace(writer, this->take_stretch());
     }
 
     /// @brief ends the stretch of the writer. Each later frame of the writer takes a
@@ -415,8 +292,7 @@ public:
 
     /// @brief publishes a frame of origin to all subscribers with matching channel
     /// keys. Each frame delivered holds the writer of origin and the time group of
-    /// each series. A merged group with a channel in frame also shows its time under
-    /// each of its index channels.
+    /// each series.
     void publish(const x::telem::Frame &frame, const Origin &origin) {
         x::telem::Frame stamped;
         // The last subscription takes the stamped frame, so a frame is copied once for
@@ -480,13 +356,14 @@ private:
 
     /// @returns the alignment of the next frame of writer, whose longest series has
     /// samples samples. A frame that does not fit in the stretch starts a new one.
-    std::uint64_t take_alignment(OpenWriter &writer, const std::uint64_t samples) {
+    std::uint64_t
+    take_alignment(std::atomic<std::uint64_t> &writer, const std::uint64_t samples) {
         constexpr auto size = std::uint64_t{1} << 32;
-        auto next = writer.next.load(std::memory_order_relaxed);
+        auto next = writer.load(std::memory_order_relaxed);
         while (true) {
             const auto fits = (next % size) + samples <= size - 1;
             const auto start = fits ? next : this->take_stretch();
-            if (writer.next.compare_exchange_weak(
+            if (writer.compare_exchange_weak(
                     next,
                     start + samples,
                     std::memory_order_relaxed
@@ -495,35 +372,10 @@ private:
         }
     }
 
-    /// @returns groups merged by the indexes that the bus knows. Requires stamps_mu.
-    [[nodiscard]] MergedGroups
-    merge_locked(const std::vector<std::vector<synnax::channel::Key>> &groups) const {
-        return merge_groups(groups, [this](const synnax::channel::Key key) {
-            return this->index_of_locked(key);
-        });
-    }
-
-    /// @returns the clock of key, or zero when the bus does not know it. Requires
-    /// stamps_mu.
-    [[nodiscard]] std::uint32_t index_of_locked(const synnax::channel::Key key) const {
-        const auto it = this->indexes.find(key);
-        return it == this->indexes.end() ? 0 : it->second;
-    }
-
-    /// @brief merges the time groups of each open writer again. The writer keeps its
-    /// stretch. Requires an exclusive hold of stamps_mu.
-    void remerge_locked() {
-        for (auto &[_, writer]: this->writers)
-            writer.merged = this->merge_locked(writer.origin->time_groups);
-    }
-
     /// @returns a shallow copy of frame that holds the writer of origin, the time
-    /// group of each series, one alignment for all series and times, and the clock of
-    /// each. It also holds the time of each merged group with a channel under each
-    /// index of the group.
+    /// group of each series, and one alignment with clock 0 for all series and times.
     x::telem::Frame stamp(const x::telem::Frame &frame, const Origin &origin) {
-        thread_local std::vector<std::uint8_t> present;
-        auto out = frame.shallow_copy(origin.time_groups.size());
+        auto out = frame.shallow_copy();
         // The writer groups a frame with times before it routes it, and each filter
         // keeps the groups in step with the channels.
         if (origin.time_groups.empty())
@@ -536,50 +388,23 @@ private:
         if (out.times != nullptr)
             for (const auto &t: *out.times)
                 samples = std::max<std::uint64_t>(samples, t.series.size());
-        std::shared_lock lock(this->stamps_mu);
-        const auto open = this->writers.find(origin.writer);
-        const bool closed = open == this->writers.end();
-        const x::telem::Alignment alignment(
-            closed ? this->take_stretch() : this->take_alignment(open->second, samples)
-        );
-        const auto n = out.size();
-        for (size_t i = 0; i < n; i++) {
-            auto &s = out.series->at(i);
-            s.alignment = alignment;
-            s.clock = this->index_of_locked(out.channels->at(i));
+        std::uint64_t start = 0;
+        {
+            std::shared_lock lock(this->stamps_mu);
+            const auto open = this->writers.find(origin.writer);
+            start = open == this->writers.end()
+                      ? this->take_stretch()
+                      : this->take_alignment(open->second, samples);
         }
-        if (out.times == nullptr || out.groups == nullptr) return out;
-        const auto merged = closed ? this->merge_locked(origin.time_groups)
-                                   : MergedGroups{};
-        const auto &groups = closed ? merged : open->second.merged;
-        const auto merged_of = [&groups](const std::uint32_t group) {
-            return group < groups.of.size() ? groups.of[group] : x::telem::NO_GROUP;
+        const auto align = [start](x::telem::Series &series) {
+            series.alignment = x::telem::Alignment(start);
+            series.clock = 0;
         };
-        const auto m = groups.indexes.size();
-        present.assign(m, 0);
-        for (size_t i = 0; i < n; i++)
-            if (const auto g = merged_of(out.groups->at(i)); g != x::telem::NO_GROUP)
-                present[g] = 1;
-        for (auto &t: *out.times) {
-            const auto g = merged_of(t.group);
-            if (g == x::telem::NO_GROUP || present[g] == 0) continue;
-            t.series.alignment = alignment;
-            t.series.clock = groups.indexes[g].empty() ? 0 : groups.indexes[g].front();
-        }
-        for (size_t g = 0; g < m; g++) {
-            if (present[g] == 0 || groups.indexes[g].empty()) continue;
-            const auto time = std::ranges::find_if(*out.times, [&](const auto &t) {
-                return merged_of(t.group) == g;
-            });
-            if (time == out.times->end()) continue;
-            const auto time_series = time->series.shallow_copy();
-            for (const auto index: groups.indexes[g]) {
-                if (out.contains(index)) continue;
-                auto copy = time_series.shallow_copy();
-                copy.clock = index;
-                out.emplace(index, std::move(copy));
-            }
-        }
+        for (auto &s: *out.series)
+            align(s);
+        if (out.times != nullptr)
+            for (auto &t: *out.times)
+                align(t.series);
         return out;
     }
 

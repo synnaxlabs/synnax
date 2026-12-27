@@ -68,13 +68,12 @@ and counts the queue at once, because the Core is down and the forwarder does no
 again. A stop cancels a Core open in progress at the drain deadline.
 
 The forwarder retrieves the channels of a writer before its first Core open. The bus
-keeps the clock of each channel that a retrieve gives in the file `data/channel_clocks`,
-with the key of the cluster. When a retrieve fails, the bus gives each channel of the
-writer the clock that the file kept. A channel that the Driver never saw, or a file that
-is missing, damaged, or from another cluster, gives clock 0 until a retrieve succeeds.
-For the outage, Arc pairs those series with synthetic timestamps, and the clocks change
-when the Core returns. Only local pairing is affected: the Core sets the clocks of
-stored data.
+needs nothing from that retrieve. Each frame on the bus carries the times of its time
+groups, the time group of each series, and the writer that sent it. A reader finds the
+time of a series by its time group, so an outage changes no local pairing. The series on
+the bus have clock 0, since the Core sets the clocks of stored data. For a calculation
+that joins inputs with no primary, Arc gives each time group of a writer a clock of its
+own, with a key that no Core issues.
 
 After a transient or interrupted Core error (§3.8), the forwarder closes the live writer
 and stores its queue in held spool segments, which the drainer does not take. A task
@@ -85,8 +84,12 @@ segments and to set the authority of the next open.
 When the Core returns, the forwarder sends the outage through two writers on its own
 thread. The live writer streams new frames at once, so they never wait behind the
 outage. A `PersistOnly` backlog writer sends the held segments, oldest first, in slices
-of `backlog_slice` (50 ms by default) between sends of the live writer. Replayed frames
-do not reach Core streamers. A Core error on either writer closes both.
+of `backlog_slice` (50 ms by default) between sends of the live writer. A slice ends at
+the first commit past its time, so it holds back live frames for about its time and one
+round trip. The live frames that queue during a commit of the live writer go before the
+next slice, so they do not wait for both. The first slice also waits for the open of its
+writer. Replayed frames do not reach Core streamers. A Core error on either writer
+closes both.
 
 - **Writer start and authority**: The backlog writer opens at the oldest outage frame,
   so its claim covers the replay. The live writer opens with no start, so it claims no
@@ -114,13 +117,14 @@ do not reach Core streamers. A Core error on either writer closes both.
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them through its backlog writer.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
-  by default. The live writer commits once `commit_interval` (1 s) passes after a send,
-  or once 1,024 frames, or 512 KB in at least 16 frames, wait since its last commit. The
-  Driver keeps up to 1 MB of the confirmed frames for the task thread to reuse, which
-  holds a commit of frames of up to 64 KB, and frees the rest. Large frames, which a
-  commit stops for a round trip, commit at most once per 16 frames. The queue size does
-  not count the frames that wait for a commit, so a writer also commits its 512 KB once
-  the frames that all tasks hold this way reach a 16th of the queue size.
+  by default. The live writer commits once `commit_interval` (1 s) passes and it has
+  sent the frames it took from its queue, or once 1,024 frames, or 512 KB in at least 16
+  frames, wait since its last commit. The Driver keeps up to 1 MB of the confirmed
+  frames for the task thread to reuse, which holds a commit of frames of up to 64 KB,
+  and frees the rest. Large frames, which a commit stops for a round trip, commit at
+  most once per 16 frames. The queue size does not count the frames that wait for a
+  commit, so a writer also commits its 512 KB once the frames that all tasks hold this
+  way reach a 16th of the queue size.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
   hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
   has no start, so the Core reports such a frame at a write, not at the open. The client
@@ -540,10 +544,10 @@ outage and offline data is dropped with a count; phase 7 keeps it.
 Dependencies on other RFCs: the phase table names only phases of this RFC, so the issues
 of these phases take their blockers from this table too.
 
-| Phase    | Waits for                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 7        | Nothing: it is built, with item 2 of RFC 0120 §4.9, Amendments to RFC 0113, except the part from RFC 0120 Phase 50 and the spec that fills the disk during a drain, which waits for a Core under test whose disk a spec can fill: the drainer specs run on a Core in memory, and the fault file system of `x/go/io/fs/testutil/fault` reaches only Go specs. RFC 0120 Phase 31 follows it |
-| 10 to 11 | Nothing: they are built (SY-6167), and RFC 0120 Phase 55 adds the C++ join that pairs their inputs by sample time                                                                                                                                                                                                                                                                         |
+| Phase    | Waits for                                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 7        | Nothing: it is built, with item 2 of RFC 0120 §4.9, Amendments to RFC 0113, except the part from RFC 0120 Phase 50. RFC 0120 Phase 31 follows it |
+| 10 to 11 | Nothing: they are built (SY-6167), and RFC 0120 Phase 55 adds the C++ join that pairs their inputs by sample time                                |
 
 | Phase | Scope                                                      | Touches                                                                                                                      | Depends on         |
 | ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------ |

@@ -25,8 +25,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -62,7 +64,11 @@ var _ = Describe("HTTP", func() {
 		base = "http://" + xnet.HostPort(srv.Addresses()[0], 0)
 		return branch
 	}
-	do := func(ctx context.Context, method, path string, header http.Header) *http.Response {
+	do := func(
+		ctx context.Context,
+		method, path string,
+		header http.Header,
+	) httptestutil.Response {
 		GinkgoHelper()
 		req := MustSucceed(http.NewRequestWithContext(
 			ctx, method, base+path, bytes.NewReader(MustSucceed(json.Marshal(1))),
@@ -70,9 +76,7 @@ var _ = Describe("HTTP", func() {
 		if header != nil {
 			req.Header = header
 		}
-		res := MustSucceed(http.DefaultClient.Do(req))
-		DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
-		return res
+		return MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 	}
 	jsonHeader := func() http.Header {
 		return http.Header{"Content-Type": {"application/json"}}
@@ -83,7 +87,7 @@ var _ = Describe("HTTP", func() {
 		res := do(ctx, http.MethodPost, "/api/basic", jsonHeader())
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		var got int
-		Expect(json.UnmarshalRead(res.Body, &got)).To(Succeed())
+		Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
 		Expect(got).To(Equal(2))
 	})
 
@@ -148,7 +152,7 @@ var _ = Describe("HTTP", func() {
 						b.ReadTimeout = 50 * time.Millisecond
 					},
 				)
-				sent := make(chan *http.Response, 1)
+				sent := make(chan httptestutil.Response, 1)
 				go func() {
 					defer GinkgoRecover()
 					sent <- do(ctx, http.MethodPost, "/slow", nil)
@@ -156,7 +160,7 @@ var _ = Describe("HTTP", func() {
 				Eventually(read).Should(BeClosed())
 				Consistently(canceled, 250*time.Millisecond).ShouldNot(Receive())
 				close(release)
-				var res *http.Response
+				var res httptestutil.Response
 				Eventually(sent).Should(Receive(&res))
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 			},
@@ -191,10 +195,7 @@ var _ = Describe("HTTP", func() {
 						ctx, http.MethodGet, base+"/stuck", nil,
 					)
 					if err == nil {
-						var res *http.Response
-						if res, err = http.DefaultClient.Do(req); err == nil {
-							err = res.Body.Close()
-						}
+						_, err = httptestutil.Send(http.DefaultClient.Do, req)
 					}
 					sent <- err
 				}()
@@ -261,19 +262,18 @@ var _ = Describe("HTTP", func() {
 			bytes.NewReader([]byte("1")),
 		))
 		req.Header = jsonHeader()
-		res := make(chan *http.Response, 1)
+		res := make(chan httptestutil.Response, 1)
 		go func() {
 			defer GinkgoRecover()
-			res <- MustSucceed(http.DefaultClient.Do(req))
+			res <- MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 		}()
 		Eventually(entered).Should(BeClosed())
 		branch.Stop()
-		var got *http.Response
+		var got httptestutil.Response
 		Eventually(res).Should(Receive(&got))
-		DeferCleanup(func() { Expect(got.Body.Close()).To(Succeed()) })
 		Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
 		var pld errors.Payload
-		Expect(json.UnmarshalRead(got.Body, &pld)).To(Succeed())
+		Expect(json.Unmarshal(got.Body, &pld)).To(Succeed())
 		Expect(pld.Type).To(Equal("freighter.interrupted"))
 	})
 
@@ -295,12 +295,12 @@ var _ = Describe("HTTP", func() {
 			return nil
 		})
 		StartRun(router.Run)
-		conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+		conn, _ := MustSucceed2(fhttptestutil.Dial(
 			ctx,
+			&ws.Dialer{},
 			"ws"+strings.TrimPrefix(base, "http")+"/api/stream",
 			jsonHeader(),
 		))
-		Expect(res.Body.Close()).To(Succeed())
 		DeferCleanup(conn.Close)
 		Eventually(entered).Should(BeClosed())
 		branch.Stop()

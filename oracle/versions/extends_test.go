@@ -68,7 +68,7 @@ func renderVersion(files map[string]string, n int) string {
 func elementVariants(files map[string]string) map[string]string {
 	GinkgoHelper()
 	f := MustSucceed(resolverFor(files).File("schemas/synnax/channel", 2))
-	element := MustBeOk(versions.DefinedType(f, "Element"))
+	element := MustBeOK(versions.DefinedType(f, "Element"))
 	form, ok := element.Form.(resolution.UnionForm)
 	Expect(ok).To(BeTrue())
 	variants := make(map[string]string, len(form.Variants))
@@ -640,7 +640,7 @@ Holder struct extends v0.Holder {
 }
 `,
 		}).File("schemas/synnax/channel", 1))
-		holder := MustBeOk(f.Table.Get("v1.Holder"))
+		holder := MustBeOK(f.Table.Get("v1.Holder"))
 		form, ok := holder.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		Expect(form.Fields).To(HaveLen(2))
@@ -659,7 +659,7 @@ Tree union on variant extends v0.Node {
 }
 `,
 		}).File("schemas/synnax/channel", 1))
-		form, ok := MustBeOk(f.Table.Get("v1.Tree")).Form.(resolution.UnionForm)
+		form, ok := MustBeOK(f.Table.Get("v1.Tree")).Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
 		Expect(form.Included).To(ConsistOf(HaveField("Name", "v0.Node")))
 		Expect(form.Declared).To(ConsistOf(HaveField("Name", "tree")))
@@ -815,8 +815,8 @@ Node union on variant {
 				extendsV1Path: "Holder struct extends v0.Holder {}\n" +
 					"Node union on variant extends v0.Node {}\n",
 			}).File("schemas/synnax/channel", 1))
-			t := MustBeOk(versions.DefinedType(f, name))
-			migrate := MustBeOk(t.Domains["go"].Expressions.Find("migrate"))
+			t := MustBeOK(versions.DefinedType(f, name))
+			migrate := MustBeOK(t.Domains["go"].Expressions.Find("migrate"))
 			Expect(migrate.Values).To(BeEmpty())
 		},
 		Entry("a struct", "Holder"),

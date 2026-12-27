@@ -31,16 +31,15 @@ var _ = Describe("Create rollback", func() {
 		node = testutil.NewNode(ctx)
 		svc = openService(ctx, node)
 	})
-	newIndex := func() channel.Channel {
+	newStored := func() channel.Channel {
 		return channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 		}
 	}
 
 	It("Should free the name of a create whose commit fails", func(ctx SpecContext) {
-		ch := newIndex()
+		ch := newStored()
 		rollback := errors.New("rollback")
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
@@ -49,7 +48,7 @@ var _ = Describe("Create rollback", func() {
 			gorp.BeforeCommit(tx, func(context.Context) error { return rollback })
 			return nil
 		})).To(MatchError(rollback))
-		again := newIndex()
+		again := newStored()
 		again.Name = ch.Name
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &again)

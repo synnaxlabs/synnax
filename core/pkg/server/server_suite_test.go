@@ -32,6 +32,12 @@ func TestServer(t *testing.T) {
 // localhost is a listen address on a port that the operating system chooses.
 var localhost = xnet.Address{Host: "localhost", Port: new(uint16(0))}
 
+// loopbackAddress is the address of a TLS Core in these specs. On macOS, another
+// process can bind a loopback address on the port of a Core that binds every interface,
+// or [::1] on the port of a Core that binds localhost, and take its connections. No
+// process can bind 127.0.0.1 on the port of a Core that binds it.
+var loopbackAddress = xnet.Address{Host: "127.0.0.1", Port: new(uint16(0))}
+
 // port returns the port of a resolved address.
 func port(a xnet.Address) string { return strconv.FormatUint(uint64(*a.Port), 10) }
 

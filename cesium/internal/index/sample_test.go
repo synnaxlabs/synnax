@@ -16,6 +16,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // backward numbers four domains from the last one, so their alignments do not rise in
@@ -162,8 +163,9 @@ var _ = Describe("Sample", func() {
 				Expect(direct.AppendSegmentsFrom(ctx, idx, nil, sample(1, 0, 10), 6)).
 					Error().To(SatisfyAll(
 					MatchError(index.ErrDiscontinuous),
+					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"position 6 in continuous index of length 5",
+						"failed to resolve position 6 in continuous index of length 5",
 					)),
 				))
 			},

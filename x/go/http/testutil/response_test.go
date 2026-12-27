@@ -102,3 +102,30 @@ var _ = Describe("Send", func() {
 		Expect(string(res.Body)).To(Equal("hello"))
 	})
 })
+
+var _ = Describe("Serve", func() {
+	It("Should return the status, the headers, and the body", func() {
+		res := testutil.Serve(
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.SetCookie(w, &http.Cookie{Name: "method", Value: r.Method})
+				w.WriteHeader(http.StatusTeapot)
+				MustSucceed(io.Copy(w, r.Body))
+			}),
+			httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello")),
+		)
+		Expect(res.StatusCode).To(Equal(http.StatusTeapot))
+		Expect(res.Cookies()).To(HaveLen(1))
+		Expect(res.Cookies()[0].Value).To(Equal(http.MethodPost))
+		Expect(string(res.Body)).To(Equal("hello"))
+	})
+
+	It("Should return the default status and an empty body for a handler that "+
+		"writes nothing", func() {
+		res := testutil.Serve(
+			http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+			httptest.NewRequest(http.MethodGet, "/", nil),
+		)
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		Expect(res.Body).To(BeEmpty())
+	})
+})

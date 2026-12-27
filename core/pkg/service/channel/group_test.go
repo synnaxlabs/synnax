@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -46,8 +45,7 @@ var _ = Describe("Group", Ordered, func() {
 		GinkgoHelper()
 		ch := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 			Group:    grp,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -79,11 +77,11 @@ var _ = Describe("Group", Ordered, func() {
 	) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:        name,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-			Group:       grp,
+			Name:     name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
+			Group:    grp,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
@@ -126,8 +124,7 @@ var _ = Describe("Group", Ordered, func() {
 	It("Should reject a group that does not exist", func(ctx SpecContext) {
 		ch := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 			Group:    new(uuid.New()),
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -168,7 +165,6 @@ var _ = Describe("Group", Ordered, func() {
 			again := channel.Channel{
 				Name:     ch.Name,
 				DataType: ch.DataType,
-				IsIndex:  true,
 				Group:    &g.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -310,8 +306,7 @@ var _ = Describe("Group", Ordered, func() {
 			Expect(groupSvc.NewWriter(tx).Create(ctx, &staged)).To(Succeed())
 			ch := channel.Channel{
 				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+				DataType: telem.Float64T,
 				Group:    &staged.Key,
 			}
 			Expect(svc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())

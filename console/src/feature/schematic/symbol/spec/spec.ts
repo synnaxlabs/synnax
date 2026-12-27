@@ -26,11 +26,13 @@ export interface At {
 }
 
 /**
- * @returns the values of the states at `at`. Every other state reads its default with
+ * @returns the readings of the states at `at`. Every other state reads its default with
  * no source. With no `at`, no state has a source, as on a node with none.
  */
-export const stateValues = (at?: At): Schematic.Node.Custom.StateValues =>
-  at == null ? new Map() : new Map([[at.state, at.value]]);
+export const readingsAt = (at?: At): Schematic.Node.Custom.Readings =>
+  at == null
+    ? Schematic.Node.Custom.NO_READINGS
+    : new Map([[at.state, { value: at.value }]]);
 
 /**
  * @returns state when it is the key of an enumeration state of states, else the key of
@@ -91,7 +93,7 @@ const reaches = (look: Look, target: Target, states: States, at?: At): boolean =
   (look.part == null || look.part === target) &&
   (at == null
     ? look.when == null
-    : Schematic.Node.Custom.applies(look, states, stateValues(at)));
+    : Schematic.Node.Custom.applies(look, states, readingsAt(at)));
 
 const setsNothing = (look: Look): boolean => FIELDS.every((f) => look[f] == null);
 

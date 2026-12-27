@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { color, deep, uuid } from "@synnaxlabs/x";
+import { color, deep, uuid, type xy } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -58,7 +58,7 @@ const client = createTestClient();
 const createTestSchematic = async (projectKey: string): Promise<schematic.Schematic> =>
   await client.schematics.create({
     project: projectKey,
-    name: "test_schematic",
+    name: `test_schematic_${uuid.create()}`,
     nodes: [
       { key: "n1", position: { x: 0, y: 0 }, config: { variant: "tank" } },
       { key: "n2", position: { x: 10, y: 10 }, config: { variant: "tank" } },
@@ -114,7 +114,7 @@ describe("schematic queries", () => {
       const utils = await renderSuspendable(<Display />, Wrapper);
 
       await waitFor(() =>
-        expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic"),
+        expect(utils.queryByTestId("name")?.textContent).toBe(schem.name),
       );
     });
 
@@ -134,7 +134,7 @@ describe("schematic queries", () => {
       );
 
       expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic");
+      expect(utils.queryByTestId("name")?.textContent).toBe(schem.name);
     });
   });
 
@@ -184,7 +184,7 @@ describe("schematic queries", () => {
       expect(result.current).toBeNull();
 
       await client.schematics.delete(doomed.key);
-      await waitFor(() => expect(result.current?.name).toBe("test_schematic"));
+      await waitFor(() => expect(result.current?.name).toBe(doomed.name));
 
       // Restoring re-creates from the corpse, which keeps the original key.
       // The read heals off the cache alone: no boundary reset, no refetch.
@@ -234,7 +234,7 @@ describe("schematic queries", () => {
       await waitFor(() => expect(caught.length).toBeGreaterThan(0));
       const error = caught[0];
       assert(Flux.DeletedError.matches(error));
-      expect(error.corpseName).toBe("test_schematic");
+      expect(error.corpseName).toBe(doomed.name);
       const corpse = query.requireCorpse(
         client.schematics.watch(doomed.key).getCached(),
       );
@@ -516,6 +516,19 @@ describe("schematic queries", () => {
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.name).toBe("created_schematic");
     });
+
+    it("numbers a taken name and caches the stored one", async () => {
+      const name = `taken_${uuid.create()}`;
+      await client.schematics.create({ name, project: proj.key });
+      const { result } = renderHook(() => Schematic.useCreate(), { wrapper: Wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name, project: proj.key });
+      });
+      const cached = client.schematics.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toBe(`${name} (1)`);
+    });
   });
 
   describe("useRename", () => {
@@ -670,7 +683,7 @@ describe("schematic queries", () => {
       });
       const schem = await client.schematics.create({
         project: proj.key,
-        name: "test_schematic",
+        name: `test_schematic_${uuid.create()}`,
         nodes: [
           { key: "g", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
           {
@@ -842,6 +855,7 @@ describe("schematic queries", () => {
       variant?: string;
       strokeColor?: schematic.PipeEdgeConfig["strokeColor"];
       segments?: Schematic.Edge.Segmented.connector.Segment[];
+      bends?: xy.XY[];
     }
     const asEdgeCfg = (raw: unknown): EdgeCfg | undefined => raw as EdgeCfg | undefined;
     const setSegments = (segments: Schematic.Edge.Segmented.connector.Segment[]) =>
@@ -962,6 +976,49 @@ describe("schematic queries", () => {
         expect(getNode("n2")?.position).toEqual({ x: 30, y: 15 });
       });
       expect(getEdgeCfg()?.segments).toEqual(SEGMENTS);
+    });
+
+    describe("a batch that reshapes a line and moves its symbols", () => {
+      const BENDS = [
+        { x: 4, y: 0 },
+        { x: 4, y: 10 },
+      ];
+      const setBends = (value: xy.XY[]) =>
+        schematic.set({ path: ["edges", "e1", "config", "bends"], value });
+      const moveBoth = () => [
+        schematic.setNodePosition({ key: "n1", position: { x: 20, y: 5 } }),
+        schematic.setNodePosition({ key: "n2", position: { x: 30, y: 15 } }),
+      ];
+
+      it("should carry the corners of a line that the batch does not reshape", async () => {
+        await dispatch(setBends(BENDS));
+        await dispatch(...moveBoth());
+        await waitFor(() =>
+          expect(getEdgeCfg()?.bends).toEqual([
+            { x: 24, y: 5 },
+            { x: 24, y: 15 },
+          ]),
+        );
+      });
+
+      it("should keep the corners that the batch sets", async () => {
+        await dispatch(setBends(BENDS));
+        const bends = [{ x: 25, y: 5 }];
+        await dispatch(...moveBoth(), setBends(bends));
+        await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 5 }));
+        expect(getEdgeCfg()?.bends).toEqual(bends);
+      });
+
+      it("should keep the segments that the batch clears when one symbol moves", async () => {
+        await dispatch(setSegments(SEGMENTS));
+        await waitFor(() => expect(getEdgeCfg()?.segments).toEqual(SEGMENTS));
+        await dispatch(
+          schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
+          setSegments([]),
+        );
+        await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 0 }));
+        expect(getEdgeCfg()?.segments).toEqual([]);
+      });
     });
 
     it("preserves non-segment edge config fields when a connected node moves", async () => {
@@ -1409,7 +1466,7 @@ describe("schematic queries", () => {
       const createNozzled = async (): Promise<schematic.Schematic> =>
         await client.schematics.create({
           project: proj.key,
-          name: "nozzles",
+          name: `nozzles ${uuid.create()}`,
           nodes: [
             {
               key: "n1",

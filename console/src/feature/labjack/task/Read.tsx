@@ -287,15 +287,29 @@ const Form: FC = PlatformDevice.wrapTaskForm({
   Content: ChannelsForm,
 });
 
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
+const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
+  client,
+  config,
+  _name,
+  _key,
+  openProject,
+) => {
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
+  // A newly stored port takes its terminal from the other ports, so a disabled channel
+  // gets no channel where an enabled channel uses the terminal.
+  const enabled = new Set(
+    config.channels
+      .filter(({ disabled }) => !disabled)
+      .map(({ port }) => terminalOf(dev.model, port)),
+  );
   const toCreate: ReadChannel[] = [];
   for (const c of Task.firstPerPort(config.channels, portOf)) {
     const type = convertReadChannelTypeToPortType(c.type);
     const existing = dev.properties[type].channels[c.port];
+    if (c.disabled && enabled.has(terminalOf(dev.model, c.port))) continue;
     if (primitive.isZero(existing)) toCreate.push(c);
     else
       try {
@@ -316,6 +330,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
           dataType: type === "digital" ? "uint8" : "float32",
         })),
         dev.properties,
+        openProject,
       );
       channels.forEach((c, i) => {
         const type = convertReadChannelTypeToPortType(toCreate[i].type);
@@ -327,7 +342,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   config.channels.forEach(
     (c) =>
       (c.channel =
-        dev.properties[convertReadChannelTypeToPortType(c.type)].channels[c.port]),
+        dev.properties[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0),
   );
   return [config, dev.rack];
 };

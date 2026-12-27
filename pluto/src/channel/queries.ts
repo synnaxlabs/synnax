@@ -141,8 +141,6 @@ export const { use, useResult, useEnsure, createSelector, createResultSelector }
 
 export const useResultName = createResultSelector(({ name }) => name);
 
-export const useResultIsIndex = createResultSelector(({ isIndex }) => isIndex);
-
 /**
  * The key of the calculation that writes the channel, when the caller can retrieve
  * it.
@@ -232,7 +230,8 @@ const updateForm = async ({
   if (values.requires != null) delete values.requires;
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
-    const ch = await client.channels.create(values);
+    const { key: _, ...created } = values;
+    const ch = await client.channels.create(created);
     set(formPath.key, ch.key);
     return;
   }

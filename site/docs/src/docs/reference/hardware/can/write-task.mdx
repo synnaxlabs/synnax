@@ -84,12 +84,7 @@ import synnax as sy
 from synnax import can
 
 bus = client.can.buses.retrieve(name="Engine")
-time = client.channels.create(
-    name="torque_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-torque_cmd = client.channels.create(
-    name="torque_cmd", index=time.key, data_type=sy.DataType.FLOAT64
-)
+torque_cmd = client.channels.create(name="torque_cmd", data_type=sy.DataType.FLOAT64)
 
 torque = sy.icd.IntegerBinaryField(
     name="torque", start_bit=0, bit_length=16, scale=0.1, units="Nm"
@@ -135,14 +130,8 @@ import { can } from "@synnaxlabs/client";
 import { TimeSpan } from "@synnaxlabs/x";
 
 const bus = await client.can.buses.retrieve({ name: "Engine" });
-const time = await client.channels.create({
-  name: "torque_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const torqueCmd = await client.channels.create({
   name: "torque_cmd",
-  index: time.key,
   dataType: "float64",
 });
 

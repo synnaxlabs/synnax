@@ -36,6 +36,14 @@ std::shared_ptr<stl::time::Module> make_time_module() {
     );
 }
 
+/// @brief returns a channel state over digests, whose outputs are in groups.
+std::shared_ptr<stl::channels::State> channel_state_of(
+    const std::vector<stl::channels::Digest> &digests,
+    const std::vector<stl::channels::Group> &groups = {}
+) {
+    return std::make_shared<stl::channels::State>(digests, groups);
+}
+
 /// @brief Creates a minimal Runtime for testing queue behavior.
 std::shared_ptr<Runtime> create_test_runtime(
     size_t input_capacity,
@@ -53,6 +61,7 @@ std::shared_ptr<Runtime> create_test_runtime(
     return std::make_shared<Runtime>(
         cfg,
         testutil::empty_module(),
+        nullptr,
         nullptr,
         nullptr,
         nullptr,
@@ -83,13 +92,12 @@ std::shared_ptr<Runtime> create_runtime(
     const Config &cfg = runtime_config(),
     arc::runtime::errors::Handler error_handler = arc::runtime::errors::noop_handler
 ) {
-    const auto state = ASSERT_NIL_P(
-        state::State::open(state::Config{.ir = prog, .channels = {}})
-    );
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
     return std::make_shared<Runtime>(
         cfg,
         testutil::empty_module(),
         state,
+        std::make_shared<stl::channels::State>(),
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::move(loop),
         make_time_module(),
@@ -149,12 +157,12 @@ TEST(RuntimeTest, LoadRejectsAConfigWithoutAReporter) {
 
 /// @brief returns a config that loads a program with no nodes, whose authorities name
 /// the channels of digests.
-Config authority_config(const std::vector<state::ChannelDigest> &digests) {
+Config authority_config(const std::vector<stl::channels::Digest> &digests) {
     Config cfg{
         .program = {},
         .retrieve_channels = [digests](const std::vector<types::ChannelKey> &keys)
-            -> std::pair<std::vector<state::ChannelDigest>, x::errors::Error> {
-            std::vector<state::ChannelDigest> found;
+            -> std::pair<std::vector<stl::channels::Digest>, x::errors::Error> {
+            std::vector<stl::channels::Digest> found;
             for (const auto key: keys)
                 for (const auto &d: digests)
                     if (d.key == key) found.push_back(d);
@@ -168,53 +176,34 @@ Config authority_config(const std::vector<state::ChannelDigest> &digests) {
     return cfg;
 }
 
-/// @brief it should load a channel that only an authority names as an output, with its
-/// index among the channels it writes.
+/// @brief it should load a channel that only an authority names as an output.
 TEST(RuntimeTest, LoadWritesAChannelThatOnlyAnAuthorityNames) {
     const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-    })));
-    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6}));
-}
-
-/// @brief it should load an output with no index.
-TEST(RuntimeTest, LoadWritesAChannelWithNoIndex) {
-    const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
-        {.key = 7, .data_type = x::telem::FLOAT64_T, .index = 0, .is_virtual = true},
+        {.key = 5, .data_type = x::telem::FLOAT64_T},
+        {.key = 7, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
     })));
     EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 7}));
 }
 
-/// @brief it should declare a time group for a stored output with no index, and none
-/// for outputs on an index.
-TEST(RuntimeTest, LoadDeclaresATimeGroupForAStoredOutputWithNoIndex) {
+/// @brief it should declare a time group for each stored output, and none for a virtual
+/// one.
+TEST(RuntimeTest, LoadDeclaresATimeGroupForEachStoredOutput) {
     const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+        {.key = 8, .data_type = x::telem::FLOAT64_T},
+        {.key = 9, .data_type = x::telem::FLOAT64_T},
     })));
-    EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
-}
-
-/// @brief it should declare a time group for each stored output with no index, and none
-/// for an output on an index beside them.
-TEST(RuntimeTest, LoadDeclaresATimeGroupForEachStoredOutputWithNoIndex) {
-    const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
-        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 0},
-    })));
-    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6, 8, 9}));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 8, 9}));
     EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}, {9}}));
 }
 
-/// @brief it should declare one time group for the stored outputs with no index that a
-/// compiled time group holds, and a group of its own for any other.
+/// @brief it should declare one time group for the stored outputs that a compiled time
+/// group holds, and a group of its own for any other.
 TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
     auto cfg = authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
-        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
-        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T},
+        {.key = 8, .data_type = x::telem::FLOAT64_T},
+        {.key = 9, .data_type = x::telem::FLOAT64_T},
     });
     cfg.program.time_groups = std::vector<arc::ir::TimeGroup>{{.channels = {5, 8}}};
     const auto rt = ASSERT_NIL_P(load(cfg));
@@ -224,11 +213,11 @@ TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
     );
 }
 
-/// @brief it should ask once for a stored channel with no index that the program reads
-/// and writes, and declare it in one time group.
+/// @brief it should ask once for a stored channel that the program reads and writes,
+/// and declare it in one time group.
 TEST(RuntimeTest, LoadDeclaresOneTimeGroupForAnOutputThatTheProgramReads) {
     auto cfg = authority_config({
-        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 8, .data_type = x::telem::FLOAT64_T},
     });
     ir::Node on;
     on.key = "source";
@@ -258,21 +247,11 @@ TEST(RuntimeTest, LoadDeclaresOneTimeGroupForAnOutputThatTheProgramReads) {
     EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
 }
 
-/// @brief it should declare no time group when every output has an index.
-TEST(RuntimeTest, LoadDeclaresNoTimeGroupForOutputsOnAnIndex) {
-    const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-    })));
-    EXPECT_TRUE(rt->time_groups.empty());
-}
-
-/// @brief it should name the compiled type of each output that is not an index, and
-/// no type for an index, written or not.
+/// @brief it should name the compiled type of each output.
 TEST(RuntimeTest, LoadNamesTheTypesOfTheOutputs) {
     const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-        {.key = 6, .data_type = x::telem::TIMESTAMP_T, .index = 6},
-        {.key = 8, .data_type = x::telem::INT32_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T},
+        {.key = 8, .data_type = x::telem::INT32_T},
     })));
     EXPECT_EQ(
         rt->data_types,
@@ -427,6 +406,32 @@ TEST(RuntimeLifecycleTest, WriteSucceedsAfterRestart) {
     ASSERT_NIL(runtime->write(x::telem::Frame(1, std::move(series2))));
 
     ASSERT_TRUE(runtime->stop());
+}
+
+/// @brief it should forget the samples of each channel at a stop, so that the next
+/// start does not act on a value from before it.
+TEST(RuntimeLifecycleTest, StopForgetsTheSamplesOfAChannel) {
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::INT64_T}}
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime runtime(
+        runtime_config(),
+        testutil::empty_module(),
+        ASSERT_NIL_P(state::State::open(prog)),
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    channels->ingest(x::telem::Frame(1, x::telem::Series(std::int64_t{42})));
+    ASSERT_TRUE(channels->read_value(1).second);
+    ASSERT_TRUE(runtime.start());
+    ASSERT_TRUE(runtime.stop());
+    EXPECT_FALSE(channels->read_value(1).second);
 }
 
 /// @brief Test that loop's watch() is called during run.
@@ -809,7 +814,7 @@ TEST(MockLoopTest, WakeReasonIsConfigurable) {
 
 /// @brief Mock node that writes one sample to a channel on each of its first runs.
 struct WriteNode final : public node::Node {
-    state::Node state;
+    std::shared_ptr<stl::channels::State> channels;
     /// @brief how many runs write a sample.
     int writes;
     /// @brief how many runs call the `spin` function of mod.
@@ -818,12 +823,15 @@ struct WriteNode final : public node::Node {
     int runs = 0;
 
     WriteNode(
-        state::Node &&state,
+        std::shared_ptr<stl::channels::State> channels,
         const int writes,
         const int spins,
         std::shared_ptr<wasm::Module> mod
     ):
-        state(std::move(state)), writes(writes), spins(spins), mod(std::move(mod)) {}
+        channels(std::move(channels)),
+        writes(writes),
+        spins(spins),
+        mod(std::move(mod)) {}
 
     x::errors::Error next(node::Context &ctx) override {
         ctx.mark_self_changed();
@@ -834,7 +842,7 @@ struct WriteNode final : public node::Node {
             std::ignore = spin.call({}, results);
         }
         if (this->runs++ >= this->writes) return x::errors::NIL;
-        return this->state.write_series(
+        return this->channels->write_value(
             1,
             x::mem::make_local_shared<x::telem::Series>(1.0),
             x::mem::make_local_shared<x::telem::Series>(ctx.cycle.now)
@@ -849,12 +857,15 @@ struct WriteNode final : public node::Node {
 /// @brief Mock node that writes one sample to channel 1 at a stamp it reserves, and on
 /// its next run one at late.
 struct StampNode final : public node::Node {
-    state::Node state;
+    std::shared_ptr<stl::channels::State> channels;
     std::optional<x::telem::Timestamp> late;
     int runs = 0;
 
-    StampNode(state::Node &&state, const std::optional<x::telem::Timestamp> late):
-        state(std::move(state)), late(late) {}
+    StampNode(
+        std::shared_ptr<stl::channels::State> channels,
+        const std::optional<x::telem::Timestamp> late
+    ):
+        channels(std::move(channels)), late(late) {}
 
     x::errors::Error next(node::Context &ctx) override {
         ctx.mark_self_changed();
@@ -871,7 +882,7 @@ struct StampNode final : public node::Node {
 
 private:
     [[nodiscard]] x::errors::Error write(const x::telem::Timestamp stamp) const {
-        return this->state.write_series(
+        return this->channels->write_value(
             1,
             x::mem::make_local_shared<x::telem::Series>(1.0),
             x::mem::make_local_shared<x::telem::Series>(stamp)
@@ -887,26 +898,15 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
                     .node("second")
                     .strata({{"first", "second"}})
                     .build();
-    const auto state = ASSERT_NIL_P(
-        state::State::open(
-            state::Config{
-                .ir = prog,
-                .channels =
-                    {
-                        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
-                        {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
-                    },
-                .groups = {{.channels = {1}, .clock = 2}},
-            }
-        )
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+        {{1}}
     );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    node_impls["first"] = std::make_unique<StampNode>(
-        ASSERT_NIL_P(state->node("first")),
-        std::nullopt
-    );
+    node_impls["first"] = std::make_unique<StampNode>(channels, std::nullopt);
     node_impls["second"] = std::make_unique<StampNode>(
-        ASSERT_NIL_P(state->node("second")),
+        channels,
         start - x::telem::SECOND
     );
     auto cfg = runtime_config();
@@ -915,6 +915,7 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
         cfg,
         testutil::empty_module(),
         state,
+        channels,
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::make_unique<testutil::MockLoop>(),
         make_time_module(),
@@ -925,11 +926,15 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
     x::defer::defer stop([&] { runtime->stop(); });
     Output first;
     ASSERT_TRUE(runtime->read(first));
-    EXPECT_EQ(first.frame.at<int64_t>(2, 0), start.nanoseconds());
-    EXPECT_EQ(first.frame.at<int64_t>(2, 1), start.nanoseconds() + 1);
+    const auto *time = first.frame.time(0);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->at<int64_t>(0), start.nanoseconds());
+    EXPECT_EQ(time->at<int64_t>(1), start.nanoseconds() + 1);
     Output second;
     ASSERT_TRUE(runtime->read(second));
-    EXPECT_EQ(second.frame.at<int64_t>(2, 0), start.nanoseconds() + 2);
+    time = second.frame.time(0);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->at<int64_t>(0), start.nanoseconds() + 2);
 }
 
 /// @brief a runtime that is never started, with a WriteNode as its only node.
@@ -943,22 +948,13 @@ struct ComputeFixture {
                         .node("write")
                         .strata({{"write"}})
                         .build();
-        auto [state, open_err] = state::State::open(
-            state::Config{
-                .ir = prog,
-                .channels = {{.key = 1, .data_type = x::telem::FLOAT64_T}},
-            }
-        );
+        auto [state, open_err] = state::State::open(prog);
         if (open_err) throw std::runtime_error(open_err.message());
-        auto [node_state, err] = state->node("write");
-        if (err) throw std::runtime_error(err.message());
-        auto mod = spins > 0 ? testutil::spin_module() : testutil::empty_module();
-        auto write_node = std::make_unique<WriteNode>(
-            std::move(node_state),
-            writes,
-            spins,
-            mod
+        const auto channels = channel_state_of(
+            {{.key = 1, .data_type = x::telem::FLOAT64_T}}
         );
+        auto mod = spins > 0 ? testutil::spin_module() : testutil::empty_module();
+        auto write_node = std::make_unique<WriteNode>(channels, writes, spins, mod);
         auto *node_ptr = write_node.get();
         std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
         node_impls["write"] = std::move(write_node);
@@ -966,6 +962,7 @@ struct ComputeFixture {
             Config{},
             mod,
             state,
+            channels,
             std::make_unique<scheduler::Scheduler>(prog, node_impls),
             std::make_unique<testutil::MockLoop>(),
             make_time_module(),
@@ -977,6 +974,70 @@ struct ComputeFixture {
 };
 
 /// @brief it should report a channel once when its samples lose their fraction.
+/// @brief it should warn once of a channel whose samples lost their times.
+TEST(RuntimeSkipTest, ReportsAChannelOnce) {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::string>> reports;
+    auto cfg = runtime_config();
+    cfg.report = [&](const std::string &message, const std::string &description) {
+        const std::lock_guard lock(mu);
+        reports.emplace_back(message, description);
+    };
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+         {.key = 2, .data_type = x::telem::INT64_T}}
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime rt(
+        cfg,
+        testutil::empty_module(),
+        state,
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1, 2},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    const auto on_clock = [](const std::uint64_t alignment) {
+        x::telem::Series series(static_cast<std::int64_t>(alignment));
+        series.alignment = x::telem::Alignment(alignment);
+        series.clock = 7;
+        return series;
+    };
+    ASSERT_TRUE(rt.start());
+    std::uint64_t alignment = 0;
+    for (const auto key: {1U, 1U, 2U}) {
+        ASSERT_NIL(rt.write(x::telem::Frame(key, on_clock(alignment))));
+        x::telem::Frame passed;
+        passed.emplace_time(x::telem::NO_GROUP, on_clock(alignment + 1));
+        ASSERT_NIL(rt.write(std::move(passed)));
+        alignment += 2;
+    }
+    const auto count = [&] {
+        const std::lock_guard lock(mu);
+        return reports.size();
+    };
+    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_TRUE(rt.stop());
+    for (const auto &[message, _]: reports)
+        EXPECT_EQ(message, "Skipped samples of a channel");
+    EXPECT_EQ(
+        reports[0].second,
+        "The automation may have left out some samples of valve (1), because their "
+        "times did not arrive. The stored data is complete. Check the writer that "
+        "gives the times of valve."
+    );
+    EXPECT_EQ(
+        reports[1].second,
+        "The automation may have left out some samples of channel 2, because their "
+        "times did not arrive. The stored data is complete. Check the writer that "
+        "gives the times of channel 2."
+    );
+}
+
 TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
     std::mutex mu;
     std::vector<std::pair<std::string, std::string>> reports;
@@ -986,22 +1047,17 @@ TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
         reports.emplace_back(message, description);
     };
     const auto prog = arc::ir::testutil::Builder().build();
-    const auto state = ASSERT_NIL_P(
-        state::State::open(
-            state::Config{
-                .ir = prog,
-                .channels = {
-                    {.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
-                    {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}
-                },
-            }
-        )
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+         {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}}
     );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     Runtime rt(
         cfg,
         testutil::empty_module(),
         state,
+        channels,
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
         std::make_unique<testutil::MockLoop>(),
         make_time_module(),
@@ -1051,5 +1107,94 @@ TEST(RuntimeComputeTest, LoopBudgetDiscardsWrites) {
     EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
     EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
     EXPECT_EQ(node->runs, 2);
+}
+
+/// @brief it should pass on every output of a calculation of two slow inputs, which
+/// come in one frame as series whose alignments step by 2.
+TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
+    const auto param =
+        [](const std::string &name, const types::Kind kind, const nlohmann::json &v) {
+            types::Param p;
+            p.name = name;
+            p.type.kind = kind;
+            p.value = v;
+            return p;
+        };
+    ir::Node on, write;
+    on.key = "sum", on.type = "on";
+    // A node that reads no channel gets one cycle for each start only.
+    on.channels.read[1] = "sum";
+    on.inputs.push_back(param("channel", types::Kind::U32, 1U));
+    on.outputs.push_back(param(ir::default_output_param, types::Kind::F64, nullptr));
+    write.key = "out", write.type = "write";
+    write.inputs.push_back(param(ir::default_input_param, types::Kind::F64, nullptr));
+    write.inputs.push_back(param("channel", types::Kind::U32, 3U));
+    write.outputs.push_back(param(ir::default_output_param, types::Kind::U8, nullptr));
+    auto prog = arc::ir::testutil::Builder()
+                    .edge(
+                        "sum",
+                        ir::default_output_param,
+                        "out",
+                        ir::default_input_param
+                    )
+                    .strata({{"sum"}, {"out"}})
+                    .build();
+    prog.nodes = {on, write};
+    const std::vector<stl::channels::Digest> digests{
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+    };
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(digests);
+    stl::channels::Module module(channels, nullptr);
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    for (const auto &n: prog.nodes)
+        node_impls[n.key] = ASSERT_NIL_P(
+            module.create(node::Config(prog, n, ASSERT_NIL_P(state->node(n.key))))
+        );
+    auto loop = std::make_unique<testutil::MockLoop>();
+    auto &waits = loop->wait_count;
+    Runtime runtime(
+        runtime_config(),
+        testutil::empty_module(),
+        state,
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::move(loop),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1},
+        std::vector<arc::types::ChannelKey>{3}
+    );
+    ASSERT_TRUE(runtime.start());
+    x::defer::defer stop([&] { runtime.stop(); });
+    const auto send = [&](const std::vector<int> &sums) {
+        x::telem::Frame frame(sums.size());
+        for (const auto i: sums) {
+            x::telem::Series data(11.0 * i);
+            x::telem::Series time(x::telem::Timestamp(0) + x::telem::SECOND * i);
+            data.clock = time.clock = 9;
+            data.alignment = time.alignment = x::telem::Alignment(
+                2 * static_cast<std::uint64_t>(i)
+            );
+            frame.emplace(1, std::move(data));
+            frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        }
+        ASSERT_NIL(runtime.write(std::move(frame)));
+    };
+    send({1, 2, 3});
+    send({4, 5, 6});
+    send({7});
+    // The runtime waits only when it has taken all of its input.
+    const auto before = waits.load();
+    ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
+    ASSERT_TRUE(runtime.stop());
+    std::vector<double> values;
+    Output out;
+    while (runtime.read(out))
+        for (const auto &[key, series]: out.frame)
+            if (key == 3)
+                for (const auto v: series.values<double>())
+                    values.push_back(v);
+    EXPECT_EQ(values, std::vector<double>({11, 22, 33, 44, 55, 66, 77}));
 }
 }

@@ -15,7 +15,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
-	"regexp"
 	"strconv"
 
 	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
@@ -28,8 +27,6 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^[^?#[:space:]]*$")
-
 // ReadField is a single value extracted from an endpoint's JSON response.
 type ReadField = v4.ReadField
 
@@ -39,65 +36,28 @@ type ReadEndpoint struct {
 	Key string `json:"key" msgpack:"key"`
 	// Disabled is true when the endpoint is excluded from the task.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Method is the HTTP method used to poll the endpoint.
-	Method http.Method `json:"method" msgpack:"method"`
-	// Path is the URL path appended to the device's base URL.
-	Path http.Path `json:"path" msgpack:"path"`
-	// Headers contains additional headers merged into the request.
-	Headers []http.Header `json:"headers" msgpack:"headers"`
-	// QueryParams contains query parameters appended to the request URL.
-	QueryParams []http.QueryParam `json:"query_params" msgpack:"query_params"`
-	// Body is a static body sent with each request. Empty sends no body.
-	Body string `json:"body" msgpack:"body"`
-	// ICD is the key of the ICD that holds the messages of the endpoint. Absent when
-	// the endpoint reads no messages.
+	// ICD is the key of the ICD that holds the request and the replies of the endpoint.
+	// Absent when the endpoint has no request.
 	ICD *icd.Key `json:"icd,omitzero" msgpack:"icd,omitempty"`
-	// Messages are the messages that the response body is read as.
+	// Request is the message of the ICD that the task sends as the request, with the
+	// values of its parameters and fields. Absent while the endpoint is a draft.
+	Request *icd.WriteMessage `json:"request,omitzero" msgpack:"request,omitempty"`
+	// Messages are the replies of the request that the task reads the response body as.
 	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (r *ReadEndpoint) SetDefaults() {
-	r.Method = http.MethodGet
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (r *ReadEndpoint) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain ReadEndpoint
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (r *ReadEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain ReadEndpoint
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return dec.Decode((*plain)(r))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadEndpoint) Validate() error {
 	v := validate.New()
-	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
-	v.Ternary("path", !validatePattern0.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
-	for i := range r.Headers {
-		v.Exec(func() error { return validate.PathedError(r.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
-	}
-	for i := range r.QueryParams {
-		v.Exec(func() error {
-			return validate.PathedError(r.QueryParams[i].Validate(), "query_params", strconv.Itoa(i))
-		})
+	if r.Request != nil {
+		v.Exec(func() error { return validate.PathedError(r.Request.Validate(), "request") })
 	}
 	return v.Error()
 }
 
-// InlineEndpoint is an endpoint from before ICDs, which held its fields inline.
+// InlineEndpoint is an endpoint from before ICDs, which held its request and fields
+// inline.
 type InlineEndpoint struct {
 	// Key is the key of the endpoint that held the fields.
 	Key string `json:"key" msgpack:"key"`
@@ -106,14 +66,58 @@ type InlineEndpoint struct {
 	Index string `json:"index" msgpack:"index"`
 	// Fields are the fields of the endpoint.
 	Fields []ReadField `json:"fields" msgpack:"fields"`
+	// Method is the HTTP method that the endpoint polled with.
+	Method http.Method `json:"method" msgpack:"method"`
+	// Path is the URL path that the endpoint appended to the base URL of its server. It
+	// may hold a query.
+	Path string `json:"path" msgpack:"path"`
+	// Headers are the headers that the endpoint sent.
+	Headers []http.Header `json:"headers" msgpack:"headers"`
+	// QueryParams are the query parameters that the endpoint sent.
+	QueryParams []http.QueryParam `json:"query_params" msgpack:"query_params"`
+	// Body is the body that the endpoint sent. Empty sent no body.
+	Body string `json:"body" msgpack:"body"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (in *InlineEndpoint) SetDefaults() {
+	in.Method = http.MethodGet
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (in *InlineEndpoint) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain InlineEndpoint
+	if reflect.ValueOf(*in).IsZero() {
+		in.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(in))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (in *InlineEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain InlineEndpoint
+	if reflect.ValueOf(*in).IsZero() {
+		in.SetDefaults()
+	}
+	return dec.Decode((*plain)(in))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineEndpoint) Validate() error {
 	v := validate.New()
+	v.Ternaryf("method", !in.Method.IsValid(), "invalid method: %v", in.Method)
 	for i := range in.Fields {
 		v.Exec(func() error { return validate.PathedError(in.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
+	}
+	for i := range in.Headers {
+		v.Exec(func() error { return validate.PathedError(in.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
+	}
+	for i := range in.QueryParams {
+		v.Exec(func() error {
+			return validate.PathedError(in.QueryParams[i].Validate(), "query_params", strconv.Itoa(i))
+		})
 	}
 	return v.Error()
 }
@@ -228,71 +232,27 @@ type WriteEndpoint struct {
 	Key string `json:"key" msgpack:"key"`
 	// Disabled is true when the endpoint is excluded from the task.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Method is the HTTP method used to send the request.
-	Method http.Method `json:"method" msgpack:"method"`
-	// Idempotent is true when a command sent twice has the same effect as one, so the
-	// task may send it again after the device may have run it. A PUT or DELETE endpoint
-	// is idempotent whatever this value is.
-	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
-	// Path is the URL path appended to the device's base URL.
-	Path http.Path `json:"path" msgpack:"path"`
-	// Headers contains additional headers merged into the request.
-	Headers []http.Header `json:"headers" msgpack:"headers"`
-	// QueryParams contains query parameters appended to the request URL.
-	QueryParams []http.QueryParam `json:"query_params" msgpack:"query_params"`
 	// ICD is the key of the ICD that holds the message of the endpoint. Absent when the
 	// endpoint sends no message.
 	ICD *icd.Key `json:"icd,omitzero" msgpack:"icd,omitempty"`
-	// Message is the message whose document is the request body. A command on any bound
-	// channel sends one request.
+	// Message is the message of the ICD that the task sends as the request, with the
+	// values of its parameters and fields. A command on any bound channel sends one
+	// request.
 	Message *icd.WriteMessage `json:"message,omitzero" msgpack:"message,omitempty"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (w *WriteEndpoint) SetDefaults() {
-	w.Method = http.MethodPost
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (w *WriteEndpoint) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain WriteEndpoint
-	if reflect.ValueOf(*w).IsZero() {
-		w.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(w))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (w *WriteEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain WriteEndpoint
-	if reflect.ValueOf(*w).IsZero() {
-		w.SetDefaults()
-	}
-	return dec.Decode((*plain)(w))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteEndpoint) Validate() error {
 	v := validate.New()
-	v.Ternaryf("method", !w.Method.IsValid(), "invalid method: %v", w.Method)
-	v.Ternary("path", !validatePattern0.MatchString(string(w.Path)), "Path must not hold a query, a fragment, or whitespace")
-	for i := range w.Headers {
-		v.Exec(func() error { return validate.PathedError(w.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
-	}
-	for i := range w.QueryParams {
-		v.Exec(func() error {
-			return validate.PathedError(w.QueryParams[i].Validate(), "query_params", strconv.Itoa(i))
-		})
-	}
 	if w.Message != nil {
 		v.Exec(func() error { return validate.PathedError(w.Message.Validate(), "message") })
 	}
 	return v.Error()
 }
 
-// InlineWriteEndpoint is a write endpoint from before ICDs, which held its body inline.
+// InlineWriteEndpoint is a write endpoint from before ICDs, which held its request and
+// body inline.
 type InlineWriteEndpoint struct {
 	// Key is the key of the endpoint that held the body.
 	Key string `json:"key" msgpack:"key"`
@@ -300,11 +260,21 @@ type InlineWriteEndpoint struct {
 	Channel ChannelField `json:"channel" msgpack:"channel"`
 	// Fields are the static and generated fields of the body.
 	Fields []WriteField `json:"fields" msgpack:"fields"`
+	// Method is the HTTP method that the endpoint sent with.
+	Method http.Method `json:"method" msgpack:"method"`
+	// Path is the URL path that the endpoint appended to the base URL of its server. It
+	// may hold a query.
+	Path string `json:"path" msgpack:"path"`
+	// Headers are the headers that the endpoint sent.
+	Headers []http.Header `json:"headers" msgpack:"headers"`
+	// QueryParams are the query parameters that the endpoint sent.
+	QueryParams []http.QueryParam `json:"query_params" msgpack:"query_params"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (in *InlineWriteEndpoint) SetDefaults() {
 	in.Channel.SetDefaults()
+	in.Method = http.MethodPost
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
@@ -330,9 +300,18 @@ func (in *InlineWriteEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (in InlineWriteEndpoint) Validate() error {
 	v := validate.New()
+	v.Ternaryf("method", !in.Method.IsValid(), "invalid method: %v", in.Method)
 	v.Exec(func() error { return validate.PathedError(in.Channel.Validate(), "channel") })
 	for i := range in.Fields {
 		v.Exec(func() error { return validate.PathedError(in.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
+	}
+	for i := range in.Headers {
+		v.Exec(func() error { return validate.PathedError(in.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
+	}
+	for i := range in.QueryParams {
+		v.Exec(func() error {
+			return validate.PathedError(in.QueryParams[i].Validate(), "query_params", strconv.Itoa(i))
+		})
 	}
 	return v.Error()
 }

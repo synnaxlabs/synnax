@@ -7,25 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
-import { bounds, color, type destructor, MultiSeries, observe } from "@synnaxlabs/x";
-import type { z } from "zod";
+import { type destructor, observe } from "@synnaxlabs/x";
 
 import type { Factory } from "@/telem/aether/factory";
 import {
-  type BooleanSink,
-  type BooleanSinkSpec,
-  type BooleanSource,
-  type ColorSource,
-  type ColorSourceSpec,
   type NumberSink,
   type NumberSinkSpec,
   type NumberSource,
   type NumberSourceSpec,
   type Result,
-  type SeriesSource,
   type Spec,
-  type StatusSourceSpec,
   type StringSink,
   type StringSinkSpec,
   type StringSourceSpec,
@@ -43,19 +34,6 @@ class Noop implements Telem {
   cleanup(): void {}
 }
 
-class NoopBooleanSink extends Noop implements BooleanSink {
-  static readonly TYPE = "noop-boolean-sink";
-
-  set(): void {}
-}
-
-export const noopBooleanSinkSpec: BooleanSinkSpec = {
-  type: NoopBooleanSink.TYPE,
-  props: {},
-  variant: "sink",
-  valueType: "boolean",
-};
-
 class NumericSink extends Noop implements NumberSink {
   static readonly TYPE = "noop-numeric-sink";
 
@@ -68,14 +46,6 @@ export const noopNumericSinkSpec: NumberSinkSpec = {
   variant: "sink",
   valueType: "number",
 };
-
-class NoopBooleanSource extends Noop implements BooleanSource {
-  static readonly TYPE = "noop-boolean-source";
-
-  value(): Result<boolean> {
-    return success(false);
-  }
-}
 
 class NumericSource extends Noop implements NumberSource {
   static readonly TYPE = "noop-numeric-source";
@@ -120,61 +90,11 @@ export const noopStringSourceSpec: StringSourceSpec = {
   valueType: "string",
 };
 
-class StatusSource extends Noop implements StatusSource {
-  static readonly TYPE = "noop-status-source";
-
-  value(): Result<status.Status<z.ZodNever>> {
-    return success(
-      status.create({
-        key: "noop",
-        name: "noop",
-        variant: "disabled",
-        message: "unknown",
-      }),
-    );
-  }
-}
-
-export const noopStatusSourceSpec: StatusSourceSpec = {
-  type: StatusSource.TYPE,
-  props: {},
-  variant: "source",
-  valueType: "status",
-};
-
-class NoopColorSource extends Noop implements ColorSource {
-  static readonly TYPE = "noop-color-source";
-
-  value(): Result<color.Color> {
-    return success(color.TRANSPARENT);
-  }
-}
-
-export const noopColorSourceSpec: ColorSourceSpec = {
-  type: NoopColorSource.TYPE,
-  props: {},
-  variant: "source",
-  valueType: "color",
-};
-
-class NoopSeries extends Noop implements SeriesSource {
-  static readonly TYPE = "noop-series";
-
-  value(): Result<[bounds.Bounds, MultiSeries]> {
-    return success([bounds.INVALID, new MultiSeries([])]);
-  }
-}
-
 const REGISTRY: Record<string, new () => Telem> = {
-  [NoopBooleanSink.TYPE]: NoopBooleanSink,
   [NumericSink.TYPE]: NumericSink,
   [NoopStringSink.TYPE]: NoopStringSink,
-  [NoopBooleanSource.TYPE]: NoopBooleanSource,
   [NumericSource.TYPE]: NumericSource,
-  [StatusSource.TYPE]: StatusSource,
-  [NoopColorSource.TYPE]: NoopColorSource,
   [StringSource.TYPE]: StringSource,
-  [NoopSeries.TYPE]: NoopSeries,
 };
 
 export class NoopFactory implements Factory {

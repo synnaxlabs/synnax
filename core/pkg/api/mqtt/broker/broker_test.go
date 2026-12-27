@@ -54,27 +54,12 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			brokerType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, brokerType)
 	}
 	// grantWrites lets u write any MQTT broker, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), brokerType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, brokerType, r.ResourceID())
 	}
 	retrieveBroker := func(ctx SpecContext, key broker.Key) broker.Broker {
 		GinkgoHelper()

@@ -26,7 +26,7 @@ const { Content } = Editor.TABS[arc.TYPE_RESOURCE_ID.type];
 await Content.preload();
 
 describe("Arc editor", () => {
-  it("shows that a graph Arc is not supported", async () => {
+  it("shows that a graph Arc cannot be edited", async () => {
     const a = await client.arcs.create({
       name: uniqueName("arc"),
       type: "automation",
@@ -44,10 +44,10 @@ describe("Arc editor", () => {
       </PlutoPanel.Scope.Provider>,
       { wrapper },
     );
-    expect(await screen.findByText("Graph Arcs are not supported")).toBeDefined();
+    expect(await screen.findByText("This graph Arc cannot be edited")).toBeDefined();
     expect(
       screen.getByText(
-        "A Core update converts graph Arcs to text. After you update the Core, open this Arc again.",
+        "To change it, write it again as text. To see what the graph does, export it with the toolbar at the bottom: the file lists its nodes and connections. If your Core is older than 0.63, update it first: the update converts most graph Arcs.",
       ),
     ).toBeDefined();
     expect(await findIconButton(container, "play")).toBeDefined();

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filename"
+	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -27,14 +28,43 @@ import (
 // [Service.RegisterExporter], and [Service.Import] and [Service.Export] route to them
 // by type. Service is safe for concurrent registration and lookup.
 type Service struct {
+	cfg       ServiceConfig
 	mu        sync.RWMutex
 	importers map[string]Importer
 	exporters map[resource.Type]Exporter
 }
 
-// NewService creates a new, empty [Service], safe for concurrent use.
-func NewService() *Service {
+// ServiceConfig is the configuration of a [Service].
+type ServiceConfig struct {
+	// Moves returns the ImportOptions.Move of the import of a file, or nil when no link
+	// of the file moves.
+	//
+	// [OPTIONAL]
+	Moves func(Envelope, ImportOptions) gorp.MoveFunc
+	// PlanMove reports whether the function that Moves returns moves a link that reads
+	// a target, and the path of the target that it moves to. The path is empty when the
+	// importer cannot retrieve a group on it. PlanMove writes nothing.
+	//
+	// [OPTIONAL]
+	PlanMove func(
+		context.Context,
+		gorp.Snapshot,
+		Envelope,
+		ImportOptions,
+		gorp.Target,
+	) (path string, moves bool, err error)
+}
+
+// NewService creates a new, empty [Service], safe for concurrent use. A later config
+// overrides an earlier one.
+func NewService(cfgs ...ServiceConfig) *Service {
+	var cfg ServiceConfig
+	for _, c := range cfgs {
+		cfg.Moves = override.Nil(cfg.Moves, c.Moves)
+		cfg.PlanMove = override.Nil(cfg.PlanMove, c.PlanMove)
+	}
 	return &Service{
+		cfg:       cfg,
 		importers: make(map[string]Importer),
 		exporters: make(map[resource.Type]Exporter),
 	}
@@ -184,12 +214,35 @@ func (s *Service) Decode(
 		tx gorp.Tx,
 		opts ImportOptions,
 	) (resource.ID, error) {
+		opts.Move = nil
+		if s.cfg.Moves != nil {
+			opts.Move = s.cfg.Moves(envelope, opts)
+		}
 		id, err := write(ctx, tx, opts)
 		if err != nil {
 			return resource.ID{}, errors.Wrap(err, "import envelope")
 		}
 		return id, nil
 	}, nil
+}
+
+// PlanMove reports whether the import of envelope with opts moves a link that reads
+// target, and the path that ServiceConfig.PlanMove returns. It fails as Decode fails
+// when nothing claims envelope.
+func (s *Service) PlanMove(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	envelope Envelope,
+	opts ImportOptions,
+	target gorp.Target,
+) (path string, moves bool, err error) {
+	if s.cfg.PlanMove == nil {
+		return "", false, nil
+	}
+	if _, envelope.Type, err = s.importerOf(envelope); err != nil {
+		return "", false, err
+	}
+	return s.cfg.PlanMove(ctx, snap, envelope, opts, target)
 }
 
 // Import decodes envelope as Decode does, with opts.Filename, then persists it on tx

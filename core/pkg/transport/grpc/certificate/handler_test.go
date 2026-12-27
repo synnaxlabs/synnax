@@ -35,7 +35,7 @@ var details = svccertificate.Details{
 }
 
 var _ = Describe("Create", func() {
-	It("Should decode a file certificate input", func(ctx SpecContext) {
+	It("Should decode a file certificate input and the flag", func(ctx SpecContext) {
 		var received certificate.CreateRequest
 		transport.CertificateCreate.BindHandler(func(
 			_ context.Context,
@@ -55,7 +55,9 @@ var _ = Describe("Create", func() {
 				Details:        MustSucceed(certificatepb.DetailsToPB(details)),
 				Rack:           3,
 			}},
+			RenameIfTaken: true,
 		}))
+		Expect(received.RenameIfTaken).To(BeTrue())
 		Expect(received.Certificates).To(Equal([]certificate.Input{{
 			Name:           "Plant",
 			Source:         secret.SourceFile,

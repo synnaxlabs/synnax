@@ -120,10 +120,10 @@ Four routes, which name a subject as the password routes do:
 An empty subject means the caller. The TypeScript and Python clients expose the routes
 as `client.avatars`.
 
-The Console shrinks a file before it sends it, because a phone photo can pass the 4 MiB
-limit of a unary request (`freighter/go/http/router.go`) and a browser applies the
-photo's rotation, which the Go decoder ignores. Bytes cross JSON as base64, so a script
-can send an image of at most about 3 MB.
+The Console crops a file (§3.7) and shrinks it before it sends it, because a phone photo
+can pass the 4 MiB limit of a unary request (`freighter/go/http/router.go`) and a
+browser applies the photo's rotation, which the Go decoder ignores. Bytes cross JSON as
+base64, so a script can send an image of at most about 3 MB.
 
 A change is announced through `PublishTable` (`core/pkg/service/signals/table.go`)
 without the image, to the streams that can read the subject. `SetCheck` covers a new or
@@ -235,6 +235,13 @@ and Remove picture. A person with a linked provider account who uploaded or remo
 picture also sees "Use picture from provider", which calls `reset`. The Core kept no
 token, so the provider's picture returns at the next login, and the entry says so.
 
+A picked file opens a crop dialog before the upload. A square frame with the corners of
+an avatar stays in place, and the person moves, zooms, and rotates the picture under it.
+The dialog opens on the largest centered square, so one click accepts it. Moving the
+frame over a still picture is the other common design, but there the kept part gets
+smaller on screen as the person zooms in. The Core stores only the cropped square, so a
+new crop starts from the file again.
+
 ## 4 What this RFC does not cover
 
 - The control legend of a schematic. It finds a person by splitting text
@@ -245,7 +252,6 @@ token, so the provider's picture returns at the next login, and the entry says s
   the access rules, the routes, and the Console offer pictures for users only.
 - A company logo for the Core. It is not an avatar: it must be readable before a login,
   it can be wide or transparent, and it has no owner. It would be its own record.
-- A crop dialog.
 
 ## 5 Implementation phases
 

@@ -37,7 +37,7 @@ var _ = Describe("Pointers", func() {
 		func(want []state.Pointer) {
 			ps := state.NewPointers(want...)
 			Expect(ps.Len()).To(Equal(len(want)))
-			Expect(MustBeOk(ps.Last())).To(Equal(want[len(want)-1]))
+			Expect(MustBeOK(ps.Last())).To(Equal(want[len(want)-1]))
 			var all []state.Pointer
 			for i, p := range ps.All() {
 				Expect(i).To(Equal(len(all)))
@@ -65,7 +65,7 @@ var _ = Describe("Pointers", func() {
 		"Should find the first pointer that shares a stamp with a range",
 		func(first, last telem.TimeStamp, want state.Pointer) {
 			ps := state.NewPointers(a, b, c)
-			Expect(MustBeOk(ps.Reaching(first, last))).To(Equal(want))
+			Expect(MustBeOK(ps.Reaching(first, last))).To(Equal(want))
 		},
 		Entry("a range that ends on a first stamp", a.First-5, a.First, a),
 		Entry("a range that starts on a last stamp", a.Last, a.Last+1, a),
@@ -90,7 +90,7 @@ var _ = Describe("Pointers", func() {
 		"Should give the first pointer in time that ends at or after a stamp",
 		func(from telem.TimeStamp, want state.Pointer) {
 			// A backfill puts a pointer after later ones in the stream.
-			Expect(MustBeOk(state.NewPointers(b, c, a).Next(from))).To(Equal(want))
+			Expect(MustBeOK(state.NewPointers(b, c, a).Next(from))).To(Equal(want))
 		},
 		Entry("before the first pointer", a.First-5, a),
 		Entry("on a last stamp", a.Last, a),
@@ -106,17 +106,36 @@ var _ = Describe("Pointers", func() {
 		Expect(ok).To(BeFalse())
 	})
 
-	DescribeTable(
-		"Should report whether a pointer continues the stretch of another",
-		func(next telem.Alignment, want bool) {
-			prev := state.Pointer{Alignment: telem.NewAlignment(2, 5), Samples: 3}
-			Expect(state.Pointer{Alignment: next}.Follows(prev)).To(Equal(want))
-		},
-		Entry("at the sample after its last", telem.NewAlignment(2, 8), true),
-		Entry("with a sample missing between them", telem.NewAlignment(2, 9), false),
-		Entry("over its last sample", telem.NewAlignment(2, 7), false),
-		Entry("in another domain", telem.NewAlignment(3, 0), false),
-	)
+	Describe("Joined", func() {
+		// on returns the pointer of ten samples and bytes at offset off, with a stamp
+		// from off on for each sample.
+		on := func(domain, index, off uint32) state.Pointer {
+			return pointer(domain, index, int64(off), int64(off+9), off, 10, 10)
+		}
+		var (
+			first  = on(1, 0, 0)
+			second = on(1, 10, 10)
+			// A stretch of the clock starts after second.
+			third = on(2, 0, 20)
+			// Ten bytes and samples between third and gapped went away.
+			gapped = on(2, 20, 40)
+			last   = on(2, 30, 50)
+			// A backfill starts a stretch after last in the stream.
+			early = pointer(3, 0, -10, -1, 60, 10, 10)
+			ps    = state.NewPointers(first, second, third, gapped, last, early)
+		)
+
+		DescribeTable("Should give the pointers with no gap up to one",
+			func(p state.Pointer, want ...state.Pointer) {
+				Expect(ps.Joined(p)).To(Equal(want))
+			},
+			Entry("of the first one", first, first),
+			Entry("over the start of a stretch", third, first, second, third),
+			Entry("after a gap", gapped, gapped),
+			Entry("up to a gap", last, gapped, last),
+			Entry("after later samples", early, early),
+		)
+	})
 
 	It("Should keep its pointers when the slice it was made of changes", func() {
 		in := []state.Pointer{a, b, c}

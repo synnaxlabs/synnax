@@ -1282,6 +1282,135 @@ Board struct {
 				"Series(old)",
 			},
 		),
+		Entry("routes a list of uint12 that becomes uint16 to a hand-written step",
+			"board",
+			`Levels = uint12[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Levels = uint16[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Levels = uint16[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+}
+`,
+			true,
+			[]string{"return migrateLevels(ctx, old)"},
+			[]string{"Levels(old)"},
+		),
+		Entry("keys the converted map of a uint12-keyed map by types.Uint12",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+}
+`,
+			true,
+			[]string{
+				"entries := make(map[types.Uint12]Item, len(old.Entries))",
+				`"github.com/synnaxlabs/x/types"`,
+			},
+			[]string{"map[uint16]"},
+		),
+		Entry("imports uuid for the converted map of a uuid-keyed map",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+}
+`,
+			true,
+			[]string{
+				"entries := make(map[uuid.UUID]Item, len(old.Entries))",
+				`"uuid"`,
+			},
+			nil,
+		),
 		Entry("casts each distinct primitive that a map holds",
 			"board",
 			`Code string {}
@@ -5494,6 +5623,105 @@ Node struct {
 		))
 		Expect(content).To(ContainSubstring("var oldVal *shared.Format"))
 		Expect(content).To(MatchRegexp(`Old:\s+oldVal,`))
+	})
+
+	Describe("a parent that moved", func() {
+		const (
+			extended = `
+Node struct extends Entry {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`
+			moved = `
+Node struct extends shared.Entry {
+	key uuid @key
+`
+		)
+		generateParent := func(shared string) (string, error) {
+			return generateMove(
+				shared, types+extended, moved+"\n\t@go marshal\n\t@go migrate\n}\n",
+				moved+"}\n",
+			)
+		}
+
+		It("Should copy a parent of the same shape", func() {
+			content := MustSucceed(generateParent(types))
+			Expect(content).To(ContainSubstring(
+				"entry, err := autoMigrateV0EntryToSharedEntry(ctx, old.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+
+		It("Should require a hand-written step when the parent changes shape", func() {
+			content := MustSucceed(generateParent(
+				strings.Replace(types, "value float64", "value int64", 1),
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := migrateNodeEntry(ctx, old.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+	})
+
+	Describe("a union variant payload that moved", func() {
+		const shape = `
+Shape union on type {
+	entry shared.Entry
+
+	@go marshal
+}
+`
+		oldShape := strings.Replace(shape, "shared.Entry", "Entry", 1)
+		liveShape := strings.Replace(shape, "\n\t@go marshal\n", "", 1)
+		node := func(field string) string {
+			return "\nNode struct {\n\tkey uuid @key\n\tshape " + field + "\n"
+		}
+		stored := func(field string) string {
+			return node(field) + "\n\t@go marshal\n\t@go migrate\n}\n"
+		}
+
+		It("Should copy a payload of the same shape", func() {
+			content := MustSucceed(generateMove(
+				types,
+				types+oldShape+stored("Shape"),
+				shape+stored("Shape"),
+				liveShape+node("Shape")+"}\n",
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := autoMigrateV0EntryToSharedEntry(ctx, variant.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+
+		It("Should require a hand-written step when the payload changes shape", func() {
+			content := MustSucceed(generateMove(
+				strings.Replace(types, "value float64", "value int64", 1),
+				types+oldShape+stored("Shape"),
+				shape+stored("Shape"),
+				liveShape+node("Shape")+"}\n",
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := migrateEntryShapeEntry(ctx, variant.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+
+		It("Should copy the payload through a wrapper of the union", func() {
+			const wrapped = "\nWrapped Shape {}\n"
+			content := MustSucceed(generateMove(
+				types,
+				types+oldShape+wrapped+stored("Wrapped"),
+				shape+wrapped+stored("Wrapped"),
+				liveShape+wrapped+node("Wrapped")+"}\n",
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := autoMigrateV0EntryToSharedEntry(ctx, variant.Entry)",
+			))
+			Expect(content).ToNot(ContainSubstring("migrateWrapped(ctx, old)"))
+		})
 	})
 
 	DescribeTable("Should require a hand-written step when a moved type changes shape",

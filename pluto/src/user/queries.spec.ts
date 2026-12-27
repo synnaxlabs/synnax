@@ -15,7 +15,7 @@ import {
   TEST_CREDENTIALS,
   TEST_PICTURE,
 } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
@@ -37,6 +37,23 @@ describe("User queries", () => {
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
     role = await createEmptyRole(client);
+  });
+
+  describe("useResultMultiple", () => {
+    it("should follow the users that exist and leave out the rest", async () => {
+      const [ada, grace] = await client.users.create([
+        { name: "Ada", role: role.key },
+        { name: "Grace", role: role.key },
+      ]);
+      const keys = [ada.key, uuid.create(), grace.key];
+      const { result } = renderHook(() => User.useResultMultiple({ keys }), {
+        wrapper,
+      });
+      const names = () => result.current.data?.map(({ name }) => name).sort();
+      await waitFor(() => expect(names()).toEqual(["Ada", "Grace"]));
+      await client.users.rename(ada.key, "Ada Lovelace");
+      await waitFor(() => expect(names()).toEqual(["Ada Lovelace", "Grace"]));
+    });
   });
 
   describe("avatars", () => {
@@ -399,6 +416,22 @@ describe("User.formSchema", () => {
 
   it("should require a username with a password", () => {
     expect(errorPaths({ password: "seldon" })).toEqual(["username"]);
+  });
+
+  it.each([
+    ["a space", "bad name"],
+    ["more than 64 characters", "a".repeat(65)],
+  ])("should report %s in the username on its field", (_, username) => {
+    expect(errorPaths({ username, password: "seldon" })).toEqual(["username"]);
+  });
+
+  it("should report a bad username and a missing password together", () => {
+    expect(errorPaths({ username: "bad name" })).toEqual(["password", "username"]);
+  });
+
+  it("should report every bad field together", () => {
+    const paths = errorPaths({ name: "", role: "", username: "bad name" });
+    expect(new Set(paths)).toEqual(new Set(["name", "password", "role", "username"]));
   });
 
   it("should report the name and the pair together", () => {

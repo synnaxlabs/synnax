@@ -480,6 +480,7 @@ export const createAdditions = (
         ...ofTarget,
       ]),
       payload: { format: "json", fields, ...matchOf(shape) },
+      replies: [],
     };
     ofTarget.push(message);
     return [
@@ -773,6 +774,7 @@ const createKindMessage = (
       taken,
     ),
     payload: { format: "json", fields, ...matchOf(shape) },
+    replies: [],
   };
   const time = fields.find(({ pointer }) => pointer === shape.index)?.key;
   const read = readOf(

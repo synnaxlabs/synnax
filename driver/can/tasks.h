@@ -28,6 +28,7 @@
 #include "driver/bus/device.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
+#include "driver/can/requester.h"
 #include "driver/can/session.h"
 #include "driver/can/status.h"
 #include "driver/common/common.h"
@@ -48,10 +49,11 @@ using Subscribe = std::function<
     std::pair<std::unique_ptr<Subscription>, x::errors::Error>()>;
 
 /// @brief Source reads the ICD messages of the entries of a read task from its
-/// subscription to the session of its bus.
+/// subscription to the session of its bus, and sends the requests of the entries.
 class Source final : public common::Source {
     Subscribe subscribe;
     icd::Reader reader;
+    Requester requester;
     std::vector<synnax::channel::Channel> bound;
     bool data_saving_disabled;
     /// @brief sub is the subscription to the session while the source runs.
@@ -64,12 +66,14 @@ class Source final : public common::Source {
 public:
     /// @param subscribe subscribes to the session of the bus.
     /// @param reader reads the messages of the entries.
+    /// @param requester sends the requests of the entries.
     /// @param bound the channel of each binding of the entries.
     /// @param data_saving_disabled true when the task streams its data without saving
     /// it.
     Source(
         Subscribe subscribe,
         icd::Reader reader,
+        Requester requester,
         std::vector<synnax::channel::Channel> bound,
         bool data_saving_disabled
     );
@@ -78,7 +82,7 @@ public:
 
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
 
-    /// @brief subscribes to the session of the bus.
+    /// @brief subscribes to the session of the bus, and makes each request due.
     /// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the bus
     /// cannot open with its settings. An interface that is missing, down, or bus-off
     /// does not fail the start.
@@ -89,11 +93,14 @@ public:
     /// it.
     x::errors::Error stop() override;
 
-    /// @brief reads into fr up to bus::BATCH messages: the messages that arrive within
-    /// bus::READ_TIMEOUT, and then the messages that the subscription holds. A message
-    /// takes the time that the session gives its last frame, or 1 ns after the last
-    /// message when that is later. A read after a loss warns that the task or the host
-    /// dropped frames, or that a message of several frames did not arrive whole.
+    /// @brief reads into fr up to bus::BATCH messages, and then sends the requests that
+    /// are due. It reads the messages that arrive within bus::READ_TIMEOUT or before
+    /// the next request is due, and then the messages that the subscription holds. A
+    /// message takes the time that the session gives its last frame, or 1 ns after the
+    /// last message when that is later. A read after a loss warns that the task or the
+    /// host dropped frames, or that a message of several frames did not arrive whole. A
+    /// read with no other warning warns of a request that did not go out, until one
+    /// does.
     /// @returns transport::UNREACHABLE_ERROR while the interface is missing, down, or
     /// bus-off, with what to check or the command that fixes it. A read returns the
     /// frames that arrived before the port failed, and the next read returns the error.
@@ -105,8 +112,8 @@ public:
 /// entries.
 /// @param cfg the options of the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
-/// error of check_fd for each message that the task reads, and the error of
-/// icd::Reader::create.
+/// error of check_fd for each message that the task reads, and the errors of
+/// icd::Reader::create and Requester::create.
 std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,

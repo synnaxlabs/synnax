@@ -48,6 +48,7 @@ interface BaseSeriesParams {
   alignment?: bigint;
   alignmentMultiple?: bigint;
   clock?: number;
+  scope?: symbol;
   key?: string;
 }
 
@@ -200,6 +201,11 @@ export class Series<T extends TelemValue = TelemValue> {
   readonly alignmentMultiple: bigint = 1n;
   /** The key of the clock that timed the samples. Zero means no clock. */
   readonly clock: number = 0;
+  /**
+   * Names the frame that the alignments hold in. Undefined when they name the same
+   * samples in every frame. No payload holds it.
+   */
+  scope?: symbol;
   private cachedMin?: numeric.Value;
   private cachedMax?: numeric.Value;
   /** Cached per-block minimums for boundsFor. Blocks are append-only. */
@@ -276,6 +282,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment = 0n,
       alignmentMultiple = 1n,
       clock = 0,
+      scope,
       key = id.create(),
       data,
       trusted = false,
@@ -290,6 +297,7 @@ export class Series<T extends TelemValue = TelemValue> {
       this.alignment = data_.alignment;
       this.alignmentMultiple = data_.alignmentMultiple;
       this.clock = data_.clock;
+      this.scope = data_.scope;
       this.cachedMin = data_.cachedMin;
       this.cachedMax = data_.cachedMax;
       this.writePos = data_.writePos;
@@ -409,6 +417,7 @@ export class Series<T extends TelemValue = TelemValue> {
     this.alignment = alignment;
     this.alignmentMultiple = alignmentMultiple;
     this.clock = clock;
+    this.scope = scope;
     this.sampleOffset = sampleOffset;
     this.timeRange = timeRange ?? TimeRange.ZERO;
   }
@@ -670,6 +679,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      scope: this.scope,
     });
   }
 
@@ -968,9 +978,7 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   binarySearch(value: numeric.Value): number {
     // A NaN sample orders after every value. A bigint sample becomes a number when the
-    // value is one, so a timestamp past 2^53 matches the number it rounds to. Babel
-    // prints `(x as T) < y` without its parentheses, and the Console build then reads
-    // `T < y` as type arguments.
+    // value is one, so a timestamp past 2^53 matches the number it rounds to.
     return array.partitionPoint(this.length, (i) => {
       let sample = this.at(i, true) as numeric.Value;
       if (typeof sample === "bigint" && typeof value === "number")
@@ -1101,6 +1109,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment + BigInt(start) * this.alignmentMultiple,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      scope: this.scope,
       trusted: true,
     });
   }
@@ -1145,6 +1154,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      scope: this.scope,
       trusted: true,
       key: this.key,
     });

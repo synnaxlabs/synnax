@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -15,10 +15,11 @@ import { mqtt } from "@/mqtt";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -191,11 +192,6 @@ describe("MQTT broker", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const b = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await client.mqtt.brokers.dispatch(
         b.key,
         mqtt.broker.set({
@@ -205,29 +201,16 @@ describe("MQTT broker", async () => {
       );
       await other.mqtt.brokers.retrieve({ key: b.key });
       await waitForStreamLive(other.connection);
-      const local = client.mqtt.brokers.watch(b.key);
-      const remote = other.mqtt.brokers.watch(b.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.mqtt.brokers.dispatch(
-          b.key,
-          mqtt.broker.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.mqtt.brokers.dispatch(
+            b.key,
+            mqtt.broker.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.mqtt.brokers.watch(b.key),
+        remote: other.mqtt.brokers.watch(b.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
@@ -273,7 +256,7 @@ describe("MQTT broker", async () => {
     it("should set and clear the password in both sessions", async () => {
       const b = await create();
       const password = await client.secrets.create({
-        name: "MQTT password",
+        name: `MQTT password ${id.create()}`,
         source: "stored",
         value: "broker-password",
       });
@@ -434,6 +417,13 @@ describe("MQTT broker", async () => {
         key,
         id: mqtt.broker.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a broker into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.mqtt.brokers, key });
     });
   });
 });

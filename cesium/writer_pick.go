@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -29,14 +30,13 @@ var errNoClockKeys = errors.New(
 // errNoRecordedClocks is the error of an open that must pick a clock before the first
 // SetRecordedClocks.
 var errNoRecordedClocks = errors.New(
-	"a group with no index needs a clock, and SetRecordedClocks was not called",
+	"a group needs a clock, and SetRecordedClocks was not called",
 )
 
 // logGroup is a group of an open on the pointer log layout.
 type logGroup struct {
 	w *logWriter
-	// cfg is the config of the state writer of w. Its Clock is zero while a group with
-	// no index has no clock.
+	// cfg configures the state writer of w. Its Clock is zero until the open picks one.
 	cfg state.WriterConfig
 }
 
@@ -105,9 +105,9 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	if len(pick) == 0 {
 		return nil
 	}
-	db.mu.RLock()
-	recorded := db.mu.recorded != nil
-	db.mu.RUnlock()
+	db.engine.keys.RLock()
+	recorded := db.engine.keys.recorded != nil
+	db.engine.keys.RUnlock()
 	if !recorded {
 		return errNoRecordedClocks
 	}
@@ -222,15 +222,16 @@ func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
 	return o, true
 }
 
-// SetRecordedClocks replaces the set of keys that the caller records as index
-// channels. A writer open never picks one of them as the clock of a group with no
-// index, and an open that must pick a clock fails until the first call. Make each call
-// with the whole set, and make no two calls at once.
+// SetRecordedClocks replaces the set of keys that can hold stamps and that the caller
+// records as channels, one that times no other key included. A writer open never picks
+// one of them as the clock of a group, and no delete of other keys takes their stamps.
+// An open that must pick a clock fails until the first call. Make each call with the
+// whole set, and make no two calls at once.
 func (db *DB) SetRecordedClocks(keys []ChannelKey) {
 	db.guard.check()
-	db.mu.Lock()
-	defer db.mu.Unlock()
-	db.mu.recorded = set.New(keys...)
+	db.engine.keys.Lock()
+	defer db.engine.keys.Unlock()
+	db.engine.keys.recorded = set.New(keys...)
 }
 
 // takenClocks returns the clocks that no group with the channels of keys may continue
@@ -246,10 +247,11 @@ func (db *DB) takenClocks(
 			taken.Add(g.cfg.Clock)
 		}
 	}
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	take := func(clock ChannelKey) {
-		if db.mu.recorded.Contains(clock) || db.mu.skippedDirs.Contains(clock) {
+		if db.engine.keys.recorded.Contains(clock) ||
+			db.engine.keys.skipped.Contains(clock) {
 			taken.Add(clock)
 		}
 	}
@@ -272,25 +274,25 @@ func (db *DB) takenClocks(
 
 // anyRecorded reports whether SetRecordedClocks named one of keys.
 func (db *DB) anyRecorded(keys ...ChannelKey) bool {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	return slices.ContainsFunc(keys, db.mu.recorded.Contains)
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
+	return slices.ContainsFunc(keys, db.engine.keys.recorded.Contains)
 }
 
 // mayHideClock reports whether key is a hidden clock when isClock also reports it. A
 // hidden clock is a clock that SetRecordedClocks did not name: a key that an open
-// picked for a group with no index, which holds the stamps of other keys. Before the
-// first call of SetRecordedClocks, no key is a hidden clock. The caller holds db.mu,
-// and asks isClock, which can read a part, after db.mu is free.
+// picked for a group, which holds the stamps of other keys. Before the first call of
+// SetRecordedClocks, no key is a hidden clock. The caller holds the lock of the keys,
+// and asks isClock, which can read a part, after the lock of the keys is free.
 func (db *DB) mayHideClock(key ChannelKey) bool {
-	return db.mu.recorded != nil && !db.mu.recorded.Contains(key) &&
-		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key)
+	return db.engine.keys.recorded != nil && !db.engine.keys.recorded.Contains(key) &&
+		!db.engine.keys.deleting.Contains(key) && !db.engine.keys.skipped.Contains(key)
 }
 
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs
 // the root, so that the directory is durable before the log names a segment in it.
 func (e *engine) makeKeyDir(key ChannelKey) error {
-	if _, err := e.fs.Sub(keyToDirName(key)); err != nil {
+	if _, err := e.fs.Sub(names.Dir(key)); err != nil {
 		return err
 	}
 	return e.fs.SyncDir("")
@@ -364,7 +366,7 @@ func (e *engine) isClock(key ChannelKey) bool {
 }
 
 // clocksAmong returns the keys of keys for which isClock reports true. The caller does
-// not hold db.mu.
+// not hold the lock of the keys.
 func (e *engine) clocksAmong(keys []ChannelKey) set.Set[ChannelKey] {
 	clocks := set.New[ChannelKey]()
 	for _, key := range keys {

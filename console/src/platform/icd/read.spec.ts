@@ -45,6 +45,7 @@ describe("ICD", () => {
       key: uuid.create(),
       name: "command",
       payload,
+      replies: [],
     });
 
     it("should give each field of a text message", () => {
@@ -88,7 +89,7 @@ describe("ICD", () => {
 
     it("should bind a new time field to no channel when the read binds nothing else", () => {
       const message = uuid.create();
-      expect(ICD.withTime({ message, bindings: [] }, stamp.key, false)).toEqual({
+      expect(ICD.withTime({ message, bindings: [] }, stamp.key)).toEqual({
         message,
         time: stamp.key,
         bindings: [{ field: stamp.key, channel: 0 }],
@@ -101,7 +102,7 @@ describe("ICD", () => {
         { field: stamp.key, channel: 0 },
         { field: level.key, channel: 10 },
       ];
-      expect(ICD.withTime({ message, bindings }, stamp.key, false)).toEqual({
+      expect(ICD.withTime({ message, bindings }, stamp.key)).toEqual({
         message,
         time: stamp.key,
         bindings: [{ field: level.key, channel: 10 }],
@@ -114,11 +115,11 @@ describe("ICD", () => {
         message,
         time: stamp.key,
         bindings: [
-          { field: stamp.key, channel: 9 },
+          { field: stamp.key, channel: 0 },
           { field: other.key, channel: 12, dataType: "timestamp" },
         ],
       };
-      expect(ICD.withTime(read, other.key, true)).toEqual({
+      expect(ICD.withTime(read, other.key)).toEqual({
         message,
         time: other.key,
         bindings: [{ field: other.key, channel: 12, dataType: "timestamp" }],
@@ -132,26 +133,11 @@ describe("ICD", () => {
         time: stamp.key,
         bindings: [{ field: stamp.key, channel: 12 }],
       };
-      expect(ICD.withTime(read, other.key, false)).toEqual({
+      expect(ICD.withTime(read, other.key)).toEqual({
         message,
         time: other.key,
         bindings: [{ field: stamp.key, channel: 12 }],
       });
-    });
-
-    it("should drop the index channel of the old time field", () => {
-      const message = uuid.create();
-      const read = {
-        message,
-        time: stamp.key,
-        bindings: [
-          { field: stamp.key, channel: 9 },
-          { field: level.key, channel: 10 },
-        ],
-      };
-      expect(ICD.withTime(read, other.key, true).bindings).toEqual([
-        { field: level.key, channel: 10 },
-      ]);
     });
 
     it("should drop the binding of the old time field to no channel", () => {
@@ -161,12 +147,12 @@ describe("ICD", () => {
         time: stamp.key,
         bindings: [{ field: stamp.key, channel: 0 }],
       };
-      expect(ICD.withTime(read, other.key, false).bindings).toEqual([
+      expect(ICD.withTime(read, other.key).bindings).toEqual([
         { field: other.key, channel: 0 },
       ]);
     });
 
-    it("should take the time on arrival and drop the index channel of the old time field", () => {
+    it("should take the time on arrival and keep the channel of the old time field", () => {
       const message = uuid.create();
       const read = {
         message,
@@ -176,9 +162,9 @@ describe("ICD", () => {
           { field: level.key, channel: 10 },
         ],
       };
-      expect(ICD.withTime(read, undefined, true)).toEqual({
+      expect(ICD.withTime(read, undefined)).toEqual({
         message,
-        bindings: [{ field: level.key, channel: 10 }],
+        bindings: read.bindings,
       });
     });
   });

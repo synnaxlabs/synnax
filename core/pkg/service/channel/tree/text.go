@@ -625,16 +625,24 @@ type texting struct {
 	edited  set.Set[resource.ID]
 }
 
-// mergeTexts returns entries with an entry for each record of holders with an edit or a
-// note, sorted by record with a record's text entry last, and the text part of the
-// plan. A record with an edit takes update_text, and a record with only notes keeps its
-// text. Neither offers a choice, so a pick of chosen leaves them, and fails with a
-// validation error when no other entry of its record offers it.
-func mergeTexts(
+// mergeTexts plans the text of c against snap from p, as checkTexts does. It returns
+// entries with an entry for each record of that plan with an edit or a note, sorted by
+// record with a record's text entry last, and the text part of the plan. A record with
+// an edit takes update_text, and a record with only notes keeps its text. Neither
+// offers a choice, so a pick of chosen leaves them, and fails with a validation error
+// when no other entry of its record offers it.
+func (s *Service) mergeTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c change,
+	p *TextPass,
 	entries []impact.Entry,
-	holders map[resource.ID]holderText,
 	chosen *impact.Picks,
 ) ([]impact.Entry, texting, error) {
+	holders, err := s.checkTexts(ctx, snap, c, p)
+	if err != nil {
+		return nil, texting{}, err
+	}
 	var (
 		texts  = make([]impact.Entry, 0, len(holders))
 		edited = make(set.Set[resource.ID])

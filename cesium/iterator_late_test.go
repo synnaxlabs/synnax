@@ -12,17 +12,22 @@ package cesium_test
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
-// A late key is a key of a read that held no segment when the read opened.
+// A late key is a key of a read that held no sample when the read opened.
 var _ = Describe("Late keys of a read", func() {
 	var (
 		db        *cesium.DB
@@ -173,6 +178,205 @@ var _ = Describe("Late keys of a read", func() {
 		},
 	)
 
+	// seekInFirstWrite seeks iter while w writes fr, when the first key of fr has its
+	// new segment and the second has none yet. It then ends the write and commits it.
+	seekInFirstWrite := func(
+		ctx context.Context,
+		gate *opGateFS,
+		w *cesium.Writer,
+		fr cesium.Frame,
+		iter *cesium.Iterator,
+	) {
+		GinkgoHelper()
+		gate.arm("create", ".seg")
+		written := make(chan error, 1)
+		go func() {
+			_, _, err := w.Write(ctx, fr, nil)
+			written <- err
+		}()
+		Eventually(gate.waiting).Should(Receive())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		close(gate.release)
+		Eventually(written).Should(Receive(Succeed()))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+
+	// openHooked sets db to a new DB that calls the function at the returned pointer
+	// once, when a read takes a late key.
+	openHooked := func(ctx context.Context) *func() {
+		GinkgoHelper()
+		var onTake func()
+		core, _ := observer.New(zapcore.DebugLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
+				// Other goroutines log too, and only the read may touch onTake.
+				if e.Message == "a read takes a late key" && onTake != nil {
+					f := onTake
+					onTake = nil
+					f()
+				}
+				return nil
+			})),
+		}))
+		db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithInstrumentation(
+			alamos.New("late", alamos.WithLogger(logger)),
+		))
+		return &onTake
+	}
+
+	// The read takes its late keys in order and logs each one. The hook commits the
+	// first samples of idx and data after the read looked at idx and before it looks at
+	// data.
+	DescribeTable("Should take a late key and its index together or not at all",
+		func(
+			ctx SpecContext,
+			step func(context.Context, *cesium.Iterator),
+			move func(*cesium.Iterator, context.Context, telem.TimeSpan) bool,
+		) {
+			onTake := openHooked(ctx)
+			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
+			iter := read(idx, other, data)
+			store(ctx, 10, otherIdx, other)
+			w := open(ctx, 10, idx, data)
+			committed := false
+			*onTake = func() {
+				defer GinkgoRecover()
+				commit(ctx, w, 10, idx, data)
+				committed = true
+			}
+			step(ctx, iter)
+			Expect(committed).To(BeTrue())
+			Expect(move(iter, ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(valuesOf(iter, other)).To(Equal([]int64{10, 11}))
+			Expect(iter.Value().Get(data).Len()).To(Equal(iter.Value().Get(idx).Len()))
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(2))
+			Expect(valuesOf(iter, data)).To(Equal([]int64{10, 11}))
+			Expect(w.Close(ctx)).To(Succeed())
+		},
+		Entry("in a seek", func(ctx context.Context, iter *cesium.Iterator) {
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		}, (*cesium.Iterator).Next),
+		Entry("in new bounds", func(ctx context.Context, iter *cesium.Iterator) {
+			iter.SetBounds(telem.TimeRange{Start: 1, End: 100 * telem.SecondTS})
+		}, (*cesium.Iterator).Prev),
+	)
+
+	// The read holds idx since its open, and data is late. The hook commits samples of
+	// both after the read looked for data, so a second look at idx alone would place
+	// the read after stamps whose data it does not hold.
+	DescribeTable("Should read a late key with the new samples of an index that the "+
+		"read holds",
+		func(ctx SpecContext, step func(context.Context, *cesium.Iterator)) {
+			onTake := openHooked(ctx)
+			store(ctx, 10, idx)
+			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
+			iter := read(idx, other, data)
+			store(ctx, 10, otherIdx, other)
+			w := open(ctx, 30, idx, data)
+			committed := false
+			*onTake = func() {
+				defer GinkgoRecover()
+				commit(ctx, w, 30, idx, data)
+				committed = true
+			}
+			step(ctx, iter)
+			Expect(committed).To(BeTrue())
+			Expect(iter.Prev(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(4))
+			Expect(valuesOf(iter, data)).To(Equal([]int64{30, 31}))
+			Expect(valuesOf(iter, other)).To(Equal([]int64{10, 11}))
+			Expect(w.Close(ctx)).To(Succeed())
+		},
+		Entry("in a seek", func(ctx context.Context, iter *cesium.Iterator) {
+			Expect(iter.SeekLast(ctx)).To(BeTrue())
+		}),
+		Entry("in new bounds", func(_ context.Context, iter *cesium.Iterator) {
+			iter.SetBounds(telem.TimeRange{Start: 1, End: 100 * telem.SecondTS})
+		}),
+	)
+
+	DescribeTable("Should take a late key and its index together when a seek comes "+
+		"between the segments of their first write",
+		func(ctx SpecContext, frame func() telem.Frame[cesium.ChannelKey]) {
+			gate := newOpGateFS(xfs.NewMem())
+			db = mustOpenDBOnFS(ctx, gate)
+			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
+			store(ctx, 10, otherIdx, other)
+			iter := read(idx, data, other)
+			w := open(ctx, 10, idx, data)
+			seekInFirstWrite(ctx, gate, w, frame(), iter)
+			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(valuesOf(iter, other)).To(Equal([]int64{10, 11}))
+			Expect(iter.Value().Get(data).Len()).To(Equal(iter.Value().Get(idx).Len()))
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(2))
+			Expect(valuesOf(iter, data)).To(Equal([]int64{10, 11}))
+			Expect(w.Close(ctx)).To(Succeed())
+		},
+		Entry("with the index first", func() telem.Frame[cesium.ChannelKey] {
+			return telem.MultiFrame([]cesium.ChannelKey{idx, data}, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11), telem.NewSeriesV[int64](10, 11),
+			})
+		}),
+		Entry("with the data first", func() telem.Frame[cesium.ChannelKey] {
+			return telem.MultiFrame([]cesium.ChannelKey{data, idx}, []telem.Series{
+				telem.NewSeriesV[int64](10, 11), telem.NewSeriesSecondsTSV(10, 11),
+			})
+		}),
+	)
+
+	It("Should take a key and its index of a part together when a seek after the part "+
+		"comes between their new segments", func(ctx SpecContext) {
+		r := createPartRoot(ctx)
+		r.close(ctx)
+		gate := newOpGateFS(r.disk)
+		r.FS = gate
+		// The reopen drops the Reads of both keys, whose samples only the part holds.
+		r.open(ctx)
+		db = r.db
+		iter := DeferClose(MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{1, 2, 3},
+			Bounds: telem.TimeRange{
+				Start: 15 * telem.SecondTS,
+				End:   telem.TimeStampMax,
+			},
+		})))
+		w := open(ctx, 20, 1, 2)
+		seekInFirstWrite(ctx, gate, w, telem.MultiFrame(
+			[]cesium.ChannelKey{1, 2},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(20, 21), telem.NewSeriesV[int64](20, 21),
+			},
+		), iter)
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(iter.Value().Get(2).Len()).To(Equal(iter.Value().Get(1).Len()))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(iter.Value().Get(1).Len()).To(BeEquivalentTo(2))
+		Expect(valuesOf(iter, 2)).To(Equal([]int64{20, 21}))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
+
+	It("Should read a late key whose only sample is at the first stamp", func(
+		ctx SpecContext,
+	) {
+		iter := read(idx, data)
+		w := open(ctx, 0, idx, data)
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{telem.NewSeriesSecondsTSV(0), telem.NewSeriesV[int64](7)},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(1))
+		Expect(valuesOf(iter, data)).To(Equal([]int64{7}))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
+
 	It("Should read each late key in a read on more clocks than its open scans", func(
 		ctx SpecContext,
 	) {
@@ -199,6 +403,59 @@ var _ = Describe("Late keys of a read", func() {
 			Expect(iter.Value().Get(clock).Len()).To(BeEquivalentTo(2))
 		}
 	})
+
+	// A text of 96 bytes takes 100, so a chunk of 248 bytes holds two texts of one key,
+	// or one of each of two keys.
+	DescribeTable(
+		"Should cut the texts of each late key to the bytes beside a key that "+
+			"stays pending",
+		func(ctx SpecContext, span telem.TimeSpan) {
+			db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(31))
+			storeTexts := func(start telem.TimeStamp, key cesium.ChannelKey) {
+				GinkgoHelper()
+				clock := GenerateChannelKey()
+				text := strings.Repeat("a", 96)
+				Expect(write(ctx, db, start*telem.SecondTS, telem.MultiFrame(
+					[]cesium.ChannelKey{clock, key},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(start, start+1, start+2, start+3),
+						telem.NewSeriesV(text, text, text, text),
+					},
+				), withIndex(clock, key, telem.StringT)...)).To(Succeed())
+			}
+			never, first, second := GenerateChannelKey(), GenerateChannelKey(),
+				GenerateChannelKey()
+			store(ctx, 10, idx, data)
+			iter := read(never, second, data, first)
+			// chunks returns the samples of each key in each chunk that holds some.
+			chunks := func() map[cesium.ChannelKey][]int64 {
+				GinkgoHelper()
+				counts := make(map[cesium.ChannelKey][]int64)
+				Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				for MustSucceed(iter.NextChunks(ctx, span, func(fr cesium.Frame) error {
+					for _, key := range []cesium.ChannelKey{never, first, second, data} {
+						if n := fr.Get(key).Len(); n > 0 {
+							counts[key] = append(counts[key], n)
+						}
+					}
+					return nil
+				})) {
+				}
+				return counts
+			}
+			Expect(chunks()).To(Equal(map[cesium.ChannelKey][]int64{data: {2}}))
+			storeTexts(20, first)
+			Expect(chunks()).To(Equal(map[cesium.ChannelKey][]int64{
+				data: {2}, first: {2, 2},
+			}))
+			storeTexts(30, second)
+			Expect(chunks()).To(Equal(map[cesium.ChannelKey][]int64{
+				data: {2}, first: {1, 1, 1, 1}, second: {1, 1, 1, 1},
+			}))
+		},
+		Entry("in an auto span", cesium.AutoSpan),
+		Entry("in a fixed span", telem.TimeSpanMax),
+	)
 
 	It("Should read a key of a part that the first seek could not read from the next "+
 		"seek, with no write between them", func(ctx SpecContext) {

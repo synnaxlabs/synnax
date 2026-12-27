@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -41,14 +42,10 @@ using Selection = std::pair<synnax::icd::FieldKey, std::vector<std::int32_t>>;
 /// @brief Reader reads payloads, each one of several ICD messages of one format, into
 /// the channels of that message. It is not safe for concurrent use.
 ///
-/// The channels of a message on one index channel form a group, which takes one time
-/// per read. Its stored channels with no index channel form one more group for each
-/// selection of multiplexor values, since a payload holds only the fields that its
-/// values select. The time of a group comes from the first of: a bound field that
-/// writes its index channel, the time field of the message, or the time of arrival. A
-/// time field that writes an index channel times no group on another index channel. A
-/// group that holds only its index channel is no time group: its index channel takes
-/// the time as a plain series.
+/// A read gives the stored channels of a message one time: the value of the time field
+/// of the message, or else the time of arrival. These channels form one time group for
+/// each selection of multiplexor values, since a payload holds only the fields that its
+/// values select.
 class Reader {
 public:
     /// @brief Failure is a field that the last read could not decode.
@@ -70,10 +67,7 @@ public:
     /// @brief Drop is a group whose samples the last read dropped, because the time
     /// that its field gave was at or before the last one the reader wrote for it.
     struct Drop {
-        /// @brief channel is the index channel of the group, or 0 when it has none.
-        synnax::channel::Key channel = 0;
-        /// @brief name names the field that gives the time of the group: the index
-        /// channel that it writes, or else the time field.
+        /// @brief name names the time field of the message of the group.
         std::string name;
         /// @brief stalled is the time from the read that wrote the last sample of the
         /// group to the read that dropped this one, by their received times.
@@ -89,33 +83,23 @@ public:
     };
 
 private:
-    /// @brief Group is the channels of a message that take one time.
+    /// @brief Group is the stored channels of a message that a payload holds together.
     struct Group {
-        /// @brief index is the index channel, or 0 for channels that have none.
-        synnax::channel::Key index = 0;
-        /// @brief selection selects the fields of a group with no index channel, or is
-        /// nothing when each payload holds them or the group has an index channel.
+        /// @brief selection selects the fields of the group, or is nothing when each
+        /// payload holds them.
         std::optional<Selection> selection;
-        /// @brief field is the position in the codec bindings of the field that gives
-        /// the time, or nothing when the group takes the arrival time.
-        std::optional<std::size_t> field;
         /// @brief time_group is the position of the group in the time groups of the
-        /// writer, or nothing when the group holds only its index channel, which takes
-        /// the time as a plain series.
-        std::optional<std::uint32_t> time_group;
-        /// @brief channels holds the data channels of the group, in binding order.
+        /// writer.
+        std::uint32_t time_group = 0;
+        /// @brief channels holds the channels of the group, in binding order.
         std::vector<synnax::channel::Key> channels;
-        /// @brief name is how a stall warning names the group: its index channel when
-        /// a field writes it, or else the time field.
-        std::string name;
-        /// @brief last is the last time that field gave, or nothing when it gave none
-        /// since the reader was created or reset.
+        /// @brief last is the last time that the reader wrote for the group, or nothing
+        /// when it wrote none since it was created or reset.
         std::optional<x::telem::Timestamp> last;
         /// @brief written is the received time of the read that wrote last.
         x::telem::Timestamp written;
-        /// @brief position is the position of the time of the group in the frame of
-        /// the last read: in its times for a time group, or else in its series. A
-        /// read checks it before it scans the frame.
+        /// @brief position is the position of the time of the group in the times of
+        /// the frame of the last read, which a read checks before it scans the frame.
         std::size_t position = 0;
     };
     struct Message {
@@ -124,13 +108,14 @@ private:
         std::vector<synnax::channel::Key> channels;
         /// @brief fields holds how a failure names the field of each codec binding.
         std::vector<std::string> fields;
-        /// @brief members holds the position in groups of the group whose data
-        /// channel each codec binding writes, or nothing for a virtual channel or a
-        /// time only.
+        /// @brief members holds the position in groups of the group whose channel each
+        /// codec binding writes, or nothing for a virtual channel or no channel.
         std::vector<std::optional<std::size_t>> members;
-        /// @brief times_only is true for a codec binding whose value is only a time:
-        /// one that writes an index channel, or a time field with no channel.
-        std::vector<bool> times_only;
+        /// @brief time is the position in the codec bindings of the field that gives
+        /// the time, or nothing when the message takes the arrival time.
+        std::optional<std::size_t> time;
+        /// @brief time_name is the name of the time field.
+        std::string time_name;
         /// @brief groups holds the groups of the message, in binding order.
         std::vector<Group> groups;
         /// @brief positions holds the position of the series of each binding in the
@@ -184,47 +169,47 @@ public:
     /// @param enumerations the enumerations that the fields of sources link.
     /// @param first_group the position in the time groups of the writer of the first
     /// group of the reader, for a writer that also takes the groups of other readers.
+    /// @param replies the positions of the messages with no identifier, prefix, or
+    /// match rule that a request names as its reply. Two or more such messages must
+    /// each be in replies, and then a payload that no rule claims reads as the reply
+    /// that read takes, or as no message.
     /// @returns CONFIGURATION_ERROR when an ICD has no message that a read names, two
     /// reads name one message, two messages have different formats, a message binds no
     /// fields, channels has no channel that a binding names, the time field is not a
-    /// timestamp field of its message or takes a constant default, a field that writes
-    /// an index channel takes a constant default, two bindings or two messages write
-    /// to one channel (an index channel included), different multiplexor values
-    /// select two fields on one index channel, or the decoder rejects the messages.
+    /// timestamp field of its message or takes a constant default, two bindings or two
+    /// messages write to one channel, or the decoder rejects the messages.
     static std::pair<Reader, x::errors::Error> create(
         const std::vector<Source> &sources,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
         const codec::Enumerations &enumerations,
-        std::uint32_t first_group = 0
+        std::uint32_t first_group = 0,
+        const std::set<std::size_t> &replies = {}
     );
 
-    /// @brief returns each channel that the reader writes as a series, in binding
-    /// order: each data channel, and each index channel that times no group.
+    /// @brief returns each channel that the reader writes, in binding order.
     [[nodiscard]] std::vector<synnax::channel::Key> channels() const;
 
-    /// @brief returns the data channels of each time group of the reader, in the order
+    /// @brief returns the channels of each time group of the reader, in the order
     /// of their positions from first_group on. A writer takes them as its time groups.
     [[nodiscard]] std::vector<std::vector<synnax::channel::Key>> time_groups() const;
-
-    /// @brief returns the index channel of each time group that has one, in the order
-    /// of the groups. The Core stores the time of a group under its index channel, so
-    /// a writer opens on these beside channels, in no group.
-    [[nodiscard]] std::vector<synnax::channel::Key> indexes() const;
 
     /// @brief reads payload as the message it belongs to, and adds one sample for each
     /// channel of that message to fr, and one time for each of its groups. A group
     /// takes no sample when the multiplexors of payload select none of its fields,
     /// when the decoder cannot decode one of its fields, or when the decoder cannot
-    /// decode the field that gives its time. A virtual channel whose field the decoder
-    /// cannot decode takes no sample. failures lists the fields that the decoder could
-    /// not decode. A group whose time comes from a field also takes no sample when the
-    /// time is at or before the last one the reader wrote for it, because the Core
-    /// rejects an index that does not strictly increase. drops lists these groups.
+    /// decode the time field. A virtual channel whose field the decoder cannot decode
+    /// takes no sample. failures lists the fields that the decoder could not decode. A
+    /// group whose time comes from a field also takes no sample when the time is at or
+    /// before the last one the reader wrote for it, because the Core rejects times that
+    /// do not strictly increase. drops lists these groups.
     /// @param cap the capacity of each series and time that read adds to fr. A series
     /// or a time that fr already holds takes the sample instead, and must have room
     /// for it.
     /// @param nan_filled true when a field on a float channel that the decoder cannot
     /// decode takes NaN, which keeps its group.
+    /// @param reply the position of the message that a payload that no identifier,
+    /// prefix, or match rule claims reads as, in place of the one message with no
+    /// rule: the reply with no rule of the request that waits, or nothing.
     /// @returns the position of the message that payload matches among the reads of
     /// all sources, in order, or nothing, adding nothing, when it matches no message.
     /// @returns VALIDATION, adding nothing, when the decoder cannot decode payload. The
@@ -235,7 +220,8 @@ public:
         x::telem::Timestamp received,
         x::telem::Frame &fr,
         std::size_t cap = 1,
-        bool nan_filled = false
+        bool nan_filled = false,
+        std::optional<std::size_t> reply = std::nullopt
     );
 
     /// @brief reads the payload of a CAN frame as the message whose CAN identifier
@@ -266,8 +252,8 @@ public:
     [[nodiscard]] const std::vector<Drop> &drops() const { return this->dropped; }
 
     /// @brief describes the drops of the last read whose time has not increased for
-    /// delay or more, as the text of a warning that names each index channel or time
-    /// field once. Empty when there are none.
+    /// delay or more, as the text of a warning that names each time field once. Empty
+    /// when there are none.
     [[nodiscard]] std::string
     stall_warning(x::telem::TimeSpan delay = STALL_WARNING_DELAY) const;
 

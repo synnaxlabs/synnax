@@ -12,7 +12,10 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -75,6 +78,41 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	db := DeferCloseContext(openDBOnFS(ctx, fs, opts...))
 	StartRun(db.Run)
 	return db
+}
+
+// errorLog holds the errors that a DB sends to its error handler.
+type errorLog struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+// handler returns the option that sends the errors of a DB to l.
+func (l *errorLog) handler() cesium.Option {
+	return cesium.WithErrorHandler(func(err error) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.errs = append(l.errs, err)
+	})
+}
+
+// sent returns the errors that the DB sent to l.
+func (l *errorLog) sent() []error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.errs)
+}
+
+// openReported opens a database on fs and returns it with the errors that the open
+// sent.
+func openReported(
+	ctx context.Context,
+	fs fs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, []error) {
+	GinkgoHelper()
+	var errs errorLog
+	db := openDBOnFS(ctx, fs, append(opts, errs.handler())...)
+	return db, errs.sent()
 }
 
 // awaitSwitchArmed waits until a DB that clock times arms the timer of its log switch,
@@ -155,6 +193,42 @@ func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 		return nil
 	}
 	return set.New(keys...).Contains
+}
+
+// sampleSize returns the size of the samples that db stores.
+func sampleSize(db *cesium.DB) (size telem.Size) {
+	GinkgoHelper()
+	for _, key := range MustSucceed(db.Keys()) {
+		size += key.Size
+	}
+	return size
+}
+
+// segmentFiles returns the size of each segment file of key in fs, by name.
+func segmentFiles(fs fs.FS, key cesium.ChannelKey) map[string]int64 {
+	GinkgoHelper()
+	sizes := make(map[string]int64)
+	for _, info := range MustSucceed(fs.List(channelKeyToPath(key))) {
+		if strings.HasSuffix(info.Name(), ".seg") {
+			sizes[info.Name()] = info.Size()
+		}
+	}
+	return sizes
+}
+
+// readValues returns every sample of key in db.
+func readValues[T telem.Sample](
+	ctx context.Context,
+	db *cesium.DB,
+	key cesium.ChannelKey,
+) []T {
+	GinkgoHelper()
+	series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
+	values := make([]T, 0, len(series))
+	for _, s := range series {
+		values = append(values, s.Unmarshal[T]()...)
+	}
+	return values
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }

@@ -89,19 +89,15 @@ select a message that has a cycle time, the Console sets **Period** to the cycle
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel, its index, and the ICD
-first.
+Python does not create channels. Create the command channel and the ICD first.
 
 ```python
 import synnax as sy
 from synnax import websocket
 
 server = client.websocket.servers.retrieve(name="Controller")
-time = client.channels.create(
-    name="setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 setpoint_cmd = client.channels.create(
-    name="setpoint_cmd", index=time.key, data_type=sy.DataType.FLOAT64
+    name="setpoint_cmd", data_type=sy.DataType.FLOAT64
 )
 
 # Sends objects such as {"setpoint": 37.25}.
@@ -139,8 +135,7 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel, its index, and the ICD
-first.
+TypeScript does not create channels. Create the command channel and the ICD first.
 
 ```typescript
 import { icd, websocket } from "@synnaxlabs/client";
@@ -148,14 +143,8 @@ import { icd, websocket } from "@synnaxlabs/client";
 const [server] = await client.websocket.servers.retrieve({
   where: { name: { eq: "Controller" } },
 });
-const time = await client.channels.create({
-  name: "setpoint_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const setpointCmd = await client.channels.create({
   name: "setpoint_cmd",
-  index: time.key,
   dataType: "float64",
 });
 

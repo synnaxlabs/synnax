@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/channel";
 
-const createPayload = (fields: Partial<channel.Payload>): channel.Payload =>
+const createPayload = (fields: Partial<channel.Payload> = {}): channel.Payload =>
   channel.payloadZ.parse({
     key: 2,
     name: "pressure",
@@ -25,7 +25,6 @@ const TIME = createPayload({
   key: 1,
   name: "time",
   dataType: DataType.TIMESTAMP,
-  isIndex: true,
 });
 
 const factsOf = (container: HTMLElement): string | null | undefined =>
@@ -33,14 +32,12 @@ const factsOf = (container: HTMLElement): string | null | undefined =>
 
 describe("Channel.HaulPreview", () => {
   it("should show the name and the data type of a stored channel", () => {
-    const { container } = render(
-      <Channel.HaulPreview channel={createPayload({ index: 1 })} />,
-    );
+    const { container } = render(<Channel.HaulPreview channel={createPayload()} />);
     expect(screen.getByText("pressure")).toBeDefined();
     expect(factsOf(container)).toBe("float64");
   });
 
-  it("should show an index channel as a timestamp channel", () => {
+  it("should show the data type of a timestamp channel", () => {
     const { container } = render(<Channel.HaulPreview channel={TIME} />);
     expect(factsOf(container)).toBe("Timestamp");
   });

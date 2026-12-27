@@ -46,7 +46,6 @@ const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("plot_ch"),
     dataType: DataType.TIMESTAMP,
-    isIndex: true,
   });
 
 // renderLinesTab renders the lines tab of a plot of a new index channel against x, a
@@ -104,7 +103,7 @@ describe("lineplot/toolbar/Lines", () => {
     const input = await screen.findByDisplayValue(ch.name);
     fireEvent.change(input, { target: { value: "My Line" } });
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.label).toBe("My Line");
     });
   });
@@ -118,7 +117,7 @@ describe("lineplot/toolbar/Lines", () => {
     expect(await screen.findByDisplayValue(ch.name)).toBeDefined();
     expect(queryIconButton(result.container, "sync")).toBeNull();
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.label).toBeUndefined();
     });
   });
@@ -128,7 +127,7 @@ describe("lineplot/toolbar/Lines", () => {
     fireEvent.click(await findDialogTriggerByText("Min/max"));
     fireEvent.click(await screen.findByText("Average"));
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.aggregation).toBe("average");
     });
   });
@@ -156,7 +155,7 @@ describe("lineplot/toolbar/Lines", () => {
     fireEvent.change(input, { target: { value: "5" } });
     fireEvent.blur(input);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.strokeWidth).toBe(5);
     });
   });
@@ -170,7 +169,7 @@ describe("lineplot/toolbar/Lines", () => {
     await waitFor(() => expect(input).toHaveProperty("value", "3"));
     release();
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.strokeWidth).toBe(3);
     });
   });
@@ -196,7 +195,7 @@ describe("lineplot/toolbar/Lines", () => {
     await screen.findByText("Min/max");
     await pickNamedColor(result.container, series[2].name);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.color).toEqual({
         type: "named",
         key: series[2].key,
@@ -209,7 +208,7 @@ describe("lineplot/toolbar/Lines", () => {
     fireEvent.click(await findDialogTriggerByText("Medium detail"));
     fireEvent.click(await screen.findByText("High"));
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.detail).toBe("high");
     });
   });

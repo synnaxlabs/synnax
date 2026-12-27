@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, type dimensions, direction, location, xy } from "@synnaxlabs/x";
+import { array, box, type dimensions, direction, location, xy } from "@synnaxlabs/x";
 
 import {
   canHold,
@@ -45,6 +45,12 @@ const along = (
   return start + (length - own) / 2;
 };
 
+// A stack beside the body lines up on its edge that faces the body.
+const FACING: Partial<Record<location.Location, schematic.SideAlign>> = {
+  left: "end",
+  right: "start",
+};
+
 /**
  * locate returns the box of each item on a side of the body, by the key of the item.
  * An item with no size takes no place.
@@ -75,11 +81,6 @@ export const locate = (
   if (side === "right") start.x = box.right(body) + offset;
   if (side === "top") start.y = box.top(body) - offset - total.y;
   if (side === "bottom") start.y = box.bottom(body) + offset;
-  // A stack beside the body lines up on its edge that faces the body.
-  const FACING: Partial<Record<location.Location, schematic.SideAlign>> = {
-    left: "end",
-    right: "start",
-  };
   const lineUp = dir === "x" ? "center" : (FACING[side] ?? align);
   let at = start[dir];
   shown.forEach(({ itemKey, size }) => {
@@ -121,7 +122,7 @@ export const spots = <I extends Placeable>(
     .flatMap(({ items }) => items)
     .find(({ item }) => item.itemKey === itemKey);
   if (held == null) return [];
-  const entry = { item: held.item, nudge: { x: 0, y: 0 } };
+  const entry = { item: held.item, nudge: xy.ZERO };
   const found: Spot<I>[] = [];
   LOCATIONS.forEach((loc) => {
     if (!canHold(itemKey, loc, allowCenter)) return;
@@ -179,13 +180,5 @@ export const nearest = <I extends Placeable>(
   held: box.Box,
 ): Spot<I> | undefined => {
   const middle = box.center(held);
-  let best: Spot<I> | undefined;
-  let least = Infinity;
-  all.forEach((spot) => {
-    const far = xy.distance(box.center(spot.box), middle);
-    if (far >= least) return;
-    least = far;
-    best = spot;
-  });
-  return best;
+  return array.minBy(all, (spot) => xy.distance(box.center(spot.box), middle));
 };
