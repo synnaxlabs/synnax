@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -54,13 +55,22 @@ const (
 	maxPeriod = 40 * time.Millisecond
 )
 
-// maxUnconfirmedBytes is the byte bound, from FAST_BOUND_KIB when set.
-var maxUnconfirmedBytes = func() int {
+// maxLoneBytes is the byte bound of a writer while the writers together hold less than
+// shareBytes, from FAST_BOUND_KIB when set. Past shareBytes, the bound is sharedBytes.
+var maxLoneBytes = func() int {
 	if kib, err := strconv.Atoi(os.Getenv("FAST_BOUND_KIB")); err == nil {
 		return kib << 10
 	}
 	return 512 << 10
 }()
+
+const (
+	sharedBytes = 512 << 10
+	shareBytes  = 256 << 20 / 16
+)
+
+// heldSent counts the bytes that all writers sent and did not commit.
+var heldSent atomic.Int64
 
 // shape returns the time between two frames of a writer and the samples in each.
 func (c driverCase) shape() (period time.Duration, samples int) {
@@ -157,6 +167,7 @@ func (w *fastWriter) run(begin time.Time) error {
 	confirmed, unconfirmed := begin, 0
 	commit := func() error {
 		err := w.commit()
+		heldSent.Add(-int64(unconfirmed * w.samples * sampleBytes))
 		confirmed, unconfirmed = time.Now(), 0
 		return err
 	}
@@ -185,9 +196,11 @@ func (w *fastWriter) run(begin time.Time) error {
 				return err
 			}
 			unconfirmed++
+			heldSent.Add(int64(w.samples * sampleBytes))
 			bytes := unconfirmed * w.samples * sampleBytes
 			full := unconfirmed >= maxUnconfirmed ||
-				(bytes >= maxUnconfirmedBytes && unconfirmed >= minUnconfirmed)
+				(bytes >= maxLoneBytes && unconfirmed >= minUnconfirmed) ||
+				(bytes >= sharedBytes && heldSent.Load() >= shareBytes)
 			if !full && (j < end-1 || time.Since(confirmed) < commitInterval) {
 				continue
 			}
@@ -202,6 +215,7 @@ func (w *fastWriter) run(begin time.Time) error {
 
 func benchDriverFast(b *testing.B, c driverCase) {
 	b.Helper()
+	heldSent.Store(0)
 	dist := openFastNode(b)
 	writers := c.writers
 	period, samples := c.shape()
