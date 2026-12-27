@@ -90,6 +90,13 @@
 - A device tree item is one line: the logo, the name, and the location at the right end.
   The location gives up its width first, down to its telling part, and then the name
   fades. Two lines were rejected for the tree.
+- A device opens to the channels that tasks use on it, in port order. Each line is the
+  port in a 7 rem column, the name, and the newest value at the right end, and it has
+  the menu and the drag of the channel tree. A channel on several ports shows a count
+  ("2 ports"), and a disabled port is dim. An address longer than a port, such as a node
+  ID, sits after the name and shows only when 12 rem of it fits. A narrow line gives up
+  the address, then the value, then the end of the name. A tooltip gives only what the
+  line leaves out: each port of a count, a long address, or that the port is disabled.
 - A device select item is two lines in 48 px: the name, then the location 3 px below it,
   with the status dot at the right. It has no logo, because the select lists one make
   and the closed select shows the logo.

@@ -13,3 +13,4 @@ export { MoveToFolder } from "@/platform/channel/MoveToFolder";
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
 export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";
+export { Value, Values } from "@/platform/channel/Values";

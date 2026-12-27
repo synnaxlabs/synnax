@@ -7,24 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/channel/Values.css";
+
 import { type channel, DataType, framer, TimeStamp } from "@synnaxlabs/client";
-import { List } from "@synnaxlabs/lyra/list";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
+import { context } from "@synnaxlabs/lyra/context";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Synnax } from "@synnaxlabs/pluto";
-import { errors, notation, type TelemValue, TimeSpan, unique } from "@synnaxlabs/x";
+import {
+  type destructor,
+  errors,
+  notation,
+  type TelemValue,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
 
-import {
-  type Entry,
-  type EntryKey,
-  isHeadingKey,
-} from "@/feature/channel/explorer/groups";
 import { CSS } from "@/platform/css";
-import { Session } from "@/session";
 
 const INTERVAL = TimeSpan.SECOND;
 
@@ -40,15 +41,52 @@ interface Sample {
 }
 
 const { Context, useEntry } = Store.createEntries<Sample, channel.Key>(
-  "ChannelExplorer.Values",
+  "Channel.Values",
   (a, b) => a.text === b.text && a.at?.valueOf() === b.at?.valueOf(),
 );
+
+interface Line {
+  key: channel.Key;
+  calculated: boolean;
+}
+
+/** The lines on screen that show a value. */
+class Lines {
+  private readonly lines = new Set<Line>();
+  private readonly listeners = new Set<() => void>();
+
+  /** Adds a line until the returned function removes it. */
+  readonly add = (line: Line): destructor.Destructor => {
+    const shown = this.get().some(({ key }) => key === line.key);
+    this.lines.add(line);
+    if (!shown) this.listeners.forEach((listener) => listener());
+    return () => this.lines.delete(line);
+  };
+
+  /** Calls the listener each time a channel that had no line gets one. */
+  onAdd(listener: () => void): destructor.Destructor {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Returns the channels of the lines. One channel can have several lines. */
+  get(): Line[] {
+    return [...new Map([...this.lines].map((line) => [line.key, line])).values()];
+  }
+}
+
+const [LinesContext, useLines] = context.create<Pick<Lines, "add">>({
+  displayName: "Channel.LinesContext",
+  providerName: "Channel.Values",
+});
 
 // One sample of these can be large, and none reads as text on a line.
 const UNREADABLE = [DataType.BYTES, DataType.VIDEO];
 
+type Readable = Pick<channel.Channel, "key" | "virtual" | "calculated" | "dataType">;
+
 /** @returns whether the Core can answer with a newest sample that a line can show. */
-const hasValue = ({ virtual, calculated, dataType }: channel.Channel): boolean =>
+const hasValue = ({ virtual, calculated, dataType }: Readable): boolean =>
   (!virtual || calculated) && !UNREADABLE.some((d) => d.equals(dataType));
 
 /** @returns the fraction digits that keep a number near four digits long. */
@@ -73,58 +111,47 @@ interface Read {
 }
 
 /**
- * @returns the reads that cover the channels. A calculation that does not compile fails
+ * @returns the reads that cover the lines. A calculation that does not compile fails
  * its whole read, so each calculated channel has a read of its own.
  */
-const createReads = (channels: channel.Channel[]): Read[] => {
-  const stored = channels.filter(({ calculated }) => !calculated);
-  const alone = channels.filter(({ calculated }) => calculated);
+const createReads = (lines: Line[]): Read[] => {
+  const stored = lines.filter(({ calculated }) => !calculated);
+  const alone = lines.filter(({ calculated }) => calculated);
   const reads = alone.map(({ key }) => ({ keys: [key], calculated: true }));
   if (stored.length === 0) return reads;
   return [{ keys: stored.map(({ key }) => key), calculated: false }, ...reads];
 };
 
+export interface ValuesProps extends PropsWithChildren {
+  /** Whether the user can see the surface. A hidden one reads nothing. */
+  visible: boolean;
+}
+
 /**
- * Reads the newest sample of each channel on screen about once a second, while the tab
- * shows. The read costs the same at every sample rate.
+ * Reads the newest sample of each channel that has a {@link Value} on screen, about
+ * once a second. The read costs the same at every sample rate.
  */
-export const Provider = ({ children }: PropsWithChildren): ReactElement => {
+export const Values = ({ visible, children }: ValuesProps): ReactElement => {
   const client = Synnax.use();
   const { variant, details } = Synnax.useConnectionStatus();
   const { clockSkew } = details;
-  const visible = Session.Panel.useSelectIsTabVisible();
-  const { items, getItem } = List.useData<EntryKey, Entry>();
-  const channels = items.flatMap(({ key }) => {
-    if (isHeadingKey(key)) return [];
-    const entry = getItem?.(key);
-    return entry != null && "channel" in entry && hasValue(entry.channel)
-      ? [entry.channel]
-      : [];
-  });
-  // A channel that several tasks use can have several lines on screen.
-  const shown = unique.by(channels, ({ key }) => key);
-  const readable = new Set(
-    Access.useRetrievable(shown.map(({ key }) => framer.resourceID(String(key)))).map(
-      ({ key }) => key,
-    ),
-  );
+  const [lines] = useState(() => new Lines());
   const [samples, setSamples] = useState<ReadonlyMap<channel.Key, Sample>>(
     () => new Map(),
   );
-  // A scroll that changes no channel leaves the reads alone.
-  const reads = useMemoDeepEqual(
-    createReads(shown.filter(({ key }) => readable.has(String(key)))),
-  );
   const live = visible && variant === "success";
   useEffect(() => {
-    if (client == null || !live || reads.length === 0) return;
-    let stopped = false;
+    if (client == null || !live) return;
+    // The newest read. A line that shows while a read is in flight starts another.
+    let turn = 0;
     let timer: ReturnType<typeof setTimeout>;
-    const read = async (): Promise<void> => {
+    const read = async (own: number): Promise<void> => {
+      const reads = createReads(lines.get());
+      if (reads.length === 0) return;
       const answers = await Promise.allSettled(
         reads.map(async ({ keys }) => await client.readLatest(keys, 1)),
       );
-      if (stopped) return;
+      if (own !== turn) return;
       const next = new Map<channel.Key, Sample>();
       const now = TimeStamp.now();
       answers.forEach((answer, i) => {
@@ -145,31 +172,55 @@ export const Provider = ({ children }: PropsWithChildren): ReactElement => {
         });
       });
       setSamples(next);
-      timer = setTimeout(() => void read(), INTERVAL.milliseconds);
+      schedule(INTERVAL);
     };
-    timer = setTimeout(() => void read(), SETTLE.milliseconds);
+    const schedule = (after: TimeSpan): void => {
+      clearTimeout(timer);
+      turn += 1;
+      const own = turn;
+      timer = setTimeout(() => void read(own), after.milliseconds);
+    };
+    const stop = lines.onAdd(() => schedule(SETTLE));
+    schedule(SETTLE);
     return () => {
-      stopped = true;
+      stop();
+      turn += 1;
       clearTimeout(timer);
     };
-  }, [client, live, reads, clockSkew.valueOf()]);
-  return <Context value={samples}>{children}</Context>;
+  }, [client, live, lines, clockSkew.valueOf()]);
+  return (
+    <LinesContext value={lines}>
+      <Context value={samples}>{children}</Context>
+    </LinesContext>
+  );
 };
 
-interface ValueProps {
-  channel: channel.Key;
+export interface ValueProps {
+  channel: Readable;
+  className?: string;
 }
 
-/** The newest value of a channel. An old one is dim, and its tooltip gives its age. */
-export const Value = ({ channel }: ValueProps): ReactElement => {
-  const sample = useEntry(channel);
+/**
+ * The newest value of a channel, which {@link Values} above it reads. An old one is
+ * dim, and its tooltip gives its age.
+ */
+export const Value = ({ channel: ch, className }: ValueProps): ReactElement => {
+  const { key, calculated } = ch;
+  const { add } = useLines("Channel.Value");
+  const granted = Access.useRetrieveGranted(framer.resourceID(String(key)));
+  const readable = granted && hasValue(ch);
+  useEffect(
+    () => (readable ? add({ key, calculated }) : undefined),
+    [add, readable, key, calculated],
+  );
+  const sample = useEntry(key);
   const at = sample?.at;
   const text = (
     <Text.Text
       level="small"
       color={at == null ? 11 : 8}
       overflow="fade"
-      className={CSS.BE("channel-explorer", "value")}
+      className={CSS.cls(CSS.B("channel-value"), className)}
     >
       {sample?.text}
     </Text.Text>

@@ -25,7 +25,7 @@ import {
   type EntryKey,
   type Line as LineEntry,
 } from "@/feature/channel/explorer/groups";
-import { Value } from "@/feature/channel/explorer/Values";
+import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
@@ -164,7 +164,7 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
       <Uses itemKey={key} channel={ch} />
       {grouping !== "task" && <Sources places={places} highlight={highlight} />}
       <Places places={places} short={grouping === "device"} highlight={highlight} />
-      <Value channel={ch.key} />
+      <Channel.Value channel={ch} className={CSS.BE(B, "value")} />
     </Select.Item>
   );
 };
