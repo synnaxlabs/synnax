@@ -305,6 +305,13 @@ too.
   output comes from the reverse coefficients: a line when they are one, and else a table
   of 1,000 points across the range. Each command in the range still gives the same
   volts.
+- **Unfinished curves**: 0.62.1 stores a curve that gives no value, because the task
+  form saves each edit: a table with no points, a polynomial with no coefficients, a map
+  with two equal readings, or an output polynomial with no reverse coefficients. The
+  step puts the points of a table in order of reading. If the curve still breaks the
+  rules in 3.1, the step makes no record, disables the input or output, and logs the
+  task and the channel. So the upgrade never fails on such a curve, and no channel of
+  scaled values gets a raw reading.
 - **What a user can see**: An NI map no longer stops at its ends, and a scaled integer
   channel on a LabJack no longer cuts its slope. Any other change is a rounding error,
   or the step of a table of 1,000 points. The release notes say so.
@@ -327,11 +334,12 @@ scale would not clear a tare.
 
 - **Specs**: Shared test values for each curve cover its ends, NaN, an inverse, and a
   curve that falls. The migration specs start from data of 0.62.1: each curve on NI,
-  LabJack, and EtherCAT, a curve that falls with a range, each bridge type, two scales
-  on one input, an output whose two lists of coefficients disagree, and an old task
-  file. Phase 2 scales a reading of 2.5 V into an integer channel. Phase 7 restarts a
-  Driver in the middle of a tare, fails the write of a second tare, moves a tared
-  channel to another port, and fails a deploy that brings a new curve.
+  LabJack, and EtherCAT, each unfinished curve, a table out of order, a curve that falls
+  with a range, each bridge type, two scales on one input, an output whose two lists of
+  coefficients disagree, and an old task file. Phase 2 scales a reading of 2.5 V into an
+  integer channel. Phase 7 restarts a Driver in the middle of a tare, fails the write of
+  a second tare, moves a tared channel to another port, and fails a deploy that brings a
+  new curve.
 - **Hardware**: Phases 3, 4, and 5 pass on the NI station first. Phase 5 also shows that
   a command past the range never gives more volts than it does on `main`, since a map no
   longer stops at its ends.
