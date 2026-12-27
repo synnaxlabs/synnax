@@ -830,8 +830,7 @@ var _ = Describe("Copier", func() {
 
 		Describe("auto start", func() {
 			// createRead makes a task that reads dev, in the project p or in Global
-			// when
-			// p is nil.
+			// when p is nil.
 			createRead := func(
 				ctx SpecContext,
 				on core,

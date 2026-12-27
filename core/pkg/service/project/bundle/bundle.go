@@ -164,11 +164,9 @@ const (
 // paths, and the ID of each record and folder that they show, so that the caller can
 // enforce access on them. The files are a tree of that project with each global record
 // that it uses, and Decode reads them. A channel that readable refuses keeps its key in
-// a
-// file. A file leaves out each other link that no path can name, such as the tab of a
+// a file. A file leaves out each other link that no path can name, such as the tab of a
 // panel with a record of another project. Export returns query.ErrNotFound if no
-// project
-// has key.
+// project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -358,8 +356,7 @@ func (s *Service) decodeMembers(
 // gets a free one, but a taken Arc name is an error. A tree also makes the tasks, the
 // Arcs, and each global item that is not on this Core. Its Arcs get no task, so none
 // can start before a person deploys it. Import stores a status that lists each link of
-// a
-// tree that it left empty, and one that lists each Arc to deploy.
+// a tree that it left empty, and one that lists each Arc to deploy.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
