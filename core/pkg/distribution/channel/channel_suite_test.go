@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -34,17 +33,10 @@ func TestChannel(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-var (
-	errDiskFull = errors.New("disk full")
-	// stored and free are new channels with a key of a Core and a free key.
-	stored = channel.Channel{Name: "stored", DataType: telem.TimestampT}
-	free   = channel.Channel{
-		RawKey:   channel.FreeKey,
-		Name:     "free",
-		DataType: telem.Float32T,
-		Virtual:  true,
-	}
-)
+// stored and free ask allocate for a key of a Core and for a free key.
+const stored, free = false, true
+
+var errDiskFull = errors.New("disk full")
 
 // faultKV counts the Sets that reach the store, holds each Set while a hold is on, and
 // fails each Set while failing is true.
@@ -113,11 +105,9 @@ func openService(
 }
 
 // allocate returns the key that svc gives a new channel.
-func allocate(
-	ctx context.Context,
-	svc *channel.Service,
-	ch channel.Channel,
-) channel.Key {
+func allocate(ctx context.Context, svc *channel.Service, free bool) channel.Key {
 	GinkgoHelper()
-	return MustSucceed(svc.Allocate(ctx, []channel.Channel{ch}))[0].Key()
+	keys := MustSucceed(svc.Allocate(ctx, 1, free))
+	Expect(keys).To(HaveLen(1))
+	return keys[0]
 }

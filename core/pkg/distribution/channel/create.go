@@ -9,52 +9,28 @@
 
 package channel
 
-import (
-	"context"
-	"slices"
+import "context"
 
-	"github.com/samber/lo"
-)
-
-// Allocate gives a key to each of channels whose key is not Assigned, and returns the
-// channels in the same order. A channel with FreeKey gets the key of a free channel.
-// Every other key comes from the counter that also gives the clock keys, so no key is
-// both a channel and a clock. It creates no storage channels.
-func (s *Service) Allocate(ctx context.Context, channels []Channel) ([]Channel, error) {
-	out := slices.Clone(channels)
-	if err := assignKeys(ctx, s.keyCounter, 0, 0, out); err != nil {
-		return nil, err
-	}
-	if err := assignKeys(ctx, s.freeCounter, FreeKey, FreeKey, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// assignKeys gives each of channels with the key asked the next key of c, counted from
-// base.
-func assignKeys(
-	ctx context.Context,
-	c *counter,
-	asked, base Key,
-	channels []Channel,
-) error {
-	n := lo.CountBy(channels, func(ch Channel) bool { return ch.RawKey == asked })
+// Allocate returns the keys of n new channels, in rising order: keys of free channels
+// when free is true. Every other key comes from the counter that also gives the clock
+// keys, so no key is both a channel and a clock. It creates no storage channels.
+func (s *Service) Allocate(ctx context.Context, n int, free bool) (Keys, error) {
 	if n == 0 {
-		return nil
+		return nil, nil
+	}
+	c, base := s.keyCounter, Key(0)
+	if free {
+		c, base = s.freeCounter, FreeKey
 	}
 	last, err := c.add(ctx, int64(n))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	next := base + Key(last) - Key(n)
-	for i := range channels {
-		if channels[i].RawKey == asked {
-			next++
-			channels[i].RawKey = next
-		}
+	keys := make(Keys, n)
+	for i := range keys {
+		keys[i] = base + Key(last) - Key(n-1-i)
 	}
-	return nil
+	return keys, nil
 }
 
 // Reserve raises the counters, so that no later Allocate or ClockLease gives a key at

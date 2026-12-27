@@ -16,7 +16,6 @@ import (
 	"strings"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -278,31 +277,19 @@ func (s *Service) channelPaths(
 	snap gorp.Snapshot,
 	edits ...channelEdit,
 ) (*changes, error) {
-	folders := make(map[group.Key]place)
-	at := func(ch channel.Channel) (place, error) {
-		if ch.Group == nil {
-			return place{project: lo.FromPtr(ch.Project), path: ch.Name}, nil
-		}
-		folder, ok := folders[*ch.Group]
-		if !ok {
-			var err error
-			if folder, err = folderPlace(ctx, snap, *ch.Group); err != nil {
-				return place{}, err
-			}
-			folders[*ch.Group] = folder
-		}
-		return folder.in(ch.Name), nil
-	}
-	c := &changes{channels: make(map[channel.Key]placeMove, len(edits))}
+	ends := make([]channel.Channel, 0, 2*len(edits))
 	for _, e := range edits {
-		from, err := at(e.prev)
-		if err != nil {
-			return nil, err
-		}
-		to, err := at(e.next)
-		if err != nil {
-			return nil, err
-		}
+		ends = append(ends, e.prev, e.next)
+	}
+	paths, err := channel.Paths(ctx, snap, ends)
+	if err != nil {
+		return nil, err
+	}
+	texts := channel.PathTexts(paths)
+	c := &changes{channels: make(map[channel.Key]placeMove, len(edits))}
+	for i, e := range edits {
+		from := place{project: paths[2*i].Project, path: texts[2*i]}
+		to := place{project: paths[2*i+1].Project, path: texts[2*i+1]}
 		if from == to {
 			continue
 		}
@@ -382,7 +369,7 @@ func (s *Service) folderPaths(
 	if len(c.folders) == 0 {
 		return c, nil
 	}
-	below, err := s.subtree(ctx, snap, slices.Collect(maps.Keys(to)))
+	below, err := s.cfg.Group.Within(ctx, snap, nil, slices.Collect(maps.Keys(to))...)
 	if err != nil {
 		return nil, err
 	}
@@ -390,7 +377,7 @@ func (s *Service) folderPaths(
 	if err != nil {
 		return nil, err
 	}
-	paths, err := s.paths(ctx, snap, tombstones)
+	paths, err := tombstonePaths(ctx, snap, tombstones)
 	if err != nil {
 		return nil, err
 	}
@@ -404,34 +391,6 @@ func (s *Service) folderPaths(
 		}
 	}
 	return c, nil
-}
-
-// subtree returns the keys of groups and of every folder below them, as snap sees them.
-// It reads each folder once, as a folder of a stored cycle sits below itself.
-func (s *Service) subtree(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	groups []group.Key,
-) ([]group.Key, error) {
-	all, passed := slices.Clone(groups), set.New(groups...)
-	for level := groups; len(level) > 0; {
-		var children []group.Group
-		if err := s.cfg.Group.NewRetrieve().
-			Where(group.MatchParents(group.ResourceIDs(level)...)).
-			Entries(&children).
-			Exec(ctx, snap); err != nil {
-			return nil, err
-		}
-		level = level[:0:0]
-		for _, g := range children {
-			if !passed.Contains(g.Key) {
-				passed.Add(g.Key)
-				level = append(level, g.Key)
-			}
-		}
-		all = append(all, level...)
-	}
-	return all, nil
 }
 
 // names maps channel names to the keys of the channels that hold them.

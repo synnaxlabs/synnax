@@ -319,13 +319,13 @@ var _ = Describe("Metrics upgrade", func() {
 			}
 		}
 		stored := append([]distchannel.Channel{idx}, data...)
-		calcIdx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
+		calcIdx := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{{
 			Name:     prefix + "total_size_gb_time",
 			RawKey:   distchannel.FreeKey,
 			DataType: telem.TimestampT,
 			Virtual:  true,
 		}}))[0]
-		calc := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
+		calc := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{{
 			Name:     prefix + "total_size_gb",
 			RawKey:   distchannel.FreeKey,
 			DataType: telem.Float32T,
@@ -410,7 +410,7 @@ var _ = Describe("Group drop report", func() {
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
-			chs := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			chs := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
 				{
 					Name:     "oil_temp",
 					RawKey:   distchannel.FreeKey,

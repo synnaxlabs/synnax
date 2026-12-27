@@ -53,7 +53,7 @@ func (k Key) LocalKey() LocalKey { return LocalKey(k & 0xFFFFF) }
 // virtual channel.
 func (k Key) Free() bool { return k.Lease() == node.KeyFree }
 
-// FreeKey asks Service.Allocate for the key of a free channel. No channel has it.
+// FreeKey asks a create for the key of a free channel. No channel has it.
 const FreeKey = Key(uint32(node.KeyFree) << 20)
 
 // Assigned reports whether k is the key of a channel, and not a request for one: 0 or

@@ -193,6 +193,87 @@ var _ = Describe("Projects", Ordered, func() {
 		})
 	}
 
+	// deleteShown creates a channel named name in the folder g, shows it in a schematic
+	// of the project p, and deletes it, which leaves a tombstone of its path.
+	deleteShown := func(ctx SpecContext, p *project.Key, g group.Group, name string) {
+		GinkgoHelper()
+		ch := channelIn(ctx, g, name)
+		var value schematic.ReadoutNodeConfig
+		value.SetDefaults()
+		value.Channel = ch.Key()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
+				Name:    UniqueChannelName(),
+				Project: p,
+				Nodes: []schematic.Node{{
+					Key:    "value",
+					Config: schematic.NodeConfig{Variant: value},
+				}},
+			})
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+		})).To(Succeed())
+	}
+
+	It("Should edit the path of a tombstone below a renamed folder of only one project",
+		func(ctx SpecContext) {
+			top, below, name := UniqueChannelName(), UniqueChannelName(),
+				UniqueChannelName()
+			mine, theirs := folderAt(ctx, stand3, top), folderAt(ctx, stand4, top)
+			deleteShown(ctx, stand3, folderIn(ctx, mine, below), name)
+			deleteShown(ctx, stand4, folderIn(ctx, theirs, below), name)
+			path := top + "." + below + "." + name
+			a, b := arcOf(ctx, stand3, path), arcOf(ctx, stand4, path)
+			next := UniqueChannelName()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Apply(
+					ctx,
+					tx,
+					svc.RenameGroup(mine.Key, next),
+					nil,
+					impact.ApplyOptions{},
+				)
+				return err
+			})).To(Succeed())
+			Expect(arcText(ctx, a)).To(Equal(fn(next + "." + below + "." + name)))
+			Expect(arcText(ctx, b)).To(Equal(fn(path)))
+		},
+	)
+
+	It("Should follow the folders that the same transaction moved into and out of a "+
+		"renamed folder", func(ctx SpecContext) {
+		top := folderAt(ctx, stand3, UniqueChannelName())
+		in := folderAt(ctx, stand3, UniqueChannelName())
+		out := folderIn(ctx, top, UniqueChannelName())
+		name := UniqueChannelName()
+		deleteShown(ctx, stand3, in, name)
+		deleteShown(ctx, stand3, out, name)
+		movedIn := arcOf(ctx, stand3, top.Name+"."+in.Name+"."+name)
+		movedOut := arcOf(ctx, stand3, top.Name+"."+out.Name+"."+name)
+		next := UniqueChannelName()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := layer.Group.NewWriter(tx)
+			if err := w.SetParent(ctx, new(top.ResourceID()), in.Key); err != nil {
+				return err
+			}
+			if err := w.SetParent(ctx, top.Parent, out.Key); err != nil {
+				return err
+			}
+			_, err := svc.Apply(
+				ctx,
+				tx,
+				svc.RenameGroup(top.Key, next),
+				nil,
+				impact.ApplyOptions{},
+			)
+			return err
+		})).To(Succeed())
+		Expect(arcText(ctx, movedIn)).To(Equal(fn(next + "." + in.Name + "." + name)))
+		Expect(arcText(ctx, movedOut)).
+			To(Equal(fn(top.Name + "." + out.Name + "." + name)))
+	})
+
 	DescribeTable(
 		"Should edit the text of only the project of a renamed folder",
 		func(ctx SpecContext, prepared bool) {
