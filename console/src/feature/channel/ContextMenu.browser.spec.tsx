@@ -8,18 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import { channel, DataType, NotFoundError } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { waitForDelete } from "@/feature/channel/testutil";
+import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { Panel } from "@/platform/panel";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
   createTestClientWithGrants,
   resolveFocusedTab,
+  resolvePendingOpen,
   selectTestProject,
 } from "@/testutil";
 
@@ -52,11 +54,15 @@ describe("Channel.ContextMenu", () => {
     const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
     assertDefined(builtin);
     await renderResourceMenu(
-      <Channel.ContextMenu keys={[builtin.key]} onRename={() => {}} />,
+      <Channel.ContextMenu
+        keys={[builtin.key]}
+        onRename={() => {}}
+        editMenuItems="Edit items"
+      />,
       { client },
     );
-    // Delete shows once the grants answer, so the missing Rename is not a late grant.
-    expect(await screen.findByText("Delete")).toBeTruthy();
+    // The edit items wait for the update grant too, so the grant does not hide Rename.
+    expect(await screen.findByText("Edit items")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
   });
 
@@ -88,6 +94,21 @@ describe("Channel.ContextMenu", () => {
       expect(tab.resource).toEqual(channel.resourceID(ch.key));
     });
 
+    it("should open the page of a channel of another project in that project", async () => {
+      const project = await createPanelProject(client);
+      const ch = await createVirtualChannel(client, project);
+      const { store } = await renderResourceMenu(
+        <Channel.ContextMenu keys={[ch.key]} />,
+        { client },
+      );
+      await selectTestProject(store, client);
+      fireEvent.click(await screen.findByText("Open"));
+      expect(await resolvePendingOpen(store)).toEqual({
+        project,
+        resource: channel.resourceID(ch.key),
+      });
+    });
+
     it("should leave Open out for two channels", async () => {
       const [a, b] = await Promise.all([createChannel(), createChannel()]);
       const { store } = await renderResourceMenu(
@@ -108,10 +129,16 @@ describe("Channel.ContextMenu", () => {
         retrieve: [channel.TYPE_RESOURCE_ID],
         delete: [channel.resourceID(ch.key)],
       });
-      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
-        client: subject,
-      });
-      // Delete proves the grants answered, so the missing panel grant is the gate.
+      const TabGrant = () => `Can open a tab: ${Panel.useCanOpenTab()}`;
+      await renderResourceMenu(
+        <>
+          <Channel.ContextMenu keys={[ch.key]} />
+          <TabGrant />
+        </>,
+        { client: subject },
+      );
+      // Delete and Open wait for separate grants, so the spec waits for both answers.
+      expect(await screen.findByText("Can open a tab: false")).toBeTruthy();
       expect(await screen.findByText("Delete")).toBeTruthy();
       expect(screen.queryByText("Open")).toBeNull();
     });

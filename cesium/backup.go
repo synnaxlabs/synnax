@@ -37,10 +37,9 @@ func layoutFile(name string) bool {
 	return ok && ext != ""
 }
 
-// MetaFiles returns the paths in fs of the metadata files of every channel of the
-// database in fs. A copy of these files is a backup of the old layout without
-// telemetry. No DB may be open on fs.
-func MetaFiles(fs xfs.FS) ([]string, error) {
+// metaFiles returns the paths of the metadata files of the channels in fs, as MetaFiles
+// does.
+func metaFiles(fs xfs.FS) ([]string, error) {
 	keys, err := names.ListDirs(fs)
 	if err != nil {
 		return nil, err
@@ -59,11 +58,9 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 	return files, nil
 }
 
-// HoldsPointerLog reports whether fs holds a database of the pointer log: a head, also
-// an incomplete one, or a part or a segment file whose heads and logs are lost. Any
-// other root is on the old layout: a backup of a root on the pointer log holds no file
-// of fs, and its restore leaves fs as it is. No DB may be open on fs.
-func HoldsPointerLog(fs xfs.FS) (bool, error) {
+// holdsPointerLog reports whether fs holds a database of the pointer log, as
+// HoldsPointerLog does.
+func holdsPointerLog(fs xfs.FS) (bool, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
 		return false, err
@@ -80,18 +77,10 @@ func HoldsPointerLog(fs xfs.FS) (bool, error) {
 // directories.
 const OrphansDir = "orphaned"
 
-// RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
-// back into the database in fs, and keeps the telemetry. It first renames each file of
-// the pointer log layout in fs to <name>.<identity>.undone, with the identity of its
-// database in hex, or the next value up when an earlier undo has those names. So the
-// old layout opens fs again and a later restore keeps these files. It then removes the
-// files of each channel whose delete has not finished, so a channel that backup knows
-// comes back with no data. As Open does, it keeps the files of such a channel that a
-// kept channel names as its index. It moves the directory of each channel that backup
-// has no metadata for into the directory orphans in fs, which it creates when needed.
-// It then clears the deletes. Its changes are durable when it returns, and a power loss
-// before then loses no channel. No DB may be open on fs.
-func RestoreMeta(
+// restoreMeta undoes the pointer log layout in fs, puts the metadata files in backup
+// back, and moves each channel that backup does not know into the directory orphans, as
+// RestoreMeta does.
+func restoreMeta(
 	fs, backup xfs.FS,
 	orphans string,
 	opts ...UndoOption,
@@ -154,19 +143,9 @@ func RestoreMeta(
 	return in.reset()
 }
 
-// UndoPointerLog renames each file of the pointer log layout in fs, also of a kind that
-// only a newer version knows, to <name>.<identity>.undone, so the old layout opens fs
-// again and the next Open on the pointer log converts the old layout again. When files
-// of an earlier undo take the identity of the database, it takes the next identity up
-// that no file takes. It returns the suffix that it gave the files. It renames the
-// files of the channel directories, then those of the root, then the file it read the
-// identity from, and syncs each directory after its renames. So an undo that a crash
-// cuts short reads the same identity again from that file, and takes the same suffix
-// again. No DB may be open on fs.
-func UndoPointerLog(fs xfs.FS) (string, error) {
-	return undoPointerLog(fs, undoProgress(nil))
-}
-
+// undoPointerLog renames each file of the pointer log layout in fs and returns the
+// suffix that it gave them, as UndoPointerLog does. It calls progress as
+// WithUndoProgress says.
 func undoPointerLog(fs xfs.FS, progress func(done, total int)) (string, error) {
 	u, err := undoOf(fs)
 	if err != nil {
@@ -181,22 +160,9 @@ func undoPointerLog(fs xfs.FS, progress func(done, total int)) (string, error) {
 	return suffix, nil
 }
 
-// RemoveConversion removes the files that an UndoPointerLog of fs would rename, when a
-// conversion of the old layout made all of them, and reports whether it did. Call it
-// only when nothing wrote to the database since the conversion, so the old files hold
-// each of its samples. id is the identity that the conversion had its caller store, or
-// 0 when it stored none. The files are those of the conversion in two cases:
-//
-//   - id is not 0, and the newest head that passes its checks names id, or no head
-//     passes. A conversion removes each earlier head and log before it draws id.
-//   - The files are only channel files, and log 1 with no frame, so the conversion
-//     stopped before it had its caller store an identity.
-//
-// It removes nothing when an UndoPointerLog of these files stopped before its end, and
-// it keeps the files of each earlier undo. It removes the files in the order of
-// UndoPointerLog, so a RemoveConversion that a crash cuts short can run again. No DB
-// may be open on fs.
-func RemoveConversion(fs xfs.FS, id uint64, opts ...UndoOption) (bool, error) {
+// removeConversion removes the files of the conversion that drew the identity id, or
+// that stored none when id is 0, and reports whether it did, as RemoveConversion does.
+func removeConversion(fs xfs.FS, id uint64, opts ...UndoOption) (bool, error) {
 	u, err := undoOf(fs)
 	if err != nil || u.begun || u.empty() {
 		return false, err
@@ -232,12 +198,9 @@ func undoProgress(opts []UndoOption) func(done, total int) {
 	return o.progress
 }
 
-// RootIdentity returns the identity of the database whose files the root of fs holds:
-// the one that the newest head that passes its checks names, which an Open on the
-// pointer log compares with the identity that its caller holds. It returns 0 when no
-// head passes. cut is true when an UndoPointerLog of that database stopped before it
-// renamed each file, so an Open finds only a part of the files.
-func RootIdentity(fs xfs.FS) (id uint64, cut bool, err error) {
+// rootIdentity returns the identity of the database in fs, or 0 when no head passes,
+// and whether an undo of it was cut short, as RootIdentity does.
+func rootIdentity(fs xfs.FS) (id uint64, cut bool, err error) {
 	u, err := undoOf(fs)
 	if err != nil {
 		return 0, false, err
@@ -377,10 +340,9 @@ func undoOf(fs xfs.FS) (undo, error) {
 	return u, nil
 }
 
-// UndoneSuffixes returns the suffix of each set of files that an UndoPointerLog moved
-// aside in fs, in its root or in a channel directory, in rising order. It returns no
-// suffix for a root that holds none of them.
-func UndoneSuffixes(fs xfs.FS) ([]string, error) {
+// undoneSuffixes returns the suffix of each undone set of files in fs, in rising order,
+// as UndoneSuffixes does.
+func undoneSuffixes(fs xfs.FS) ([]string, error) {
 	infos, err := fs.List("")
 	if err != nil {
 		return nil, err
@@ -472,9 +434,8 @@ func freeID(id uint64, live set.Set[string], ids map[string][]uint64) uint64 {
 	return id
 }
 
-// ClearDeletes clears each delete that has not finished in the database in fs, so the
-// next Open drops none of their channels. No DB may be open on fs.
-func ClearDeletes(fs xfs.FS) (err error) {
+// clearDeletes clears each delete in fs that has not finished, as ClearDeletes does.
+func clearDeletes(fs xfs.FS) (err error) {
 	exists, err := fs.Exists(intentsFile)
 	if err != nil || !exists {
 		return err
@@ -533,6 +494,37 @@ func namedIndex(dir xfs.FS, codec encoding.Codec) (ChannelKey, error) {
 	return ch.Index, nil
 }
 
+// removeChannelDir removes the data files of the channel directory name in fs, then its
+// metadata, then the directory, so that a directory with no metadata holds no data. It
+// keeps the files of an undone pointer log layout, and then syncs the directory in
+// place of removing it.
+func removeChannelDir(fs xfs.FS, name string) error {
+	entries, err := fs.List(name)
+	if err != nil {
+		return err
+	}
+	undone := false
+	for _, e := range entries {
+		if names.IsUndone(e.Name()) {
+			undone = true
+			continue
+		}
+		if e.Name() == meta.File {
+			continue
+		}
+		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
+			return err
+		}
+	}
+	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
+		return err
+	}
+	if undone {
+		return fs.SyncDir(name)
+	}
+	return fs.Remove(name)
+}
+
 // finishIntents removes the directory of each key in keys that fs holds, then syncs the
 // root of fs.
 func finishIntents(fs xfs.FS, keys []ChannelKey) error {
@@ -551,9 +543,9 @@ func finishIntents(fs xfs.FS, keys []ChannelKey) error {
 	return fs.SyncDir("")
 }
 
-// HoldsChannels reports whether the database in fs has the directory of a channel, also
-// an empty one. No DB may be open on fs.
-func HoldsChannels(fs xfs.FS) (bool, error) {
+// holdsChannels reports whether fs has the directory of a channel, as HoldsChannels
+// does.
+func holdsChannels(fs xfs.FS) (bool, error) {
 	keys, err := names.ListDirs(fs)
 	return len(keys) > 0, err
 }

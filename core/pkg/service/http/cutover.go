@@ -307,9 +307,12 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 	var notes []string
 	next.Timeout = defaultLegacyTimeout
 	if p.TimeoutMs != nil {
-		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
-		next.Timeout = min(max(ms, minTimeout), maxTimeout)
-		if next.Timeout != ms {
+		ms := min(
+			max(*p.TimeoutMs, float64(minTimeout/telem.Millisecond)),
+			float64(maxTimeout/telem.Millisecond),
+		)
+		next.Timeout = telem.TimeSpan(ms * float64(telem.Millisecond))
+		if ms != *p.TimeoutMs {
 			notes = append(notes, fmt.Sprintf(
 				"`timeout_ms` %s was out of range and is now %d.",
 				strconv.FormatFloat(*p.TimeoutMs, 'f', -1, 64),

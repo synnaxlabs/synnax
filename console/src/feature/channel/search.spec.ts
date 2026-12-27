@@ -52,7 +52,7 @@ const focusLog = async (store: TestStore): Promise<log.Key> => {
   const doc = await client.logs.create({ project: proj.key, name: uniqueName("log") });
   store.dispatch(Session.Project.select(proj.key));
   await act(async () => {
-    await focusResource(client, store, log.resourceID(doc.key));
+    await focusResource(client, store, log.resourceID(doc.key), doc.project);
   });
   return doc.key;
 };

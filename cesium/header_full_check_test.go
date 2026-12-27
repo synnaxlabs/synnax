@@ -762,10 +762,7 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	images := fstestutil.Intercept(disk)
 	images.After(fstestutil.Changes, im.take)
 	db, err := openHeaderDB(ctx, triedNextFS{
-		FS: headerFaultFS{
-			FS: images,
-			h:  h,
-		},
+		FS:    headerFaultFS{FS: images, h: h},
 		armed: armed,
 		tried: sync.OnceFunc(func() { close(tried) }),
 	}, opts...)

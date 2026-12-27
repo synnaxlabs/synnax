@@ -10,8 +10,6 @@
 package cesium
 
 import (
-	"encoding/binary"
-	"io"
 	"os"
 	"path"
 	"slices"
@@ -21,53 +19,12 @@ import (
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/names"
-	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 )
-
-// channelHeaderSize is the size of the length and the checksum before the body.
-const channelHeaderSize = 8
-
-// writeChannelFile writes the channel file of ch in database db with codec to fs, the
-// directory of ch, and syncs the file and the directory. The file holds a body length,
-// a checksum of the length and the body, and the encoded channel.
-func writeChannelFile(
-	fs xfs.FS,
-	codec encoding.Encoder,
-	db uint64,
-	ch channel.Channel,
-) error {
-	body, err := codec.Encode(ch)
-	if err != nil {
-		return err
-	}
-	b := make([]byte, channelHeaderSize, channelHeaderSize+len(body))
-	binary.LittleEndian.PutUint32(b, uint32(len(body)))
-	b = append(b, body...)
-	binary.LittleEndian.PutUint32(b[4:], channelSum(db, ch.Key, b))
-	f, err := fs.Open(names.Channel, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
-	if err != nil {
-		return err
-	}
-	if _, err = f.WriteAt(b, 0); err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	return fs.SyncDir("")
-}
-
-// channelSum returns the checksum of the channel file b of key, over its length and its
-// body.
-func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
-	crc := place.Update(place.Channel(db, key).Start(), b[:4])
-	return place.Update(crc, b[channelHeaderSize:])
-}
 
 // loadChannels reads the channel directories of the root. A directory of a key with
 // segments or part records loads with them, and a leftover channel file in it is
@@ -78,47 +35,47 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // names.Dropped, is cut short and removed. Any other directory, such as that of a
 // virtual channel or of a channel that the old layout ignores, loads as torn, with no
 // error.
-func (db *DB) loadChannels(snapshot *state.Snapshot) error {
-	keys, err := names.ListDirs(db.fs)
+func loadChannels(e *engine, codec encoding.Codec, snapshot *state.Snapshot) error {
+	keys, err := names.ListDirs(e.fs)
 	if err != nil {
 		return err
 	}
-	db.engine.keys.deleting.Add(snapshot.Intents...)
+	e.keys.deleting.Add(snapshot.Intents...)
 	removed := false
 	for _, key := range keys {
-		if db.engine.keys.deleting.Contains(key) || db.engine.stored.Contains(key) {
+		if e.keys.deleting.Contains(key) || e.stored.Contains(key) {
 			continue
 		}
-		dropped, err := db.fs.Exists(path.Join(names.Dir(key), names.Dropped))
+		dropped, err := e.fs.Exists(path.Join(names.Dir(key), names.Dropped))
 		if err != nil {
 			return err
 		}
 		skips := false
 		if !dropped {
-			if skips, err = db.oldDirSkips(key); err != nil {
+			if skips, err = oldDirSkips(e, codec, key); err != nil {
 				return err
 			}
 		}
 		if skips {
-			db.engine.keys.skipped.Add(key)
-			db.errorHandler(channel.Wrap(key, errors.Wrap(
+			e.keys.skipped.Add(key)
+			e.errorHandler(channel.Wrap(key, errors.Wrap(
 				ErrMetaInvalid,
 				"skipped a channel directory of the old layout that holds no channel",
 			)))
 			continue
 		}
-		cut, err := db.removeCutShort(key, dropped)
+		cut, err := removeCutShort(e, key, dropped)
 		if err != nil {
 			return err
 		}
 		if !cut {
-			db.engine.keys.torn.Add(key)
+			e.keys.torn.Add(key)
 		}
 		removed = removed || cut
 	}
 	if removed {
-		if err = db.fs.SyncDir(""); err != nil {
-			db.errorHandler(errors.Mark(errors.Wrap(
+		if err = e.fs.SyncDir(""); err != nil {
+			e.errorHandler(errors.Mark(errors.Wrap(
 				err,
 				"failed to sync the removal of cut-short channel directories",
 			), ErrCleanFailed))
@@ -133,21 +90,21 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 // whose index the conversion skipped. It is also one with old data files and no
 // meta.json, on which the old layout's Open fails. It reports false for a virtual
 // channel and for one that the old layout ignores.
-func (db *DB) oldDirSkips(key ChannelKey) (bool, error) {
+func oldDirSkips(e *engine, codec encoding.Codec, key ChannelKey) (bool, error) {
 	dir := names.Dir(key)
-	exists, err := db.fs.Exists(path.Join(dir, meta.File))
+	exists, err := e.fs.Exists(path.Join(dir, meta.File))
 	if err != nil {
 		return false, err
 	}
 	if !exists {
-		return db.holdsOldFile(dir)
+		return holdsOldFile(e, dir)
 	}
-	return convert.Skips(convert.Config{FS: db.fs, Codec: db.metaCodec}, key)
+	return convert.Skips(convert.Config{FS: e.fs, Codec: codec}, key)
 }
 
 // holdsOldFile reports whether dir holds a data file of the old layout.
-func (db *DB) holdsOldFile(dir string) (bool, error) {
-	infos, err := db.fs.List(dir)
+func holdsOldFile(e *engine, dir string) (bool, error) {
+	infos, err := e.fs.List(dir)
 	if err != nil {
 		return false, err
 	}
@@ -170,10 +127,10 @@ func cutShortFile(info xfs.FileInfo) bool {
 // channel whose every sample a failed sync took back. It reports whether it did. A
 // failed removal goes to the error handler as ErrCleanFailed, and so does a failed sync
 // after the files went, which counts as done.
-func (db *DB) removeCutShort(key ChannelKey, dropped bool) (bool, error) {
+func removeCutShort(e *engine, key ChannelKey, dropped bool) (bool, error) {
 	dir := names.Dir(key)
 	if !dropped {
-		infos, err := db.fs.List(dir)
+		infos, err := e.fs.List(dir)
 		if err != nil {
 			return false, err
 		}
@@ -183,79 +140,14 @@ func (db *DB) removeCutShort(key ChannelKey, dropped bool) (bool, error) {
 			}
 		}
 	}
-	if _, err := removeLogDir(db.fs, dir); err != nil {
-		db.errorHandler(channel.Wrap(key, errors.Mark(errors.Wrap(
+	if _, err := removeLogDir(e.fs, dir); err != nil {
+		e.errorHandler(channel.Wrap(key, errors.Mark(errors.Wrap(
 			err,
 			"failed to remove a cut-short channel directory, which holds no data",
 		), ErrCleanFailed)))
 		return errors.Is(err, errUnsynced), nil
 	}
 	return true, nil
-}
-
-// readChannel reads the channel file of key in the root fs of database id with codec,
-// and reads it once more when it fails its check. It returns false when the file is
-// missing or fails both reads.
-func readChannel(
-	fs xfs.FS,
-	codec encoding.Codec,
-	id uint64,
-	key ChannelKey,
-) (channel.Channel, bool, error) {
-	name := path.Join(names.Dir(key), names.Channel)
-	exists, err := fs.Exists(name)
-	if err != nil || !exists {
-		return channel.Channel{}, false, err
-	}
-	for range 2 {
-		b, err := readFile(fs, name)
-		if err != nil {
-			return channel.Channel{}, false, err
-		}
-		if !channelPasses(id, key, b) {
-			continue
-		}
-		var ch channel.Channel
-		if err = codec.Decode(b[channelHeaderSize:], &ch); err != nil {
-			return channel.Channel{}, false, errors.Wrapf(
-				place.ErrCorrupt,
-				"the channel file of key %d passes its check but does not decode: %v",
-				key,
-				err,
-			)
-		}
-		return ch, true, nil
-	}
-	return channel.Channel{}, false, nil
-}
-
-// channelPasses reports whether b is a whole channel file of key that passes its check.
-func channelPasses(db uint64, key ChannelKey, b []byte) bool {
-	if len(b) < channelHeaderSize {
-		return false
-	}
-	n := binary.LittleEndian.Uint32(b)
-	if uint64(len(b)) != channelHeaderSize+uint64(n) {
-		return false
-	}
-	return binary.LittleEndian.Uint32(b[4:]) == channelSum(db, key, b)
-}
-
-func readFile(fs xfs.FS, name string) (b []byte, err error) {
-	f, err := fs.Open(name, os.O_RDONLY)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	b = make([]byte, info.Size())
-	if _, err = f.ReadAt(b, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	return b, nil
 }
 
 // storedSize returns the size of the samples that readers see in ch, which may be nil.

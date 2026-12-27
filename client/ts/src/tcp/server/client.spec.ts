@@ -13,7 +13,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import { tcp } from "@/tcp";
 import {
   createTestClient,
@@ -21,7 +20,7 @@ import {
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -332,17 +331,16 @@ describe("TCP server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const token = `tcp${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["tcp_server" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.tcp.servers.dispatch(
-        s.key,
-        tcp.server.set({ path: ["name"], value: `${token} renamed` }),
+      await expectSearchRename(
+        client,
+        tcp.server.resourceID(s.key),
+        token,
+        async (to) =>
+          await client.tcp.servers.dispatch(
+            s.key,
+            tcp.server.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(tcp.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
     });
   });
 

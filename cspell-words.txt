@@ -243,6 +243,7 @@ dewesoft
 dframes
 diffable
 differencer
+disps
 distchannel
 distframer
 distincts
@@ -518,6 +519,7 @@ massflow
 masterpb
 mbar
 mbedtls
+mbxprot
 megasecond
 megaseconds
 memkv
@@ -687,6 +689,7 @@ rcgen
 rdiv
 rdynamic
 readback
+rebindable
 reboiler
 recenters
 recompiles
@@ -821,6 +824,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+suspendable
 svcarc
 svcauth
 svcchannel
@@ -861,6 +865,7 @@ taskset
 tasktestutil
 taskv
 taskversions
+tcrc
 tdms
 teardowns
 tedsai
@@ -992,6 +997,7 @@ versionless
 versiontest
 vmihailenco
 vmsgpack
+vsym
 vxcan
 wago
 warningf

@@ -54,6 +54,20 @@ func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) 
 	)).To(Succeed())
 }
 
+// breakWriteIdx writes and commits a stamp of breakIdx at s seconds.
+func breakWriteIdx(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
+	GinkgoHelper()
+	Expect(commitOn(
+		ctx, db, breakIdx, s*telem.SecondTS,
+		testutil.Types(testutil.Channel{
+			Key:      breakIdx,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}),
+		telem.UnaryFrame(breakIdx, telem.NewSeriesSecondsTSV(s)),
+	)).To(Succeed())
+}
+
 func breakValues(ctx context.Context, db *cesium.DB) []int64 {
 	GinkgoHelper()
 	return MustSucceed(breakRead(ctx, db))

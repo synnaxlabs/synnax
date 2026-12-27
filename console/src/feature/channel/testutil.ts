@@ -12,6 +12,7 @@ import {
   channel,
   DataType,
   NotFoundError,
+  type project,
   query,
   type resource,
   type Synnax,
@@ -34,12 +35,16 @@ import {
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
-/** Creates a virtual float channel. */
-export const createVirtualChannel = async (client: Synnax): Promise<channel.Channel> =>
+/** Creates a virtual float channel, in project when given. */
+export const createVirtualChannel = async (
+  client: Synnax,
+  project?: project.Key,
+): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.FLOAT32,
     virtual: true,
+    project,
   });
 
 /** Creates a calculated channel, and returns the ID of its calculation. */

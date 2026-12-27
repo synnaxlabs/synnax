@@ -17,7 +17,11 @@ import {
   project,
   type Synnax,
 } from "@synnaxlabs/client";
-import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import {
+  createPanelProject,
+  createTestClient,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -31,6 +35,7 @@ import {
   createConsoleWrapper,
   createTestClientWithGrants,
   resolveFocusedTab,
+  resolvePendingOpen,
   selectTestProject,
 } from "@/testutil";
 
@@ -38,6 +43,15 @@ const client = createTestClient();
 
 const createVirtual = async (dataType: DataType = DataType.FLOAT32) =>
   await client.channels.create({ name: uniqueName("ch"), dataType, virtual: true });
+
+/** Creates a channel in a new project, which no spec selects. */
+const createForeign = async (dataType: DataType) =>
+  await client.channels.create({
+    name: uniqueName("foreign"),
+    dataType,
+    virtual: dataType.equals(DataType.VIDEO),
+    project: await createPanelProject(client),
+  });
 
 const plotted = async (key: lineplot.Key): Promise<channel.Key[]> =>
   (await client.linePlots.retrieve(key)).channels.y1;
@@ -159,10 +173,38 @@ describe("Open.use", () => {
       name: uniqueName("log"),
     });
     await act(async () => {
-      await focusResource(client, store, log.resourceID(key));
+      await focusResource(client, store, log.resourceID(key), proj);
     });
     open(ch);
     expect(await plotted(await findView("lineplot"))).toEqual([ch.key]);
     expect(await logged(key)).toEqual([]);
+  });
+
+  it.each([
+    { view: "plot", type: "lineplot", dataType: DataType.FLOAT32 },
+    { view: "log", type: "log", dataType: DataType.TIMESTAMP },
+    { view: "video", type: "video", dataType: DataType.VIDEO },
+  ])(
+    "should open a channel of another project in a $view of that project",
+    async ({ type, dataType }) => {
+      const ch = await createForeign(dataType);
+      const { store, open } = await renderOpen();
+      open(ch);
+      const pending = await resolvePendingOpen(store);
+      expect(pending.project).toEqual(ch.project);
+      expect(pending.resource.type).toEqual(type);
+    },
+  );
+
+  it("should not add a channel of another project to the focused plot", async () => {
+    const data = await newStoredChannel(client);
+    const foreign = await createForeign(DataType.FLOAT32);
+    const { store, open, findView } = await renderOpen();
+    open(data);
+    const focused = await findView("lineplot");
+    open(foreign);
+    const { resource } = await resolvePendingOpen(store);
+    expect(await plotted(resource.key)).toEqual([foreign.key]);
+    expect(await plotted(focused)).toEqual([data.key]);
   });
 });

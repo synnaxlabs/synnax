@@ -112,12 +112,39 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     const store = await renderChannelPane(ch);
     await act(async () => {
-      await focusResource(client, store, lineplot.resourceID(plot.key));
+      await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
     });
     fireEvent.click(await screen.findByText("Add to plot"));
     await waitFor(async () =>
       expect((await client.linePlots.retrieve(plot.key)).channels.y1).toContain(ch.key),
     );
+  });
+
+  it("should not offer to add a channel of another project to the focused plot", async () => {
+    const usable = await newStoredChannel(client);
+    const foreign = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      project: await createPanelProject(client),
+    });
+    const plot = await client.linePlots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const { store, highlight } = await renderPanes({
+      client,
+      listItem: Channel.SEARCH_LIST_ITEMS.channel,
+      items: [usable, foreign].map((ch) =>
+        createResource(channel.resourceID(ch.key), ch.name),
+      ),
+    });
+    await act(async () => {
+      await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
+    });
+    await screen.findByText("Add to plot");
+    highlight(1);
+    await screen.findByText("Plot");
+    expect(screen.queryByText("Add to plot")).toBeNull();
   });
 
   it("should show the description of the channel", async () => {
@@ -138,7 +165,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     const store = await renderChannelPane(ch);
     await act(async () => {
-      await focusResource(client, store, log.resourceID(doc.key));
+      await focusResource(client, store, log.resourceID(doc.key), doc.project);
     });
     fireEvent.click(await screen.findByText("Add to log"));
     await waitFor(async () => {
