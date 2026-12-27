@@ -38,8 +38,12 @@ export const toLocal = (ts: CrudeTimeStamp): TimeStamp => {
   return new TimeStamp(new Date(year, month - 1, day));
 };
 
-const localMidnight = (date: Date): number =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+/** @returns the midnight that starts the local day of `ts`. */
+export const startOfDay = (ts: CrudeTimeStamp): TimeStamp => {
+  const date = toLocal(ts).date();
+  date.setHours(0, 0, 0, 0);
+  return new TimeStamp(date);
+};
 
 /**
  * The local date of `ts`: `Aug 21, 2026`, or `Aug 21` when `now` is given and in the
@@ -58,13 +62,13 @@ export const formatDate = (ts: CrudeTimeStamp, now?: CrudeTimeStamp): string => 
  * appended only when it differs from the current one.
  */
 export const describeDay = (ts: CrudeTimeStamp, now: CrudeTimeStamp): string => {
-  const date = toLocal(ts).date();
-  const nowDate = toLocal(now).date();
-  const days = Math.round((localMidnight(date) - localMidnight(nowDate)) / DAY_MS);
+  const day = startOfDay(ts).date();
+  const today = startOfDay(now).date();
+  const days = Math.round((day.getTime() - today.getTime()) / DAY_MS);
   if (days === 0) return "Today";
   if (days === -1) return "Yesterday";
   if (days === 1) return "Tomorrow";
-  if (Math.abs(days) <= 6) return WEEKDAY_FORMAT.format(date);
+  if (Math.abs(days) <= 6) return WEEKDAY_FORMAT.format(day);
   return formatDate(ts, now);
 };
 

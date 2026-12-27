@@ -25,19 +25,27 @@ describe("describeDay", () => {
       "Jul 19, 2025",
     );
   });
-
-  it("should show the year with no current time", () => {
-    expect(Telem.Text.formatDate(NOW)).toBe("Aug 23, 2026");
-  });
 });
 
 describe("formatDate", () => {
+  it("should show the year with no current time", () => {
+    expect(Telem.Text.formatDate(NOW)).toBe("Aug 23, 2026");
+  });
+
   it("should show the year only when it differs from the current one", () => {
     expect(Telem.Text.formatDate(NOW, NOW)).toBe("Aug 23");
     expect(Telem.Text.formatDate(NOW.sub(TimeSpan.days(3)), NOW)).toBe("Aug 20");
     expect(Telem.Text.formatDate(NOW.sub(TimeSpan.days(400)), NOW)).toBe(
       "Jul 19, 2025",
     );
+  });
+});
+
+describe("startOfDay", () => {
+  it("should return the local midnight before a time", () => {
+    const midnight = new TimeStamp(new Date(2026, 7, 23));
+    expect(Telem.Text.startOfDay(NOW).equals(midnight)).toBe(true);
+    expect(Telem.Text.startOfDay(midnight).equals(midnight)).toBe(true);
   });
 });
 

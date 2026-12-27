@@ -103,17 +103,11 @@ const describeParent = (value: TimeStamp, parent: TimeStamp): string => {
   return `T${sign}${value.span(parent).toString()}`;
 };
 
-const startOfDay = (value: TimeStamp): TimeStamp => {
-  const date = value.date();
-  date.setHours(0, 0, 0, 0);
-  return new TimeStamp(date);
-};
-
 /** Reads each suggestion as its local day, and keeps the first one of each day. */
 const toDays = (suggestions: Suggestion<TimeStamp>[]): Suggestion<TimeStamp>[] => {
   const seen = new Set<bigint>();
   return suggestions.flatMap((s) => {
-    const day = startOfDay(s.value);
+    const day = TelemText.startOfDay(s.value);
     if (seen.has(day.valueOf())) return [];
     seen.add(day.valueOf());
     return [{ ...s, value: day }];
@@ -189,7 +183,8 @@ export const DateTime = ({
       key: "now",
       icon: <Icon.Time />,
       label: wholeDays ? "Today" : "Now",
-      value: () => (wholeDays ? startOfDay(TimeStamp.now()) : TimeStamp.now()),
+      value: () =>
+        wholeDays ? TelemText.startOfDay(TimeStamp.now()) : TimeStamp.now(),
     },
   ];
   if (emptyValue != null && !isEmpty)
@@ -225,9 +220,7 @@ export const DateTime = ({
     label = (
       <>
         {showDay && (
-          <span className={CSS.BE("datetime", "day")}>
-            {nameDay(stamp, today)}
-          </span>
+          <span className={CSS.BE("datetime", "day")}>{nameDay(stamp, today)}</span>
         )}
         {!wholeDays && <span>{TelemText.formatTime(stamp, resolution)}</span>}
       </>
@@ -252,7 +245,7 @@ export const DateTime = ({
           ? "Try Dec 1, next March, or in 1 year"
           : "Try 14:05, tomorrow 3pm, now - 5min, or 2h"
       }
-      unreadMessage="Not a time"
+      unreadMessage={wholeDays ? "Not a date" : "Not a time"}
       fieldPlaceholder={
         wholeDays ? "Dec 1, in 1 year" : "14:05, tomorrow 3pm, now - 5min"
       }
@@ -269,7 +262,9 @@ export const DateTime = ({
         // A reading relative to now already says what the offset would.
         const details = wholeDays ? [] : [reading];
         if (!/\b(now|ago)$/.test(reading))
-          details.push(describeOffset(candidate, wholeDays ? startOfDay(now) : now));
+          details.push(
+            describeOffset(candidate, wholeDays ? TelemText.startOfDay(now) : now),
+          );
         if (parentStart != null)
           details.push(describeParent(candidate, new TimeStamp(parentStart)));
         return (
