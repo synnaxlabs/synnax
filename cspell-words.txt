@@ -189,6 +189,9 @@ crashable
 crdt
 crio
 cryopump
+cryptenroll
+cryptsetup
+crypttab
 cschkpt
 csingle
 csptrlog
@@ -254,6 +257,9 @@ drawout
 driftv
 dsymutil
 dtestutil
+DWMWA
+DWMWCP
+DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
@@ -403,7 +409,9 @@ httpv
 icds
 icdtestutil
 icdv
+ICONSTOP
 idents
+IDOK
 iepe
 imager
 imds
@@ -485,6 +493,7 @@ logtext
 lookback
 lreal
 lsan
+luks
 lvclass
 lvdt
 lvlib
@@ -628,6 +637,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+PLUGINSDIR
 plusassign
 pointee
 pointwise
@@ -816,6 +826,7 @@ symtestutil
 syncdir
 syncer
 synchron
+synctest
 synnax
 synnax's
 synnaxlabs
