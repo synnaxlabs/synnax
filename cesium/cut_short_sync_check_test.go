@@ -24,44 +24,13 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var errCutShortSync = errors.New("sync refused for the cut-short check")
-
-// cutShortSyncFS refuses the first sync of its root after the removal of target, and
-// leaves the removal not durable, as a failed sync of the disk does.
-type cutShortSyncFS struct {
-	xfs.FS
-	dir, target string
-	removed     *atomic.Bool
-}
-
-func (f cutShortSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS, f.dir = sub, path.Join(f.dir, name)
-	return f, nil
-}
-
-func (f cutShortSyncFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	if err == nil && path.Join(f.dir, name) == f.target {
-		f.removed.Store(true)
-	}
-	return err
-}
-
-func (f cutShortSyncFS) SyncDir(name string) error {
-	if path.Join(f.dir, name) == "" && f.removed.Swap(false) {
-		return errCutShortSync
-	}
-	return f.FS.SyncDir(name)
-}
 
 var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-short "+
 	"directory", func() {
@@ -193,11 +162,27 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			}
 			return images
 		}
-		db, failed := open(ctx, cutShortSyncFS{
-			FS:      disk,
-			target:  dir,
-			removed: &atomic.Bool{},
+		// The first sync of the root after the removal of dir fails, and leaves the
+		// removal not durable.
+		var removed atomic.Bool
+		refusing := fstestutil.Intercept(disk)
+		refusing.Add(
+			removeOf(dir),
+			func(_ *fstestutil.Call, remove func() error) error {
+				err := remove()
+				if err == nil {
+					removed.Store(true)
+				}
+				return err
+			},
+		)
+		refusing.Add(rootSync, func(_ *fstestutil.Call, next func() error) error {
+			if removed.Swap(false) {
+				return errCutShortSync
+			}
+			return next()
 		})
+		db, failed := open(ctx, refusing)
 		// The first root sync of Run makes the removal durable, so a crash before Run
 		// starts is the one that finds the directory again.
 		var images []*fault.FS
