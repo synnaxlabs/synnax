@@ -15,17 +15,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,46 +35,13 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 		proj  project.Project
 	)
 	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		proj = project.Project{Name: "Impact plan"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
 	})
 
-	create := func(ctx SpecContext) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	exists := func(ctx SpecContext, k channel.Key) bool {
-		GinkgoHelper()
-		return MustSucceed(layer.Channel.NewRetrieve().
-			Where(channel.MatchKeys(k)).
-			Exists(ctx, db))
-	}
-	createTask := func(ctx SpecContext, ch channel.Key) task.Task {
-		GinkgoHelper()
-		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		tsk := modbustestutil.NewReadTask(dev.Key, ch)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
-				return err
-			}
-			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
-		})).To(Succeed())
-		return tsk
-	}
 	setStatus := func(ctx SpecContext, key string, owner channel.Key) {
 		GinkgoHelper()
 		id := channel.ResourceID(owner)
@@ -125,8 +88,8 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 		func(
 			ctx SpecContext,
 		) {
-			a := create(ctx)
-			b := create(ctx)
+			a := createChannel(ctx, db, layer)
+			b := createChannel(ctx, db, layer)
 			first, second := "a-"+uuid.New().String(), "b-"+uuid.New().String()
 			forged := first + "\x00cascade\x00status:" + second
 			setStatus(ctx, forged, a.Key())
@@ -152,7 +115,8 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 				before.Token,
 				after.Token,
 				err,
-				exists(ctx, a.Key()) && exists(ctx, b.Key()),
+				channelsExist(ctx, db, layer, a.Key()) &&
+					channelsExist(ctx, db, layer, b.Key()),
 			)
 		},
 	)
@@ -162,8 +126,8 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 	It("Should give a new token when two status keys shift a field boundary", func(
 		ctx SpecContext,
 	) {
-		a := create(ctx)
-		b := create(ctx)
+		a := createChannel(ctx, db, layer)
+		b := createChannel(ctx, db, layer)
 		seam := string(impact.EffectCascade) + string(status.ResourceID("").Type)
 		id := uuid.New().String()
 		k1, k2 := "a"+id, "b"+id+seam+"c"+id
@@ -184,25 +148,25 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 	It("Should check picks with no token and not check the plan", func(
 		ctx SpecContext,
 	) {
-		ch := create(ctx)
-		tsk := createTask(ctx, ch.Key())
+		ch := createChannel(ctx, db, layer)
+		tsk := createReadTask(ctx, db, layer, ch.Key())
 		id := task.ResourceID(tsk.Key)
 		Expect(apply(
 			ctx,
 			withPicks(map[string]impact.Effect{id.String(): "bogus"}),
 			ch.Key(),
 		)).Error().To(MatchError(validate.ErrValidation))
-		Expect(exists(ctx, ch.Key())).To(BeTrue())
+		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
 	})
 
 	It("Should refuse a garbage token with the plan as it is now", func(
 		ctx SpecContext,
 	) {
-		ch := create(ctx)
-		createTask(ctx, ch.Key())
+		ch := createChannel(ctx, db, layer)
+		createReadTask(ctx, db, layer, ch.Key())
 		_, err := apply(ctx, impact.ApplyOptions{Token: "zz"}, ch.Key())
 		changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 		Expect(changed.Plan.Token).To(Equal(plan(ctx, ch.Key()).Token))
-		Expect(exists(ctx, ch.Key())).To(BeTrue())
+		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
 	})
 })
