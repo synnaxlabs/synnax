@@ -153,18 +153,23 @@ func analyzedQuickFixes(
 	code string,
 ) []protocol.CommandOrCodeAction {
 	var actions []protocol.CommandOrCodeAction
+	lines := strings.Split(snap.Content, "\n")
 	for _, analyzed := range snap.Diagnostics {
 		if analyzed.Range != diag.Range || string(analyzed.Code) != code {
 			continue
 		}
 		for _, fix := range analyzed.Fixes {
+			edits := slices.Clone(fix.Edits)
+			for i := range edits {
+				edits[i].Range = utf16Range(lines, edits[i].Range)
+			}
 			actions = append(actions, &protocol.CodeAction{
 				Title:       fix.Title,
 				Kind:        new(protocol.CodeActionKindQuickFix),
 				Diagnostics: []protocol.Diagnostic{diag},
 				IsPreferred: new(len(actions) == 0),
 				Edit: &protocol.WorkspaceEdit{
-					Changes: map[uri.URI][]protocol.TextEdit{snap.URI: fix.Edits},
+					Changes: map[uri.URI][]protocol.TextEdit{snap.URI: edits},
 				},
 			})
 		}
