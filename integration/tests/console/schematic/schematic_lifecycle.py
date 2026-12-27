@@ -117,10 +117,6 @@ class SchematicLifecycle(ConsoleCase):
             "Control status mismatch! Expected: True"
         )
 
-        assert schematic.control_legend_visible() is True, (
-            "Control legend should be visible"
-        )
-
         entries = schematic.get_control_legend_entries()
         assert entries == ["You"], f"Expected only You, got {entries}"
 

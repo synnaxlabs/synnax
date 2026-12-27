@@ -393,12 +393,12 @@ class Schematic(ConsolePage):
         return symbol
 
     def get_control_legend_entries(self) -> list[str]:
-        """Get list of writer names from the control legend.
+        """Get list of writer names from the control legend, once it shows one.
 
-        :returns: List of writer names currently shown in the legend. Returns empty list
-            if legend is not visible.
+        :returns: List of writer names currently shown in the legend.
         """
         names = self.page.locator(".pluto-control-legend__name")
+        names.first.wait_for(state="visible")
         return [name.inner_text().split("\n")[0].strip() for name in names.all()]
 
     def arrange(self, symbols: Sequence[Symbol], button: str) -> None:
