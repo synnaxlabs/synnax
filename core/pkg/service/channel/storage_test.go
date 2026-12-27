@@ -177,8 +177,7 @@ var _ = Describe("Storage", func() {
 				data := distchannel.NewKey(node.Identity.HostKey+2, 60_000)
 				index := distchannel.NewKey(node.Identity.HostKey+2, 60_001)
 				writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
-				// The data channel names index, so Cesium keeps its files and lists it
-				// as deleted.
+				// The data channel uses index as its clock, so Cesium keeps it.
 				Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(index)})).
 					To(Succeed())
 				cfg, _ := serviceConfig(ctx, node, node.DB)
