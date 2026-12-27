@@ -138,7 +138,7 @@ func openDevices(ctx context.Context) bustestutil.Devices {
 			d := socket.Socket{
 				Key:   key,
 				Rack:  rack,
-				Name:  "Sensor",
+				Name:  "Sensor " + key.String(),
 				Local: net.BindAddress{Port: new(uint16(4000))},
 			}
 			return svc.Sockets.NewWriter(tx).Create(ctx, &d)

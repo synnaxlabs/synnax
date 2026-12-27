@@ -152,6 +152,7 @@ channeltestutil
 channelv
 channelversions
 chans
+chassispb
 checkpointer
 ches
 choco
@@ -377,13 +378,16 @@ gridlines
 groupv
 groupversions
 grpcauth
+grpcchassis
 grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
 grpclogixcontroller
+grpcmaster
 grpcserver
+grpcslave
 grpcstatus
 größe
 gstruct
@@ -511,6 +515,7 @@ mapbox
 markable
 marshalers
 massflow
+masterpb
 mbar
 mbedtls
 megasecond
@@ -773,6 +778,7 @@ sizekind
 sizeversions
 skia
 slashassign
+slavepb
 socketcan
 soem
 soheilhy
