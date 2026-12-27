@@ -69,6 +69,8 @@ const (
 	checkFresh check = "own check"
 	// checkHalf is checkFresh with half the limit, for a path of two hops.
 	checkHalf check = "own check, 1 s a hop"
+	// checkPaced is checkHalf that also limits what waits on the line.
+	checkPaced check = "own check, 1 s a hop, paced"
 )
 
 // act is one command that the home acted on.
@@ -355,9 +357,11 @@ func (c check) http2(window int) *http.HTTP2Config {
 func (c check) wrap(conn net.Conn) net.Conn {
 	switch c {
 	case checkFresh:
-		return newFreshConn(conn, bar)
+		return newFreshConn(conn, bar, false)
 	case checkHalf:
-		return newFreshConn(conn, bar/2)
+		return newFreshConn(conn, bar/2, false)
+	case checkPaced:
+		return newFreshConn(conn, bar/2, true)
 	default:
 		return conn
 	}
@@ -441,6 +445,85 @@ type freshConn struct {
 	doneOnce  sync.Once
 	data      chan piece
 	rest      piece
+	// pace is nil on a connection that sends as fast as the socket takes bytes.
+	pace *pace
+}
+
+// pace limits the data that is on its way, so that a beat never waits long behind it.
+// The limit is what the line carried lately in the shortest round trip plus a quarter
+// of the age limit.
+type pace struct {
+	mu       sync.Mutex
+	room     *sync.Cond
+	slack    time.Duration
+	shortest time.Duration
+	window   int64
+	// sent and returned count bytes of data: all, and those in front of a returned
+	// beat.
+	sent, returned int64
+	beats          []pacedBeat
+	closed         bool
+}
+
+// pacedBeat is a beat on its way, with the counts of when it left.
+type pacedBeat struct{ at, sent, onWay int64 }
+
+// minWindow is the least data that a paced connection keeps on its way.
+const minWindow = 16 << 10
+
+func newPace(limit time.Duration) *pace {
+	p := &pace{slack: limit / 4, window: minWindow}
+	p.room = sync.NewCond(&p.mu)
+	return p
+}
+
+// take waits until n more bytes may go.
+func (p *pace) take(n int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for !p.closed && p.sent > p.returned && p.sent-p.returned+n > p.window {
+		p.room.Wait()
+	}
+	p.sent += n
+}
+
+func (p *pace) left(at int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.beats = append(
+		p.beats,
+		pacedBeat{at: at, sent: p.sent, onWay: p.sent - p.returned},
+	)
+}
+
+// back takes a returned beat and sets the window from it.
+func (p *pace) back(at int64, trip time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for len(p.beats) > 0 && p.beats[0].at <= at {
+		b := p.beats[0]
+		p.beats = p.beats[1:]
+		p.returned = b.sent
+		if b.at != at {
+			continue
+		}
+		if p.shortest == 0 || trip < p.shortest {
+			p.shortest = trip
+		}
+		most := p.shortest + p.slack
+		carried := int64(float64(b.onWay) * float64(most) / float64(trip))
+		if carried > p.window || trip > most {
+			p.window = max(carried, minWindow)
+		}
+	}
+	p.room.Broadcast()
+}
+
+func (p *pace) close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.closed = true
+	p.room.Broadcast()
 }
 
 // piece is data and the time since base of the last beat that came back before it.
@@ -463,7 +546,7 @@ const (
 
 var errStale = errors.New("the link is cut: no fresh bytes")
 
-func newFreshConn(conn net.Conn, limit time.Duration) *freshConn {
+func newFreshConn(conn net.Conn, limit time.Duration, paced bool) *freshConn {
 	c := &freshConn{
 		Conn: conn, r: bufio.NewReader(conn), limit: limit, base: time.Now(),
 		wake:  make(chan struct{}, 1),
@@ -472,6 +555,9 @@ func newFreshConn(conn net.Conn, limit time.Duration) *freshConn {
 	}
 	c.proven.Store(-1)
 	c.owed.Store(-1)
+	if paced {
+		c.pace = newPace(limit)
+	}
 	go c.control()
 	go c.watch()
 	go c.receive()
@@ -492,7 +578,11 @@ func (c *freshConn) control() {
 			c.readyOnce.Do(func() { close(c.ready) })
 		}
 		if isBeat {
-			if err := c.stamp(frameBeat, int64(time.Since(c.base))); err != nil {
+			at := int64(time.Since(c.base))
+			if c.pace != nil {
+				c.pace.left(at)
+			}
+			if err := c.stamp(frameBeat, at); err != nil {
 				return
 			}
 		}
@@ -544,7 +634,14 @@ func (c *freshConn) Write(p []byte) (n int, err error) {
 	case <-c.done:
 		return 0, errStale
 	}
-	for b := range slices.Chunk(p, maxFrame) {
+	size := maxFrame
+	if c.pace != nil {
+		size = minWindow
+	}
+	for b := range slices.Chunk(p, size) {
+		if c.pace != nil {
+			c.pace.take(int64(len(b)))
+		}
 		if err := c.write(frameData, b); err != nil {
 			return n, err
 		}
@@ -580,7 +677,11 @@ func (c *freshConn) receive() {
 			default:
 			}
 		case frameEcho:
-			c.proven.Store(int64(binary.BigEndian.Uint64(body)))
+			at := int64(binary.BigEndian.Uint64(body))
+			c.proven.Store(at)
+			if c.pace != nil {
+				c.pace.back(at, time.Since(c.base)-time.Duration(at))
+			}
 		case frameData:
 			select {
 			case c.data <- piece{proven: c.proven.Load(), b: body}:
@@ -609,7 +710,12 @@ func (c *freshConn) Read(p []byte) (int, error) {
 }
 
 func (c *freshConn) Close() error {
-	c.doneOnce.Do(func() { close(c.done) })
+	c.doneOnce.Do(func() {
+		close(c.done)
+		if c.pace != nil {
+			c.pace.close()
+		}
+	})
 	return c.Conn.Close()
 }
 
@@ -1157,13 +1263,14 @@ var _ = Describe("Proof 2: the connection", func() {
 			late := c.report(
 				fmt.Sprintf("%s, delay grows from 0 to 5 s in 10 s", chk), acts.all(),
 			)
-			if chk == checkHalf {
+			if chk == checkHalf || chk == checkPaced {
 				Expect(late).To(BeZero())
 			}
 		},
 		Entry("net/http pings", checkPings),
 		Entry("own check", checkFresh),
 		Entry("own check, 1 s a hop", checkHalf),
+		Entry("own check, 1 s a hop, paced", checkPaced),
 	)
 
 	DescribeTable("two hops that stall one after the other",
@@ -1281,7 +1388,7 @@ var _ = Describe("Proof 2: the connection", func() {
 		return got, breaks
 	}
 	DescribeTable("a slow line full of history on the connection of the commands",
-		func(chk check, rate int64, window int, bytes int64) {
+		func(chk check, rate, after int64, window int, bytes int64) {
 			var acts recorder
 			a, m := mustStartCore("a", acts.add), mustStartCore("m", nil)
 			n := startNetwork(m.addr)
@@ -1300,12 +1407,18 @@ var _ = Describe("Proof 2: the connection", func() {
 				defer close(stop)
 				time.Sleep(time.Second)
 				start := time.Now()
+				fall := time.AfterFunc(
+					5*time.Second,
+					func() { n.rate.Store(after * mbit) },
+				)
+				defer fall.Stop()
 				got, breaks = read(base, bytes, 5*time.Minute)
 				took = time.Since(start)
 			}()
 			c := command(base, stop)
 			c.report(fmt.Sprintf(
-				"%s, %d Mbit/s, 50 ms each way, window %d KiB", chk, rate, window>>10,
+				"%s, %d then %d Mbit/s, 50 ms each way, window %d KiB",
+				chk, rate, after, window>>10,
 			), acts.all())
 			GinkgoWriter.Printf(
 				"  CUTS %d; history: %d of %d MB in %.0f s, %.2f MB/s, broken %d times\n"+
@@ -1322,43 +1435,64 @@ var _ = Describe("Proof 2: the connection", func() {
 				pace(c.took),
 			)
 		},
-		func(chk check, rate int64, window int, bytes int64) string {
+		func(chk check, rate, after int64, window int, bytes int64) string {
 			return fmt.Sprintf(
-				"%s, %d Mbit/s, window %d KiB, %d MB", chk, rate, window>>10, bytes/1e6,
+				"%s, %d then %d Mbit/s, window %d KiB, %d MB",
+				chk, rate, after, window>>10, bytes/1e6,
 			)
 		},
-		Entry(nil, checkNone, int64(10), 0, int64(50e6)),
-		Entry(nil, checkNone, int64(2), 0, int64(50e6)),
-		Entry(nil, checkHalf, int64(10), 0, int64(50e6)),
-		Entry(nil, checkHalf, int64(2), 0, int64(50e6)),
-		Entry(nil, checkHalf, int64(10), 64<<10, int64(50e6)),
-		Entry(nil, checkHalf, int64(2), 64<<10, int64(50e6)),
-		Entry(nil, checkHalf, int64(10), 128<<10, int64(50e6)),
-		Entry(nil, checkHalf, int64(2), 128<<10, int64(50e6)),
-		Entry(nil, checkHalf, int64(10), 256<<10, int64(50e6)),
-		Entry(nil, checkHalf, int64(2), 256<<10, int64(50e6)),
-		Entry(nil, checkHalf, int64(10), 512<<10, int64(50e6)),
+		Entry(nil, checkNone, int64(10), int64(10), 0, int64(50e6)),
+		Entry(nil, checkNone, int64(2), int64(2), 0, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), int64(10), 0, int64(50e6)),
+		Entry(nil, checkHalf, int64(2), int64(2), 0, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), int64(10), 64<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(2), int64(2), 64<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), int64(10), 128<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(2), int64(2), 128<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), int64(10), 256<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(2), int64(2), 256<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), int64(10), 512<<10, int64(50e6)),
+		Entry(nil, checkPaced, int64(100), int64(100), 0, int64(200e6)),
+		Entry(nil, checkPaced, int64(10), int64(10), 0, int64(50e6)),
+		Entry(nil, checkPaced, int64(2), int64(2), 0, int64(50e6)),
+		Entry(nil, checkPaced, int64(10), int64(2), 0, int64(20e6)),
+		Entry(nil, checkHalf, int64(10), int64(2), 128<<10, int64(20e6)),
 	)
 
 	DescribeTable("the speed that a window costs at 100 ms round trip",
-		func(window int) {
+		func(chk check, window int) {
 			a, m := mustStartCore("a", nil), mustStartCore("m", nil)
 			n := startNetwork(m.addr)
 			n.delay.Store(int64(50 * time.Millisecond))
-			k := keepLinked(n, m, a, true, checkHalf, window)
+			k := keepLinked(n, m, a, true, chk, window)
 			m.forward("/link/a", k.dial)
 			start := time.Now()
 			got, breaks := read("http://"+m.addr+"/link/a", 20e6, time.Minute)
 			took := time.Since(start).Seconds()
 			GinkgoWriter.Printf(
-				"RESULT window %d KiB, 100 ms round trip, no rate limit: %.2f MB/s "+
+				"RESULT %s, window %d KiB, 100 ms round trip, no rate limit: %.2f MB/s "+
 					"(%d MB in %.1f s), cuts %d, broken %d times\n",
-				window>>10, float64(got)/1e6/took, got/1e6, took, k.cuts, breaks,
+				chk,
+				window>>10,
+				float64(got)/1e6/took,
+				got/1e6,
+				took,
+				k.cuts,
+				breaks,
 			)
 		},
-		func(window int) string { return fmt.Sprintf("%d KiB", window>>10) },
-		Entry(nil, 0), Entry(nil, 64<<10), Entry(nil, 128<<10), Entry(nil, 256<<10),
-		Entry(nil, 512<<10), Entry(nil, 1<<20), Entry(nil, 2<<20),
+		func(chk check, window int) string {
+			return fmt.Sprintf("%s, %d KiB", chk, window>>10)
+		},
+		Entry(nil, checkNone, 0),
+		Entry(nil, checkHalf, 0),
+		Entry(nil, checkHalf, 64<<10),
+		Entry(nil, checkHalf, 128<<10),
+		Entry(nil, checkHalf, 256<<10),
+		Entry(nil, checkHalf, 512<<10),
+		Entry(nil, checkHalf, 1<<20),
+		Entry(nil, checkHalf, 2<<20),
+		Entry(nil, checkPaced, 0),
 	)
 
 	DescribeTable("a home whose process stops for 5 s",
