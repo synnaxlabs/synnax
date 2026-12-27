@@ -737,9 +737,8 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 }
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
-// and writes them to the table. It records them in the external non-virtual set, and
-// when the transaction commits, it gives storage the keys of new channels of
-// timestamps.
+// and writes them to the table. When the transaction commits, it records them in the
+// external non-virtual set, and gives storage the keys of new channels of timestamps.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
@@ -784,23 +783,35 @@ func (w Writer) allocateAndWrite(
 	return nil
 }
 
-// recordCreated counts keys toward the channel limit at once, so that a later create of
-// the transaction counts them too, and takes them out again when the transaction does
-// not commit. When madeClock is true, a commit gives storage the recorded clocks.
+// recordCreated counts keys toward the channel limit in each later create of the
+// transaction, and keeps them in the external non-virtual set when it commits. When
+// madeClock is true, it then gives storage the recorded clocks.
 func (w Writer) recordCreated(keys Keys, madeClock bool) {
 	w.svc.mu.Lock()
-	w.svc.mu.externalNonVirtualSet.Insert(keys...)
+	created := &w.svc.mu.created
+	if created.tx != w.tx {
+		created.tx, created.count = w.tx, 0
+	}
+	created.count += len(keys)
 	w.svc.mu.Unlock()
-	gorp.AfterEnd(w.tx, func(committed bool) {
-		if committed {
-			if madeClock {
-				w.svc.syncRecordedClocks(context.Background())
-			}
-			return
-		}
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		w.svc.mu.externalNonVirtualSet.Insert(keys...)
 		w.svc.mu.Unlock()
+		return nil
+	})
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		w.svc.mu.Lock()
+		if created.tx == w.tx {
+			created.tx, created.count = nil, 0
+		}
+		if !committed {
+			w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		}
+		w.svc.mu.Unlock()
+		if committed && madeClock {
+			w.svc.syncRecordedClocks(context.Background())
+		}
 	})
 }
 
@@ -845,9 +856,12 @@ func (w Writer) checkLimit(
 		return nil
 	}
 	w.svc.mu.RLock()
-	count := w.svc.mu.externalNonVirtualSet.Size()
+	count := int(w.svc.mu.externalNonVirtualSet.Size())
+	if w.svc.mu.created.tx == w.tx {
+		count += w.svc.mu.created.count
+	}
 	w.svc.mu.RUnlock()
-	return w.svc.cfg.Limit(types.Uint20(int(count) + externalNewCount))
+	return w.svc.cfg.Limit(types.Uint20(count + externalNewCount))
 }
 
 // validateRepeatedNames rejects a request that names one channel name twice in one
