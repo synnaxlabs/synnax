@@ -115,6 +115,13 @@ const createReadTask = async (r: clientRack.Rack, device: string) =>
     }),
   });
 
+const createScanTask = async (r: clientRack.Rack) =>
+  await r.createTask({
+    name: uniqueName("ecat_scan"),
+    type: EtherCAT.Device.HARDWARE.scanType,
+    config: {},
+  });
+
 describe("useRestartTasks", () => {
   it("should succeed when a task fails to start", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
@@ -152,11 +159,7 @@ describe("useSetStandalone", () => {
     });
     const readElsewhere = await createReadTask(r, elsewhere.key);
     const stoppedHere = await createReadTask(r, neighbor.key);
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
+    const scan = await createScanTask(r);
     for (const tsk of [readHere, writeHere, readElsewhere])
       await reportTaskRunning(client, tsk);
     const driver = await answerCommandsUntil(
@@ -181,6 +184,16 @@ describe("useSetStandalone", () => {
     });
   });
 
+  /** Creates a slave on a new rack, a running read task on it, and a scan task. */
+  const createRunningRead = async () => {
+    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
+    const slave = await createSlaveDevice(r.key, { network: "eth0" });
+    const read = await createReadTask(r, slave.key);
+    const scan = await createScanTask(r);
+    await reportTaskRunning(client, read);
+    return { r, slave, read, scan };
+  };
+
   /**
    * Runs a read task on the network of a slave, then switches the slave while the
    * Driver gives answers. Resolves with the commands in the order they arrive.
@@ -188,15 +201,7 @@ describe("useSetStandalone", () => {
   const switchWithAnswers = async (
     answers: Record<string, Omit<CommandAnswer, "type">>,
   ): Promise<{ commands: string[]; switched: boolean }> => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const slave = await createSlaveDevice(r.key, { network: "eth0" });
-    const read = await createReadTask(r, slave.key);
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
-    await reportTaskRunning(client, read);
+    const { slave, read, scan } = await createRunningRead();
     const driver = await answerCommandsUntil(client, [read, scan], "start", answers);
     const { result } = renderHook(() => EtherCAT.Device.useSetStandalone(), {
       wrapper,
@@ -218,11 +223,7 @@ describe("useSetStandalone", () => {
   it("should scan for devices after a switch, so the device shows it at once", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
     const slave = await createSlaveDevice(r.key, { network: "eth0" });
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
+    const scan = await createScanTask(r);
     const driver = await answerCommandsUntil(client, [scan], "scan");
     const { result } = renderHook(() => EtherCAT.Device.useSetStandalone(), {
       wrapper,
@@ -235,15 +236,7 @@ describe("useSetStandalone", () => {
   });
 
   it("should tell the user to start the stopped tasks again after a switch", async () => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const slave = await createSlaveDevice(r.key, { network: "eth0" });
-    const read = await createReadTask(r, slave.key);
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
-    await reportTaskRunning(client, read);
+    const { slave, read, scan } = await createRunningRead();
     const driver = await answerCommandsUntil(client, [read, scan], "set_standalone", {
       set_standalone: {
         message: "Switched the card to Synnax only",
@@ -287,15 +280,7 @@ describe("useSetStandalone", () => {
   });
 
   it("should keep the tasks stopped when the Driver gives no answer to the switch", async () => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const slave = await createSlaveDevice(r.key, { network: "eth0" });
-    const read = await createReadTask(r, slave.key);
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
-    await reportTaskRunning(client, read);
+    const { r, slave, read, scan } = await createRunningRead();
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     const types: string[] = [];
     const driver = (async () => {
