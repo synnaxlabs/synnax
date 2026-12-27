@@ -112,6 +112,7 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
