@@ -36,7 +36,7 @@ Protection struct {
 }
 
 Rule struct {
-    key         Key = create    {
+    key         Key = create {
         @doc value "is the key of the rule."
         @key
     }

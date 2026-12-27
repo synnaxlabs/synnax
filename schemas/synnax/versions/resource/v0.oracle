@@ -140,7 +140,7 @@ Type enum {
     commit           = "commit" {
         @doc value "identifies the commit that a unit last applied."
     }
-    cleanup_rule   = "cleanup_rule" {
+    cleanup_rule     = "cleanup_rule" {
         @doc value "identifies a cleanup rule."
     }
 
