@@ -168,6 +168,10 @@ var _ = Describe("Control", func() {
 			Expect(names(second, free)).To(Equal(map[channel.Key]string{
 				second: "seattle",
 			}))
+			Expect(names(first, second, free)).To(Equal(map[channel.Key]string{
+				first:  "boulder",
+				second: "seattle",
+			}))
 			Expect(names()).To(SatisfyAll(
 				HaveKeyWithValue(first, "boulder"),
 				HaveKeyWithValue(second, "seattle"),
