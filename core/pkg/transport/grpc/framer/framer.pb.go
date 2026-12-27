@@ -494,8 +494,8 @@ type WriterResponse struct {
 	// subject_key is, in the reply to the open command only, the key of the control
 	// subject of the writer.
 	SubjectKey string `protobuf:"bytes,9,opt,name=subject_key,json=subjectKey,proto3" json:"subject_key,omitempty"`
-	// unsaved is true in the reply to a commit when a write since the last commit streamed
-	// and was not saved, since the disk was full. Each such write is reported once.
+	// unsaved is true in the reply to a write that streamed and was not saved, since the
+	// disk was full, and in the reply to the next commit.
 	Unsaved       bool `protobuf:"varint,10,opt,name=unsaved,proto3" json:"unsaved,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
