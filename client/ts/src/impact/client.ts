@@ -34,7 +34,7 @@ import {
 } from "@/impact/types.gen";
 import { type Cached, sendAndWrite } from "@/impact/write";
 import type { query } from "@/query";
-import { resource } from "@/resource";
+import type { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
 export interface Pick {

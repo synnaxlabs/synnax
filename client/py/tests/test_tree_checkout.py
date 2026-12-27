@@ -67,10 +67,25 @@ class TestCheckout:
             Checkout.open(tmp_path)
 
     def test_refuse_no_commit(self, repo: Path) -> None:
-        """Should refuse a repository with no commit."""
+        """Should refuse a repository with no commit, and say to commit first."""
         write(repo, FILES)
-        with pytest.raises(GitError, match="rev-parse"):
+        with pytest.raises(GitError, match=r"no commit\. Commit first\."):
             Checkout.open(repo)
+
+    def test_refuse_other_repository(self, root: Path) -> None:
+        """Should refuse a folder of a project that is a repository of its own."""
+        git(root / UNIT, "init")
+        with pytest.raises(GitError, match="another Git repository than its tree"):
+            Checkout.open(root / UNIT)
+
+    def test_letter_case(self, root: Path) -> None:
+        """Should name the folder of a project as Git does when the disk ignores the
+        case of the path.
+        """
+        other = root / "projects" / "STAND [3]"
+        if not other.exists():
+            pytest.skip("The disk tells letter case apart.")
+        assert Checkout.open(other).unit == UNIT
 
     def test_read_unit(self, root: Path) -> None:
         """Should read the files of a unit from the commit, not from the disk."""
@@ -144,6 +159,44 @@ class TestCheckout:
         assert unit.has(unit.commit)
         assert not unit.has("1" * 40)
 
+    def test_builds_on(self, root: Path) -> None:
+        """Should tell whether a commit is in the history of the checkout."""
+        first = git(root, "rev-parse", "HEAD")
+        git(root, "switch", "--create", "other")
+        write(root, {"colors/colors.json": "{}\n"})
+        other = commit(root)
+        assert Checkout.open(root).builds_on(first)
+        git(root, "switch", "main")
+        write(root, {"colors/colors.json": "[]\n"})
+        commit(root)
+        assert not Checkout.open(root).builds_on(other)
+
+    def test_is_shallow(self, repo: Path, tmp_path: Path) -> None:
+        """Should tell a checkout that lacks a part of the history."""
+        write(repo, FILES)
+        commit(repo)
+        write(repo, {"colors/colors.json": "{}\n"})
+        commit(repo)
+        git(tmp_path, "clone", "--depth=1", repo.as_uri(), "clone")
+        assert Checkout.open(tmp_path / "clone").is_shallow()
+        assert not Checkout.open(repo).is_shallow()
+
+    def test_ignored(self, root: Path) -> None:
+        """Should list the files of only the unit that Git ignores."""
+        write(root, {".gitignore": "labels/\ntables/\nevents.json\n"})
+        commit(root)
+        write(
+            root,
+            {
+                "labels/pumps.json": "{}",
+                f"{UNIT}/tables/a.json": "{}",
+                f"{UNIT}/tables/b.json": "{}",
+            },
+        )
+        # Git keeps a file that it had before a line ignored it.
+        assert Checkout.open(root / UNIT).ignored() == [f"{UNIT}/tables/"]
+        assert Checkout.open(root).ignored() == ["labels/"]
+
     def test_is_published(self, repo: Path, tmp_path: Path) -> None:
         """Should tell whether the default branch of the remote has the commit."""
         write(repo, FILES)
@@ -161,6 +214,16 @@ class TestCheckout:
         monkeypatch.setenv("PATH", "")
         with pytest.raises(GitError, match="Install Git"):
             Checkout.open(root)
+
+    def test_git_of_repository(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should not start a git command that the current folder holds."""
+        for name in ("git", "git.exe"):
+            (root / name).write_text("#!/bin/sh\nexit 9\n", encoding="utf-8")
+            (root / name).chmod(0o755)
+        monkeypatch.chdir(root)
+        assert Checkout.open(root).unit == ""
 
 
 @pytest.mark.parametrize(

@@ -10,9 +10,13 @@
 import argparse
 import difflib
 import sys
+from collections import Counter
 from collections.abc import Callable
+from pathlib import Path
 
-from synnax import Synnax, impact, tree
+from pydantic import ValidationError as InvalidModel
+
+from synnax import Synnax, impact, resource, tree
 from synnax.cli.prompt import Prompt
 from synnax.exceptions import ValidationError
 from x.exceptions import Error
@@ -80,7 +84,12 @@ def add_commands(
     )
     _add_plan_options(apply)
     apply.add_argument(
-        "--yes", action="store_true", help="Apply the plan, and do not ask."
+        "--yes",
+        action="store_true",
+        help=(
+            "Apply the plan, and do not ask. It fails when a new file can be a new "
+            "name of a record, and neither --rename nor --take names the file."
+        ),
     )
     apply.set_defaults(run=_with_client(run_apply))
 
@@ -142,8 +151,8 @@ def _add_plan_options(command: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         nargs=2,
-        metavar=("PATH", "NAME"),
-        help="Put the new record at PATH on the rack NAME.",
+        metavar=("PATH", "RACK"),
+        help="Put the new record at PATH on RACK, the name or the key of a rack.",
     )
     command.add_argument(
         "--holder",
@@ -174,6 +183,12 @@ def _with_client(run: _Command) -> Callable[[argparse.Namespace], bool]:
             return run(client, prompt, args)
         except EOFError:
             prompt.error("No answer. To apply from a script, give --yes.")
+            return False
+        except impact.PlanChangedError:
+            prompt.error(
+                "The Core changed since the plan, so nothing was applied. Run the "
+                "command again to see the new plan."
+            )
             return False
         except (Error, OSError) as e:
             prompt.error(str(e))
@@ -221,12 +236,33 @@ def run_apply(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
     if any(line.choice is None for line in plan.lines):
         prompt.error("Pick for each line that needs it, then apply again.")
         return False
+    unsure = _unsure(args, plan) if args.yes else []
+    if len(unsure) > 0:
+        prompt.error(
+            "The Core cannot tell whether these files are new or have a new name. Give "
+            "--rename OLD NEW or --take PATH for each:"
+        )
+        for line in unsure:
+            prompt.error(f"  {line.path}, or a new name of {' or '.join(line.fits)}")
+        return False
     if len(plan.lines) > 0 and not args.yes and not prompt.confirm("Apply this plan?"):
         prompt.info("Applied nothing.")
         return False
     applied = client.tree.apply(plan)
     prompt.info(f"Applied the commit {applied.commit[:7]}.")
     return True
+
+
+def _unsure(args: argparse.Namespace, plan: tree.Plan) -> list[tree.Line]:
+    """Returns the new files of plan that can be a new name of a record, and that no
+    option of args names.
+    """
+    named = {*args.take, *(new for _, new in args.rename)}
+    return [
+        line
+        for line in plan.lines
+        if len(line.fits) > 0 and line.choice == "apply" and line.path not in named
+    ]
 
 
 def _plan(client: Synnax, args: argparse.Namespace) -> tree.Plan:
@@ -237,15 +273,28 @@ def _plan(client: Synnax, args: argparse.Namespace) -> tree.Plan:
             new_project=args.new_project,
             no_base=args.no_base,
             picks=_picks(client, args),
-            holder_picks=[
-                impact.Pick.model_validate({"record": record, "effect": effect})
-                for record, effect in args.holder
-            ],
+            holder_picks=[_holder_pick(*pick) for pick in args.holder],
         )
     except tree.UnknownProjectError as e:
         lines = [str(e)]
         lines += [f'  --project "{p.name}"' for p in e.candidates]
         raise ValidationError("\n".join([*lines, "  --new-project"])) from e
+
+
+def _holder_pick(record: str, effect: str) -> impact.Pick:
+    try:
+        return impact.Pick.model_validate(
+            {"record": resource.ID(record), "effect": effect}
+        )
+    except InvalidModel as e:
+        raise ValidationError(
+            f"--holder {record} {effect} is no pick. Give an ID and an effect that the "
+            "plan prints."
+        ) from e
+
+
+def _rack_key(client: Synnax, rack: str) -> int:
+    return int(rack) if rack.isdecimal() else client.racks.retrieve(name=rack).key
 
 
 def _picks(client: Synnax, args: argparse.Namespace) -> list[tree.Pick]:
@@ -263,8 +312,8 @@ def _picks(client: Synnax, args: argparse.Namespace) -> list[tree.Pick]:
         at(path).choice = "keep"
     for old, new in args.rename:
         at(new).from_ = old
-    for path, name in args.rack:
-        at(path).rack = client.racks.retrieve(name=name).key
+    for path, rack in args.rack:
+        at(path).rack = _rack_key(client, rack)
     return list(picks.values())
 
 
@@ -289,10 +338,15 @@ def _show(
     for line in plan.lines:
         notes = _notes(client, line)
         prompt.info(f"  {_verb(line)}  {line.path:<{width}}  {notes}".rstrip())
-        if args.diff or (line.side == "both" and line.change == "update"):
+        conflict = line.side == "both" and line.change in ("update", "rename")
+        if args.diff or conflict:
             for text in _diff(line):
                 prompt.info(f"      {text}")
-    _show_holders(prompt, plan)
+    _show_holders(client, prompt, plan)
+    if plan.unit == "" and (Path(args.path) / "projects").is_dir():
+        prompt.info(
+            f"  Each project applies alone: sy apply {args.path}/projects/PROJECT"
+        )
     for warning in plan.warnings:
         prompt.error(f"Warning: {warning}")
 
@@ -309,19 +363,26 @@ def _notes(client: Synnax, line: tree.Line) -> str:
     notes = []
     if line.from_ is not None:
         notes.append(f"from {line.from_}")
-    if line.side == "core":
-        notes.append("changed only in the Core")
-    elif line.side == "both" and line.change == "create":
+    if line.change == "create" and line.side != "files":
         notes.append("the Core no longer has it. To make it again: --take PATH")
+    elif line.side == "core":
+        notes.append("changed only in the Core. To take the file: --take PATH")
     elif line.side == "both":
         notes.append("CONFLICT: also changed in the Core. To leave it: --keep PATH")
     if len(line.fits) > 0:
         olds = " or ".join(line.fits)
         notes.append(f"new, or a new name of {olds}. To pair them: --rename OLD NEW")
     if len(line.racks) > 0:
-        names = [f'"{r.name}"' for r in client.racks.retrieve(keys=line.racks)]
-        notes.append(f"needs a rack: --rack PATH NAME, with {' or '.join(names)}")
-    if line.running:
+        racks = client.racks.retrieve(keys=line.racks)
+        count = Counter(rack.name for rack in racks)
+        names = [
+            f'"{rack.name}"' if count[rack.name] == 1 else f'{rack.key} ("{rack.name}")'
+            for rack in racks
+        ]
+        notes.append(f"needs a rack: --rack PATH RACK, with {' or '.join(names)}")
+    if line.running and line.change == "delete":
+        notes.append("it runs now, and the apply stops it first")
+    elif line.running:
         notes.append("changed, not deployed: the task runs with its old config")
     return "; ".join(notes)
 
@@ -341,15 +402,20 @@ def _diff(line: tree.Line) -> list[str]:
     return out
 
 
-def _show_holders(prompt: Prompt, plan: tree.Plan) -> None:
+def _show_holders(client: Synnax, prompt: Prompt, plan: tree.Plan) -> None:
     """Prints the records that hold a record that plan deletes."""
-    shown = {line.record for line in plan.lines}
-    holders = [e for e in plan.holders.entries if e.record not in shown]
-    if len(holders) > 0:
-        prompt.info("  The deletes also touch these records:")
-    for entry in holders:
+    entries = plan.holders.entries
+    if len(entries) == 0:
+        return
+    names = {
+        str(r.id): r.name
+        for r in client.resources.retrieve([e.record for e in entries])
+    }
+    prompt.info("  The deletes also touch these records:")
+    for entry in entries:
+        name = names.get(str(entry.record), "")
         picks = ""
         if len(entry.choices) > 0:
             effects = " or ".join(entry.choices)
             picks = f"  To change it: --holder ID EFFECT, with {effects}"
-        prompt.info(f"    {entry.effect}  {entry.record}{picks}")
+        prompt.info(f'    {entry.effect}  "{name}"  {entry.record}{picks}')

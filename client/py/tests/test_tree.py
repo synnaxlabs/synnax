@@ -266,7 +266,7 @@ class TestPlan:
         rig.edit("events.json", timestamp_precision=3)
         git(tmp_path, "clone", "--depth=1", rig.root.as_uri(), "shallow")
         folder = tmp_path / "shallow" / "projects" / rig.folder.name
-        with pytest.raises(sy.tree.GitError, match=f"{applied}.*full history"):
+        with pytest.raises(sy.tree.GitError, match=f"{applied}.*--unshallow"):
             rig.client.tree.plan(folder)
         assert len(rig.client.tree.plan(folder, no_base=True).lines) == 1
 
