@@ -205,7 +205,10 @@ describe("Schematic tab content", () => {
         visible: true,
         os,
       });
-      await waitFor(() => getElement(nodes[0].key));
+      // A node stays hidden until React Flow measures it, and some items need its size.
+      await waitFor(() =>
+        nodes.forEach(({ key }) => expect(getElement(key)).toBeVisible()),
+      );
       return rendered;
     };
 

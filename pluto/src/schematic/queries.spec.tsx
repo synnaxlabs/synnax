@@ -260,64 +260,23 @@ describe("schematic queries", () => {
       expect((result.current as { variant: string }).variant).toBe("tank");
     });
 
-    it("useNodes returns nodes for the requested keys", () => {
+    it.each([
+      ["the requested keys", ["n1", "n2"], ["n1", "n2"]],
+      ["the keys that exist", ["n1", "missing", "n2"], ["n1", "n2"]],
+      ["nothing for no keys", [], []],
+    ])("useNodes and useConfigs return %s", (_, keys, expected) => {
       const { result } = renderHook(
-        () => Schematic.useNodes({ key: schem.key, keys: ["n1", "n2"] }),
+        () => ({
+          nodes: Schematic.useNodes({ key: schem.key, keys }),
+          configs: Schematic.useConfigs({ key: schem.key, keys }),
+        }),
         { wrapper: Wrapper },
       );
-      expect(result.current.map((n) => n.key)).toEqual(["n1", "n2"]);
-    });
-
-    it("useNodes omits missing keys without throwing", () => {
-      const { result } = renderHook(
-        () =>
-          Schematic.useNodes({
-            key: schem.key,
-            keys: ["n1", "missing", "n2"],
-          }),
-        { wrapper: Wrapper },
+      const { nodes, configs } = result.current;
+      expect(nodes.map((n) => n.key)).toEqual(expected);
+      expect(Array.from(configs, ([key, { variant }]) => [key, variant])).toEqual(
+        expected.map((key) => [key, "tank"]),
       );
-      expect(result.current.map((n) => n.key)).toEqual(["n1", "n2"]);
-    });
-
-    it("useNodes returns an empty array when keys is empty", () => {
-      const { result } = renderHook(
-        () => Schematic.useNodes({ key: schem.key, keys: [] }),
-        { wrapper: Wrapper },
-      );
-      expect(result.current).toEqual([]);
-    });
-
-    it("useConfigs returns a map keyed by element key", () => {
-      const { result } = renderHook(
-        () => Schematic.useConfigs({ key: schem.key, keys: ["n1", "n2"] }),
-        { wrapper: Wrapper },
-      );
-      expect(Array.from(result.current.keys())).toEqual(["n1", "n2"]);
-      expect((result.current.get("n1") as { variant: string }).variant).toBe("tank");
-      expect((result.current.get("n2") as { variant: string }).variant).toBe("tank");
-    });
-
-    it("useConfigs omits missing keys instead of shifting positions", () => {
-      const { result } = renderHook(
-        () =>
-          Schematic.useConfigs({
-            key: schem.key,
-            keys: ["n1", "missing", "n2"],
-          }),
-        { wrapper: Wrapper },
-      );
-      expect(Array.from(result.current.keys())).toEqual(["n1", "n2"]);
-      expect(result.current.has("missing")).toBe(false);
-      expect((result.current.get("n2") as { variant: string }).variant).toBe("tank");
-    });
-
-    it("useConfigs returns an empty map when keys is empty", () => {
-      const { result } = renderHook(
-        () => Schematic.useConfigs({ key: schem.key, keys: [] }),
-        { wrapper: Wrapper },
-      );
-      expect(result.current.size).toBe(0);
     });
 
     it("useParentOf maps grouped nodes to their group", async () => {
