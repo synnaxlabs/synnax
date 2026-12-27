@@ -83,6 +83,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // new key will be generated. Create returns an error wrapping validate.ErrValidation
 // when an Arc with the key exists.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
+	return w.create(ctx, a, w.root)
+}
+
+// create creates a in the directory in, as Create does in the root. Below the root, a
+// takes the project of the directory.
+func (w Writer) create(ctx context.Context, a *Arc, in directory.Key) error {
 	if a.Variant == nil {
 		return errors.Wrap(
 			validate.ErrValidation, "an Arc must be an automation or a module",
@@ -110,16 +116,19 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 		return err
 	}
 	module := a.Type() == TypeModule
-	if err := w.validateEntry(
+	at, err := w.placeEntry(
 		ctx,
-		placement{directory: w.root, project: b.Project},
+		placement{},
+		placement{directory: in, project: b.Project},
+		true,
 		a.ResourceID(),
 		b.Name,
 		module,
-	); err != nil {
+	)
+	if err != nil {
 		return err
 	}
-	b.Directory = &w.root
+	b.Directory, b.Project = &at.directory, at.project
 	a.SetBase(b)
 	if err := w.table.NewCreate().Exclusive().Entry(a).Exec(ctx, w.tx); err != nil {
 		return err

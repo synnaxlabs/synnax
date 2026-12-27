@@ -20,10 +20,20 @@ BaseReadChannel struct extends v1.BaseReadChannel {
 
 StartupParameter = v3.StartupParameter
 
-SlaveStartupParameters struct extends v3.SlaveStartupParameters {
-    device ethercat_slave.Key? {
+SlaveStartupParameters struct {
+    key        string = create {
+        @doc value "uniquely identifies the entry within the task."
+        @key
+    }
+    device     ethercat_slave.Key? {
         @doc value "is the key of the slave the parameters are written to, if any."
     }
+    parameters StartupParameter[] = [] {
+        @doc value "are the parameters written to the slave, in order."
+    }
+
+    @doc value  "holds the startup parameters that a read task writes to one slave."
+    @go marshal
 }
 
 ReadChannel union on type extends BaseReadChannel {

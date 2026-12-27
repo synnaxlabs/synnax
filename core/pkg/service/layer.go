@@ -1410,6 +1410,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.RBAC.Policy,
 		l.Secret,
 		l.Certificate,
+		l.Panel,
 	} {
 		if err = l.ImEx.RegisterImportExporter(ie); !ok(err, nil) {
 			return nil, err

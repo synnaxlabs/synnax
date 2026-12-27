@@ -10,7 +10,7 @@
 import type { ethercat } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, strings } from "@synnaxlabs/x";
+import { deep, id, strings } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Device } from "@/feature/ethercat/device";
@@ -27,7 +27,11 @@ const withParameters = (
   parameters: ethercat.StartupParameter[],
 ): ethercat.SlaveStartupParameters[] => [
   ...held.filter((s) => s.device !== device),
-  { device, parameters },
+  {
+    key: held.find((s) => s.device === device)?.key ?? id.create(),
+    device,
+    parameters,
+  },
 ];
 
 export interface ChannelSettingsProps {

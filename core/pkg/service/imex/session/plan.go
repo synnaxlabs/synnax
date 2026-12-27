@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -42,6 +43,9 @@ type File struct {
 	// record that the subject cannot read. A nil Options.Retrievable lets a path name
 	// every record.
 	Tree bool
+	// Beside is the text of the file of the tree beside this one with the same name,
+	// such as the source of an Arc program (imex.Format.Text). Nil means none.
+	Beside *string
 }
 
 // PlanImport plans the import of f as snap holds it, with the picks of opts. The plan
@@ -153,7 +157,7 @@ func planFile(
 	options.Tree = f.Tree
 	if f.Tree {
 		if env, options.Record, err = readTree(
-			ctx, registry, channels, resources, snap, f.Options, env,
+			ctx, registry, channels, resources, snap, f, env,
 		); err != nil {
 			return filePlan{}, err
 		}
@@ -257,6 +261,9 @@ func tokenOf(f File, plan impact.Plan) string {
 		f.Options.Parent.String(),
 		groupText(f),
 		strconv.FormatBool(f.Tree),
+		f.Options.Directory.String(),
+		strconv.FormatBool(f.Beside != nil),
+		lo.FromPtr(f.Beside),
 	)
 }
 

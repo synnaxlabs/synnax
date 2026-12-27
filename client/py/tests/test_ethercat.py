@@ -144,6 +144,7 @@ class TestEtherCATReadTask:
             name="test",
             startup_parameters=[
                 sy.ethercat.SlaveStartupParameters(
+                    key="strain",
                     device=SLAVE_KEY,
                     parameters=[
                         sy.ethercat.StartupParameter(
@@ -158,6 +159,7 @@ class TestEtherCATReadTask:
         )
         assert task.config.model_dump(mode="json")["startup_parameters"] == [
             {
+                "key": "strain",
                 "device": str(SLAVE_KEY),
                 "parameters": [
                     {

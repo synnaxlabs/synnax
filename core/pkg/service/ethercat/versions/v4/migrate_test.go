@@ -213,6 +213,27 @@ var _ = Describe("Migrate", func() {
 		}))
 	})
 
+	It("Should give the startup parameters of each slave a key", func(
+		ctx SpecContext,
+	) {
+		values := []v3.StartupParameter{
+			{Index: 0x8040, SubIndex: 1, DataType: telem.Uint16T, Value: 6},
+		}
+		cfg := MustSucceed(v4.MigrateReadConfig(ctx, v3.ReadConfig{
+			StartupParameters: []v3.SlaveStartupParameters{
+				{Device: "in", Parameters: values}, {Device: "out"},
+			},
+		}))
+		Expect(cfg.StartupParameters).To(HaveLen(2))
+		first, second := cfg.StartupParameters[0], cfg.StartupParameters[1]
+		Expect(uuid.Parse(first.Key)).Error().ToNot(HaveOccurred())
+		Expect(uuid.Parse(second.Key)).Error().ToNot(HaveOccurred())
+		Expect(first.Key).ToNot(Equal(second.Key))
+		Expect(first.Device).To(HaveValue(Equal(in)))
+		Expect(first.Parameters).To(Equal(values))
+		Expect(second.Device).To(HaveValue(Equal(out)))
+	})
+
 	It("Should keep every channel of a v3 write config", func(ctx SpecContext) {
 		cfg := MustSucceed(v4.MigrateWriteConfig(ctx, v3.WriteConfig{
 			Channels: []v3.WriteChannel{{Variant: v3.EntryWriteChannel{

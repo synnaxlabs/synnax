@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 type Writer struct {
@@ -48,6 +49,29 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
 	}
+	return w.write(ctx, p, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, p)
+	})
+}
+
+// replace gives p the key of the stored panel id and writes p in its place, by the
+// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, p *Panel) (err error) {
+	if p.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, p, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Panel](p.Key)).
+		Change(func(gorp.Context, *Panel) *Panel { return p }).
+		Exec))
+}
+
+// write fills in and checks p, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	p *Panel,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	// Default a freshly-created panel to a single empty leaf so action dispatchers
 	// always operate against a well-formed tree.
 	if p.Root.Variant == nil {
@@ -62,7 +86,7 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if err := project.CheckMember(p.Project); err != nil {
 		return err
 	}
-	if err := w.named.Create(ctx, w.tx, p); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(

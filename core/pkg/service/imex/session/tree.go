@@ -22,20 +22,22 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// readTree reads env, a file of a tree, with the place in opts. It returns env with the
-// key of the record that each link names, and the record that the file updates, or nil
-// for a new record. For an update, env also holds what an export of the record leaves
-// out: each marked field, and each link that no path can name. The channel links stay
-// as paths, which the Import reads. An error names every link that names no record.
+// readTree reads env, the file f of a tree, with the place in its options. It returns
+// env with the key of the record that each link names, and the record that the file
+// updates, or nil for a new record. For an update, env also holds what an export of the
+// record leaves out: each marked field, and each link that no path can name. The
+// channel links stay as paths, which the Import reads. An error names every link that
+// names no record.
 func readTree(
 	ctx context.Context,
 	registry *imex.Service,
 	channels *channel.Service,
 	resources *resource.Service,
 	snap gorp.Snapshot,
-	opts imex.ImportOptions,
+	f File,
 	env imex.Envelope,
 ) (imex.Envelope, *resource.ID, error) {
+	opts := f.Options
 	format, err := registry.Format(env)
 	if err != nil {
 		return imex.Envelope{}, nil, err
@@ -49,12 +51,17 @@ func readTree(
 	if env, err = env.WithoutFields(format.Carried...); err != nil {
 		return imex.Envelope{}, nil, err
 	}
+	if format.Text != (imex.TextFile{}) {
+		if env, err = env.PutText(format.Text, f.Beside); err != nil {
+			return imex.Envelope{}, nil, err
+		}
+	}
 	links := recordLinks(format)
 	recs := newRecords(ctx, snap, resources, opts.Retrievable, opts.Parent)
 	if env, err = resolveLinks(env, links, recs); err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	id, ok, err := recordOf(env, format, opts.Group, recs)
+	id, ok, err := recordOf(env, format, opts, recs)
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
@@ -84,11 +91,11 @@ func recordLinks(format imex.Format) []imex.Link {
 }
 
 // recordOf returns the record that env updates: the built-in record that it names, or
-// the one with its name in the folder in. ok is false when there is none.
+// the one with its name in the folder of opts. ok is false when there is none.
 func recordOf(
 	env imex.Envelope,
 	format imex.Format,
-	in *group.Key,
+	opts imex.ImportOptions,
 	recs *records,
 ) (id resource.ID, ok bool, err error) {
 	if shipped, ok := env.Field(imex.BuiltinField); ok {
@@ -103,9 +110,9 @@ func recordOf(
 		}
 		return resource.ID{Type: format.Type, Key: key}, true, nil
 	}
-	var folder resource.ID
-	if in != nil {
-		folder = group.ResourceID(*in)
+	folder := opts.Directory
+	if opts.Group != nil {
+		folder = group.ResourceID(*opts.Group)
 	}
 	return recs.at(format.Type, folder, env.Name)
 }

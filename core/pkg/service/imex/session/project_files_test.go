@@ -1,0 +1,635 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session_test
+
+import (
+	"fmt"
+	"path"
+	"strings"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/panel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/spatial"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// contents returns the content of each of files by its path.
+func contents(files []session.TreeFile) map[string]string {
+	GinkgoHelper()
+	out := texts(lo.Filter(files, func(f session.TreeFile, _ int) bool {
+		return f.Text == nil
+	}))
+	for _, f := range files {
+		if f.Text != nil {
+			out[f.Path] = *f.Text
+		}
+	}
+	return out
+}
+
+// directory returns the Arc directory of owner with name directly below the root. It
+// makes one when there is none.
+func (c core) directory(
+	ctx SpecContext,
+	tx gorp.Tx,
+	name string,
+	owner resource.ID,
+) resource.ID {
+	GinkgoHelper()
+	var all []directory.Directory
+	Expect(c.Arc.NewDirectoryRetrieve().Entries(&all).Exec(ctx, tx)).To(Succeed())
+	root, _ := lo.Find(all, func(d directory.Directory) bool { return d.Parent == nil })
+	d, ok := lo.Find(all, func(d directory.Directory) bool { return d.Name == name })
+	if !ok {
+		d = directory.Directory{
+			Name: name, Project: new(MustSucceed(project.KeyFromResourceID(owner))),
+		}
+		Expect(c.Arc.NewWriter(tx).CreateDirectory(ctx, &d, root.Key)).To(Succeed())
+	}
+	return d.ResourceID()
+}
+
+var _ = Describe("Project files", func() {
+	var (
+		c    core
+		proj project.Project
+	)
+	BeforeEach(func(ctx SpecContext) {
+		c = openCore(ctx)
+		proj = c.createProject(ctx, "Stand 3")
+	})
+	createChannel := func(
+		ctx SpecContext,
+		to core,
+		name string,
+		owner *project.Key,
+	) channel.Key {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name: name, DataType: telem.Uint8T, Virtual: true, Project: owner,
+		}
+		to.write(ctx, func(tx gorp.Tx) error {
+			return to.Channel.NewWriter(tx).Create(ctx, &ch)
+		})
+		return ch.Key()
+	}
+
+	Describe("Header", func() {
+		header := func(ctx SpecContext, owner resource.ID) session.TreeFile {
+			GinkgoHelper()
+			return MustSucceed(session.NewTree(
+				ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, owner,
+			).Header())
+		}
+
+		It("Should hold the format of the tree for the global records", func(
+			ctx SpecContext,
+		) {
+			file := header(ctx, resource.ID{})
+			Expect(texts([]session.TreeFile{file})).
+				To(Equal(map[string]string{"synnax.json": `{"format":1}`}))
+			Expect(file.Records).To(BeEmpty())
+		})
+
+		It("Should hold the true name of a project", func(ctx SpecContext) {
+			file := header(ctx, proj.ResourceID())
+			Expect(texts([]session.TreeFile{file})).To(Equal(map[string]string{
+				"projects/stand 3/project.json": `{"version":4,"type":"project",` +
+					`"name":"Stand 3"}`,
+			}))
+			Expect(file.Records).To(Equal([]resource.ID{proj.ResourceID()}))
+		})
+
+		It("Should return not found for a project that does not exist", func(
+			ctx SpecContext,
+		) {
+			tree := session.NewTree(
+				ctx, c.ImEx, c.Channel, c.Resource, c.db, nil,
+				project.ResourceID(uuid.New()),
+			)
+			Expect(tree.Header()).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Tasks", func() {
+		createRead := func(
+			ctx SpecContext,
+			name string,
+			ch channel.Key,
+			owner *project.Key,
+		) {
+			GinkgoHelper()
+			t := task.Task{
+				Name:    name,
+				Type:    "modbus_read",
+				Project: owner,
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"key": "valve", "type": "coil", "address": 1, "channel": ch,
+				}}},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Task.NewWriter(tx).Create(ctx, &t)
+			})
+		}
+
+		It("Should make each task of a file in the project of its folder", func(
+			ctx SpecContext,
+		) {
+			createRead(ctx, "DAQ Read",
+				createChannel(ctx, c, "valve_1", &proj.Key), &proj.Key)
+			createRead(ctx, "Site Read", createChannel(ctx, c, "valve_2", nil), nil)
+			inProject := c.files(ctx, proj.ResourceID(), nil, resource.TypeTask)
+			global := c.files(ctx, resource.ID{}, nil, resource.TypeTask)
+			Expect(paths(inProject)).To(HaveLen(1))
+			Expect(paths(inProject)[0]).To(HaveSuffix("/tasks/daq read.json"))
+			Expect(paths(global)).To(Equal([]string{"tasks/site read.json"}))
+
+			next := openCore(ctx)
+			nextProj := next.createProject(ctx, "Stand 3")
+			createChannel(ctx, next, "valve_1", &nextProj.Key)
+			createChannel(ctx, next, "valve_2", nil)
+			next.apply(ctx, inProject, nextProj.ResourceID(), resource.TypeTask)
+			next.apply(ctx, global, resource.ID{}, resource.TypeTask)
+			Expect(texts(next.files(
+				ctx, nextProj.ResourceID(), nil, resource.TypeTask,
+			))).To(Equal(texts(inProject)))
+			Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypeTask))).
+				To(Equal(texts(global)))
+		})
+
+		It("Should have no file for the task of an Arc", func(ctx SpecContext) {
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: "interlock", Source: arc.Source{Variant: arc.TextSource{}},
+			}}}
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
+					return err
+				}
+				return c.Task.NewWriter(tx).Create(ctx, &task.Task{
+					Name:   "interlock",
+					Type:   arctask.Type,
+					Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
+				})
+			})
+			Expect(c.files(ctx, resource.ID{}, nil, resource.TypeTask)).To(BeEmpty())
+		})
+	})
+
+	Describe("Arcs", func() {
+		create := func(ctx SpecContext, a arc.Arc, in ...string) arc.Key {
+			GinkgoHelper()
+			b := a.Base()
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Arc.NewWriter(tx)
+				if err := w.Create(ctx, &a); err != nil {
+					return err
+				}
+				if len(in) == 0 {
+					return nil
+				}
+				d := directory.Directory{Name: in[0], Project: b.Project}
+				if err := w.CreateDirectory(ctx, &d, *a.Base().Directory); err != nil {
+					return err
+				}
+				return w.Move(ctx, *a.Base().Directory, d.Key, a.ResourceID())
+			})
+			return a.Base().Key
+		}
+		// applyArcs writes files, the files of the Arcs of owner, to to. It makes the
+		// directory that holds a file when to has none with its name.
+		applyArcs := func(
+			ctx SpecContext, to core, files []session.TreeFile, owner resource.ID,
+		) {
+			GinkgoHelper()
+			sources, names := make(map[string]*string), make(map[string]string)
+			for _, f := range files {
+				if f.Text != nil {
+					sources[strings.TrimSuffix(f.Path, ".arc")+".json"] = f.Text
+				}
+				if path.Base(f.Path) == imex.FolderFilename {
+					names[path.Dir(f.Path)] = f.Envelope.Name
+				}
+			}
+			for _, f := range files {
+				if len(f.Records) == 0 || f.Text != nil {
+					continue
+				}
+				opts := imex.ImportOptions{
+					Filename: path.Base(f.Path),
+					Parent:   owner,
+					Rack:     coreRack.ResourceID(),
+				}
+				to.write(ctx, func(tx gorp.Tx) error {
+					if at := path.Dir(f.Path); path.Base(at) != "arc" {
+						name, ok := names[at]
+						if !ok {
+							name = path.Base(at)
+						}
+						opts.Directory = to.directory(ctx, tx, name, owner)
+					}
+					_, err := session.ApplyImport(
+						ctx, to.ImEx, to.Channel, to.Resource, tx,
+						session.File{
+							Text:    texts([]session.TreeFile{f})[f.Path],
+							Beside:  sources[f.Path],
+							Tree:    true,
+							Options: opts,
+						},
+						impact.ApplyOptions{},
+					)
+					return err
+				})
+			}
+		}
+		automation := func(name, src string, owner *project.Key) arc.Arc {
+			return arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:    name,
+				Project: owner,
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: src},
+				}},
+			}}}
+		}
+		const source = "// Keep the feed valve shut.\nx := 1\n"
+
+		It("Should give the same files after an import into another Core", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, automation("Interlock", source, &proj.Key), "Feed")
+			create(ctx, arc.Arc{Variant: arc.ModuleArc{Base: arc.Base{
+				Name:    "limits",
+				Project: &proj.Key,
+				Source:  arc.Source{Variant: arc.TextSource{}},
+			}}})
+			create(ctx, arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:   "Purge",
+				Source: arc.Source{Variant: arc.GraphSource{}},
+			}}})
+			c.write(ctx, func(tx gorp.Tx) error {
+				_, err := c.Arc.NewWriter(tx).UpdateTask(ctx, key, arc.TaskUpdate{
+					Rack: new(coreRack), AutoStart: new(true),
+				})
+				return err
+			})
+			inProject := c.files(ctx, proj.ResourceID(), nil, resource.TypeArc)
+			global := c.files(ctx, resource.ID{}, nil, resource.TypeArc)
+			Expect(paths(inProject)).To(Equal([]string{
+				"projects/stand 3/arc/feed/folder.json",
+				"projects/stand 3/arc/feed/interlock.arc",
+				"projects/stand 3/arc/feed/interlock.json",
+				"projects/stand 3/arc/limits.arc",
+				"projects/stand 3/arc/limits.json",
+			}))
+			Expect(paths(global)).To(Equal([]string{"arc/purge.json"}))
+			Expect(inProject[1].Text).To(HaveValue(Equal(source)))
+			Expect(inProject[1].Records).To(Equal(inProject[2].Records))
+			Expect(texts(inProject[2:3])).To(HaveKeyWithValue(
+				"projects/stand 3/arc/feed/interlock.json",
+				`{"version":5,"type":"arc-automation","name":"Interlock",`+
+					`"source":{"mode":"text"},`+
+					`"task":{"auto_start":true,"performance":"auto"}}`,
+			))
+
+			next := openCore(ctx)
+			nextProj := next.createProject(ctx, "Stand 3")
+			// The second import finds each Arc that the first one made.
+			for range 2 {
+				applyArcs(ctx, next, inProject, nextProj.ResourceID())
+				applyArcs(ctx, next, global, resource.ID{})
+				Expect(contents(next.files(
+					ctx, nextProj.ResourceID(), nil, resource.TypeArc,
+				))).To(Equal(contents(inProject)))
+				Expect(contents(next.files(
+					ctx, resource.ID{}, nil, resource.TypeArc,
+				))).To(Equal(contents(global)))
+			}
+		})
+
+		It("Should give another plan token for another text", func(ctx SpecContext) {
+			create(ctx, automation("Interlock", source, &proj.Key))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeArc)
+			token := func(beside string) string {
+				GinkgoHelper()
+				return MustSucceed(session.PlanImport(
+					ctx, c.ImEx, c.Channel, c.Resource, c.db,
+					session.File{
+						Text:    texts(files[1:])[files[1].Path],
+						Beside:  &beside,
+						Tree:    true,
+						Options: imex.ImportOptions{Parent: proj.ResourceID()},
+					},
+					impact.PlanOptions{},
+				)).Token
+			}
+			Expect(token(source)).To(Equal(token(source)))
+			Expect(token(source)).ToNot(Equal(token("x := 2\n")))
+		})
+
+		It("Should refuse a text file with no source beside it", func(
+			ctx SpecContext,
+		) {
+			create(ctx, automation("Interlock", source, &proj.Key))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeArc)
+			Expect(session.PlanImport(
+				ctx, c.ImEx, c.Channel, c.Resource, c.db,
+				session.File{
+					Text:    texts(files[1:])[files[1].Path],
+					Tree:    true,
+					Options: imex.ImportOptions{Parent: proj.ResourceID()},
+				},
+				impact.PlanOptions{},
+			)).Error().To(MatchError(ContainSubstring(
+				"source.mode: needs a .arc file beside this file",
+			)))
+		})
+	})
+
+	Describe("Panels", func() {
+		// plotIn stores a line plot in owner.
+		plotIn := func(
+			ctx SpecContext, to core, name string, owner *project.Key,
+		) resource.ID {
+			GinkgoHelper()
+			p := defaults.Fill(lineplot.LinePlot{Name: name, Project: owner})
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.LinePlot.NewWriter(tx).Create(ctx, &p)
+			})
+			return p.ResourceID()
+		}
+		icdIn := func(ctx SpecContext, to core, name string) resource.ID {
+			GinkgoHelper()
+			i := defaults.Fill(icd.ICD{Name: name})
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.ICD.NewWriter(tx).Create(ctx, &i)
+			})
+			return icd.ResourceID(i.Key)
+		}
+		tab := func(key uuid.UUID, id resource.ID) panel.Tab {
+			return panel.Tab{Variant: panel.ResourceTab{Key: key, Resource: id}}
+		}
+		create := func(ctx SpecContext, p panel.Panel) panel.Panel {
+			GinkgoHelper()
+			p.Project = &proj.Key
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Panel.NewWriter(tx).Create(ctx, &p)
+			})
+			return p
+		}
+		stored := func(ctx SpecContext, key panel.Key) panel.Panel {
+			GinkgoHelper()
+			var p panel.Panel
+			Expect(c.Panel.NewRetrieve().Where(panel.MatchKeys(key)).Entry(&p).
+				Exec(ctx, c.db)).To(Succeed())
+			return p
+		}
+		keys := make([]uuid.UUID, 5)
+		for i := range keys {
+			keys[i] = uuid.MustParse(fmt.Sprintf(
+				"0a7f5a3c-7e0a-4c53-9a0c-00000000000%d", i,
+			))
+		}
+		// layout returns a panel with a pane of three tabs beside a pane of two.
+		layout := func(rng, plot, other, icd resource.ID) panel.Panel {
+			return panel.Panel{Name: "Operations", Root: panel.Node{
+				Variant: panel.SplitNode{
+					Direction: spatial.DirectionX,
+					Size:      0.25,
+					First: panel.Node{Variant: panel.LeafNode{Tabs: []panel.Tab{
+						tab(keys[0], rng),
+						tab(keys[1], plot),
+						{Variant: panel.ViewTab{Key: keys[2], Type: "docs"}},
+					}}},
+					Last: panel.Node{Variant: panel.LeafNode{Tabs: []panel.Tab{
+						tab(keys[3], other), tab(keys[4], icd),
+					}}},
+				},
+			}}
+		}
+		var rng resource.ID
+		BeforeEach(func(ctx SpecContext) {
+			r := ranger.Range{
+				Name: "Fill 1", TimeRange: telem.NewRangeSeconds(1, 2),
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Ranger.NewWriter(tx).Create(ctx, &r)
+			})
+			rng = r.ResourceID()
+		})
+
+		It("Should name the record of each tab by its path", func(ctx SpecContext) {
+			lab := c.createProject(ctx, "Lab")
+			p := create(ctx, layout(
+				rng,
+				plotIn(ctx, c, "Pressure", &proj.Key),
+				plotIn(ctx, c, "Bench", &lab.Key),
+				icdIn(ctx, c, "Pump"),
+			))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
+			Expect(paths(files)).
+				To(Equal([]string{"projects/stand 3/panels/operations.json"}))
+			Expect(texts(files)[files[0].Path]).To(MatchJSON(fmt.Sprintf(`{
+				"version": 6, "type": "panel", "name": "Operations",
+				"root": {
+					"variant": "split", "direction": "x", "size": 0.25,
+					"first": {"variant": "leaf", "tabs": [
+						{"key": %q, "variant": "resource",
+						 "resource": {"type": "lineplot", "key": "Pressure"}},
+						{"key": %q, "variant": "view", "type": "docs"}
+					]},
+					"last": {"variant": "leaf", "tabs": [
+						{"key": %q, "variant": "resource", "resource": {
+							"type": "lineplot", "project": "Lab", "key": "Bench"
+						}},
+						{"key": %q, "variant": "resource",
+						 "resource": {"type": "icd", "key": "Pump"}}
+					]}
+				}
+			}`, keys[1], keys[2], keys[3], keys[4])))
+			Expect(files[0].Unnamed).To(Equal([]session.Unnamed{{
+				Record: panel.ResourceID(p.Key),
+				Path:   []string{"root", "first", "tabs", "0", "resource"},
+				Target: rng,
+			}}))
+		})
+
+		It("Should give the same file after an import into another Core", func(
+			ctx SpecContext,
+		) {
+			create(ctx, layout(
+				rng,
+				plotIn(ctx, c, "Pressure", &proj.Key),
+				plotIn(ctx, c, "Flow", &proj.Key),
+				icdIn(ctx, c, "Pump"),
+			))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
+			next := openCore(ctx)
+			nextProj := next.createProject(ctx, "Stand 3")
+			plotIn(ctx, next, "Pressure", &nextProj.Key)
+			plotIn(ctx, next, "Flow", &nextProj.Key)
+			icdIn(ctx, next, "Pump")
+			next.apply(ctx, files, nextProj.ResourceID(), resource.TypePanel)
+			Expect(texts(next.files(
+				ctx, nextProj.ResourceID(), nil, resource.TypePanel,
+			))).To(Equal(texts(files)))
+		})
+
+		It("Should keep each tab that no path can name, in its place", func(
+			ctx SpecContext,
+		) {
+			p := create(ctx, layout(
+				plotIn(ctx, c, "Pressure", &proj.Key),
+				rng,
+				plotIn(ctx, c, "Flow", &proj.Key),
+				icdIn(ctx, c, "Pump"),
+			))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
+			c.apply(ctx, files, proj.ResourceID(), resource.TypePanel)
+			Expect(stored(ctx, p.Key)).To(Equal(p))
+		})
+
+		It("Should drop a tab that the file no longer holds", func(ctx SpecContext) {
+			p := create(ctx, layout(
+				rng,
+				plotIn(ctx, c, "Pressure", &proj.Key),
+				plotIn(ctx, c, "Flow", &proj.Key),
+				icdIn(ctx, c, "Pump"),
+			))
+			before := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Panel.NewWriter(tx).Apply(
+					ctx, p.Key, panel.NewRemoveTabAction(panel.RemoveTabPayload{
+						Key: keys[1],
+					}),
+				)
+			})
+			after := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
+			without := stored(ctx, p.Key)
+			c.apply(ctx, before, proj.ResourceID(), resource.TypePanel)
+			Expect(stored(ctx, p.Key)).To(Equal(p))
+			c.apply(ctx, after, proj.ResourceID(), resource.TypePanel)
+			Expect(stored(ctx, p.Key)).To(Equal(without))
+		})
+
+		It("Should have no file for a draft", func(ctx SpecContext) {
+			var u user.User
+			Expect(c.User.NewRetrieve().Entry(&u).Exec(ctx, c.db)).To(Succeed())
+			create(ctx, panel.Panel{Name: "Operations", Owner: &u.Key})
+			shared := create(ctx, panel.Panel{Name: "Operations"})
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
+			Expect(files).To(HaveExactElements(HaveField("Records", Equal(
+				[]resource.ID{panel.ResourceID(shared.Key)},
+			))))
+			c.apply(ctx, files, proj.ResourceID(), resource.TypePanel)
+			Expect(stored(ctx, shared.Key)).To(Equal(shared))
+		})
+	})
+
+	DescribeTable("Views", func(
+		ctx SpecContext,
+		typ resource.Type,
+		folder string,
+		create func(ctx SpecContext, to core, in *group.Key, owner *project.Key),
+	) {
+		feed := c.createGroup(ctx, group.Group{
+			Name:   "Feed",
+			Scope:  resource.TypeProject,
+			Parent: new(proj.ResourceID()),
+		})
+		create(ctx, c, &feed.Key, &proj.Key)
+		files := c.files(ctx, proj.ResourceID(), nil, typ)
+		Expect(paths(files)).To(ConsistOf(
+			HaveSuffix("/"+folder+"/feed/folder.json"),
+			HaveSuffix("/"+folder+"/feed/overview.json"),
+		))
+
+		next := openCore(ctx)
+		nextProj := next.createProject(ctx, "Stand 3")
+		next.apply(ctx, files, nextProj.ResourceID(), typ)
+		Expect(texts(next.files(ctx, nextProj.ResourceID(), nil, typ))).
+			To(Equal(texts(files)))
+	},
+		Entry("line plot", resource.TypeLineplot, "lineplots", func(
+			ctx SpecContext, to core, in *group.Key, owner *project.Key,
+		) {
+			v := defaults.Fill(lineplot.LinePlot{
+				Name: "Overview", Group: in, Project: owner,
+			})
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.LinePlot.NewWriter(tx).Create(ctx, &v)
+			})
+		}),
+		Entry("log", resource.TypeLog, "logs", func(
+			ctx SpecContext, to core, in *group.Key, owner *project.Key,
+		) {
+			v := defaults.Fill(log.Log{Name: "Overview", Group: in, Project: owner})
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.Log.NewWriter(tx).Create(ctx, &v)
+			})
+		}),
+		Entry("schematic", resource.TypeSchematic, "schematics", func(
+			ctx SpecContext, to core, in *group.Key, owner *project.Key,
+		) {
+			v := defaults.Fill(schematic.Schematic{
+				Name: "Overview", Group: in, Project: owner,
+			})
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.Schematic.NewWriter(tx).Create(ctx, &v)
+			})
+		}),
+		Entry("table", resource.TypeTable, "tables", func(
+			ctx SpecContext, to core, in *group.Key, owner *project.Key,
+		) {
+			v := defaults.Fill(table.Table{
+				Name: "Overview", Group: in, Project: owner,
+			})
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.Table.NewWriter(tx).Create(ctx, &v)
+			})
+		}),
+		Entry("video", resource.TypeVideo, "videos", func(
+			ctx SpecContext, to core, in *group.Key, owner *project.Key,
+		) {
+			v := defaults.Fill(video.Video{
+				Name: "Overview", Group: in, Project: owner,
+			})
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.Video.NewWriter(tx).Create(ctx, &v)
+			})
+		}),
+	)
+})

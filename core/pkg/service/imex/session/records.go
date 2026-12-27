@@ -238,8 +238,10 @@ func (r *records) inTree(t resource.Type) bool {
 	return !outside.Contains(t) && r.resources.Provides(t)
 }
 
-// nameAnywhere returns the name of the record id by its project and path, or the zero
-// Name when they do not name it alone.
+// nameAnywhere returns the name of the record id: its path when that names it alone in
+// a
+// file of the project, else its project and path. It returns the zero Name when neither
+// names the record alone.
 func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	if !r.inTree(id.Type) {
 		return imex.Name{}, nil
@@ -248,14 +250,17 @@ func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	if err != nil || !ok {
 		return imex.Name{}, err
 	}
-	name := imex.Name{Text: rec.path()}
-	if !rec.project.IsZero() {
-		in, ok, err := r.get(rec.project)
-		if err != nil || !ok || !in.readable {
-			return imex.Name{}, err
+	if rec.project.IsZero() || rec.project == r.project {
+		path, err := r.pathOf(id)
+		if err != nil || path != "" || rec.project.IsZero() {
+			return imex.Name{Text: path}, err
 		}
-		name.Project = in.Name
 	}
+	in, ok, err := r.get(rec.project)
+	if err != nil || !ok || !in.readable {
+		return imex.Name{}, err
+	}
+	name := imex.Name{Text: rec.path(), Project: in.Name}
 	found, err := r.namedIn(id.Type, name.Text, rec.project)
 	if err != nil || len(found) != 1 || found[0].ID != id {
 		return imex.Name{}, err
@@ -263,8 +268,8 @@ func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	return name, nil
 }
 
-// findAnywhere returns the one record of type t that name names by its project and
-// path. It returns a validation error when name names no record or more than one.
+// findAnywhere returns the one record of type t that name names, as nameAnywhere wrote
+// it. It returns a validation error when name names no record or more than one.
 func (r *records) findAnywhere(
 	t resource.Type,
 	name imex.Name,
@@ -273,6 +278,9 @@ func (r *records) findAnywhere(
 		return resource.ID{}, errors.Wrapf(
 			validate.ErrValidation, "no file can name a record of type %q", t,
 		)
+	}
+	if name.Project == "" && !r.project.IsZero() {
+		return r.find(t, name.Text)
 	}
 	where := "outside every project"
 	var in resource.ID

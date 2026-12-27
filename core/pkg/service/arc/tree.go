@@ -1,0 +1,355 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc
+
+import (
+	"context"
+	"encoding/json/v2"
+	"maps"
+	"slices"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/graph"
+	arctext "github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// textFile describes the source text that a tree keeps beside the file of an Arc.
+var textFile = imex.TextFile{
+	Extension: ".arc",
+	Path:      "source.text.raw",
+	Union:     "source.mode",
+	Variant:   string(ModeText),
+}
+
+// taskField is the field of an Arc file that holds the settings of the Arc's task.
+const taskField = "task"
+
+// taskSettings are the settings of the task of an Arc that its file holds. The task has
+// no file of its own.
+type taskSettings struct {
+	AutoStart   bool                     `json:"auto_start"`
+	Performance taskversions.Performance `json:"performance"`
+}
+
+// UnmarshalJSON fills in the default of each setting that the file leaves out.
+func (t *taskSettings) UnmarshalJSON(b []byte) error {
+	type plain taskSettings
+	t.Performance = taskversions.PerformanceAuto
+	return json.Unmarshal(b, (*plain)(t))
+}
+
+// treeFields are the fields of a file of a tree that Decode reads as the file holds
+// them.
+type treeFields struct {
+	Source struct {
+		Text struct {
+			Raw string `json:"raw"`
+		} `json:"text"`
+	} `json:"source"`
+	// Task is nil for an Arc with no task.
+	Task *taskSettings `json:"task"`
+}
+
+// validate returns a path-scoped validation error for a setting that no task of an Arc
+// of type t can hold.
+func (f treeFields) validate(t Type) error {
+	if f.Task == nil {
+		return nil
+	}
+	if t == TypeModule {
+		return validate.PathedError(errors.Wrap(
+			validate.ErrValidation, "a module has no task",
+		), taskField)
+	}
+	if !f.Task.Performance.IsValid() {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation, "unknown performance %q", f.Task.Performance,
+		), taskField, "performance")
+	}
+	return nil
+}
+
+// settingsOf returns the settings of the task of the Arc with key in snap, or nil when
+// it has none.
+func (s *Service) settingsOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) (*taskSettings, error) {
+	var tasks []task.Task
+	if err := s.cfg.Task.NewRetrieve().
+		Where(s.cfg.MatchTasks(key)).
+		Entries(&tasks).
+		Exec(ctx, snap); err != nil || len(tasks) == 0 {
+		return nil, err
+	}
+	var cfg taskversions.Config
+	if err := tasks[0].Config.Unmarshal(&cfg); err != nil {
+		return nil, err
+	}
+	return &taskSettings{AutoStart: cfg.AutoStart, Performance: cfg.Performance}, nil
+}
+
+// writeTree writes a, the Arc of a file of a tree with fields. It makes a new Arc in
+// the project and the directory of opts, or changes the Arc opts.Record. The text of
+// the Arc becomes the text of the file with no change, so the next export gives the
+// same file.
+func (s *Service) writeTree(
+	ctx context.Context,
+	tx gorp.Tx,
+	a Arc,
+	fields treeFields,
+	opts imex.ImportOptions,
+) (resource.ID, error) {
+	b := a.Base()
+	if b.Source.Mode() == ModeText {
+		b.Source.Variant = TextSource{
+			Text: arctext.Text{Raw: fields.Source.Text.Raw},
+		}
+	}
+	var err error
+	if b.Project, err = project.SharedOwner(opts); err != nil {
+		return resource.ID{}, err
+	}
+	w := s.NewWriter(tx)
+	if opts.Record != nil {
+		if b.Key, err = resource.ParseUUIDKey(*opts.Record); err != nil {
+			return resource.ID{}, err
+		}
+		if err = w.replace(ctx, b); err != nil {
+			return resource.ID{}, err
+		}
+	} else {
+		in := w.root
+		if !opts.Directory.IsZero() {
+			if in, err = directory.KeyFromResourceID(opts.Directory); err != nil {
+				return resource.ID{}, validate.PathedError(err, "directory")
+			}
+		}
+		a.SetBase(b)
+		if err = w.create(ctx, &a, in); err != nil {
+			return resource.ID{}, err
+		}
+		b = a.Base()
+	}
+	stored, err := s.settingsOf(ctx, tx, b.Key)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	return ResourceID(b.Key), w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack)
+}
+
+// setTask gives the task of the Arc with key the settings next. stored are the settings
+// that it has now. A nil stored means that the Arc has no task: it gets one on the rack
+// on. A nil next takes the Arc off its rack, which deletes its task.
+func (w Writer) setTask(
+	ctx context.Context,
+	key Key,
+	stored, next *taskSettings,
+	on resource.ID,
+) error {
+	if lo.FromPtr(stored) == lo.FromPtr(next) && (stored == nil) == (next == nil) {
+		return nil
+	}
+	if next == nil {
+		_, err := w.UpdateTask(ctx, key, TaskUpdate{Unbind: true})
+		return err
+	}
+	update := TaskUpdate{AutoStart: &next.AutoStart, Performance: &next.Performance}
+	if stored == nil {
+		if on.IsZero() {
+			return validate.PathedError(errors.Wrap(
+				validate.ErrValidation, "needs a rack, since the Arc has no task yet",
+			), taskField)
+		}
+		r, err := rack.KeyFromResourceID(on)
+		if err != nil {
+			return validate.PathedError(err, "rack")
+		}
+		update.Rack = &r
+	}
+	_, err := w.UpdateTask(ctx, key, update)
+	return err
+}
+
+// replace gives the stored Arc with the key of next the name and the source of next, by
+// edits that each open editor applies. It returns a validation error when the source of
+// next has another mode, and query.ErrNotFound when no Arc has the key.
+func (w Writer) replace(ctx context.Context, next Base) error {
+	var a Arc
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](next.Key)), &a).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	var (
+		prev  = a.Base()
+		acts  []Action
+		edits []arctext.Edit
+	)
+	if prev.Name != next.Name {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path: []string{"name"}, Value: next.Name,
+		}))
+	}
+	switch to := next.Source.Variant.(type) {
+	case TextSource:
+		from, ok := prev.Source.Variant.(TextSource)
+		if !ok {
+			return errWrongMode(prev, ModeText)
+		}
+		edits = arctext.Diff(from.Text.Materialize().Raw, to.Text.Raw)
+	case GraphSource:
+		from, ok := prev.Source.Variant.(GraphSource)
+		if !ok {
+			return errWrongMode(prev, ModeGraph)
+		}
+		changes, err := graphChanges(from.Graph, to.Graph)
+		if err != nil {
+			return err
+		}
+		acts = append(acts, changes...)
+	}
+	if len(acts) > 0 {
+		if err := w.WithDispatchKey("").Apply(ctx, next.Key, acts...); err != nil {
+			return err
+		}
+	}
+	if len(edits) == 0 {
+		return nil
+	}
+	return w.EditText(ctx, next.Key, edits)
+}
+
+// graphChanges returns the actions that turn the graph from into to, with the nodes and
+// the edges in the order of to. An action puts a new node or edge last, so the ones
+// that no longer stand in that order are removed and added again. It returns a
+// validation error when the functions differ, since no action changes them.
+func graphChanges(from, to graph.Graph) ([]Action, error) {
+	same, err := equalJSON(from.Functions, to.Functions)
+	if err != nil {
+		return nil, err
+	}
+	if !same {
+		return nil, validate.PathedError(errors.Wrap(
+			validate.ErrValidation, "a file cannot change the functions of a graph",
+		), "source", "graph", "functions")
+	}
+	var acts []Action
+	nodes := inOrder(from.Nodes, to.Nodes, func(a, b graph.Node) bool {
+		return a.Key == b.Key
+	})
+	kept := make(map[string]graph.Node, nodes)
+	for _, n := range to.Nodes[:nodes] {
+		kept[n.Key] = n
+	}
+	for _, n := range from.Nodes {
+		if _, ok := kept[n.Key]; !ok {
+			acts = append(acts, NewRemoveNodeAction(RemoveNodePayload{Key: n.Key}))
+		}
+	}
+	edges := lo.Filter(from.Edges, func(e graph.Edge, _ int) bool {
+		_, source := kept[e.Source.Node]
+		_, target := kept[e.Target.Node]
+		return source && target
+	})
+	stay := inOrder(edges, to.Edges, func(a, b graph.Edge) bool { return a == b })
+	for _, e := range edges {
+		if !slices.Contains(to.Edges[:stay], e) {
+			acts = append(acts, NewRemoveEdgeAction(RemoveEdgePayload{Key: e.Key}))
+		}
+	}
+	for i, n := range to.Nodes {
+		if i >= nodes || !slices.Contains(from.Nodes, n) {
+			acts = append(acts, NewSetNodeAction(SetNodePayload{Node: n}))
+		}
+	}
+	changed, err := inputChanges(from, to, kept)
+	if err != nil {
+		return nil, err
+	}
+	acts = append(acts, changed...)
+	for _, e := range to.Edges[stay:] {
+		acts = append(acts, NewAddEdgeAction(AddEdgePayload{Edge: e}))
+	}
+	return acts, nil
+}
+
+// inputChanges returns the actions that turn the node inputs of from into those of to.
+// kept are the nodes that keep their inputs, and every other node of from lost them.
+func inputChanges(
+	from, to graph.Graph,
+	kept map[string]graph.Node,
+) ([]Action, error) {
+	left := make(map[string]msgpack.EncodedJSON, len(from.Inputs))
+	for key, inputs := range from.Inputs {
+		_, stays := kept[key]
+		if stays || !slices.ContainsFunc(from.Nodes, func(n graph.Node) bool {
+			return n.Key == key
+		}) {
+			left[key] = inputs
+		}
+	}
+	var acts []Action
+	for _, key := range slices.Sorted(maps.Keys(left)) {
+		if _, ok := to.Inputs[key]; !ok {
+			acts = append(acts, NewRemoveAction(RemovePayload{
+				Path: []string{"graph", "inputs"}, Key: key,
+			}))
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(to.Inputs)) {
+		if stored, ok := left[key]; ok {
+			same, err := equalJSON(stored, to.Inputs[key])
+			if err != nil {
+				return nil, err
+			}
+			if same {
+				continue
+			}
+		}
+		acts = append(acts, NewSetAction(SetPayload{
+			Path: []string{"graph", "inputs", key}, Value: to.Inputs[key],
+		}))
+	}
+	return acts, nil
+}
+
+// inOrder returns how many of the first items of to are in from in the same order.
+func inOrder[T any](from, to []T, same func(a, b T) bool) int {
+	var n int
+	for _, item := range from {
+		if n < len(to) && same(item, to[n]) {
+			n++
+		}
+	}
+	return n
+}
+
+// equalJSON reports whether a and b have the same JSON form.
+func equalJSON(a, b any) (bool, error) {
+	first, err := json.Marshal(a, json.Deterministic(true))
+	if err != nil {
+		return false, err
+	}
+	second, err := json.Marshal(b, json.Deterministic(true))
+	return string(first) == string(second), err
+}

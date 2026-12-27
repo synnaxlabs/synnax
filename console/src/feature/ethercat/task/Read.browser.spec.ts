@@ -423,6 +423,7 @@ describe("Read", () => {
       });
       expect(saved.config.startupParameters).toEqual([
         {
+          key: expect.any(String),
           device: slave.key,
           parameters: [
             { ...MEASUREMENT, value: 6 },
@@ -650,7 +651,7 @@ describe("Read", () => {
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...EXCITATION, value: 24 }] },
+        { key: "held", device: slave.key, parameters: [{ ...EXCITATION, value: 24 }] },
       ],
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));
@@ -701,6 +702,7 @@ describe("Read", () => {
     );
     expect(deployed.config.startupParameters).toEqual([
       {
+        key: expect.any(String),
         device: slave.key,
         parameters: [
           { ...POLARITY, value: 1 },
@@ -1213,6 +1215,7 @@ describe("Read", () => {
       ],
       startupParameters: [
         {
+          key: "held",
           device: slave.key,
           parameters: [
             { ...EXCITATION, value: 5 },
@@ -1229,6 +1232,7 @@ describe("Read", () => {
     );
     expect(created.config.startupParameters).toEqual([
       {
+        key: "held",
         device: slave.key,
         parameters: [
           { ...MEASUREMENT, value: 6 },
@@ -1265,6 +1269,7 @@ describe("Read", () => {
     );
     expect(created.config.startupParameters).toEqual([
       {
+        key: expect.any(String),
         device: slave.key,
         parameters: [
           { ...MEASUREMENT, value: 6 },
@@ -1281,7 +1286,7 @@ describe("Read", () => {
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...MEASUREMENT, value: 0 }] },
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 0 }] },
       ],
     });
     const created = await deployAndAwaitTask(
@@ -1309,7 +1314,7 @@ describe("Read", () => {
         },
       ],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
       ],
     });
     const created = await deployAndAwaitTask(
@@ -1327,7 +1332,7 @@ describe("Read", () => {
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
       ],
     });
     const option = await screen.findByRole("option", { name: /0x6030:01/ });
@@ -1342,7 +1347,7 @@ describe("Read", () => {
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
       ],
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));

@@ -45,19 +45,21 @@ func (*Service) Match(body map[string]any) bool {
 // import keeps an input that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
-// Format implements imex.Importer. An import makes a new Arc only: a text is a document
-// that open editors share, so a write of a whole new text would cut them off.
+// Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
 		Type:    resource.TypeArc,
 		Version: versions.Latest,
 		Links:   versions.Links,
+		Updates: true,
+		Text:    textFile,
 	}
 }
 
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
-// as a channel.Key, so the channel link options of an export write its path. It returns
+// as a channel.Key, so the channel link options of an export write its path. The file
+// of an Arc with a task holds the settings of the task. Export returns
 // query.ErrNotFound if no Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
@@ -82,6 +84,13 @@ func (s *Service) Export(
 	if err = env.Encode(a); err != nil {
 		return imex.Envelope{}, err
 	}
+	settings, err := s.settingsOf(ctx, snap, key)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	if settings != nil {
+		env.Add(taskField, settings)
+	}
 	return env, nil
 }
 
@@ -101,8 +110,9 @@ type RetiredIndexes struct {
 // decodes with the envelope's decode options, so a path in the file reads as the key
 // of its channel. An unknown envelope version is a path-scoped validation error.
 //
-// The Write ignores the place in opts: the writer puts every new Arc in the root
-// directory, and an import is Core-wide.
+// The Write puts the Arc of a file of a tree in the project and the directory of opts,
+// or changes the Arc opts.Record, and gives the Arc the task of the file. From any
+// other file, it makes a new global Arc in the root directory, with no task.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -110,6 +120,15 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}
 	if err = s.readChannelInputs(&a, env.DecodeOptions()); err != nil {
 		return nil, err
+	}
+	var fields treeFields
+	if env.Version == versions.Latest {
+		if fields, err = env.Decode[treeFields](); err != nil {
+			return nil, err
+		}
+		if err = fields.validate(a.Type()); err != nil {
+			return nil, err
+		}
 	}
 	b := a.Base()
 	b.Project = nil
@@ -119,6 +138,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
+		if opts.Tree {
+			return s.writeTree(ctx, tx, a, fields, opts)
+		}
 		var reads, writes []channel.Key
 		if env.Version < versions.PathVersion {
 			var (
