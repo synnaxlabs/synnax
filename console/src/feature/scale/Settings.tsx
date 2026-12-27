@@ -31,9 +31,9 @@ import { Modals } from "@/platform/modals";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
-  { name: "Units", width: "18rem" },
-  { name: "Serial number", width: "20rem" },
-  { name: "Calibration due", width: "24rem" },
+  { name: "Units", width: "17rem" },
+  { name: "Serial number", width: "19rem" },
+  { name: "Calibration due", width: "28rem" },
 ];
 
 const QUERY: Scale.ListQuery = {};
