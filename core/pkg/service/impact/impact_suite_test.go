@@ -16,8 +16,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -41,4 +49,60 @@ func picksOf(picks map[string]impact.Effect) map[resource.ID]impact.Effect {
 // noNames returns an empty name for each of ids.
 func noNames(_ context.Context, _ gorp.Snapshot, ids []resource.ID) ([]string, error) {
 	return make([]string, len(ids)), nil
+}
+
+// openLayer opens a service layer on a new node, and returns it with the DB of the
+// node.
+func openLayer(ctx SpecContext) (*service.Layer, *gorp.DB) {
+	GinkgoHelper()
+	ShouldNotLeakGoroutines()
+	node := testutil.NewNode(ctx)
+	return MustOpenContext(svclayer.Open(ctx, node)), node.DB
+}
+
+// createChannel creates a virtual float32 channel with a unique name.
+func createChannel(ctx SpecContext, db *gorp.DB, layer *service.Layer) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{
+		Name:     channeltestutil.UniqueChannelName(),
+		DataType: telem.Float32T,
+		Virtual:  true,
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
+// channelsExist returns whether each channel of keys exists.
+func channelsExist(
+	ctx SpecContext,
+	db *gorp.DB,
+	layer *service.Layer,
+	keys ...channel.Key,
+) bool {
+	GinkgoHelper()
+	n := MustSucceed(layer.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Count(ctx, db))
+	return n == len(keys)
+}
+
+// createReadTask creates a Modbus server and a read task of ch on it.
+func createReadTask(
+	ctx SpecContext,
+	db *gorp.DB,
+	layer *service.Layer,
+	ch channel.Key,
+) task.Task {
+	GinkgoHelper()
+	dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+	tsk := modbustestutil.NewReadTask(dev.Key, ch)
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
+			return err
+		}
+		return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+	})).To(Succeed())
+	return tsk
 }
