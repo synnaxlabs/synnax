@@ -13,6 +13,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -36,9 +37,28 @@ func dial(
 ) (*conn, error) {
 	c, err := (&net.Dialer{Timeout: silence}).DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, err
+		return nil, stable(err)
 	}
 	return &conn{Conn: c, silence: silence}, nil
+}
+
+// stable takes the port of the Core out of the text of a network error. Each connection
+// has another port, so the same failure would read as a new one each time.
+func stable(err error) error {
+	op, ok := errors.AsType[*net.OpError](err)
+	if !ok {
+		return err
+	}
+	op.Source = nil
+	if dns, ok := errors.AsType[*net.DNSError](op.Err); ok {
+		// Its text starts with the connection to the DNS server and ends with the
+		// cause. Other lookups can hold the same error, so change a copy.
+		next := *dns
+		causes := strings.Split(dns.Err, ": ")
+		next.Err = causes[len(causes)-1]
+		op.Err = &next
+	}
+	return err
 }
 
 // Read implements net.Conn.
@@ -48,6 +68,7 @@ func (c *conn) Read(b []byte) (int, error) {
 	}
 	n, err := c.Conn.Read(b)
 	if err != nil && !errors.Is(err, io.EOF) {
+		err = stable(err)
 		c.failed.CompareAndSwap(nil, &err)
 	}
 	return n, err
@@ -66,5 +87,6 @@ func (c *conn) Write(b []byte) (int, error) {
 	if err := c.SetWriteDeadline(time.Now().Add(c.silence)); err != nil {
 		return 0, err
 	}
-	return c.Conn.Write(b)
+	n, err := c.Conn.Write(b)
+	return n, stable(err)
 }

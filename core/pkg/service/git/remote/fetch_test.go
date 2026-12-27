@@ -402,7 +402,7 @@ var _ = Describe("Run", func() {
 			auth.TLS = systemRoots
 			r.Auth.Variant = auth
 			return r
-		}, "certificate"),
+		}, "The Core does not trust the certificate of the host."),
 	)
 
 	It("Should say that a host does not answer", func(ctx SpecContext) {
@@ -414,8 +414,13 @@ var _ = Describe("Run", func() {
 		})
 		r := quick.create(ctx, quick.viaToken(ctx, s))
 		StartRun(quick.svc.Run)
-		Expect(quick.expectStatus(ctx, r.Key, "Failed to fetch main").Description).
-			To(ContainSubstring("The host does not answer."))
+		first := quick.expectStatus(ctx, r.Key, "Failed to fetch main")
+		Expect(first.Description).To(ContainSubstring("The host does not answer."))
+		// The time of the status says since when.
+		quick.now.Add(int64(telem.Hour))
+		quick.tick()
+		quick.tick()
+		Expect(quick.lastStatus(ctx, r.Key)).To(Equal(first))
 	})
 
 	It("Should end an error status when the fetch works again", func(ctx SpecContext) {
@@ -436,11 +441,18 @@ var _ = Describe("Run", func() {
 	})
 
 	Describe("A GitHub App", func() {
-		It("Should ask for a new token before the last one ends", func(
-			ctx SpecContext,
-		) {
+		var (
+			tokens atomic.Int64
+			// refused is the count of the token that GitHub ended early.
+			refused atomic.Int64
+		)
+		BeforeEach(func() {
+			tokens.Store(0)
+			refused.Store(0)
 			repository.Commit(map[string]string{"channels.json": "{}"})
-			var tokens atomic.Int64
+		})
+		connect := func(ctx context.Context) remote.Remote {
+			GinkgoHelper()
 			s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
 				mux := http.NewServeMux()
 				mux.HandleFunc("GET /api/v3/repos/fridge/rig/installation", func(
@@ -462,7 +474,8 @@ var _ = Describe("Run", func() {
 					})
 				})
 				mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-					if name, token, _ := r.BasicAuth(); name == "x-access-token" {
+					name, token, _ := r.BasicAuth()
+					if name == "x-access-token" && tokens.Load() != refused.Load() {
 						r.SetBasicAuth(testutil.Username, token)
 					}
 					next.ServeHTTP(w, r)
@@ -470,13 +483,19 @@ var _ = Describe("Run", func() {
 				return mux
 			})
 			key := MustSucceed(rsa.GenerateKey(rand.Reader, 2048))
-			r := e.create(ctx, newRemote(s.Repository(), remote.GithubAppAuth{
+			return newRemote(s.Repository(), remote.GithubAppAuth{
 				TLS:      e.trust(ctx, s),
 				ClientID: "Iv23fridge",
 				PrivateKey: e.secret(ctx, string(stdpem.EncodeToMemory(
 					MustSucceed(pem.FromPrivateKey(key)),
 				))),
-			}))
+			})
+		}
+
+		It("Should ask for a new token before the last one ends", func(
+			ctx SpecContext,
+		) {
+			r := e.create(ctx, connect(ctx))
 			StartRun(e.svc.Run)
 			e.expectStatus(ctx, r.Key, "Fetched main")
 			e.tick()
@@ -485,6 +504,20 @@ var _ = Describe("Run", func() {
 			e.now.Add(int64(56 * telem.Minute))
 			e.tick()
 			e.tick()
+			Expect(tokens.Load()).To(BeEquivalentTo(2))
+		})
+
+		It("Should ask for a new token when GitHub ends one early", func(
+			ctx SpecContext,
+		) {
+			r := e.create(ctx, connect(ctx))
+			StartRun(e.svc.Run)
+			e.expectStatus(ctx, r.Key, "Fetched main")
+			refused.Store(1)
+			e.tick()
+			e.expectStatus(ctx, r.Key, "Failed to fetch main")
+			e.tick()
+			e.expectStatus(ctx, r.Key, "Fetched main")
 			Expect(tokens.Load()).To(BeEquivalentTo(2))
 		})
 	})

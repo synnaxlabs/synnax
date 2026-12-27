@@ -105,8 +105,9 @@ func describe(err error) string {
 		cause error
 		fix   string
 	}{
-		{host.ErrCredential, "The host refused the credential. Check that the secret " +
-			"holds the right value, and that it may read the repository."},
+		{host.ErrCredential, "The host refused the credential. Check that it did not " +
+			"expire, that the secret holds the right value, and that it may read the " +
+			"repository."},
 		{host.ErrRepository, "The host found no repository at this address. Check " +
 			"the address, and that the credential may read the repository."},
 		{host.ErrBranch, "The repository does not have this branch. Create it on the " +
@@ -116,6 +117,9 @@ func describe(err error) string {
 			"connect: another computer answers for the host."},
 		{host.ErrRedirect, "The host sent the Core to another address. Set that " +
 			"address on the remote."},
+		{host.ErrCertificate, "The Core does not trust the certificate of the host. " +
+			"If the host has a certificate authority of its own, set it as the " +
+			"`server_trust` of the remote."},
 		{host.ErrSilent, "The host does not answer. Check the network between the " +
 			"Core and the host."},
 		{pack.ErrTooLarge, "The repository is too large for the Core, now or in an " +

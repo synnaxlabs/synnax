@@ -156,7 +156,28 @@ var _ = Describe("Session", func() {
 			c := host.NewClient(&tls.Config{}, patience)
 			DeferCleanup(c.CloseIdleConnections)
 			Expect(host.OpenHTTPS(ctx, c, s.Repository(), password)).
-				Error().To(MatchError(ContainSubstring("certificate")))
+				Error().To(MatchError(host.ErrCertificate))
+		})
+
+		It("Should say when the certificate of a server is valid", func(
+			ctx SpecContext,
+		) {
+			s := repository.ServeHTTPS(nil)
+			c := host.NewClient(&tls.Config{
+				RootCAs: s.Roots(),
+				Time: func() time.Time {
+					return s.Certificate().NotAfter.Add(time.Hour)
+				},
+			}, patience)
+			DeferCleanup(c.CloseIdleConnections)
+			Expect(host.OpenHTTPS(ctx, c, s.Repository(), password)).
+				Error().To(SatisfyAll(
+				MatchError(host.ErrCertificate),
+				MatchError(ContainSubstring(
+					"to "+s.Certificate().NotAfter.Format(time.RFC3339),
+				)),
+				MatchError(Not(ContainSubstring("current time"))),
+			))
 		})
 
 		It("Should follow a redirect inside the host", func(ctx SpecContext) {
@@ -385,8 +406,14 @@ var _ = Describe("Session", func() {
 				ctx SpecContext,
 				connect func(context.Context, time.Duration) error,
 			) {
+				err := connect(ctx, 100*time.Millisecond)
+				Expect(err).To(SatisfyAll(
+					MatchError(host.ErrSilent),
+					MatchError(ContainSubstring(address)),
+				))
+				// Each connection has another port, which the text must not hold.
 				Expect(connect(ctx, 100*time.Millisecond)).
-					To(MatchError(host.ErrSilent))
+					To(MatchError(err.Error()))
 			},
 			Entry("over HTTPS", viaHTTPS),
 			Entry("over SSH", viaSSH),
@@ -405,6 +432,32 @@ var _ = Describe("Session", func() {
 			Entry("over HTTPS", viaHTTPS),
 			Entry("over SSH", viaSSH),
 		)
+	})
+
+	It("Should give one text for each failure of the DNS server", func(
+		ctx SpecContext,
+	) {
+		closed := MustSucceed(net.ListenPacket("udp", "127.0.0.1:0"))
+		server := closed.LocalAddr().String()
+		Expect(closed.Close()).To(Succeed())
+		original := net.DefaultResolver
+		DeferCleanup(func() { net.DefaultResolver = original })
+		net.DefaultResolver = &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "udp", server)
+			},
+		}
+		private, public := testutil.NewKeyPair()
+		connect := func() error {
+			_, err := host.OpenSSH(ctx,
+				MustSucceed(url.Parse("ssh://git@git.example.com/fridge/rig.git")),
+				host.Key{Private: private, Host: public}, patience)
+			return err
+		}
+		err := connect()
+		Expect(err).To(MatchError(ContainSubstring("lookup git.example.com")))
+		Expect(connect()).To(MatchError(err.Error()))
 	})
 
 	DescribeTable("ParseHostKey",
