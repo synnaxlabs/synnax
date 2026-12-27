@@ -10,7 +10,14 @@
 import { Provider } from "@synnaxlabs/drift/react";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Color, Control, Staleness, Synnax, Telem } from "@synnaxlabs/pluto";
+import {
+  Color,
+  Control,
+  Staleness,
+  Status as PStatus,
+  Synnax,
+  Telem,
+} from "@synnaxlabs/pluto";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -38,13 +45,15 @@ export const Scope = ({ core, children }: ScopeProps): ReactElement => (
   <Session.Linked.CoreContext value={core.key}>
     <Haul.Scope name={core.key}>
       <Status.AdderScope change={nameStatus(core.key)}>
-        {Session.Linked.isHome(core.key) ? (
-          <Published>{children}</Published>
-        ) : (
-          <OtherScope core={core}>
+        <PStatus.WorkerBridge>
+          {Session.Linked.isHome(core.key) ? (
             <Published>{children}</Published>
-          </OtherScope>
-        )}
+          ) : (
+            <OtherScope core={core}>
+              <Published>{children}</Published>
+            </OtherScope>
+          )}
+        </PStatus.WorkerBridge>
       </Status.AdderScope>
     </Haul.Scope>
   </Session.Linked.CoreContext>
@@ -59,15 +68,16 @@ const nameStatus =
     let named = `${name} on ${on}`;
     if (name == null || name === "") named = on;
     else if (name === "Connection" || name === on) named = `Link to ${on}`;
-    if (key == null || Session.Linked.isHome(core)) return { ...spec, name: named };
-    // At the end, because notifications find the kind of a status by its prefix.
-    return { ...spec, name: named, key: `${key}:${core}` };
+    if (key == null) return { ...spec, name: named };
+    // The Core is at the end of the key, because notifications find the kind of a
+    // status by its prefix.
+    return { ...spec, name: named, key: Session.Linked.statusKey(core, key) };
   };
 
 const Published = ({ children }: PropsWithChildren): ReactElement => {
   const key = Session.Linked.useKey();
-  const { variant } = Synnax.useConnectionStatus();
-  useEffect(() => Session.Linked.setVariant(key, variant), [key, variant]);
+  const { variant, key: status } = Synnax.useConnectionStatus();
+  useEffect(() => Session.Linked.setLink(key, variant, status), [key, variant, status]);
   return (
     <>
       <Linked.Slots />

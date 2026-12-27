@@ -14,7 +14,12 @@ import { type PropsWithChildren, type ReactElement, useRef } from "react";
 import { Aether } from "@/aether";
 import { status } from "@/status/aether";
 
-const WorkerBridge = ({ children }: PropsWithChildren): ReactElement => {
+/**
+ * Hands the statuses that its subtree reports on the Aether worker to the nearest
+ * adder. {@link Aggregator} mounts one. Mount another where a part of the tree changes
+ * its statuses.
+ */
+export const WorkerBridge = ({ children }: PropsWithChildren): ReactElement => {
   const add = Base.useAdder();
   // The worker keeps a short tail of what it reported, one status per key, and sends
   // the tail after each status. Main reads each push as it arrives, since one render

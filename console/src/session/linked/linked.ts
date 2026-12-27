@@ -20,7 +20,7 @@ export interface Core {
   port: number;
 }
 
-// "Core A@127.0.0.1:9541,Core B@127.0.0.1:9542"
+// "Core A@127.0.0.1:9561,Core B@127.0.0.1:9562"
 const parse = (raw: string | undefined): Core[] =>
   (raw ?? "")
     .split(",")
@@ -60,6 +60,8 @@ interface State {
 /** The state of the link from this window to a Core. */
 export interface Link {
   variant: connection.Status["variant"];
+  /** The key of the status that says how the link is. */
+  statusKey?: string;
   /** Whether the Core answered since the window opened. */
   reached: boolean;
   /** When the link went away, while it is away. */
@@ -108,6 +110,36 @@ export const activate = (key: string): void => {
   if (state.option !== "today" && state.active !== key) set({ active: key });
 };
 
+/** The key of a status of a Core. The Core that the person logs in to keeps its keys. */
+export const statusKey = (core: string, key: string): string =>
+  isHome(core) ? key : `${key}:${core}`;
+
+const isStatusOf = (core: string, key: string): boolean =>
+  CORES.every((c) => isHome(c.key) || key.endsWith(`:${c.key}`) === (c.key === core));
+
+interface ShownStatus {
+  key: string;
+  details?: unknown;
+}
+
+/**
+ * Returns a check for the statuses that the window says by itself, because panels of
+ * their Core are in front: the state of its link, and while that link is lost, each
+ * command that did not reach the Core. Nothing passes while the window works on one
+ * Core, as today.
+ */
+export const useIsShown = (): ((status: ShownStatus) => boolean) => {
+  const { option, active, links } = useSyncExternalStore(subscribe, () => state);
+  return ({ key, details }) => {
+    if (option === "today" || !isStatusOf(active, key)) return false;
+    const link = links[active];
+    if (link?.statusKey != null && key === statusKey(active, link.statusKey))
+      return true;
+    const { unreachable } = (details ?? {}) as { unreachable?: boolean };
+    return unreachable === true && link?.lostAt != null;
+  };
+};
+
 const LINKED: connection.Status["variant"][] = ["success", "info", "warning"];
 
 /** Whether the Core answers now. */
@@ -116,13 +148,17 @@ export const isLinked = ({ variant }: Link): boolean => LINKED.includes(variant)
 export const useLink = (key: string): Link =>
   useSyncExternalStore(subscribe, () => state.links[key] ?? NO_LINK);
 
-export const setVariant = (key: string, variant: Link["variant"]): void => {
+export const setLink = (
+  key: string,
+  variant: Link["variant"],
+  statusKey: string,
+): void => {
   const prev = state.links[key] ?? NO_LINK;
-  if (prev.variant === variant) return;
+  if (prev.variant === variant && prev.statusKey === statusKey) return;
   const linked = LINKED.includes(variant);
   const reached = prev.reached || linked;
   const lostAt = linked || !reached ? undefined : (prev.lostAt ?? TimeStamp.now());
-  set({ links: { ...state.links, [key]: { variant, reached, lostAt } } });
+  set({ links: { ...state.links, [key]: { variant, statusKey, reached, lostAt } } });
 };
 
 const CoreContext = createContext(HOME);

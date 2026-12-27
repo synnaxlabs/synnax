@@ -532,7 +532,10 @@ export class Controller
       writer.onEnd((err) => this.handleEnd(writer, err));
     } catch (err) {
       this.setState((p) => ({ ...p, status: "failed" }));
-      addStatus(cstatus.fromException(err, { message, name }));
+      const failed = cstatus.fromException(err, { message, name });
+      // The type of an error does not survive the way out of the worker.
+      const unreachable = Unreachable.matches(err);
+      addStatus({ ...failed, details: { ...failed.details, unreachable } });
     }
   }
 

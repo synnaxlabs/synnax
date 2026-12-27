@@ -29,6 +29,7 @@ import { FileBrowser } from "@/platform/file-browser";
 import { Notifications } from "@/platform/notifications";
 import { Panel } from "@/platform/panel";
 import { Version } from "@/platform/version";
+import { Session } from "@/session";
 
 const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Device.NOTIFICATIONS,
@@ -102,7 +103,12 @@ const RULES: Notifications.Rules = {
 
 const KEY_RULES: Notifications.KeyRules = Sift.NOTIFICATION_KEY_RULES;
 
-export const Feed = () => <Notifications.Feed notifications={NOTIFICATIONS} />;
+export const Feed = () => (
+  <Notifications.Feed
+    notifications={NOTIFICATIONS}
+    isShownElsewhere={Session.Linked.useIsShown()}
+  />
+);
 
 /** Notifies the status writes that the Core streams by the rules of each feature. */
 export const useForward = (): void =>

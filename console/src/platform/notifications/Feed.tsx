@@ -44,12 +44,15 @@ export const matchPrefix =
 
 interface FeedProps {
   notifications: Notification[];
+  /** Hides the statuses that another part of the window shows now. */
+  isShownElsewhere?: (status: Status.NotificationSpec) => boolean;
 }
 
 const VISIBLE_CAP = 4;
 
-export const Feed = ({ notifications }: FeedProps): ReactElement => {
-  const { statuses, silence, silenceAll } = Status.useNotifications();
+export const Feed = ({ notifications, isShownElsewhere }: FeedProps): ReactElement => {
+  const { statuses: received, silence, silenceAll } = Status.useNotifications();
+  const statuses = received.filter((status) => isShownElsewhere?.(status) !== true);
   const [expanded, setExpanded] = useState(false);
   const rendered = statuses.map((status) => ({
     status,
