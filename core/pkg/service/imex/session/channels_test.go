@@ -269,7 +269,7 @@ var _ = Describe("Tree of channels", func() {
 				added, _ := lo.Difference(after, before)
 				Expect(added).To(HaveLen(5))
 				Expect(added).To(HaveEach(
-					HaveField("Project", PointTo(Equal(made.Project.Key))),
+					HaveField("Project", HaveValue(Equal(made.Project.Key))),
 				))
 			})
 
