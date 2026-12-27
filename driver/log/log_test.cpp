@@ -11,7 +11,6 @@
 #include <mutex>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "absl/log/log.h"
 #include "gtest/gtest.h"
@@ -88,7 +87,7 @@ TEST(BufferTest, ReplacesBytesThatAreNotUTF8) {
 /// @brief a Core that keeps the lines it gets, and refuses them while it is down.
 class MockCore {
     std::mutex mu;
-    std::vector<std::string> lines;
+    std::string lines;
 
 public:
     std::atomic<bool> down = false;
@@ -100,18 +99,16 @@ public:
             if (this->down) return x::errors::Error("unreachable");
             std::lock_guard lock{this->mu};
             for (const auto &entry: entries)
-                this->lines.push_back(entry.message);
+                this->lines += entry.message + "\n";
             return x::errors::NIL;
         };
     }
 
-    std::vector<std::string> received() {
+    std::string received() {
         std::lock_guard lock{this->mu};
         return this->lines;
     }
 };
-
-using Lines = std::vector<std::string>;
 
 /// @brief it should send the lines from before and after its start.
 TEST(SenderTest, SendsTheLines) {
@@ -119,9 +116,9 @@ TEST(SenderTest, SendsTheLines) {
     MockCore core;
     LOG(INFO) << "one";
     Sender sender(buffer, core.write(), x::telem::MILLISECOND);
-    ASSERT_EVENTUALLY_EQ(core.received(), (Lines{"one"}));
+    ASSERT_EVENTUALLY_EQ(core.received(), std::string("one\n"));
     LOG(INFO) << "two";
-    ASSERT_EVENTUALLY_EQ(core.received(), (Lines{"one", "two"}));
+    ASSERT_EVENTUALLY_EQ(core.received(), std::string("one\ntwo\n"));
 }
 
 /// @brief it should make no call when there is no line to send.
@@ -142,7 +139,7 @@ TEST(SenderTest, SendsTheLinesOfAnOutage) {
     ASSERT_EVENTUALLY_GE(core.calls.load(), 2);
     LOG(INFO) << "two";
     core.down = false;
-    ASSERT_EVENTUALLY_EQ(core.received(), (Lines{"one", "two"}));
+    ASSERT_EVENTUALLY_EQ(core.received(), std::string("one\ntwo\n"));
 }
 
 /// @brief it should send the lines that are left when it stops.
@@ -151,10 +148,10 @@ TEST(SenderTest, SendsTheLastLinesOnAStop) {
     MockCore core;
     LOG(INFO) << "one";
     Sender sender(buffer, core.write(), x::telem::HOUR);
-    ASSERT_EVENTUALLY_EQ(core.received(), (Lines{"one"}));
+    ASSERT_EVENTUALLY_EQ(core.received(), std::string("one\n"));
     LOG(INFO) << "last";
     sender.stop();
-    EXPECT_EQ(core.received(), (Lines{"one", "last"}));
+    EXPECT_EQ(core.received(), "one\nlast\n");
     sender.stop();
 }
 
