@@ -575,7 +575,15 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 // types and clocks. The names of the channels can differ.
 func sameModule(a, b compiler.Module) bool {
 	return a.Channel.Equals(b.Channel, "Name") &&
-		sameCalculation(a.Calculation, b.Calculation) &&
+		a.Calculation.Key == b.Calculation.Key &&
+		a.Calculation.Expression == b.Calculation.Expression &&
+		// A primary with no stamps of its own is not in the Primary of the module.
+		reflect.DeepEqual(a.Calculation.Primary, b.Calculation.Primary) &&
+		slices.EqualFunc(
+			a.Calculation.Operations,
+			b.Calculation.Operations,
+			func(x, y calculation.Operation) bool { return reflect.DeepEqual(x, y) },
+		) &&
 		a.Clock == b.Clock &&
 		a.Primary == b.Primary &&
 		digests(a).Equal(digests(b))
@@ -589,20 +597,6 @@ func digests(m compiler.Module) set.Set[channels.Digest] {
 		ds.Add(d)
 	}
 	return ds
-}
-
-// sameCalculation reports whether a and b compute the same samples into the same
-// output.
-func sameCalculation(a, b calculation.Calculation) bool {
-	return a.Key == b.Key &&
-		a.Output == b.Output &&
-		a.Expression == b.Expression &&
-		reflect.DeepEqual(a.Primary, b.Primary) &&
-		slices.EqualFunc(
-			a.Operations,
-			b.Operations,
-			func(x, y calculation.Operation) bool { return reflect.DeepEqual(x, y) },
-		)
 }
 
 // updateGroup makes the group with key run mods, in the place of its running group and

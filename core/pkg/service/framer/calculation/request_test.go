@@ -19,7 +19,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -661,6 +663,9 @@ var _ = Describe("Request", func() {
 			sibling := calculate(ctx, "return %s * 2", r.base)
 			openRequest(ctx, r.svc.Service, r.calc, sibling)
 			expect(r, 1, 2)
+			// A change of sibling that comes after its delete would take it out of the
+			// group, which then starts.
+			settle(ctx)
 			deleteChannel(ctx, sibling)
 			save(ctx, r.calc, "return %s * 3", r.base)
 			expectStatus(
@@ -799,29 +804,42 @@ var _ = Describe("Request", func() {
 			out.expect(held, ints(2, 4))
 		})
 
-		It("Should calculate each sample once after groups merge", func(
+		It("Should keep the state of each calculation when groups merge", func(
 			ctx SpecContext,
 		) {
 			bases := virtuals(ctx, telem.Int64T, 3)
 			outputs := make([]channel.Channel, len(bases))
 			for i, base := range bases {
-				outputs[i] = calculate(ctx, "return %s * 2", base)
+				outputs[i] = calculateWith(ctx, calctestutil.Calculation{
+					Expression: expr("return %s", base),
+					Operations: []calcsvc.Operation{{Variant: calcsvc.MaxOperation{
+						Window: calcsvc.Window{Duration: new(telem.Hour)},
+					}}},
+				})
 			}
 			openRequest(ctx, live, outputs...)
 			w := openSource(ctx, bases)
 			out := openStream(outputs...)
-			openRequest(ctx, live, calculate(ctx, "return %s + %s + %s", outputs...))
-			for range 2 {
+			expectMax := func(samples telem.Series) {
+				GinkgoHelper()
 				for i, base := range bases {
-					w.writeOnce(base, ints(1, 2))
-					out.expect(outputs[i], ints(2, 4))
+					w.writeOnce(base, samples)
+					out.expect(outputs[i], ints(9))
 				}
 				Consistently(out.out, 50*time.Millisecond).ShouldNot(Receive())
-				// The groups update again, after the merge.
-				openRequest(ctx, live, calculate(
-					ctx, "return %s", virtual(ctx, telem.Int64T),
-				))
 			}
+			expectMax(ints(9))
+			sum := calculate(ctx, "return %s + %s + %s", outputs...)
+			sums := openStream(sum)
+			openRequest(ctx, live, sum)
+			expectMax(ints(1, 2))
+			// A calculation that did not move keeps its value, but sum reads a new one.
+			sums.expect(sum, ints(27))
+			// The groups update again, after the merge.
+			openRequest(ctx, live, calculate(
+				ctx, "return %s", virtual(ctx, telem.Int64T),
+			))
+			expectMax(ints(1, 2))
 		})
 
 		It("Should start only the group of a new request", func(ctx SpecContext) {
