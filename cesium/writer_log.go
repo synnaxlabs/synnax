@@ -266,7 +266,7 @@ func (db *DB) openLogWriters(
 		start = telem.NewTimeStamp(db.clock.Now())
 	}
 	if !cfg.Unstored {
-		if err := db.restartError(); err != nil {
+		if err := db.engine.writeError(); err != nil {
 			return nil, err
 		}
 	}

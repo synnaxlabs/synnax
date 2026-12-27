@@ -90,7 +90,7 @@ func (cfg GCConfig) Validate() error {
 // leaves it with no error.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
-	if err := db.restartError(); err != nil {
+	if err := db.engine.writeError(); err != nil {
 		return err
 	}
 	<-db.engine.ready

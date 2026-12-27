@@ -47,7 +47,7 @@ func (db *DB) deleteLog(asked []ChannelKey) error {
 		// between. The delete then ends it as a clock, which logs the same intent.
 		db.engine.keys.RLock()
 		maybe := lo.Filter(asked, func(key ChannelKey, _ int) bool {
-			return db.mayHideClock(key)
+			return db.engine.keys.mayHideClock(key)
 		})
 		db.engine.keys.RUnlock()
 		checked, own := set.New(maybe...), db.engine.clocksAmong(maybe)
@@ -90,9 +90,9 @@ func (db *DB) splitDelete(
 	for _, key := range asked {
 		switch {
 		case db.engine.keys.deleting.Contains(key):
-		case db.mayHideClock(key) && !checked.Contains(key):
+		case db.engine.keys.mayHideClock(key) && !checked.Contains(key):
 			return nil, nil, false
-		case own.Contains(key) && db.mayHideClock(key):
+		case own.Contains(key) && db.engine.keys.mayHideClock(key):
 			clocks = append(clocks, key)
 		// A key with no data takes an intent too, as a writer that opened on it can
 		// still commit, and the removal then takes those commits.
@@ -466,17 +466,6 @@ func (db *DB) removeDropped(
 	return db.engine.dropDir(key)
 }
 
-// restartError returns the error that refuses the stored writes of db while its
-// recovery entry is pending, which is ErrDBClosed after Close. It returns nil when none
-// is.
-func (db *DB) restartError() error {
-	err := db.engine.restartError()
-	if err != nil && db.engine.keys.closed.Load() {
-		return ErrDBClosed
-	}
-	return err
-}
-
 // deleteTimeRangesLog deletes as DeleteTimeRange does on the pointer log layout, an
 // entry at a time, from the newest of times to the oldest. After each entry, it reports
 // the history changes of each key that the entry removed data from. It refuses a time
@@ -521,7 +510,7 @@ func (db *DB) deleteNewest(
 	keys, clocks []ChannelKey,
 	times []telem.TimeRange,
 ) (deleted []HistoryChange, older []telem.TimeRange, _ error) {
-	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
+	if err := waitForRange(ctx, db.engine, telem.TimeRange{}); err != nil {
 		return nil, nil, err
 	}
 	var whole telem.TimeRange
@@ -570,7 +559,7 @@ func (db *DB) clocksLog(
 	keys []ChannelKey,
 	tr telem.TimeRange,
 ) ([]ChannelKey, error) {
-	if err := db.waitForRange(ctx, tr); err != nil {
+	if err := waitForRange(ctx, db.engine, tr); err != nil {
 		return nil, err
 	}
 	if !tr.IsZero() && tr.Start == tr.End {
@@ -580,7 +569,7 @@ func (db *DB) clocksLog(
 	count := db.engine.register()
 	defer db.engine.unregister(count)
 	db.engine.keys.RLock()
-	maybe := db.mayHideClocks(keys)
+	maybe := mayHideClocks(db.engine, keys)
 	db.engine.keys.RUnlock()
 	if len(maybe) == 0 {
 		return nil, nil
@@ -602,50 +591,30 @@ func (db *DB) clocksLog(
 	return db.engine.unused(snap, clocks, gone), nil
 }
 
-// checkRange returns an error that wraps validate.ErrValidation when tr starts after
-// its end, ErrDBClosed after Close, and the error of ctx when ctx ended.
-func (db *DB) checkRange(ctx context.Context, tr telem.TimeRange) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if !tr.Valid() {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"time range start %d cannot be after time range end %d",
-			tr.Start,
-			tr.End,
-		)
-	}
-	if db.engine.keys.closed.Load() {
-		return ErrDBClosed
-	}
-	return nil
-}
-
-// waitForRange waits until db can change what tr holds. It returns the errors of
+// waitForRange waits until e can change what tr holds. It returns the errors of
 // checkRange, and the cause while the recovery entry of Open is pending.
-func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
-	if err := db.checkRange(ctx, tr); err != nil {
+func waitForRange(ctx context.Context, e *engine, tr telem.TimeRange) error {
+	if err := e.checkRange(ctx, tr); err != nil {
 		return err
 	}
-	if err := db.restartError(); err != nil {
+	if err := e.writeError(); err != nil {
 		return err
 	}
 	select {
-	case <-db.engine.ready:
+	case <-e.ready:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return db.checkRange(ctx, tr)
+	return e.checkRange(ctx, tr)
 }
 
 // mayHideClocks returns each stored key that is not one of keys and for which
 // mayHideClock reports true. The caller holds the lock of the keys.
-func (db *DB) mayHideClocks(keys []ChannelKey) []ChannelKey {
+func mayHideClocks(e *engine, keys []ChannelKey) []ChannelKey {
 	asked := set.New(keys...)
 	var maybe []ChannelKey
-	for key := range db.engine.state.Keys() {
-		if !asked.Contains(key) && db.mayHideClock(key) {
+	for key := range e.state.Keys() {
+		if !asked.Contains(key) && e.keys.mayHideClock(key) {
 			maybe = append(maybe, key)
 		}
 	}
@@ -868,7 +837,7 @@ func (db *DB) readRangeKeys(
 		}
 	}
 	maybe = lo.Filter(lo.Uniq(clocks), func(k ChannelKey, _ int) bool {
-		return !slices.Contains(keys, k) && db.mayHideClock(k)
+		return !slices.Contains(keys, k) && db.engine.keys.mayHideClock(k)
 	})
 	return maybe, db.engine.state.Drops(), nil
 }

@@ -274,11 +274,11 @@ func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
 // waitForRanges returns the errors of waitForRange for each of trs, and waits once.
 func (db *DB) waitForRanges(ctx context.Context, trs []telem.TimeRange) error {
 	for _, tr := range trs {
-		if err := db.checkRange(ctx, tr); err != nil {
+		if err := db.engine.checkRange(ctx, tr); err != nil {
 			return err
 		}
 	}
-	return db.waitForRange(ctx, telem.TimeRange{})
+	return waitForRange(ctx, db.engine, telem.TimeRange{})
 }
 
 // recordedAmong returns each of keys whose samples the records tell of, and apart from
@@ -306,7 +306,7 @@ func (db *DB) hiddenAmong(clocks, keys []ChannelKey) []ChannelKey {
 	defer db.engine.keys.RUnlock()
 	return lo.Filter(clocks, func(clock ChannelKey, _ int) bool {
 		_, asked := slices.BinarySearch(keys, clock)
-		return !asked && db.mayHideClock(clock)
+		return !asked && db.engine.keys.mayHideClock(clock)
 	})
 }
 

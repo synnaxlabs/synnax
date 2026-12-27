@@ -279,16 +279,6 @@ func (db *DB) anyRecorded(keys ...ChannelKey) bool {
 	return slices.ContainsFunc(keys, db.engine.keys.recorded.Contains)
 }
 
-// mayHideClock reports whether key is a hidden clock when isClock also reports it. A
-// hidden clock is a clock that SetRecordedClocks did not name: a key that an open
-// picked for a group, which holds the stamps of other keys. Before the first call of
-// SetRecordedClocks, no key is a hidden clock. The caller holds the lock of the keys,
-// and asks isClock, which can read a part, after the lock of the keys is free.
-func (db *DB) mayHideClock(key ChannelKey) bool {
-	return db.engine.keys.recorded != nil && !db.engine.keys.recorded.Contains(key) &&
-		!db.engine.keys.deleting.Contains(key) && !db.engine.keys.skipped.Contains(key)
-}
-
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs
 // the root, so that the directory is durable before the log names a segment in it.
 func (e *engine) makeKeyDir(key ChannelKey) error {

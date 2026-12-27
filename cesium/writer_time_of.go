@@ -33,7 +33,7 @@ func (db *DB) timeOfClock(
 	refuse := func(err error) error {
 		return validate.PathedError(err, "groups", strconv.Itoa(i), "time_of")
 	}
-	if err := db.restartError(); err != nil {
+	if err := db.engine.writeError(); err != nil {
 		return 0, err
 	}
 	db.engine.keys.RLock()

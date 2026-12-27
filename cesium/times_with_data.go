@@ -29,7 +29,7 @@ func (db *DB) TimesWithData(
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {
 	db.guard.check()
-	if err := db.checkRange(ctx, tr); err != nil {
+	if err := db.engine.checkRange(ctx, tr); err != nil {
 		return nil, err
 	}
 	if tr.Start == tr.End {

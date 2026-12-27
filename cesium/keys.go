@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // keys holds the keys that a call may not use as those of stored channels, because of a
@@ -258,4 +260,44 @@ func (e *engine) gone(key ChannelKey) bool {
 	e.keys.RLock()
 	defer e.keys.RUnlock()
 	return e.usable(key) != nil
+}
+
+// mayHideClock reports whether key is a hidden clock when isClock also reports it. A
+// hidden clock is a clock that SetRecordedClocks did not name: a key that an open
+// picked for a group, which holds the stamps of other keys. Before the first call of
+// SetRecordedClocks, no key is a hidden clock. The caller holds the lock, and asks
+// isClock, which can read a part, after the lock is free.
+func (k *keys) mayHideClock(key ChannelKey) bool {
+	return k.recorded != nil && !k.recorded.Contains(key) &&
+		!k.deleting.Contains(key) && !k.skipped.Contains(key)
+}
+
+// checkRange returns an error that wraps validate.ErrValidation when tr starts after
+// its end, ErrDBClosed after Close, and the error of ctx when ctx ended.
+func (e *engine) checkRange(ctx context.Context, tr telem.TimeRange) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !tr.Valid() {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"time range start %d cannot be after time range end %d",
+			tr.Start,
+			tr.End,
+		)
+	}
+	if e.keys.closed.Load() {
+		return ErrDBClosed
+	}
+	return nil
+}
+
+// writeError returns the error that refuses each stored write while the recovery entry
+// of Open is pending: its cause, or ErrDBClosed after Close. Otherwise it returns nil.
+func (e *engine) writeError() error {
+	err := e.restartError()
+	if err != nil && e.keys.closed.Load() {
+		return ErrDBClosed
+	}
+	return err
 }

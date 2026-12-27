@@ -36,7 +36,7 @@ func (db *DB) UnusedStamps(
 	clocks []ChannelKey,
 ) (map[ChannelKey]int64, error) {
 	db.guard.check()
-	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
+	if err := waitForRange(ctx, db.engine, telem.TimeRange{}); err != nil {
 		return nil, err
 	}
 	uses, err := db.stampUses(clocks)
@@ -75,7 +75,7 @@ func (db *DB) CopyUnusedStamps(
 	clock, to ChannelKey,
 ) (int64, error) {
 	db.guard.check()
-	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
+	if err := waitForRange(ctx, db.engine, telem.TimeRange{}); err != nil {
 		return 0, err
 	}
 	uses, err := db.stampUses([]ChannelKey{clock, to})
