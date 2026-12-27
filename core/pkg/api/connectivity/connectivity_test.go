@@ -186,7 +186,9 @@ var _ = Describe("Check", func() {
 	It("Should read the routes once", func(ctx SpecContext) {
 		reads := 0
 		svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+			DB:       gorpDB,
 			Identity: node.Identity,
+			Core:     coreSvc,
 			License:  openLicense(ctx),
 			Replayable: func() []bind.Route {
 				reads++

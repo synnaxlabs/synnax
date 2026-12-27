@@ -103,7 +103,10 @@ func (s *Service) Name(ctx context.Context, tx gorp.Tx) (string, bool, error) {
 	if errors.Is(err, query.ErrNotFound) {
 		return "", false, nil
 	}
-	return c.Name, err == nil, err
+	if err != nil {
+		return "", false, err
+	}
+	return c.Name, true, nil
 }
 
 // WriteBackup writes a new backup of the metadata of this Core to w, as

@@ -23,7 +23,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -93,6 +95,20 @@ var _ = Describe("Service", func() {
 		name, ok := MustSucceed2(svc.Name(ctx, db))
 		Expect(name).To(BeEmpty())
 		Expect(ok).To(BeFalse())
+	})
+
+	It("Should return the error of a read that fails", func(ctx SpecContext) {
+		store := hookkv.New()
+		db := DeferClose(gorp.Wrap(store))
+		svc := MustOpen(core.OpenService(ctx, core.ServiceConfig{
+			DB:      db,
+			Storage: &storage.Layer{},
+			Key:     uuid.New(),
+		}))
+		tx := DeferClose(db.OpenTx())
+		errRead := errors.New("the disk is gone")
+		DeferCleanup(store.FailOp(hookkv.OpGet, nil, errRead))
+		Expect(svc.Name(ctx, tx)).Error().To(MatchError(errRead))
 	})
 
 	It("Should return the last name that the Core was given", func(ctx SpecContext) {
