@@ -1,0 +1,52 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { box, type dimensions, type xy } from "@synnaxlabs/x";
+import { useReactFlowStoreApi } from "@xyflow/react";
+
+import { Diagram } from "@/vis/diagram";
+
+/** GAP is the space between nodes and a copy of them. */
+const GAP = Diagram.snap.MAJOR_GRID;
+
+/** Measured holds what only the diagram measures of each node. */
+export interface Measured {
+  /** portsOf returns the handles of a node and where they meet pipes. */
+  portsOf: (node: string) => Diagram.Port[];
+  /** sizeOf returns the size a node draws at, or null before it has one. */
+  sizeOf: (node: string) => dimensions.Dimensions | null;
+  /** besideOf returns the shift that puts a copy of the nodes to their right, on the
+   * grid. */
+  besideOf: (nodes: readonly string[]) => xy.XY;
+}
+
+/** useMeasured reads what the diagram measures of each node when it is called. */
+export const useMeasured = (): Measured => {
+  const { nodesStore } = useReactFlowStoreApi();
+  const nodeOf = (key: string) => nodesStore.getState().nodeLookup.get(key);
+  return {
+    portsOf: (key) => {
+      const node = nodeOf(key);
+      return node == null ? [] : Diagram.portsOf(node.internals);
+    },
+    sizeOf: (key) => {
+      const { width, height } = nodeOf(key)?.measured ?? {};
+      return width == null || height == null ? null : { width, height };
+    },
+    besideOf: (keys) => {
+      const boxes = keys.flatMap((key) => {
+        const node = nodeOf(key);
+        return node == null ? [] : [Diagram.internalNodeBox(node)];
+      });
+      const width = boxes.length === 0 ? 0 : box.width(box.bound(boxes));
+      const { GRID } = Diagram.snap;
+      return { x: Math.ceil((width + GAP) / GRID) * GRID, y: 0 };
+    },
+  };
+};
