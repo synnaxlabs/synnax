@@ -24,7 +24,6 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,13 +51,7 @@ var _ = Describe("Purge", func() {
 		writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustSucceed(channel.OpenService(ctx, cfg))
-		ch := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch := createTyped(ctx, node.DB, svc, telem.Float64T)
 		recorded = ch.Key()
 		Expect(svc.Close()).To(Succeed())
 		writeSamples(ctx, node.Storage.TS, recorded)

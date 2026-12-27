@@ -398,19 +398,13 @@ var _ = Describe("Storage", func() {
 		"its status", func(ctx SpecContext) {
 		node, tsFS := failingStorage(ctx)
 		svc := openService(ctx, node)
-		ch := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch := createTyped(ctx, node.DB, svc, telem.Float64T)
 		writeSamples(ctx, node.Storage.TS, ch.Key())
 		tsFS.SetOptions(WithFailWriteAt())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})).To(Succeed())
-		Eventually(failedDrops).WithArguments(ctx, node).
+		Eventually(failedDrops).WithArguments(ctx, node.DB).
 			Should(ConsistOf(HaveField(
 				"Description",
 				ContainSubstring(fmt.Sprintf("channels %d.", ch.Key())),
