@@ -471,7 +471,8 @@ describe("rack log", () => {
     expect(dialog.textContent).toContain(r.name);
     expect(
       await screen.findByText(
-        "The Driver has sent no log lines since the Core started.",
+        "The Driver has sent no log lines since the Core started. " +
+          "A Driver that logs in with a password cannot send its log.",
       ),
     ).toBeTruthy();
   });

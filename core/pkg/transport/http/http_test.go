@@ -200,6 +200,11 @@ var _ = Describe("HTTP", func() {
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
 			Entry(
+				"unary rack log retrieve",
+				http.MethodPost,
+				"/api/v1/rack/log/retrieve",
+			),
+			Entry(
 				"unary NI device create",
 				http.MethodPost,
 				"/api/v1/ni/device/create",
@@ -631,6 +636,14 @@ var _ = Describe("HTTP", func() {
 			res := httptestutil.Serve(
 				app,
 				httptest.NewRequest(http.MethodPost, "/api/v1/does-not-exist", nil),
+			)
+			Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+		})
+
+		It("Should not register the route that writes the log of a rack", func() {
+			res := httptestutil.Serve(
+				app,
+				httptest.NewRequest(http.MethodPost, "/api/v1/rack/log/write", nil),
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 		})

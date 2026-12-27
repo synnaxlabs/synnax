@@ -198,13 +198,13 @@ var _ = Describe("WriteLog", func() {
 	It("Should decode each entry", func(ctx SpecContext) {
 		entries := []installation.LogEntry{
 			{
-				Time:    telem.Timestamp(1_790_014_509_000_000_000),
+				Time:    telem.TimeStamp(1_790_014_509_000_000_000),
 				Level:   installation.LogLevelInfo,
 				Logger:  "ethercat",
 				Message: "bus started",
 			},
 			{
-				Time:    telem.Timestamp(1_790_014_510_000_000_000),
+				Time:    telem.TimeStamp(1_790_014_510_000_000_000),
 				Level:   installation.LogLevelError,
 				Message: "bus lost",
 				Error:   new("no link"),

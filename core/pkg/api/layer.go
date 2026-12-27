@@ -1365,8 +1365,9 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.RackRetrieve, l.Rack.Retrieve)
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
+	// WriteLog changes only memory, so it needs no transaction.
 	t.RackWriteLog.BindHandler(bind.Read(l.binder, l.Rack.WriteLog))
-	t.RackRetrieveLog.BindHandler(bind.Read(l.binder, l.Rack.RetrieveLog))
+	bind.Retrieve(l.binder, t.RackRetrieveLog, l.Rack.RetrieveLog)
 
 	// TASK
 	bind.Create(l.binder, t.TaskCreate, l.Task.Create, l.Task.Replay())

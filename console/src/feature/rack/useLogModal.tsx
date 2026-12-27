@@ -60,7 +60,8 @@ const Log = ({ rackKey }: Modals.ContentProps<LogModalParams, void>): ReactEleme
         )}
         {data?.length === 0 && (
           <Text.Text color={9}>
-            The Driver has sent no log lines since the Core started.
+            The Driver has sent no log lines since the Core started. A Driver that logs
+            in with a password cannot send its log.
           </Text.Text>
         )}
         <CoreLog.View

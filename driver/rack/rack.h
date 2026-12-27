@@ -418,6 +418,13 @@ struct Config {
         return std::make_shared<synnax::Synnax>(this->connection, middleware, login);
     }
 
+    /// @brief whether the Driver sends its log lines to the Core. An embedded Driver
+    /// writes to the log of its Core instead, and the Core takes lines only from a
+    /// login with an API key.
+    [[nodiscard]] bool sends_log() const {
+        return !this->rack.embedded && !this->connection.api_key.empty();
+    }
+
     /// @brief returns true if the integration with the given name is enabled.
     [[nodiscard]] bool integration_enabled(const std::string &i) const;
 
@@ -824,8 +831,8 @@ class Rack {
     bool ended = false;
     /// @brief what ends the Core calls of the run. Set by start.
     Cancelers cancelers;
-    /// @brief holds the log lines that the Core does not have yet. Null once the rack
-    /// is known to be embedded, because its Core reads the output of the process.
+    /// @brief holds the log lines that the Core does not have yet. Null once the loaded
+    /// configuration says that the Driver sends none.
     std::unique_ptr<log::Buffer> log = std::make_unique<log::Buffer>();
     std::unique_ptr<task::Manager> task_manager;
     x::breaker::Breaker breaker;

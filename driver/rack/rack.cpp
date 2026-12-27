@@ -443,7 +443,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     cfg.hold.client = cfg.new_client({}, closing->auth);
     // It has no gate, so the lines reach a Core that this Driver cannot work with too.
     std::unique_ptr<log::Sender> log_sender;
-    if (cfg.rack.embedded)
+    if (!cfg.sends_log())
         this->log.reset();
     else
         log_sender = std::make_unique<log::Sender>(
