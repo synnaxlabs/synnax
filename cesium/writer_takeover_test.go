@@ -169,7 +169,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	// order of the writes, and no other.
 	expectStamps := func(ctx context.Context) {
 		GinkgoHelper()
-		var stamps []telem.TimeStamp
+		stamps := make([]telem.TimeStamp, 0, len(written))
 		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).
 			Get(idx).Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
