@@ -904,7 +904,7 @@ var _ = Describe("Repair", func() {
 	// as one. A valid commit between them keeps two.
 	DescribeTable("Should rebuild the lost commits of two bad frames",
 		func(ctx SpecContext, sizes ...int) {
-			var batches [][]telem.TimeStamp
+			batches := make([][]telem.TimeStamp, 0, len(sizes))
 			n := 0
 			for _, size := range sizes {
 				batches = append(batches, stretch(telem.TimeStamp(10+n), size))
