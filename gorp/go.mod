@@ -10,7 +10,7 @@ replace (
 require (
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/onsi/ginkgo/v2 v2.38.0
-	github.com/onsi/gomega v1.45.1
+	github.com/onsi/gomega v1.46.0
 	github.com/samber/lo v1.53.0
 	github.com/synnaxlabs/alamos v0.0.0
 	github.com/synnaxlabs/x v0.0.0
@@ -42,7 +42,7 @@ require (
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
+	github.com/grpc-ecosystem/grpc-gateway/v2 v2.35.0 // indirect
 	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/kr/pretty v0.3.1 // indirect

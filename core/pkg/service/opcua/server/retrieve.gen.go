@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -43,6 +44,7 @@ type indexes struct {
 	name                   *gorp.SortedIndex[Key, *Server, string]
 	rack                   *gorp.KeyReference[Key, *Server, rack.Key]
 	group                  *gorp.KeyReference[Key, *Server, group.Key]
+	project                *gorp.KeyReference[Key, *Server, project.Key]
 	readsChannel           *gorp.KeyReference[Key, *Server, channel.Key]
 	writesChannel          *gorp.KeyReference[Key, *Server, channel.Key]
 	unresolvedReadChannel  *gorp.KeyReference[Key, *Server, channel.Key]
@@ -105,10 +107,35 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Server) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
 			Name:     "reads.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Server) []channel.Key {
@@ -137,14 +164,6 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Drop: func(e *Server, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
-					if v6.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -162,7 +181,7 @@ func newIndexes() indexes {
 		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
 			Name:     "writes.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      1, // direction read
 			Targets: func(e *Server) []channel.Key {
@@ -191,14 +210,6 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Drop: func(e *Server, t channel.Key) {
-				e.Writes = slices.DeleteFunc(e.Writes, func(v6 Write) bool {
-					if v6.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -216,7 +227,7 @@ func newIndexes() indexes {
 		unresolvedReadChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
 			Name:     "unresolved.read.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Server) []channel.Key {
@@ -254,17 +265,6 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Drop: func(e *Server, t channel.Key) {
-				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v10 Unresolved) bool {
-					switch v11 := v10.Variant.(type) {
-					case ReadUnresolved:
-						if v11.Channel == t {
-							return true
-						}
-					}
-					return false
-				})
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -286,7 +286,7 @@ func newIndexes() indexes {
 		unresolvedWriteChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
 			Name:     "unresolved.write.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      1, // direction read
 			Targets: func(e *Server) []channel.Key {
@@ -318,17 +318,6 @@ func newIndexes() indexes {
 					switch v4 := v3.Variant.(type) {
 					case WriteUnresolved:
 						if v4.Channel == t {
-							return true
-						}
-					}
-					return false
-				})
-			},
-			Drop: func(e *Server, t channel.Key) {
-				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v10 Unresolved) bool {
-					switch v11 := v10.Variant.(type) {
-					case WriteUnresolved:
-						if v11.Channel == t {
 							return true
 						}
 					}
@@ -377,6 +366,7 @@ func (i indexes) references() []gorp.Reference[Key, *Server] {
 	return []gorp.Reference[Key, *Server]{
 		i.rack,
 		i.group,
+		i.project,
 		i.readsChannel,
 		i.writesChannel,
 		i.unresolvedReadChannel,
@@ -533,6 +523,23 @@ func setGroup(
 			e.Group = v
 			return e
 		})
+}
+
+// MatchProjects returns a filter for servers
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Server] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for servers whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Server] {
+		return r.indexes.project.FilterHolding(has)
+	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

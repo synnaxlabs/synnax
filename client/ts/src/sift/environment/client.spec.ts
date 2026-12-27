@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -15,10 +15,11 @@ import { query } from "@/query";
 import { resource } from "@/resource";
 import { sift } from "@/sift";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   recordStream,
   subscribeSearch,
   waitForStreamLive,
@@ -37,7 +38,7 @@ describe("Sift environment", async () => {
     integrations: ["sift"],
   });
   const apiKey = await client.secrets.create({
-    name: "Sift API key",
+    name: `Sift API key ${id.create()}`,
     source: "stored",
     value: "sift-key",
   });
@@ -236,36 +237,18 @@ describe("Sift environment", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const e = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await other.sift.environments.retrieve({ key: e.key });
       await waitForStreamLive(other.connection);
-      const local = client.sift.environments.watch(e.key);
-      const remote = other.sift.environments.watch(e.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.sift.environments.dispatch(
-          e.key,
-          sift.environment.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.sift.environments.dispatch(
+            e.key,
+            sift.environment.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.sift.environments.watch(e.key),
+        remote: other.sift.environments.watch(e.key),
+      });
     });
 
     it("should set and clear the port of the address in both sessions", async () => {
@@ -388,6 +371,13 @@ describe("Sift environment", async () => {
         key,
         id: sift.environment.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move an environment into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.sift.environments, key });
     });
   });
 });

@@ -30,8 +30,6 @@ const renderCommands = ({ focused = false, ...props }: RenderProps): void => {
     viewportMode: "select",
     onViewportModeChange: noop,
     gestures: Viewport.SELECT_GESTURES,
-    fitViewOnResize: false,
-    setFitViewOnResize: noop,
     fitViewOptions: {},
     hasFocus: () => focused,
     hoveredNode: () => null,

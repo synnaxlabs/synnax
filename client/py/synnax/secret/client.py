@@ -31,7 +31,7 @@ from synnax.secret.types_gen import (
     WhereInput,
 )
 from synnax.task import Command, Key as TaskKey
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 from x.sensitive import SensitiveModel
@@ -39,6 +39,7 @@ from x.sensitive import SensitiveModel
 
 class _CreateRequest(SensitiveModel):
     secrets: list[New]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -49,10 +50,6 @@ class _DispatchRequest(SensitiveModel):
     key: Key
     dispatch_key: str = ""
     actions: list[actions_gen.Action] = Field(repr=False)
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class _GrantCreateRequest(BaseModel):
@@ -73,16 +70,39 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, *, name: str, value: str) -> Secret: ...
+    def create(
+        self,
+        *,
+        name: str,
+        value: str,
+        rename_if_taken: bool = ...,
+    ) -> Secret: ...
 
     @overload
-    def create(self, *, name: str, filename: str, rack: RackKey) -> Secret: ...
+    def create(
+        self,
+        *,
+        name: str,
+        filename: str,
+        rack: RackKey,
+        rename_if_taken: bool = ...,
+    ) -> Secret: ...
 
     @overload
-    def create(self, secrets: New) -> Secret: ...
+    def create(
+        self,
+        secrets: New,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Secret: ...
 
     @overload
-    def create(self, secrets: list[New]) -> list[Secret]: ...
+    def create(
+        self,
+        secrets: list[New],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Secret]: ...
 
     def create(
         self,
@@ -92,6 +112,7 @@ class Client:
         value: str | None = None,
         filename: str | None = None,
         rack: RackKey | None = None,
+        rename_if_taken: bool = False,
     ) -> Secret | list[Secret]:
         """Creates secrets.
 
@@ -103,6 +124,9 @@ class Client:
         :param filename: The name of a file secret's file in the secrets folder of
             its rack.
         :param rack: The key of the rack that reads the file of a file secret.
+        :param rename_if_taken: Whether a secret whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created secret, or a list when ``secrets`` is a list. Values are
             never returned.
         :raises ValidationError: If ``secrets`` is omitted and the keyword arguments do
@@ -133,7 +157,9 @@ class Client:
                     "A secret needs a name and exactly one of a value or a filename "
                     "and rack."
                 )
-        req = _CreateRequest(secrets=normalize(secrets))
+        req = _CreateRequest(
+            secrets=normalize(secrets), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/secret/create", req, _CreateResponse)
         return res.secrets[0] if is_single else res.secrets
 
@@ -144,7 +170,9 @@ class Client:
         :raises ValidationError: If a resource uses one of the secrets.
         :raises AccessDenied: If the caller cannot delete one of the secrets.
         """
-        self._client.send("/secret/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/secret/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def rename(self, key: Key, name: str) -> None:
         """Renames a secret.

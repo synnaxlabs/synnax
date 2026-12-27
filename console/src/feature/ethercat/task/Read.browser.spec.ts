@@ -102,7 +102,10 @@ const ZERO_DRAFT: task.New<EtherCAT.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<EtherCAT.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.
@@ -923,7 +926,7 @@ describe("Read", () => {
     expect(screen.getByRole("option", { name: /0x6070:01/ })).toBeTruthy();
   });
 
-  it("should create data channels with no index, update the slave, and save the task", async () => {
+  it("should create data channels, update the slave, and save the task", async () => {
     const identifier = createIdentifier();
     const namedChannel = uniqueName("ecat_named");
     const second = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
@@ -958,8 +961,6 @@ describe("Read", () => {
     expect(statusChannel.dataType.toString()).toBe("uint16");
     const namedRetrieved = await client.channels.retrieve(named.channel);
     expect(namedRetrieved.name).toBe(namedChannel);
-
-    expect([statusChannel.index, namedRetrieved.index]).toEqual([0, 0]);
 
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     expect(updated.readBindings).toEqual([

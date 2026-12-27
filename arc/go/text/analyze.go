@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/analyzer/timegroup"
+	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -3962,6 +3963,10 @@ func (p *inputParser) parseChannel(
 	}
 	key, name := p.shell.channelKey(sym), p.shell.channelName(sym)
 	symbol.ResolveInputChannel(&p.node.Channels, p.fnSym, paramName, key, name)
+	if _, writes := p.node.Channels.Write[key]; writes &&
+		!atypes.CheckWritable(p.ctx.Child(expr), sym) {
+		return nil, paramType, false
+	}
 	p.shell.addArgNode(sym, p.node.Key)
 	p.shell.addIndirect(sym, p.node.Key)
 	return key, paramType, true

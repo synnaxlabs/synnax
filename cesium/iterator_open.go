@@ -33,34 +33,10 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	if err = validateTimed(cfg); err != nil {
 		return nil, err
 	}
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	var (
-		internal   []*unary.Iterator
-		cache      = index.NewCache()
-		_, limited = cfg.Reduction.Variant.(telem.LimitReduction)
-		it         = &Iterator{
-			cache:      cache,
-			limited:    limited,
-			chunkSize:  db.chunkSize,
-			chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
-			ins:        db.Instrumentation,
-			guard:      &db.guard,
-			db:         db,
-			deletes:    db.deletes.Load(),
-			bounds:     cfg.Bounds,
-			late: unary.IteratorConfig{
-				AutoChunkSize: cfg.AutoChunkSize,
-				Reduction:     cfg.Reduction,
-				Cache:         cache,
-			},
-		}
-	)
-	if len(cfg.Timed) > 0 {
-		it.timed, it.requested = set.New(cfg.Timed...), set.New(cfg.Channels...)
-		it.stamps = unary.NewStampCache()
-		it.late.Stamps = it.stamps
-	}
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
+	var internal []*unary.Iterator
+	it := db.newIterator(cfg)
 	defer func() {
 		if err == nil {
 			return
@@ -73,8 +49,8 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	}()
 	for _, key := range cfg.Channels {
-		if db.mu.skippedDirs.Contains(key) || db.deleteRunning(key) {
-			return nil, db.noChannelError(key)
+		if err := db.engine.usable(key); err != nil {
+			return nil, err
 		}
 	}
 	internal = make([]*unary.Iterator, 0, len(cfg.Channels))
@@ -85,7 +61,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Bounds:        cfg.Bounds,
 			AutoChunkSize: cfg.AutoChunkSize,
 			Reduction:     cfg.Reduction,
-			Cache:         cache,
+			Cache:         it.cache,
 			Timed:         it.timed.Contains(key),
 			Stamps:        it.stamps,
 		}
@@ -113,6 +89,34 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	return it, nil
 }
 
+// newIterator returns an iterator over cfg that holds no channel yet.
+func (db *DB) newIterator(cfg IteratorConfig) *Iterator {
+	cache := index.NewCache()
+	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
+	it := &Iterator{
+		cache:      cache,
+		limited:    limited,
+		chunkSize:  db.chunkSize,
+		chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
+		ins:        db.Instrumentation,
+		guard:      &db.guard,
+		db:         db,
+		deletes:    db.deletes.Load(),
+		bounds:     cfg.Bounds,
+		late: unary.IteratorConfig{
+			AutoChunkSize: cfg.AutoChunkSize,
+			Reduction:     cfg.Reduction,
+			Cache:         cache,
+		},
+	}
+	if len(cfg.Timed) > 0 {
+		it.timed, it.requested = set.New(cfg.Timed...), set.New(cfg.Channels...)
+		it.stamps = unary.NewStampCache()
+		it.late.Stamps = it.stamps
+	}
+	return it
+}
+
 // validateTimed returns an error that wraps validate.ErrValidation for the first timed
 // channel of cfg that is not a channel of cfg.
 func validateTimed(cfg IteratorConfig) error {
@@ -132,7 +136,8 @@ func validateTimed(cfg IteratorConfig) error {
 }
 
 // openLog opens the iterator of key in the view of i, with clock, the clock of its
-// newest segment, and the Reads that readsAt gave key. The caller holds db.mu.
+// newest segment, and the Reads that readsAt gave key. The caller holds the lock of the
+// keys.
 func (i *Iterator) openLog(
 	key, clock ChannelKey,
 	cfg unary.IteratorConfig,
@@ -188,7 +193,7 @@ func (p lateParts) err() error {
 // load, which it leaves in the view and whose publish count it returns, no key that
 // stays pending holds a sample. The count holds also with an error: err only joins the
 // errors of keys that stay pending. It reads the parts of a key that only parts hold
-// without db.mu, and only when a part can hold a stamp in the bounds.
+// without the lock of the keys, and only when a part can hold a stamp in the bounds.
 func (i *Iterator) takeLoaded(parts lateParts) (count uint64, err error) {
 	i.untaken = false
 	for {
@@ -220,8 +225,8 @@ func (i *Iterator) takeOnce(
 	parts lateParts,
 ) (count uint64, unread []ChannelKey, joined bool, err error) {
 	db := i.db
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	chs, count := i.view.fill(i.pending)
 	for n, key := range i.pending {
 		if _, _, parted := db.readsAt(key, chs[n]); parted {

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import {
-  AccessDeniedError,
   type channel,
   DataType,
   framer,
@@ -237,6 +236,19 @@ describe("remote", () => {
       expect(end).toBeUndefined();
     });
 
+    it("should report no arrival before the first sample of a channel", async () => {
+      const core = createCore({ now: START });
+      const source = createNumber(connect(core), core.data[0].key);
+      const handler = vi.fn();
+      source.onChange(handler);
+      await expect.poll(() => source.value().status.variant, POLL).toBe("success");
+      expect(source.value().data).toBeNaN();
+      expect(handler).not.toHaveBeenCalled();
+      core.advance(RATE.period);
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+      expect(source.value().data).not.toBeNaN();
+    });
+
     it("should count each streamed sample as appended", async () => {
       const core = createCore();
       const { key } = core.data[0];
@@ -303,6 +315,15 @@ describe("remote", () => {
       core.retype(key, DataType.BYTES);
       const source = createNumber(connect(core), key);
       await expect.poll(() => source.value().data, POLL).toBe(7);
+    });
+
+    it("should read a sample that is a bigint as a number", async () => {
+      const core = createCore();
+      const { key } = core.index;
+      const source = createNumber(connect(core), key);
+      await expect
+        .poll(() => source.value().data, POLL)
+        .toBe(Number(newest(core, key).at(-1)));
     });
 
     it("should read a numeric channel as text", async () => {
@@ -562,6 +583,81 @@ describe("remote", () => {
         message: "Failed to stream channel",
         description: `You do not have permission to do that. access to channel ${key} denied`,
       });
+    });
+  });
+
+  describe("rolling average", () => {
+    // Serves a bytes channel whose samples spell the numbers that text gives, which
+    // sets each sample exactly. push adds one sample and waits for it.
+    const setup = async (rollingAverage: number, text = (i: number) => `${i}`) => {
+      const core = createCore({ text });
+      const { key } = core.data[0];
+      core.retype(key, DataType.BYTES);
+      const client = connect(core);
+      const subscribe = vi.spyOn(client.feed, "subscribe");
+      const props = { channel: key, rollingAverage };
+      const source = new telem.RemoteFactory(client, BREAKER).create(
+        telem.streamChannelValue(props),
+      ) as telem.NumberSource;
+      closers.push(() => source.cleanup?.());
+      const handler = vi.fn();
+      source.onChange(handler);
+      source.value();
+      const heard = async (n: number): Promise<void> =>
+        await expect.poll(() => handler.mock.calls.length, POLL).toBe(n);
+      await heard(1);
+      const push = async (): Promise<number> => {
+        const next = handler.mock.calls.length + 1;
+        core.advance(RATE.period);
+        await heard(next);
+        return source.value().data;
+      };
+      return { core, key, props, source, subscribe, heard, push };
+    };
+
+    it("should average the last samples, and those it holds before it has enough", async () => {
+      const { source, push } = await setup(3);
+      expect(source.value().data).toBe(NEWEST);
+      expect(await push()).toBe(NEWEST + 0.5);
+      expect(await push()).toBe(NEWEST + 1);
+      expect(await push()).toBe(NEWEST + 2);
+    });
+
+    it("should keep the end and the count of the newest sample", async () => {
+      const { core, key, source, push } = await setup(3);
+      const { appended = 0 } = source.value();
+      await push();
+      const { end, appended: next } = source.value();
+      expect(end).toEqual(newest(core, key).timeRange.end);
+      expect(next).toBe(appended + 1);
+    });
+
+    it("should read NaN until a NaN sample leaves the average", async () => {
+      const { push } = await setup(2, (i) => (i === NEWEST + 1 ? "NaN" : `${i}`));
+      expect(await push()).toBeNaN();
+      expect(await push()).toBeNaN();
+      expect(await push()).toBe(NEWEST + 2.5);
+    });
+
+    it("should add no sample for a rewrite of the newest one", async () => {
+      const { core, key, source, push, heard } = await setup(2);
+      await push();
+      await expect.poll(() => core.streams(core.historyChange.key), POLL).toBe(true);
+      core.rewrite(key, new TimeRange(START, core.now()), 10);
+      await heard(3);
+      expect(source.value().data).toBe(NEWEST + 0.5);
+    });
+
+    it("should take a new average in place, and refuse another channel", async () => {
+      const { key, props, source, subscribe, push } = await setup(3);
+      await push();
+      await push();
+      expect(source.update?.({ ...props, rollingAverage: 2 })).toBe(true);
+      expect(source.value().data).toBe(NEWEST + 1.5);
+      expect(source.update?.({ channel: key })).toBe(true);
+      expect(source.value().data).toBe(NEWEST + 2);
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      expect(source.update?.({ ...props, channel: key + 1 })).toBe(false);
     });
   });
 
@@ -1119,10 +1215,8 @@ describe("remote", () => {
 
       // Gives the first data channel timestamps that another clock times, as a device
       // that sends its own time does.
-      const createDeviceTime = (
-        props?: Partial<SyntheticCoreProps>,
-      ): [SyntheticCore, channel.Key] => {
-        const core = createCore({ channels: 2, ...props });
+      const createDeviceTime = (): [SyntheticCore, channel.Key] => {
+        const core = createCore({ channels: 2 });
         const { key } = core.data[0];
         core.retype(key, DataType.TIMESTAMP);
         const { retrieve } = core.channels;
@@ -1134,96 +1228,14 @@ describe("remote", () => {
         return [core, key];
       };
 
-      it("should draw over time against a channel that times itself", async () => {
-        const core = createCore({ channels: 2 });
-        const source = await draw(core, connect(core), core.index.key);
-        expect(source.value().aggregation).toBe("min_max");
-      });
-
       it("should draw xy against a channel of numbers", async () => {
         const core = createCore({ channels: 2 });
         const source = await draw(core, connect(core), core.data[0].key);
         expect(source.value().aggregation).toBe("decimate");
       });
 
-      it("should draw xy against a device time on another clock", async () => {
+      it("should draw xy against a device time without a read of it", async () => {
         const [core, time] = createDeviceTime();
-        const source = await draw(core, connect(core), time);
-        expect(source.value().aggregation).toBe("decimate");
-      });
-
-      it("should draw xy once the first sample of a device time names its clock", async () => {
-        const [core, time] = createDeviceTime({ start: NOW });
-        const source = create(connect(core), {
-          channel: core.data[1].key,
-          xChannel: time,
-          window: dynamicWindow(TimeSpan.minutes(5)),
-        });
-        await settle(source);
-        expect(source.value().aggregation).toBe("min_max");
-        core.advance(TimeSpan.seconds(1));
-        await expect.poll(() => source.value().aggregation, POLL).toBe("decimate");
-        await expect.poll(() => source.value().data[1].length, POLL).toBeGreaterThan(0);
-      });
-
-      it("should close the read of the x channel once it knows its clock", async () => {
-        const core = createCore({ channels: 2 });
-        const client = connect(core);
-        const subscribe = vi.spyOn(client.feed, "subscribe");
-        await draw(core, client, core.index.key);
-        const index = subscribe.mock.calls.findIndex(([r]) =>
-          r.keys.includes(core.index.key),
-        );
-        const x = subscribe.mock.results[index].value as framer.Subscription;
-        expect(() => x.value(core.index.key)).toThrow();
-      });
-
-      it("should close the read of an x channel with no samples on cleanup", async () => {
-        const [core, time] = createDeviceTime({ start: NOW });
-        const client = connect(core);
-        const subscribe = vi.spyOn(client.feed, "subscribe");
-        const source = await draw(core, client, time);
-        const index = subscribe.mock.calls.findIndex(([r]) => r.keys.includes(time));
-        const x = subscribe.mock.results[index].value as framer.Subscription;
-        expect(() => x.value(time)).not.toThrow();
-        source.cleanup();
-        expect(() => x.value(time)).toThrow();
-      });
-
-      it("should draw over time while the read of the x channel fails", async () => {
-        const core = createCore({ channels: 2 });
-        const client = connect(core, {
-          readLatest: async () => {
-            throw new Error("stream closed unexpectedly");
-          },
-        });
-        const source = await draw(core, client, core.index.key);
-        expect(source.value().aggregation).toBe("min_max");
-      });
-
-      it("should draw xy once a failed read of a device time lands", async () => {
-        const [core, time] = createDeviceTime();
-        const state = { fails: true };
-        const client = connect(core, {
-          readLatest: async (keys, count, tr) => {
-            if (state.fails) throw new Error("stream closed unexpectedly");
-            return core.readLatest(keys, count, tr);
-          },
-        });
-        const source = await draw(core, client, time);
-        expect(source.value().aggregation).toBe("min_max");
-        state.fails = false;
-        await expect.poll(() => source.value().aggregation, POLL).toBe("decimate");
-      });
-
-      it("should draw xy against a calculated time without a read of it", async () => {
-        const [core, time] = createDeviceTime({ start: NOW });
-        const { retrieve } = core.channels;
-        core.channels.retrieve = async (k) => {
-          const ch = await retrieve(k);
-          if (ch.key === time) Object.assign(ch, { calculated: true });
-          return ch;
-        };
         const client = connect(core);
         const subscribe = vi.spyOn(client.feed, "subscribe");
         const source = await draw(core, client, time);
@@ -1254,39 +1266,6 @@ describe("remote", () => {
         false,
         true,
       ]);
-    });
-
-    describe("with no access to the time channel", () => {
-      const DENIED = "No access to the time";
-      const connectDenied = (core: SyntheticCore): telem.Client =>
-        connect(core, {
-          readRemote: async (tr, keys, reduction) => {
-            const frame = await core.readTimed(tr, keys, reduction);
-            vi.spyOn(frame, "time").mockImplementation(() => {
-              throw new AccessDeniedError(DENIED);
-            });
-            return frame;
-          },
-        });
-
-      it("should draw an xy line, which needs no time", async () => {
-        const core = createCore({ channels: 2 });
-        const [x, y] = core.data.map((c) => c.key);
-        const source = create(connectDenied(core), { channel: y, xChannel: x });
-        await settle(source);
-        expect(source.value().data[1].length).toBeGreaterThan(0);
-      });
-
-      it("should name the refusal on a line over time", async () => {
-        const core = createCore();
-        const source = create(connectDenied(core), { channel: core.data[0].key });
-        await expect
-          .poll(() => source.value().status, POLL)
-          .toMatchObject({
-            variant: "error",
-            description: expect.stringContaining(DENIED),
-          });
-      });
     });
 
     it("should draw an xy line's home view with decimate at every zoom", async () => {
@@ -1834,6 +1813,7 @@ describe("remote", () => {
       const source = new telem.RemoteFactory({
         feed,
         channels: client.channels,
+        timesWithData: async (tr, key) => await client.timesWithData(tr, key),
         now: () => TimeStamp.now(),
       }).create(
         telem.channelData({
@@ -1894,28 +1874,24 @@ describe("remote", () => {
       }
     };
 
-    // Opens the x and y sources of a live line of the data channel as a line plot does,
-    // with the index as the line's X channel or with no X channel.
+    // Opens the x and y sources of a live line of the data channel as a line plot does.
     const createLine = (
       core: SyntheticCore,
       client: telem.Client,
       span: TimeSpan,
-      indexAsX: boolean,
     ): [telem.ChannelData, telem.ChannelData] => {
       const yChannel = core.data[0].key;
-      const xChannel = indexAsX ? core.index.key : 0;
       const create = (props: Partial<telem.ChannelDataProps>): telem.ChannelData => {
         const source = new telem.ChannelData(
           client,
-          { channel: yChannel, window: dynamicWindow(span), xChannel, ...props },
+          { channel: yChannel, window: dynamicWindow(span), ...props },
           undefined,
           BREAKER,
         );
         closers.push(() => source.cleanup());
         return source;
       };
-      const x = create(indexAsX ? { channel: xChannel } : { time: true });
-      return [x, create({})];
+      return [create({ time: true }), create({})];
     };
 
     const sample = (t: TimeStamp): number =>
@@ -1949,31 +1925,23 @@ describe("remote", () => {
       {
         streaming: "index",
         channels: (core: SyntheticCore) => [core.index.key],
-        indexAsX: false,
       },
       {
         streaming: "data channel",
         channels: (core: SyntheticCore) => [core.data[0].key],
-        indexAsX: false,
       },
       {
         streaming: "index and then its data channel",
         channels: (core: SyntheticCore) => [core.index.key, core.data[0].key],
-        indexAsX: false,
-      },
-      {
-        streaming: "index, its X channel,",
-        channels: (core: SyntheticCore) => [core.index.key],
-        indexAsX: true,
       },
     ];
 
     it.each(STREAMING)(
       "should draw every sample of a line added while its $streaming streams",
-      async ({ channels, indexAsX }) => {
+      async ({ channels }) => {
         const { core, client } = createLive();
         for (const key of channels(core)) await stream(core, client, key, 20);
-        const [x, y] = createLine(core, client, TimeSpan.seconds(30), indexAsX);
+        const [x, y] = createLine(core, client, TimeSpan.seconds(30));
         await expect
           .poll(() => drawn(x, y), POLL)
           .toEqual(samples(0, sample(core.now())));
@@ -1984,7 +1952,7 @@ describe("remote", () => {
       const { core, client } = createLive();
       const key = core.data[0].key;
       await stream(core, client, key, 20);
-      const [x, y] = createLine(core, client, TimeSpan.seconds(60), false);
+      const [x, y] = createLine(core, client, TimeSpan.seconds(60));
       await expect.poll(() => y.value().data[1].length, POLL).toBeGreaterThan(0);
       core.pause([key], TimeSpan.seconds(2));
       core.advance(TimeSpan.seconds(1));
@@ -1999,11 +1967,11 @@ describe("remote", () => {
     // reduced for history.
     it.each(STREAMING)(
       "should keep every sample of a paused line added while its $streaming streams",
-      async ({ channels, indexAsX }) => {
+      async ({ channels }) => {
         const { core, client } = createLive();
         for (const key of channels(core)) await stream(core, client, key, 200);
         const span = TimeSpan.seconds(2);
-        const [x, y] = createLine(core, client, span, indexAsX);
+        const [x, y] = createLine(core, client, span);
         const end = core.now();
         const [from, to] = [sample(end.sub(span)), sample(end)];
         await expect

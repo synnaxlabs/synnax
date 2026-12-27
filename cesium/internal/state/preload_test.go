@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -166,8 +167,7 @@ var _ = Describe("Preloads", func() {
 		records[6], loads = []state.Segment{six}, nil
 		Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
 		Expect(loads).To(BeEmpty())
-		Expect(s.HolderClock(6, 0, 30)).To(BeZero())
-		Expect(s.HolderClock(6, 31, 31)).To(Equal(uint32(5)))
+		expectClaimFrom(ctx, s, 6, 31)
 	})
 
 	It("Should load nothing for a step after the last stamp of a key", func() {
@@ -188,7 +188,7 @@ var _ = Describe("Preloads", func() {
 		failed = errors.New("part read failed")
 		Expect(s.OpenWriter(context.Background(), writer(20))).Error().
 			To(MatchError(failed))
-		Expect(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25)).Error().
+		Expect(beginDelete(s, []uint32{6}, s.Drops(), 15, 25)).Error().
 			To(MatchError(failed))
 	})
 
@@ -227,7 +227,7 @@ var _ = Describe("Preloads", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(1, false, 42)))
 		Expect(w.Close()).To(Succeed())
 		Expect(s.Channel(42)).To(BeNil())
-		d := MustSucceed(s.BeginDelete([]uint32{42}, s.Drops(), 0, telem.TimeStampMax))
+		d := MustSucceed(beginDelete(s, []uint32{42}, s.Drops(), 0, telem.TimeStampMax))
 		Expect(d.Ends).To(BeEmpty())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -235,7 +235,7 @@ var _ = Describe("Preloads", func() {
 	It("Should find the ends of a delete in the preloaded records", func() {
 		records[6] = []state.Segment{six}
 		after = func() { parted(6) }
-		d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 15, 25))
 		whole := state.Needs{
 			Keys: []uint32{6}, Users: []uint32{6}, First: 15, Last: 24,
 		}
@@ -249,7 +249,7 @@ var _ = Describe("Preloads", func() {
 		Expect(d.Ends[0].Right.Segment.ID).To(Equal(uint64(3)))
 		Expect(d.Release()).To(Succeed())
 		records[6] = nil
-		d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		d = MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 15, 25))
 		Expect(d.Ends).To(BeEmpty())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -292,6 +292,39 @@ var _ = Describe("Preloads", func() {
 				needs(20, 5, 6), needs(20, 5, 6), needs(20, 5, 6),
 			))
 		})
+
+		DescribeTable(
+			"Should refuse a commit between a preloaded record and a later one "+
+				"only when the later one goes on with its stretch",
+			func(number, index uint32, want types.GomegaMatcher) {
+				// Segment 3, which a part holds, ends at 30 with sample (1, 2).
+				open(load, func(d *draft) {
+					d.six = append(d.six, state.Segment{
+						ID: 8, Clock: 5, Version: 1, DataType: 4, Length: 4,
+						Pointers: state.NewPointers(
+							pointer(number, index, 50, 50, 0, 4, 1),
+						),
+					})
+				})
+				w := MustSucceed(s.OpenWriter(context.Background(), writer(5)))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				id = MustSucceed(w.NewSegment(6))
+				Expect(w.Commit(nil, commit(1, 2, 0, 40, 40, slot(id, 4)))).
+					Error().To(want)
+			},
+			Entry("at the sample after its last", uint32(1), uint32(3), SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("overlaps its stored data from 31 to 50")),
+			)),
+			Entry(
+				"with a sample missing between them",
+				uint32(1),
+				uint32(4),
+				Succeed(),
+			),
+			Entry("over its last sample", uint32(1), uint32(2), Succeed()),
+			Entry("in another domain", uint32(2), uint32(0), Succeed()),
+		)
 
 		It("Should load every key of a commit again when the records of one change",
 			func() {
@@ -360,11 +393,11 @@ var _ = Describe("Preloads", func() {
 		It("Should check the durable stamps of a clock against its preloaded records",
 			func() {
 				records[5] = nil
-				Expect(w.StampsDurable(inner())).To(MatchError(
+				Expect(w.StampsDurable(5, inner())).To(MatchError(
 					ContainSubstring("clock 5 took back the stamps from 20 to 20"),
 				))
 				after = func() { parted(6); records[5] = []state.Segment{five} }
-				Expect(w.StampsDurable(inner())).To(Succeed())
+				Expect(w.StampsDurable(5, inner())).To(Succeed())
 				Expect(loads).To(HaveExactElements(
 					needs(20, 5), needs(20, 5), needs(20, 5),
 				))
@@ -372,7 +405,7 @@ var _ = Describe("Preloads", func() {
 
 		It("Should load the stamps of every commit, in any order", func() {
 			later := commit(2, 2, 0, 40, 50, slot(id, 8))
-			Expect(w.StampsDurable(later, inner())).To(Succeed())
+			Expect(w.StampsDurable(5, later, inner())).To(Succeed())
 			Expect(loads).To(HaveExactElements(
 				state.Needs{Keys: []uint32{5}, First: 20, Last: 50},
 			))
@@ -404,7 +437,7 @@ var _ = Describe("Preloads", func() {
 				loaded := make(chan struct{})
 				after = func() { close(loaded) }
 				waited := make(chan error, 1)
-				go func() { waited <- w.WaitStamps(context.Background(), both) }()
+				go func() { waited <- w.WaitStamps(context.Background(), 5, both) }()
 				Eventually(loaded).Should(BeClosed())
 				Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 				// A wait that does not load again finds the stamps of first gone.
@@ -578,12 +611,12 @@ var _ = Describe("Preloads", func() {
 				Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
 				_, ok := MustSucceed2(to.Held(6))
 				Expect(ok).To(BeFalse())
-				kept := MustBeOk(MustSucceed2(from.Held(6)))
+				kept := MustBeOK(MustSucceed2(from.Held(6)))
 				Expect(kept.ID).To(Equal(left))
 				Expect(kept.Clock).To(Equal(uint32(5)))
 				Expect(kept.DataType).To(Equal(uint8(4)))
 				opened := MustSucceed(to.NewSegment(6))
-				seg := MustBeOk(MustSucceed2(to.Held(6)))
+				seg := MustBeOK(MustSucceed2(to.Held(6)))
 				Expect(seg.ID).To(Equal(opened))
 				Expect(seg.Clock).To(Equal(uint32(9)))
 				Expect(seg.DataType).To(Equal(uint8(7)))
@@ -599,15 +632,14 @@ var _ = Describe("Preloads", func() {
 			Expect(to.Unclaimed(6)).To(Succeed())
 			Expect(from.Unclaimed(6)).To(MatchError(claim.ErrHeld))
 			Expect(loads).To(BeEmpty())
-			Expect(s.HolderClock(6, 0, 30)).To(BeZero())
-			Expect(s.HolderClock(6, 31, 31)).To(Equal(uint32(9)))
+			expectClaimFrom(ctx, s, 6, 31)
 		})
 
 		It("Should wait for a delete that the claim of the target reaches, and move "+
 			"once the delete ends", func(ctx SpecContext) {
 			from := MustOpen(s.OpenWriter(ctx, clockWriter(100, false, 5, 6)))
 			to := target(ctx, 50, nil, 6)
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 60, 70))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 60, 70))
 			moved := make(chan bool, 1)
 			go func() {
 				defer GinkgoRecover()

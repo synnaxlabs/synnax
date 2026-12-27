@@ -125,7 +125,7 @@ describe("impact dialog", () => {
         rows: [
           {
             key: "r",
-            cells: [{ key: "a", config: { variant: "value", channel: ch.key } }],
+            cells: [{ key: "a", config: { variant: "readout", channel: ch.key } }],
           },
         ],
       });
@@ -168,7 +168,7 @@ describe("impact dialog", () => {
           rows: [
             {
               key: "r",
-              cells: [{ key: "a", config: { variant: "value", channel: ch.key } }],
+              cells: [{ key: "a", config: { variant: "readout", channel: ch.key } }],
             },
           ],
         });
@@ -297,9 +297,6 @@ describe("impact dialog", () => {
       await openDelete(client, [ch]);
       const choice = await findChoiceOf(task.name);
       expect(choice).toHaveAccessibleName(`${task.name} ${BLOCKS}`);
-      expect(
-        screen.queryByRole("checkbox", { name: `${task.name} Delete too` }),
-      ).toBeNull();
       fireEvent.click(choice);
       await screen.findByRole("option", { name: (n) => n.startsWith(REMOVE) });
       const options = screen

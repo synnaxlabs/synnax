@@ -84,6 +84,7 @@ def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.Stat
         entries=[
             sy.enumeration.Entry(key=w, value=i, name=w) for i, w in enumerate(words)
         ],
+        rename_if_taken=True,
     )
     return sy.icd.States(
         enumeration=created.key,
@@ -109,7 +110,7 @@ def create_json_read(
     timed = [] if time is None else [time]
     fields = list({f.key: f for f in [*timed, *(f for f, _ in bindings)]}.values())
     message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return ic.key, sy.icd.ReadMessage(
         message=message.key,
         time=None if time is None else time.key,
@@ -133,7 +134,7 @@ def create_json_write(
         name=name,
         payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
     )
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return ic.key, sy.icd.WriteMessage(
         message=message.key,
         bindings=[
@@ -642,6 +643,11 @@ def is_running(status: sy.task.Status) -> bool:
     return status.details is not None and status.details.running
 
 
+def is_stopped(status: sy.task.Status) -> bool:
+    """Returns true if a task status reports a stopped task."""
+    return status.details is not None and not status.details.running
+
+
 def expect_status(
     status: sy.task.Status,
     *,
@@ -813,21 +819,15 @@ def assert_sample_rate(
 
 
 def delete_channels(client: sy.Synnax, keys: list[int]) -> None:
-    """Delete channels by key, then the indexes they depend on. Missing keys are
-    skipped."""
-    channels: list[sy.Channel] = []
+    """Delete channels by key. Missing keys are skipped."""
+    found: list[int] = []
     for key in set(keys):
         try:
-            channels.append(client.channels.retrieve(key))
+            found.append(client.channels.retrieve(key).key)
         except sy.NotFoundError:
             pass
-    data_keys = [ch.key for ch in channels if not ch.is_index]
-    index_keys = {ch.index for ch in channels if not ch.is_index and ch.index != 0}
-    index_keys.update(ch.key for ch in channels if ch.is_index)
-    if data_keys:
-        client.channels.delete(data_keys)
-    if index_keys:
-        client.channels.delete(list(index_keys))
+    if found:
+        client.channels.delete(found)
 
 
 class TaskCase[TaskT: Task](TestCase):

@@ -43,7 +43,8 @@ class State:
 
     def update(self, frame: Frame) -> None:
         for ch in frame.channels:
-            self.value[self._key(ch) if isinstance(ch, str) else ch] = frame[ch]
+            if len(series := frame[ch]) > 0:
+                self.value[self._key(ch) if isinstance(ch, str) else ch] = series
 
     def __getitem__(self, ch: channel.Key | str) -> MultiSeries:
         return self.value[self._key(ch) if isinstance(ch, str) else ch]

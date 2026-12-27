@@ -10,10 +10,13 @@
 package channel_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -83,7 +86,7 @@ var _ = Describe("Built-in channels", func() {
 
 	freeCommand := func() channel.Channel {
 		ch := command()
-		ch.Leaseholder = node.KeyFree
+		ch.RawKey = channel.FreeKey
 		return ch
 	}
 
@@ -191,18 +194,16 @@ var _ = Describe("Built-in channels", func() {
 		fresh := testutil.NewNode(ctx)
 		name := UniqueChannelName()
 		other := channel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     name,
+			RawKey:   distchannel.NewKey(node.KeyFree, 7),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		held := channel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    8,
-			DataType:    telem.JSONT,
-			Virtual:     true,
+			Name:     name,
+			RawKey:   distchannel.NewKey(node.KeyFree, 8),
+			DataType: telem.JSONT,
+			Virtual:  true,
 		}
 		createStored(ctx, fresh.DB, other, held)
 		freshSvc := openService(ctx, fresh)
@@ -340,6 +341,45 @@ var _ = Describe("Built-in channels", func() {
 				"_3",
 			),
 		)
+
+		It("Should rename a folder of the name at the top of each project", func(
+			ctx SpecContext,
+		) {
+			ch := command()
+			// The Writer takes no channel folder at the top of a project, so the spec
+			// stores each one with no check.
+			store := func(project uuid.UUID, name string) group.Key {
+				GinkgoHelper()
+				g := group.Group{
+					Key:   uuid.New(),
+					Name:  name,
+					Scope: resource.TypeChannel,
+					Parent: &resource.ID{
+						Type: resource.TypeProject, Key: project.String(),
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
+				})).To(Succeed())
+				return g.Key
+			}
+			stand3, stand4 := uuid.New(), uuid.New()
+			first, second := store(stand3, ch.Name), store(stand4, ch.Name)
+			store(stand4, ch.Name+"_2")
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
+			Expect(retrieveFolder(ctx, first).Name).To(Equal(ch.Name + "_2"))
+			Expect(retrieveFolder(ctx, second).Name).To(Equal(ch.Name + "_3"))
+			var warnings []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchNames[any](ch.Name+"_2", ch.Name+"_3")).
+				Entries(&warnings).
+				Exec(ctx, db)).To(Succeed())
+			Expect(warnings).To(ConsistOf(
+				HaveField("Name", ch.Name+"_2"),
+				HaveField("Name", ch.Name+"_3"),
+			))
+		})
 
 		It("Should leave a folder of the name inside another folder", func(
 			ctx SpecContext,

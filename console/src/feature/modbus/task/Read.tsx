@@ -28,7 +28,6 @@ import {
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
 import { getOpenReadChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
-import { PlannedNames, usePlannedName } from "@/feature/modbus/task/plannedNames";
 import { RegisterField } from "@/feature/modbus/task/Register";
 import {
   RegisterMap,
@@ -77,7 +76,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const ch = PForm.useFieldValue(entry);
   const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
-  const planned = usePlannedName(ch.key);
+  const planned = Task.usePlannedName(ch.key);
   return (
     <Task.Views.ListChannelItem
       {...rest}
@@ -149,10 +148,8 @@ interface ReadPlan {
 // The Driver skips a disabled channel, so it keeps its channel and binds no read. Its
 // binding would replace the one of an enabled channel that reads the same value. A read
 // keeps its own channel when the server binds it to the value, else it takes the first
-// stored channel bound to the value. A task whose channels have an index of an older
-// release takes no channel on another index, which another task writes. When a disabled
-// channel holds that one, the read takes back its own channel, if it stores the data
-// type of the read.
+// stored channel bound to the value. When a disabled channel holds that one, the read
+// takes back its own channel, if it stores the data type of the read.
 const planReads = (
   planner: Task.Planner,
   server: modbus.server.Server,
@@ -163,17 +160,12 @@ const planReads = (
   const held = heldBy(channels.filter((c) => c.disabled));
   const nameOf = (c: ReadChannel) =>
     primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c);
-  const index = channels
-    .map((c) => planner.retrieve(c.channel)?.index ?? 0)
-    .find(primitive.isNonZero);
-  const isShared = (ch: channel.Channel): boolean =>
-    !ch.virtual && (index == null || ch.index === 0 || ch.index === index);
   const bound = new Map(
     enabled.map((c) => {
       const reads = readChannels(server, c).map((key) => planner.retrieveVisible(key));
       const ch =
         reads.find((r) => r != null && r.key === c.channel) ??
-        reads.find((r) => r != null && isShared(r));
+        reads.find((r) => r?.virtual === false);
       return [c.key, ch ?? null];
     }),
   );
@@ -220,7 +212,7 @@ const Form: FC = () => {
     return held(c, planned) ? null : { channel: planned };
   };
   return (
-    <PlannedNames value={plan?.creates ?? NO_NAMES}>
+    <Task.PlannedNames value={plan?.creates ?? NO_NAMES}>
       <RegisterMapProvider>
         <Task.Views.List
           path={path.config.channels}
@@ -234,7 +226,7 @@ const Form: FC = () => {
           checkable
         />
       </RegisterMapProvider>
-    </PlannedNames>
+    </Task.PlannedNames>
   );
 };
 

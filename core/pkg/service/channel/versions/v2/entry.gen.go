@@ -21,3 +21,9 @@ func (t Tombstone) GorpKey() Key { return t.Key }
 
 // GorpKey implements gorp.Entry.
 func (p PendingDrop) GorpKey() uuid.UUID { return p.Key }
+
+// CustomTypeName returns the name of the Gorp table that stores RetiredClock.
+func (RetiredClock) CustomTypeName() string { return "retired_clock" }
+
+// GorpKey implements gorp.Entry.
+func (r RetiredClock) GorpKey() Key { return r.Key }

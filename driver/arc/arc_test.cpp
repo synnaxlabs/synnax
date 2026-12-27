@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore tstill
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -522,6 +524,160 @@ TEST(ArcTests, PairsASampleWithAStampOfAnotherFrame) {
     EXPECT_EQ(outputs_of(*writer, calc_out.key), doubled);
 }
 
+/// @brief an Arc on a live Core that reads in, a channel on the times of source, whose
+/// writer commits by hand. Sample i of each channel is at start + i seconds.
+struct HandCommitRig {
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    synnax::channel::Channel source = create_stored(
+        client,
+        "commit_source",
+        x::telem::FLOAT32_T
+    );
+    synnax::channel::Channel in = create_stored(
+        client,
+        "commit_in",
+        x::telem::FLOAT32_T
+    );
+    synnax::channel::Channel out = create_stored(
+        client,
+        "commit_out",
+        x::telem::FLOAT32_T
+    );
+    x::telem::Timestamp start = x::telem::Timestamp::now();
+    std::shared_ptr<pipeline::testutil::WriterFactory>
+        outputs = std::make_shared<pipeline::testutil::WriterFactory>();
+    std::shared_ptr<task::MockContext> ctx = create_context(client);
+    std::unique_ptr<arc::Task> task;
+    std::optional<synnax::framer::Writer> times, samples;
+
+    /// @brief starts an Arc with the line in -> out beside lines, and returns once it
+    /// streams.
+    void open(const std::string &lines) {
+        const auto pong = create_stored(client, "commit_pong", x::telem::FLOAT32_T);
+        const auto ping = ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name("commit_ping"),
+            x::telem::FLOAT32_T,
+            true
+        ));
+        synnax::arc::AutomationArc automation{
+            {.name = make_unique_channel_name("commit_by_hand")}
+        };
+        automation.source = synnax::arc::TextSource{
+            .text = ::arc::text::Text{
+                .raw = in.name + " -> " + out.name + "\n" + ping.name + " -> " +
+                       pong.name + "\n" + lines
+            }
+        };
+        ASSERT_NIL(create_automation(client, automation));
+        const auto [meta, cfg] = configure_task(client, "commit_by_hand", automation);
+        task = create_task(
+            meta,
+            ctx,
+            cfg,
+            outputs,
+            std::make_shared<pipeline::SynnaxStreamerFactory>(client)
+        );
+        task->start("start");
+        auto pinger = ASSERT_NIL_P(
+            client->telem.open_writer(absolute_writer_config({ping.key}, start, "ping"))
+        );
+        const auto streams = [&] {
+            EXPECT_NIL(pinger.write(x::telem::Frame(ping.key, x::telem::Series(1.0f))));
+            return !outputs_of(*outputs, pong.key).empty();
+        };
+        ASSERT_EVENTUALLY_TRUE(streams());
+        ASSERT_NIL(pinger.close());
+        auto cfg_times = timed_writer_config({source.key}, start, "source");
+        cfg_times.enable_auto_commit = false;
+        times.emplace(ASSERT_NIL_P(client->telem.open_writer(cfg_times)));
+    }
+
+    /// @brief writes sample i of source, and returns once the Core streamed it.
+    void write_source(const int i) {
+        x::telem::Frame frame(source.key, x::telem::Series(static_cast<float>(i)));
+        frame.emplace_time(0, x::telem::Series(start + x::telem::SECOND * i));
+        auto &writer = times.value();
+        ASSERT_NIL(writer.write(frame));
+        ASSERT_NIL(writer.set_authority(x::control::AUTHORITY_ABSOLUTE));
+    }
+
+    /// @brief writes samples of in at the stored samples of source with the given
+    /// numbers, with their numbers as values, and returns once the Core streamed them.
+    void write_in(const std::vector<float> &values) {
+        if (!samples.has_value()) {
+            auto cfg = absolute_writer_config({in.key}, start, "samples");
+            cfg.time_of = source.key;
+            samples.emplace(ASSERT_NIL_P(client->telem.open_writer(cfg)));
+        }
+        auto &writer = samples.value();
+        std::vector<x::telem::Timestamp> stamps;
+        stamps.reserve(values.size());
+        for (const auto value: values)
+            stamps.push_back(start + x::telem::SECOND * static_cast<int>(value));
+        x::telem::Frame frame(in.key, x::telem::Series(values));
+        frame.emplace_time(0, x::telem::Series(stamps));
+        ASSERT_NIL(writer.write(frame));
+        ASSERT_NIL(writer.set_authority(x::control::AUTHORITY_ABSOLUTE));
+    }
+
+    /// @brief returns what outputs_of gives for a channel that holds scale times the
+    /// number of each sample in numbers.
+    [[nodiscard]] std::vector<std::pair<float, std::int64_t>>
+    expected(const std::vector<int> &numbers, const int scale = 1) const {
+        std::vector<std::pair<float, std::int64_t>> want;
+        want.reserve(numbers.size());
+        for (const auto i: numbers)
+            want.emplace_back(
+                static_cast<float>(i * scale),
+                (start + x::telem::SECOND * i).nanoseconds()
+            );
+        return want;
+    }
+
+    /// @brief commits the samples of source.
+    void commit() { ASSERT_NIL_P(times.value().commit()); }
+
+    void close() {
+        commit();
+        ASSERT_NIL(samples.value().close());
+        ASSERT_NIL(times.value().close());
+        task->stop("stop", true);
+    }
+};
+
+/// @brief it should give a program, and a calculation that it reads, each sample once
+/// and at its own stamp, when the program reads the source too, and the stamps reach it
+/// before the source commits and the samples come.
+TEST(ArcTests, PairsSamplesBehindTheStampsOfAnUncommittedSource) {
+    HandCommitRig rig;
+    const auto echo = create_stored(rig.client, "commit_echo", x::telem::FLOAT32_T);
+    const auto twice_out = create_stored(rig.client, "twice_out", x::telem::FLOAT32_T);
+    const auto twice = ASSERT_NIL_P(create_calculated_channel(
+        *rig.client,
+        make_unique_channel_name("commit_twice"),
+        "return " + rig.in.name + " * 2"
+    ));
+    ASSERT_NO_FATAL_FAILURE(rig.open(
+        rig.source.name + " -> " + echo.name + "\n" + twice.name + " -> " +
+        twice_out.name + "\n"
+    ));
+    for (const auto i: {0, 1, 2})
+        rig.write_source(i);
+    ASSERT_EVENTUALLY_EQ(outputs_of(*rig.outputs, echo.key).size(), 3);
+    rig.commit();
+    rig.write_in({0, 1, 2});
+    rig.write_source(3);
+    rig.commit();
+    rig.write_in({3});
+    ASSERT_EVENTUALLY_GE(outputs_of(*rig.outputs, rig.out.key).size(), 4);
+    ASSERT_EVENTUALLY_GE(outputs_of(*rig.outputs, twice_out.key).size(), 4);
+    EXPECT_EQ(outputs_of(*rig.outputs, rig.out.key), rig.expected({0, 1, 2, 3}));
+    EXPECT_EQ(outputs_of(*rig.outputs, twice_out.key), rig.expected({0, 1, 2, 3}, 2));
+    rig.close();
+}
+
 /// @brief it should not give a stage a sample from before its entry whose stamp comes
 /// after the entry.
 TEST(ArcTests, DropsASampleFromBeforeTheEntryWhoseStampComesAfterIt) {
@@ -954,12 +1110,16 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     add_samples(trigger_fr, pressure_ch, {now}, std::vector{10.0f});
     input_frames->push_back(std::move(trigger_fr));
 
+    // A stage drops samples stamped before its entry. An hour ahead puts these after
+    // the entry however long the task takes to start.
+    const auto after_entry = now + x::telem::HOUR;
+
     // Frame 2: Pressure still low - should stay in pressurize, output 1
-    auto t2 = now + x::telem::MILLISECOND * 100;
+    auto t2 = after_entry + x::telem::MILLISECOND * 100;
     input_frames->push_back(stamped(pressure_ch, t2, 30.0f, x::telem::Alignment(1, 1)));
 
     // Frame 3: Pressure exceeds threshold - should transition to idle, output 0
-    auto t3 = now + x::telem::MILLISECOND * 200;
+    auto t3 = after_entry + x::telem::MILLISECOND * 200;
     input_frames->push_back(stamped(pressure_ch, t3, 60.0f, x::telem::Alignment(1, 2)));
 
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(
@@ -1093,6 +1253,52 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
+}
+
+/// @brief it should show a running task and the text of the warning in each warning
+/// status, when a warning of the first cycle races the answer to the start.
+TEST(ArcErrorHandling, FirstCycleWarningShowsARunningTask) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto out = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("first_cycle_out"),
+        x::telem::INT32_T,
+        true
+    ));
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("first_cycle")}};
+    prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func divide_by_zero() {val i32} i32 { return val / 0 }\n"
+                   "1 -> divide_by_zero() -> " +
+                   out.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, prog));
+    const auto [meta, cfg] = configure_task(client, "arc_first_cycle", prog);
+    const auto ctx = create_context(client);
+    const auto task = create_task(
+        meta,
+        ctx,
+        cfg,
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        nullptr
+    );
+    for (int i = 0; i < 50; i++) {
+        const auto key = "start_" + std::to_string(i);
+        task->start(key);
+        x::defer::defer stop([&] { task->stop("stop", true); });
+        ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [&](const auto &s) {
+            return s.details.cmd == key;
+        }));
+        // Later runs do not wait for the warning, which the status window can delay.
+        if (i == 0) {
+            ASSERT_NE(wait_for_status(*ctx, synnax::status::VARIANT_WARNING), nullptr);
+        }
+    }
+    for (const auto &s: ctx->snapshot()) {
+        if (s.variant != synnax::status::VARIANT_WARNING) continue;
+        EXPECT_TRUE(s.details.running);
+        EXPECT_EQ(s.message, "Node failed");
+    }
 }
 
 /// @brief it should stop a program whose cycle uses its whole loop budget.
@@ -2201,14 +2407,20 @@ TEST(ArcEdgeCases, RapidStartStop) {
 
     task->start("final_start");
     x::defer::defer stop([&] { task->stop("final_stop", true); });
-    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
-
-    const auto final_status = find_status_by_variant(
-        ctx->snapshot(),
-        synnax::status::VARIANT_SUCCESS
-    );
-    ASSERT_NE(final_status, nullptr);
-    EXPECT_TRUE(final_status->details.running);
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+        return s.details.cmd == "final_start" && s.details.running;
+    }));
+    for (int i = 0; i < 5; i++)
+        for (const auto *command: {"start_", "stop_"}) {
+            const auto key = std::string("rapid_") + command + std::to_string(i);
+            EXPECT_EQ(
+                std::ranges::count_if(
+                    ctx->snapshot(),
+                    [&](const auto &s) { return s.details.cmd == key; }
+                ),
+                1
+            ) << key;
+        }
 }
 
 TEST(ArcEdgeCases, StopWithoutStart) {
@@ -3534,8 +3746,8 @@ TEST(ArcTimeGroups, StoresTwoOutputsWrittenApart) {
     );
 }
 
-/// @brief it should start an Arc that writes the calculated channel of the time of a
-/// calculation, and stream live the stamps that it writes.
+/// @brief it should start an Arc that writes a calculated channel of timestamps, as
+/// v0.62 did, and stream live the stamps that it writes.
 TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto create_virtual = [&](const std::string &name,
@@ -3544,17 +3756,12 @@ TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
             client->channels.create(make_unique_channel_name(name), data_type, true)
         );
     };
-    const auto base = create_virtual("written_base", x::telem::FLOAT32_T);
+    const auto base = create_virtual("written_base", x::telem::TIMESTAMP_T);
     const auto feed = create_virtual("written_feed", x::telem::TIMESTAMP_T);
-    const auto value = ASSERT_NIL_P(create_calculated_channel(
-        *client,
-        make_unique_channel_name("temp_f"),
-        "return " + base.name + " * 2"
-    ));
     const auto value_time = ASSERT_NIL_P(create_calculated_channel(
         *client,
-        make_unique_channel_name("temp_f_time"),
-        "return time.of(" + value.name + ")"
+        make_unique_channel_name("written_time"),
+        "return " + base.name
     ));
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("written_time_test")}
@@ -3853,7 +4060,7 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 mock_streamer,
                 bus,
-                x::control::Subject{},
+                x::control::WriterSubject{},
                 x::breaker::default_config("arc_test")
             )
         )
@@ -3964,6 +4171,278 @@ TEST(ArcTests, AnswersStartWhileFailedStartExits) {
         return s.details.cmd == "next_start" && !s.details.running;
     }));
 }
+
+/// @brief a writer factory whose opens wait until a release, or until a stop cancels
+/// them.
+class HeldWriterFactory final : public pipeline::WriterFactory {
+    std::shared_ptr<pipeline::testutil::WriterFactory> internal;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+
+public:
+    /// @brief the number of opens that began.
+    std::atomic<size_t> entered{0};
+    /// @brief what an open that a stop cancels returns.
+    x::errors::Error cancel_err = x::errors::CANCELLED;
+
+    explicit HeldWriterFactory(
+        std::shared_ptr<pipeline::testutil::WriterFactory> internal
+    ):
+        internal(std::move(internal)) {}
+
+    void release() {
+        {
+            std::lock_guard lock(this->mu);
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        std::atomic cancelled = false;
+        {
+            const auto hold = canceler->hold([this, &cancelled] {
+                {
+                    std::lock_guard lock(this->mu);
+                    cancelled = true;
+                }
+                this->cv.notify_all();
+            });
+            if (!hold) return {nullptr, x::errors::CANCELLED};
+            this->entered++;
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [&] { return this->released || cancelled; });
+        }
+        if (cancelled) return {nullptr, this->cancel_err};
+        return this->internal->open_writer(config, canceler);
+    }
+};
+
+/// @brief runs Arc tasks whose writer opens when the spec says so. The parameter is
+/// true for a program that reads a channel.
+class ArcWriterOpen : public ::testing::TestWithParam<bool> {
+protected:
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    std::shared_ptr<task::MockContext> ctx = create_context(this->client);
+    std::shared_ptr<pipeline::testutil::WriterFactory>
+        writer = std::make_shared<pipeline::testutil::WriterFactory>();
+    std::shared_ptr<HeldWriterFactory> held = std::make_shared<HeldWriterFactory>(
+        this->writer
+    );
+    /// @brief the frames that the command streamer delivers.
+    std::shared_ptr<std::vector<x::telem::Frame>>
+        frames = std::make_shared<std::vector<x::telem::Frame>>();
+    synnax::channel::Channel in;
+    /// @brief the channel that gets each value of in, for a program that reads it.
+    synnax::channel::Channel echo;
+    std::unique_ptr<arc::Task> task;
+
+    void SetUp() override {
+        const auto create = [this](const std::string &name) {
+            return ASSERT_NIL_P(this->client->channels.create(
+                make_unique_channel_name(name),
+                x::telem::UINT8_T,
+                true
+            ));
+        };
+        this->in = create("writer_open_in");
+        this->echo = create("writer_open_echo");
+        const auto out = create("writer_open_out");
+        std::string raw = "1 -> " + out.name + "\n";
+        if (GetParam()) raw += this->in.name + " -> " + this->echo.name + "\n";
+        synnax::arc::AutomationArc prog{
+            {.name = make_unique_channel_name("writer_open_test")}
+        };
+        prog.source = synnax::arc::TextSource{.text = ::arc::text::Text{.raw = raw}};
+        ASSERT_NIL(create_automation(this->client, prog));
+        const auto [meta, cfg] = configure_task(this->client, "arc_writer_open", prog);
+        this->task = create_task(
+            meta,
+            this->ctx,
+            cfg,
+            this->held,
+            pipeline::testutil::simple_streamer_factory({this->in.key}, this->frames)
+        );
+    }
+
+    void TearDown() override {
+        if (this->task != nullptr) this->task->stop("teardown", true);
+    }
+
+    /// @brief sends a command to the task, as the task manager does.
+    void exec(const std::string &type, const std::string &key) const {
+        synnax::task::Command cmd{.type = type, .key = key};
+        x::breaker::Breaker breaker;
+        this->task->exec(cmd, breaker);
+    }
+
+    /// @returns the statuses that answer the command with key.
+    [[nodiscard]] std::vector<synnax::task::Status>
+    answers(const std::string &key) const {
+        std::vector<synnax::task::Status> found;
+        for (const auto &s: this->ctx->snapshot())
+            if (s.details.cmd == key) found.push_back(s);
+        return found;
+    }
+
+    /// @returns true if any status shows a running task.
+    [[nodiscard]] bool ran() const {
+        return std::ranges::any_of(this->ctx->snapshot(), [](const auto &s) {
+            return s.details.running;
+        });
+    }
+};
+
+/// @brief it should run the program and answer each start once, after the writer opens.
+TEST_P(ArcWriterOpen, StartsAfterTheWriterOpens) {
+    this->exec("start", "first");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("start", "second");
+    const auto released = x::telem::Timestamp::now();
+    this->held->release();
+    ASSERT_EVENTUALLY_GE(this->writer->writes->size(), 1);
+    for (const std::string key: {"first", "second"}) {
+        ASSERT_EVENTUALLY_EQ(this->answers(key).size(), 1);
+        const auto answer = this->answers(key).front();
+        EXPECT_TRUE(answer.details.running);
+        EXPECT_EQ(answer.message, "Started task");
+        EXPECT_GE(answer.time, released);
+    }
+}
+
+/// @brief it should answer a start as not running, and never run the program, when a
+/// stop comes while the writer opens.
+TEST_P(ArcWriterOpen, StopsWhileTheWriterOpens) {
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("stop", "stop");
+    ASSERT_EQ(this->answers("start").size(), 1);
+    EXPECT_FALSE(this->answers("start").front().details.running);
+    ASSERT_EQ(this->answers("stop").size(), 1);
+    EXPECT_FALSE(this->ran());
+    EXPECT_EQ(this->writer->writes->size(), 0);
+
+    this->held->release();
+    this->exec("start", "again");
+    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
+    EXPECT_TRUE(this->answers("again").front().details.running);
+    ASSERT_EVENTUALLY_GE(this->writer->writes->size(), 1);
+}
+
+/// @brief it should end the wait for the writer when the task is configured again.
+TEST_P(ArcWriterOpen, ReconfiguresWhileTheWriterOpens) {
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->task->stop(true);
+    this->task.reset();
+    EXPECT_FALSE(this->ran());
+    ASSERT_EQ(this->answers("start").size(), 1);
+}
+
+/// @brief it should answer each start with the error of a writer that the Core refuses,
+/// and never run the program. The next start runs it.
+TEST_P(ArcWriterOpen, AnswersWithAPermanentOpenError) {
+    this->writer->open_errors = {x::errors::Error(x::errors::VALIDATION, "refused")};
+    this->exec("start", "first");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("start", "second");
+    this->held->release();
+    for (const std::string key: {"first", "second"}) {
+        ASSERT_EVENTUALLY_EQ(this->answers(key).size(), 1);
+        const auto answer = this->answers(key).front();
+        EXPECT_EQ(answer.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_FALSE(answer.details.running);
+        EXPECT_EQ(answer.message, "Failed to start task");
+        EXPECT_EQ(answer.description, "refused");
+    }
+    EXPECT_FALSE(this->ran());
+
+    this->exec("start", "again");
+    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
+    EXPECT_TRUE(this->answers("again").front().details.running);
+    ASSERT_EVENTUALLY_GE(this->writer->writes->size(), 1);
+}
+
+/// @brief it should answer each command once when the open fails as a stop ends it, so
+/// that the pipeline thread and the stop halt the task at once.
+TEST_P(ArcWriterOpen, StopsAsTheOpenFails) {
+    // Only the halt of the stop cancels the open. It then joins the pipeline thread, so
+    // the halt for this error always runs inside it.
+    this->held->cancel_err = x::errors::Error(x::errors::VALIDATION, "refused");
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("stop", "stop");
+    ASSERT_EQ(this->answers("start").size(), 1);
+    EXPECT_EQ(this->answers("start").front().description, "refused");
+    ASSERT_EQ(this->answers("stop").size(), 1);
+    EXPECT_FALSE(this->ran());
+
+    this->held->release();
+    this->exec("start", "again");
+    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
+    EXPECT_TRUE(this->answers("again").front().details.running);
+}
+
+/// @brief it should run the program when the Core is unreachable at the start.
+TEST_P(ArcWriterOpen, StartsWhileTheCoreIsUnreachable) {
+    this->writer->open_errors = std::vector(10000, freighter::UNREACHABLE);
+    this->held->release();
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->answers("start").size(), 1);
+    EXPECT_TRUE(this->answers("start").front().details.running);
+    this->exec("stop", "stop");
+    ASSERT_EQ(this->answers("stop").size(), 1);
+    EXPECT_FALSE(this->answers("stop").front().details.running);
+}
+
+/// @brief it should answer a start once when the writer opens again after an outage.
+TEST_P(ArcWriterOpen, AnswersOnceWhenTheWriterReopens) {
+    this->writer->open_errors = {freighter::UNREACHABLE};
+    this->held->release();
+    this->exec("start", "start");
+    // The task writes only through the second open.
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        !this->writer->writes->empty(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    ASSERT_EVENTUALLY_EQ(this->answers("start").size(), 1);
+    this->exec("stop", "stop");
+    EXPECT_EQ(this->answers("start").size(), 1);
+    EXPECT_FALSE(this->ctx->snapshot().back().details.running);
+}
+
+/// @brief runs only the program that reads a channel.
+class ArcWriterOpenInput : public ArcWriterOpen {};
+
+/// @brief it should give the program the input that arrives while the writer opens.
+TEST_P(ArcWriterOpenInput, KeepsInputUntilTheProgramRuns) {
+    this->frames->emplace_back(this->in.key, x::telem::Series(std::uint8_t(7)));
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->held->release();
+    ASSERT_EVENTUALLY_TRUE(
+        std::ranges::any_of(this->writer->writes->snapshot(), [this](const auto &fr) {
+            return fr.contains(this->echo.key) &&
+                   fr.template at<std::uint8_t>(this->echo.key, 0) == 7;
+        })
+    );
+}
+
+INSTANTIATE_TEST_SUITE_P(Programs, ArcWriterOpenInput, ::testing::Values(true));
+
+INSTANTIATE_TEST_SUITE_P(
+    Programs,
+    ArcWriterOpen,
+    ::testing::Bool(),
+    [](const auto &info) { return info.param ? "Reads" : "WritesOnly"; }
+);
 
 /// @brief it should write the error of a boot configure that fails, so a status that
 /// the Core wrote while the Driver was down does not stay.
@@ -4391,13 +4870,41 @@ TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
             .channels = {this->out.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"exit_test_writer"},
+            .subject = {.name = "exit_test_writer"},
             .err_on_unauthorized = true,
         }
     ));
     ASSERT_NIL(writer.close());
     streamer.close_send();
     ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should answer each start as started when the program exits in its first
+/// cycle, so that the exit races the answer.
+TEST_F(ArcExit, AnswersTheStartBeforeAFirstCycleExit) {
+    this->start(
+        "1 => program.exit()\n",
+        {},
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    for (size_t i = 0; i < 50; i++) {
+        const auto key = i == 0 ? "test_start" : "start_" + std::to_string(i);
+        if (i > 0) {
+            synnax::task::Command cmd{.type = "start", .key = key};
+            x::breaker::Breaker breaker;
+            this->task->exec(cmd, breaker);
+        }
+        // Each run writes the answer to its start, then the status of its exit.
+        ASSERT_EVENTUALLY_EQ(this->ctx->snapshot().size(), 2 * (i + 1));
+        const auto statuses = this->ctx->snapshot();
+        const auto &answer = statuses[2 * i];
+        EXPECT_EQ(answer.details.cmd, key);
+        EXPECT_TRUE(answer.details.running) << key;
+        EXPECT_EQ(answer.message, "Started task") << key;
+        const auto &exit = statuses[(2 * i) + 1];
+        EXPECT_FALSE(exit.details.running) << key;
+        EXPECT_EQ(exit.description, EXIT_DESCRIPTION) << key;
+    }
 }
 
 /// @brief it should start again after an exit, with no wait on the past exit thread.
@@ -4618,10 +5125,7 @@ struct Run {
                 synnax::framer::WriterConfig{
                     .channels = this->keys(),
                     .authorities = {authority},
-                    .subject = x::control::Subject{
-                        .key = "holder",
-                        .name = "Schematic 1",
-                    },
+                    .subject = {.name = "Schematic 1"},
                 }
             ))
         );
@@ -5170,7 +5674,7 @@ protected:
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 std::move(unreachable),
                 this->bus,
-                x::control::Subject{},
+                x::control::WriterSubject{},
                 x::breaker::Config{
                     .name = "arc_test",
                     .base_interval = x::telem::MILLISECOND,

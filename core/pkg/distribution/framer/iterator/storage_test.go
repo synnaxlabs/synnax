@@ -234,6 +234,7 @@ var _ = Describe("Storage stream read failures", func() {
 			Version:   "0.0.0",
 			ClockKeys: newClockKeys,
 		}))
+		layer.TS.SetRecordedClocks(nil)
 		stop := GoRun(GinkgoT().Context(), layer.Run)
 		DeferCleanup(
 			func(ctx SpecContext) { Expect(errors.Join(stop(), layer.Close(ctx))).To(Succeed()) },

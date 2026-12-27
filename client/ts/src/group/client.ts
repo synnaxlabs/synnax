@@ -122,9 +122,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   }
 
   /**
-   * Builds a request that creates a group. The Core derives the scope from the parent;
-   * a group with no parent needs a scope. A request with a key and a scope writes the
-   * group to the cache.
+   * Builds a request that creates a group. The Core derives a missing scope from the
+   * parent. A group with no parent needs a scope, and so does a group of colors or
+   * symbols directly under a project. A request with a key and a scope writes the group
+   * to the cache.
    */
   createRequest(params: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
     const created = zod.parse(newZ, params, { label: "group create request" });
@@ -200,7 +201,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
 
   /**
    * Creates a group. Give a parent to nest it under a group, project, or rack, or a
-   * scope to create a top-level group.
+   * scope to create a top-level group. Give both to put a group of colors or symbols
+   * directly under a project.
    * @throws {ValidationError} if neither a parent nor a scope is given, or if the scope
    * does not match the parent.
    */

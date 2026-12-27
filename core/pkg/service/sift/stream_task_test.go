@@ -11,7 +11,6 @@ package sift_test
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 	"uuid"
@@ -124,7 +123,7 @@ var _ = Describe("Stream task", func() {
 				"Sent 1 sample to asset stand since the task started.",
 			),
 			HaveField("Details.Positions", HaveExactElements(
-				HaveField("Index", ch.Key()),
+				HaveField("Channel", ch.Key()),
 			)),
 		))
 	})
@@ -182,8 +181,8 @@ var _ = Describe("Stream task", func() {
 		Eventually(values).Should(HaveExactElements(1.0, 2.0))
 	})
 
-	It("Should send a channel on a flow with the name of the task, and "+
-		"each value once across a restart", func(ctx SpecContext) {
+	It("Should send a channel on a flow with its name, and each value once across a "+
+		"restart", func(ctx SpecContext) {
 		ch = createData(ctx)
 		// sendTimed writes one sample of ch, which the writer stamps on arrival.
 		sendTimed := func(v float64) {
@@ -204,10 +203,10 @@ var _ = Describe("Stream task", func() {
 		start(ctx, streamConfig())
 		sendTimed(1)
 		Eventually(values).Should(HaveExactElements(1.0))
-		Expect(server.FlowNames("stand")).To(HaveExactElements(t.Name))
+		Expect(server.FlowNames("stand")).To(HaveExactElements(ch.Name))
 		Eventually(progressOf).WithArguments(ctx).Should(HaveField(
 			"Details.Positions",
-			HaveExactElements(HaveField("Index", ch.Key())),
+			HaveExactElements(HaveField("Channel", ch.Key())),
 		))
 		Expect(dt.Stop(ctx)).To(Succeed())
 		sendTimed(2)
@@ -275,7 +274,7 @@ var _ = Describe("Stream task", func() {
 		Expect(stop()).To(Succeed())
 		Expect(values()).To(HaveExactElements(1.0))
 		Expect(progressOf(ctx)).To(HaveField("Details.Positions", HaveExactElements(
-			SatisfyAll(HaveField("Index", ch.Key()), HaveField("Time", stamp+1)),
+			SatisfyAll(HaveField("Channel", ch.Key()), HaveField("Time", stamp+1)),
 		)))
 	})
 
@@ -411,7 +410,7 @@ var _ = Describe("Stream task", func() {
 		start(ctx, streamConfig())
 		Expect(progressOf(ctx)).To(HaveField("Details.Positions", HaveExactElements(
 			SatisfyAll(
-				HaveField("Index", ch.Key()),
+				HaveField("Channel", ch.Key()),
 				HaveField("Time", BeNumerically(">=", before)),
 			),
 		)))
@@ -433,7 +432,7 @@ var _ = Describe("Stream task", func() {
 		var l label.Label
 
 		BeforeEach(func(ctx SpecContext) {
-			l = label.Label{Name: "hotfire", Color: labelColor}
+			l = label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return labelSvc.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())
@@ -469,7 +468,7 @@ var _ = Describe("Stream task", func() {
 						"ClientKey",
 						HaveValue(Equal(xuuid.NewV5(rng.Key, "stand").String())),
 					),
-					HaveField("Tags", ConsistOf("hotfire")),
+					HaveField("Tags", ConsistOf(l.Name)),
 				)))
 			})
 
@@ -674,7 +673,7 @@ var _ = Describe("Stream task", func() {
 
 		It("Should update the tags of a run when its range gets a label",
 			func(ctx SpecContext) {
-				cold := label.Label{Name: "cold", Color: labelColor}
+				cold := label.Label{Name: uuid.New().String(), Color: labelColor}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return labelSvc.NewWriter(tx).Create(ctx, &cold)
 				})).To(Succeed())
@@ -686,7 +685,7 @@ var _ = Describe("Stream task", func() {
 						Apply(ctx, rng.Key, insertRangeLabel(cold.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(
-					HaveField("Tags", ConsistOf("hotfire", "cold")),
+					HaveField("Tags", ConsistOf(l.Name, cold.Name)),
 				))
 			})
 
@@ -702,7 +701,7 @@ var _ = Describe("Stream task", func() {
 		// createCold creates a label that no task has.
 		createCold := func(ctx context.Context) label.Label {
 			GinkgoHelper()
-			cold := label.Label{Name: "cold", Color: labelColor}
+			cold := label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return labelSvc.NewWriter(tx).Create(ctx, &cold)
 			})).To(Succeed())
@@ -715,11 +714,11 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				rng := endedRange(ctx, l.Key, cold.Key)
 				Eventually(server.Runs).Should(HaveExactElements(
-					HaveField("Tags", ConsistOf("hotfire", "cold")),
+					HaveField("Tags", ConsistOf(l.Name, cold.Name)),
 				))
 				removeLabel(ctx, rng)
 				Eventually(server.Runs).Should(HaveExactElements(
-					HaveField("Tags", ConsistOf("cold")),
+					HaveField("Tags", ConsistOf(cold.Name)),
 				))
 			})
 
@@ -816,7 +815,7 @@ var _ = Describe("Stream task", func() {
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(SatisfyAll(
 					HaveField("Name", "renamed"),
-					HaveField("Tags", ConsistOf("cold")),
+					HaveField("Tags", ConsistOf(cold.Name)),
 				)))
 				Eventually(taskStatus).WithArguments(ctx, t).
 					Should(HaveField("Message", "Started task"))
@@ -827,7 +826,7 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				endedRange(ctx, l.Key)
 				Eventually(server.Runs).Should(HaveExactElements(
-					HaveField("Tags", ConsistOf("hotfire")),
+					HaveField("Tags", ConsistOf(l.Name)),
 				))
 				rename := label.NewSetAction(label.SetPayload{
 					Path:  []string{"name"},
@@ -960,77 +959,6 @@ var _ = Describe("Stream task", func() {
 				HaveField("Description", ContainSubstring(ch.Name)),
 			))
 		},
-	)
-
-	DescribeTable("Should go on from the progress that a v0.62 Core saved, with each "+
-		"sample once and in the flow of the index", func(
-		ctx SpecContext,
-		behind func(ch channel.Channel, at telem.TimeStamp) []sift.ChannelPosition,
-		want ...any,
-	) {
-		other := createData(ctx)
-		idx := createIndex(ctx, &ch, &other)
-		first := telem.Now().Add(-10 * telem.Second)
-		stamps := []telem.TimeStamp{
-			first,
-			first.Add(telem.Second),
-			first.Add(2 * telem.Second),
-		}
-		write(ctx, ch, stamps, telem.NewSeriesV(1.0, 2.0, 3.0))
-		write(ctx, other, stamps, telem.NewSeriesV(10.0, 20.0, 30.0))
-		progress := sift.ProgressStatus{
-			Key:     sift.ProgressKey(t.Key),
-			Name:    t.Name,
-			Variant: status.VariantInfo,
-			Time:    first,
-			Details: sift.StreamDetails{
-				Start:       first,
-				RunsThrough: first,
-				Positions:   []sift.Position{{Index: idx.Key(), Time: stamps[1] + 1}},
-				Behind:      behind(ch, first+1),
-			},
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewWriter(tx).Set(ctx, &progress)
-		})).To(Succeed())
-		cfg := streamConfig()
-		cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
-		start(ctx, cfg)
-		send(ctx, 4)
-		Eventually(values).Should(HaveExactElements(want...))
-		Eventually(progressOf).WithArguments(ctx).Should(SatisfyAll(
-			HaveField(
-				"Description",
-				fmt.Sprintf(
-					"Sent %d samples to asset stand since the task started.",
-					// other sends its last sample.
-					len(want)+1,
-				),
-			),
-			HaveField("Details.Positions", ConsistOf(
-				SatisfyAll(
-					HaveField("Index", ch.Key()),
-					HaveField("Time", BeNumerically(">", stamps[2]+1)),
-				),
-				sift.Position{Index: other.Key(), Time: stamps[2] + 1},
-			)),
-			HaveField("Details.Behind", BeEmpty()),
-		))
-		Expect(server.Points("stand", other.Name)).
-			To(HaveExactElements(HaveField("Value", 30.0)))
-		Expect(server.FlowNames("stand")).To(HaveExactElements(idx.Name))
-	},
-		Entry(
-			"when each channel is at its index",
-			func(channel.Channel, telem.TimeStamp) []sift.ChannelPosition { return nil },
-			3.0,
-			4.0,
-		),
-		Entry("when a channel is behind its index",
-			func(ch channel.Channel, at telem.TimeStamp) []sift.ChannelPosition {
-				return []sift.ChannelPosition{{Channel: ch.Key(), Time: at}}
-			},
-			2.0, 3.0, 4.0),
 	)
 
 	It("Should warn while Sift is down and clear the warning once it recovers",

@@ -75,6 +75,9 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
 
+// testWriter is what a client writer tells about its subject.
+var testWriter = control.WriterSubject{Name: "test_writer"}
+
 // encode writes value with e and returns the body.
 func encode(ctx context.Context, e http.Encoder, value any) ([]byte, error) {
 	var buf bytes.Buffer

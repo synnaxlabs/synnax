@@ -58,12 +58,14 @@ import { imex } from "@/imex";
 import { impact } from "@/impact";
 import { inspector } from "@/inspector";
 import { binding } from "@/inspector/binding";
+import { installation } from "@/installation";
 import { kafka } from "@/kafka";
 import { label } from "@/label";
 import { labjack } from "@/labjack";
 import { license } from "@/license";
 import { lineplot } from "@/lineplot";
 import { log } from "@/log";
+import { logix } from "@/logix";
 import { modbus } from "@/modbus";
 import { mqtt } from "@/mqtt";
 import { ni } from "@/ni";
@@ -318,6 +320,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
+  commit: null,
   device: null,
   enumeration: changes(
     enumeration.ACTION_CHANNEL_NAME,
@@ -346,6 +349,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   lineplot: changes(lineplot.SET_CHANNEL_NAME, lineplot.DELETE_CHANNEL_NAME),
   log: changes(log.SET_CHANNEL_NAME, log.DELETE_CHANNEL_NAME),
+  logix_controller: changes(
+    logix.controller.SET_CHANNEL_NAME,
+    logix.controller.DELETE_CHANNEL_NAME,
+  ),
   modbus_server: changes(
     modbus.server.SET_CHANNEL_NAME,
     modbus.server.DELETE_CHANNEL_NAME,
@@ -422,6 +429,7 @@ export default class Synnax extends framer.Client {
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
   readonly license: license.Client;
+  readonly installation: installation.Client;
   readonly statuses: status.Client;
   readonly tasks: task.Client;
   readonly racks: rack.Client;
@@ -431,6 +439,7 @@ export default class Synnax extends framer.Client {
   readonly labjack: labjack.Client;
   readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
+  readonly logix: logix.Client;
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
   readonly rtsp: rtsp.Client;
@@ -447,7 +456,7 @@ export default class Synnax extends framer.Client {
   readonly certificates: certificate.Client;
   readonly icds: icd.Client;
   readonly schematics: schematic.Client;
-  readonly lineplots: lineplot.Client;
+  readonly linePlots: lineplot.Client;
   readonly panels: panel.Client;
   readonly logs: log.Client;
   readonly videos: video.Client;
@@ -465,43 +474,43 @@ export default class Synnax extends framer.Client {
   readonly clientVersion: string = __VERSION__;
 
   /**
-   * @param props.host - Hostname of a node in the cluster. Defaults to
+   * @param params.host - Hostname of a node in the cluster. Defaults to
    * SYNNAX_CLIENT_HOST, then the Core of Synnax Desktop on this computer.
-   * @param props.port - Port of the node in the cluster. Defaults to
+   * @param params.port - Port of the node in the cluster. Defaults to
    * SYNNAX_CLIENT_PORT, then the port of Synnax Desktop when it gives the host, then
    * 9090.
-   * @param props.username - Username for authentication, with props.password.
-   * @param props.password - Password for authentication, with props.username.
-   * @param props.apiKey - API key for authentication, in place of a username and
+   * @param params.username - Username for authentication, with params.password.
+   * @param params.password - Password for authentication, with params.username.
+   * @param params.apiKey - API key for authentication, in place of a username and
    * password. Defaults to SYNNAX_CLIENT_API_KEY, then the key of Synnax Desktop when it
    * gives the host. Used only when no credentials, token, or OpenID Connect code are
    * given.
-   * @param props.oidc - An OpenID Connect authorization code to log in with once. Later
-   * logins resume the session it opened.
-   * @param props.token - The token of an earlier login to resume instead.
-   * @param props.sessionCookie - Whether the Core keeps the token in a cookie the page
+   * @param params.oidc - An OpenID Connect authorization code to log in with once.
+   * Later logins resume the session it opened.
+   * @param params.token - The token of an earlier login to resume instead.
+   * @param params.sessionCookie - Whether the Core keeps the token in a cookie the page
    * never sees, for a browser client the Core serves.
-   * @param props.sessionPersistent - Whether closing the client leaves its session
+   * @param params.sessionPersistent - Whether closing the client leaves its session
    * open, for a caller that saves the session token.
-   * @param props.connectivityPollFrequency - Heartbeat cadence while the connection is
+   * @param params.connectivityPollFrequency - Heartbeat cadence while the connection is
    * healthy. Defaults to 30 seconds.
-   * @param props.insecure - Whether to connect without TLS. Set it to true for a Core
-   * that runs with --insecure. Defaults to false with props.caCert, else to
+   * @param params.insecure - Whether to connect without TLS. Set it to true for a Core
+   * that runs with --insecure. Defaults to false with params.caCert, else to
    * SYNNAX_CLIENT_INSECURE (false with SYNNAX_CLIENT_CA_CERT), then the value of Synnax
    * Desktop when it gives the host, then false.
-   * @param props.secure - Deprecated, and removed in 0.64: the opposite of
-   * props.insecure. Alone, it logs a warning; it throws if props.insecure disagrees.
+   * @param params.secure - Deprecated, and removed in 0.64: the opposite of
+   * params.insecure. Alone, it logs a warning; it throws if params.insecure disagrees.
    * The deprecated variables log a warning, and apply only when the new name is unset.
    * A Synnax client must be closed when it is no longer needed. This stops the
    * connection machine and closes the change stream.
-   * @param props.caCert - The PEM text of a CA certificate that signs the Core's
+   * @param params.caCert - The PEM text of a CA certificate that signs the Core's
    * certificate. In Node and Bun, the client trusts only this CA. In Deno, it also
-   * trusts Deno's default certificates. When props.insecure and props.caCert are both
+   * trusts Deno's default certificates. When params.insecure and params.caCert are both
    * left out, defaults to the text of the file at SYNNAX_CLIENT_CA_CERT, which Deno
    * reads only with --allow-read. The key helper of Synnax Desktop runs before the
    * first login. If it is gone or fails, that login rejects with an
    * APIKeyUnavailableError, and the connection status gives the reason "auth".
-   * @param props.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
+   * @param params.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
    * to the Core and checks its certificate. The client sends each request to
    * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
    * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
@@ -514,11 +523,11 @@ export default class Synnax extends framer.Client {
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
-   * read, if Synnax Desktop is too old, if props.tlsProxy is set with props.insecure
-   * true or props.secure false, or if props.caCert is set in a page, such as a browser
-   * or an Electron renderer.
-   * @throws {Error} if props.caCert is set with props.insecure true or with
-   * props.tlsProxy, or if props.tlsProxy is not an http or https URL.
+   * read, if Synnax Desktop is too old, if params.tlsProxy is set with params.insecure
+   * true or params.secure false, or if params.caCert is set in a page, such as a
+   * browser or an Electron renderer.
+   * @throws {Error} if params.caCert is set with params.insecure true or with
+   * params.tlsProxy, or if params.tlsProxy is not an http or https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
@@ -566,20 +575,28 @@ export default class Synnax extends framer.Client {
     const tokenless = new Transport({ url: address, insecure, connector });
     tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
-    const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
+    const retrieveChannels: framer.ChannelRetriever = async (lookups, project) =>
       (
         await this.channels.lookUp(lookups, {
           includePath: lookups.some((l) => typeof l === "string"),
+          project,
         })
       ).map((ch) => ({
         ...ch.payload,
         path: ch.path,
       }));
-    const retrieveTopLevel = async (names: channel.Name[]) => {
-      // The Core fails a request that names a channel that the caller cannot retrieve,
-      // but inside an "and" it leaves the channel out.
-      const where = { and: [{ name: { in: names } }, { grouped: false }] };
-      return (await this.channels.retrieve({ where })).map((ch) => ch.payload);
+    const retrieveTopLevel = async (
+      names: channel.Name[],
+      project?: project.Lookup,
+    ) => {
+      // A name of digits has no '.', so it is the path of a channel in no group. The
+      // Core fails a request that names a channel that the caller cannot retrieve, but
+      // inside an "and" it leaves the channel out.
+      const found = await this.channels.retrieve({
+        where: { and: [{ path: { in: names } }] },
+        project: project == null ? undefined : await this.projects.lookUpKey(project),
+      });
+      return found.map((ch) => ch.payload);
     };
     super({
       stream: transport.stream,
@@ -587,6 +604,7 @@ export default class Synnax extends framer.Client {
       file: transport.file,
       retrieveChannels,
       retrieveTopLevel,
+      lookUpProject: async (lookup) => await this.projects.lookUpKey(lookup),
       onRetry: parsedParams.onRetry,
       // The arrow reads this.conn only when called, after construction completes.
       node: () => this.conn.status.details.nodeKey,
@@ -654,6 +672,10 @@ export default class Synnax extends framer.Client {
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
     this.license = new license.Client({ unary, connection: this.conn, cache });
+    this.installation = new installation.Client({
+      unary,
+      file: this.transport.file,
+    });
     this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
@@ -675,8 +697,10 @@ export default class Synnax extends framer.Client {
         http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
         kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
         labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
-        lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
+        lineplot: (keys, to) => this.linePlots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        logix_controller: (keys, to) =>
+          this.logix.controllers.setGroupRequest(keys, to),
         modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
         mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
         ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
@@ -698,6 +722,11 @@ export default class Synnax extends framer.Client {
           this.websocket.servers.setGroupRequest(keys, to),
       },
     });
+    this.projects = new project.Client({
+      unary,
+      file: this.transport.file,
+      cache,
+    });
     this.channels = new channel.Client({
       framer: this,
       unary,
@@ -705,6 +734,8 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
+      projects: this.projects,
+      node: () => this.conn.status.details.nodeKey,
     });
     this.forPluto = inspector.createTools({
       cache,
@@ -740,11 +771,6 @@ export default class Synnax extends framer.Client {
       users: this.users,
       caller: () => this.auth.subject,
     });
-    this.projects = new project.Client({
-      unary,
-      file: this.transport.file,
-      cache,
-    });
     this.tasks = new task.Client({
       unary,
       framer: this,
@@ -775,10 +801,16 @@ export default class Synnax extends framer.Client {
       tasks: this.tasks,
     });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.logix = new logix.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.rtsp = new rtsp.Client({ unary, cache, statuses: this.statuses });
-    this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
+    this.serial = new serial.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      tasks: this.tasks,
+    });
     this.can = new can.Client({
       unary,
       cache,
@@ -809,7 +841,7 @@ export default class Synnax extends framer.Client {
       cache,
       groupStore: this.groups.store,
     });
-    this.lineplots = new lineplot.Client({ unary, cache });
+    this.linePlots = new lineplot.Client({ unary, cache });
     this.panels = new panel.Client({
       unary,
       cache,

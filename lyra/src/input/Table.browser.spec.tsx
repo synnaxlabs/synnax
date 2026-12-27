@@ -270,6 +270,22 @@ describe("Input.Table", () => {
     ).toBeCloseTo(inset, 0);
   });
 
+  it("should draw the last data column's right side in the color of the box", async () => {
+    const cells = await renderTable({
+      type: "number",
+      rows: 2,
+      columns: 2,
+      named: true,
+    });
+    const table = cells[0][0].closest("table")!;
+    for (const row of table.querySelectorAll("thead tr, tbody tr")) {
+      const [first, last] = row.children;
+      const edge = computed(first, "border-left-color");
+      expect(computed(first, "border-right-color")).not.toBe(edge);
+      expect(computed(last, "border-right-color")).toBe(edge);
+    }
+  });
+
   describe.each<ColumnType>(["string", "number"])("%s cells", (type) => {
     it("should square a cell away from the corners of the box", async () => {
       const cells = await renderTable({ type, rows: 3, columns: 3, named: true });

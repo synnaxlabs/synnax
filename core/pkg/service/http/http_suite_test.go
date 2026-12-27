@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -76,25 +77,42 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 })
 
-// createChannel creates a channel of data type dt, indexed by idx, or an index channel
-// when idx is the zero channel.
-func createChannel(
-	ctx context.Context,
-	dt telem.DataType,
-	idx channel.Channel,
-) channel.Channel {
+// stageIndex stages that index was an index channel that timed each channel of timed.
+func stageIndex(ctx context.Context, index channel.Channel, timed ...channel.Channel) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		StageIndexFacts(ctx, tx, index.Key(), channel.KeysFromChannels(timed)...)
+		return nil
+	})).To(Succeed())
+}
+
+// createChannel creates a channel of data type dt.
+func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:        UniqueChannelName(),
-		DataType:    dt,
-		Leaseholder: node.Identity.HostKey,
-		IsIndex:     idx.LocalKey == 0,
-		LocalIndex:  idx.LocalKey,
+		Name:     UniqueChannelName(),
+		DataType: dt,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
 	return ch
+}
+
+// createICD creates ic, and frees its name when the spec ends, because the specs share
+// one store.
+func createICD(ctx context.Context, ic *icd.ICD) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return icdtestutil.Create(ctx, tx, icdSvc, ic)
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
+				icd.SetPayload{Path: []string{"name"}, Value: ic.Key.String()},
+			))
+		})).To(Succeed())
+	})
 }
 
 func openRacks(ctx context.Context) *rack.Service {
@@ -106,6 +124,20 @@ func openRacks(ctx context.Context) *rack.Service {
 		Status:              statusSvc,
 		DriverRole:          MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
 		HealthCheckInterval: telem.Hour,
+	}))
+}
+
+// openService opens an HTTP service on the services of the suite.
+func openService(ctx context.Context) *http.Service {
+	GinkgoHelper()
+	return MustOpen(http.OpenService(ctx, http.ServiceConfig{
+		DB:          db,
+		Channel:     channelSvc,
+		ICD:         icdSvc,
+		Enumeration: enumerationSvc,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
 	}))
 }
 

@@ -89,7 +89,6 @@ var _ = Describe("The end of a clock", func() {
 		ix := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		data := []channel.Channel{
 			{Name: channeltestutil.UniqueChannelName(), DataType: telem.Float64T},
@@ -101,7 +100,6 @@ var _ = Describe("The end of a clock", func() {
 				return err
 			}
 			for i := range data {
-				data[i].LocalIndex = ix.LocalKey
 				if err := w.Create(ctx, &data[i]); err != nil {
 					return err
 				}
@@ -308,28 +306,22 @@ var _ = Describe("The end of a clock", func() {
 				)).Get(uint32(ix)).Len()).To(Equal(int64(3)))
 			})
 
-		It("Should delete nothing and keep the note when the lookup of the clock's "+
-			"record fails, and end the clock at the next start", func(ctx SpecContext) {
+		It("Should delete nothing and keep the note when the lookup of what holds the "+
+			"clock fails, and end the clock at the next start", func(ctx SpecContext) {
 			write(ctx, seconds(1, 2, 3), a, b)
 			svc, stop := start(ctx)
 			deleteChannels(ctx, svc, a)
 			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
-			createStored(ctx, node.DB, channel.Channel{
-				Name:        channeltestutil.UniqueChannelName(),
-				Leaseholder: clock.Lease(),
-				LocalKey:    clock.LocalKey(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-			})
-			corruptChannel(ctx, node.DB, clock)
+			retired := gorp.WrapWriter[channel.Key, *channel.RetiredClock](node.DB)
+			Expect(retired.Set(ctx, &channel.RetiredClock{Key: clock})).To(Succeed())
+			corrupt[channel.RetiredClock](ctx, node.DB, clock)
 			deleteChannels(ctx, svc, b)
 			Eventually(failed).WithArguments(ctx).Should(HaveLen(1))
 			Expect(drops(ctx)).To(HaveLen(1))
 			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(b)))
 			Expect(isClock()).To(BeTrue())
 			stop()
-			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](node.DB).
-				Delete(ctx, clock)).To(Succeed())
+			Expect(retired.Delete(ctx, clock)).To(Succeed())
 			start(ctx)
 			Expect(drops(ctx)).To(BeEmpty())
 			Expect(failed(ctx)).To(BeEmpty())

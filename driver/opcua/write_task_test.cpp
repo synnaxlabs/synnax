@@ -58,56 +58,56 @@ protected:
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
         // Create command channels for different OPC UA data types
-        this->bool_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("bool_cmd"),
+        this->bool_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT8_T,
-            true
-        ));
-        this->uint16_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint16_cmd"),
+            "bool_cmd"
+        );
+        this->uint16_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT16_T,
-            true
-        ));
-        this->uint32_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint32_cmd"),
+            "uint16_cmd"
+        );
+        this->uint32_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT32_T,
-            true
-        ));
-        this->uint64_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint64_cmd"),
+            "uint32_cmd"
+        );
+        this->uint64_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT64_T,
-            true
-        ));
-        this->int8_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int8_cmd"),
+            "uint64_cmd"
+        );
+        this->int8_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT8_T,
-            true
-        ));
-        this->int16_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int16_cmd"),
+            "int8_cmd"
+        );
+        this->int16_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT16_T,
-            true
-        ));
-        this->int32_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int32_cmd"),
+            "int16_cmd"
+        );
+        this->int32_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT32_T,
-            true
-        ));
-        this->int64_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int64_cmd"),
+            "int32_cmd"
+        );
+        this->int64_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT64_T,
-            true
-        ));
-        this->float_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("float_cmd"),
+            "int64_cmd"
+        );
+        this->float_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::FLOAT32_T,
-            true
-        ));
-        this->double_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("double_cmd"),
+            "float_cmd"
+        );
+        this->double_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::FLOAT64_T,
-            true
-        ));
+            "double_cmd"
+        );
 
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 

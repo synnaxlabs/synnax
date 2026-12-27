@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -116,12 +117,22 @@ const (
 )
 
 // unreachedTypes are the resource types a bundle can hold that the walk over the
-// project's members never reaches, since no project holds a task or an Arc. A panel tab
-// is the only way one enters a bundle, and an import leaves each where its importer put
-// it rather than under the directory that held it.
+// project's members skips, so an export leaves out a task or an Arc of the project that
+// no panel shows. A panel tab is the only way one enters a bundle, and an import leaves
+// each where its importer put it rather than under the directory that held it.
 var unreachedTypes = set.New(
 	resource.TypeTask,
 	resource.TypeArc,
+)
+
+// sharedTypes are the resource types that can also be Core-wide. A bundle leaves out
+// the ones that the project holds: an import creates only folders of views, which
+// cannot hold them.
+var sharedTypes = set.New(
+	resource.TypeColor,
+	resource.TypeEnumeration,
+	resource.TypeICD,
+	resource.TypeSchematicSymbol,
 )
 
 // Export serializes the project identified by key, as snap holds it, and the groups and
@@ -133,13 +144,13 @@ var unreachedTypes = set.New(
 // or the raw key of a channel that readable refuses or that sits in a group that
 // readable refuses.
 //
-// A child that is not a panel, a group, or a type the leaf registry exports is skipped,
-// along with every panel tab that references it. The tasks and Arcs a panel's tabs
-// reference export into the panel's directory, since the walk never reaches them
-// otherwise. A group with no exported descendants is dropped. Two members of one
-// directory that resolve to one filename, or a member claiming a reserved root
-// filename, keep distinct names through a numeric suffix. It returns query.ErrNotFound
-// if no project has key.
+// A child that is a shared item, or that is not a panel, a group, or a type the leaf
+// registry exports, is skipped, along with every panel tab that references it. The
+// tasks and Arcs a panel's tabs reference export into the panel's directory, since the
+// walk never reaches them otherwise. A group with no exported descendants is dropped.
+// Two members of one directory that resolve to one filename, or a member claiming a
+// reserved root filename, keep distinct names through a numeric suffix. It returns
+// query.ErrNotFound if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -270,7 +281,8 @@ func (w *bundleWalk) directory(
 			if err := w.panel(ctx, child, prefix, claims); err != nil {
 				return err
 			}
-		case w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
+		case !sharedTypes.Contains(child.ID.Type) &&
+			w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
 			file, err := filename.Sanitize(child.Name, w.ext)
 			if err != nil {
 				return err
@@ -363,7 +375,8 @@ func (w *bundleWalk) children(
 	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
 }
 
-// ungrouped returns the groups and ungrouped members of the project with id.
+// ungrouped returns the groups and ungrouped members of the project with id, less those
+// of unreachedTypes.
 func (w *bundleWalk) ungrouped(
 	ctx context.Context,
 	id resource.ID,
@@ -378,7 +391,7 @@ func (w *bundleWalk) ungrouped(
 	}
 	var ids []resource.ID
 	for _, dep := range deps {
-		if !w.grouped.Contains(dep) {
+		if !w.grouped.Contains(dep) && !unreachedTypes.Contains(dep.Type) {
 			ids = append(ids, dep)
 		}
 	}
@@ -482,6 +495,9 @@ func (w *bundleWalk) encodePanels(files zip.Files, encoder encoding.FileEncoder)
 
 // Bundle is a project bundle that Decode read, ready for Import.
 type Bundle struct {
+	// RenameIfTaken gives the project that Import creates a free name, such as
+	// "Stand 4 (1)", when another project holds its name.
+	RenameIfTaken bool
 	// name names the project that Import creates.
 	name string
 	// members are the members of a version 1 bundle.
@@ -491,6 +507,8 @@ type Bundle struct {
 	layout []byte
 	// legacyMembers are the members of a legacy bundle.
 	legacyMembers []legacyMember
+	// allows is the imex.ImportOptions.Allows of the import of each member.
+	allows func(access.Action, resource.ID) bool
 }
 
 type legacyMember struct {
@@ -511,17 +529,20 @@ type legacyMember struct {
 // members and resolves every channel path against one snapshot of the DB, which waits
 // for each open transaction and holds off each new one until Decode returns, so a
 // caller runs Decode before its own transaction. Decode stops between members once ctx
-// ends, and returns the error of ctx.
+// ends, and returns the error of ctx. The Import of the bundle takes allows as the
+// imex.ImportOptions.Allows of each member.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
 	file string,
 	readable func(resource.ID) bool,
+	allows func(access.Action, resource.ID) bool,
 ) (Bundle, error) {
 	b, err := s.read(files, file)
 	if err != nil {
 		return Bundle{}, err
 	}
+	b.allows = allows
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.decodeMembers(ctx, snap, &b, readable)
 	}); err != nil {
@@ -613,7 +634,8 @@ func (s *Service) decodeMembers(
 
 // Import creates a fresh project from b on tx: directories become groups, members
 // import through the leaf registry, and panels are recreated at the project top with
-// their resource tabs resolved to the minted IDs.
+// their resource tabs resolved to the minted IDs. A group or member whose name is taken
+// gets a free one.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -623,7 +645,9 @@ func (s *Service) Import(
 		return s.importLegacy(ctx, tx, b)
 	}
 	proj := project.Project{Name: b.name}
-	if err := s.cfg.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+	if err := s.cfg.Project.NewWriter(tx).
+		WithRenameIfTaken(b.RenameIfTaken).
+		Create(ctx, &proj); err != nil {
 		return project.Project{}, err
 	}
 	projID := project.ResourceID(proj.Key)
@@ -639,13 +663,16 @@ func (s *Service) Import(
 		id, err := m.write(ctx, tx, imex.ImportOptions{
 			Parent: projID,
 			Group:  groups[path.Dir(m.path)],
+			Allows: b.allows,
+			// Files of one folder can hold records with one name: v0.62 allowed that.
+			RenameIfTaken: true,
 		})
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
 		refs[m.path] = id
 	}
-	panelWriter := s.cfg.Panel.NewWriter(tx)
+	panelWriter := s.cfg.Panel.NewWriter(tx).WithRenameIfTaken(true)
 	for _, m := range b.members {
 		if m.env.Type != string(resource.TypePanel) {
 			continue
@@ -677,13 +704,19 @@ func (s *Service) importLegacy(
 	b Bundle,
 ) (project.Project, error) {
 	proj := project.Project{Name: b.name}
-	if err := s.cfg.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+	if err := s.cfg.Project.NewWriter(tx).
+		WithRenameIfTaken(b.RenameIfTaken).
+		Create(ctx, &proj); err != nil {
 		return project.Project{}, err
 	}
 	projID := project.ResourceID(proj.Key)
 	refs := make(map[string]resource.ID, len(b.legacyMembers))
 	for _, m := range b.legacyMembers {
-		id, err := m.write(ctx, tx, imex.ImportOptions{Parent: projID})
+		id, err := m.write(ctx, tx, imex.ImportOptions{
+			Parent:        projID,
+			Allows:        b.allows,
+			RenameIfTaken: true,
+		})
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
@@ -827,7 +860,7 @@ func (s *Service) createGroups(
 	}
 	var (
 		groups = map[string]*group.Key{".": nil}
-		writer = s.cfg.Group.NewWriter(tx)
+		writer = s.cfg.Group.NewWriter(tx).WithRenameIfTaken(true)
 	)
 	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
 		parent := projID

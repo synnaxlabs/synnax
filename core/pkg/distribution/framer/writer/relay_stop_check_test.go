@@ -33,6 +33,7 @@ var _ = Describe("Relay stop check", func() {
 			storage.LayerConfig{ClockKeys: newClockKeys},
 		)
 		DeferCleanup(func() { Expect(store.Close()).To(Succeed()) })
+		store.TS.SetRecordedClocks(nil)
 		run, stopRun := context.WithCancel(GinkgoT().Context())
 		host := testutil.OpenNode(run, distribution.LayerConfig{Storage: store.Layer})
 		DeferCleanup(func() {

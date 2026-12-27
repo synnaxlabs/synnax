@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -27,7 +28,8 @@ import (
 )
 
 type channelPayload struct {
-	Name string `json:"name"`
+	Name        string   `json:"name"`
+	Leaseholder node.Key `json:"leaseholder"`
 }
 
 // openStreamer opens a streamer on the signal channel with the given name and returns
@@ -83,8 +85,9 @@ var _ = Describe("Signals", func() {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		receiveSeries(responses, func(g Gomega, s telem.Series) {
-			g.Expect(s.DecodeJSON[channelPayload]()).
-				To(ContainElement(HaveField("Name", ch.Name)))
+			g.Expect(s.DecodeJSON[channelPayload]()).To(ContainElement(
+				channelPayload{Name: ch.Name, Leaseholder: node.KeyBootstrapper},
+			))
 		})
 	})
 

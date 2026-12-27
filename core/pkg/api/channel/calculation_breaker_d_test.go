@@ -432,8 +432,7 @@ var _ = Describe("Old API breaker d", func() {
 						AuthedCtx(ctx, u),
 						apichannel.RetrieveRequest{
 							Where: &channel.Where{
-								Name:    &filter.String{StartsWith: &prefix},
-								IsIndex: &filter.Bool{Eq: new(false)},
+								Name: &filter.String{StartsWith: &prefix},
 							},
 							Order: &apichannel.Order{Field: apichannel.OrderFieldName},
 							After: after,

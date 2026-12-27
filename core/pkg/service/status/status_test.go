@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -609,6 +610,64 @@ var _ = Describe("Status", Ordered, func() {
 					HaveField("Key", "retrieve-b"),
 					HaveField("Key", "retrieve-c"),
 				))
+			})
+		})
+
+		Describe("OrderByTime", func() {
+			const (
+				early = "retrieve-c"
+				tieA  = "retrieve-a"
+				tieB  = "retrieve-b"
+			)
+			set := func(ctx SpecContext, key status.Key, time telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(w.Set(ctx, &status.Status[any]{
+					Key: key, Variant: status.VariantInfo, Time: time,
+				})).To(Succeed())
+			}
+			// keys returns the keys of the three statuses in the order of o.
+			keys := func(ctx SpecContext, o status.Order[any]) []status.Key {
+				GinkgoHelper()
+				var res []status.Status[any]
+				Expect(svc.NewRetrieve[any]().
+					Where(status.MatchKeys[any](early, tieA, tieB)).
+					OrderBy(o).
+					Entries(&res).
+					Exec(ctx, tx)).To(Succeed())
+				return lo.Map(res, func(s status.Status[any], _ int) status.Key {
+					return s.Key
+				})
+			}
+			BeforeEach(func(ctx SpecContext) {
+				set(ctx, tieB, 20)
+				set(ctx, tieA, 20)
+				set(ctx, early, 10)
+				Expect(tx.Commit(ctx)).To(Succeed())
+				openTx()
+			})
+
+			It("Should order by time, then by key", func(ctx SpecContext) {
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionAsc))).
+					To(Equal([]status.Key{early, tieA, tieB}))
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionDesc))).
+					To(Equal([]status.Key{tieB, tieA, early}))
+			})
+
+			It("Should resume strictly past a position", func(ctx SpecContext) {
+				Expect(keys(ctx, status.OrderByTimeAfter(gorp.DirectionAsc, 20, tieA))).
+					To(Equal([]status.Key{tieB}))
+				Expect(
+					keys(ctx, status.OrderByTimeAfter(gorp.DirectionDesc, 20, tieA)),
+				).
+					To(Equal([]status.Key{early}))
+			})
+
+			It("Should move a status that takes a new time", func(ctx SpecContext) {
+				set(ctx, early, 30)
+				Expect(tx.Commit(ctx)).To(Succeed())
+				openTx()
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionDesc))).
+					To(Equal([]status.Key{early, tieB, tieA}))
 			})
 		})
 

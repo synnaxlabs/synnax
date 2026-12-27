@@ -147,6 +147,66 @@ const TEST_CASES: TestCase[] = [
     typed: "l",
     expected: false,
   },
+  {
+    name: "double quote inside a backtick f-string",
+    buffer: 'f`say "hi" {va',
+    typed: "l",
+    expected: true,
+  },
+  {
+    name: "backtick inside a double-quoted f-string",
+    buffer: 'f"run `cmd` {va',
+    typed: "l",
+    expected: true,
+  },
+  {
+    name: "closed f-string before a plain backtick string does not trigger",
+    buffer: 'x = f"a" + `b {va',
+    typed: "l",
+    expected: false,
+  },
+  {
+    name: "f ending a word before a quote is not a prefix",
+    buffer: 'x = "if" + `b {va',
+    typed: "l",
+    expected: false,
+  },
+  {
+    name: "f before the closing quote of a plain string is not a prefix",
+    buffer: 'x = "%f" + `v {va',
+    typed: "l",
+    expected: false,
+  },
+  {
+    name: "f before a closing quote on an earlier line is not a prefix",
+    buffer: 'x = "%f"\ny = `v {va',
+    typed: "l",
+    expected: false,
+  },
+  {
+    name: "unclosed double-quoted f-string ends at the line break",
+    buffer: 'x = f"a {b\ny = `v {va',
+    typed: "l",
+    expected: false,
+  },
+  {
+    name: "quote in a comment does not open a string",
+    buffer: '// "\nx = f"{va',
+    typed: "l",
+    expected: true,
+  },
+  {
+    name: "f-string in a comment does not trigger",
+    buffer: '// f"{va',
+    typed: "l",
+    expected: false,
+  },
+  {
+    name: "escaped quote does not close an f-string",
+    buffer: 'f"say \\"hi\\" {va',
+    typed: "l",
+    expected: true,
+  },
 ];
 
 describe("shouldTriggerSuggestion", () => {

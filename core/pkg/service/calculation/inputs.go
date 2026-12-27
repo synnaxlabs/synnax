@@ -106,7 +106,7 @@ func analyze(
 ) (compiler.AnalysisResult, error) {
 	result, err := analyzer.AnalyzeExpression(
 		ctx,
-		channel.Channel{Leaseholder: c.Output.Lease(), LocalKey: c.Output.LocalKey()},
+		channel.Channel{RawKey: c.Output},
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
 		c.Reads...,

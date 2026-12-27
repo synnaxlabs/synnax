@@ -12,15 +12,16 @@ package channel_test
 import (
 	"context"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -210,7 +211,7 @@ var _ = Describe("Heal", func() {
 
 	DescribeTable(
 		"Should heal a built-in channel at a tombstone path when Heal runs",
-		func(ctx SpecContext, leaseholder node.Key) {
+		func(ctx SpecContext, key channel.Key) {
 			dead := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
@@ -222,22 +223,22 @@ var _ = Describe("Heal", func() {
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
 			builtin := channel.Channel{
-				Name:        dead.Name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: leaseholder,
+				Name:     dead.Name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
-			Expect(builtin.Key().Free()).To(Equal(leaseholder == node.KeyFree))
+			Expect(builtin.Key().Free()).To(Equal(key == channel.FreeKey))
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(svc.Heal(ctx)).To(Succeed())
 			Expect(held(ctx, display)).To(Equal(builtin.Key()))
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 		},
-		Entry("leased to the host", node.Key(0)),
-		Entry("free, as the signal channels are", node.KeyFree),
+		Entry("leased to the host", channel.Key(0)),
+		Entry("free, as the signal channels are", channel.FreeKey),
 	)
 
 	Describe("Once Heal runs", func() {
@@ -399,6 +400,44 @@ var _ = Describe("Heal", func() {
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
 			create(ctx, dead.Name, other)
+			Expect(held(ctx, display)).To(Equal(dead.Key()))
+			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+		})
+
+		It("Should leave the tombstone of a path in a project", func(ctx SpecContext) {
+			projects := MustOpen(project.OpenService(
+				ctx, project.ServiceConfig{DB: db},
+			))
+			stand3 := project.Project{Name: "stand_3"}
+			g := group.Group{
+				Key:   uuid.New(),
+				Name:  UniqueChannelName(),
+				Scope: resource.TypeChannel,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := projects.NewWriter(tx).Create(ctx, &stand3); err != nil {
+					return err
+				}
+				// The Writer takes no channel folder at the top of a project, so the
+				// spec stores the folder with no check.
+				g.Parent = new(project.ResourceID(stand3.Key))
+				return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
+			})).To(Succeed())
+			dead := create(ctx, UniqueChannelName(), g)
+			display := hold(ctx, dead.Key())
+			del(ctx, dead.Key())
+			live := channel.Channel{
+				Name: dead.Name, DataType: telem.Float32T, Virtual: true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.MoveTombstones(
+					ctx, map[group.Key]*group.Key{g.Key: nil},
+				); err != nil {
+					return err
+				}
+				return w.Create(ctx, &live)
+			})).To(Succeed())
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 		})

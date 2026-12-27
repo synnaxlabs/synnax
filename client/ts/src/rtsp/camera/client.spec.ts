@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -15,10 +15,11 @@ import { query } from "@/query";
 import { resource } from "@/resource";
 import { rtsp } from "@/rtsp";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -204,11 +205,6 @@ describe("RTSP camera", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const c = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await client.rtsp.cameras.dispatch(
         c.key,
         rtsp.camera.set({
@@ -218,29 +214,16 @@ describe("RTSP camera", async () => {
       );
       await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
-      const local = client.rtsp.cameras.watch(c.key);
-      const remote = other.rtsp.cameras.watch(c.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.rtsp.cameras.dispatch(
-          c.key,
-          rtsp.camera.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.rtsp.cameras.dispatch(
+            c.key,
+            rtsp.camera.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.rtsp.cameras.watch(c.key),
+        remote: other.rtsp.cameras.watch(c.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
@@ -265,7 +248,7 @@ describe("RTSP camera", async () => {
     it("should set and clear the password in both sessions", async () => {
       const c = await create();
       const password = await client.secrets.create({
-        name: "RTSP password",
+        name: `RTSP password ${id.create()}`,
         source: "stored",
         value: "camera-password",
       });
@@ -466,6 +449,13 @@ describe("RTSP camera", async () => {
         key,
         id: rtsp.camera.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a camera into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.rtsp.cameras, key });
     });
   });
 });

@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -1006,6 +1007,29 @@ var _ = Describe("Edge task", func() {
 					To(MatchSeriesData(telem.NewSeriesV(4.0)))
 			},
 		)
+
+		It("Should control its command channels as the task", func(ctx SpecContext) {
+			cmdData := createChannels(ctx, telem.Float64T)
+			_, t := start(ctx, edgeConfig(dev, commandTag(
+				createVirtual(ctx, telem.Float64T), cmdData[0],
+			)))
+			// The writer of a command closes at once, so its control state is brief.
+			subjects := make(chan control.Subject, 10)
+			DeferCleanup(controlSvc.OnChange(
+				func(_ context.Context, u distcontrol.Update) {
+					for _, t := range u.Transfers {
+						if t.To != nil && t.To.Resource == cmdData[0].Key() {
+							subjects <- t.To.Subject
+						}
+					}
+				},
+			))
+			host.sendCommand(commandMetric("setpoint", 0, 1.5))
+			Eventually(subjects).Should(Receive(And(
+				HaveField("Name", t.Name),
+				HaveField("Source", framer.SubjectReference(t.ResourceID())),
+			)))
+		})
 
 		It("Should write with the authority of the config", func(ctx SpecContext) {
 			cmdData := createChannels(ctx, telem.Float64T)

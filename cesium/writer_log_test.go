@@ -1748,7 +1748,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			),
 		)
 		stop = GoRun(ctx, db.Run)
-		Expect(db.Keys()).To(BeEmpty())
+		Eventually(db.Keys).Should(BeEmpty())
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir).
@@ -1846,7 +1846,9 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 			beMarked(cesium.ErrRemoveFailed),
 		)))
 		Expect(mem.Exists(dir)).To(BeFalse())
-		Expect(db.Keys()).To(BeEmpty())
+		// The error can come before Run ends the removal, and Keys lists the key as
+		// deleted until then.
+		Eventually(db.Keys).Should(BeEmpty())
 		Expect(write(ctx, db, 10*telem.SecondTS, stamp, keyCh)).To(Succeed())
 		Expect(db.Keys()).To(ConsistOf(HaveField("Key", key)))
 	})

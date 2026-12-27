@@ -241,7 +241,7 @@ var _ = Describe("Service", func() {
 		) {
 			ic := icd.ICD{Name: "Plant"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icds, &ic)
 			})).To(Succeed())
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"topics": []any{map[string]any{
@@ -311,9 +311,8 @@ var _ = Describe("Service", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    dt,
-				Leaseholder: node.Identity.HostKey,
+				Name:     UniqueChannelName(),
+				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &ch)
@@ -351,7 +350,7 @@ var _ = Describe("Service", func() {
 			))
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m, stamped}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icds, &ic)
 			})).To(Succeed())
 			return format{
 				ic:      ic,
@@ -670,7 +669,7 @@ var _ = Describe("Service", func() {
 				}
 				BeforeEach(func(ctx SpecContext) {
 					created := []enumeration.Enumeration{{
-						Name: "Valve",
+						Name: uuid.New().String(),
 						Entries: []enumeration.Entry{
 							{Key: "closed", Value: 0, Name: "Closed"},
 							{Key: "open", Value: 1, Name: "Open"},
@@ -875,7 +874,7 @@ var _ = Describe("Service", func() {
 						Where(icd.MatchKeys(rec.ICD)).
 						Entry(&ic).
 						Exec(ctx, db)).To(Succeed())
-					Expect(ic.Name).To(Equal(kafka.ReadTaskType))
+					Expect(ic.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 					Expect(ic.Messages).To(HaveLen(1))
 					m := ic.Messages[0]
 					Expect(m.Name).To(Equal("pump"))
@@ -925,7 +924,7 @@ var _ = Describe("Service", func() {
 					db,
 					enumerations,
 					jsonFields(ic.Messages[0])[1],
-					kafka.ReadTaskType+": level",
+					ic.Name+": level",
 					enumeration.Entry{Value: 1, Name: "LOW"},
 					enumeration.Entry{Value: 2, Name: "HIGH"},
 				)
@@ -984,13 +983,12 @@ var _ = Describe("Service", func() {
 			)
 			ic = icd.ICD{Name: "Plant", Messages: []icd.Message{setpoint}}
 			value = channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float64T,
-				Virtual:     true,
-				Leaseholder: node.Identity.HostKey,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := icds.NewWriter(tx).Create(ctx, &ic); err != nil {
+				if err := icdtestutil.Create(ctx, tx, icds, &ic); err != nil {
 					return err
 				}
 				return channels.NewWriter(tx).Create(ctx, &value)
@@ -1013,7 +1011,7 @@ var _ = Describe("Service", func() {
 			ping := jsonMessage("Ping", nil)
 			pings := icd.ICD{Name: "Pings", Messages: []icd.Message{ping}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &pings)
+				return icdtestutil.Create(ctx, tx, icds, &pings)
 			})).To(Succeed())
 			key := MustSucceed(tasks.Create(ctx, svc.Write, config(kafka.WriteConfig{
 				Targets: []kafka.WriteTarget{writeTarget("plant", pings, ping)},
@@ -1049,7 +1047,7 @@ var _ = Describe("Service", func() {
 				)
 				pairs := icd.ICD{Name: "Pairs", Messages: []icd.Message{pair}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return icds.NewWriter(tx).Create(ctx, &pairs)
+					return icdtestutil.Create(ctx, tx, icds, &pairs)
 				})).To(Succeed())
 				missing := icd.WriteBinding{Variant: icd.ChannelWriteBinding{
 					Field:   fieldKey(pair, 1),
@@ -1154,7 +1152,7 @@ var _ = Describe("Service", func() {
 						Where(icd.MatchKeys(t.ICD)).
 						Entry(&created).
 						Exec(ctx, db)).To(Succeed())
-					Expect(created.Name).To(Equal(kafka.WriteTaskType))
+					Expect(created.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 					Expect(created.Messages).To(HaveLen(1))
 					m := created.Messages[0]
 					Expect(m.Name).To(Equal(value.Name))
@@ -1202,7 +1200,7 @@ var _ = Describe("Service", func() {
 					db,
 					enumerations,
 					jsonFields(created.Messages[0])[0],
-					kafka.WriteTaskType+": value",
+					created.Name+": value",
 					enumeration.Entry{Value: 1, Name: "OPEN"},
 					enumeration.Entry{Value: 0, Name: "SHUT"},
 				)

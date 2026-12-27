@@ -16,10 +16,10 @@ import (
 	"math"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -157,7 +157,7 @@ func (rp *repairer) apply(sequence uint64, placed []placement, p *plan) error {
 			Segment:  pl.id,
 			Key:      pl.key,
 			Clock:    pl.cfg.Clock,
-			Version:  segmentVersion,
+			Version:  segment.VersionOf(pl.cfg.DataType),
 			DataType: pl.cfg.DataType,
 		})
 	}
@@ -272,19 +272,19 @@ func (rp *repairer) tailCRC(
 // fileLimit returns one above the identity in the name of each segment file of a
 // channel directory, under any suffix.
 func (rp *repairer) fileLimit() (uint64, error) {
-	keys, err := rp.keyDirs()
+	keys, err := names.ListDirs(rp.fs)
 	if err != nil {
 		return 0, err
 	}
 	var limit uint64
 	for _, key := range keys {
-		infos, err := rp.fs.List(keyToDirName(key))
+		infos, err := rp.fs.List(names.Dir(key))
 		if err != nil {
 			return 0, err
 		}
 		for _, info := range infos {
 			hex, _, ok := strings.Cut(info.Name(), ".seg")
-			if id, err := strconv.ParseUint(hex, 16, 64); ok && err == nil {
+			if id, isID := names.ParseNumber(hex, ""); ok && isID {
 				limit = max(limit, id+1)
 			}
 		}
@@ -527,22 +527,4 @@ func (rp *repairer) listCopies(
 		}
 		rp.rep.Unplaced = append(rp.rep.Unplaced, u)
 	}
-}
-
-// keyDirs returns the keys of the channel directories of the root of rp, in rising
-// order.
-func (rp *repairer) keyDirs() ([]ChannelKey, error) {
-	dirs, err := rp.fs.List("")
-	if err != nil {
-		return nil, err
-	}
-	var keys []ChannelKey
-	for _, dir := range dirs {
-		key, err := dirNameToKey(dir.Name())
-		if dir.IsDir() && err == nil && keyToDirName(key) == dir.Name() {
-			keys = append(keys, key)
-		}
-	}
-	slices.Sort(keys)
-	return keys, nil
 }

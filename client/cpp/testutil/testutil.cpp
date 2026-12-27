@@ -16,11 +16,14 @@
 
 #include "httplib.h"
 
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/transport.h"
 #include "freighter/cpp/grpc/grpc.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/testutil/testutil.h"
+
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
 
 synnax::Config test_client_config() {
     x::env::Parser env("SYNNAX_TEST");
@@ -84,10 +87,11 @@ std::string make_unique_channel_name(const std::string &base_name) {
 
 synnax::channel::Channel create_virtual_channel(
     const synnax::Synnax &client,
-    const x::telem::DataType &data_type
+    const x::telem::DataType &data_type,
+    const std::string &name
 ) {
     return ASSERT_NIL_P(
-        client.channels.create(make_unique_channel_name("virtual"), data_type, true)
+        client.channels.create(make_unique_channel_name(name), data_type, true)
     );
 }
 
@@ -100,6 +104,19 @@ synnax::channel::Channel create_stored_channel(
     );
 }
 
+std::shared_ptr<ChannelRetrieve> channel_retrieve(
+    const std::vector<synnax::channel::Channel> &channels,
+    const std::size_t calls
+) {
+    const auto res = ASSERT_NIL_P(
+        synnax::channel::RetrieveResponse{.channels = channels}.to_proto()
+    );
+    return std::make_shared<ChannelRetrieve>(
+        std::vector(calls, res),
+        std::vector(calls, x::errors::NIL)
+    );
+}
+
 synnax::framer::WriterConfig absolute_writer_config(
     const std::vector<synnax::channel::Key> &keys,
     const x::telem::Timestamp start,
@@ -109,7 +126,7 @@ synnax::framer::WriterConfig absolute_writer_config(
         .channels = keys,
         .start = start,
         .authorities = std::vector(keys.size(), x::control::AUTHORITY_ABSOLUTE),
-        .subject = x::control::Subject{subject},
+        .subject = x::control::WriterSubject{subject},
     };
 }
 

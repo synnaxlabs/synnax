@@ -152,6 +152,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
+		imported:     icd.ImportChannels(cfg.Channel),
 		reads:        read.NewResolver(cfg.ICD, channels),
 		ins:          cfg.Instrumentation,
 	}}
@@ -181,23 +182,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ins:          cfg.Instrumentation,
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:               cfg.DB,
-			References:       writeConfigReferences(),
-			Instrumentation:  cfg.Instrumentation,
-			Type:             WriteTaskType,
-			Ladder:           versions.WriteConfigLadder,
-			Migrations:       []gorp.Migration{v1.WriteMigration},
-			SetEntryKey:      (*WriteConfig).SetKey,
-			PatchEntry:       (*WriteConfig).Patch,
-			HashEntry:        (*WriteConfig).HashContent,
-			HashReferences:   s.writes.hash,
-			CheckReferences:  s.writes.checkReferences,
-			DetachReferences: s.writes.detachReferences,
-			HashedTables:     hashedTables(),
-			ResolveEntry:     s.writes.resolve,
-			ValidateEntry:    (*WriteConfig).Validate,
-		},
+		ctx, writeServiceConfig(cfg, s.writes),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -217,6 +202,32 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// writeServiceConfig returns the config of the store of write tasks, whose references
+// writes resolves.
+func writeServiceConfig(
+	cfg ServiceConfig,
+	writes writeResolver,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:               cfg.DB,
+		References:       writeConfigReferences(),
+		Instrumentation:  cfg.Instrumentation,
+		Type:             WriteTaskType,
+		Ladder:           versions.WriteConfigLadder,
+		Migrations:       []gorp.Migration{v1.WriteMigration},
+		SetEntryKey:      (*WriteConfig).SetKey,
+		PatchEntry:       (*WriteConfig).Patch,
+		HashEntry:        (*WriteConfig).HashContent,
+		HashReferences:   writes.hash,
+		CheckReferences:  writes.checkReferences,
+		DetachReferences: writes.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     writes.resolve,
+		InlineReads:      inlineReads,
+		ValidateEntry:    (*WriteConfig).Validate,
+	}
 }
 
 // readServiceConfig returns the config of the read task config service, which resolves
@@ -251,6 +262,19 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+// inlineReads returns the fields of c that hold a channel to send, in a config from
+// before ICDs.
+func inlineReads(c *WriteConfig) []*channel.Key {
+	if c.Inline == nil {
+		return nil
+	}
+	keys := make([]*channel.Key, len(c.Inline.Channels))
+	for i := range c.Inline.Channels {
+		keys[i] = &c.Inline.Channels[i].Channel
+	}
+	return keys
 }
 
 func scanRates(c *ScanConfig) []*telem.Rate {

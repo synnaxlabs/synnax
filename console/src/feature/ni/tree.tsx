@@ -7,15 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, query, status, task } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { ni, query, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Status as LyraStatus } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Status } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Access } from "@synnaxlabs/pluto";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
@@ -72,7 +68,7 @@ const createTaskItem = ({
   multiDevice,
 }: TaskItemConfig): TaskItem => {
   const Item: TaskItem = ({ deviceKeys, beforeCreate }) => {
-    const handleError = LyraStatus.useErrorHandler();
+    const handleError = Status.useErrorHandler();
     const createTask = useCreate();
     const { updateAsync: configureMany } = Device.useConfigureMany();
     const handleClick = () => {
@@ -202,29 +198,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
-  const { itemKey } = rest;
-  const { data: device } = Device.useRetrieve({ key: resource.id.key });
-  const highlight = Tree.useHighlight();
-  return (
-    <PTree.Item {...rest}>
-      <Flex.Box x grow align="center">
-        <Icon.Logo.NI />
-        <Text.MaybeEditable
-          id={List.itemNameID(itemKey)}
-          allowDoubleClick={false}
-          value={resource.name}
-          onChange
-          overflow="fade"
-          status={status.keepVariants(device?.status?.variant, "disabled")}
-          highlight={highlight}
-        />
-        <Tree.MatchGroup id={resource.id} />
-      </Flex.Box>
-      <Status.Indicator status={device?.status} />
-    </PTree.Item>
-  );
-};
+const Content = Tree.createStatusContent(Device.useRetrieve);
 
 const TreeItem = Tree.createItem({
   useRename: useRenameDevice,

@@ -65,7 +65,7 @@ func held(b *block) bool { return b.refs > 0 }
 // hold shardBlocks blocks each.
 func NewCache(budget int) *Cache {
 	n := 1
-	for n < maxShards && budget/(2*n) >= shardBlocks*(BlockSize+variableTrailer) {
+	for n < maxShards && budget/(2*n) >= shardBlocks*(BlockSize+maxTrailer) {
 		n *= 2
 	}
 	c := &Cache{shards: make([]shard, n)}

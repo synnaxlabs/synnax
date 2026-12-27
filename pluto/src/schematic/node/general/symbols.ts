@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 import { Box } from "@/schematic/node/general/box";
 import { Button } from "@/schematic/node/general/button";
 import { Circle } from "@/schematic/node/general/circle";
@@ -41,12 +41,7 @@ export const REGISTRY = {
   text_box: TextBox.spec,
 } as const satisfies Partial<Record<schematic.NodeConfigType, unknown>>;
 
-/** BUILTINS maps the name of each built-in general symbol to its spec. */
-export const BUILTINS = {
-  switch: SWITCH,
-} as const satisfies Record<string, schematic.symbol.Spec>;
-
-/** NAMES maps the name of each built-in general symbol to its names. */
-export const NAMES = {
-  switch: { name: "Switch", label: "Switch" },
-} as const satisfies Record<keyof typeof BUILTINS, Names>;
+/** DEFINITIONS holds each built-in general symbol by its name. */
+export const DEFINITIONS: Record<string, Custom.Definition> = {
+  switch: { name: "Switch", spec: SWITCH },
+};

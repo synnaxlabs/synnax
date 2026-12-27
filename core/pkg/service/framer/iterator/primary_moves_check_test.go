@@ -51,7 +51,7 @@ var _ = Describe(
 				Start:          start,
 				Sync:           new(true),
 				Authorities:    []control.Authority{10},
-				ControlSubject: control.Subject{Name: name, Key: name},
+				ControlSubject: control.Subject{Name: name},
 			}))
 		}
 		write := func(
@@ -66,7 +66,7 @@ var _ = Describe(
 				values[i] = scale * float32(s)
 			}
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+				channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 				[]telem.Series{
 					telem.NewSeries(stampsAt(seconds...)),
 					telem.NewSeries(values),

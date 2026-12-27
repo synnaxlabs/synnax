@@ -60,7 +60,10 @@ const ZERO_DRAFT: task.New<NI.Task.AnalogWriteSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.AnalogWriteSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderAnalogWrite = async (
   config: task.Payload<NI.Task.AnalogWriteSchemas>["config"],
@@ -199,7 +202,6 @@ describe("AnalogWrite", () => {
     expect(cmd.name).toBe(`${identifier}_ao_0_cmd`);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(`${identifier}_ao_0_state`);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
 
     const [updated] = await NI.Device.retrieveTargets(
       client,
@@ -307,7 +309,6 @@ describe("AnalogWrite", () => {
     expect(cmd.name).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(stateName);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
@@ -385,7 +386,7 @@ describe("AnalogWrite", () => {
     first.unmount();
     const [original] = commanded(firstTask.config.channels);
     await client.tasks.delete(first.draft.key);
-    // The Core refuses to delete a channel that the device holds, so clear it first.
+    // Clear it here too, so the next deploy reads no cached device that holds it.
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({

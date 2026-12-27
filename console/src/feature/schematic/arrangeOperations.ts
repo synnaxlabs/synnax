@@ -10,9 +10,9 @@
 import { query, schematic } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Diagram, Schematic, Synnax } from "@synnaxlabs/pluto";
-import { box, type direction, location, map, math, xy } from "@synnaxlabs/x";
+import { box, type direction, location, math, xy } from "@synnaxlabs/x";
 
-import { lineEndOf, spacingLayoutOf } from "@/feature/schematic/arrangeGeometry";
+import { spacingLayoutOf } from "@/feature/schematic/arrangeGeometry";
 import { Session } from "@/session";
 
 /** @returns the configs without the items that a lock holds in place. */
@@ -101,8 +101,6 @@ export interface Operations {
    * two items or when one is not drawn.
    */
   sharedGaps: () => Gaps;
-  /** Moves symbols so that the lines in or leaving the selection run straight. */
-  straighten: () => void;
 }
 
 interface OperationsParams {
@@ -286,59 +284,6 @@ const createOperations = ({
     return { x: Diagram.sharedGap(layouts, "x"), y: Diagram.sharedGap(layouts, "y") };
   };
 
-  const straighten = (): void => {
-    const roots = new Set(
-      keys
-        .filter((k) => !pinned.has(k))
-        .map((k) => Schematic.Group.rootOf(parentOf, k)),
-    );
-    const degree = new Map<string, number>();
-    doc.edges.forEach((e) =>
-      [e.source.node, e.target.node].forEach((n) => {
-        const root = Schematic.Group.rootOf(parentOf, n);
-        map.increment(degree, root);
-      }),
-    );
-    const endOf = (end: schematic.Handle): Diagram.LineEnd | null => {
-      const node = nodesByKey.get(end.node);
-      if (node == null) return null;
-      const mover = Schematic.Group.rootOf(parentOf, end.node);
-      return lineEndOf(end, mover, node.position, zoom);
-    };
-    const straightenable = Schematic.Group.straightenableOf(
-      keys,
-      doc.edges,
-      parentOf,
-      pinned,
-    );
-    const lines: Diagram.StraightenLinesParams["lines"] = [];
-    try {
-      for (const e of straightenable) {
-        const source = endOf(e.source);
-        const target = endOf(e.target);
-        if (source != null && target != null) lines.push({ source, target });
-      }
-    } catch (e) {
-      handleError(e, "Failed to straighten lines");
-      return;
-    }
-    const moves = Diagram.straightenLines({
-      lines,
-      selected: roots,
-      fixed: pinned,
-      degree,
-    });
-    const actions = [...moves].flatMap(([key, shift]) => {
-      const node = nodesByKey.get(key);
-      if (node == null) return [];
-      return schematic.setNodePosition({
-        key,
-        position: xy.translate(node.position, shift),
-      });
-    });
-    if (actions.length > 0) dispatch(actions);
-  };
-
   return {
     alignTo: (loc) => alignWith((ls) => Diagram.alignNodesToLocation(ls, loc)),
     alignAlong: (dir) => alignWith((ls) => Diagram.alignNodesAlongDirection(ls, dir)),
@@ -358,7 +303,6 @@ const createOperations = ({
     },
     beginSpread,
     sharedGaps,
-    straighten,
   };
 };
 

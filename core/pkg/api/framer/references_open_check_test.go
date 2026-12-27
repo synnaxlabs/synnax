@@ -12,6 +12,7 @@ package framer_test
 import (
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -42,7 +43,7 @@ var _ = Describe("Reference changes at open", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		proj := project.Project{Name: "reference-open"}
+		proj := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
 				return err
@@ -69,7 +70,7 @@ var _ = Describe("Reference changes at open", func() {
 						return svc.Schematic.NewWriter(tx).Create(
 							wCtx,
 							&schematic.Schematic{
-								Name:    "reference-open",
+								Name:    uuid.New().String(),
 								Project: &proj.Key,
 								Nodes: []schematic.Node{{
 									Key:    "value",

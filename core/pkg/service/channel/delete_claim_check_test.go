@@ -54,7 +54,7 @@ var _ = Describe("Delete claims", func() {
 	}
 	open := func(ctx context.Context, key channel.Key) (*framer.Writer, error) {
 		return node.Framer.OpenWriter(ctx, framer.WriterConfig{
-			ControlSubject: control.Subject{Key: "holder", Name: "holder"},
+			ControlSubject: control.Subject{Name: "holder"},
 			Keys:           channel.Keys{key},
 			Start:          telem.SecondTS,
 		})

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -43,6 +44,7 @@ type indexes struct {
 	name         *gorp.SortedIndex[Key, *Cluster, string]
 	rack         *gorp.KeyReference[Key, *Cluster, rack.Key]
 	group        *gorp.KeyReference[Key, *Cluster, group.Key]
+	project      *gorp.KeyReference[Key, *Cluster, project.Key]
 	readsChannel *gorp.KeyReference[Key, *Cluster, channel.Key]
 	search       *gorp.SearchIndex[Key, *Cluster]
 }
@@ -102,10 +104,35 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Cluster, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Cluster) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Cluster,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Cluster, channel.Key]{
 			Name:     "reads.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Cluster) []channel.Key {
@@ -129,14 +156,6 @@ func newIndexes() indexes {
 			Detach: func(e *Cluster, t channel.Key) {
 				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
 					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Drop: func(e *Cluster, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
-					if v6.Channel == t {
 						return true
 					}
 					return false
@@ -180,6 +199,7 @@ func (i indexes) references() []gorp.Reference[Key, *Cluster] {
 	return []gorp.Reference[Key, *Cluster]{
 		i.rack,
 		i.group,
+		i.project,
 		i.readsChannel,
 	}
 }
@@ -333,6 +353,23 @@ func setGroup(
 			e.Group = v
 			return e
 		})
+}
+
+// MatchProjects returns a filter for clusters
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Cluster] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for clusters whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Cluster] {
+		return r.indexes.project.FilterHolding(has)
+	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

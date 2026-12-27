@@ -492,7 +492,7 @@ var _ = Describe("Upload", func() {
 				HaveField("Details.Samples", BeEquivalentTo(4)),
 				HaveField(
 					"Details.Positions",
-					HaveExactElements(HaveField("Index", ch.Key())),
+					HaveExactElements(HaveField("Channel", ch.Key())),
 				),
 			))
 			received := server.Received()

@@ -17,7 +17,12 @@
       "project": ["src/**/*.ts!"]
     },
     "client/ts": {
-      "entry": ["src/index.ts!", "src/testutil/index.ts", "smoke/browser.mjs"],
+      "entry": [
+        "src/index.ts!",
+        "src/installation/internal/index.ts!",
+        "src/testutil/index.ts",
+        "smoke/browser.mjs"
+      ],
       "project": ["src/**/*.ts!"],
       "ignoreIssues": { "src/**/where.gen.ts": ["exports"] },
       "ignoreBinaries": ["openssl"]
@@ -68,6 +73,9 @@
         "src/platform/icd/write/{*.tsx,Suit.ts}": ["exports"],
         "src/platform/task/{fields,payload,port,views}/*.tsx": ["exports"]
       }
+    },
+    "manager": {
+      "project": ["src/**/*.{ts,tsx}!"]
     },
     "oracle/lsp/extensions/vscode": {
       "project": ["src/**/*.ts!"]

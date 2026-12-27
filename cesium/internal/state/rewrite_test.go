@@ -157,7 +157,7 @@ var _ = Describe("Rewrite", func() {
 				"is in flight",
 			func(key uint32) {
 				id := MustSucceed(s.NewID())
-				d := MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), 100, 200))
+				d := MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), 100, 200))
 				Expect(s.Replace(replaceThree(func(r *log.Replace) { r.New = id }))).
 					To(stale("a delete of key"))
 				Expect(d.Release()).To(Succeed())
@@ -202,7 +202,7 @@ var _ = Describe("Rewrite", func() {
 				began := make(chan *state.Delete, 1)
 				go func() {
 					defer GinkgoRecover()
-					began <- MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), 0, 100))
+					began <- MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), 0, 100))
 				}()
 				Consistently(began, 20*time.Millisecond).ShouldNot(Receive())
 				Expect(a.durable(records)).To(Succeed())
@@ -224,7 +224,7 @@ var _ = Describe("Rewrite", func() {
 				began := make(chan *state.Delete, 1)
 				go func() {
 					defer GinkgoRecover()
-					began <- MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 25, 35))
+					began <- MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 25, 35))
 				}()
 				Expect(a.durable(records)).To(Succeed())
 				Eventually(done).Should(Receive(Succeed()))

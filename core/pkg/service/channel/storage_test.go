@@ -251,21 +251,19 @@ var _ = Describe("Storage", func() {
 
 		It("Should give a new channel a key above each key that storage holds",
 			func(ctx SpecContext) {
-				key := distchannel.NewKey(node.Identity.HostKey, 900)
+				key := distchannel.NewKey(node.Identity.HostKey+2, 900)
 				writeIndex(ctx, node.Storage.TS, key)
 				svc := openService(ctx, node)
-				ch := createChannel(ctx, svc)
-				Expect(ch.LocalKey).To(BeNumerically(">", 900))
+				Expect(createChannel(ctx, svc).Key()).To(Equal(key + 1))
 			})
 
 		DescribeTable("Should start the clock keys of a store with no clock counter "+
 			"above each key that its records and storage hold",
 			func(ctx SpecContext, recorded, stored channel.Key) {
 				createStored(ctx, node.DB, channel.Channel{
-					Name:        channeltestutil.UniqueChannelName(),
-					Leaseholder: recorded.Lease(),
-					LocalKey:    recorded.LocalKey(),
-					DataType:    telem.Float64T,
+					Name:     channeltestutil.UniqueChannelName(),
+					RawKey:   recorded,
+					DataType: telem.Float64T,
 				})
 				writeIndex(ctx, node.Storage.TS, stored)
 				openService(ctx, node)

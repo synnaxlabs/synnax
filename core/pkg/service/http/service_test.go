@@ -57,15 +57,7 @@ var _ = Describe("Service", func() {
 		tasks *tasktestutil.Tasks
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 		racks = openRacks(ctx)
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -91,7 +83,7 @@ var _ = Describe("Service", func() {
 			"server logs in with",
 		func(ctx SpecContext) {
 			token := secret.Secret{Variant: secret.StoredSecret{
-				Base: secret.Base{Name: "API token"},
+				Base: secret.Base{Name: uuid.New().String()},
 			}}
 			var srv server.Server
 			srv.SetDefaults()
@@ -382,8 +374,9 @@ var _ = Describe("Service", func() {
 	Describe("Import", func() {
 		It("Should move the fields of a v4 config into an ICD named after its task",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				value := createChannel(ctx, telem.Float32T, idx)
+				idx := createChannel(ctx, telem.TimestampT)
+				value := createChannel(ctx, telem.Float32T)
+				stageIndex(ctx, idx, value)
 				data := MustSucceed(
 					MustSucceed(svc.Read.Decode(ctx, 4, msgpack.EncodedJSON{
 						"endpoints": []any{map[string]any{
@@ -423,7 +416,7 @@ var _ = Describe("Service", func() {
 					Where(icd.MatchKeys(*ep.ICD)).
 					Entry(&ic).
 					Exec(ctx, db)).To(Succeed())
-				Expect(ic.Name).To(Equal("http_read"))
+				Expect(ic.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 				Expect(ic.Messages).To(HaveLen(2))
 				req, m := ic.Messages[0], ic.Messages[1]
 				Expect(req.Name).To(Equal("POST /values"))
@@ -453,8 +446,7 @@ var _ = Describe("Service", func() {
 
 		It("Should move the channel and fields of a v4 write config into an ICD",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				cmd := createChannel(ctx, telem.Float64T, idx)
+				cmd := createChannel(ctx, telem.Float64T)
 				data := MustSucceed(
 					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
 						"endpoints": []any{map[string]any{
@@ -488,7 +480,7 @@ var _ = Describe("Service", func() {
 					Where(icd.MatchKeys(*ep.ICD)).
 					Entry(&ic).
 					Exec(ctx, db)).To(Succeed())
-				Expect(ic.Name).To(Equal("http_write"))
+				Expect(ic.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 				Expect(ic.Messages).To(HaveLen(1))
 				m := ic.Messages[0]
 				Expect(m.Name).To(Equal("PUT /setpoint"))
@@ -510,8 +502,7 @@ var _ = Describe("Service", func() {
 			"Should give the channel of a v4 write config with enum values states of an "+
 				"enumeration it creates",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				cmd := createChannel(ctx, telem.Float64T, idx)
+				cmd := createChannel(ctx, telem.Float64T)
 				data := MustSucceed(
 					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
 						"endpoints": []any{map[string]any{
@@ -534,13 +525,13 @@ var _ = Describe("Service", func() {
 				var cfg http.WriteConfig
 				Expect(MustSucceed(svc.Write.Read(ctx, db, key)).Unmarshal(&cfg)).
 					To(Succeed())
-				m := retrieveICD(ctx, *cfg.Endpoints[0].ICD).Messages[0]
+				ic := retrieveICD(ctx, *cfg.Endpoints[0].ICD)
 				icdtestutil.ExpectStates(
 					ctx,
 					db,
 					enumerationSvc,
-					as[icd.JSONPayload](m.Payload.Variant).Fields[0],
-					"http_write: value",
+					as[icd.JSONPayload](ic.Messages[0].Payload.Variant).Fields[0],
+					ic.Name+": value",
 					enumeration.Entry{Value: 1, Name: "OPEN"},
 					enumeration.Entry{Value: 0, Name: "SHUT"},
 				)
@@ -550,8 +541,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should return the write config it stores, with its fields in an ICD",
 			func(ctx SpecContext, version int) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				cmd := createChannel(ctx, telem.Float64T, idx)
+				cmd := createChannel(ctx, telem.Float64T)
 				channelField := map[string]any{
 					"pointer":   "/value",
 					"json_type": "number",
@@ -612,12 +602,11 @@ var _ = Describe("Service", func() {
 				jsonField("value", "/value", icd.FloatJSONField{}),
 			)
 			m.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/setpoint"}
-			ic = icd.ICD{Name: "Pump", Messages: []icd.Message{m}}
+			ic = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 			})).To(Succeed())
-			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-			cmd = createChannel(ctx, telem.Float64T, idx)
+			cmd = createChannel(ctx, telem.Float64T)
 			key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 				"endpoints": []any{map[string]any{
 					"key": "sp",

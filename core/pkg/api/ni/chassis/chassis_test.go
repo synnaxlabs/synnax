@@ -31,7 +31,6 @@ import (
 var (
 	chassisType = resource.ID{Type: resource.TypeNIChassis}
 	deviceType  = resource.ID{Type: resource.TypeNIDevice}
-	statusType  = resource.ID{Type: resource.TypeStatus}
 )
 
 var _ = Describe("Service", func() {
@@ -41,26 +40,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any NI chassis, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), chassisType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, chassisType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			chassisType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, chassisType)
 	}
 	createChassis := func(
 		ctx SpecContext,

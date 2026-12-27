@@ -639,14 +639,14 @@ describe("Category", () => {
     it("should paste the control settings and keep the command channel", () => {
       const source = {
         ...Schematic.Node.createConfig({ variant: "button" }),
-        control: schematic.controlStateConfigZ.parse({ hidden: true, authority: 100 }),
+        control: schematic.controlStateConfigZ.parse({ hidden: true }),
       };
       const target = {
         ...Schematic.Node.createConfig({ variant: "button" }),
         commandChannel: 9,
       };
       expect(Category.paste(source, target, ["control"])).toMatchObject({
-        control: { hidden: true, authority: 100 },
+        control: { hidden: true },
         commandChannel: 9,
       });
     });

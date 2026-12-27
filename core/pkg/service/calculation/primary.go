@@ -370,10 +370,7 @@ func (s *Service) timingReads(
 	result, err := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil).
 		AnalyzeExpression(
 			ctx,
-			channel.Channel{
-				Leaseholder: c.Output.Lease(),
-				LocalKey:    c.Output.LocalKey(),
-			},
+			channel.Channel{RawKey: c.Output},
 			c.Expression,
 			compiler.HasDerivative(c.Operations),
 			c.Reads...,

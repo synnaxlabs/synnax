@@ -10,11 +10,13 @@
 export { useFittedCoils } from "@/schematic/assembly/coilHosts";
 export { useAccessories } from "@/schematic/assembly/useAccessories";
 export * from "@/schematic/clipboard";
+export { Control } from "@/schematic/control";
 export * from "@/schematic/DragScope";
 export * from "@/schematic/edge";
 export * from "@/schematic/editor";
 export * from "@/schematic/element";
 export * from "@/schematic/ends";
+export { Flow } from "@/schematic/flow";
 export { Group } from "@/schematic/group";
 export * from "@/schematic/haul";
 export { useOccupiedPorts } from "@/schematic/held";

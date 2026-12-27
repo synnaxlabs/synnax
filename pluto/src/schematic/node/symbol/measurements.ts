@@ -10,15 +10,16 @@
 import type { schematic } from "@synnaxlabs/client";
 import { bounds } from "@synnaxlabs/x";
 
+import { definitionOf } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
-import { Exchangers } from "@/schematic/node/exchangers";
 import {
   type Dimension,
   type DimensionKey,
   dimensionsOf,
 } from "@/schematic/node/symbol/dimensions";
 
-type Field = DimensionKey | "turns" | "tubeSize" | "jacketCoverage";
+type Field = Custom.Setting | "jacketCoverage";
 
 export interface Measurement {
   key: string;
@@ -65,9 +66,10 @@ export const measurementsOf = (
         limits: { lower: 10, upper: 100 },
         unit: "%",
       });
-    if (config.variant !== "symbol" || config.spec.type !== "builtin") continue;
-    if (config.spec.name === "immersion_coil") {
-      const { turns, tubeSize, maxTurns, maxTubeSize } = Exchangers.coilLimits(config);
+    if (config.variant !== "symbol") continue;
+    const winding = definitionOf(config.spec)?.winding?.(config);
+    if (winding != null) {
+      const { turns, tubeSize, maxTurns, maxTubeSize } = winding;
       // Editing a coil accepts the size shown. A change of scale alone preserves
       // the requested settings, so growing it again restores them.
       const fitted = {

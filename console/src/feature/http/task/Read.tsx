@@ -450,7 +450,7 @@ const Endpoints: FC<EndpointsProps> = ({
   const { push } = PForm.useFieldList(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const stored = Server.storedOf(device, storedEndpoints(messages, endpoints));
-  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
+  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -469,12 +469,7 @@ const Endpoints: FC<EndpointsProps> = ({
       ep.messages.length === 1
         ? ICD.Stored.channels(held, source, ep.messages[0].message)
         : (ICD.Stored.of(held, source, read)?.channels ?? {});
-    return ICD.Stored.bindingsOf(
-      channels,
-      fields,
-      ICD.writtenChannels(all),
-      storedChannels,
-    );
+    return ICD.Stored.bindingsOf(channels, fields, ICD.writtenChannels(all), dataTypes);
   };
 
   const {
@@ -530,7 +525,11 @@ const Endpoints: FC<EndpointsProps> = ({
     let icdKey: icd.Key;
     if (format == null) {
       const name = icdName(ctx.get(root.name).value);
-      icdKey = (await client.icds.create({ name, messages: [request, reply] })).key;
+      const created = await client.icds.create(
+        { name, messages: [request, reply] },
+        { renameIfTaken: true },
+      );
+      icdKey = created.key;
     } else {
       icdKey = format.key;
       format.form.batch(() => {
@@ -679,7 +678,8 @@ const Endpoints: FC<EndpointsProps> = ({
       const { name } = ICD.formatOf(formats, icdKey).value();
       return ICD.nameEnumerations(name, appended, unnamed);
     });
-    if (named.length > 0) await client.enumerations.create(named);
+    if (named.length > 0)
+      await client.enumerations.create(named, { renameIfTaken: true });
     // The form can change while the enumerations save, so each pick reads it again.
     ctx.batch(() => {
       for (const { key, read, icd: icdKey, message, fields, index } of picks) {

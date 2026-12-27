@@ -69,7 +69,9 @@ const ZERO_DRAFT: task.New<NI.Task.AnalogReadSchemas> = {
 };
 
 const createDraft = async (config: task.Payload<NI.Task.AnalogReadSchemas>["config"]) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_READ_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderAnalogRead = async (
   config: task.Payload<NI.Task.AnalogReadSchemas>["config"],
@@ -364,7 +366,7 @@ describe("AnalogRead", () => {
     await screen.findByText("Custom scaling");
   });
 
-  it("should create data channels with no index, update the device, and save the task", async () => {
+  it("should create data channels, update the device, and save the task", async () => {
     const dev = await createNIDevice(client);
     const namedChannel = uniqueName("ai_named");
     const { container, draft } = await renderAnalogRead({
@@ -394,7 +396,6 @@ describe("AnalogRead", () => {
     const [updated] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
     expect(updated.channels.channels["0"]).toBe(c0.channel);
     expect(updated.channels.channels["1"]).toBe(c1.channel);
-    expect([dataChannel.index, named.index]).toEqual([0, 0]);
   });
 
   it("should persist coefficients added and removed through the polynomial editor", async () => {
