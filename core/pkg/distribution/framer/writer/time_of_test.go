@@ -30,8 +30,7 @@ import (
 
 // The source is keyA, and the data that take its stamps are keyB and keyA2.
 // dataConfig returns the configuration of a writer of data on keys that takes the
-// stamps
-// of keyA and starts at 10.
+// stamps of keyA and starts at 10.
 func dataConfig(
 	name string,
 	auth control.Authority,
