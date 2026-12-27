@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { Access, Control, Table, User } from "@synnaxlabs/pluto";
+import { Access, Control, Table } from "@synnaxlabs/pluto";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { Framer } from "@/platform/framer";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 /** The authority that a table takes control with, the lowest that holds a channel. */
@@ -24,21 +24,19 @@ export const Controller = ({ children }: ControllerProps): ReactElement => {
   const name = Table.useName();
   const editable = Session.Table.useSelectEditable();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
-  const canCommand = Framer.useCanCommand();
   const dispatch = Session.useDispatch();
-  const { data: userName } = User.useResultName({});
   const handleStatusChange = (status: Control.Status) =>
     dispatch(Session.Table.setControlStatus({ key, status }));
   return (
-    <Control.Controller
-      name={userName != null ? `${name} (${userName})` : name}
+    <Vis.Controller
+      name={name}
       source={table.resourceID(key)}
       authority={AUTHORITY}
+      editable={hasUpdatePermission && editable}
       onStatusChange={handleStatusChange}
-      disabled={(hasUpdatePermission && editable) || !canCommand}
     >
       <Control.Parts.Provider>{children}</Control.Parts.Provider>
-    </Control.Controller>
+    </Vis.Controller>
   );
 };
 Controller.displayName = "Table.Controller";

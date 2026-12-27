@@ -35,12 +35,12 @@ import { SizeSection } from "@/feature/table/Size";
 import { useChanging } from "@/feature/table/useChanging";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Empty } from "@/platform/empty";
 import { Enumeration } from "@/platform/enumeration";
 import { Export } from "@/platform/export";
 import { MultiEdit } from "@/platform/multiedit";
 import type { Panel } from "@/platform/panel";
 import { Toolbar as Base } from "@/platform/toolbar";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 const path = deep.path<{ variant: Table.Cell.Variant }>();
@@ -206,12 +206,12 @@ const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => 
   const dispatch = Session.useDispatch();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
   const isAcquired = Session.Table.useSelectControlIsAcquired();
-  const action = isAcquired ? "Release control and enable editing" : "Enable editing";
   return (
-    <Empty.Action
-      message={`${name} is not editable`}
-      action={hasUpdatePermission ? action : undefined}
-      onClick={() => dispatch(Session.Table.setEditable({ key, editable: true }))}
+    <Vis.NotEditable
+      name={name}
+      canEdit={hasUpdatePermission}
+      controlled={isAcquired}
+      onEdit={() => dispatch(Session.Table.setEditable({ key, editable: true }))}
     />
   );
 };
