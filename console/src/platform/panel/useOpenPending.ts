@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { panel } from "@synnaxlabs/client";
+import { Drift } from "@synnaxlabs/drift";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
@@ -52,6 +53,9 @@ export const useOpenPending = (): void => {
       const shown = records.some(({ key }) => key === selected);
       if (!shown && (selected != null || records.length > 0)) return;
       dispatch(Session.Link.clearPending());
+      // The click can come from another window, which closes with the old project.
+      dispatch(Drift.setWindowMinimized({ value: false }));
+      dispatch(Drift.focusWindow({}));
       openTab({ variant: "resource", resource: pending.resource });
     },
     [client, pending, ready, selected],

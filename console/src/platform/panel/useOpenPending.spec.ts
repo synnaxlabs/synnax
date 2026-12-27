@@ -9,6 +9,7 @@
 
 import { panel, type project, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Drift } from "@synnaxlabs/drift";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -78,6 +79,22 @@ describe("Panel.useOpenPending", () => {
     expect(store.getState()[Session.Link.SLICE_NAME].pending).toBeNull();
     const { root } = await client.panels.retrieve(old.key);
     expect(panel.tabs(root)).toEqual([]);
+  });
+
+  it("should bring the window back when it is minimized", async () => {
+    const next = await createPanel(pending.project);
+    act(() => {
+      store.dispatch(Drift.setWindowMinimized({ value: true }));
+    });
+    const before = Drift.selectWindow(store.getState())?.focusCount ?? 0;
+    selectPending();
+    act(() => {
+      store.dispatch(Session.Panel.select({ key: next.key }));
+    });
+    await resolveFocusedTab(store, client);
+    const win = Drift.selectWindow(store.getState());
+    expect(win?.minimized).toBe(false);
+    expect(win?.focusCount).toBe(before + 1);
   });
 
   it("should wait while the window still shows a panel of the old project", async () => {
