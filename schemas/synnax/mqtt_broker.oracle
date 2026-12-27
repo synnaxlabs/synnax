@@ -356,6 +356,7 @@ Broker struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

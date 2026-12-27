@@ -18,6 +18,7 @@ import (
 	apirole "github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	apienumeration "github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -25,7 +26,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
@@ -160,6 +164,102 @@ var _ = Describe("Restrict", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(`"/does-not-exist" cannot run in a batch`)),
 		))
+	})
+
+	Describe("A link between two projects", func() {
+		var (
+			stand3, stand4 project.Project
+			helium         color.Named
+		)
+		BeforeEach(func(ctx SpecContext) {
+			stand3 = project.Project{Name: "stand_3 " + uuid.New().String()}
+			stand4 = project.Project{Name: "stand_4 " + uuid.New().String()}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.Project.NewWriter(tx)
+				if err := w.Create(ctx, &stand3); err != nil {
+					return err
+				}
+				if err := w.Create(ctx, &stand4); err != nil {
+					return err
+				}
+				helium = color.Named{Name: "Helium", Project: &stand4.Key}
+				return svc.Color.NewWriter(tx).Create(ctx, &helium)
+			})).To(Succeed())
+		})
+		inStand3 := func(entries ...enumeration.Entry) enumeration.Enumeration {
+			return enumeration.Enumeration{
+				Name:    "Purge Valve",
+				Project: &stand3.Key,
+				Entries: entries,
+			}
+		}
+		open := func(ref color.RefVariant) enumeration.Entry {
+			return enumeration.Entry{
+				Key:   "open",
+				Name:  "Open",
+				Value: 1,
+				Color: &color.Ref{Variant: ref},
+			}
+		}
+
+		It("Should name the target and both projects of a refused create", func() {
+			Expect(post(
+				rootToken,
+				"/api/v1/enumeration/create",
+				apienumeration.CreateRequest{
+					Enumerations: []enumeration.Enumeration{
+						inStand3(open(color.NamedRef{Key: helium.Key})),
+					},
+				},
+				nil,
+			)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"the enumeration is in project "+stand3.Name+", so it cannot use "+
+						"color Helium of project "+stand4.Name,
+				)),
+			))
+		})
+
+		It("Should say that a refused holder is in Global", func() {
+			global := inStand3(open(color.NamedRef{Key: helium.Key}))
+			global.Project = nil
+			Expect(post(
+				rootToken,
+				"/api/v1/enumeration/create",
+				apienumeration.CreateRequest{
+					Enumerations: []enumeration.Enumeration{global},
+				},
+				nil,
+			)).To(MatchError(ContainSubstring(
+				"the enumeration is in Global, so it cannot use color Helium of project " +
+					stand4.Name,
+			)))
+		})
+
+		It("Should name the holder of a refused edit", func(ctx SpecContext) {
+			stored := []enumeration.Enumeration{inStand3(open(color.FixedRef{}))}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Enumeration.NewWriter(tx).CreateMany(ctx, stored)
+			})).To(Succeed())
+			Expect(post(
+				rootToken,
+				"/api/v1/enumeration/dispatch",
+				apienumeration.DispatchRequest{
+					Key: stored[0].Key,
+					Actions: []enumeration.Action{
+						enumeration.NewSetAction(enumeration.SetPayload{
+							Path:  []string{"entries", "open", "color"},
+							Value: color.Ref{Variant: color.NamedRef{Key: helium.Key}},
+						}),
+					},
+				},
+				nil,
+			)).To(MatchError(ContainSubstring(
+				"enumeration Purge Valve is in project " + stand3.Name + ", so it cannot use " +
+					"color Helium of project " + stand4.Name,
+			)))
+		})
 	})
 
 	Describe("A delete that a holder the user cannot see refuses", func() {
