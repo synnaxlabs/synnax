@@ -272,22 +272,6 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-// Children returns the ID of every record and group that sits in the group with key, as
-// seen by snap. It lists only records of a resource type.
-func (s *Service) Children(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key Key,
-) ([]resource.ID, error) {
-	ids, err := resource.Dependents(ctx, snap, s.table, key)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(ids, func(id resource.ID) bool {
-		return !id.Type.IsValid()
-	}), nil
-}
-
 func (s *Service) Close() error {
 	if s.signals != nil {
 		return errors.Combine(s.signals.Close(), s.table.Close())

@@ -35,6 +35,9 @@ type writerOptions struct {
 	// rack is the rack of the task of each new Arc. When it is zero, no new Arc has a
 	// task.
 	rack resource.ID
+	// freeNames gives a new record or folder a free name when another one holds its
+	// name.
+	freeNames bool
 	// retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those that the writer made. Nil means every record.
 	retrievable func(resource.ID) bool
@@ -112,12 +115,13 @@ func (w *writer) write(rec fileRecord, stored *resource.ID) (resource.ID, error)
 		}
 	}
 	opts := imex.ImportOptions{
-		Parent:      w.owner,
-		Tree:        true,
-		Rack:        w.opts.rack,
-		Record:      stored,
-		Retrievable: w.readable,
-		Allows:      w.opts.allows,
+		Parent:        w.owner,
+		Tree:          true,
+		Rack:          w.opts.rack,
+		RenameIfTaken: w.opts.freeNames,
+		Record:        stored,
+		Retrievable:   w.readable,
+		Allows:        w.opts.allows,
 	}
 	if err = w.place(rec, &opts); err != nil {
 		return resource.ID{}, err
@@ -244,7 +248,9 @@ func (w *writer) group(scope resource.Type, names []string) (resource.ID, error)
 		if !parent.IsZero() {
 			g.Parent = &parent
 		}
-		err = w.cfg.Group.NewWriter(w.tx).Create(w.ctx, &g)
+		err = w.cfg.Group.NewWriter(w.tx).
+			WithRenameIfTaken(w.opts.freeNames).
+			Create(w.ctx, &g)
 		return g.ResourceID(), err
 	})
 }

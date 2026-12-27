@@ -1787,7 +1787,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ImEx:     l.ImEx,
 		Channel:  l.Channel,
 		Arc:      l.Arc,
-		Rack:     l.Rack,
 		Status:   l.Status,
 		DB:       cfg.Distribution.DB,
 

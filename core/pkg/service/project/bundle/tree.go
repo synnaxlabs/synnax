@@ -14,12 +14,12 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -38,21 +38,16 @@ func (s *Service) readTree(files zip.Files) (Bundle, error) {
 	return Bundle{tree: &tree}, nil
 }
 
-// importTree makes a new project from the tree of b, and stores a status that lists
-// each link that it left empty, and one that lists each global item that this Core
-// has with other contents.
+// importTree makes a new project from the tree of b. It stores a status that lists each
+// Arc to deploy, one that lists each link that it left empty, and one that lists each
+// global item that this Core has with other contents.
 func (s *Service) importTree(
 	ctx context.Context,
 	tx gorp.Tx,
 	b Bundle,
 ) (project.Project, error) {
-	in, err := s.arcRack(ctx, tx, b.readable)
-	if err != nil {
-		return project.Project{}, err
-	}
 	made, err := s.copier.CreateProject(ctx, tx, *b.tree, session.CopyOptions{
 		RenameIfTaken: b.RenameIfTaken,
-		Rack:          in,
 		Retrievable:   b.readable,
 		Allows:        b.allows,
 	})
@@ -74,44 +69,40 @@ func (s *Service) importTree(
 	return made.Project, nil
 }
 
-// arcRack returns the one rack that runs Arc programs and that readable allows, or the
-// zero ID when there is none or more than one.
-func (s *Service) arcRack(
-	ctx context.Context,
-	tx gorp.Tx,
-	readable func(resource.ID) bool,
-) (resource.ID, error) {
-	var racks []rack.Rack
-	if err := s.cfg.Rack.NewRetrieve().
-		Where(rack.MatchIntegration(rack.IntegrationArc)).
-		Entries(&racks).
-		Exec(ctx, tx); err != nil {
-		return resource.ID{}, err
-	}
-	var only resource.ID
-	for _, r := range racks {
-		if !readable(r.ResourceID()) {
-			continue
-		}
-		if !only.IsZero() {
-			return resource.ID{}, nil
-		}
-		only = r.ResourceID()
-	}
-	return only, nil
-}
-
 // copyStatuses returns the statuses that tell what differs in made from its files.
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
-	if len(made.Unmatched) > 0 {
-		lines := make([]string, 0, len(made.Unmatched)+1)
+	arcs, empty := lo.FilterReject(
+		made.Unmatched,
+		func(u session.Unmatched, _ int) bool {
+			return u.Type == resource.TypeRack
+		},
+	)
+	if len(arcs) > 0 {
+		lines := make([]string, 0, len(arcs)+1)
+		lines = append(
+			lines,
+			"The Arcs below are deployed on the Core that they come from. Deploy each "+
+				"one that this Core must run.",
+		)
+		for _, a := range arcs {
+			lines = append(lines, "- `"+a.File+"`")
+		}
+		out = append(out, status.Status[any]{
+			Name:        made.Project.Name,
+			Variant:     status.VariantWarning,
+			Message:     "Imported Arcs that are not deployed",
+			Description: strings.Join(lines, "\n"),
+		})
+	}
+	if len(empty) > 0 {
+		lines := make([]string, 0, len(empty)+1)
 		lines = append(
 			lines,
 			"This Core has no match for the records below, so the links to them are "+
 				"empty. Set each one before you use it.",
 		)
-		for _, u := range made.Unmatched {
+		for _, u := range empty {
 			lines = append(lines, unmatchedLine(u))
 		}
 		out = append(out, status.Status[any]{
@@ -122,26 +113,30 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 		})
 	}
 	if len(made.Kept) > 0 {
+		lines := make([]string, 0, len(made.Kept)+1)
+		lines = append(
+			lines,
+			"This Core has the global items below with other contents than the files. "+
+				"The project uses those of this Core.",
+		)
+		for _, k := range made.Kept {
+			lines = append(lines, keptLine(k))
+		}
 		out = append(out, status.Status[any]{
-			Name:    made.Project.Name,
-			Variant: status.VariantWarning,
-			Message: "Imported with the global items of this Core",
-			Description: "This Core has other contents for the files below. The " +
-				"project uses the global items of this Core.\n- `" +
-				strings.Join(made.Kept, "`\n- `") + "`",
+			Name:        made.Project.Name,
+			Variant:     status.VariantWarning,
+			Message:     "Imported with the global items of this Core",
+			Description: strings.Join(lines, "\n"),
 		})
 	}
 	return out
 }
 
+func keptLine(k session.Kept) string {
+	return fmt.Sprintf("- %s `%s`, in `%s`", k.Type, k.Name, k.File)
+}
+
 func unmatchedLine(u session.Unmatched) string {
-	if u.Type == resource.TypeRack {
-		return fmt.Sprintf(
-			"- the rack of the Arc in `%s`: this Core has no rack that runs Arc "+
-				"programs, or several. Deploy the Arc to one.",
-			u.File,
-		)
-	}
 	return fmt.Sprintf(
 		"- %s `%s`, in `%s` at `%s`", u.Type, u.Name, u.File, strings.Join(u.Path, "."),
 	)

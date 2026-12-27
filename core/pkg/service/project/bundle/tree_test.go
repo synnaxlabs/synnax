@@ -99,12 +99,10 @@ var _ = Describe("Tree", func() {
 		files, _ = MustSucceed2(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll))
 	})
 	everything := func(access.Action, resource.ID) bool { return true }
-	// load imports files for a person who can retrieve and create each record.
+	// load imports files for a person who can do every action to each record.
 	load := func(ctx SpecContext) project.Project {
 		GinkgoHelper()
-		b := MustSucceed(l.Bundle.Decode(
-			ctx, files, "Stand.zip", readAll, everything,
-		))
+		b := MustSucceed(l.Bundle.Decode(ctx, files, "Stand.zip", readAll, everything))
 		b.RenameIfTaken = true
 		var p project.Project
 		Expect(core.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -166,39 +164,24 @@ var _ = Describe("Tree", func() {
 		})
 	})
 
-	It("Should put the task of an Arc on the only rack that runs Arcs", func(
+	It("Should give an Arc no task, and tell a person to deploy it", func(
 		ctx SpecContext,
 	) {
 		p := load(ctx)
 		Expect(p.Name).To(Equal("Stand 3 (1)"))
-		Expect(statusesOf(ctx, p.Name)).To(BeEmpty())
+		Expect(statusesOf(ctx, p.Name)).To(ConsistOf(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Imported Arcs that are not deployed"),
+			HaveField("Description", HaveSuffix(
+				"\n- `projects/stand 3/arc/interlock.json`",
+			)),
+		)))
 		var tasks []task.Task
 		Expect(l.Task.NewRetrieve().
 			Where(task.MatchNames("interlock")).
 			Entries(&tasks).
 			Exec(ctx, core)).To(Succeed())
-		Expect(tasks).To(HaveLen(2))
-		Expect(tasks).To(HaveEach(HaveField("Rack", HaveValue(Equal(coreRack.Key)))))
-	})
-
-	It("Should tell the Arcs that got no task because several racks run Arcs", func(
-		ctx SpecContext,
-	) {
-		Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Rack.NewWriter(tx).Apply(ctx, l.Rack.EmbeddedKey,
-				rack.NewSetAction(rack.SetPayload{
-					Path:  []string{"integrations"},
-					Value: []rack.Integration{rack.IntegrationArc},
-				}),
-			)
-		})).To(Succeed())
-		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(SatisfyAll(
-			HaveField("Variant", status.VariantError),
-			HaveField("Message", "Imported with empty links"),
-			HaveField("Description", ContainSubstring(
-				"- the rack of the Arc in `projects/stand 3/arc/interlock.json`",
-			)),
-		)))
+		Expect(tasks).To(HaveLen(1))
 	})
 
 	It("Should tell the global items that this Core has with other contents", func(
@@ -207,10 +190,12 @@ var _ = Describe("Tree", func() {
 		changed := strings.Replace(string(files[colors]), "#ff0000", "#00ff00", 1)
 		Expect(changed).ToNot(Equal(string(files[colors])))
 		files[colors] = []byte(changed)
-		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(SatisfyAll(
+		Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Imported with the global items of this Core"),
-			HaveField("Description", ContainSubstring("- `"+colors+"`")),
+			HaveField("Description", ContainSubstring(
+				"- color `Alarm red`, in `"+colors+"`",
+			)),
 		)))
 	})
 
@@ -229,9 +214,12 @@ var _ = Describe("Tree", func() {
 			}},
 		}
 		files[view] = MustSucceed(json.Marshal(body))
-		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(HaveField(
-			"Description",
-			ContainSubstring("- log `Feed.Pressure`, in `"+view+"` at `root."),
+		Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Imported with empty links"),
+			HaveField("Description", ContainSubstring(
+				"- log `Feed.Pressure`, in `"+view+"` at `root.",
+			)),
 		)))
 	})
 
