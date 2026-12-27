@@ -105,7 +105,7 @@ var _ = Describe("Cluster scan", func() {
 		var c kcluster.Cluster
 		c.SetDefaults()
 		c.Rack = rackKey
-		c.Name = "Plant Cluster"
+		c.Name = "Plant Cluster " + uuid.New().String()
 		c.Brokers = addrs
 		return c
 	}
@@ -136,7 +136,7 @@ var _ = Describe("Cluster scan", func() {
 		start(ctx)
 		stat := eventualStatus(ctx, c, status.VariantSuccess, true)
 		Expect(stat.Message).To(Equal("Cluster connected"))
-		Expect(stat.Name).To(Equal("Plant Cluster"))
+		Expect(stat.Name).To(Equal(c.Name))
 		Expect(stat.Details.Cluster).To(Equal(c.Key))
 		Expect(stat.Details.Rack).To(HaveValue(Equal(rackKey)))
 	})

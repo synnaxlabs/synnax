@@ -42,7 +42,7 @@ func (s *Service) NameErrors(
 	if rErr := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Channel](keys.Slice()...)).
 		SkipMissingKeys(), &found).
-		Exec(ctx, s.db); rErr != nil {
+		Exec(ctx, s.cfg.DB); rErr != nil {
 		s.cfg.L.Warn("failed to name the channels of an error", zap.Error(rErr))
 		return err
 	}

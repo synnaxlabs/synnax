@@ -153,6 +153,7 @@ channeltestutil
 channelv
 channelversions
 chans
+chassispb
 checkpointer
 ches
 choco
@@ -180,6 +181,7 @@ confluencetestutil
 controllerpb
 copyrightignore
 coverprofile
+cpath
 cppjson
 cppnaming
 cppprimitives
@@ -243,6 +245,7 @@ dewesoft
 dframes
 diffable
 differencer
+disps
 distchannel
 distframer
 distincts
@@ -378,13 +381,16 @@ gridlines
 groupv
 groupversions
 grpcauth
+grpcchassis
 grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
 grpclogixcontroller
+grpcmaster
 grpcserver
+grpcslave
 grpcstatus
 größe
 gstruct
@@ -512,8 +518,10 @@ mapbox
 markable
 marshalers
 massflow
+masterpb
 mbar
 mbedtls
+mbxprot
 megasecond
 megaseconds
 memkv
@@ -684,6 +692,7 @@ rcgen
 rdiv
 rdynamic
 readback
+rebindable
 reboiler
 recenters
 recompiles
@@ -775,6 +784,7 @@ sizekind
 sizeversions
 skia
 slashassign
+slavepb
 socketcan
 soem
 soheilhy
@@ -806,6 +816,7 @@ stltestutil
 stltime
 storagetest
 storagetestutil
+storer
 straightenable
 stratifier
 streamless
@@ -817,6 +828,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+suspendable
 svcarc
 svcauth
 svcchannel
@@ -857,6 +869,7 @@ taskset
 tasktestutil
 taskv
 taskversions
+tcrc
 tdms
 teardowns
 tedsai
@@ -988,6 +1001,7 @@ versionless
 versiontest
 vmihailenco
 vmsgpack
+vsym
 vxcan
 wago
 warningf

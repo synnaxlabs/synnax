@@ -207,7 +207,7 @@ export interface RenderSchematicOptions {
 
 const BINDINGS = Command.createBindings([
   ...Schematic.COMMANDS,
-  ...Vis.DIAGRAM_COMMANDS,
+  ...Schematic.CANVAS_COMMANDS,
 ]);
 
 /**
@@ -240,6 +240,7 @@ export const renderSchematic = async (
   const { panelKey, tabKey } = await createResourceTab(
     client,
     schematic.resourceID(created.key),
+    created.project,
   );
   await primePanel(Wrapper, panelKey);
   if (visible) {

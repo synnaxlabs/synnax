@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -48,29 +47,7 @@ var _ = Describe("Check: the read handles of a deleted key", func() {
 			// Commits of the index make the log cover the Delete, so the engine
 			// removes each segment of the key.
 			for s := telem.TimeStamp(30); s < 34; s++ {
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{breakIdx},
-					Clock:    breakIdx,
-					Start:    s * telem.SecondTS,
-					Types: testutil.Types(
-						testutil.Channel{
-							Key:      breakIdx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						testutil.Channel{
-							Key:      breakData,
-							Index:    breakIdx,
-							DataType: telem.Int64T,
-						},
-					),
-				}))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{breakIdx},
-					[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
+				breakWriteIdx(ctx, db, s)
 			}
 			Eventually(faulty.Exists).
 				WithArguments(strconv.Itoa(int(breakData))).

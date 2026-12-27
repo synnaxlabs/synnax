@@ -409,6 +409,19 @@ func (r retrieveInfo) HasIndexes() bool {
 // HasRefs reports whether the type holds any reference.
 func (r retrieveInfo) HasRefs() bool { return len(r.Refs) > 0 || len(r.NestedRefs) > 0 }
 
+// allRefs returns each reference of the type, on a top-level field or below one.
+func (r retrieveInfo) allRefs() []refInfo {
+	return slices.Concat(r.Refs, refInfos(r.NestedRefs))
+}
+
+// Inputs returns the inputs that the references read.
+func (r retrieveInfo) Inputs() []refInput { return refInputs(r.allRefs()) }
+
+// needsErrors reports whether the generated code makes a validation error.
+func (r retrieveInfo) needsErrors() bool {
+	return lo.SomeBy(r.allRefs(), refInfo.checks)
+}
+
 // idRef returns the first @ref field that holds resource IDs. A union's base fields
 // declare their references through NestedRefs, so their filters carry the field.
 func (r retrieveInfo) idRef() (refInfo, bool) {
@@ -670,6 +683,19 @@ func addImports(
 	if lo.SomeBy(infos, retrieveInfo.needsFmt) ||
 		lo.SomeBy(refRoots, referencesInfo.needsFmt) {
 		imps.AddExternal("fmt")
+	}
+	if lo.SomeBy(infos, retrieveInfo.needsErrors) ||
+		lo.SomeBy(refRoots, referencesInfo.needsErrors) {
+		for _, name := range []string{"errors", "validate"} {
+			imps.AddInternal(
+				name,
+				gomod.ResolveImportPath(
+					"x/go/"+name,
+					repoRoot,
+					gomod.DefaultModulePrefix,
+				),
+			)
+		}
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsSet) {
 		imps.AddInternal(
@@ -965,6 +991,9 @@ func (c *fieldCollector) collect(
 		if err := c.add(field); err != nil {
 			return err
 		}
+	}
+	if err := checkOneOwner(c.typ, c.refs); err != nil {
+		return err
 	}
 	nested, err := retrieveNestedRefs(
 		c.typ, c.ownTable, keyType, entry, c.rt, c.table, c.r, c.ctx,
@@ -1442,6 +1471,7 @@ type templateData struct {
 var templateFuncs = template.FuncMap{
 	"formatDoc": doc.FormatGo,
 	"pluralize": pluralize.String,
+	"refParams": refParams,
 }
 
 var retrieveTemplate = template.Must(
@@ -1494,7 +1524,12 @@ type indexes struct {
 // newIndexes constructs a fresh indexes value, allocating one instance of each
 // index. Call once per Service in OpenService and store the result on the
 // Service struct.
-func newIndexes() indexes {
+{{- range $in := $ret.Inputs}}
+//
+// {{$in.Name}} stands in for the {{$in.Field}} field, which {{$ret.GoName}} does not
+// have.
+{{- end}}
+func newIndexes({{refParams $ret.Inputs}}) indexes {
 	return indexes{
 {{- range $idx := $ret.Indexes}}
 		{{$idx.StructField}}: gorp.New{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.Entry}}, {{$idx.GoType}}](
@@ -1527,6 +1562,9 @@ func newIndexes() indexes {
 			Kind:     gorp.{{$ref.Kind}},
 {{- if $ref.Direction}}
 			Tag:      {{printf "%d" $ref.Direction}}, // direction {{$ref.Direction}}
+{{- end}}
+{{- if $ref.Owner}}
+			Owner:    true,
 {{- end}}
 {{- if $ref.Unique}}
 			Unique:   true,
@@ -1596,6 +1634,16 @@ func newIndexes() indexes {
 				{{$ref.RetargetBody -}}
 				return nil
 			},
+{{- if $ref.CheckBody}}
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				{{$ret.Param}},
+				t {{$ref.TargetType}},
+			) error {
+				{{$ref.CheckBody -}}
+			},
+{{- end}}
 		}),
 {{- end}}
 {{- range $ref := $ret.NestedRefs}}
@@ -1648,7 +1696,7 @@ func newIndexes() indexes {
 		),
 {{- end}}
 {{- with $ret.Place}}
-		sibling: {{.Group}}NewNameIndex(tableName, siblingOf),
+		sibling: {{.Group}}NewNameIndex({{if .Space}}{{printf "%q" .Space}}{{else}}tableName{{end}}, siblingOf),
 {{- end}}
 	}
 }
@@ -2036,7 +2084,12 @@ func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) 
 {{end}}
 {{- range $root := .References}}
 // {{$root.FuncName}} returns the references of {{$root.GoName}}.
-func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
+{{- range $in := $root.Inputs}}
+//
+// {{$in.Name}} stands in for the {{$in.Field}} field, which {{$root.GoName}} does not
+// have.
+{{- end}}
+func {{$root.FuncName}}({{refParams $root.Inputs}}) []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 	return []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}]{
 {{- range $ref := $root.Refs}}
 		{{template "nestedReference" $ref}},
@@ -2051,6 +2104,9 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 			Kind:     gorp.{{.Kind}},
 {{- if .Direction}}
 			Tag:      {{printf "%d" .Direction}}, // direction {{.Direction}}
+{{- end}}
+{{- if .Owner}}
+			Owner:    true,
 {{- end}}
 {{- if .Unique}}
 			Unique:   true,
@@ -2093,6 +2149,16 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 				t {{.TargetType}},
 			) error {
 				{{.InlineBody -}}
+			},
+{{- end}}
+{{- if .CheckBody}}
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				{{.Param}},
+				t {{.TargetType}},
+			) error {
+				{{.CheckBody -}}
 			},
 {{- end}}
 		}){{end}}`),

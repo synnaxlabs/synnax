@@ -15,18 +15,17 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { color, id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
-import {
-  createElement,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Flux } from "@/flux";
 import { Ranger } from "@/ranger";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectCachedRender,
+  renderHookSuspended,
+} from "@/testutil";
 
 const path = Ranger.formPath;
 const created = Ranger.createFormPath;
@@ -683,35 +682,7 @@ describe("queries", () => {
     it("resolves synchronously from the warm store without suspending", async () => {
       const rng = await createRange("cached_fastpath");
 
-      // Warm the Flux store through the async retrieve path so the cache fast-path can
-      // resolve.
-      const warm = await renderHookSuspended(() => Ranger.use({ key: rng.key }), {
-        wrapper,
-      });
-      await waitFor(() => expect(warm.result.current).toBeDefined());
-
-      const Display = (): ReactElement => {
-        const range = Ranger.use({ key: rng.key });
-        return createElement("span", { "data-testid": "name" }, range.name);
-      };
-
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          createElement(
-            wrapper,
-            null,
-            createElement(
-              Suspense,
-              { fallback: createElement("span", { "data-testid": "fallback" }) },
-              createElement(Display),
-            ),
-          ),
-        );
-      });
-
-      expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("cached_fastpath");
+      await expectCachedRender(Ranger.use, wrapper, rng.key, "cached_fastpath");
     });
   });
 });

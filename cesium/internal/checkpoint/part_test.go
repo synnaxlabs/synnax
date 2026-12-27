@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -654,12 +655,17 @@ var _ = Describe("Parts", func() {
 		))
 	})
 
-	// expectRefused writes a part of 500 keys with 10 segments each, applies damage to
-	// its bytes, sets its checksums again, and checks that a scan and a keyed read of
-	// key refuse it with an error that holds msg.
-	expectRefused := func(damage func(b []byte), key uint32, msg string) {
+	// expectRefusedIn writes a part of s, applies damage to its bytes, sets its
+	// checksums again, and checks that a scan and a keyed read of key refuse it with an
+	// error that holds msg.
+	expectRefusedIn := func(
+		s *state.Snapshot,
+		damage func(b []byte),
+		key uint32,
+		msg string,
+	) {
 		GinkgoHelper()
-		switchTo(2, wide(500, 10), partFile)
+		switchTo(2, s, partFile)
 		b := fileBytes(fs, partFile)
 		damage(b)
 		Expect(xfs.WriteFile(fs, partFile, resealAs(b, place.Part))).To(Succeed())
@@ -671,7 +677,8 @@ var _ = Describe("Parts", func() {
 		)
 		Expect(xfs.WriteFile(fs, checkpoint.Name(2), reseal(head))).To(Succeed())
 		h, s := MustSucceed2(checkpoint.Read(fs, 2))
-		cache, x := readParts(fs, h, s)
+		faulty := fstestutil.WrapFaultyFS(fs)
+		cache, x := readParts(faulty, h, s)
 		refused := And(
 			MatchError(checkpoint.ErrPartReadFailed),
 			MatchError(place.ErrCorrupt),
@@ -686,6 +693,13 @@ var _ = Describe("Parts", func() {
 			telem.TimeStampMax,
 			false,
 		)).Error().To(refused)
+		Expect(faulty.OpenFiles()).To(BeZero())
+	}
+
+	// expectRefused is expectRefusedIn for a part of 500 keys with 10 segments each.
+	expectRefused := func(damage func(b []byte), key uint32, msg string) {
+		GinkgoHelper()
+		expectRefusedIn(wide(500, 10), damage, key, msg)
 	}
 
 	It("Should refuse a part with segment records but no channel record", func() {
@@ -700,6 +714,45 @@ var _ = Describe("Parts", func() {
 				(l.offs[2]-l.offs[0])/segmentSize,
 			)
 		}, 1, "but no channel record")
+	})
+
+	DescribeTable("Should refuse a part that passes its checksums, but where a key",
+		func(record uint64, first uint32) {
+			expectRefused(func(b []byte) {
+				put32(b, layoutOf(b, 4).offs[0]+8*record+4, first)
+			}, uint32(record+1), fmt.Sprintf(
+				"channel record %d of part 1 is out of order", record,
+			))
+		},
+		Entry("has no segment record", uint64(1), uint32(0)),
+		Entry("has no segment record and is the last one", uint64(499), uint32(5000)),
+		Entry("leaves out the first segment record", uint64(0), uint32(1)),
+		Entry("starts after the last segment record", uint64(499), uint32(5001)),
+	)
+
+	DescribeTable("Should refuse a part that passes its checksums, but names",
+		func(off uint64) {
+			expectRefused(func(b []byte) {
+				put64(b, off, binary.LittleEndian.Uint64(b[off:])+1)
+			}, 1, "part 1 is not the part that its head names")
+		},
+		Entry("another database", uint64(16)),
+		Entry("another switch", uint64(32)),
+	)
+
+	It("Should refuse a part whose clocks do not rise", func() {
+		s := wide(500, 10)
+		for i, ch := range s.Channels {
+			segs := make([]state.Segment, 0, ch.Len())
+			for seg := range ch.All() {
+				seg.Clock = uint32(1000 + i%2)
+				segs = append(segs, *seg)
+			}
+			s.Channels[i] = state.NewChannel(ch.Key, segs...)
+		}
+		expectRefusedIn(s, func(b []byte) {
+			put32(b, layoutOf(b, 4).offs[3]+4, 1000)
+		}, 1, "clock 1 of part 1 is out of order")
 	})
 
 	DescribeTable("Should refuse a part that passes its checksums, but where",
@@ -746,10 +799,12 @@ var _ = Describe("Parts", func() {
 				f := MustSucceed(fs.Open(name, os.O_RDWR|os.O_CREATE))
 				MustSucceed(f.WriteAt(b, 0))
 				Expect(f.Close()).To(Succeed())
-				Expect(checkpoint.ReadPart(fs, id)).Error().To(And(
+				faulty := fstestutil.WrapFaultyFS(fs)
+				Expect(checkpoint.ReadPart(faulty, id)).Error().To(And(
 					MatchError(place.ErrCorrupt),
 					MatchError(ContainSubstring(msg)),
 				))
+				Expect(faulty.OpenFiles()).To(BeZero())
 			},
 			Entry("a zero header sector", uint64(1), func(b []byte) { clear(b[:512]) },
 				"header sector fails its check"),

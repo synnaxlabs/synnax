@@ -108,7 +108,7 @@ protected:
     synnax::ni::device::Device create_device(const std::string &alias) {
         auto dev = synnax::ni::device::Device{
             .rack = this->rack.key,
-            .name = alias,
+            .name = make_unique_name(alias),
             .resource_name = x::uuid::create().to_string(),
             .alias = alias,
             .model = "PXI-6255",

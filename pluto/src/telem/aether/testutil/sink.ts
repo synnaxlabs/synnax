@@ -37,10 +37,6 @@ export class TestSink<V> implements Sink<V>, Telem {
     this.observer.notify();
   }
 
-  clear(): void {
-    this.values = [];
-  }
-
   cleanup(): void {
     this._destructor();
   }

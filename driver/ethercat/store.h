@@ -265,7 +265,7 @@ public:
     }
 
     x::errors::Error create(std::vector<MasterResource> &created) override {
-        return this->masters().create(created);
+        return this->masters().create(created, {.rename_if_taken = true});
     }
 
     x::errors::Error update_identity(
@@ -355,7 +355,7 @@ public:
     }
 
     x::errors::Error create(std::vector<SlaveResource> &created) override {
-        return this->slaves().create(created);
+        return this->slaves().create(created, {.rename_if_taken = true});
     }
 
     x::errors::Error
