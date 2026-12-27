@@ -1258,7 +1258,7 @@ var _ = Describe("Writer Behavior", func() {
 								Expect(got[0].Data).To(Equal(s.Data))
 							}
 						},
-						Entry("text", telem.NewSeriesV("hello", "wörld", "")),
+						Entry("text", telem.NewSeriesV("hello", "café", "")),
 						Entry(
 							"text with new lines",
 							telem.NewSeriesV("line1\nline2\nline3", "no newline", "\n"),
@@ -1700,7 +1700,7 @@ var _ = Describe("Writer Behavior", func() {
 
 					DescribeTable(
 						"Should start the next file at the commit that passes the size cap",
-						func(ctx SpecContext, commitFirst bool, ends ...telem.TimeStamp) {
+						func(ctx SpecContext, commitFirst bool, ends []telem.TimeStamp) {
 							keys := []cesium.ChannelKey{index, basic}
 							w := openFrom(ctx, db2, index, 10, chs, keys...)
 							for i, stamps := range [][]telem.TimeStamp{
@@ -1734,8 +1734,16 @@ var _ = Describe("Writer Behavior", func() {
 								Expect(files).To(Equal(expected), "channel %d", key)
 							}
 						},
-						Entry("with a commit after each write", true, 15, 26, 33),
-						Entry("with a commit after two writes", false, 26, 33),
+						Entry(
+							"with a commit after each write",
+							true,
+							[]telem.TimeStamp{15, 26, 33},
+						),
+						Entry(
+							"with a commit after two writes",
+							false,
+							[]telem.TimeStamp{26, 33},
+						),
 					)
 
 					It(
@@ -2724,13 +2732,22 @@ var _ = Describe("Writer Behavior", func() {
 							"validation error", data),
 					),
 					Entry(
-						"with a series of the wrong type",
+						"with a clock of the wrong type",
 						telem.MultiFrame([]cesium.ChannelKey{idx, data}, []telem.Series{
-							telem.NewSeriesV[uint16](1, 2, 3, 4, 5),
-							telem.NewSeriesV[float32](1, 2, 3, 4, 5),
+							telem.NewSeriesV[uint16](1, 2, 3),
+							telem.NewSeriesV[float32](1, 2, 3),
+						}),
+						fmt.Sprintf("channel <%d>: time: invalid data type, expected "+
+							"timestamp, got uint16", data),
+					),
+					Entry(
+						"with data of the wrong type",
+						telem.MultiFrame([]cesium.ChannelKey{idx, data}, []telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							telem.NewSeriesV[uint16](1, 2, 3),
 						}),
 						fmt.Sprintf("channel <%d>: invalid data type, expected "+
-							"timestamp, got uint16", idx),
+							"float32, got uint16", data),
 					),
 				)
 
@@ -2813,7 +2830,8 @@ var _ = Describe("Writer Behavior", func() {
 							index,
 							10,
 							channels,
-							append([]cesium.ChannelKey{index}, data...)...)
+							append([]cesium.ChannelKey{index}, data...)...,
+						)
 						Expect(w.Write(ctx, telem.MultiFrame(data, series), nil)).
 							Error().To(MatchError(validate.ErrValidation))
 						slices.Sort(data)
