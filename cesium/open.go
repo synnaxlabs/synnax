@@ -55,7 +55,7 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 		historyChanges: changes,
 		engine:         e,
 		reads:          newReads(e),
-		compact:        newCompactor(e, readLimit, fileLimit),
+		compact:        newCompactor(e, readLimit, fileLimit, o),
 		check: newChecker(
 			e,
 			o.L,
