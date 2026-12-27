@@ -101,8 +101,7 @@ func (h *StatusHandler) Send(
 
 // SetBackground sets the background warning of source to w. The first source in
 // Background order with a warning shows while the instance runs with no warning or
-// error
-// of its own. An empty w clears the warning of source. A warning or error of the
+// error of its own. An empty w clears the warning of source. A warning or error of the
 // instance hides it, and clearing that warning does not clear it. It does nothing while
 // the instance does not run, or when w has the text of the current one. A failed write
 // leaves the current one, so the next call writes w again.

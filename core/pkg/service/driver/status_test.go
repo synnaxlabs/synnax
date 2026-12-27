@@ -340,6 +340,25 @@ var _ = Describe("StatusHandler", func() {
 			},
 		)
 
+		It("Should show the first source that has a warning", func(ctx SpecContext) {
+			lossy := driver.Warning{Message: "Scaled values lose their fraction"}
+			set := func(source driver.Background, w driver.Warning) string {
+				GinkgoHelper()
+				Expect(handler.SetBackground(ctx, source, w)).To(Succeed())
+				return retrieve(ctx).Message
+			}
+			Expect(set(driver.BackgroundScaling, lossy)).To(Equal(lossy.Message))
+			Expect(set(driver.BackgroundBlockedWrites, blocked)).
+				To(Equal(blocked.Message))
+			Expect(set(driver.BackgroundScaling, driver.Warning{})).
+				To(Equal(blocked.Message))
+			Expect(set(driver.BackgroundScaling, lossy)).To(Equal(blocked.Message))
+			Expect(set(driver.BackgroundBlockedWrites, driver.Warning{})).
+				To(Equal(lossy.Message))
+			Expect(set(driver.BackgroundScaling, driver.Warning{})).
+				To(Equal("Started task"))
+		})
+
 		It("Should keep the text of a running status for when it clears",
 			func(ctx SpecContext) {
 				Expect(
