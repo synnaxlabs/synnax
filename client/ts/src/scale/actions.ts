@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { curve, patch, spatial } from "@synnaxlabs/x";
+import { curve, endpoints, patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -20,9 +20,9 @@ import {
 } from "@/scale/actions.gen";
 import { type Scale, scaleZ } from "@/scale/types.gen";
 
-// The part of a scale that path actions edit. It checks the shape of a curve but not
-// its points: the Core validates them, and a form holds an unfinished curve unsent while
-// the cache shows it.
+// The part of a scale that path actions edit. It checks the shape of a curve but not its
+// points: the Core validates them, and a form holds an unfinished curve unsent while the
+// cache shows it.
 const documentZ = scaleZ
   .pick({
     name: true,
@@ -36,7 +36,7 @@ const documentZ = scaleZ
   .extend({
     curve: z.discriminatedUnion("type", [
       curve.linearCurveZ,
-      curve.mapCurveZ.extend({ preScaled: spatial.endpointsZ }),
+      curve.mapCurveZ.extend({ preScaled: endpoints.endpointsZ }),
       curve.tableCurveZ.extend({ breakpoints: curve.breakpointZ.array() }),
       curve.polynomialCurveZ.extend({ coeffs: z.number().array() }),
     ]),

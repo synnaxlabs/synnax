@@ -960,6 +960,7 @@ const icons = {
   New,
   Constant,
   Enumeration,
+  Scale,
   Terminal,
   TerminalOutline,
   Arc,

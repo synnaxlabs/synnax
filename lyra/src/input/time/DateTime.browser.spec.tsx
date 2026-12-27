@@ -645,7 +645,11 @@ describe("Input.DateTime", () => {
       );
       const field = open(container);
       type(field, "tomorrow 3");
-      const days = screen.getAllByRole("option").map((o) => o.textContent);
+      const days = screen
+        .getAllByRole("menuitem")
+        .filter((item) => item.classList.contains("lyra-time-editor__suggestion"))
+        .map((item) => item.textContent);
+      expect(days.length).toBeGreaterThan(0);
       expect(new Set(days).size).toBe(days.length);
     });
   });

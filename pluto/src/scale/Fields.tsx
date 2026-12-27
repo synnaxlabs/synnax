@@ -142,20 +142,21 @@ const heading = (name: string, unit: string): string =>
 const Table = (): ReactElement => {
   const path = deep.variant(formPath.curve, "type", "table");
   const { value, onChange, preview } = Form.useField(path.breakpoints);
-  const statuses = Form.useStatuses(path.breakpoints);
   const inputUnit = Form.useFieldValue(formPath.inputUnit);
   const outputUnit = Form.useFieldValue(formPath.outputUnit);
-  const failed = statuses.some(({ variant }) => variant === "error");
-  const reason =
-    value.length < 2
-      ? "A table needs at least two points"
-      : "Each reading must be higher than the one before it";
+  const outOfOrder = value.findIndex(
+    ({ preScaled }, i) => i > 0 && preScaled <= value[i - 1].preScaled,
+  );
+  let reason: string | undefined;
+  if (value.length < 2) reason = "A table needs at least two points";
+  else if (outOfOrder !== -1)
+    reason = "Each reading must be higher than the one before it";
   return (
     <Input.Item
       label="Points"
       padHelpText={false}
-      helpText={failed ? reason : undefined}
-      status={failed ? "error" : undefined}
+      helpText={reason}
+      status={reason == null ? undefined : "error"}
       className={CSS.BE(CLASS, "table")}
     >
       <Input.Table
@@ -166,8 +167,8 @@ const Table = (): ReactElement => {
         createRow={nextPoint}
         rowLabel={(i) => (i + 1).toString()}
         cellStatus={({ x, y }) =>
-          x === 0
-            ? statuses.find(({ key }) => key === `${path.breakpoints}.${y}.preScaled`)
+          x === 0 && y === outOfOrder && reason != null
+            ? { variant: "error", message: reason }
             : undefined
         }
         resourceName="point"

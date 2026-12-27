@@ -28,7 +28,9 @@ describe("Scale.Editor", () => {
       (await createTestClient().scales.retrieve(key)).due;
     render(<Scale.Editor scale={key} />, { wrapper });
 
-    fireEvent.click(await screen.findByLabelText("Due"));
+    // The fields stay read-only until the Core answers what the user can edit.
+    await screen.findByLabelText("Unit of the reading");
+    fireEvent.click(screen.getByRole("button", { name: "Due" }));
     const field = screen.getByPlaceholderText<HTMLInputElement>("Dec 1, in 1 year");
     expect(field.value).toBe("2027-03-03");
     fireEvent.change(field, { target: { value: "2028-12-01 15:30" } });
@@ -37,7 +39,7 @@ describe("Scale.Editor", () => {
       expect(await due()).toEqual(new TimeStamp(new Date(2028, 11, 1))),
     );
 
-    fireEvent.click(screen.getByLabelText("Due"));
+    fireEvent.click(screen.getByRole("button", { name: "Due" }));
     fireEvent.click(await screen.findByText("No date"));
     await waitFor(async () => expect(await due()).toBeUndefined());
   });
