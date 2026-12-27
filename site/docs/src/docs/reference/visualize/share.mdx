@@ -144,14 +144,18 @@ such as a color with the same name. It gets its own copy of each other one. A st
 tells you when an item of this Core is not the same as the one in the file.
 
 The project gets its own channels and calculations, with no recorded data. The import
-fails when a global channel or a global folder of channels has the same name as a
-channel or a folder at the top of the project.
+fails when a global channel, Arc program, or folder of either has the same name as one
+at the top of the project.
 
 A device, a secret, or a certificate does not come with a project. The import links the
 one with the same name on this Core. When there is none, the link stays empty, and a
 status lists it. An imported Arc automation is not deployed, so it does not start by
 itself. A status lists each one that was deployed on the Core that made the file. Deploy
 those that this Core must run.
+
+An imported task keeps its auto start setting, so it can start the next time the Driver
+starts. When a task of this Core already starts on the same device, the import turns
+auto start off on the new one. A status lists the tasks of both kinds.
 
 A file does not hold the ranges of a line plot, or the status that each alert of a
 PagerDuty task watches, because they belong to the Core that made the file. After an
@@ -160,12 +164,12 @@ task.
 
 <Note.Note variant="warning">
   A file names each channel by its path, such as `Plant.pt_01`. An import binds each
-  path to the channel of the project or the global channel at that path, and fails with
-  a list of each path that names no channel. So create the global channels that the
-  project uses before you import it on a different Core. A file names a channel by its
-  key when the user who exported it could not see that channel, and a file from Synnax
-  0.62 or older names every channel by its key. On a different Core, a key can belong to
-  a different channel.
+  path to the channel of the project or the global channel at that path, and fails when
+  a link or a calculation names a path with no channel. So create the global channels
+  that the project uses before you import it on a different Core. A file names a channel
+  by its key when the user who exported it could not see that channel, and a file from
+  Synnax 0.62 or older names every channel by its key. On a different Core, a key can
+  belong to a different channel.
 </Note.Note>
 
 When a `.json` file names a channel by its key, the Console opens a dialog before the

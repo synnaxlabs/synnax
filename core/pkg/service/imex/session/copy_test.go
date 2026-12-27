@@ -730,7 +730,9 @@ var _ = Describe("Copier", func() {
 		It("Should refuse a taken project name", func(ctx SpecContext) {
 			p, _ := createStand(ctx)
 			Expect(create(ctx, c, export(ctx, c, p.Key), session.CopyOptions{})).
-				Error().To(MatchError(ContainSubstring("name")))
+				Error().To(MatchError(ContainSubstring(
+				"projects/stand 3/project.json: name",
+			)))
 		})
 
 		It("Should bring the global modules that the Arcs of the project import", func(
@@ -935,6 +937,31 @@ var _ = Describe("Copier", func() {
 				}))
 				Expect(startOf(ctx, c, stand.Key)).To(HaveKeyWithValue("Read", true))
 			})
+		})
+
+		It("Should list no Arc whose file has a null task", func(ctx SpecContext) {
+			p, _ := createStand(ctx)
+			files := export(ctx, c, p.Key)
+			at := "projects/stand 3/arc/feed/interlock.json"
+			Expect(files[at]).To(MatchRegexp(`"task":\s*\{`))
+			files[at] = regexp.MustCompile(`"task":\s*\{[^}]*\}`).
+				ReplaceAllString(files[at], `"task":null`)
+			Expect(MustSucceed(create(
+				ctx, openCore(ctx), files, session.CopyOptions{},
+			)).Unmatched).To(BeEmpty())
+		})
+
+		It("Should tell when the text beside a global Arc differs", func(
+			ctx SpecContext,
+		) {
+			files := export(ctx, c, createShown(ctx).Key)
+			Expect(files["arc/interlock.arc"]).To(Equal("x := 1\n"))
+			files["arc/interlock.arc"] = "x := 2\n"
+			Expect(MustSucceed(create(
+				ctx, c, files, session.CopyOptions{RenameIfTaken: true},
+			)).Kept).To(Equal([]session.Kept{{
+				File: "arc/interlock.json", Type: resource.TypeArc, Name: "interlock",
+			}}))
 		})
 
 		It("Should name the field of each path that names no channel", func(

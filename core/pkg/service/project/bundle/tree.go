@@ -38,9 +38,8 @@ func (s *Service) readTree(files zip.Files) (Bundle, error) {
 	return Bundle{tree: &tree}, nil
 }
 
-// importTree makes a new project from the tree of b. It stores a status that lists each
-// Arc to deploy, one that lists each link that it left empty, and one that lists each
-// global item that this Core has with other contents.
+// importTree makes a new project from the tree of b. It stores the statuses that
+// copyStatuses returns for it.
 func (s *Service) importTree(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -69,7 +68,9 @@ func (s *Service) importTree(
 	return made.Project, nil
 }
 
-// copyStatuses returns the statuses that tell what differs in made from its files.
+// copyStatuses returns the statuses that tell what differs in made from its files: each
+// Arc to deploy, each empty link, each task with auto start in its file, and each
+// global item that this Core has with other contents.
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
 	arcs, empty := lo.FilterReject(

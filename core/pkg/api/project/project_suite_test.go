@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -48,15 +49,16 @@ func TestAPIProject(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db         *gorp.DB
-	rbacSvc    *rbac.Service
-	groupSvc   *group.Service
-	projectSvc *project.Service
-	logSvc     *log.Service
-	channelSvc *channel.Service
-	panelSvc   *panel.Service
-	userSvc    *user.Service
-	apiSvc     *apiproject.Service
+	db             *gorp.DB
+	rbacSvc        *rbac.Service
+	groupSvc       *group.Service
+	projectSvc     *project.Service
+	logSvc         *log.Service
+	channelSvc     *channel.Service
+	calculationSvc *calculation.Service
+	panelSvc       *panel.Service
+	userSvc        *user.Service
+	apiSvc         *apiproject.Service
 	// create, dispatch, importBundle, retrieve, and export run their routes as
 	// the API layer binds them.
 	create freighter.UnaryHandler[
@@ -82,7 +84,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	l := MustOpenContext(layer.Open(ctx, node))
 	groupSvc, userSvc, rbacSvc = l.Group, l.User, l.RBAC
-	panelSvc, logSvc, projectSvc, channelSvc = l.Panel, l.Log, l.Project, l.Channel
+	panelSvc, logSvc, projectSvc = l.Panel, l.Log, l.Project
+	channelSvc, calculationSvc = l.Channel, l.Calculation
 	apiSvc = MustSucceed(apiproject.NewService(apiproject.ServiceConfig{
 		Project: projectSvc,
 		Bundle:  l.Bundle,

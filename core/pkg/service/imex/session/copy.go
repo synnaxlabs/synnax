@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"uuid"
@@ -265,7 +266,8 @@ func (c *Copier) nameModules(
 
 // ProjectFiles are the files of a copy of one project, which ReadProject read.
 type ProjectFiles struct {
-	name string
+	// file is the path of the file that holds name, the name of the project.
+	file, name string
 	// carried are the global records.
 	carried []fileRecord
 	records []fileRecord
@@ -299,7 +301,10 @@ func (c *Copier) ReadProject(files map[string]string) (ProjectFiles, error) {
 		return ProjectFiles{}, err
 	}
 	return ProjectFiles{
-		name: proj.name, carried: global.records, records: proj.records,
+		file:    path.Join(proj.folder, projectFilename),
+		name:    proj.name,
+		carried: global.records,
+		records: proj.records,
 	}, nil
 }
 
@@ -386,13 +391,14 @@ type Unmatched struct {
 // when it has another name here. Any other becomes a record of the new project. A
 // record or a folder gets a free name when a global one holds its name, but an Arc, a
 // channel, and their folders do not, since the text of an Arc or of a calculation names
-// them. CreateProject returns a validation error that lists every channel path that
-// matches no channel of files or of this Core. A new channel has no samples. A link to
-// a record that no copy brings, such as a device or a secret, stays empty when this
-// Core has no such record, and the Copy lists it. A tab of a panel with such a link is
-// left out. No new Arc has a task, so none can start before a person deploys it, and
-// the Copy lists each Arc whose file has one as a link to a rack. A new task keeps auto
-// start, unless a task that this Core had before starts on one of its devices.
+// them. CreateProject returns a validation error that lists every channel link whose
+// path matches no channel of files or of this Core. A new channel has no samples. A
+// link to a record that no copy brings, such as a device or a secret, stays empty when
+// this Core has no such record, and the Copy lists it. A tab of a panel with such a
+// link is left out. No new Arc has a task, so none can start before a person deploys
+// it, and the Copy lists each Arc whose file has one as a link to a rack. A new task
+// keeps auto start, unless a task that this Core had before starts on one of its
+// devices.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -403,7 +409,7 @@ func (c *Copier) CreateProject(
 	if err := c.cfg.Project.NewWriter(tx).
 		WithRenameIfTaken(opts.RenameIfTaken).
 		Create(ctx, &proj); err != nil {
-		return Copy{}, err
+		return Copy{}, errors.Wrap(err, files.file)
 	}
 	w := &copyWriter{
 		cfg:     c.cfg,
@@ -813,7 +819,7 @@ func (w *copyWriter) withoutTask(
 	env imex.Envelope,
 ) (imex.Envelope, error) {
 	var body struct {
-		Task jsontext.Value `json:"task"`
+		Task *struct{} `json:"task"`
 	}
 	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
 		return imex.Envelope{}, err

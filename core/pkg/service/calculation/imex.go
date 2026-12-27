@@ -169,7 +169,11 @@ func (s *Service) ImportOrder(
 		analyzer = s.NewWriter(tx).newAnalyzer()
 	)
 	for i, f := range files {
-		c, output, err := s.importedAt(ctx, tx, f)
+		c, err := versions.DecodeImExEnvelope(ctx, f.Envelope)
+		if err != nil {
+			continue
+		}
+		output, err := s.outputAt(ctx, tx, f.Envelope.Name, f.Options)
 		if errors.Is(err, validate.ErrValidation) {
 			continue
 		}
@@ -207,20 +211,6 @@ func (s *Service) ImportOrder(
 		add(i)
 	}
 	return order, nil
-}
-
-// importedAt returns the calculation that f holds, and its output.
-func (s *Service) importedAt(
-	ctx context.Context,
-	tx gorp.Tx,
-	f ImportFile,
-) (Calculation, channel.Channel, error) {
-	c, err := versions.DecodeImExEnvelope(ctx, f.Envelope)
-	if err != nil {
-		return Calculation{}, channel.Channel{}, err
-	}
-	output, err := s.outputAt(ctx, tx, f.Envelope.Name, f.Options)
-	return c, output, err
 }
 
 // outputAt returns the channel with name at the place of opts.
