@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -22,6 +23,12 @@ describe("Scale.useDue", () => {
 
   it("should not be overdue before the date", () => {
     const due = TimeStamp.now().add(TimeSpan.days(2));
+    const { result } = renderHook(() => Scale.useDue({ due }));
+    expect(result.current?.overdue).toBe(false);
+  });
+
+  it("should not be overdue on the date", () => {
+    const due = Telem.Text.startOfDay(TimeStamp.now());
     const { result } = renderHook(() => Scale.useDue({ due }));
     expect(result.current?.overdue).toBe(false);
   });

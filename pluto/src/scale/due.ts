@@ -10,11 +10,9 @@
 import type { scale } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Telem } from "@synnaxlabs/lyra/telem";
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
-
-const nextHour = (now: TimeStamp): TimeStamp => now.add(TimeSpan.HOUR);
 
 export interface Due {
+  /** Whether the day it was due is over. */
   overdue: boolean;
   /** When the calibration is due, as "Mar 3, 2027". */
   date: string;
@@ -22,7 +20,10 @@ export interface Due {
 
 /** @returns when the calibration of the sensor is due, or null with no due date. */
 export const useDue = (s?: Pick<scale.Scale, "due">): Due | null => {
-  const now = useNow(nextHour);
+  const now = useNow((now) => Telem.Text.nextMidnight(now));
   if (s?.due == null) return null;
-  return { overdue: s.due.before(now), date: Telem.Text.formatDate(s.due) };
+  return {
+    overdue: s.due.before(Telem.Text.startOfDay(now)),
+    date: Telem.Text.formatDate(s.due),
+  };
 };
