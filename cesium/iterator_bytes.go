@@ -70,7 +70,7 @@ func (i *Iterator) cutToBytes(
 func (i *Iterator) shareAuto() int64 {
 	size, row := i.chunkBytes, telem.Size(0)
 	for j, u := range i.internal {
-		if i.view.Chs[j].Skipped() {
+		if i.view.Skips(j) {
 			continue
 		}
 		if i.isVariable(j) {

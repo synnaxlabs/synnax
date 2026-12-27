@@ -303,7 +303,7 @@ func (v *LogView) Of(clock uint32) *index.Domain {
 // Names returns the lists of the clocks that the records of k name, or none for a key
 // that reads no stamps: one outside the bounds, or one with a fault.
 func (k ViewKey) Names() (lists [3][]uint32) {
-	if k.Skipped() {
+	if k.outside || k.fault != nil {
 		return lists
 	}
 	if lists[0] = k.clocks; k.ch != nil {
@@ -315,14 +315,10 @@ func (k ViewKey) Names() (lists [3][]uint32) {
 	return lists
 }
 
-// Skipped reports whether the read takes no sample from k, because k has none in the
-// bounds or a read of its parts failed.
-func (k ViewKey) Skipped() bool { return k.outside || k.fault != nil }
-
 // Variable reports whether the read can reach samples of a variable type in k. The type
 // of each segment counts, as a channel can change its type.
 func (k ViewKey) Variable() bool {
-	return !k.Skipped() &&
+	return !k.outside && k.fault == nil &&
 		(k.ch != nil && k.ch.Variable() || k.win != nil && k.win.Variable())
 }
 
@@ -514,6 +510,18 @@ func (v *LogView) misses(ch *state.Channel) bool {
 	}
 	before, err := v.Shared.E.Ckpt.Cache().Before(ch, v.bounds.End)
 	return err == nil && before
+}
+
+// Skips reports whether the read takes no sample from key i in its load, because the
+// key
+// has none in the bounds or a read of its parts failed.
+func (v *LogView) Skips(i int) bool {
+	k := v.Chs[i]
+	if k.outside || k.fault != nil || k.ch == nil {
+		return true
+	}
+	// The load has already looked up a key that parts hold.
+	return k.ch.Oldest == 0 && v.misses(k.ch)
 }
 
 // given returns key i as the load in next gives it: with its last Channel when it is

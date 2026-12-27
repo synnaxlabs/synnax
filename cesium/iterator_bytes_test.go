@@ -97,7 +97,9 @@ var _ = Describe("Chunks of a variable type", func() {
 		cfg cesium.IteratorConfig,
 	) (chunks []cesium.Frame) {
 		GinkgoHelper()
-		cfg.Bounds = telem.TimeRangeMax
+		if cfg.Bounds == (telem.TimeRange{}) {
+			cfg.Bounds = telem.TimeRangeMax
+		}
 		iter := MustOpen(db.OpenIterator(cfg))
 		seek, move := iter.SeekFirst, iter.Next
 		if prev {
@@ -470,6 +472,25 @@ var _ = Describe("Chunks of a variable type", func() {
 			AutoChunkSize: 3,
 		})
 		Expect(counts(keys[0], chunks)).To(Equal([]int{3, 3, 3, 1}))
+	})
+
+	It("Should leave out of the share a channel with no sample in the bounds", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(4))
+		keys := wide(ctx, db, telem.Int64T, true)
+		stamps := make([]telem.TimeStamp, 10)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(i + 101)
+		}
+		values := telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+		store(ctx, db, idx, number, values, stamps...)
+		chunks := auto(ctx, db, false, cesium.IteratorConfig{
+			Bounds:   (101 * second).Range(telem.TimeStampMax),
+			Channels: append(keys, number),
+		})
+		// The 32 bytes hold 4 samples of the one channel that has any.
+		Expect(counts(number, chunks)).To(Equal([]int{4, 4, 2}))
 	})
 
 	It("Should not cut the points of a limit", func(ctx SpecContext) {
