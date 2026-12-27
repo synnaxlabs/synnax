@@ -87,17 +87,22 @@ type waitDB struct {
 	samples int
 	clock   *timetestutil.Clock
 	db      *cesium.DB
-	stop    func()
-	nudges  int
-	mu      sync.Mutex
-	errs    []error
+	// taken sees the heads of the last open.
+	taken  *heads
+	stop   func()
+	nudges int
+	mu     sync.Mutex
+	errs   []error
 }
 
 func (w *waitDB) open(ctx context.Context) {
 	GinkgoHelper()
+	watch, taken := watchHeads()
+	w.taken = taken
 	w.db = MustSucceed(cesium.Open(
 		ctx,
 		"",
+		watch,
 		cesium.WithFS(w.fs),
 		heldIdentity(w.fs),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
@@ -162,12 +167,7 @@ func (w *waitDB) write(ctx context.Context, commits ...int) {
 
 func (w *waitDB) read(ctx context.Context) []float64 {
 	GinkgoHelper()
-	fr := MustSucceed(w.db.Read(ctx, telem.TimeRangeMax, waitData))
-	out := make([]float64, 0, 4*waitSamples)
-	for _, s := range fr.Get(waitData).Series {
-		out = append(out, s.Unmarshal[float64]()...)
-	}
-	return out
+	return readValues[float64](ctx, w.db, waitData)
 }
 
 // nudge commits one sample to the nudge channel, so the live log holds an entry and a
@@ -176,31 +176,26 @@ func (w *waitDB) nudge(ctx context.Context) {
 	GinkgoHelper()
 	w.nudges++
 	stamp := telem.TimeStamp(10_000+w.nudges) * telem.SecondTS
-	wr := MustSucceed(w.db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: []cesium.ChannelKey{waitNudge},
-		Clock:    waitNudge,
-		Start:    stamp,
-		Types:    testutil.Types(waitChannels...),
-	}))
-	MustSucceed2(wr.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{waitNudge},
-		[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
-	), nil))
-	MustSucceed2(wr.Commit(ctx, nil))
-	Expect(wr.Close(ctx)).To(Succeed())
+	Expect(commitOn(
+		ctx, w.db, waitNudge, stamp, testutil.Types(waitChannels...),
+		telem.MultiFrame(
+			[]cesium.ChannelKey{waitNudge},
+			[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
+		),
+	)).To(Succeed())
 }
 
-// switchHead moves the clock past the switch interval after a nudge, and waits for a
-// new head. A rewrite that waits on its rate across it does not go on.
+// switchHead moves the clock past the switch interval after a nudge, and waits until
+// the state takes the parts of a new head. A rewrite that waits on its rate across it
+// does not go on.
 func (w *waitDB) switchHead(ctx context.Context) {
 	GinkgoHelper()
 	// A switch that a clock move asked for while the log held no entry goes on at the
 	// nudge, so the head that it writes counts as new.
-	before := waitNewest(w.disk)
+	before := w.taken.count()
 	w.nudge(ctx)
 	w.clock.Advance(25 * time.Hour)
-	Eventually(func() uint64 { return waitNewest(w.disk) }).
-		Should(BeNumerically(">", before))
+	Eventually(w.taken.count).Should(BeNumerically(">", before))
 }
 
 // drain moves the clock until every rewrite ends and the files of the dead segments
@@ -300,7 +295,7 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 	w := &waitDB{
 		disk:  disk,
 		fs:    disk,
-		rate:  rewriteFast,
+		rate:  unpaced,
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 	}
 	w.open(ctx)

@@ -10,20 +10,27 @@
 package arc_test
 
 import (
+	"context"
 	"encoding/json/v2"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -93,6 +100,54 @@ var _ = Describe("ImEx", func() {
 					Not(HaveKey("program")),
 					Not(HaveKey("status")),
 				))
+			},
+		)
+
+		It("Should carry the nodes, edges, and channel paths of a graph",
+			func(ctx SpecContext) {
+				folder := channeltestutil.UniqueChannelName()
+				edge := graph.Edge{
+					Key:    "e1",
+					Source: ir.Handle{Node: "read", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "write", Param: ir.DefaultInputParam},
+					Kind:   ir.EdgeKindContinuous,
+				}
+				a := newAutomation(arc.Base{
+					Name: "drawn",
+					Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+						Nodes: graph.Nodes{{Key: "read"}, {Key: "write"}},
+						Edges: graph.Edges{edge},
+						Inputs: map[string]msgpack.EncodedJSON{
+							"read": {
+								"type":    "on",
+								"channel": float64(createIn(ctx, folder, "pt").Key()),
+							},
+							"write": {
+								"type":    "write",
+								"channel": float64(createIn(ctx, folder, "out").Key()),
+							},
+						},
+					}}},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &a)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, arc.ResourceID(a.Base().Key)))
+				var body struct {
+					Source struct {
+						Graph graph.Graph `json:"graph"`
+					} `json:"source"`
+				}
+				Expect(json.Unmarshal(MustSucceed(json.Marshal(
+					env, channelSvc.LinkWriter(ctx, db, nil),
+				)), &body)).To(Succeed())
+				g := body.Source.Graph
+				Expect(g.Nodes).To(HaveExactElements(
+					HaveField("Key", "read"), HaveField("Key", "write"),
+				))
+				Expect(g.Edges).To(HaveExactElements(edge))
+				Expect(g.Inputs["read"]).To(HaveKeyWithValue("channel", folder+".pt"))
+				Expect(g.Inputs["write"]).To(HaveKeyWithValue("channel", folder+".out"))
 			},
 		)
 
@@ -294,6 +349,116 @@ var _ = Describe("ImEx", func() {
 				})).To(Succeed())
 			},
 		)
+	})
+
+	Describe("ImportRetired", func() {
+		// before is the version of an Arc file of v0.62, and after the one of v0.63.
+		const (
+			before = 4
+			after  = 5
+		)
+		BeforeEach(func() {
+			moves = func(
+				context.Context, gorp.Tx, uint8, []gorp.Target,
+			) (map[gorp.Target]gorp.Target, error) {
+				return nil, nil
+			}
+			DeferCleanup(func() { moves, importRetired = nil, nil })
+		})
+		// importText imports a file of version that reads gone_time, and returns the
+		// name and the text of the stored Arc.
+		importText := func(ctx context.Context, version int) (name, raw string, _ error) {
+			var env imex.Envelope
+			if err := json.Unmarshal(fmt.Appendf(nil, `{
+				"version": %d, "type": "arc-automation", "name": "pump",
+				"source": {"mode": "text", "text": {"raw": "gone_time -> seen"}}
+			}`, version), &env); err != nil {
+				return "", "", err
+			}
+			var res arc.Arc
+			err := db.WithTx(ctx, func(tx gorp.Tx) error {
+				id, err := imexSvc.Import(
+					ctx, tx, env, imex.ImportOptions{Parent: testParent},
+				)
+				if err != nil {
+					return err
+				}
+				key := uuid.MustParse(id.Key)
+				if err = svc.NewRetrieve().
+					Where(arc.MatchKeys(key)).
+					Entry(&res).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				return svc.NewWriter(tx).Delete(ctx, key)
+			})
+			if err != nil {
+				return "", "", err
+			}
+			src, ok := res.Base().Source.Variant.(arc.TextSource)
+			if !ok {
+				return "", "", errors.New("the Arc has no text")
+			}
+			return res.Base().Name, src.Text.Materialize().Raw, nil
+		}
+
+		It("Should store the Arc that Convert returns for a file of v0.62", func(
+			ctx SpecContext,
+		) {
+			var got string
+			importRetired = func(a arc.Arc) (arc.RetiredIndexes, error) {
+				got = a.Base().Name
+				return arc.RetiredIndexes{
+					Names: []channel.Channel{{Name: "gone_time", RawKey: 1 << 19}},
+					Convert: func(_ context.Context, a *arc.Arc) error {
+						b := a.Base()
+						b.Name = "converted"
+						a.SetBase(b)
+						return nil
+					},
+				}, nil
+			}
+			name, raw := MustSucceed2(importText(ctx, before))
+			Expect(got).To(Equal("pump"))
+			Expect(name).To(Equal("converted"))
+			Expect(raw).To(Equal("gone_time -> seen"))
+		})
+
+		It("Should not get a file of this version", func(ctx SpecContext) {
+			importRetired = func(arc.Arc) (arc.RetiredIndexes, error) {
+				return arc.RetiredIndexes{}, errors.New("called")
+			}
+			name, _ := MustSucceed2(importText(ctx, after))
+			Expect(name).To(Equal("pump"))
+		})
+
+		It("Should not get a file whose links do not move", func(ctx SpecContext) {
+			moves = nil
+			importRetired = func(arc.Arc) (arc.RetiredIndexes, error) {
+				return arc.RetiredIndexes{}, errors.New("called")
+			}
+			name, _ := MustSucceed2(importText(ctx, before))
+			Expect(name).To(Equal("pump"))
+		})
+
+		It("Should fail the import with its error or the one of Convert", func(
+			ctx SpecContext,
+		) {
+			importRetired = func(arc.Arc) (arc.RetiredIndexes, error) {
+				return arc.RetiredIndexes{}, errors.New("no entries")
+			}
+			Expect(importText(ctx, before)).Error().
+				To(MatchError(ContainSubstring("no entries")))
+			importRetired = func(arc.Arc) (arc.RetiredIndexes, error) {
+				return arc.RetiredIndexes{
+					Convert: func(context.Context, *arc.Arc) error {
+						return errors.New("no conversion")
+					},
+				}, nil
+			}
+			Expect(importText(ctx, before)).Error().
+				To(MatchError(ContainSubstring("no conversion")))
+		})
 	})
 
 	Describe("Round trip", func() {

@@ -19,6 +19,7 @@ import {
   describeNameOrder,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -46,8 +47,7 @@ describe("Serial port", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [, lat, cmd] = await client.channels.create([
-        { name: id.create(), dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: id.create(), dataType: "float64", virtual: true },
         { name: id.create(), dataType: "float64", virtual: true },
       ]);
@@ -64,8 +64,7 @@ describe("Serial port", async () => {
     });
 
     it("should set the reads and writes of a port", async () => {
-      const [, lat, cmd] = await client.channels.create([
-        { name: `serial_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: `serial_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `serial_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
@@ -352,6 +351,13 @@ describe("Serial port", async () => {
         key,
         id: serial.port.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a port into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.serial.ports, key });
     });
   });
 });

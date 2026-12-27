@@ -56,13 +56,11 @@ class Select(Symbol):
 
         if channel_name is not None:
             self.set_label(channel_name)
-            self.page.get_by_text("Properties").dispatch_event("click")
-            self.page.get_by_text("Control").last.dispatch_event("click")
+            self.open_form_tab("control")
             self.set_channel(section="Command", channel_name=channel_name)
 
         if state_channel_name is not None:
-            self.page.get_by_text("Properties").dispatch_event("click")
-            self.page.get_by_text("Control").last.dispatch_event("click")
+            self.open_form_tab("control")
             self.set_channel(section="State", channel_name=state_channel_name)
 
     def send(self, option_name: str) -> None:

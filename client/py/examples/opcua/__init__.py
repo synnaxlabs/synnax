@@ -14,6 +14,7 @@ from .sim import (
     OPCUATLSAuthSim,
     OPCUATLSDriverCertificateSim,
     OPCUATLSSim,
+    parse_device_name,
     read_server_certificate,
     run_server,
 )
@@ -23,6 +24,7 @@ __all__ = [
     "OPCUATLSAuthSim",
     "OPCUATLSDriverCertificateSim",
     "OPCUATLSSim",
+    "parse_device_name",
     "read_server_certificate",
     "run_server",
 ]

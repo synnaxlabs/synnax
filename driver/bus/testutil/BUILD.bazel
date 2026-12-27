@@ -34,6 +34,7 @@ cc_library(
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/json",
+        "//x/cpp/payload",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",

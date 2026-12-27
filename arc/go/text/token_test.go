@@ -11,6 +11,7 @@ package text_test
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
@@ -90,6 +91,37 @@ var _ = Describe("Tokens", func() {
 		Entry("the tail of a dotted call", "x := math.avg(y)", "avg", true),
 		Entry("a bare name", "x := len + y", "len", false),
 		Entry("a dotted name with no call", "x := a.b + c", "a", false),
+	)
+
+	DescribeTable("ArgumentCallee should return the name that the call calls",
+		func(src, ident, callee string, argument bool) {
+			tokens := lex(src)
+			i := slices.IndexFunc(tokens, func(t antlr.Token) bool {
+				return t.GetText() == ident
+			})
+			Expect(i).To(BeNumerically(">=", 0))
+			path, ok := text.ArgumentCallee(tokens, i)
+			Expect(ok).To(Equal(argument))
+			Expect(path.Name.String()).To(Equal(callee))
+			Expect(path.Name.Callee).To(Equal(callee != ""))
+			Expect(strings.Join(texts(tokens, set.New(path.Idents...)), ".")).
+				To(Equal(callee))
+		},
+		Entry("the first argument", "f(a=1)", "a", "f", true),
+		Entry("a later argument", "f(b=g(1), a=2)", "a", "f", true),
+		Entry("an argument of a call that is an argument",
+			"f(b=g(a=1))", "a", "g", true),
+		Entry("a dotted callee", "x -> m.n.f(a=1)", "a", "m.n.f", true),
+		Entry("spaces around the names", "m . f( a = 1)", "a", "m.f", true),
+		Entry("a callee that is a member of a call", "f().g(a=1)", "a", "", true),
+		Entry("a callee that is no name", "(1)(a=1)", "a", "", true),
+		Entry("a value", "f(b=a)", "a", "", false),
+		Entry("a positional argument", "f(a)", "a", "", false),
+		Entry("an item of a body", "stage s { b = 1, a = 2 }", "a", "", false),
+		Entry("an item with no bracket", "b = 1, a = 2", "a", "", false),
+		Entry("the first name of the text", "a = 1", "a", "", false),
+		Entry("the last name of the text", "f(a", "a", "", false),
+		Entry("a token that is no identifier", "f(a=1)", "(", "", false),
 	)
 
 	It("Placeholders should place each token at its line, column, and offset", func() {

@@ -26,7 +26,7 @@ func (s *Service[R, W, PR, PW]) writesOf(cfg PW) []write.Write {
 			continue
 		}
 		writes = append(writes, write.Write{
-			Path:    []string{"targets", strconv.Itoa(i)},
+			Path:    []string{"targets", strconv.Itoa(i), "message"},
 			ICD:     t.ICD,
 			Message: t.Message,
 			Framed:  s.framed,

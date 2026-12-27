@@ -109,7 +109,7 @@ var _ = Describe("Forget", func() {
 		"Should keep a segment that a delete in progress can read, until a head after "+
 			"the delete",
 		func(key uint32, tr telem.TimeRange, want int) {
-			d := MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), tr.Start, tr.End))
+			d := MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), tr.Start, tr.End))
 			parted(5, 0, state.Part{ID: 7})
 			Expect(held()).To(HaveLen(want))
 			Expect(d.Release()).To(Succeed())

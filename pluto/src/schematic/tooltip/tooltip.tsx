@@ -90,7 +90,6 @@ const FIELD_ROWS: { field: Field; label?: string }[] = [
 const SPAN_FIELDS = new Set<Field>(["onClickDelay", "stalenessTimeout"]);
 
 const kindIcon = (ch: channel.Channel): Icon.FC | null => {
-  if (ch.isIndex) return Icon.Time;
   if (ch.calculated) return Icon.Calculation;
   if (ch.virtual) return Icon.Virtual;
   return null;

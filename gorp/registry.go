@@ -479,13 +479,25 @@ func (r *registry) targetSet(
 				}
 			}
 		}
-		for _, u := range users {
-			owner := p.watching[u.Table]
-			if err := owner.targetSet(ctx, tx, u.Key, target.Table); err != nil {
-				return err
-			}
+		if err := p.runHooks(ctx, tx, users, target.Table); err != nil {
+			return err
 		}
 		frontier = holders
+	}
+	return nil
+}
+
+// runHooks runs the target hook of each of users for a set of an entry of table.
+func (p watchPlan) runHooks(
+	ctx context.Context,
+	tx Tx,
+	users []Target,
+	table string,
+) error {
+	for _, u := range users {
+		if err := p.watching[u.Table].targetSet(ctx, tx, u.Key, table); err != nil {
+			return err
+		}
 	}
 	return nil
 }

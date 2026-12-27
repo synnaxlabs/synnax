@@ -199,9 +199,10 @@ var _ = Describe("Data type changes", func() {
 		),
 	)
 
-	DescribeTable("Should hand a channel to a writer of another type, and read each "+
-		"writer's samples in its own type",
-		func(ctx SpecContext, whole bool, after telem.Series) {
+	DescribeTable(
+		"Should give a channel to a waiting writer of another type at a close, and "+
+			"read each writer's samples in its own type",
+		func(ctx SpecContext, after telem.Series) {
 			before := telem.NewSeriesV[float32](1.5, 2.5)
 			first := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    testutil.Types(withIndex(idx, data, telem.Float32T)...),
@@ -213,43 +214,22 @@ var _ = Describe("Data type changes", func() {
 				[]cesium.ChannelKey{idx, data},
 				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11), before},
 			), nil))
-			if !whole {
-				MustSucceed2(first.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{idx, data},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(20),
-						telem.NewSeriesV[float32](0),
-					},
-				), func(k cesium.ChannelKey) bool { return k == data }))
-			}
 			MustSucceed2(first.Commit(ctx, nil))
-			// Without the clock, next starts at the stamp of its first sample.
-			keys, start := []cesium.ChannelKey{data}, 20*s
-			if whole {
-				keys, start = []cesium.ChannelKey{idx, data}, 11*s+1
-			}
+			keys := []cesium.ChannelKey{idx, data}
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:      testutil.Types(withIndex(idx, data, after.DataType)...),
 				Clock:      idx,
 				Channels:   keys,
-				Start:      start,
+				Start:      11*s + 1,
 				Inheriting: true,
 			}))
-			Expect(db.Handoff(ctx, idx, first, next)).To(Succeed())
-			if whole {
-				Expect(first.Close(ctx)).To(Succeed())
-				MustSucceed2(next.Write(ctx, telem.MultiFrame(
-					keys,
-					[]telem.Series{telem.NewSeriesSecondsTSV(20), after},
-				), nil))
-			} else {
-				MustSucceed2(next.Write(ctx, telem.UnaryFrame(data, after), nil))
-			}
+			Expect(first.Close(ctx)).To(Succeed())
+			MustSucceed2(next.Write(ctx, telem.MultiFrame(
+				keys,
+				[]telem.Series{telem.NewSeriesSecondsTSV(20), after},
+			), nil))
 			MustSucceed2(next.Commit(ctx, nil))
 			Expect(next.Close(ctx)).To(Succeed())
-			if !whole {
-				Expect(first.Close(ctx)).To(Succeed())
-			}
 			check := func() {
 				GinkgoHelper()
 				got := read(ctx, cesium.IteratorConfig{})
@@ -264,19 +244,8 @@ var _ = Describe("Data type changes", func() {
 			reopen(ctx)
 			check()
 		},
-		Entry("with the clock, to a fixed type of another density",
-			true,
-			telem.NewSeriesV(4.25),
-		),
-		Entry("with the clock, to a variable type", true, telem.NewSeriesV("ccc")),
-		Entry("without the clock, to a fixed type of another density",
-			false,
-			telem.NewSeriesV(4.25),
-		),
-		Entry("without the clock, to a variable type",
-			false,
-			telem.NewSeriesV("ccc"),
-		),
+		Entry("to a fixed type of another density", telem.NewSeriesV(4.25)),
+		Entry("to a variable type", telem.NewSeriesV("ccc")),
 	)
 
 	It("Should reduce the number segments under a point limit, and keep the text "+

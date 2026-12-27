@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/analyzer/timegroup"
+	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -377,10 +378,14 @@ func (s *shellBuilder) registerVar(sym *symbol.Symbol, e varEntry) {
 // enter starts the lowering of an instance and returns the function that ends it.
 func (s *shellBuilder) enter(key string, args map[*symbol.Symbol]argument) func() {
 	outerKey, outerArgs, outerVars := s.instanceKey, s.args, s.varNodes
-	// The body reads the variables declared outside it through the copy.
+	// The body reads the variables and the parameters declared outside it.
 	s.instanceKey, s.varNodes = key, maps.Clone(s.varNodes)
-	s.args = make(map[*symbol.Symbol]argument, len(args))
+	s.args = make(map[*symbol.Symbol]argument, len(outerArgs)+len(args))
+	maps.Copy(s.args, outerArgs)
 	for param, arg := range args {
+		// A copy of the same body around this one can bind param in the other map.
+		delete(s.args, param)
+		delete(s.varNodes, param)
 		if arg.variable == nil {
 			s.args[param] = arg
 			continue
@@ -3958,6 +3963,10 @@ func (p *inputParser) parseChannel(
 	}
 	key, name := p.shell.channelKey(sym), p.shell.channelName(sym)
 	symbol.ResolveInputChannel(&p.node.Channels, p.fnSym, paramName, key, name)
+	if _, writes := p.node.Channels.Write[key]; writes &&
+		!atypes.CheckWritable(p.ctx.Child(expr), sym) {
+		return nil, paramType, false
+	}
 	p.shell.addArgNode(sym, p.node.Key)
 	p.shell.addIndirect(sym, p.node.Key)
 	return key, paramType, true

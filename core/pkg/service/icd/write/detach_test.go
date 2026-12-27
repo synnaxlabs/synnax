@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	xhttp "github.com/synnaxlabs/x/http"
 )
 
 var _ = Describe("Detach", func() {
@@ -97,6 +98,33 @@ var _ = Describe("Detach", func() {
 			))
 			Expect(items[1]).To(Equal(item{name: "b"}))
 		})
+
+		It("Should keep a binding of a parameter of the HTTP request of the message",
+			func(ctx SpecContext) {
+				withFields(value)
+				param := uuid.New()
+				ic.Messages[0].HTTP = &icd.HTTPRequest{
+					Method: xhttp.MethodPut,
+					Path:   "/setpoint",
+					Parameters: []icd.HTTPParameter{{
+						Key:      param,
+						Name:     "units",
+						Location: icd.HTTPParameterLocationQuery,
+					}},
+				}
+				store(ctx)
+				wm.Bindings[1] = icd.WriteBinding{Variant: icd.ValueWriteBinding{
+					WriteBaseBinding: icd.WriteBaseBinding{Field: param},
+					Value: icd.WriteValue{
+						Variant: icd.StringWriteValue{Value: "si"},
+					},
+				}}
+				items := []item{{wm: &wm}}
+				Expect(write.DetachEach(ctx, db, resolver, items, of, with)).
+					To(BeFalse())
+				Expect(items[0].wm.Bindings).To(HaveLen(2))
+			},
+		)
 
 		It("Should report no change when of skips every item", func(ctx SpecContext) {
 			items := []item{{name: "a"}}

@@ -18,7 +18,6 @@ import (
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/fault"
 	"go.uber.org/zap"
 )
 
@@ -31,16 +30,6 @@ type SimpleHTTPBranch struct {
 		sync.Mutex
 		servers []*http.Server
 		stopped bool
-	}
-}
-
-func NewSimpleHTTPBranch(
-	handler http.Handler,
-	policy RoutingPolicy,
-) *SimpleHTTPBranch {
-	return &SimpleHTTPBranch{
-		policy:  policy,
-		handler: func(BranchContext) (http.Handler, error) { return handler, nil },
 	}
 }
 
@@ -66,7 +55,7 @@ func (h *SimpleHTTPBranch) Serve(ctx BranchContext) error {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           guardHandler(ctx.FaultGuard, handler),
+		Handler:           ctx.FaultGuard.Handler(handler),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	h.mu.Lock()
@@ -93,17 +82,4 @@ func (h *SimpleHTTPBranch) Stop() {
 			h.ins.L.Error("failed to shut down http redirect server", zap.Error(err))
 		}
 	}
-}
-
-// guardHandler checks each panic of handler with guard before net/http recovers it.
-func guardHandler(guard fault.Guard, handler http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if p := recover(); p != nil {
-				guard.Check(p)
-				panic(p)
-			}
-		}()
-		handler.ServeHTTP(w, r)
-	})
 }

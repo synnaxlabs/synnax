@@ -1392,6 +1392,12 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 					To(MatchError(ContainSubstring("extraneous input '%'")))
 			})
 
+			It("Should leave out a long set of expected tokens", func() {
+				Expect(parser.ParseExpression("2 %% 3")).Error().To(MatchError(
+					HaveSuffix("syntax error: extraneous input '%'"),
+				))
+			})
+
 			It("Should capture lexer errors for invalid tokens (regression)", func() {
 				// Regression test: lexer errors were not being captured properly. An
 				// unrecognized character should produce a lexer token recognition

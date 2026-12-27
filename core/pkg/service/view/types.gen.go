@@ -81,6 +81,18 @@ const (
 	ChannelLayoutList ChannelLayout = versions.ChannelLayoutList
 )
 
+// StatusSort is the order of the statuses in a status view.
+type StatusSort = versions.StatusSort
+
+const (
+	// StatusSortNewest puts the status with the latest time first.
+	StatusSortNewest StatusSort = versions.StatusSortNewest
+	// StatusSortOldest puts the status with the earliest time first.
+	StatusSortOldest StatusSort = versions.StatusSortOldest
+	// StatusSortName puts the statuses in order of name.
+	StatusSortName StatusSort = versions.StatusSortName
+)
+
 // Where is a filter that selects views.
 type Where struct {
 	// And matches when every child matches.

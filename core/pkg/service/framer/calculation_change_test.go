@@ -83,12 +83,8 @@ var _ = Describe("Calculations while others change", func() {
 				}
 			)
 			StartRun(svc.Run)
-			index := create(channel.Channel{
-				Name: "change_time", DataType: telem.TimestampT, IsIndex: true,
-			})
 			input := create(channel.Channel{
 				Name: "change_input", DataType: telem.Float32T,
-				LocalIndex: index.LocalKey,
 			})
 			for _, name := range []string{"change_slow", "change_idle"} {
 				create(channel.Channel{
@@ -152,7 +148,7 @@ var _ = Describe("Calculations while others change", func() {
 			defer closeStream()
 			w := MustOpen(svc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
-				Keys:           channel.Keys{index.Key(), input.Key()},
+				Keys:           channel.Keys{input.Key()},
 				ControlSubject: testSubject,
 			}))
 			var (
@@ -174,7 +170,7 @@ var _ = Describe("Calculations while others change", func() {
 					GinkgoHelper()
 					written++
 					Expect(w.Write(frame.NewMulti(
-						channel.Keys{index.Key(), input.Key()},
+						channel.Keys{w.Clocks()[input.Key()], input.Key()},
 						[]telem.Series{
 							telem.NewSeriesV(telem.TimeStamp(written) * telem.SecondTS),
 							telem.NewSeriesV(float32(written)),

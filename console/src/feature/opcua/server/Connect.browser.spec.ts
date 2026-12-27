@@ -87,6 +87,8 @@ const DRIVER_THUMBPRINT = "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23
 const NEXT_DRIVER_THUMBPRINT =
   "89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF";
 
+const SERVER_THUMBPRINT = "FF:65:16:FC:E0:22:F9:7F:23:B6:F6:79:17:9D:B7:FE:68:CB:2D:9C";
+
 const answerGetCertificate = async (
   scan: task.Task,
   certificates: OPCUA.Device.CertificatesResponse = { current: DRIVER_CERTIFICATE },
@@ -691,6 +693,32 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(connection.security).toMatchObject({
       serverTrust: { type: "pinned", certificate: pinned.key },
     });
+  });
+
+  it("should show the thumbprint of the certificate that a stored server trusts", async () => {
+    const saved = await client.certificates.create({
+      name: uniqueName("opcua_server_certificate"),
+      source: "stored",
+      pem: SERVER_CERTIFICATE.pem,
+    });
+    await openStored(async () => pinned(saved.key));
+    await screen.findByText(SERVER_THUMBPRINT);
+  });
+
+  it("should show no thumbprint until a pinned certificate is picked", async () => {
+    const saved = await client.certificates.create({
+      name: uniqueName("opcua_server_certificate"),
+      source: "stored",
+      pem: SERVER_CERTIFICATE.pem,
+    });
+    await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    fireEvent.click(await screen.findByText("Pinned certificate"));
+    const trigger = await findDialogTriggerByText("Select a certificate");
+    expect(screen.queryByText(SERVER_THUMBPRINT)).toBeNull();
+    fireEvent.click(trigger);
+    fireEvent.click(await findOption("certificate", saved.name));
+    await screen.findByText(SERVER_THUMBPRINT);
   });
 
   it("should accept any certificate once the user picks it", async () => {

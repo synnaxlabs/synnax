@@ -12,13 +12,13 @@ package framer_test
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
@@ -104,25 +104,17 @@ var _ = Describe("Check: live calculations while others change", func() {
 			)
 			StartRun(svc.Run)
 			var (
-				indexes, inputs [2]channel.Channel
-				keys            = make(channel.Keys, 0, 4)
-				streams         [2]confluence.Outlet[framer.StreamerResponse]
-				ends            [2]func()
-				got             = make(map[channel.Key][]float64)
-				want            = make(map[channel.Key]func(i int) float64)
-				streamed        [2]channel.Keys
-				r               regroup
+				inputs   = make([]channel.Keys, 2)
+				streams  [2]confluence.Outlet[framer.StreamerResponse]
+				ends     [2]func()
+				got      = make(map[channel.Key][]float64)
+				want     = make(map[channel.Key]func(i int) float64)
+				streamed [2]channel.Keys
+				r        regroup
 			)
 			for i, name := range []string{"one", "two"} {
-				indexes[i] = create(channel.Channel{
-					Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
-				})
-				inputs[i] = create(channel.Channel{
-					Name:       name,
-					DataType:   telem.Float64T,
-					LocalIndex: indexes[i].LocalKey,
-				})
-				keys = append(keys, indexes[i].Key(), inputs[i].Key())
+				input := create(channel.Channel{Name: name, DataType: telem.Float64T})
+				inputs[i] = channel.Keys{input.Key()}
 				scale := float64(1 + 9*i)
 				double := calc(name+"_double", name+" * 2")
 				mean := calc(name+"_mean", name+" * 1", average)
@@ -180,7 +172,10 @@ var _ = Describe("Check: live calculations while others change", func() {
 				streams[i], ends[i] = attach(streamed[i])
 			}
 			w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS, Keys: keys, ControlSubject: testSubject,
+				Start:          telem.SecondTS,
+				Keys:           slices.Concat(inputs...),
+				TimeGroups:     inputs,
+				ControlSubject: testSubject,
 			}))
 			changed := make(chan struct{})
 			go func() {
@@ -208,12 +203,12 @@ var _ = Describe("Check: live calculations while others change", func() {
 				return false
 			}
 			for k := 1; k <= samples; k++ {
-				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				Expect(w.Write(framed(w, []telem.Series{
 					telem.NewSeriesV(telem.TimeStamp(k) * telem.SecondTS),
 					telem.NewSeriesV(float64(k)),
 					telem.NewSeriesV(telem.TimeStamp(k) * telem.SecondTS),
 					telem.NewSeriesV(float64(10 * k)),
-				}))).To(BeTrue())
+				}, inputs...))).To(BeTrue())
 				for !drain(time.Millisecond) {
 				}
 			}

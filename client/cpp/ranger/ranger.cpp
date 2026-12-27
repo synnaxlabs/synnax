@@ -169,8 +169,11 @@ x::errors::Error Client::dispatch(
 ) const {
     grpc::ranger::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions)
-        req.add_actions(encode(action).dump());
+    for (const auto &action: actions) {
+        auto [encoded, err] = x::json::encode(encode(action));
+        if (err) return err;
+        req.add_actions(std::move(encoded));
+    }
     return send(*this->dispatch_client, "/range/dispatch", req, timeout).second;
 }
 

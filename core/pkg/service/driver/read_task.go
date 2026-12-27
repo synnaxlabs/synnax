@@ -42,9 +42,9 @@ type Source interface {
 type Batch struct {
 	// Frame holds the samples to write.
 	Frame framer.Frame
-	// EndDomains holds index channels of the task and clocks of its time groups. The
-	// task ends their domains after it writes Frame, which frees the time before their
-	// next samples for a writer in persist mode.
+	// EndDomains holds clocks of the time groups of the task. The task ends their
+	// domains after it writes Frame, which frees the time before their next samples for
+	// a writer in persist mode.
 	EndDomains channel.Keys
 }
 
@@ -94,9 +94,8 @@ type ReadTaskConfig struct {
 	//
 	// [REQUIRED]
 	Channels channel.Keys
-	// TimeGroups holds the stored channels in Channels with no index channel. The
-	// channels of one group take their times together, and a frame holds all of them
-	// or none.
+	// TimeGroups holds the stored channels in Channels. The channels of one group take
+	// their times together, and a frame holds all of them or none.
 	//
 	// [OPTIONAL]
 	TimeGroups []channel.Keys
@@ -273,10 +272,10 @@ func (t *ReadTask) openWriter(
 ) (*frameWriter, error) {
 	// A stop cancels ctx, but the writer must still write its last frames and commit.
 	ctx = context.WithoutCancel(ctx)
-	sw, clocks, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
+	sw, opened, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
-			Key:  t.cfg.Task.Key.String(),
-			Name: t.cfg.Task.Name,
+			Name:   t.cfg.Task.Name,
+			Source: framer.SubjectReference(t.cfg.Task.ResourceID()),
 		},
 		Keys:              t.cfg.Channels,
 		TimeGroups:        t.cfg.TimeGroups,
@@ -307,7 +306,7 @@ func (t *ReadTask) openWriter(
 		return nil
 	}, signal.RecoverWithErrOnPanic())
 	return &frameWriter{
-		clocks:   clocks,
+		clocks:   opened.Clocks,
 		requests: requests,
 		sCtx:     sCtx,
 		cancel:   cancel,

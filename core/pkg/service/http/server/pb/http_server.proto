@@ -95,12 +95,13 @@ message StatusDetails {
   uint32 rack = 1;
   // server is the key of the server.
   string server = 2;
-  // connected is true when the server passed the last health check.
+  // connected is true when the server answered the last health check.
   bool connected = 3;
 }
 
 // Server is an HTTP server that a rack's Driver connects to.
 message Server {
+  reserved 15;
   // key uniquely identifies the server.
   string key = 1;
   // rack is the key of the rack whose Driver connects to the server.
@@ -164,6 +165,7 @@ message GroupKeyList {
 
 // Where is a filter that selects HTTP servers.
 message Where {
+  reserved 9;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

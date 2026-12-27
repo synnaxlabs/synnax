@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { telem } from "@/telem/aether";
-import { NoopVideoSource } from "@/video/aether/telem/noop";
+import { NoopVideoPlayer, NoopVideoSource } from "@/video/aether/telem/noop";
+import { PlayVideo } from "@/video/aether/telem/player";
 import { StreamVideo } from "@/video/aether/telem/sources";
 
 export class VideoFactory implements telem.Factory {
@@ -23,6 +24,9 @@ export class VideoFactory implements telem.Factory {
     if (spec.type === NoopVideoSource.TYPE) return new NoopVideoSource();
     if (spec.type === StreamVideo.TYPE)
       return new StreamVideo(this.client, spec.props, options);
+    if (spec.type === NoopVideoPlayer.TYPE) return new NoopVideoPlayer();
+    if (spec.type === PlayVideo.TYPE)
+      return new PlayVideo(this.client, spec.props, options);
     return null;
   }
 }

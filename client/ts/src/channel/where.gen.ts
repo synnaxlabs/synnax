@@ -28,6 +28,7 @@ import { node } from "@/node";
 export type Lines = filter.Lines<
   Payload,
   Where,
+  | "leaseholder"
   | "builtin"
   | "virtual"
   | "path"
@@ -41,14 +42,12 @@ export type Lines = filter.Lines<
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Payload,
   Where,
-  "key" | "name" | "leaseholder" | "dataType" | "isIndex",
+  "key" | "name" | "dataType",
   keyof Lines
 >({
   key: filter.matchesSet,
   name: filter.matchesString,
-  leaseholder: filter.matchesSet,
   dataType: filter.matchesSet,
-  isIndex: filter.matchesSet,
 });
 
 /**
@@ -70,12 +69,12 @@ const inputsShape = {
   key: filter.setInputZ(keyZ).exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
-  /** leaseholder selects by leaseholder. */
+  /**
+   * leaseholder matches the channels that any of the given nodes holds the lease of.
+   */
   leaseholder: filter.setInputZ(node.keyZ).exactOptional(),
   /** dataType selects by data_type. */
   dataType: filter.setInputZ(telem.dataTypeZ).exactOptional(),
-  /** isIndex matches the index channels, or every other channel when false. */
-  isIndex: filter.boolInputZ.exactOptional(),
   /** builtin matches the built-in channels, or every other channel when false. */
   builtin: filter.boolInputZ.exactOptional(),
   /** virtual matches virtual channels, or every other channel when false. */
@@ -143,7 +142,6 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "name",
         "leaseholder",
         "dataType",
-        "isIndex",
         "builtin",
         "virtual",
         "path",
@@ -157,12 +155,11 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = [
+  "key",
   "name",
-  "leaseholder",
   "data_type",
-  "is_index",
-  "group",
   "description",
+  "group",
 ];
 
 const compareNumbers = (a: number | bigint, b: number | bigint): number =>

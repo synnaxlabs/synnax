@@ -14,6 +14,7 @@ package v2
 import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
@@ -151,12 +152,97 @@ func (pd *PendingDrop) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (rc RetiredClock) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(rc.Key))
+	w.String(rc.Path)
+	if rc.Extra != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*rc.Extra))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(rc.Copied)
+	w.Bool(rc.Users != nil)
+	if rc.Users != nil {
+		w.Uint32(uint32(len(rc.Users)))
+		for i := range rc.Users {
+			w.Uint32(uint32(rc.Users[i]))
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *RetiredClock) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rc.Key = Key(rawV)
+	}
+	if rc.Path, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = Key(rawV)
+			}
+			rc.Extra = &hv
+		}
+	}
+	if rc.Copied, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rc.Users = make([]Key, n)
+			for i := range rc.Users {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					rc.Users[i] = Key(rawV)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(t.Key))
 	w.String(t.Name)
 	if t.Group != nil {
 		w.Bool(true)
 		w.Write((*t.Group)[:])
+	} else {
+		w.Bool(false)
+	}
+	if t.Project != nil {
+		w.Bool(true)
+		w.Write((*t.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -187,6 +273,19 @@ func (t *Tombstone) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			t.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			t.Project = &hv
 		}
 	}
 	return nil

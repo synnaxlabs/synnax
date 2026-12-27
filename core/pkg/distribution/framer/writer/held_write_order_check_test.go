@@ -11,7 +11,6 @@ package writer_test
 
 import (
 	"bytes"
-	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -24,7 +23,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
@@ -102,17 +100,14 @@ func (f heldWriteFile) wait() {
 
 var _ = Describe("Check: the stream order of a handoff during a held Cesium write",
 	func() {
-		var (
-			index = channel.NewKey(1, 1)
-			data  = channel.NewKey(1, 2)
-		)
+		data := channel.NewKey(1, 1)
 
 		It("Should stream no write of a writer that lost a channel after a write of "+
 			"the writer that took it, while Cesium holds the old write", func(
 			ctx SpecContext,
 		) {
 			hold := &heldWrite{
-				dir:     strconv.FormatUint(uint64(cesium.ChannelKey(index)), 10),
+				dir:     strconv.FormatUint(uint64(cesium.ChannelKey(data)), 10),
 				held:    make(chan struct{}),
 				release: make(chan struct{}),
 			}
@@ -123,8 +118,10 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				"",
 				cesium.WithFS(heldWriteFS{FS: xfs.NewMem(), hold: hold}),
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
+				cesium.WithClockKeys(newClockKeys),
 			))
 			DeferCleanup(StartRun(db.Run))
+			db.SetRecordedClocks(nil)
 			writes := confluence.NewStream[relay.Response](10)
 			svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 				TS:           db,
@@ -133,37 +130,17 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				Clock:        xtime.Real,
 			}))
 			tdb := &testDB{DB: db}
-			Expect(tdb.CreateChannel(
-				ctx,
-				indexChannel(index),
-				dataChannel(data, index),
-			)).To(Succeed())
+			Expect(tdb.CreateChannel(ctx, storedChannel(data))).To(Succeed())
 			svc.SetChannelResolver(tdb)
-			lowData, highData := telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)
-			// A session that writes only the data channel starts at a stamp that the
-			// index holds.
-			clock := MustSucceed(
-				svc.Open(ctx, controlConfig("clock", 100, index)),
-			)
-			Expect(MustSucceed(clock.Write(
-				frame.NewUnary(index, telem.NewSeriesSecondsTSV(10)),
-			))).To(BeTrue())
-			_, authorized := MustSucceed2(clock.Commit())
-			Expect(authorized).To(BeTrue())
-			Expect(clock.Close()).To(Succeed())
-			lowCfg := controlConfig("low", 100, index, data)
-			lowCfg.Start = 11 * telem.SecondTS
-			low := MustSucceed(svc.Open(ctx, lowCfg))
+			keys := channel.Keys{data}
+			low := MustSucceed(svc.Open(ctx, controlConfig("low", 100, data)))
 			// The write of low passes its gate, then Cesium holds it at its first file
-			// write of the index.
+			// write of the channel.
 			hold.armed.Store(true)
 			lowWrote := make(chan error, 1)
 			go func() {
 				defer GinkgoRecover()
-				_, err := low.Write(frame.NewMulti(
-					channel.Keys{index, data},
-					[]telem.Series{telem.NewSeriesSecondsTSV(11), lowData},
-				))
+				_, err := low.Write(clockedFrame(low, keys, 11))
 				lowWrote <- err
 			}()
 			Eventually(ctx, hold.held).Should(BeClosed())
@@ -175,9 +152,11 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			highs := make(chan opened, 1)
 			go func() {
 				defer GinkgoRecover()
-				w, err := svc.Open(ctx, controlConfig("high", 200, data))
+				cfg := controlConfig("high", 200, data)
+				cfg.Start = 12 * telem.SecondTS
+				w, err := svc.Open(ctx, cfg)
 				if err == nil {
-					_, err = w.Write(frame.NewUnary(data, highData))
+					_, err = w.Write(clockedFrame(w, keys, 12))
 				}
 				highs <- opened{w: w, err: err}
 			}()
@@ -197,24 +176,12 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())
 			Expect(low.Close()).To(Succeed())
-			// A commit asks to store the write of high, so its close counts the drop.
-			_, authorized = MustSucceed2(high.w.Commit())
+			_, authorized := MustSucceed2(high.w.Commit())
 			Expect(authorized).To(BeTrue())
-			Expect(high.w.Close()).To(SatisfyAll(
-				MatchError(cesium.ErrSamplesDropped),
-				MatchError(ContainSubstring(
-					fmt.Sprintf("channel <%d>: count 1:", cesium.ChannelKey(data)),
-				)),
-			))
-			By("Storing no sample of high, and counting its write once")
-			stored := MustSucceed(db.Read(
-				ctx,
-				telem.TimeRangeMax,
-				cesium.ChannelKey(data),
-			)).Get(cesium.ChannelKey(data))
-			for _, s := range stored.Series {
-				Expect(s.Unmarshal[int64]()).ToNot(ContainElement(int64(2)))
-			}
+			Expect(high.w.Close()).To(Succeed())
+			By("Storing the write of each, in order")
+			Expect(tdb.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(data))).
+				To(Equal([]int64{11, 12}))
 			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())
 			var order []string
 			for len(writes.Outlet()) > 0 {
@@ -224,7 +191,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 					if key != data {
 						continue
 					}
-					if bytes.Equal(series.Data, lowData.Data) {
+					if bytes.Equal(series.Data, telem.NewSeriesV[int64](11).Data) {
 						order = append(order, "low")
 					} else {
 						order = append(order, "high")

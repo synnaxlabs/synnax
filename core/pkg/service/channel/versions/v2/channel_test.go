@@ -39,3 +39,13 @@ var _ = Describe("Channel", func() {
 		Entry("used", &filter.Bool{Eq: new(true)}),
 	)
 })
+
+var _ = Describe("RetiredClock", func() {
+	DescribeTable("CopyOwed", func(extra *v2.Key, copied, want bool) {
+		Expect(v2.RetiredClock{Extra: extra, Copied: copied}.CopyOwed()).To(Equal(want))
+	},
+		Entry("a channel with no copy yet", new(v2.Key(4)), false, true),
+		Entry("a channel with its copy", new(v2.Key(4)), true, false),
+		Entry("no channel", nil, false, false),
+	)
+})

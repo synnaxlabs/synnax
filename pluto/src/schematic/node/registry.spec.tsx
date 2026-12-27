@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
-import { deep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { deep, location, TimeSpan, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Node } from "@/schematic/node";
 import { GroupBox } from "@/schematic/node/groupBox";
-import { CreatePromptStub } from "@/schematic/node/testutil";
 import { createSynnaxWrapper, renderForm } from "@/testutil";
 
 const createSetpoint = (input: object = {}): Node.Config =>
@@ -28,15 +27,6 @@ describe("Schematic.Node.resolveSpec", () => {
 
   it("should throw NotFoundError for an unknown variant", () => {
     expect(() => Node.resolveSpec("not-a-symbol")).toThrow(NotFoundError);
-  });
-});
-
-describe("Schematic.Node.BUILTINS", () => {
-  it("should draw every symbol that the Core ships", async () => {
-    const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
-    expect(
-      builtins.map((b) => b.name).filter((name) => !Node.BUILTINS.has(name)),
-    ).toEqual([]);
   });
 });
 
@@ -202,6 +192,70 @@ describe("Schematic.Node.showsReadout", () => {
       true,
     );
   });
+});
+
+describe("Schematic.Node.itemsOf", () => {
+  const context = (overrides: Partial<Node.ItemsContext> = {}): Node.ItemsContext => ({
+    specOf: () => undefined,
+    name: "Vent",
+    deleted: new Set(),
+    ...overrides,
+  });
+  const itemsOf = (input: object): string[] =>
+    Node.itemsOf(
+      schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        ...input,
+      }),
+      context(),
+    ).map(({ itemKey, location }) => `${itemKey} ${location}`);
+  const states = [{ key: "active", source: { type: "channel", key: 7 } }];
+
+  it("should give the label and a readout that has a channel", () => {
+    expect(itemsOf({ states })).toEqual(["label top", "readout bottom"]);
+  });
+
+  it("should start the readout away from the actuator", () => {
+    expect(itemsOf({ states, orientation: "top" })).toEqual([
+      "label top",
+      "readout right",
+    ]);
+  });
+
+  it.each([
+    ["a readout with no channel", {}, ["label top"]],
+    ["a hidden readout", { states, readout: { hidden: true } }, ["label top"]],
+    ["a hidden label", { states, label: { hidden: true } }, ["readout bottom"]],
+  ])("should leave out %s", (_, input, expected) => {
+    expect(itemsOf(input)).toEqual(expected);
+  });
+
+  it("should give the control icon once a command has a channel", () => {
+    const keysOf = (input: object, overrides?: Partial<Node.ItemsContext>) => {
+      const config = createSetpoint(input);
+      if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+      return Node.itemsOf(config, context(overrides)).map((i) => i.itemKey);
+    };
+    const commandChannel = 9;
+    expect(keysOf({})).toEqual(["label"]);
+    expect(keysOf({ commandChannel })).toEqual(["control", "label"]);
+    expect(keysOf({ commandChannel, control: { hidden: true } })).toEqual(["label"]);
+    expect(keysOf({ commandChannel, disabled: true })).toEqual(["label"]);
+    expect(keysOf({ commandChannel }, { deleted: new Set([9]) })).toEqual(["label"]);
+    expect(keysOf({ commandChannel }, { name: "" })).toEqual(["control"]);
+  });
+
+  it.each(["button", "off_page_reference", "text_box"] as const)(
+    "should leave out the label of a %s, which is its face",
+    (variant) => {
+      const config = schematic.nodeConfigZ.parse({ variant });
+      if (!Node.isLabeled(config)) throw new Error(`the ${variant} has no label`);
+      expect(Node.itemsOf(config, context()).map((i) => i.itemKey)).not.toContain(
+        "label",
+      );
+    },
+  );
 });
 
 describe("Schematic.Node.withReadoutShown", () => {
@@ -481,6 +535,27 @@ describe("Schematic.Node.changeConfig", () => {
     });
   });
 
+  const VALVE = {
+    variant: "symbol",
+    spec: { type: "builtin", name: "valve" },
+  } as const;
+
+  describe.each([
+    ["a tank that changes to a valve", { variant: "tank" }, VALVE],
+    ["a valve that changes to a tank", VALVE, { variant: "tank" }],
+  ] as const)("on %s", (_, from, to) => {
+    it.each(location.OUTER_LOCATIONS)(
+      "should keep the label on its side of the screen, turned to the %s",
+      (orientation) => {
+        const base = Node.createConfig({ ...from, orientation });
+        location.OUTER_LOCATIONS.forEach((side) => {
+          const config = { ...base, places: Node.moveLabel(base, side) };
+          expect(Node.labelSide(Node.changeConfig(config, to))).toBe(side);
+        });
+      },
+    );
+  });
+
   it("should drop the fields the new variant does not accept", () => {
     const setpoint = createSetpoint({ stateChannel: 12 });
     const changed = Node.changeConfig(setpoint, { variant: "tank" });
@@ -494,34 +569,6 @@ describe("Schematic.Node.changeConfig", () => {
     });
     expect(changed.inlineSize).toBeUndefined();
     expect(changed.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
-  });
-
-  it("should keep only dimensions supported by the replacement symbol", () => {
-    const double = Node.createConfig({
-      variant: "symbol",
-      spec: { type: "builtin", name: "two_impeller_agitator" },
-      shaftLength: 65,
-      impellerDiameter: 30,
-      impellerSpacing: 20,
-    });
-    const single = Node.changeConfig(double, {
-      variant: "symbol",
-      spec: { type: "builtin", name: "anchor_agitator" },
-    });
-    expect(single).toMatchObject({ shaftLength: 65, impellerDiameter: 30 });
-    expect(single.impellerSpacing).toBeUndefined();
-    expect(double.impellerSpacing).toBe(20);
-    const restored = Node.changeConfig(single, {
-      variant: "symbol",
-      spec: double.spec,
-    });
-    expect(restored.impellerSpacing).toBeUndefined();
-    const custom = Node.changeConfig(single, {
-      variant: "symbol",
-      spec: { type: "custom", key: uuid.create() },
-    });
-    expect(custom.shaftLength).toBeUndefined();
-    expect(custom.impellerDiameter).toBeUndefined();
   });
 
   it("should take the spec of the new symbol node and keep its bindings", () => {

@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -112,6 +113,25 @@ var _ = Describe("Writer", func() {
 				Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(ic))
 			},
 		)
+
+		It("Should give each HTTP parameter with no key a key", func(ctx SpecContext) {
+			m := jsonMessage()
+			m.HTTP = &icd.HTTPRequest{
+				Method: xhttp.MethodGet,
+				Path:   "/units/{unit}",
+				Parameters: []icd.HTTPParameter{
+					{Name: "unit", Location: icd.HTTPParameterLocationPath},
+					{Name: "units", Location: icd.HTTPParameterLocationQuery},
+				},
+			}
+			ic := icd.ICD{Name: "Units", Messages: []icd.Message{m}}
+			Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
+			params := ic.Messages[0].HTTP.Parameters
+			Expect(params[0].Key).ToNot(Equal(uuid.Nil()))
+			Expect(params[1].Key).ToNot(Equal(uuid.Nil()))
+			Expect(params[0].Key).ToNot(Equal(params[1].Key))
+			Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(ic))
+		})
 
 		It("Should create an ICD under the key a client chose", func(ctx SpecContext) {
 			key := uuid.New()

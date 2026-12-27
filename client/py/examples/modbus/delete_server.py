@@ -20,7 +20,7 @@ Before running this example:
    uv run sy login
 
 3. Run this script:
-   uv run python examples/modbus/delete_modbus_server.py
+   uv run python examples/modbus/delete_server.py
 
 Note: You do NOT need the Modbus TCP server running to delete the server registration.
       This script only removes the server registration from Synnax.

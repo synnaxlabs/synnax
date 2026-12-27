@@ -14,9 +14,9 @@ from typing import Any, Literal, overload, override
 from pydantic import PrivateAttr
 
 from freighter import Empty, UnaryClient
-from synnax import framer, group as group_, node
+from synnax import framer, group as group_, node, project as project_
 from synnax.channel.actions import Action
-from synnax.channel.payload import Key, Params
+from synnax.channel.payload import Key, Params, lookups
 from synnax.channel.retrieve import Retriever, list_where, lookup_request
 from synnax.channel.types_gen import (
     CountLimitedResponse,
@@ -61,8 +61,6 @@ class Channel(Payload):
         *,
         name: str,
         data_type: CrudeDataType,
-        is_index: bool = False,
-        index: Key = 0,
         leaseholder: node.Key = 0,
         key: Key = 0,
         virtual: bool = False,
@@ -82,9 +80,6 @@ class Channel(Payload):
         :param name: A name for the channel.
         :param data_type: The data type of the samples in the channel. For example,
             `"float32"`.
-        :param is_index: Boolean indicating whether the channel is an index. Index
-        channels should have a data type of sy.DataType.TIMESTAMP.
-        :param index: The key of the channel that indexes this channel.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
@@ -107,8 +102,6 @@ class Channel(Payload):
             name=name,
             leaseholder=leaseholder,
             key=key,
-            is_index=is_index,
-            index=index,
             virtual=virtual,
             concurrency=concurrency,
             group=group,
@@ -209,20 +202,7 @@ class Channel(Payload):
         return self.key == other.key
 
     def to_payload(self) -> Payload:
-        return Payload(
-            data_type=self.data_type,
-            name=self.name,
-            leaseholder=self.leaseholder,
-            key=self.key,
-            index=self.index,
-            is_index=self.is_index,
-            virtual=self.virtual,
-            builtin=self.builtin,
-            concurrency=self.concurrency,
-            group=self.group,
-            description=self.description,
-            calculated=self.calculated,
-        )
+        return Payload(**self.model_dump(exclude={"uses", "path"}))
 
     def _to_new(self) -> New:
         return New.model_validate(self.to_payload(), from_attributes=True)
@@ -249,9 +229,17 @@ class Client:
         self._retriever = retriever
         self._creator = creator
 
-    def delete(self, channels: Params) -> None:
-        """Deletes on or more channels from the cluster"""
-        self._creator.delete(channels)
+    def delete(
+        self, channels: Params, *, project: project_.Lookup | None = None
+    ) -> None:
+        """Deletes one or more channels from the cluster.
+
+        :param channels: The keys or the paths of the channels.
+        :param project: The project to read each path in, as retrieve does.
+        :raises MultipleFoundError: If several projects hold a channel at a path, and no
+            project is given.
+        """
+        self._creator.delete(channels, project)
 
     def count_limited(self) -> int:
         """Retrieves how many channels count against the license channel limit (not
@@ -268,10 +256,8 @@ class Client:
     def create(
         self,
         *,
-        data_type: CrudeDataType | None = None,
+        data_type: CrudeDataType,
         name: str = "",
-        index: Key = 0,
-        is_index: bool = False,
         leaseholder: node.Key = 0,
         virtual: bool = False,
         group: group_.Key | None = None,
@@ -295,8 +281,6 @@ class Client:
         *,
         data_type: CrudeDataType | None = None,
         name: str = "",
-        is_index: bool = False,
-        index: Key = 0,
         leaseholder: node.Key = 0,
         virtual: bool = False,
         group: group_.Key | None = None,
@@ -307,11 +291,8 @@ class Client:
 
         Overload 1:
         :param data_type: The data type of the samples in the channel. For example,
-            `"float32"`. An index channel defaults to sy.DataType.TIMESTAMP.
+            `"float32"`.
         :param name: A name for the channel.
-        :param is_index: Boolean indicating whether the channel is an index. Index
-        channels should have a data type of sy.DataType.TIMESTAMP.
-        :param index: The key of the channel that indexes this channel.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
@@ -322,7 +303,7 @@ class Client:
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
         channel with the same name in the same folder, if one exists.
         :returns: The created channel.
-        :raises ValidationError: If a channel that is not an index has no data type.
+        :raises ValidationError: If the channel has no data type.
 
         Overload 2:
 
@@ -341,19 +322,13 @@ class Client:
 
         _channels: list[New]
         if channels is None:
-            if is_index and data_type is None:
-                data_type = DataType.TIMESTAMP
             if data_type is None:
-                raise ValidationError(
-                    "a channel that is not an index needs a data type"
-                )
+                raise ValidationError("a channel needs a data type")
             _channels = [
                 New(
                     name=name,
                     leaseholder=leaseholder,
                     data_type=DataType(data_type),
-                    index=index,
-                    is_index=is_index,
                     virtual=virtual,
                     group=group,
                     description=description,
@@ -374,7 +349,6 @@ class Client:
         *,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -393,6 +367,7 @@ class Client:
         search_term: str = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        project: project_.Lookup | None = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -404,7 +379,6 @@ class Client:
         name: filter.StringInput = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -420,6 +394,7 @@ class Client:
         search_term: str = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        project: project_.Lookup | None = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -431,7 +406,6 @@ class Client:
         name: str,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -447,6 +421,7 @@ class Client:
         search_term: str = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        project: project_.Lookup | None = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -463,7 +438,6 @@ class Client:
         name: filter.StringInput = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -482,6 +456,7 @@ class Client:
         search_term: str = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        project: project_.Lookup | None = ...,
         one: Literal[True],
     ) -> Channel: ...
 
@@ -498,7 +473,6 @@ class Client:
         name: list[str] | filter.StringDict | filter.String = ...,
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
-        is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         calculated: bool = ...,
@@ -520,6 +494,7 @@ class Client:
         after: Cursor | None = ...,
         include_uses: bool = ...,
         include_path: bool = ...,
+        project: project_.Lookup | None = ...,
         one: Literal[False] = ...,
     ) -> list[Channel]: ...
 
@@ -537,6 +512,7 @@ class Client:
         after: Cursor | None = None,
         include_uses: bool = False,
         include_path: bool = False,
+        project: project_.Lookup | None = None,
         one: bool = False,
         **fields: Any,
     ) -> Channel | list[Channel]:
@@ -557,7 +533,6 @@ class Client:
         :param name: Keeps channels with this name.
         :param leaseholder: Keeps channels whose leaseholder is this node.
         :param data_type: Keeps channels with this data type.
-        :param is_index: Keeps only index or only non-index channels.
         :param builtin: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels, calculated ones included, or only
             the other channels.
@@ -589,6 +564,11 @@ class Client:
             and that the caller can retrieve. A task config shows as its task.
         :param include_path: Attaches each channel's path. A channel gets None when the
             subject cannot retrieve every folder on its path.
+        :param project: The project to read each path in: its key, its name, or the
+            project. A path starts at the top of the project or of the Global tier.
+            Without it, a path that several projects hold fails when it names one
+            channel or an item of a list, and a filter returns the channel of each
+            project. A channel key needs no project.
         :param one: Returns one channel for any filter.
         :returns: One channel when one is wanted, otherwise a list of channels. The
             list leaves out keys that do not exist.
@@ -598,10 +578,15 @@ class Client:
         :raises AccessDenied: If channel names, by key or path, a channel that the
             caller cannot retrieve.
         :raises MultipleFoundError: If one channel is wanted and more than one
-            matches.
+            matches, or if a list holds a path at which several projects hold a channel.
         :raises ValidationError: If a filter field is None, or if one channel is
             wanted beside a limit or a cursor.
         """
+        # A key names one channel in every project.
+        by_key = channel is not None and all(
+            not isinstance(r, str) for r in lookups(channel)
+        )
+        retriever = self._retriever.in_project(None if by_key else project)
         if isinstance(channel, str) and (
             where is None
             and not fields
@@ -613,10 +598,10 @@ class Client:
             and order is None
             and after is None
         ):
-            lookup = lookup_request(channel)
+            lookup = lookup_request(channel, retriever.project_key())
             lookup.include_uses = include_uses
             lookup.include_path = include_path
-            return self._sugar(self._retriever.filter(lookup))[0]
+            return self._sugar(retriever.filter(lookup))[0]
         positional = isinstance(channel, (Key, str))
         selected = Where()
         if isinstance(channel, Key):
@@ -652,8 +637,12 @@ class Client:
             after=after,
             include_uses=include_uses,
             include_path=include_path,
+            project=retriever.project_key(),
         )
-        res = self._retriever.filter(req)
+        if channel is None or positional or by_key:
+            res = retriever.filter(req)
+        else:
+            res = retriever.at_paths(channel, req)
         sug = self._sugar(res)
         if not single:
             return sug
@@ -715,13 +704,9 @@ class Client:
     def _sugar(self, channels: list[Payload]) -> list[Channel]:
         sugared: list[Channel] = []
         for c in channels:
-            ch = Channel(
-                **c.model_dump(exclude={"builtin"}),
-                _frame_client=self._frame_client,
-                _client=self,
-            )
-            # Only the Core sets builtin, so the Channel constructor leaves it out.
-            ch.builtin = c.builtin
+            ch = Channel.model_validate(c, from_attributes=True)
+            ch._cached_frame_client = self._frame_client
+            ch._client = self
             sugared.append(ch)
         return sugared
 

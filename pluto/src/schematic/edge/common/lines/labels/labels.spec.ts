@@ -299,3 +299,35 @@ describe("Labels.belowOf", () => {
     expect(Labels.belowOf(reversed, { x: 110, y: 60 })).toBe(true);
   });
 });
+
+describe("Labels.areaOf", () => {
+  const areaOf = (angle: number) =>
+    Labels.areaOf({
+      text: "N2",
+      size: 10,
+      at: { x: 100, y: 88 },
+      angle,
+      along: 0.5,
+      below: false,
+      index: -1,
+      group: "a",
+      copies: 1,
+    });
+
+  it("should center the text on its spot, above the baseline", () => {
+    const { left, right, top, bottom } = areaOf(0);
+    expect((left + right) / 2).toBeCloseTo(100);
+    expect(right - left).toBeCloseTo(Labels.spanOf({ text: "N2", size: 10 }));
+    expect(top).toBeLessThan(88);
+    expect(bottom).toBeGreaterThanOrEqual(88);
+    expect(88 - top).toBeGreaterThan(bottom - 88);
+  });
+
+  it("should turn with a label that reads up a line", () => {
+    const flat = areaOf(0);
+    const turned = areaOf(-90);
+    expect(turned.bottom - turned.top).toBeCloseTo(flat.right - flat.left);
+    expect(turned.right - turned.left).toBeCloseTo(flat.bottom - flat.top);
+    expect((turned.top + turned.bottom) / 2).toBeCloseTo(88);
+  });
+});

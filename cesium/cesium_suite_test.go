@@ -12,7 +12,10 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -76,6 +80,41 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	return db
 }
 
+// errorLog holds the errors that a DB sends to its error handler.
+type errorLog struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+// handler returns the option that sends the errors of a DB to l.
+func (l *errorLog) handler() cesium.Option {
+	return cesium.WithErrorHandler(func(err error) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.errs = append(l.errs, err)
+	})
+}
+
+// sent returns the errors that the DB sent to l.
+func (l *errorLog) sent() []error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.errs)
+}
+
+// openReported opens a database on fs and returns it with the errors that the open
+// sent.
+func openReported(
+	ctx context.Context,
+	fs fs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, []error) {
+	GinkgoHelper()
+	var errs errorLog
+	db := openDBOnFS(ctx, fs, append(opts, errs.handler())...)
+	return db, errs.sent()
+}
+
 // awaitSwitchArmed waits until a DB that clock times arms the timer of its log switch,
 // a day after now. Run arms it in a goroutine of its own, so a spec that counts the
 // timers of clock, or moves clock past a day, waits for it first. Nothing may move
@@ -95,15 +134,31 @@ const headTaken = "the state takes the parts of a head"
 // before the state takes its parts, so a wait on the file ends too early.
 func switchHead(fake *timetestutil.Clock, logs *observer.ObservedLogs) {
 	GinkgoHelper()
-	taken := func() int { return logs.FilterMessage(headTaken).Len() }
-	before := taken()
+	h := &heads{logs: logs}
+	before := h.count()
 	fake.Advance(25 * time.Hour)
-	Eventually(taken).Should(BeNumerically(">", before))
+	Eventually(h.count).Should(BeNumerically(">", before))
 }
 
 // heads sees each head whose parts the state of a DB takes, from the debug log of its
 // engine.
 type heads struct{ logs *observer.ObservedLogs }
+
+// count returns the number of heads whose parts the state took.
+func (h *heads) count() int { return h.logs.FilterMessage(headTaken).Len() }
+
+// has reports whether the state took the parts of the head of generation.
+func (h *heads) has(generation uint64) bool {
+	return h.logs.FilterMessage(headTaken).
+		FilterField(zap.Uint64("generation", generation)).Len() > 0
+}
+
+// await waits until the state takes the parts of the head of generation.
+func (h *heads) await(generation uint64) {
+	GinkgoHelper()
+	Eventually(func() bool { return h.has(generation) }).
+		Should(BeTrue(), "the state takes the parts of head %d", generation)
+}
 
 // watchHeads returns the option that makes a DB log to the returned heads.
 func watchHeads() (cesium.Option, *heads) {
@@ -138,6 +193,42 @@ func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 		return nil
 	}
 	return set.New(keys...).Contains
+}
+
+// sampleSize returns the size of the samples that db stores.
+func sampleSize(db *cesium.DB) (size telem.Size) {
+	GinkgoHelper()
+	for _, key := range MustSucceed(db.Keys()) {
+		size += key.Size
+	}
+	return size
+}
+
+// segmentFiles returns the size of each segment file of key in fs, by name.
+func segmentFiles(fs fs.FS, key cesium.ChannelKey) map[string]int64 {
+	GinkgoHelper()
+	sizes := make(map[string]int64)
+	for _, info := range MustSucceed(fs.List(channelKeyToPath(key))) {
+		if strings.HasSuffix(info.Name(), ".seg") {
+			sizes[info.Name()] = info.Size()
+		}
+	}
+	return sizes
+}
+
+// readValues returns every sample of key in db.
+func readValues[T telem.Sample](
+	ctx context.Context,
+	db *cesium.DB,
+	key cesium.ChannelKey,
+) []T {
+	GinkgoHelper()
+	series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
+	values := make([]T, 0, len(series))
+	for _, s := range series {
+		values = append(values, s.Unmarshal[T]()...)
+	}
+	return values
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }

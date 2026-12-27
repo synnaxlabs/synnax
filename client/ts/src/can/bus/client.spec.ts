@@ -18,6 +18,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -44,8 +45,7 @@ describe("CAN bus", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [, lat, cmd] = await client.channels.create([
-        { name: id.create(), dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: id.create(), dataType: "float64", virtual: true },
         { name: id.create(), dataType: "float64", virtual: true },
       ]);
@@ -62,8 +62,7 @@ describe("CAN bus", async () => {
     });
 
     it("should set the reads and writes of a bus", async () => {
-      const [, lat, cmd] = await client.channels.create([
-        { name: `can_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: `can_rpm_${id.create()}`, dataType: "float64", virtual: true },
         { name: `can_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
@@ -357,6 +356,13 @@ describe("CAN bus", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("project", () => {
+    it("should move a bus into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.can.buses, key });
     });
   });
 });

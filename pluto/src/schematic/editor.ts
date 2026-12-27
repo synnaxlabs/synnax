@@ -12,6 +12,7 @@ import { type direction, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 
 import { placement as place } from "@/schematic/assembly/actions";
+import { Edge } from "@/schematic/edge";
 import { renameElement } from "@/schematic/element";
 import { Mirror } from "@/schematic/mirror";
 import { Node } from "@/schematic/node";
@@ -19,6 +20,7 @@ import { Order } from "@/schematic/order";
 import { Placement } from "@/schematic/placement";
 import { useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
+import { Straighten } from "@/schematic/straighten";
 import { Synnax } from "@/synnax";
 import { Diagram } from "@/vis/diagram";
 
@@ -114,14 +116,12 @@ export const useChangeSymbol = () => {
       if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
       const from = defaultName(client, config);
       const name = Node.followName(node.name, from, defaultName(client, next));
-      if ("label" in next) {
+      // Text that a person wrote does not move inside a bubble on its own.
+      if (Node.isLabeled(next) && Node.labelSide(next) === "center") {
         const reads =
           "label" in config && config.label.text === "" && node.name === from;
-        next.label.orientation = Node.placeLabel(
-          next.label.orientation,
-          reads,
-          Node.insideOf(next),
-        );
+        const wasInside = Node.isLabeled(config) && Node.labelSide(config) === "center";
+        if (!reads && !wasInside) next.places = Node.moveLabel(next, "top");
       }
       const changed = schematic.setChanged({ key: change.key, base: config, next });
       return name === node.name
@@ -191,5 +191,39 @@ export const useFlip = (): ((
       drawnOf: (k) => drawnOf(nodeLookup.get(k)),
     });
     if (actions.length > 0) dispatch(actions);
+  };
+};
+
+/**
+ * useStraighten returns a callback that straightens the lines in the given selection
+ * and the lines joined to its symbols, dispatched as one undoable step. It returns
+ * whether a line changed. Render it inside the schematic, where it reads the lines and
+ * the ports as they draw.
+ */
+export const useStraighten = (): ((keys: readonly string[]) => boolean) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch();
+  const { nodesStore } = useReactFlowStoreApi();
+  const lines = Edge.Lines.useStore("Schematic.useStraighten");
+  return (keys) => {
+    const s = client?.schematics.watch({ key }).getCached();
+    if (!query.isLive(s)) return false;
+    const { nodeLookup } = nodesStore.getState();
+    const actions = Straighten.actions({
+      doc: s,
+      keys,
+      endpointOf: ({ node, param }) => {
+        const internal = nodeLookup.get(node);
+        return internal == null
+          ? null
+          : Diagram.resolveEndpoint(internal.internals, param);
+      },
+      lines: lines.get(),
+      bodies: lines.bodies(),
+    });
+    if (actions.length === 0) return false;
+    dispatch(actions);
+    return true;
   };
 };

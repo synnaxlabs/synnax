@@ -165,6 +165,7 @@ func createSecret(svc *secret.Service) v2.CreateSecret {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: key, Name: name},
 		}}
-		return svc.NewWriter(tx).Create(ctx, &s, value)
+		// Two tasks can have one name, in two projects or from an older release.
+		return svc.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &s, value)
 	}
 }

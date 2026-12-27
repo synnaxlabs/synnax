@@ -23,7 +23,6 @@ func autoMigratePanel(_ context.Context, old v5.Panel) (Panel, error) {
 		Name:    old.Name,
 		Root:    old.Root,
 		Icon:    old.Icon,
-		Group:   old.Group,
 		Project: old.Project,
 		Owner:   old.Owner,
 	}, nil

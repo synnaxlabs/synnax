@@ -63,27 +63,12 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			serverType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, serverType)
 	}
 	// grantWrites lets u write any Modbus server, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, serverType, r.ResourceID())
 	}
 	retrieveServer := func(ctx SpecContext, key server.Key) server.Server {
 		GinkgoHelper()
@@ -402,14 +387,7 @@ var _ = Describe("Service", func() {
 			ch := createChannels(ctx, 1)
 			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionRetrieve},
-				channelType,
-			)
+			testutil.GrantRetrieve(ctx, db, svc, u, channelType)
 			writes := []server.Write{{
 				Key: ch[0].String(),
 				Location: server.WriteLocation{

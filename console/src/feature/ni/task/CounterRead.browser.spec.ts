@@ -61,7 +61,10 @@ const ZERO_DRAFT: task.New<NI.Task.CounterReadSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.CounterReadSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.COUNTER_READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.COUNTER_READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderCounterRead = async (
   config: task.Payload<NI.Task.CounterReadSchemas>["config"],
@@ -238,10 +241,6 @@ describe("CounterRead", () => {
     );
     expect(updated.channels.channels["0"]).toBe(c0.channel);
     expect(updated.channels.channels["1"]).toBe(c1.channel);
-    expect(named.index).toBe(defaultNamed.index);
-    const index = await client.channels.retrieve(defaultNamed.index);
-    expect(index.name).toBe(`${identifier}_ctr_time`);
-    expect(index.isIndex).toBe(true);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

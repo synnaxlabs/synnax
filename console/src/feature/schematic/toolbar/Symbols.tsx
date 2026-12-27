@@ -39,6 +39,7 @@ import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Export } from "@/platform/export";
 import { Modals } from "@/platform/modals";
+import { Toolbar } from "@/platform/toolbar";
 import { Session } from "@/session";
 
 const HAUL_DRAG_PROPS: Haul.UseDragProps = {
@@ -68,10 +69,6 @@ const createSymbolParams = (
   config: {
     variant: "symbol",
     spec: ref,
-    label:
-      ref.type === "builtin" && Schematic.Node.labelInside(ref.name)
-        ? { orientation: "center" }
-        : undefined,
   },
 });
 
@@ -103,9 +100,6 @@ const SET_ITEMS: Record<Schematic.Node.SymbolSet, StaticItem[]> = {
 
 const SymbolPreview = Schematic.Node.REGISTRY.symbol.Preview;
 
-// A preview reads no source, so a valve draws hollow.
-const NO_VALUES: Schematic.Node.Custom.StateValues = new Map();
-
 const createSymbolPreviewConfig = (ref: schematic.symbol.Ref) =>
   Schematic.Node.createConfig({ variant: "symbol", spec: ref });
 
@@ -124,7 +118,11 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const item = List.useItem<string, StaticItem>(itemKey);
   const change = use(ChangeContext);
   const builtin = Schematic.Node.BUILTINS.get(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(builtin, NO_VALUES, { builtin: true });
+  const paints = Schematic.Node.Custom.usePaints(
+    builtin,
+    Schematic.Node.Custom.NO_READINGS,
+    { builtin: true },
+  );
   if (item == null) return null;
   const ref: schematic.symbol.Ref = { type: "builtin", name: itemKey };
   let preview: ReactElement;
@@ -142,7 +140,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
           spec={builtin}
           paints={paints}
           builtin
-          frame={Schematic.Node.frameOf(itemKey)}
+          frame={Schematic.Node.definitionOf(ref)?.frame}
         />
       </Schematic.Node.Primitive.Div>
     );
@@ -169,10 +167,8 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
       onSuccessfulDrop: () => recordUse(itemKey),
     });
   return (
-    <List.Item
+    <Toolbar.PaletteItem
       className={CSS.BE("schematic-symbols", "button")}
-      align="center"
-      gap="tiny"
       draggable={change == null}
       selected={change?.value === variant}
       onDragStart={handleDragStart}
@@ -182,14 +178,13 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
           ? handleAddNode
           : () => change.onChange(createParams().config, builtin)
       }
-      y
       {...props}
     >
       <PreviewBox>{preview}</PreviewBox>
       <Text.Text level="small" lineClamp={2}>
         {item.name}
       </Text.Text>
-    </List.Item>
+    </Toolbar.PaletteItem>
   );
 };
 
@@ -254,11 +249,10 @@ const DuplicateTo = ({
   const duplicate = async (key: group.Key | undefined) => {
     if (key == null) return;
     if (client == null) throw new DisconnectedError();
-    const copy = await client.schematics.symbols.create({
-      name: `${name} (copy)`,
-      group: key,
-      data: spec,
-    });
+    const copy = await client.schematics.symbols.create(
+      { name: `${name} (copy)`, group: key, data: spec },
+      { renameIfTaken: true },
+    );
     onSelectGroup(key);
     openEdit({ symbolKey: copy.key });
   };
@@ -342,14 +336,9 @@ const StaticSymbolList = ({
           <StaticSymbolListContextMenu {...props} onSelectGroup={onSelectGroup} />
         )}
       >
-        <List.Scroll
-          x
-          className={CSS.BE("schematic", "symbols", "group")}
-          onContextMenu={menuProps.open}
-          wrap
-        >
+        <Toolbar.PaletteList onContextMenu={menuProps.open}>
           <List.Items>{staticListItem}</List.Items>
-        </List.Scroll>
+        </Toolbar.PaletteList>
       </Menu.ContextMenu>
     </List.Frame>
   );
@@ -358,7 +347,10 @@ const StaticSymbolList = ({
 const RemoteListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const { itemKey } = props;
   const symbol = List.useItem<string, schematic.symbol.Symbol>(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(symbol?.data, NO_VALUES);
+  const paints = Schematic.Node.Custom.usePaints(
+    symbol?.data,
+    Schematic.Node.Custom.NO_READINGS,
+  );
   const addNode = Schematic.useAddNode();
   const recordUse = useRecordUse();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);
@@ -391,10 +383,8 @@ const RemoteListItem = (props: List.ItemProps<string>): ReactElement | null => {
     });
 
   return (
-    <List.Item
+    <Toolbar.PaletteItem
       className={CSS.BE("schematic-symbols", "button")}
-      align="center"
-      gap="tiny"
       draggable={change == null}
       selected={change?.value === itemKey}
       onDragStart={handleDragStart}
@@ -404,7 +394,6 @@ const RemoteListItem = (props: List.ItemProps<string>): ReactElement | null => {
           ? handleAddNode
           : () => change.onChange(createParams().config, symbol.data)
       }
-      y
       {...props}
     >
       <PreviewBox>
@@ -418,7 +407,7 @@ const RemoteListItem = (props: List.ItemProps<string>): ReactElement | null => {
         lineClamp={2}
         onChange={canRename ? handleRename : undefined}
       />
-    </List.Item>
+    </Toolbar.PaletteItem>
   );
 };
 
@@ -485,8 +474,8 @@ const NewSymbolCell = ({ groupKey }: NewSymbolCellProps): ReactElement => {
       gap="tiny"
       textColor={9}
       className={CSS.cls(
+        Toolbar.PALETTE_ITEM_CLASS,
         CSS.BE("schematic-symbols", "button"),
-        CSS.BE("schematic-symbols", "new"),
       )}
       onClick={() => openEdit({ group: groupKey })}
       onContextMenu={(e) => {
@@ -528,18 +517,13 @@ const RemoteSymbolList = ({ groupKey }: SymbolListProps): ReactElement => {
         {...menuProps}
         menu={(props) => <RemoteSymbolListContextMenu {...props} />}
       >
-        <List.Scroll
-          x
-          className={CSS.BE("schematic", "symbols", "group")}
-          onContextMenu={menuProps.open}
-          wrap
-        >
+        <Toolbar.PaletteList onContextMenu={menuProps.open}>
           <List.Items
             emptyContent={answered && <Empty.Action message="No symbols found" />}
           >
             {renderCell}
           </List.Items>
-        </List.Scroll>
+        </Toolbar.PaletteList>
       </Menu.ContextMenu>
     </List.Frame>
   );
@@ -601,14 +585,9 @@ const SearchSymbolList = ({
           <SearchSymbolListContextMenu {...props} onSelectGroup={onSelectGroup} />
         )}
       >
-        <List.Scroll
-          x
-          className={CSS.BE("schematic", "symbols", "group")}
-          onContextMenu={menuProps.open}
-          wrap
-        >
+        <Toolbar.PaletteList onContextMenu={menuProps.open}>
           <List.Items>{searchListItem}</List.Items>
-        </List.Scroll>
+        </Toolbar.PaletteList>
       </Menu.ContextMenu>
     </List.Frame>
   );
@@ -723,12 +702,7 @@ const RecentSymbolList = ({
           <SearchSymbolListContextMenu {...props} onSelectGroup={onSelectGroup} />
         )}
       >
-        <List.Scroll
-          x
-          className={CSS.BE("schematic", "symbols", "group")}
-          onContextMenu={menuProps.open}
-          wrap
-        >
+        <Toolbar.PaletteList onContextMenu={menuProps.open}>
           <List.Items
             emptyContent={
               <Flex.Box
@@ -746,7 +720,7 @@ const RecentSymbolList = ({
           >
             {searchListItem}
           </List.Items>
-        </List.Scroll>
+        </Toolbar.PaletteList>
       </Menu.ContextMenu>
     </List.Frame>
   );
@@ -975,13 +949,10 @@ export const Symbols = ({
     );
   return (
     <ChangeContext value={change}>
-      <Flex.Box
+      <Toolbar.Palette
         x
-        empty
-        className={CSS.cls(
-          CSS.BE("schematic", "symbols"),
-          change != null && CSS.M("changing"),
-        )}
+        className={CSS.BE("schematic", "symbols")}
+        changing={change != null}
       >
         <Flex.Box y empty className={CSS.BE("schematic", "symbols", "groups")}>
           <Menu.ContextMenu
@@ -1023,7 +994,7 @@ export const Symbols = ({
         <Flex.Box y empty grow className={CSS.BE("schematic", "symbols", "main")}>
           {list}
         </Flex.Box>
-      </Flex.Box>
+      </Toolbar.Palette>
     </ChangeContext>
   );
 };

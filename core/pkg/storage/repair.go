@@ -363,15 +363,15 @@ func (d stoppedData) checkRepair() error {
 	if err != nil {
 		return err
 	}
-	_, version, pending, err := backups.pendingUpdate()
+	pending, err := backups.pendingUpdate()
 	if err != nil {
 		return err
 	}
-	if pending {
+	if pending != nil {
 		return errors.Mark(errors.Newf(
 			"An update of the data to Core %s did not commit. Start the Core on the "+
 				"data to undo it, then run `synnax repair` again.",
-			version,
+			pending.version,
 		), ErrRefused)
 	}
 	state, err := backups.UpdateState(d.cfg.Version)

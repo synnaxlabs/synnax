@@ -28,14 +28,16 @@ Auth union on type {
         @doc value "sends a bearer token in the Authorization header."
     }
     basic {
-        username string     {
+        username string      {
             @doc value         "is the user name to authenticate with."
             @go validate       pattern "^[^:[:cntrl:]]*$" "User name must not contain a colon or a control character"
             @validate required
         }
-        password secret.Key {
-            @doc value         "is the secret that holds the password."
-            @validate required
+        password secret.Key? {
+            @doc value        """
+                is the secret that holds the password. Absent for no password.
+            """
+            @validate non_nil
         }
 
         @doc value "sends a user name and password with HTTP basic authentication."

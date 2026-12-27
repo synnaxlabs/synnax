@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -129,49 +128,21 @@ func openNodeWithClock(
 	store := DeferClose(storagetestutil.OpenLayer(
 		GinkgoT().Context(),
 		storage.LayerConfig{
-			ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
-				return []cesium.ChannelKey{uint32(clock)}, nil
-			},
+			ClockKeys: clockKeys(clock),
 		},
 	))
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 	cfg, _ := serviceConfig(ctx, node, node.DB)
 	svc := MustSucceed(channel.OpenService(ctx, cfg))
-	index := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
 	data := channel.Channel{
 		Name:     channeltestutil.UniqueChannelName(),
 		DataType: telem.Float64T,
 	}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		w := svc.NewWriter(tx)
-		if err := w.Create(ctx, &index); err != nil {
-			return err
-		}
-		data.LocalIndex = index.LocalKey
-		return w.Create(ctx, &data)
+		return svc.NewWriter(tx).Create(ctx, &data)
 	})).To(Succeed())
 	Expect(svc.Close()).To(Succeed())
-	w := MustSucceed(store.TS.OpenWriter(ctx, cesium.WriterConfig{
-		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data.Key())}}},
-		Types: map[cesium.ChannelKey]telem.DataType{
-			uint32(data.Key()): telem.Float64T,
-		},
-		Start: telem.SecondTS,
-	}))
-	Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{uint32(clock)}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{uint32(clock), uint32(data.Key())},
-		[]telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-			telem.NewSeriesV(1.0, 2.0, 3.0),
-		},
-	), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	Expect(writeSamples(ctx, store.TS, data.Key())).To(Equal(clock))
 	return node, cfg
 }
 
@@ -220,3 +191,41 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// storeName writes name to the channel with key k past the writer, as an older Core
+// could store it.
+func storeName(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *channel.Service,
+	k channel.Key,
+	name string,
+) {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(svc.NewRetrieve().
+		Where(channel.MatchKeys(k)).
+		Entry(&ch).
+		Exec(ctx, db)).To(Succeed())
+	ch.Name = name
+	Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
+		To(Succeed())
+}
+
+// createFolder creates a channel folder named name in tx and returns its key. The
+// folder sits under parent, or at the top when parent is nil.
+func createFolder(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups *group.Service,
+	name string,
+	parent *group.Key,
+) group.Key {
+	GinkgoHelper()
+	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	if parent != nil {
+		g.Parent = new(group.ResourceID(*parent))
+	}
+	Expect(groups.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+	return g.Key
+}

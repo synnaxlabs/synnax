@@ -59,10 +59,8 @@ var _ = Describe("Planned delete", Ordered, func() {
 
 	It("Should refuse to plan the delete of a built-in channel", func(ctx SpecContext) {
 		builtin := channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: 1,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Declare(ctx, &builtin)
@@ -77,29 +75,18 @@ var _ = Describe("Planned delete", Ordered, func() {
 	It("Should refuse a planned delete while a restrict holder still exists", func(
 		ctx SpecContext,
 	) {
-		idx := create(ctx, channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: 1,
+		ch := create(ctx, channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
 		})
-		data := create(ctx, channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float64T,
-			LocalIndex:  idx.LocalKey,
-			Leaseholder: 1,
-		})
+		restricted := restrict(ctx, db, ch.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			removed, effects := MustSucceed2(
-				svc.PlanDelete(ctx, tx, channel.Keys{idx.Key()}),
+				svc.PlanDelete(ctx, tx, channel.Keys{ch.Key()}),
 			)
 			Expect(effects.Restricts).To(HaveLen(1))
 			return svc.NewWriter(tx).DeletePlanned(ctx, removed, effects)
-		})).To(MatchError(gorp.RestrictError{
-			Target:    gorp.NewTarget("channel", idx.Key()),
-			Holder:    gorp.NewTarget("channel", data.Key()),
-			Reference: "index",
-		}))
-		Expect(exists(ctx, idx.Key())).To(BeTrue())
+		})).To(MatchError(restricted))
+		Expect(exists(ctx, ch.Key())).To(BeTrue())
 	})
 })

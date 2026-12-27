@@ -589,6 +589,34 @@ TEST(ReadWriteRoundTrip, SingleBit) {
     EXPECT_EQ(series.at<uint8_t>(0), 1);
 }
 
+/// @brief it should copy only the bits of the entry.
+TEST(CopyPDO, CopiesOnlyTheBitsOfTheEntry) {
+    const uint8_t src[] = {0xFF, 0xFF, 0xFF};
+    uint8_t bit[] = {0x00, 0x00, 0x00};
+    copy_pdo(bit, src, 3, 1);
+    EXPECT_EQ(bit[0], 0x08);
+    EXPECT_EQ(bit[1], 0x00);
+
+    uint8_t spanning[] = {0x00, 0x00, 0x00};
+    copy_pdo(spanning, src, 6, 4);
+    EXPECT_EQ(spanning[0], 0xC0);
+    EXPECT_EQ(spanning[1], 0x03);
+    EXPECT_EQ(spanning[2], 0x00);
+
+    uint8_t whole[] = {0x00, 0x00, 0x00};
+    copy_pdo(whole, src, 0, 16);
+    EXPECT_EQ(whole[0], 0xFF);
+    EXPECT_EQ(whole[1], 0xFF);
+    EXPECT_EQ(whole[2], 0x00);
+
+    const uint8_t zeros[] = {0x00, 0x00, 0x00};
+    uint8_t cleared[] = {0xFF, 0xFF, 0xFF};
+    copy_pdo(cleared, zeros, 4, 12);
+    EXPECT_EQ(cleared[0], 0x0F);
+    EXPECT_EQ(cleared[1], 0x00);
+    EXPECT_EQ(cleared[2], 0xFF);
+}
+
 TEST(ReadWriteRoundTrip, FourBitsSpanning) {
     uint8_t buffer[] = {0xFF, 0xFF};
     write_pdo_from_value(buffer, 6, 4, x::telem::UINT8_T, uint8_t{0x09});

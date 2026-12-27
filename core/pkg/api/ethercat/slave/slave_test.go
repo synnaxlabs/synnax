@@ -30,10 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	slaveType  = resource.ID{Type: resource.TypeEtherCATSlave}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var slaveType = resource.ID{Type: resource.TypeEtherCATSlave}
 
 var _ = Describe("Service", func() {
 	var (
@@ -79,13 +76,12 @@ var _ = Describe("Service", func() {
 	// master that the slave sits under.
 	grantWrites := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
-		testutil.Grant(
+		testutil.GrantWrites(
 			ctx,
 			db,
 			svc,
 			u,
-			[]access.Action{access.ActionUpdate},
+			slaveType,
 			m.Rack.ResourceID(),
 			m.ResourceID(),
 		)
@@ -114,14 +110,7 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			slaveType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, slaveType)
 	}
 	createSlave := func(ctx SpecContext, overrides ...func(*slave.Slave)) slave.Slave {
 		GinkgoHelper()
@@ -233,15 +222,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionUpdate},
-				m.ResourceID(),
-			)
+			testutil.GrantWrites(ctx, db, svc, u, slaveType, m.ResourceID())
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
@@ -251,15 +232,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its master", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionUpdate},
-				m.Rack.ResourceID(),
-			)
+			testutil.GrantWrites(ctx, db, svc, u, slaveType, m.Rack.ResourceID())
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},

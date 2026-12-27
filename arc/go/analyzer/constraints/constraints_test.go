@@ -145,7 +145,7 @@ var _ = Describe("Constraint System", func() {
 				}
 				fnType     = types.Function(props)
 				result     = system.ApplySubstitutions(fnType)
-				inputParam = MustBeOk(result.Inputs.Get("x"))
+				inputParam = MustBeOK(result.Inputs.Get("x"))
 			)
 			Expect(inputParam.Type).To(Equal(types.F32()))
 		})
@@ -161,7 +161,7 @@ var _ = Describe("Constraint System", func() {
 			system.Substitutions["T"] = types.I64()
 			var (
 				result      = system.ApplySubstitutions(fnType)
-				outputParam = MustBeOk(result.Outputs.Get("result"))
+				outputParam = MustBeOK(result.Outputs.Get("result"))
 			)
 			Expect(outputParam.Type).To(Equal(types.I64()))
 		})
@@ -177,7 +177,7 @@ var _ = Describe("Constraint System", func() {
 			system.Substitutions["T"] = types.F64()
 			var (
 				result     = system.ApplySubstitutions(fnType)
-				inputParam = MustBeOk(result.Inputs.Get("threshold"))
+				inputParam = MustBeOK(result.Inputs.Get("threshold"))
 			)
 			Expect(inputParam.Type).To(Equal(types.F64()))
 		})
@@ -201,9 +201,9 @@ var _ = Describe("Constraint System", func() {
 			system.Substitutions["T3"] = types.String()
 			var (
 				result      = system.ApplySubstitutions(fnType)
-				inputParamX = MustBeOk(result.Inputs.Get("x"))
-				outputParam = MustBeOk(result.Outputs.Get("y"))
-				inputParamZ = MustBeOk(result.Inputs.Get("z"))
+				inputParamX = MustBeOK(result.Inputs.Get("x"))
+				outputParam = MustBeOK(result.Outputs.Get("y"))
+				inputParamZ = MustBeOK(result.Inputs.Get("z"))
 			)
 			Expect(inputParamX.Type).To(Equal(types.F32()))
 			Expect(outputParam.Type).To(Equal(types.I32()))

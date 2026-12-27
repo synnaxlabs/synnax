@@ -17,6 +17,7 @@ import { resource } from "@/resource";
 import {
   createTestClient,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -308,8 +309,7 @@ describe("WebSocket server", async () => {
     });
 
     it("should replace the reads and writes that deploys made", async () => {
-      const [, y, cmd] = await client.channels.create([
-        { name: `websocket_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [y, cmd] = await client.channels.create([
         { name: `websocket_y_${id.create()}`, dataType: "float64", virtual: true },
         { name: `websocket_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
@@ -401,6 +401,13 @@ describe("WebSocket server", async () => {
       expect(grouped.map((r) => r.key)).toEqual([key]);
       await client.batch.send(client.groups.moveRequests([id], rackID));
       expect((await client.websocket.servers.retrieve({ key })).group).toBeUndefined();
+    });
+  });
+
+  describe("project", () => {
+    it("should move a server into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.websocket.servers, key });
     });
   });
 });

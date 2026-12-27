@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -73,11 +74,19 @@ type BackupsConfig struct {
 	//
 	// [OPTIONAL] - Defaults to vfs.Default.
 	KVFS vfs.FS
+	// Clock times the messages of a restore.
+	//
+	// [OPTIONAL] - Defaults to xtime.Real.
+	Clock xtime.Clock
 }
 
 var _ config.Config[BackupsConfig] = BackupsConfig{}
 
-var defaultBackupsConfig = BackupsConfig{FS: xfs.Default, KVFS: vfs.Default}
+var defaultBackupsConfig = BackupsConfig{
+	FS:    xfs.Default,
+	KVFS:  vfs.Default,
+	Clock: xtime.Real,
+}
 
 // Override implements config.Config.
 func (cfg BackupsConfig) Override(other BackupsConfig) BackupsConfig {
@@ -85,6 +94,7 @@ func (cfg BackupsConfig) Override(other BackupsConfig) BackupsConfig {
 	cfg.Dirname = override.String(cfg.Dirname, other.Dirname)
 	cfg.FS = override.Nil(cfg.FS, other.FS)
 	cfg.KVFS = override.Nil(cfg.KVFS, other.KVFS)
+	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	return cfg
 }
 
@@ -94,6 +104,7 @@ func (cfg BackupsConfig) Validate() error {
 	v.NotEmptyString("dirname", cfg.Dirname)
 	v.NotNil("fs", cfg.FS)
 	v.NotNil("kv_fs", cfg.KVFS)
+	v.NotNil("clock", cfg.Clock)
 	return v.Error()
 }
 

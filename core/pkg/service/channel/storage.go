@@ -83,83 +83,122 @@ func (s *Service) DataTypes(
 	return s.cfg.TS.Types(ctx, cesium.ChannelKey(key), tr)
 }
 
+// TimesWithData returns the parts of tr that storage holds samples of the channel key
+// for, in time order, with none that overlap or touch. The end of a domain, such as
+// when a device goes offline, ends a time range. It returns no time ranges for a
+// channel with no stored samples in tr.
+func (s *Service) TimesWithData(
+	ctx context.Context,
+	key Key,
+	tr telem.TimeRange,
+) ([]telem.TimeRange, error) {
+	return s.cfg.TS.TimesWithData(ctx, cesium.ChannelKey(key), tr)
+}
+
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no
-// user and that has no channel record. A clock with a record stays, also when ts holds
-// no channel for it. It deletes nothing when the lookup of the clocks or of their
-// records fails.
+// user and that nothing else holds. It deletes nothing when the lookup of the clocks or
+// of what holds them fails.
 func deleteKeys(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys Keys) error {
 	clocks, err := ts.Clocks(ctx, keys.Uint32(), telem.TimeRange{})
 	if err != nil {
 		return err
 	}
-	if clocks, err = unrecorded(ctx, db, clocks); err != nil {
+	if clocks, err = unheld(ctx, db, clocks); err != nil {
 		return err
 	}
 	return ts.Delete(slices.Concat(keys.Uint32(), clocks))
 }
 
-// unrecorded returns the keys of keys that have no channel record in db.
-func unrecorded(
+// unheld returns the clocks of clocks that no channel record in db holds, also when
+// storage has no channel for it, and that are no retired clock whose stamps
+// CopyExtraTimes still has to copy.
+func unheld(
 	ctx context.Context,
 	db *gorp.DB,
-	keys []cesium.ChannelKey,
+	clocks []cesium.ChannelKey,
 ) ([]cesium.ChannelKey, error) {
-	if len(keys) == 0 {
-		return nil, nil
+	recorded, err := recordedKeys(ctx, db, KeysFromUint32(clocks))
+	if err != nil || len(clocks) == 0 {
+		return nil, err
 	}
-	var records []Channel
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.MatchKeys[Key, *Channel](KeysFromUint32(keys)...)).
-		SkipMissingKeys(), &records).
+	var retired []RetiredClock
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *RetiredClock]().
+		Where(gorp.MatchKeys[Key, *RetiredClock](KeysFromUint32(clocks)...)).
+		SkipMissingKeys(), &retired).
 		Exec(ctx, db); err != nil {
 		return nil, err
 	}
-	recorded := set.New(KeysFromChannels(records)...)
-	return lo.Reject(keys, func(k cesium.ChannelKey, _ int) bool {
-		return recorded.Contains(Key(k))
+	for _, c := range retired {
+		if c.CopyOwed() {
+			recorded.Add(c.Key)
+		}
+	}
+	return lo.Reject(clocks, func(c cesium.ChannelKey, _ int) bool {
+		return recorded.Contains(Key(c))
 	}), nil
 }
 
-// syncRecordedClocks gives storage the key of each index channel in the table, so no
-// writer takes one as the clock of a group with no index. recordedMu orders the calls,
-// so the last read of the table wins. A failed read logs its error and leaves the set
-// as it was.
+// recordedKeys returns the keys of keys that have a channel record in db. It decodes no
+// record, so it also reads the table of a store that no Core of this version opened.
+func recordedKeys(ctx context.Context, db *gorp.DB, keys Keys) (set.Set[Key], error) {
+	recorded := make(set.Set[Key], len(keys))
+	for _, k := range keys {
+		ok, err := gorp.NewRetrieve[Key, *Channel]().
+			Where(gorp.MatchKeys[Key, *Channel](k)).
+			Exists(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			recorded.Add(k)
+		}
+	}
+	return recorded, nil
+}
+
+// syncRecordedClocks calls setRecordedClocks for the table of s. recordedMu orders the
+// calls, so the last read of the table wins. A failed read logs its error and leaves
+// the set as it was.
 func (s *Service) syncRecordedClocks(ctx context.Context) {
 	s.recordedMu.Lock()
 	defer s.recordedMu.Unlock()
 	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
-		s.cfg.L.Error("failed to read the index channels for storage", zap.Error(err))
+		s.cfg.L.Error("failed to read the time channels for storage", zap.Error(err))
 	}
 }
 
-// setRecordedClocks gives ts the storage key of each index channel in the table of db.
-// A failed read leaves the set of ts as it was.
+// setRecordedClocks gives ts the key of each stored channel in the table of db whose
+// samples can be the stamps of other channels, so no writer adds the stamps of its data
+// to one, and no delete of data takes samples of one. A failed read leaves the set of
+// ts as it was.
 func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
-	var indexes []Channel
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
-			return c.IsIndex, nil
-		})), &indexes).
+	retired, err := RetiredClocks(ctx, db)
+	if err != nil {
+		return err
+	}
+	var channels []Channel
+	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 		Exec(ctx, db); err != nil {
 		return err
 	}
-	ts.SetRecordedClocks(recordedClocks(indexes))
+	var recorded []cesium.ChannelKey
+	for _, c := range channels {
+		// A channel that timed others keeps their stamps when its data type changes.
+		if _, timed := retired[c.Key()]; recordsClock(c) || timed && isStored(c) {
+			recorded = append(recorded, cesium.ChannelKey(c.Key()))
+		}
+	}
+	ts.SetRecordedClocks(recorded)
 	return nil
 }
 
-// recordedClocks returns the storage key of each index channel of channels.
-func recordedClocks(channels []Channel) []cesium.ChannelKey {
-	keys := make([]cesium.ChannelKey, 0, len(channels))
-	for _, c := range channels {
-		if recordsClock(c) {
-			keys = append(keys, cesium.ChannelKey(c.Key()))
-		}
-	}
-	return keys
-}
+// isStored reports whether storage holds c.
+func isStored(c Channel) bool { return !c.Virtual && !c.Key().Free() }
 
-// recordsClock reports whether c is an index channel that storage holds.
-func recordsClock(c Channel) bool { return c.IsIndex && !c.Virtual && !c.Key().Free() }
+// recordsClock reports whether c is a channel of timestamps that storage holds.
+func recordsClock(c Channel) bool {
+	return c.DataType == telem.TimestampT && isStored(c)
+}
 
 // checkStorage drops the storage of each pending drop left, then raises the key
 // counters above each key that storage holds and each key in recorded, the keys of the
@@ -177,6 +216,9 @@ func (s *Service) checkStorage(ctx context.Context, recorded Keys) error {
 	}
 	stored, err := s.cfg.TS.Keys()
 	if err != nil {
+		return err
+	}
+	if err = s.forgetRetired(ctx, stored, recorded); err != nil {
 		return err
 	}
 	keys := slices.Grow(recorded, len(stored))

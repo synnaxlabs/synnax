@@ -23,7 +23,7 @@ from typing import Protocol
 import synnax as sy
 
 from common import Frame, add_connection_args, connect, parameter_store
-from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED, SCALER_ENABLED_INDEX
+from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED, SCALER_ENABLED_TIME
 
 LIMIT = 30 * sy.TimeSpan.MINUTE
 # Longer than LIMIT, so the line gives the length of a long off span.
@@ -40,9 +40,9 @@ def check(client: Core, *, now: sy.TimeStamp) -> tuple[bool, str]:
     """Whether the scaler is on or off for at most LIMIT, and a line that says so. Fails
     when the controller beat no state for BEAT_WINDOW."""
     frame = client.read(
-        sy.TimeRange(now - LOOKBACK, now), [SCALER_ENABLED_INDEX, SCALER_ENABLED]
+        sy.TimeRange(now - LOOKBACK, now), [SCALER_ENABLED_TIME, SCALER_ENABLED]
     )
-    times = frame.get(SCALER_ENABLED_INDEX) or []
+    times = frame.get(SCALER_ENABLED_TIME) or []
     states = frame.get(SCALER_ENABLED) or []
     beats = [
         (t, bool(states[i]))

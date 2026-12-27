@@ -10,11 +10,11 @@
 import { capture } from "@/index";
 
 import {
-  absoluteChip,
+  automationIcon,
   button,
-  chip,
-  lostChip,
+  controlIcon,
   openSample,
+  ownIcon,
   symbol,
   toggle,
   watchTank,
@@ -24,9 +24,9 @@ export const desktop = true;
 
 /**
  * Docs `get-started/sample-project/take-control`: take the vent valve with its control
- * chip and open it, then click Start. The Press sequence cannot close the vent valve,
- * so the pressure levels off. Close the vent valve and give it back with the chip, and
- * the test goes on.
+ * icon and open it, then click Start. The Press sequence cannot close the vent valve,
+ * so the pressure levels off. Close the vent valve and return control with the icon,
+ * and the test goes on.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -53,8 +53,8 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       1.5,
     );
     await session.hold(800);
-    await session.click(chip(vent));
-    await session.waitFor(absoluteChip(vent));
+    await session.click(controlIcon(vent));
+    await session.waitFor(ownIcon(vent));
     await session.hold(600);
     await session.click(toggle(vent));
     await session.moveTo(rest);
@@ -69,16 +69,16 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.click(toggle(vent));
     // The test runs on wall time, which outpaces the capture. A release after the
     // 10 s hold ends blocks the vent command, and the test stalls, so the cursor
-    // waits beside the chip, clear of the valve's tooltip.
-    const chipBox = await chip(vent).boundingBox();
-    if (chipBox == null) throw new Error("the vent valve has no control chip");
+    // waits beside the icon, clear of the valve's tooltip.
+    const iconBox = await controlIcon(vent).boundingBox();
+    if (iconBox == null) throw new Error("the vent valve has no control icon");
     await session.moveTo({
       x: ventBox.x - 24,
-      y: chipBox.y + chipBox.height / 2,
+      y: iconBox.y + iconBox.height / 2,
     });
     await session.waitFor(() => tank.vent === 0);
-    await session.click(chip(vent));
-    await session.waitFor(lostChip(vent));
+    await session.click(controlIcon(vent));
+    await session.waitFor(automationIcon(vent));
     session.endZoom();
     await session.moveTo(capture.PARK);
     // The test goes on: the sequence holds at 300 psi, then vents.

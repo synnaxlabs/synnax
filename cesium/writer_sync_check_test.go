@@ -115,10 +115,14 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		indexKey = cesium.ChannelKey(1)
 		dataKeys = []cesium.ChannelKey{2, 3}
 		keys     = append([]cesium.ChannelKey{indexKey}, dataKeys...)
-		types    = testutil.Types(
+		// sourceKey is a channel beside the index, whose stamps time a writer that
+		// leaves out the index.
+		sourceKey = cesium.ChannelKey(4)
+		types     = testutil.Types(
 			testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
 			testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
 			testutil.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+			testutil.Channel{Key: 4, Index: 1, DataType: telem.Int64T},
 		)
 		start = 10 * telem.SecondTS
 	)
@@ -132,21 +136,30 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		clock *cesium.Writer,
 	) *cesium.Writer {
 		GinkgoHelper()
-		group := cesium.Group{Index: indexKey, Keys: written}
+		cfg := cesium.WriterConfig{Start: start, Types: types}
 		if clock != nil {
-			group.SyncClock = clock.Sync
+			cfg.Groups = []cesium.Group{{
+				TimeOf:    sourceKey,
+				Keys:      written,
+				SyncClock: clock.Sync,
+			}}
+		} else {
+			cfg.Clock, cfg.Channels = indexKey, written
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{group},
-			Start:  start,
-			Types:  types,
-		}))
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		series := make([]telem.Series, len(written))
 		for i, k := range written {
 			series[i] = telem.NewSeriesV[int64](1, 2)
 			if k == indexKey {
 				series[i] = telem.NewSeriesSecondsTSV(10, 11)
 			}
+		}
+		if clock != nil {
+			written = append([]cesium.ChannelKey{w.Clocks()[0]}, written...)
+			series = append(
+				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
+				series...,
+			)
 		}
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(written, series), nil))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -256,7 +269,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				db *cesium.DB,
 				keys []cesium.ChannelKey,
 			) (func() error, []*cesium.Writer) {
-				index := write(ctx, db, keys[:1], nil)
+				index := write(ctx, db, []cesium.ChannelKey{indexKey, sourceKey}, nil)
 				data := write(ctx, db, keys[1:], index)
 				return func() error { return data.Sync(ctx) }, []*cesium.Writer{
 					data,
@@ -271,7 +284,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				db *cesium.DB,
 				keys []cesium.ChannelKey,
 			) (func() error, []*cesium.Writer) {
-				index := write(ctx, db, keys[:1], nil)
+				index := write(ctx, db, []cesium.ChannelKey{indexKey, sourceKey}, nil)
 				data := write(ctx, db, keys[1:], index)
 				return func() error { return data.Close(ctx) }, []*cesium.Writer{
 					data,

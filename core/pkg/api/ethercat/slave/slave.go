@@ -184,8 +184,9 @@ func (s *Service) Retrieve(
 // DispatchRequest carries an action sequence to apply to one slave.
 type DispatchRequest = actions.DispatchRequest[slave.Key, slave.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are always empty: the
+// Core broadcasts each action that it adds, such as the project of a new master, and
+// does not return it.
 type DispatchResponse = actions.DispatchResponse[slave.Action]
 
 // Dispatch applies the action sequence to the slave atomically. Subscribers to

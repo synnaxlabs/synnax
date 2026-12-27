@@ -22,8 +22,8 @@ import (
 )
 
 // checkReferences returns a validation error when the camera of c binds its path to a
-// channel that does not hold video. A path that the camera does not bind passes,
-// because a client binds it at the first deploy.
+// channel that checkVideo refuses. A path that the camera does not bind passes, because
+// a client binds it at the first deploy.
 func (s *Service) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -68,16 +68,21 @@ func streamChannel(c camera.Camera, path string) channel.Key {
 	return 0
 }
 
-// checkVideo returns a validation error when ch does not hold video.
+// checkVideo returns a validation error when ch does not hold video, or does not store
+// its samples.
 func checkVideo(ch channel.Channel) error {
-	if ch.DataType == telem.VideoT {
-		return nil
-	}
-	return validate.PathedError(
-		validate.Errorf(
+	var err error
+	switch {
+	case ch.DataType != telem.VideoT:
+		err = validate.Errorf(
 			"channel %s holds %s, but a camera needs a %s channel",
 			ch.Name, ch.DataType, telem.VideoT,
-		),
-		"path",
-	)
+		)
+	case ch.Virtual:
+		err = validate.Errorf(
+			"channel %s is virtual, but a camera needs a channel that stores its samples",
+			ch.Name,
+		)
+	}
+	return validate.PathedError(err, "path")
 }

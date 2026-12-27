@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <vector>
@@ -242,12 +243,24 @@ protected:
         return this->activation.err;
     }
 
-    /// @brief runs one supervisor pass: check(), then recover().
-    /// @returns what check() returns.
+    /// @brief runs check() and recover() as the supervisor does, until it waits.
+    /// @returns what the first check() returns.
     std::vector<slave::Health> supervise() {
         auto health = this->master->check(this->brk);
-        this->master->recover(this->brk);
+        while (this->master->recover(this->brk))
+            this->master->check(this->brk);
         return health;
+    }
+
+    /// @brief activates the master with count slaves and puts each in state.
+    void activate_slaves_in(const size_t count, const uint16_t state) {
+        for (size_t i = 0; i < count; ++i)
+            this->add_default_slave();
+        ASSERT_NIL_P(this->master->scan());
+        this->activate_master();
+        for (auto &info: this->mock->slave_infos)
+            info.state = state;
+        this->mock->written_slaves.clear();
     }
 
     /// @brief runs supervise() while a bus cycle exchanges process data.
@@ -725,6 +738,43 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheNamesOfASlaveWithUnknownModules) {
     this->add_slave(create_named_slave(1));
     this->add_slave(create_named_slave(1));
     this->mock->slave_infos[1].sdo_read_aborts = {{{0xF050, 0}, 0x06010000}};
+    this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
+    this->mock->slave_infos[1].oe_entries = {{{0x6000, 1}, {"Value", 0x0003}}};
+
+    const auto slaves = ASSERT_NIL_P(this->master->scan());
+
+    ASSERT_EQ(slaves.size(), 2);
+    ASSERT_EQ(slaves[1].properties.input_pdos.size(), 1);
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].name, "Value");
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].data_type, x::telem::INT16_T);
+}
+
+/// @brief it should share the names of a model whose slaves list the most modules that
+/// an object can hold.
+TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheNamesOnceForTheMostModules) {
+    this->add_slave(create_named_slave(1));
+    this->add_slave(create_named_slave(1));
+    const std::vector<uint32_t> modules(254, 0x1001);
+    set_modules(this->mock->slave_infos[0], modules);
+    set_modules(this->mock->slave_infos[1], modules);
+    this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
+
+    const auto slaves = ASSERT_NIL_P(this->master->scan());
+
+    ASSERT_EQ(slaves.size(), 2);
+    ASSERT_EQ(slaves[1].properties.input_pdos.size(), 1);
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].name, "Status");
+}
+
+/// @brief it should treat the modules of a slave as unknown when the slave counts more
+/// than an object can hold.
+TEST_F(SOEMMasterTest, CoEDiscoveryRefusesAModuleCountAboveTheMaximum) {
+    this->add_slave(create_named_slave(1));
+    this->add_slave(create_named_slave(1));
+    for (auto &slave: this->mock->slave_infos) {
+        set_modules(slave, std::vector<uint32_t>(255, 0x1001));
+        slave.sdo_objects[{0xF050, 0}] = 1000;
+    }
     this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
     this->mock->slave_infos[1].oe_entries = {{{0x6000, 1}, {"Value", 0x0003}}};
 
@@ -2773,6 +2823,54 @@ TEST_F(SOEMMasterTest, CheckTakesNoRecoveryStep) {
     EXPECT_EQ(this->master->check(this->brk)[0].state, slave::State::SAFE_OP);
 }
 
+/// @brief it should rebuild one slave in each call, in turn, and ask for a check after
+/// each one.
+TEST_F(SOEMMasterTest, RecoverRebuildsOneSlaveInEachCall) {
+    this->activate_slaves_in(3, EC_STATE_INIT);
+    for (const std::vector<uint16_t> &rebuilt:
+         {std::vector<uint16_t>{1}, {1, 2}, {1, 2, 3}}) {
+        this->master->check(this->brk);
+        EXPECT_TRUE(this->master->recover(this->brk));
+        EXPECT_EQ(this->mock->reconfigured_slaves, rebuilt);
+    }
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_TRUE(this->mock->written_slaves.empty());
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->written_slaves, (std::vector<uint16_t>{1, 2, 3}));
+}
+
+/// @brief it should ask each slave in SAFE-OP for OP first, and rebuild another slave
+/// only in the next call, after the caller had time to see them in OP.
+TEST_F(SOEMMasterTest, RecoverRequestsOpBeforeARebuildBlocks) {
+    this->activate_slaves_in(3, EC_STATE_SAFE_OP);
+    this->mock->slave_infos[1].state = EC_STATE_INIT;
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->written_slaves, (std::vector<uint16_t>{1, 3}));
+    EXPECT_TRUE(this->mock->reconfigured_slaves.empty());
+    const auto health = this->master->check(this->brk);
+    EXPECT_EQ(health[0].state, slave::State::OP);
+    EXPECT_EQ(health[2].state, slave::State::OP);
+    EXPECT_TRUE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->reconfigured_slaves, std::vector<uint16_t>{2});
+}
+
+/// @brief it should give each slave its step when the steps of the others fail.
+TEST_F(SOEMMasterTest, RecoverTakesTheStepOfEachSlaveWhenTheOthersFail) {
+    this->activate_slaves_in(3, EC_STATE_INIT);
+    this->mock->reset_return = 0;
+    this->supervise();
+    std::vector<uint16_t> tried;
+    for (const auto &pos: this->mock->reset_slaves | std::views::keys)
+        tried.push_back(pos);
+    EXPECT_EQ(tried, (std::vector<uint16_t>{1, 2, 3}));
+    this->mock->reset_return = 1;
+    this->supervise();
+    EXPECT_EQ(this->mock->reconfigured_slaves, (std::vector<uint16_t>{1, 2, 3}));
+}
+
 /// @brief it should report a slave in SAFE_OP with an error as faulted and acknowledge
 /// the error.
 TEST_F(SOEMMasterTest, CheckAcknowledgesSafeOpError) {
@@ -2993,6 +3091,9 @@ TEST_F(SOEMMasterTest, CheckRestoresTheReferenceClockFromTheNextDCSlave) {
     this->mock->register_values[{1, 0x0918}] = 2'000;
     this->mock->register_values[{2, 0x0918}] = 1'000'000;
     this->mock->register_values[{2, 0x0920}] = 9'000'000'000;
+    // The first pass acknowledges the error of slave 2, and the second rebuilds
+    // slave 1.
+    this->supervise_while_cycling();
     this->supervise_while_cycling();
     const std::vector<RegisterWrite> expected = {
         {.slave = 1, .address = 0x0980, .value = 0, .size = 1, .mapped = true},
