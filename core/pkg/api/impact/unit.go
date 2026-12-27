@@ -152,9 +152,9 @@ func redactUnit(ctx context.Context, err error, allowed bind.Retrievable) error 
 }
 
 // UnitPlanHandler returns the route that plans the apply of the files of its body, as
-// session.Applier.Plan plans it. The subject needs retrieve on the
-// project and on each record that the plan shows, but no right to write. A denial on a
-// record that the subject cannot retrieve names no record.
+// session.Applier.Plan plans it. The subject needs retrieve on the project and on each
+// record that the plan shows, but no right to write. A denial on a record that the
+// subject cannot retrieve names no record.
 func (s *Service) UnitPlanHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[UnitFiles, impact.UnitPlan] {
@@ -188,10 +188,10 @@ func (s *Service) UnitPlanHandler(
 var errStopFirst = errors.New("[impact] - the apply must stop records first")
 
 // UnitApplyHandler returns the route that applies the files of its body, as
-// session.Applier.Apply applies them, and returns the plan that it applied.
-// The subject needs what bind.Write checks, and what the plan route checks. When the
-// apply deletes a running task, it stops the task outside any transaction, but only
-// once a rehearsal shows that the apply would commit.
+// session.Applier.Apply applies them, and returns the plan that it applied. The subject
+// needs what bind.Write checks, and what the plan route checks. When the apply deletes
+// a running task, it stops the task outside any transaction, but only once a rehearsal
+// shows that the apply would commit.
 func (s *Service) UnitApplyHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[UnitFiles, impact.UnitPlan] {
