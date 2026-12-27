@@ -39,7 +39,7 @@ func (db *DB) UnusedStamps(
 	if err := waitForRange(ctx, db.engine, telem.TimeRange{}); err != nil {
 		return nil, err
 	}
-	uses, err := db.stampUses(clocks)
+	uses, err := stampUses(db.engine, clocks)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (db *DB) CopyUnusedStamps(
 	if err := waitForRange(ctx, db.engine, telem.TimeRange{}); err != nil {
 		return 0, err
 	}
-	uses, err := db.stampUses([]ChannelKey{clock, to})
+	uses, err := stampUses(db.engine, []ChannelKey{clock, to})
 	if err != nil {
 		return 0, err
 	}
@@ -143,17 +143,17 @@ type stampUse struct {
 
 // stampUses returns the use of each of clocks, from the durable records of every key
 // that no delete removes.
-func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
+func stampUses(e *engine, clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 	uses := make(map[ChannelKey]*stampUse, len(clocks))
 	for _, clock := range clocks {
 		uses[clock] = &stampUse{}
 	}
-	keys := db.liveKeys()
+	keys := liveKeys(e)
 	// The registered count keeps the parts that failed for mayUse.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := e.register()
+	defer e.unregister(count)
 	var failed []state.Part
-	if err := db.engine.scanSegments(
+	if err := e.scanSegments(
 		keys,
 		func(key ChannelKey, seg state.Segment) {
 			u, ok := uses[seg.Clock]
@@ -180,7 +180,7 @@ func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 		return nil, err
 	}
 	for clock, u := range uses {
-		u.unread = u.unread || len(u.stamps) > 0 && mayUse(db.engine, failed, clock, u)
+		u.unread = u.unread || len(u.stamps) > 0 && mayUse(e, failed, clock, u)
 	}
 	return uses, nil
 }

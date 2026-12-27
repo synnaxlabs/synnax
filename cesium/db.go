@@ -119,8 +119,6 @@ type DB struct {
 	engine *engine
 	// reads holds what the iterators share.
 	reads *reads
-	// scan holds a value while a call of eachRecord scans whole parts.
-	scan chan struct{}
 	// compact rewrites the segments that pass the candidate test of the state.
 	compact *compactor
 	// check gives each unchecked version 0 segment its check file and its checks.
@@ -213,7 +211,7 @@ func (db *DB) runEngine(ctx context.Context) error {
 	db.runErr = db.engine.run(ctx, background{
 		segment:       db.check.add,
 		start:         db.startWork,
-		removeDeleted: db.removeDeleted,
+		removeDeleted: func(ctx context.Context) { removeDeleted(ctx, db.engine) },
 	})
 	db.engine.keys.end()
 	return db.runErr

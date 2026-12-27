@@ -67,7 +67,7 @@ func (db *DB) DiskUsage(
 	timeRanges ...telem.TimeRange,
 ) (DiskUsage, error) {
 	db.guard.check()
-	if err := db.waitForRanges(ctx, timeRanges); err != nil {
+	if err := waitForRanges(ctx, db.engine, timeRanges); err != nil {
 		return DiskUsage{}, err
 	}
 	// The registered count keeps each old data file until the read has its size.
@@ -86,12 +86,12 @@ func (db *DB) DiskUsage(
 		users:    map[ChannelKey]set.Set[ChannelKey]{},
 		unread:   set.New[ChannelKey](),
 	}
-	recorded, others := db.recordedAmong(keys)
-	if err := db.eachRecord(ctx, recorded, c.add, c.miss); err != nil {
+	recorded, others := recordedAmong(db.engine, keys)
+	if err := db.reads.eachRecord(ctx, recorded, c.add, c.miss); err != nil {
 		return DiskUsage{}, err
 	}
-	c.clocks = db.hiddenAmong(slices.Sorted(maps.Keys(c.users)), keys)
-	if err := db.eachRecord(ctx, c.clocks, c.add, c.miss); err != nil {
+	c.clocks = hiddenAmong(db.engine, slices.Sorted(maps.Keys(c.users)), keys)
+	if err := db.reads.eachRecord(ctx, c.clocks, c.add, c.miss); err != nil {
 		return DiskUsage{}, err
 	}
 	c.addOldFiles()
@@ -272,25 +272,25 @@ func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
 }
 
 // waitForRanges returns the errors of waitForRange for each of trs, and waits once.
-func (db *DB) waitForRanges(ctx context.Context, trs []telem.TimeRange) error {
+func waitForRanges(ctx context.Context, e *engine, trs []telem.TimeRange) error {
 	for _, tr := range trs {
-		if err := db.engine.checkRange(ctx, tr); err != nil {
+		if err := e.checkRange(ctx, tr); err != nil {
 			return err
 		}
 	}
-	return waitForRange(ctx, db.engine, telem.TimeRange{})
+	return waitForRange(ctx, e, telem.TimeRange{})
 }
 
 // recordedAmong returns each of keys whose samples the records tell of, and apart from
 // them each one whose directory Open skipped or found torn. It leaves out a key that a
 // delete removes, whose records stay until Run drops them.
-func (db *DB) recordedAmong(keys []ChannelKey) (recorded, others []ChannelKey) {
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
+func recordedAmong(e *engine, keys []ChannelKey) (recorded, others []ChannelKey) {
+	e.keys.RLock()
+	defer e.keys.RUnlock()
 	for _, key := range keys {
 		switch {
-		case db.engine.deleteRunning(key):
-		case db.engine.keys.skipped.Contains(key) || db.engine.keys.torn.Contains(key):
+		case e.deleteRunning(key):
+		case e.keys.skipped.Contains(key) || e.keys.torn.Contains(key):
 			others = append(others, key)
 		default:
 			recorded = append(recorded, key)
@@ -301,22 +301,22 @@ func (db *DB) recordedAmong(keys []ChannelKey) (recorded, others []ChannelKey) {
 
 // hiddenAmong returns each of clocks, the clocks of samples, that has no channel and
 // that keys, which rise, do not hold.
-func (db *DB) hiddenAmong(clocks, keys []ChannelKey) []ChannelKey {
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
+func hiddenAmong(e *engine, clocks, keys []ChannelKey) []ChannelKey {
+	e.keys.RLock()
+	defer e.keys.RUnlock()
 	return lo.Filter(clocks, func(clock ChannelKey, _ int) bool {
 		_, asked := slices.BinarySearch(keys, clock)
-		return !asked && db.engine.keys.mayHideClock(clock)
+		return !asked && e.keys.mayHideClock(clock)
 	})
 }
 
 // liveKeys returns, in rising order, each stored key that no delete removes.
-func (db *DB) liveKeys() []ChannelKey {
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
+func liveKeys(e *engine) []ChannelKey {
+	e.keys.RLock()
+	defer e.keys.RUnlock()
 	var keys []ChannelKey
-	for key := range db.engine.state.Keys() {
-		if !db.engine.deleteRunning(key) {
+	for key := range e.state.Keys() {
+		if !e.deleteRunning(key) {
 			keys = append(keys, key)
 		}
 	}
@@ -332,22 +332,22 @@ const maxKeyReads = 64
 // with a part that it cannot read are not whole: it sends the error to the error
 // handler and calls unread with the key. One call at a time scans whole parts, and
 // another waits for it until ctx ends.
-func (db *DB) eachRecord(
+func (r *reads) eachRecord(
 	ctx context.Context,
 	keys []ChannelKey,
 	f func(key ChannelKey, seg state.Segment),
 	unread func(key ChannelKey),
 ) error {
 	if len(keys) <= maxKeyReads {
-		return readRecords(ctx, db.engine, keys, f, unread)
+		return readRecords(ctx, r.e, keys, f, unread)
 	}
 	select {
-	case db.scan <- struct{}{}:
+	case r.scan <- struct{}{}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	defer func() { <-db.scan }()
-	return db.engine.scanSegments(keys, f, func(p state.Part, chs []*state.Channel) {
+	defer func() { <-r.scan }()
+	return r.e.scanSegments(keys, f, func(p state.Part, chs []*state.Channel) {
 		for i, ch := range chs {
 			if mayHold(p, ch) {
 				unread(keys[i])

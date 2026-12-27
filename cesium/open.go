@@ -62,9 +62,8 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 			o.gcCfg.TryInterval,
 			changes.Notify,
 		),
-		scan: make(chan struct{}, 1),
 	}
-	if err = db.loadChannels(recovered); err != nil {
+	if err = loadChannels(e, o.metaCodec, recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
 	}
 	if len(db.engine.keys.deleting) > 0 {

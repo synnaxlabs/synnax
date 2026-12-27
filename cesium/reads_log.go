@@ -32,10 +32,16 @@ type reads struct {
 	// finds a segment of the key to its delete. A key that segments name again after a
 	// delete gets new Reads, so a read that opened before the delete can tell.
 	keys map[ChannelKey]clockedReads
+	// scan holds a value while a call of eachRecord scans whole parts.
+	scan chan struct{}
 }
 
 func newReads(e *engine) *reads {
-	return &reads{e: e, keys: make(map[ChannelKey]clockedReads)}
+	return &reads{
+		e:    e,
+		keys: make(map[ChannelKey]clockedReads),
+		scan: make(chan struct{}, 1),
+	}
 }
 
 // clockedReads is the Reads of a key and its home clock.
