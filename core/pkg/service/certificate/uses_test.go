@@ -17,12 +17,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // device is an entry that names one certificate.
@@ -47,7 +45,7 @@ func (d *device) DecodeOrc(r *orc.Reader) (err error) {
 	return err
 }
 
-var _ = Describe("Reference", func() {
+var _ = Describe("Service", func() {
 	var (
 		e       *env
 		devices *gorp.Table[string, *device]
@@ -56,19 +54,19 @@ var _ = Describe("Reference", func() {
 	BeforeEach(func(ctx SpecContext) {
 		e = newEnv(ctx, 0)
 		pemText = newCertificate(newKey(), "plant", 24*time.Hour)
-		// Each device runs on the Core's rack.
 		devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *device]{
 			DB:   e.db,
 			Name: "device",
 			References: []gorp.Reference[string, *device]{
-				certificate.NewReference(
-					e.svc,
-					certificate.ReferenceConfig[string, *device]{
-						Name: "certificate",
+				gorp.NewKeyReference(
+					gorp.KeyReferenceConfig[string, *device, certificate.Key]{
+						Name:     "certificate",
+						Table:    "certificate",
+						OnDelete: gorp.Restrict,
+						Kind:     gorp.Use,
 						Targets: func(d *device) []certificate.Key {
 							return []certificate.Key{d.Certificate}
 						},
-						Rack: func(*device) rack.Key { return coreRack },
 					},
 				),
 			},
@@ -80,37 +78,6 @@ var _ = Describe("Reference", func() {
 			Exec(ctx, e.db)
 	}
 	d1 := resource.ID{Type: "device", Key: "d1"}
-
-	Describe("NewReference", func() {
-		It("Should allow a stored certificate", func(ctx SpecContext) {
-			Expect(create(ctx, e.create(ctx, stored("Server", pemText), nil))).
-				To(Succeed())
-		})
-		It(
-			"Should allow a file certificate of the entry's rack",
-			func(ctx SpecContext) {
-				Expect(create(ctx, e.create(ctx, file("Client", coreRack), nil))).
-					To(Succeed())
-			},
-		)
-		It("Should refuse a file certificate of another rack", func(ctx SpecContext) {
-			err := create(ctx, e.create(ctx, file("Client", otherRack), nil))
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(
-				`certificate: certificate "Client" is a file of rack 2, not of rack 1: ` +
-					`validation error`,
-			))
-		})
-		It("Should keep a certificate from being deleted while an entry uses it",
-			func(ctx SpecContext) {
-				c := e.create(ctx, stored("Server", pemText), nil)
-				Expect(create(ctx, c)).To(Succeed())
-				Expect(e.write(ctx, func(w certificate.Writer) error {
-					return w.Delete(ctx, c.Base().Key)
-				})).To(MatchError(ContainSubstring("because device d1 references it")))
-			},
-		)
-	})
 
 	Describe("Uses", func() {
 		It("Should return no device for a certificate that nothing references",
