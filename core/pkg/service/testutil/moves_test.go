@@ -64,13 +64,15 @@ var _ = Describe("Moves", Ordered, func() {
 				ctx context.Context,
 				snap gorp.Snapshot,
 				key log.Key,
-			) (l *log.Log, err error) {
-				l = new(log.Log)
-				err = layer.Log.NewRetrieve().
+			) (*log.Log, error) {
+				var l log.Log
+				if err := layer.Log.NewRetrieve().
 					Where(log.MatchKeys(key)).
-					Entry(l).
-					Exec(ctx, snap)
-				return l, err
+					Entry(&l).
+					Exec(ctx, snap); err != nil {
+					return nil, err
+				}
+				return &l, nil
 			},
 			Location: func(l *log.Log) (*group.Key, *project.Key) {
 				return l.Group, l.Project
