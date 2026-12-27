@@ -21,10 +21,7 @@ interface Named {
 interface NameOrdered<N> {
   create(records: N[]): Promise<unknown>;
   retrieve(params: { rack: number; order: { field: "name" } }): Promise<Named[]>;
-  watch(params: {
-    rack: number;
-    order: { field: "name"; descending: boolean };
-  }): query.list.List<Named, unknown>;
+  watch(params: { rack: number; order: NameOrder }): query.list.List<Named, unknown>;
 }
 
 /**
