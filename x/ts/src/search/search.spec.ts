@@ -141,9 +141,25 @@ describe("search", () => {
     });
   });
 
+  describe("isBlank", () => {
+    it.each(["", " ", ".", " - _ "])("should be true for %j", (term) => {
+      expect(search.isBlank(term)).toBe(true);
+    });
+
+    it.each(["a", " 1.", "ox_pt"])("should be false for %j", (term) => {
+      expect(search.isBlank(term)).toBe(false);
+    });
+  });
+
   describe("matches", () => {
     it("should match any text when the term has no words", () => {
       expect(search.matches("Anything", " ")).toBe(true);
+    });
+
+    it("should not match within one edit when typos are off", () => {
+      expect(search.matches("DAQ ai12", "ai13")).toBe(true);
+      expect(search.matches("DAQ ai12", "ai13", { typos: false })).toBe(false);
+      expect(search.matches("DAQ ai12", "daq ai1", { typos: false })).toBe(true);
     });
 
     it("should match when every word of the term matches", () => {

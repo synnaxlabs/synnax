@@ -215,13 +215,18 @@ func (s *appliedMoves[K, E, A, W]) itRejectsGroups() {
 	ginkgo.It(
 		"Should reject a group of another scope",
 		func(ctx ginkgo.SpecContext) {
-			channels := group.Group{Name: "channels", Scope: resource.TypeChannel}
-			s.m.createTempGroup(ctx, &channels)
-			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(channels.Key))).
+			scope := resource.TypeChannel
+			if s.m.Resource == scope {
+				scope = resource.TypeColor
+			}
+			other := group.Group{Name: "other", Scope: scope}
+			s.m.createTempGroup(ctx, &other)
+			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(other.Key))).
 				Error().
 				To(gomega.MatchError(fmt.Sprintf(
-					"group: a %s cannot sit in a channel group: validation error",
+					"group: a %s cannot sit in a %s group: validation error",
 					s.m.Resource,
+					scope,
 				)))
 			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.BeNil())
 		},
@@ -247,6 +252,14 @@ func (s *appliedMoves[K, E, A, W]) itMovesWithGroups() {
 			})).To(gomega.Succeed())
 			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.Equal(&s.g.Key))
 			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.Equal(&dest.Key))
+		},
+	)
+	ginkgo.It(
+		"Should let a group with no "+s.noun+" in it move under any record",
+		func(ctx ginkgo.SpecContext) {
+			rack := resource.ID{Type: resource.TypeRack, Key: "1"}
+			gomega.Expect(s.m.MoveGroups(ctx, s.m.DB, []group.Key{s.g.Key}, &rack)).
+				To(gomega.Succeed())
 		},
 	)
 }

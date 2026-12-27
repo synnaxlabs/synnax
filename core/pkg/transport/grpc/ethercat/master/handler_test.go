@@ -73,8 +73,12 @@ var _ = Describe("Handler", func() {
 		}))
 		res := MustSucceed(grpcmaster.NewEtherCATMasterCreateServiceClient(conn).Exec(
 			ctx,
-			&grpcmaster.CreateRequest{Masters: []*masterpb.Master{pbMaster}},
+			&grpcmaster.CreateRequest{
+				Masters:       []*masterpb.Master{pbMaster},
+				RenameIfTaken: true,
+			},
 		))
+		Expect(received.RenameIfTaken).To(BeTrue())
 		Expect(received.Masters[0].Interface).To(Equal("eth0"))
 		Expect(res.Masters[0].Key).To(Equal(key.String()))
 	})

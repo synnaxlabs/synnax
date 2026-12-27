@@ -11,12 +11,17 @@ import { UnexpectedError, view } from "@synnaxlabs/client";
 import { View as PView } from "@synnaxlabs/pluto";
 import { useEffect, useState } from "react";
 
-import { useContext as useCtx, useSearchContext } from "@/platform/view/context";
+import {
+  useContext as useCtx,
+  useFormContext,
+  useSearchContext,
+} from "@/platform/view/context";
 
 export * from "@/platform/view/filter";
 export * from "@/platform/view/Form";
 export * from "@/platform/view/Frame";
 export * from "@/platform/view/Items";
+export { COMMANDS, SelectAllItem, SelectAllKeys } from "@/platform/view/Selection";
 export * from "@/platform/view/SortSelect";
 export * from "@/platform/view/tab";
 export * from "@/platform/view/Toolbar";
@@ -64,6 +69,12 @@ export const useField = <T extends view.Type, F extends keyof Of<T> & string>(
 
 /** Returns the search term of the enclosing frame, which changes on each key. */
 export const useSearch = () => useSearchContext("View.useSearch");
+
+/**
+ * @returns a function that takes an item out of the selection of the enclosing form. An
+ * explorer calls it for a deleted item, so that no count or menu holds it.
+ */
+export const useDeselect = () => useFormContext("View.useDeselect").deselect;
 
 /**
  * Shows in the search field of the enclosing frame that the open view reads the records

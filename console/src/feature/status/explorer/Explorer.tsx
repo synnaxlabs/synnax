@@ -11,7 +11,7 @@ import { status, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Flux } from "@synnaxlabs/pluto";
+import { Access, Flux, Status as PStatus } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import { useState } from "react";
 
@@ -41,6 +41,11 @@ export const Explorer: Panel.Content = () => (
     <Internal />
   </View.Frame>
 );
+
+const DeselectDeleted = (): null => {
+  PStatus.useDeleteSynchronizer(View.useDeselect());
+  return null;
+};
 
 const Internal = () => {
   const [where, setWhere] = useState(View.useInitialView("status").where);
@@ -78,6 +83,7 @@ const Internal = () => {
         )}
       </View.Toolbar>
       <View.Items contextMenu={List.contextMenu}>{item}</View.Items>
+      <DeselectDeleted />
     </View.Form>
   );
 };

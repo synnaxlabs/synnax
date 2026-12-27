@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
@@ -107,6 +108,9 @@ type Input struct {
 	// Description is the description of the output to make. Set it only when the output
 	// of Calculation is 0.
 	Description string `json:"description" msgpack:"description"`
+	// Project is the project to place the made output in, or nil for the project of
+	// Group. Set it only when the output of Calculation is 0.
+	Project *project.Key `json:"project" msgpack:"project"`
 }
 
 // CreateRequest holds the calculations to create.
@@ -170,6 +174,7 @@ func (s *Service) Create(
 					Name:        in.Name,
 					Group:       in.Group,
 					Description: in.Description,
+					Project:     in.Project,
 				},
 			)
 		case in.Name != "":
@@ -178,6 +183,8 @@ func (s *Service) Create(
 			err = madeOutputError("group")
 		case in.Description != "":
 			err = madeOutputError("description")
+		case in.Project != nil:
+			err = madeOutputError("project")
 		default:
 			err = w.Create(ctx, &c)
 		}

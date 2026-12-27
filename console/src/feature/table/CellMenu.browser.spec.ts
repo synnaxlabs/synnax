@@ -14,6 +14,7 @@ import {
   project as clientProject,
   table,
 } from "@synnaxlabs/client";
+import { createPanelProject } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
@@ -261,6 +262,32 @@ describe("Table cell menu", () => {
         const [plot] = await client.linePlots.retrieve({ searchTerm: name });
         expect(plot?.name).toBe(name);
         expect(plot?.channels.y1).toEqual([number.key]);
+      });
+    });
+
+    it("should plot a channel of another project in that project", async () => {
+      const name = uniqueName("Heaters");
+      const other = await createPanelProject(client);
+      const { key: channel } = await client.channels.create({
+        name: uniqueName("table_menu"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        project: other,
+      });
+      const { open, choose, store } = await renderMenu(["a"], {
+        project: other,
+        ...createGrid({
+          a: { config: { ...PTable.Cell.defaultConfig("readout"), channel } },
+        }),
+        name,
+      });
+      store.dispatch(Session.Project.select(await project()));
+      await open("a");
+      await choose("Open line plot");
+      await waitFor(async () => {
+        const [plot] = await client.linePlots.retrieve({ searchTerm: name });
+        expect(plot?.project).toBe(other);
+        expect(plot?.channels.y1).toEqual([channel]);
       });
     });
 

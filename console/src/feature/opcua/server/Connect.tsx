@@ -212,7 +212,6 @@ const Connect = ({
                 path={path.connection.endpoint}
                 label="Endpoint"
                 padHelpText={false}
-                inputProps={ENDPOINT_INPUT_PROPS}
               />
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
               <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
@@ -278,7 +277,7 @@ const AUTH_DEFAULTS: Record<AuthType, opcua.server.Auth> = {
 
 /** Picks how the Driver logs in, with the fields of that login beside it. */
 const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || DEVICE_NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
   return (
     <>
@@ -363,8 +362,7 @@ const HEADER = ["Device", "Connect", "OPC UA server"];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;
-
-const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;
