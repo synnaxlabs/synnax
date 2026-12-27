@@ -33,18 +33,18 @@ const (
 	// maxAge is the most time from when a byte leaves the other Core until a Conn hands
 	// it over.
 	maxAge = time.Second
-	// beatInterval is the time between two beats of an idle Conn. A reader must count
-	// it as part of the age of a byte.
-	beatInterval = 50 * time.Millisecond
-	// maxTransit is the most data that a Conn sends before the other Core proves that
-	// it took some. Data that waits on a full line ages like data on a cut one.
-	maxTransit = 128 << 10
 	// maxFrame is the most data in one frame.
 	maxFrame = 32 << 10
 	// headSize is the size of the kind and the length in front of each frame.
 	headSize = 5
 	// beatSize is the size of a beat: when it left, and how much data left before it.
 	beatSize = 16
+)
+
+// MaxTransit and BeatInterval are variables on this branch only, to measure them.
+var (
+	MaxTransit   = 128 << 10
+	BeatInterval = 50 * time.Millisecond
 )
 
 // The kinds of a frame.
@@ -256,7 +256,7 @@ func (c *Conn) Write(p []byte) (n int, err error) {
 func (c *Conn) waitForRoom(n int) error {
 	c.transit.Lock()
 	defer c.transit.Unlock()
-	for c.transit.sent-c.transit.taken+uint64(n) > maxTransit {
+	for c.transit.sent-c.transit.taken+uint64(n) > MaxTransit {
 		if c.hasEnded() {
 			return c.cause
 		}
@@ -309,7 +309,7 @@ func (c *Conn) write(frames []byte) error {
 
 // beat sends the beats of an idle connection and returns those of the other side.
 func (c *Conn) beat() {
-	ticker := time.NewTicker(beatInterval)
+	ticker := time.NewTicker(BeatInterval)
 	defer ticker.Stop()
 	err := c.writeBeat()
 	for isReady := false; err == nil; {

@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -391,4 +392,140 @@ var _ = Describe("Conn", func() {
 		dialed, _, l := open(ctx, conn.DialConfig{})
 		Expect(dialed.NetConn().RemoteAddr()).To(Equal(l.Addr()))
 	})
+
+	// measure sends data as fast as the Conn takes it, prints what came out of it, and
+	// tells whether the Conn lived.
+	measure := func(
+		ctx context.Context,
+		name string,
+		isFull, isFullBothWays bool,
+		during func(*line),
+		setUp func(*line),
+	) {
+		GinkgoHelper()
+		dialed, accepted, l := open(ctx, conn.DialConfig{})
+		setUp(l)
+		const size = 4096
+		type result struct {
+			ages []time.Duration
+			err  error
+		}
+		results := make(chan result, 2)
+		var routines sync.WaitGroup
+		carry := func(from, to *conn.Conn, every time.Duration) {
+			routines.Go(func() { sendTimes(from, size, every) })
+			routines.Go(func() {
+				ages, err := receiveAges(to, size)
+				results <- result{ages: ages, err: err}
+			})
+		}
+		every := 20 * time.Millisecond
+		if isFull {
+			every = 0
+		}
+		carry(dialed, accepted, every)
+		if isFullBothWays {
+			carry(accepted, dialed, 0)
+		}
+		start := time.Now()
+		ended := make(chan time.Duration, 1)
+		routines.Go(func() {
+			// The spec prints the cause below.
+			if err := dialed.Wait(); err != nil {
+				ended <- time.Since(start)
+			}
+		})
+		during(l)
+		lived, isCut := time.Since(start), false
+		select {
+		case lived = <-ended:
+			isCut = true
+		default:
+		}
+		Expect(dialed.Close()).To(Succeed())
+		routines.Wait()
+		close(results)
+		for r := range results {
+			if len(r.ages) == 0 {
+				GinkgoWriter.Printf("RESULT %s: nothing came\n", name)
+				continue
+			}
+			sorted := slices.Sorted(slices.Values(r.ages))
+			GinkgoWriter.Printf(
+				"RESULT %s: cut %v after %.1fs, %.2f MB/s, age p50 %v p99 %v max %v\n",
+				name, isCut, lived.Seconds(),
+				float64(len(sorted)*size)/1e6/lived.Seconds(),
+				sorted[len(sorted)/2].Round(time.Millisecond),
+				sorted[len(sorted)*99/100].Round(time.Millisecond),
+				sorted[len(sorted)-1].Round(time.Millisecond),
+			)
+		}
+	}
+	const megabit = 1e6 / 8
+
+	DescribeTable("measures the limit",
+		func(ctx SpecContext, kib int, before, after int64, isFullBothWays bool) {
+			conn.MaxTransit = kib << 10
+			DeferCleanup(func() { conn.MaxTransit = 128 << 10 })
+			measure(ctx, fmt.Sprintf(
+				"%d KiB, %d then %d Mbit/s, both ways %v",
+				kib, before, after, isFullBothWays,
+			), true, isFullBothWays, func(l *line) {
+				time.Sleep(6 * time.Second)
+				l.rate.Store(after * megabit)
+				time.Sleep(6 * time.Second)
+			}, func(l *line) {
+				l.rate.Store(before * megabit)
+				l.delay.Store(int64(50 * time.Millisecond))
+			})
+		},
+		func() []TableEntry {
+			var entries []TableEntry
+			for _, kib := range []int{64, 96, 128, 256} {
+				for _, rates := range [][2]int64{{2, 2}, {10, 2}, {10, 10}, {100, 100}} {
+					for _, isBoth := range []bool{false, true} {
+						entries = append(entries, Entry(
+							fmt.Sprint(kib, " KiB ", rates, " both ", isBoth),
+							kib, rates[0], rates[1], isBoth,
+						))
+					}
+				}
+			}
+			return entries
+		}(),
+	)
+
+	DescribeTable("measures the beat",
+		func(ctx SpecContext, beat, spike time.Duration, isFull bool) {
+			conn.BeatInterval = beat
+			DeferCleanup(func() { conn.BeatInterval = 50 * time.Millisecond })
+			measure(ctx, fmt.Sprintf(
+				"beat %v, a stop of %v each second, full %v", beat, spike, isFull,
+			), isFull, false, func(l *line) {
+				for range 6 {
+					time.Sleep(time.Second)
+					l.isHeld.Store(true)
+					time.Sleep(spike)
+					l.isHeld.Store(false)
+				}
+			}, func(l *line) {
+				l.rate.Store(10 * megabit)
+				l.delay.Store(int64(50 * time.Millisecond))
+			})
+		},
+		func() []TableEntry {
+			var entries []TableEntry
+			for _, beat := range []time.Duration{50, 100, 200} {
+				for _, spike := range []time.Duration{300, 500, 650, 800} {
+					for _, isFull := range []bool{false, true} {
+						entries = append(entries, Entry(
+							fmt.Sprint(beat, " ms, stop ", spike, " ms, full ", isFull),
+							beat*time.Millisecond, spike*time.Millisecond, isFull,
+						))
+					}
+				}
+			}
+			return entries
+		}(),
+	)
 })
