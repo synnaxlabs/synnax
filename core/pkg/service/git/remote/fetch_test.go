@@ -68,10 +68,10 @@ var _ = Describe("Run", func() {
 		repository = testutil.NewRepository()
 	})
 
-	// files returns the files of the commit that the branch of the Core holds.
-	files := func(ctx context.Context, branch string) (map[string]string, error) {
+	// files returns the files of the commit that the main branch of the Core holds.
+	files := func(ctx context.Context) (map[string]string, error) {
 		r := e.git.NewReader(e.db)
-		head, err := r.Head(ctx, branch)
+		head, err := r.Head(ctx, "main")
 		if err != nil {
 			return nil, err
 		}
@@ -95,7 +95,7 @@ var _ = Describe("Run", func() {
 			Expect(s.Variant).To(Equal(status.VariantSuccess))
 			Expect(s.Name).To(Equal(r.URL))
 			Expect(remoteHead(ctx, "main")()).To(Equal(first))
-			Expect(files(ctx, "main")).To(Equal(map[string]string{
+			Expect(files(ctx)).To(Equal(map[string]string{
 				"channels.json":             "{}",
 				"projects/rig/project.json": `{"name": "Rig"}`,
 			}))
@@ -103,7 +103,7 @@ var _ = Describe("Run", func() {
 			second := repository.Commit(map[string]string{"channels.json": "[]"})
 			e.tick()
 			Eventually(remoteHead(ctx, "main")).Should(Equal(second))
-			Expect(files(ctx, "main")).
+			Expect(files(ctx)).
 				To(HaveKeyWithValue("channels.json", "[]"))
 			Expect(MustSucceed(e.git.NewReader(e.db).Retrieve(ctx, second)).Parents).
 				To(Equal([]git.Hash{first}))
@@ -159,7 +159,7 @@ var _ = Describe("Run", func() {
 		other := repository.Commit(map[string]string{"channels.json": "[2]"})
 		e.tick()
 		Eventually(remoteHead(ctx, "main")).Should(Equal(other))
-		Expect(files(ctx, "main")).To(Equal(map[string]string{"channels.json": "[2]"}))
+		Expect(files(ctx)).To(Equal(map[string]string{"channels.json": "[2]"}))
 	})
 
 	It("Should follow a branch back to an older commit", func(ctx SpecContext) {
@@ -172,7 +172,7 @@ var _ = Describe("Run", func() {
 		repository.Git(nil, "update-ref", "refs/heads/main", older)
 		e.tick()
 		Eventually(remoteHead(ctx, "main")).Should(Equal(older))
-		Expect(files(ctx, "main")).To(Equal(map[string]string{"channels.json": "{}"}))
+		Expect(files(ctx)).To(Equal(map[string]string{"channels.json": "{}"}))
 	})
 
 	It("Should wait for the first commit of a repository", func(ctx SpecContext) {
@@ -206,7 +206,7 @@ var _ = Describe("Run", func() {
 		r := e.create(ctx, e.viaToken(ctx, repository.ServeHTTPS(nil)))
 		StartRun(e.svc.Run)
 		e.expectStatus(ctx, r.Key, "Fetched main")
-		Expect(files(ctx, "main")).To(Equal(many))
+		Expect(files(ctx)).To(Equal(many))
 	})
 
 	It("Should start again when the remote changes during a download", func(
@@ -298,10 +298,9 @@ var _ = Describe("Run", func() {
 							}
 							MustSucceed(io.Copy(io.Discard, r.Body))
 							data := MustSucceed(io.ReadAll(repository.Pack(*held...)))
-							_, err := fmt.Fprintf(
+							MustSucceed(fmt.Fprintf(
 								w, "0008NAK\n%04x\x01%s0000", len(data)+5, data,
-							)
-							Expect(err).ToNot(HaveOccurred())
+							))
 						},
 					)
 				},
@@ -317,13 +316,13 @@ var _ = Describe("Run", func() {
 			Expect(e.expectStatus(ctx, r.Key, "Failed to fetch main").Description).
 				To(ContainSubstring(description))
 			Expect(remoteHead(ctx, "main")()).To(Equal(first))
-			Expect(files(ctx, "main")).
+			Expect(files(ctx)).
 				To(Equal(map[string]string{"channels.json": "{}"}))
 
 			revisions.Store(nil)
 			e.tick()
 			Eventually(remoteHead(ctx, "main")).Should(Equal(second))
-			Expect(files(ctx, "main")).To(HaveLen(2))
+			Expect(files(ctx)).To(HaveLen(2))
 		},
 		Entry("a file", func(head string) []string {
 			return []string{head, "^" + head + ":projects/rig/project.json"}
@@ -393,7 +392,7 @@ var _ = Describe("Run", func() {
 		},
 		Entry("a refused token", func(ctx context.Context) remote.Remote {
 			r := e.viaToken(ctx, repository.ServeHTTPS(nil))
-			auth := r.Auth.Variant.(remote.TokenAuth)
+			auth := tokenOf(r)
 			auth.Token = e.secret(ctx, "wrong")
 			r.Auth.Variant = auth
 			return r
@@ -452,7 +451,7 @@ var _ = Describe("Run", func() {
 			ctx context.Context,
 		) remote.Remote {
 			r := e.viaToken(ctx, repository.ServeHTTPS(nil))
-			auth := r.Auth.Variant.(remote.TokenAuth)
+			auth := tokenOf(r)
 			auth.TLS = systemRoots
 			r.Auth.Variant = auth
 			return r
@@ -480,7 +479,7 @@ var _ = Describe("Run", func() {
 	It("Should end an error status when the fetch works again", func(ctx SpecContext) {
 		repository.Commit(map[string]string{"channels.json": "{}"})
 		r := e.viaToken(ctx, repository.ServeHTTPS(nil))
-		auth := r.Auth.Variant.(remote.TokenAuth)
+		auth := tokenOf(r)
 		right := auth.Token
 		auth.Token = e.secret(ctx, "wrong")
 		r.Auth.Variant = auth

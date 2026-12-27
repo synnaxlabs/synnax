@@ -65,8 +65,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type (
 	// CreateRequest carries the remote to create.
 	CreateRequest struct {
-		// Remotes holds one remote: a Core follows one repository. A nil key mints a new
-		// one.
+		// Remotes holds one remote, since a Core follows one repository. A nil key
+		// mints a new one.
 		Remotes []remote.Remote `json:"remotes" msgpack:"remotes"`
 	}
 	// CreateResponse carries the created remote with its key.

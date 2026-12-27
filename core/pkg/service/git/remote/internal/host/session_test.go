@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const patience = 30 * time.Second
+var patient = host.Dialer{Silence: 30 * time.Second}
 
 var password = host.Password{Username: testutil.Username, Password: testutil.Password}
 
@@ -47,8 +47,8 @@ func download(
 	return pack, binary.BigEndian.Uint32(pack[8:12])
 }
 
-func newClient(s testutil.HTTPS, silence time.Duration) *http.Client {
-	c := host.NewClient(&tls.Config{RootCAs: s.Roots()}, silence)
+func newClient(s testutil.HTTPS, d host.Dialer) *http.Client {
+	c := host.NewClient(&tls.Config{RootCAs: s.Roots()}, d)
 	DeferCleanup(c.CloseIdleConnections)
 	return c
 }
@@ -60,7 +60,7 @@ var _ = Describe("Session", func() {
 	type open = func(ctx context.Context) (*host.Session, error)
 	overHTTPS := func() open {
 		s := repository.ServeHTTPS(nil)
-		c := newClient(s, patience)
+		c := newClient(s, patient)
 		return func(ctx context.Context) (*host.Session, error) {
 			return host.OpenHTTPS(ctx, c, s.Repository(), password)
 		}
@@ -73,7 +73,7 @@ var _ = Describe("Session", func() {
 				ctx,
 				s.Repository(),
 				host.Key{Private: private, Host: s.HostKey},
-				patience,
+				patient,
 			)
 		}
 	}
@@ -136,7 +136,7 @@ var _ = Describe("Session", func() {
 	Describe("OpenHTTPS", func() {
 		It("Should tell a refused credential", func(ctx SpecContext) {
 			s := repository.ServeHTTPS(nil)
-			Expect(host.OpenHTTPS(ctx, newClient(s, patience), s.Repository(),
+			Expect(host.OpenHTTPS(ctx, newClient(s, patient), s.Repository(),
 				host.Password{Username: "rig", Password: "wrong"},
 			)).Error().To(SatisfyAll(
 				MatchError(host.ErrCredential),
@@ -146,14 +146,14 @@ var _ = Describe("Session", func() {
 
 		It("Should tell a repository that is not there", func(ctx SpecContext) {
 			s := repository.ServeHTTPS(nil)
-			Expect(host.OpenHTTPS(ctx, newClient(s, patience),
+			Expect(host.OpenHTTPS(ctx, newClient(s, patient),
 				MustSucceed(url.Parse(s.URL+"/fridge/other.git")), password,
 			)).Error().To(MatchError(host.ErrRepository))
 		})
 
 		It("Should refuse a server that it does not trust", func(ctx SpecContext) {
 			s := repository.ServeHTTPS(nil)
-			c := host.NewClient(&tls.Config{}, patience)
+			c := host.NewClient(&tls.Config{}, patient)
 			DeferCleanup(c.CloseIdleConnections)
 			Expect(host.OpenHTTPS(ctx, c, s.Repository(), password)).
 				Error().To(MatchError(host.ErrCertificate))
@@ -168,7 +168,7 @@ var _ = Describe("Session", func() {
 				Time: func() time.Time {
 					return s.Certificate().NotAfter.Add(time.Hour)
 				},
-			}, patience)
+			}, patient)
 			DeferCleanup(c.CloseIdleConnections)
 			Expect(host.OpenHTTPS(ctx, c, s.Repository(), password)).
 				Error().To(SatisfyAll(
@@ -193,7 +193,7 @@ var _ = Describe("Session", func() {
 				})
 				return mux
 			})
-			session := MustOpen(host.OpenHTTPS(ctx, newClient(s, patience),
+			session := MustOpen(host.OpenHTTPS(ctx, newClient(s, patient),
 				MustSucceed(url.Parse(s.URL+"/fridge/rig")), password,
 			))
 			_, objects := download(ctx, session, hash)
@@ -214,7 +214,7 @@ var _ = Describe("Session", func() {
 				)
 			})
 			Expect(
-				host.OpenHTTPS(ctx, newClient(s, patience), s.Repository(), password),
+				host.OpenHTTPS(ctx, newClient(s, patient), s.Repository(), password),
 			).
 				Error().
 				To(SatisfyAll(
@@ -240,8 +240,14 @@ var _ = Describe("Session", func() {
 					<-r.Context().Done()
 				})
 			})
-			session := MustOpen(host.OpenHTTPS(ctx, newClient(s, 200*time.Millisecond),
-				s.Repository(), password))
+			session := MustOpen(
+				host.OpenHTTPS(
+					ctx,
+					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
+					s.Repository(),
+					password,
+				),
+			)
 			r := DeferClose(MustSucceed(session.Pack(ctx, hash, nil)))
 			Expect(io.Copy(io.Discard, r)).Error().To(MatchError(host.ErrSilent))
 		})
@@ -263,7 +269,7 @@ var _ = Describe("Session", func() {
 				})
 				session := MustOpen(host.OpenHTTPS(
 					ctx,
-					newClient(s, 200*time.Millisecond),
+					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
 					s.Repository(),
 					password,
 				))
@@ -316,7 +322,7 @@ var _ = Describe("Session", func() {
 			s := repository.ServeSSH(public, nil)
 			other, _ := testutil.NewKeyPair()
 			Expect(host.OpenSSH(ctx, s.Repository(),
-				host.Key{Private: other, Host: s.HostKey}, patience,
+				host.Key{Private: other, Host: s.HostKey}, patient,
 			)).Error().To(MatchError(host.ErrCredential))
 		})
 
@@ -325,7 +331,7 @@ var _ = Describe("Session", func() {
 			s := repository.ServeSSH(public, nil)
 			_, other := testutil.NewKeyPair()
 			Expect(host.OpenSSH(ctx, s.Repository(),
-				host.Key{Private: private, Host: other}, patience,
+				host.Key{Private: private, Host: other}, patient,
 			)).Error().To(MatchError(host.ErrHostKey))
 		})
 
@@ -335,7 +341,7 @@ var _ = Describe("Session", func() {
 			address := s.Repository()
 			address.Path = "/fridge/other.git"
 			Expect(host.OpenSSH(ctx, address,
-				host.Key{Private: private, Host: s.HostKey}, patience,
+				host.Key{Private: private, Host: s.HostKey}, patient,
 			)).Error().To(SatisfyAll(
 				MatchError(host.ErrRepository),
 				MatchError(ContainSubstring("does not appear to be a git repository")),
@@ -352,7 +358,8 @@ var _ = Describe("Session", func() {
 					)
 				})
 				session, err := host.OpenSSH(ctx, s.Repository(),
-					host.Key{Private: private, Host: s.HostKey}, 200*time.Millisecond)
+					host.Key{Private: private, Host: s.HostKey},
+					host.Dialer{Silence: 200 * time.Millisecond})
 				if err == nil {
 					DeferClose(session)
 					var pack io.ReadCloser
@@ -371,7 +378,7 @@ var _ = Describe("Session", func() {
 			_, public := testutil.NewKeyPair()
 			s := repository.ServeSSH(public, nil)
 			Expect(host.OpenSSH(ctx, s.Repository(),
-				host.Key{Private: []byte("correct-horse"), Host: s.HostKey}, patience,
+				host.Key{Private: []byte("correct-horse"), Host: s.HostKey}, patient,
 			)).Error().To(SatisfyAll(
 				MatchError(host.ErrCredential),
 				MatchError(Not(ContainSubstring("correct-horse"))),
@@ -387,33 +394,35 @@ var _ = Describe("Session", func() {
 			DeferClose(l)
 		})
 		private, public := testutil.NewKeyPair()
-		viaHTTPS := func(ctx context.Context, silence time.Duration) error {
-			c := host.NewClient(&tls.Config{}, silence)
+		viaHTTPS := func(ctx context.Context, d host.Dialer) error {
+			GinkgoHelper()
+			c := host.NewClient(&tls.Config{}, d)
 			defer c.CloseIdleConnections()
 			_, err := host.OpenHTTPS(ctx, c,
 				MustSucceed(url.Parse("https://"+address+testutil.Path)), password)
 			return err
 		}
-		viaSSH := func(ctx context.Context, silence time.Duration) error {
+		viaSSH := func(ctx context.Context, d host.Dialer) error {
+			GinkgoHelper()
 			_, err := host.OpenSSH(ctx,
 				MustSucceed(url.Parse("ssh://git@"+address+testutil.Path)),
-				host.Key{Private: private, Host: public}, silence)
+				host.Key{Private: private, Host: public}, d)
 			return err
 		}
 
 		DescribeTable("Should fail after the time of silence",
 			func(
 				ctx SpecContext,
-				connect func(context.Context, time.Duration) error,
+				connect func(context.Context, host.Dialer) error,
 			) {
-				err := connect(ctx, 100*time.Millisecond)
+				quick := host.Dialer{Silence: 100 * time.Millisecond}
+				err := connect(ctx, quick)
 				Expect(err).To(SatisfyAll(
 					MatchError(host.ErrSilent),
 					MatchError(ContainSubstring(address)),
 				))
 				// Each connection has another port, which the text must not hold.
-				Expect(connect(ctx, 100*time.Millisecond)).
-					To(MatchError(err.Error()))
+				Expect(connect(ctx, quick)).To(MatchError(err.Error()))
 			},
 			Entry("over HTTPS", viaHTTPS),
 			Entry("over SSH", viaSSH),
@@ -422,11 +431,11 @@ var _ = Describe("Session", func() {
 		DescribeTable("Should stop with its context",
 			func(
 				ctx SpecContext,
-				connect func(context.Context, time.Duration) error,
+				connect func(context.Context, host.Dialer) error,
 			) {
 				stopped, stop := context.WithTimeout(ctx, 100*time.Millisecond)
 				defer stop()
-				Expect(connect(stopped, patience)).
+				Expect(connect(stopped, patient)).
 					To(MatchError(context.DeadlineExceeded))
 			},
 			Entry("over HTTPS", viaHTTPS),
@@ -440,9 +449,8 @@ var _ = Describe("Session", func() {
 		closed := MustSucceed(net.ListenPacket("udp", "127.0.0.1:0"))
 		server := closed.LocalAddr().String()
 		Expect(closed.Close()).To(Succeed())
-		original := net.DefaultResolver
-		DeferCleanup(func() { net.DefaultResolver = original })
-		net.DefaultResolver = &net.Resolver{
+		d := patient
+		d.Resolver = &net.Resolver{
 			PreferGo: true,
 			Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "udp", server)
@@ -452,7 +460,7 @@ var _ = Describe("Session", func() {
 		repository := MustSucceed(url.Parse("ssh://git@git.example.com/fridge/rig.git"))
 		connect := func() error {
 			_, err := host.OpenSSH(ctx, repository,
-				host.Key{Private: private, Host: public}, patience)
+				host.Key{Private: private, Host: public}, d)
 			return err
 		}
 		err := connect()

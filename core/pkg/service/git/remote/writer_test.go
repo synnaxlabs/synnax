@@ -244,7 +244,7 @@ var _ = Describe("Writer", func() {
 					Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 						return e.secrets.NewWriter(tx).Create(ctx, &s, nil)
 					})).To(Succeed())
-					auth := r.Auth.Variant.(remote.TokenAuth)
+					auth := tokenOf(*r)
 					auth.Token = s.Base().Key
 					r.Auth.Variant = auth
 				},
@@ -260,7 +260,7 @@ var _ = Describe("Writer", func() {
 					Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 						return e.certs.NewWriter(tx).Create(ctx, &c, nil)
 					})).To(Succeed())
-					auth := r.Auth.Variant.(remote.TokenAuth)
+					auth := tokenOf(*r)
 					auth.ServerTrust = tls.ServerTrust{
 						Variant: tls.CertificateAuthorityServerTrust{
 							Certificate: c.Base().Key,
@@ -272,11 +272,12 @@ var _ = Describe("Writer", func() {
 			Entry("a client certificate with no key", "auth.client_certificate",
 				"certificate has no private key",
 				func(ctx context.Context, r *remote.Remote) {
-					trusted := e.trust(ctx, testutil.NewRepository().ServeHTTPS(nil)).
-						ServerTrust.Variant.(tls.CertificateAuthorityServerTrust)
+					authority := authorityOf(
+						e.trust(ctx, testutil.NewRepository().ServeHTTPS(nil)),
+					)
 					t := systemRoots
-					t.ClientCertificate = &trusted.Certificate
-					auth := r.Auth.Variant.(remote.TokenAuth)
+					t.ClientCertificate = &authority
+					auth := tokenOf(*r)
 					auth.TLS = t
 					r.Auth.Variant = auth
 				},
@@ -354,16 +355,15 @@ var _ = Describe("Writer", func() {
 			r := newToken(ctx)
 			s := testutil.NewRepository().ServeHTTPS(nil)
 			trust := e.trust(ctx, s)
-			auth := r.Auth.Variant.(remote.TokenAuth)
+			auth := tokenOf(r)
 			auth.TLS = trust
 			r.Auth.Variant = auth
 			e.create(ctx, r)
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 				return e.secrets.NewWriter(tx).Delete(ctx, auth.Token)
 			})).To(MatchError(ContainSubstring("because git_remote")))
-			ca := trust.ServerTrust.Variant.(tls.CertificateAuthorityServerTrust)
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return e.certs.NewWriter(tx).Delete(ctx, ca.Certificate)
+				return e.certs.NewWriter(tx).Delete(ctx, authorityOf(trust))
 			})).To(MatchError(ContainSubstring("because git_remote")))
 		})
 	})

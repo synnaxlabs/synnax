@@ -11,7 +11,7 @@ import { id, uuid } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { git } from "@/git";
-import { NotFoundError, ValidationError } from "@/index";
+import { NotFoundError, PathError } from "@/index";
 import { query } from "@/query";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
@@ -113,7 +113,7 @@ describe("git.remote.Client", () => {
           key,
           git.remote.set({ path: ["branch"], value: "stand..3" }),
         ),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow(PathError);
       expect((await client.git.remotes.retrieve(key)).branch).toBe("main");
     });
 

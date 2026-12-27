@@ -37,7 +37,7 @@ func serveAPI(mux *http.ServeMux) (*url.URL, *http.Client) {
 	s := httptest.NewTLSServer(mux)
 	DeferCleanup(s.Close)
 	served := testutil.HTTPS{Server: s}
-	return served.Repository(), newClient(served, patience)
+	return served.Repository(), newClient(served, patient)
 }
 
 func answer(w http.ResponseWriter, status int, body any) {
@@ -149,8 +149,7 @@ var _ = Describe("API", func() {
 	Describe("ParseGitHubPath", func() {
 		DescribeTable("Should give the owner and the name",
 			func(path string) {
-				owner, name, err := host.ParseGitHubPath(path)
-				Expect(err).ToNot(HaveOccurred())
+				owner, name := MustSucceed2(host.ParseGitHubPath(path))
 				Expect(owner).To(Equal("fridge"))
 				Expect(name).To(Equal("rig"))
 			},
@@ -179,7 +178,7 @@ var _ = Describe("API", func() {
 					w http.ResponseWriter, r *http.Request,
 				) {
 					defer GinkgoRecover()
-					Expect(r.Header.Get("PRIVATE-TOKEN")).To(Equal("glpat-fridge"))
+					Expect(r.Header.Get("Private-Token")).To(Equal("glpat-fridge"))
 					answer(w, http.StatusOK, body)
 				})
 				repository, client := serveAPI(mux)

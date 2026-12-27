@@ -116,7 +116,7 @@ func (f *fetcher) connect(
 			ctx,
 			t.url,
 			host.Key{Private: t.secret, Host: auth.HostKey},
-			f.cfg.Silence,
+			host.Dialer{Silence: f.cfg.Silence},
 		)
 	case GithubAppAuth:
 		token, err := f.appToken(ctx, client, t, auth.ClientID)

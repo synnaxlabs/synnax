@@ -15,7 +15,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
@@ -31,17 +30,17 @@ const maxRedirects = 5
 var ErrRedirect = errors.New("the host redirects to another address")
 
 // NewClient returns an HTTP client for one host, which it trusts as cfg says. The
-// client uses the proxy of the environment, follows a redirect of a GET only inside the
-// origin of the first request, and fails with ErrSilent when the host is silent for the
-// given time. The caller closes its idle connections.
-func NewClient(cfg *tls.Config, silence time.Duration) *http.Client {
+// client connects with d, uses the proxy of the environment, and follows a redirect of
+// a GET only inside the origin of the first request. It fails with ErrSilent when the
+// host is silent for too long. The caller closes its idle connections.
+func NewClient(cfg *tls.Config, d Dialer) *http.Client {
 	return &http.Client{
 		CheckRedirect: checkRedirect,
 		Transport: &http.Transport{
 			Proxy:           http.ProxyFromEnvironment,
 			TLSClientConfig: cfg,
 			DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-				return dial(ctx, silence, address)
+				return d.dial(ctx, address)
 			},
 		},
 	}
