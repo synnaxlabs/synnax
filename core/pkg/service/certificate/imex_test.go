@@ -48,9 +48,9 @@ var _ = Describe("ImEx", func() {
 		}
 		return read(body)
 	}
-	pathFile := func(name, path string) imex.Envelope {
+	pathFile := func(path string) imex.Envelope {
 		GinkgoHelper()
-		return read(map[string]any{"name": name, "source": "file", "path": path})
+		return read(map[string]any{"name": "Plant", "source": "file", "path": path})
 	}
 	importOne := func(
 		ctx SpecContext,
@@ -226,7 +226,7 @@ var _ = Describe("ImEx", func() {
 		It("Should put a file certificate on the rack of the options", func(
 			ctx SpecContext,
 		) {
-			id := MustSucceed(importOne(ctx, pathFile("Plant", "plant.pem"),
+			id := MustSucceed(importOne(ctx, pathFile("plant.pem"),
 				imex.ImportOptions{Rack: otherRack.ResourceID()}))
 			Expect(retrieve(ctx, id).Variant).To(SatisfyAll(
 				HaveField("Path", "plant.pem"), HaveField("Rack", otherRack),
@@ -237,7 +237,7 @@ var _ = Describe("ImEx", func() {
 			ctx SpecContext,
 		) {
 			Expect(importOne(
-				ctx, pathFile("Plant", "plant.pem"), imex.ImportOptions{},
+				ctx, pathFile("plant.pem"), imex.ImportOptions{},
 			)).Error().To(MatchError(ContainSubstring("rack: pick the rack")))
 		})
 	})
@@ -272,7 +272,7 @@ var _ = Describe("ImEx", func() {
 					Details: &certificate.Details{Subject: "CN=plant"},
 				}, "")
 				id := c.ResourceID()
-				Expect(importOne(ctx, pathFile("Plant", path), imex.ImportOptions{
+				Expect(importOne(ctx, pathFile(path), imex.ImportOptions{
 					Record: &id, Rack: coreRack.ResourceID(),
 				})).To(Equal(id))
 				Expect(retrieve(ctx, id).Variant).To(SatisfyAll(
@@ -289,7 +289,7 @@ var _ = Describe("ImEx", func() {
 			pem, key := certtestutil.NewPair()
 			c := create(ctx, stored("Plant", pem), key)
 			id := c.ResourceID()
-			Expect(importOne(ctx, pathFile("Plant", "plant.pem"),
+			Expect(importOne(ctx, pathFile("plant.pem"),
 				imex.ImportOptions{Record: &id})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("source: cannot change the source")),
