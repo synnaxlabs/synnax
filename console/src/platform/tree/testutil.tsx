@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { array, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -34,9 +35,11 @@ import { describe, expect, it } from "vitest";
 import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
+import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import type { Session } from "@/session";
+import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   CaptureStatuses,
   type ConsolePreloadedState,
@@ -653,6 +656,33 @@ export const renderTreeContextMenu = async (
     { wrapper, onCaughtError },
   );
   return { store: resolvedStore, props, wrapper };
+};
+
+export interface ExpectCopiesLinkOptions {
+  client: Synnax;
+  id: resource.ID;
+  name: string;
+}
+
+/**
+ * Renders the context menu on the resource, clicks "Copy link", and expects the deep
+ * link to the resource on the clipboard.
+ */
+export const expectCopiesLink = async (
+  TreeContextMenu: Tree.ContextMenu,
+  { client, id, name }: ExpectCopiesLinkOptions,
+): Promise<void> => {
+  const writeText = stubClipboardWriteText();
+  const core = createCore("Alpha", { clusterKey: "cluster-1" });
+  await renderTreeContextMenu(TreeContextMenu, {
+    client,
+    resources: [createResource(id, name)],
+    store: await createTestStore({ preloadedState: createCoreState([core], core.key) }),
+  });
+  fireEvent.click(await screen.findByText("Copy link"));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith(Link.create("cluster-1", id)),
+  );
 };
 
 export interface RenderResourceMenuOptions {

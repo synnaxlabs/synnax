@@ -14,14 +14,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { NotFoundError, ValidationError } from "@/index";
 import { logix } from "@/logix";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   describeNameOrder,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -353,14 +352,12 @@ describe("Logix controller", async () => {
     it("should rename a controller in a subscribed search", async () => {
       const token = `logix${Math.random().toString(36).slice(2)}`;
       const c = await create(token);
-      const params = { searchTerm: token, types: ["logix_controller" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.logix.controllers.dispatch(c.key, rename(`${token} renamed`));
-      const key = resource.idToString(logix.controller.resourceID(c.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(
+        client,
+        logix.controller.resourceID(c.key),
+        token,
+        async (to) => await client.logix.controllers.dispatch(c.key, rename(to)),
+      );
     });
   });
 

@@ -659,9 +659,11 @@ var _ = Describe("Graph", func() {
 						})
 					})).To(Succeed())
 					Eventually(handled).Should(Receive())
-					// Each data type that the Graph writes gives it another batch.
+					// Each commit above, and each data type that the Graph writes,
+					// gives at most one batch. A cycle that does not settle gives
+					// hundreds.
 					Consistently(batches.Load, 200*time.Millisecond).
-						Should(BeNumerically("<=", 3))
+						Should(BeNumerically("<", 10))
 				},
 				Entry(
 					"three calculations that pass on three types",
