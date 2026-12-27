@@ -513,8 +513,7 @@ func (v *LogView) misses(ch *state.Channel) bool {
 }
 
 // Skips reports whether the read takes no sample from key i in its load, because the
-// key
-// has none in the bounds or a read of its parts failed.
+// key has none in the bounds or a read of its parts failed.
 func (v *LogView) Skips(i int) bool {
 	k := v.Chs[i]
 	if k.outside || k.fault != nil || k.ch == nil {
