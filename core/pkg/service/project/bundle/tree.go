@@ -184,11 +184,12 @@ func offLine(s session.Starting) string {
 }
 
 func keptLine(k session.Kept) string {
-	return fmt.Sprintf("- %s `%s`, in `%s`", k.Type, k.Name, k.File)
+	return fmt.Sprintf("- %s `%s`, in `%s`", resource.Noun(k.Type), k.Name, k.File)
 }
 
 func unmatchedLine(u session.Unmatched) string {
 	return fmt.Sprintf(
-		"- %s `%s`, in `%s` at `%s`", u.Type, u.Name, u.File, strings.Join(u.Path, "."),
+		"- %s `%s`, in `%s` at `%s`",
+		resource.Noun(u.Type), u.Name, u.File, strings.Join(u.Path, "."),
 	)
 }
