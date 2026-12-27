@@ -174,8 +174,8 @@ var _ = Describe("End domain", func() {
 		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
 		Entry(
 			"the channel of a writer that only streams",
-			openStep(groupsConfig("x", 6, groupA)),
-			openStep(streamsOnly(groupsConfig("s", 5, groupA))),
+			openStep(keysConfig("x", 6, groupA...)),
+			openStep(streamsOnly(keysConfig("s", 5, groupA...))),
 			endStep("s", false, keyA),
 			closeStep("x"),
 			endStep("s", true, keyA),

@@ -214,6 +214,16 @@ func groupsConfig(
 	return from(cfg, 10)
 }
 
+// keysConfig returns the configuration of controlConfig on keys, which share one time
+// without a time group, for a writer that starts at 10.
+func keysConfig(
+	name string,
+	auth control.Authority,
+	keys ...channel.Key,
+) writer.Config {
+	return from(controlConfig(name, auth, keys...), 10)
+}
+
 // persistOnly returns cfg for a writer that streams nothing.
 func persistOnly(cfg writer.Config) writer.Config {
 	cfg.Mode = writer.ModePersistOnly
@@ -534,19 +544,19 @@ var _ = Describe("Session", func() {
 		),
 		Entry(
 			"a writer only streams",
-			openStep(streamsOnly(groupsConfig("s", 5, groupA))),
+			openStep(streamsOnly(keysConfig("s", 5, groupA...))),
 			writeStep("s", 10, keyA),
 			commitStep("s", after(10), true),
 		),
 		Entry(
 			"a writer that only streams starts inside stored samples",
-			openStep(groupsConfig("w", 5, groupA)),
+			openStep(keysConfig("w", 5, groupA...)),
 			writeStep("w", 10, keyA),
 			writeStep("w", 11, keyA),
 			writeStep("w", 12, keyA),
 			commitStep("w", after(12), true).holds("A 10 11 12"),
 			closeStep("w"),
-			openStep(streamsOnly(from(groupsConfig("s", 5, groupA), 11))),
+			openStep(streamsOnly(from(keysConfig("s", 5, groupA...), 11))),
 			writeStep("s", 11, keyA),
 			writeStep("s", 20, keyA),
 			commitStep("s", after(20), true),
@@ -562,8 +572,8 @@ var _ = Describe("Session", func() {
 		),
 		Entry(
 			"a writer that only streams closes before another stores",
-			openStep(streamsOnly(groupsConfig("s", 6, groupA))),
-			openStep(groupsConfig("w", 5, groupA)),
+			openStep(streamsOnly(keysConfig("s", 6, groupA...))),
+			openStep(keysConfig("w", 5, groupA...)),
 			writeStep("s", 10, keyA),
 			closeStep("s"),
 			writeStep("w", 11, keyA),
@@ -571,8 +581,8 @@ var _ = Describe("Session", func() {
 		),
 		Entry(
 			"a writer that only streams lowers its authority before another stores",
-			openStep(streamsOnly(groupsConfig("s", 6, groupA))),
-			openStep(groupsConfig("w", 5, groupA)),
+			openStep(streamsOnly(keysConfig("s", 6, groupA...))),
+			openStep(keysConfig("w", 5, groupA...)),
 			writeStep("s", 10, keyA),
 			setStep("s", 4),
 			writeStep("w", 11, keyA),
@@ -580,8 +590,8 @@ var _ = Describe("Session", func() {
 		),
 		Entry(
 			"control moves five times between a writer and one that only streams",
-			openStep(groupsConfig("w", 6, groupAA)),
-			openStep(streamsOnly(groupsConfig("s", 5, groupAA))),
+			openStep(keysConfig("w", 6, groupAA...)),
+			openStep(streamsOnly(keysConfig("s", 5, groupAA...))),
 			refusedStep("s", 10, groupAA, groupAA...),
 			writeStep("w", 10, groupAA...),
 			setStep("w", 4),
@@ -601,8 +611,8 @@ var _ = Describe("Session", func() {
 		Entry(
 			"a writer that only streams gives back one channel of a group, then the "+
 				"other, and its commit ends after the next write",
-			openStep(groupsConfig("w", 5, groupAA)),
-			openStep(streamsOnly(groupsConfig("s", 4, groupAA))),
+			openStep(keysConfig("w", 5, groupAA...)),
+			openStep(streamsOnly(keysConfig("s", 4, groupAA...))),
 			writeStep("w", 10, groupAA...),
 			setStep("s", 6),
 			writeStep("s", 13, groupAA...),
@@ -615,8 +625,8 @@ var _ = Describe("Session", func() {
 		),
 		Entry(
 			"a writer that only streams wrote times that fall",
-			openStep(streamsOnly(groupsConfig("s", 6, groupA))),
-			openStep(groupsConfig("w", 5, groupA)),
+			openStep(streamsOnly(keysConfig("s", 6, groupA...))),
+			openStep(keysConfig("w", 5, groupA...)),
 			timesStep("s", 300, 50),
 			timesStep("s", 40),
 			closeStep("s"),
@@ -636,8 +646,8 @@ var _ = Describe("Session", func() {
 			}, func() { created.Add(1) })
 			s.play(
 				ctx, s.visible,
-				openStep(groupsConfig("w", 5, groupAA)),
-				openStep(streamsOnly(groupsConfig("s", 4, groupAA))),
+				openStep(keysConfig("w", 5, groupAA...)),
+				openStep(streamsOnly(keysConfig("s", 4, groupAA...))),
 				writeStep("w", 10, groupAA...),
 				setStep("s", 6),
 				writeStep("s", 20, groupAA...),
@@ -662,22 +672,22 @@ var _ = Describe("Session", func() {
 			)
 			s.play(
 				ctx, s.visible,
-				openStep(groupsConfig("before", 5, groupA)),
+				openStep(keysConfig("before", 5, groupA...)),
 				writeStep("before", 10, keyA),
 				writeStep("before", 11, keyA),
 				writeStep("before", 12, keyA),
 				commitStep("before", after(12), true).holds("A 10 11 12"),
 				closeStep("before"),
-				openStep(from(groupsConfig("first", 7, groupA), 9)),
+				openStep(from(keysConfig("first", 7, groupA...), 9)),
 			)
 			failing := MustSucceed(s.db.svc.Open(
 				context.WithoutCancel(ctx),
-				from(groupsConfig("failing", 6, groupA), 11),
+				from(keysConfig("failing", 6, groupA...), 11),
 			))
 			s.opened["failing"] = failing
 			s.play(
 				ctx, s.visible,
-				openStep(from(groupsConfig("next", 5, groupA), 13)),
+				openStep(from(keysConfig("next", 5, groupA...), 13)),
 				closeStep("first"),
 				writeStep("failing", 11, keyA),
 			)
