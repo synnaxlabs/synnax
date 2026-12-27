@@ -356,7 +356,7 @@ func boundsFrom(start float64) telem.TimeRange {
 
 // readAll reads what keys hold in bounds from storage in one step, and returns the sum
 // of the lengths of its frames.
-func readAll(ctx context.Context, keys channel.Keys, bounds telem.TimeRange) int {
+func readAll(ctx SpecContext, keys channel.Keys, bounds telem.TimeRange) int {
 	GinkgoHelper()
 	client, done := serve(ctx, apiSvc.Iterate)
 	Expect(client.Send(apiframer.IteratorRequest{
