@@ -199,7 +199,7 @@ var _ = Describe("Units", func() {
 			)}
 		}
 		req := apiimpact.UnitApplyParams{
-			UnitPlanParams: apiimpact.UnitPlanParams{Commit: hash},
+			Commit: hash,
 		}
 		stored := func() []policy.Policy {
 			GinkgoHelper()
