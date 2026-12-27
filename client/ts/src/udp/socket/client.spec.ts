@@ -13,13 +13,12 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 import { udp } from "@/udp";
@@ -400,17 +399,16 @@ describe("UDP socket", async () => {
     it("should rename a socket in a subscribed search", async () => {
       const token = `udp${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["udp_socket" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.udp.sockets.dispatch(
-        s.key,
-        udp.socket.set({ path: ["name"], value: `${token} renamed` }),
+      await expectSearchRename(
+        client,
+        udp.socket.resourceID(s.key),
+        token,
+        async (to) =>
+          await client.udp.sockets.dispatch(
+            s.key,
+            udp.socket.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(udp.socket.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
     });
   });
 
