@@ -35,10 +35,4 @@ Panel struct extends v5.Panel {
             the theme picks it.
         """
     }
-    owner user.Key?  {
-        @doc value "is the user whose draft the panel is. Nil for a shared panel."
-        @go imex   omit
-    }
-
-    @go imex
 }

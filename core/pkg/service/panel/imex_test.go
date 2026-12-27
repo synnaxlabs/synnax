@@ -120,6 +120,9 @@ var _ = Describe("ImEx", func() {
 			"parent: must be a project"),
 		Entry("a newer version", `{"version":7,"type":"panel","name":"Operations"}`,
 			func(*imex.ImportOptions) {}, "version"),
+		Entry("a file with no root", `{"version":6,"type":"panel","name":"Operations"}`,
+			func(*imex.ImportOptions) {},
+			`file is not a panel: no "root" field`),
 	)
 
 	It("Should describe the file", func() {

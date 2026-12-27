@@ -14,15 +14,28 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version Panel, keyless and
-// named after the envelope. An unknown version is a path-scoped validation error.
-func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Panel, error) {
-	v, err := autoDecodeEnvelope(ctx, env)
+// named after the envelope. A version other than Latest is a path-scoped validation
+// error, since no Core before Latest exports a panel alone. So is a file with no root,
+// which would take away every tab.
+func DecodeImExEnvelope(_ context.Context, env imex.Envelope) (Panel, error) {
+	if env.Version != Latest {
+		return Panel{}, imex.NewErrUnsupportedVersion(env.Type, env.Version, Latest)
+	}
+	body, err := env.Decode[msgpack.EncodedJSON]()
 	if err != nil {
 		return Panel{}, err
 	}
-	v.Key, v.Name = uuid.Nil(), env.Name
-	return v, nil
+	if err = imex.RequireFields(body, "a panel", "root"); err != nil {
+		return Panel{}, err
+	}
+	p, err := env.Decode[Panel]()
+	if err != nil {
+		return Panel{}, err
+	}
+	p.Key, p.Name = uuid.Nil(), env.Name
+	return p, nil
 }

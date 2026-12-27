@@ -11,7 +11,7 @@ package panel
 
 import (
 	"context"
-	"slices"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -43,14 +43,50 @@ func (*Service) Format(string) imex.Format {
 }
 
 // links are the fields of a panel file that name other records. A tab can show a record
-// of several types.
-var links = append(slices.Clip(versions.Links), imex.Link{
-	Path:     "root.**.tabs.*.resource",
-	ID:       true,
-	Item:     true,
-	Union:    "root.**.tabs.*.variant",
-	Variants: []string{string(ResourceTabType)},
-})
+// of any type and of any project.
+var links = []imex.Link{
+	{
+		Path:     "color.key",
+		Type:     resource.TypeColor,
+		Union:    "color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "root.**.tabs.*.resource",
+		ID:       true,
+		Item:     true,
+		Union:    "root.**.tabs.*.variant",
+		Variants: []string{string(ResourceTabType)},
+	},
+}
+
+// Export retrieves the panel identified by id from snap and serializes it without its
+// owner and its project, stamping versions.Latest. It returns query.ErrNotFound if no
+// panel has id.Key.
+func (s *Service) Export(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	id resource.ID,
+) (imex.Envelope, error) {
+	key, err := uuid.Parse(id.Key)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	var p Panel
+	if err = s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&p).
+		Exec(ctx, snap); err != nil {
+		return imex.Envelope{}, err
+	}
+	env := imex.Envelope{
+		Version: versions.Latest, Type: string(s.Type()), Name: p.Name,
+	}
+	if err = env.Encode(p, "owner", "project"); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env, nil
+}
 
 // Decode decodes env into a shared Panel that its Write persists in opts.Parent, which
 // must be a project. The key on the wire is discarded: a new panel gets a new key, and
