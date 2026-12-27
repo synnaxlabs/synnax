@@ -151,7 +151,7 @@ describe("useCreateModal", () => {
   describe("creation", () => {
     it("should create a stored data channel at the top and close the modal", async () => {
       await openModal();
-      const name = uniqueName("noidx");
+      const name = uniqueName("stored");
       setName(name);
       await clickCreate();
       await waitFor(async () => {
