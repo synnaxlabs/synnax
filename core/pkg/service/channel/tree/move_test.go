@@ -852,13 +852,8 @@ var _ = Describe("Move", func() {
 				ctx SpecContext,
 				key channel.Key,
 				name string,
-				allowed func(resource.ID) (bool, error),
 			) (impact.Plan, error) {
-				return e.plan(
-					ctx,
-					e.svc.Rename(key, name),
-					impact.PlanOptions{Allowed: allowed},
-				)
+				return e.plan(ctx, e.svc.Rename(key, name), impact.PlanOptions{})
 			}
 
 			It("Should refuse a name that another channel holds", func(
@@ -866,7 +861,7 @@ var _ = Describe("Move", func() {
 			) {
 				other := e.createChannel(ctx, UniqueChannelName(), nil)
 				live := e.createChannel(ctx, UniqueChannelName(), nil)
-				Expect(planRename(ctx, live.Key(), other.Name, nil)).Error().To(
+				Expect(planRename(ctx, live.Key(), other.Name)).Error().To(
 					MatchError(
 						"0.name: a channel named " + other.Name + " already exists",
 					),
@@ -879,7 +874,7 @@ var _ = Describe("Move", func() {
 				parent := e.createFolder(ctx, nil)
 				holder := e.createFolder(ctx, &parent)
 				live := e.createChannel(ctx, UniqueChannelName(), &parent)
-				Expect(planRename(ctx, live.Key(), holder.Name, nil)).Error().To(
+				Expect(planRename(ctx, live.Key(), holder.Name)).Error().To(
 					MatchError(
 						"0.name: a group named " + holder.Name +
 							" already exists in the same group",
@@ -889,13 +884,13 @@ var _ = Describe("Move", func() {
 
 			It("Should refuse an empty name", func(ctx SpecContext) {
 				live := e.createChannel(ctx, UniqueChannelName(), nil)
-				Expect(planRename(ctx, live.Key(), "", nil)).Error().
+				Expect(planRename(ctx, live.Key(), "")).Error().
 					To(MatchError(validate.ErrValidation))
 			})
 
 			It("Should plan the name that the channel holds", func(ctx SpecContext) {
 				live := e.createChannel(ctx, UniqueChannelName(), nil)
-				MustSucceed(planRename(ctx, live.Key(), live.Name, nil))
+				MustSucceed(planRename(ctx, live.Key(), live.Name))
 			})
 
 			It("Should plan a name that a channel in another folder holds", func(
@@ -904,7 +899,7 @@ var _ = Describe("Move", func() {
 				g := e.createFolder(ctx, nil)
 				other := e.createChannel(ctx, UniqueChannelName(), &g)
 				live := e.createChannel(ctx, UniqueChannelName(), nil)
-				MustSucceed(planRename(ctx, live.Key(), other.Name, nil))
+				MustSucceed(planRename(ctx, live.Key(), other.Name))
 			})
 		})
 	})
