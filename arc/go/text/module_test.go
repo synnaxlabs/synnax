@@ -1093,6 +1093,10 @@ trig > 0 => m.s()
 			Expect(diag.String()).To(ContainSubstring(
 				"cannot write to 'm.b': it belongs to an imported module",
 			))
+			diag = analyze(ctx, "import m\n\ntrig > 1 -> select() -> {true: m.b}")
+			Expect(diag.String()).To(ContainSubstring(
+				"cannot write to 'm.b': it belongs to an imported module",
+			))
 			diag = analyze(ctx, "import m\n\ntrig -> m.k")
 			Expect(diag.String()).To(ContainSubstring(
 				"cannot reassign top-level variable 'm.k'",
