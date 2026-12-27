@@ -258,6 +258,7 @@ A channel belongs to one [project](/reference/visualize/projects), or to Global,
 every project can use. A channel in a group is in the project of the group. A channel
 that you make in the Console is global, unless you put it in a group of a project. To
 put a channel or a group at the top level of a project,
+[move it there](#move-channels-to-global-or-to-a-project), or
 [use a script](/reference/channels/create#in-a-project).
 
 Two projects can each have a channel at the path `pressure.pt_01`. A name at the top
@@ -292,11 +293,13 @@ from Python or TypeScript, you create its channels yourself.
 
 ## Channels in the Console
 
-The <Icon.Channel /> channels toolbar shows all of the channels in Synnax. To open it,
-click its icon or press **C**.
+The <Icon.Channel /> channels toolbar shows the channels of the open project, and the
+global channels in the **Global** section at the bottom. To open the toolbar, click its
+icon or press **C**.
 
-- Click <Icon.Search /> in the toolbar header and type part of a name to filter the
-  channels.
+- Click **Global** to open or close the section. The Console remembers your choice.
+- Click <Icon.Search /> in the toolbar header and type part of a name to find channels
+  of the open project and global channels.
 - Double-click a channel to add it to the focused
   [log](/reference/visualize/logs#create-a-log) if you can edit the log, or to the
   focused line plot if it can show the channel. Otherwise, the Console opens a new line
@@ -306,8 +309,9 @@ click its icon or press **C**.
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
 - Right-click a channel to edit, rename, or delete it. To move channels into a group,
   drag them onto the group, or right-click them and select **Group selection** to make a
-  new group for them. To move channels to the top level, drag them onto the empty space
-  below the last row. A move changes the [path](#groups-and-paths) of the channel.
+  new group for them. To move channels to the top level of the project or of Global,
+  drag them onto the empty space below the last row. A move changes the
+  [path](#groups-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
 
@@ -319,6 +323,20 @@ click its icon or press **C**.
 The toolbar has buttons to open the channel explorer, to
 [create a channel](/reference/channels/create), and to
 [create a calculated channel](/reference/channels/calculated).
+
+### Move channels to Global or to a project
+
+Move a channel to Global to use it in every project. A move takes channels and groups
+from the top level only. A group moves with everything in it.
+
+- To move channels to Global, drag them onto the **Global** section, or right-click them
+  and select **Move to Global**. A closed section opens when you hold the drag on it.
+- To move global channels to the open project, drag them onto the channels of the
+  project, or right-click them and select **Move to**, followed by the project name.
+
+When the move changes other records, a dialog lists them. Click **Move** to apply the
+change. A global record can use only global records, so you cannot move a calculated
+channel to Global while its inputs are in a project. Move the inputs with it.
 
 <Divider.Divider x />
 

@@ -115,6 +115,23 @@
 - "By kind" sections (schematics, plots, logs) were rejected: the user's groups order
   the list.
 
+## Channels toolbar
+
+- The open project's channel groups and channels fill the toolbar, with no heading. One
+  section, "Global", is docked at the bottom and holds the channels in no project. No
+  other project's channels show.
+- "Global" starts closed. The Console remembers whether it is open. Open, it takes 40%
+  of the toolbar's height, and each part scrolls on its own. No divider goes above it.
+- A drag of a top-level channel or group from one part to the other moves it between the
+  project and Global. A closed "Global" opens after the drag rests on it for 0.5 s.
+- The menu has the same moves: "Move to Global", and "Move to <project>" for the open
+  project. The items show only when each selected item sits at the top level.
+- A move goes through the change dialog (`confirms.md`). One that breaks a link does not
+  happen, and the dialog says "A global record can use only global records."
+- The search covers the open project and Global. While it is open, the results fill the
+  toolbar and the section hides.
+- One tree with a project folder and a Global folder at its top was rejected.
+
 ## Search palette
 
 - A result is one short line: its icon, its name, and only the facts that tell results
