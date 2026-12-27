@@ -111,7 +111,7 @@ describe("Sample project", () => {
     await client.arcs.delete(created.arcs);
     await client.panels.delete(created.panel);
     await client.schematics.delete(created.schematic);
-    await client.lineplots.delete(created.linePlot);
+    await client.linePlots.delete(created.linePlot);
     await client.projects.delete(created.project);
     created = undefined;
   });
@@ -154,7 +154,7 @@ describe("Sample project", () => {
     });
     expect(configs.tank).toMatchObject({ variant: "tank", channel: pt });
     expect(configs.tank_pt).toMatchObject({ variant: "readout", channel: pt });
-    const plot = await client.lineplots.retrieve({ key: sample.linePlot });
+    const plot = await client.linePlots.retrieve({ key: sample.linePlot });
     expect(plot.channels.x1).toBeUndefined();
     expect(plot.channels.y1).toEqual([pt]);
     expect(sample.arcs).toHaveLength(2);
@@ -237,7 +237,7 @@ describe("Sample project", () => {
 
   it("should keep the visualizations that the user added on a reset", async () => {
     const { sample, open, waitForOpened } = await openFromPalette();
-    const own = await client.lineplots.create({
+    const own = await client.linePlots.create({
       project: sample.project,
       name: "My plot",
     });
@@ -246,13 +246,13 @@ describe("Sample project", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Reset" }));
       await waitForOpened(sample);
       await waitFor(async () => {
-        const plots = await client.lineplots.retrieve({ projects: [sample.project] });
+        const plots = await client.linePlots.retrieve({ projects: [sample.project] });
         expect(plots.map(({ key }) => key).sort()).toEqual(
           [own.key, sample.linePlot].sort(),
         );
       });
     } finally {
-      await client.lineplots.delete(own.key);
+      await client.linePlots.delete(own.key);
     }
   });
 
@@ -325,7 +325,7 @@ describe("Sample project", () => {
       const schematics = await client.schematics.retrieve({
         projects: [sample.project],
       });
-      const plots = await client.lineplots.retrieve({ projects: [sample.project] });
+      const plots = await client.linePlots.retrieve({ projects: [sample.project] });
       expect(schematics.map(({ key }) => key)).toContain(sample.schematic);
       expect(plots.map(({ key }) => key)).toContain(sample.linePlot);
     });

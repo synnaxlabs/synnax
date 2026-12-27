@@ -7,9 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { table } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
+
+describe("layoutOf", () => {
+  it("should leave out the cells past the last column", () => {
+    const rows = [
+      table.rowZ.parse({
+        key: "r0",
+        size: 30,
+        cells: ["a", "b", "c"].map((key) => ({ key, config: { variant: "text" } })),
+      }),
+    ];
+    const columns = ["c0", "c1"].map((key) => ({ key, size: 80 }));
+    expect(Table.layoutOf({ rows, columns })).toEqual([
+      { key: "r0", size: 30, cells: ["a", "b"] },
+    ]);
+  });
+});
 
 describe("findCellPosition", () => {
   const rows: Table.RowLayout[] = [
@@ -166,6 +183,11 @@ describe("coverageOf", () => {
   it.each<[string, string[], Table.Coverage]>([
     ["no cells", [], { touched: NONE, whole: NONE }],
     ["a cell that is gone", ["ghost"], { touched: NONE, whole: NONE }],
+    [
+      "a row short of one cell, and a cell that is gone",
+      ["d", "e", "ghost"],
+      { touched: { rows: [1], columns: [0, 1] }, whole: NONE },
+    ],
     ["one cell", ["e"], { touched: { rows: [1], columns: [1] }, whole: NONE }],
     [
       "a whole row",

@@ -32,12 +32,12 @@ const renderCreate = (
 
 const expectProject = async (key: lineplot.Key, projectKey: project.Key) =>
   await waitFor(async () => {
-    expect((await client.lineplots.retrieve({ key })).project).toEqual(projectKey);
+    expect((await client.linePlots.retrieve({ key })).project).toEqual(projectKey);
   });
 
 describeUseCreate("lineplot useCreate", {
   useCreate: LinePlot.useCreate,
-  retrieve: async (client, key) => await client.lineplots.retrieve(key),
+  retrieve: async (client, key) => await client.linePlots.retrieve(key),
   resourceID: lineplot.resourceID,
   defaultName: "Line plot",
   selectsProject: false,

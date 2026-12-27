@@ -84,26 +84,23 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{cfg: cfg}, nil
 }
 
-// DeleteTimeRange deletes a time range in the specified channels. It is idempotent: if
-// no data is found in the range, that channel is skipped. Free and virtual channels
-// have no stored data and are skipped.
-//
-// It is NOT atomic: if any deletion fails after others have succeeded, the operation is
-// abandoned midway.
+// DeleteTimeRange deletes timeRanges in the specified channels, as
+// cesium.DB.DeleteTimeRange does. It is idempotent: a channel with no data in them is
+// skipped. Free and virtual channels have no stored data and are skipped.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
-	tr telem.TimeRange,
+	timeRanges ...telem.TimeRange,
 ) error {
 	stored, err := s.stored(ctx, keys)
 	if err != nil {
 		return err
 	}
-	clocks, err := s.unheldClocks(ctx, stored, tr)
+	clocks, err := s.unheldClocks(ctx, stored, timeRanges)
 	if err != nil {
 		return err
 	}
-	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, tr)
+	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, timeRanges...)
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
@@ -118,27 +115,28 @@ func (s *Service) PreviewDelete(
 	if err != nil {
 		return cesium.DeletePreview{}, err
 	}
-	var clocks []cesium.ChannelKey
-	if len(timeRanges) > 0 {
-		whole := timeRanges[0]
-		for _, tr := range timeRanges[1:] {
-			whole = whole.Union(tr)
-		}
-		if clocks, err = s.unheldClocks(ctx, stored, whole); err != nil {
-			return cesium.DeletePreview{}, err
-		}
+	clocks, err := s.unheldClocks(ctx, stored, timeRanges)
+	if err != nil {
+		return cesium.DeletePreview{}, err
 	}
 	return s.cfg.TS.PreviewDelete(ctx, stored.Uint32(), clocks, timeRanges, inside)
 }
 
-// unheldClocks returns the clocks of the data of stored in tr that the delete can cut.
-// Every other clock keeps its stamps.
+// unheldClocks returns the clocks of the data of stored that a delete of timeRanges can
+// cut, with those of the data between them. Every other clock keeps its stamps.
 func (s *Service) unheldClocks(
 	ctx context.Context,
 	stored channel.Keys,
-	tr telem.TimeRange,
+	timeRanges []telem.TimeRange,
 ) ([]cesium.ChannelKey, error) {
-	clocks, err := s.cfg.TS.Clocks(ctx, stored.Uint32(), tr)
+	if len(timeRanges) == 0 {
+		return nil, nil
+	}
+	whole := timeRanges[0]
+	for _, tr := range timeRanges[1:] {
+		whole = whole.Union(tr)
+	}
+	clocks, err := s.cfg.TS.Clocks(ctx, stored.Uint32(), whole)
 	if err != nil || len(clocks) == 0 {
 		return nil, err
 	}
