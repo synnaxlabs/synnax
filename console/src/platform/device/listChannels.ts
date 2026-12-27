@@ -36,12 +36,19 @@ const isWide = ({ place }: Tree.Resource): boolean =>
   place.addresses[0].length > LONGEST_ANALOG_PORT &&
   !Channel.isLongAddress(place.addresses[0]);
 
-// One wide port widens the column of the whole device, so that the names line up.
-const lineUp = (resources: Tree.Resource[]): Tree.Resource[] => {
-  if (!resources.some(isWide)) return resources;
-  return resources.map((res) =>
-    res.place == null ? res : { ...res, place: { ...res.place, wide: true } },
-  );
+/**
+ * Returns a function that lines up the names on a device: one wide port widens the
+ * column of them all. A resource keeps its wide copy, so only a changed line renders.
+ */
+const createLineUp = (): ((resources: Tree.Resource[]) => Tree.Resource[]) => {
+  const copies = new WeakMap<Tree.Resource, Tree.Resource>();
+  const widen = (res: Tree.Resource): Tree.Resource => {
+    if (res.place == null) return res;
+    const copy = copies.get(res) ?? { ...res, place: { ...res.place, wide: true } };
+    copies.set(res, copy);
+    return copy;
+  };
+  return (resources) => (resources.some(isWide) ? resources.map(widen) : resources);
 };
 
 /** Lists the channels that tasks use on a device, each at its place there. */
@@ -55,6 +62,6 @@ export const listChannels: Tree.Children = ({ client, id }) => [
         Tree.toResource("channel")(ch.payload),
         placeOn(id, ch.uses ?? []),
       ),
-    { paged: false, arrange: lineUp },
+    { paged: false, arrange: createLineUp() },
   ),
 ];
