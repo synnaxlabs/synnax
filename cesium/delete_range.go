@@ -112,9 +112,9 @@ func timesInEntry(e *engine, n int) int { return max(1, timesLimit(e)/n) }
 // Seals that free its files.
 func timesLimit(e *engine) int { return log.Tombstones(e.reserve / 2) }
 
-// clocksOfDelete returns the clocks of Clocks on the pointer log layout. It takes a
-// snapshot of the state only for a zero tr, and only when keys use a clock with no
-// channel.
+// clocksOfDelete returns the clocks that a delete of keys can end, as DB.Clocks does.
+// It takes a snapshot of the state only for a zero tr, and only when keys use a clock
+// with no channel.
 func clocksOfDelete(
 	ctx context.Context,
 	e *engine,

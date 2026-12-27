@@ -62,7 +62,8 @@ type keys struct {
 	// deletes counts the entries of delete intents. It grows after the keys of an entry
 	// are in deleting, so a read can skip its check of them while it holds.
 	deletes atomic.Uint64
-	// closed is true once Close of the DB began. It changes only under the lock.
+	// closed is true once Close of the DB began. It changes only under the lock, so
+	// Close waits for a call that holds the lock and read false.
 	closed atomic.Bool
 	sync.RWMutex
 }

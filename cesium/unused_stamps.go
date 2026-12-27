@@ -254,7 +254,10 @@ func (c *stampCopy) copy(ctx context.Context, runs []stampRun) error {
 			}
 			s, err := stampSeries(
 				c.e,
-				c.clock, r.alignment, min(r.samples, copyStamps), r.first,
+				c.clock,
+				r.alignment,
+				min(r.samples, copyStamps),
+				r.first,
 			)
 			if err != nil {
 				return channel.Wrap(c.clock, err)

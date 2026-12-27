@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"encoding/binary"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"os"
 	"path"
@@ -19,9 +20,17 @@ import (
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/encoding"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
+
+// newMetaCodec returns the default codec of channel metadata. It matches object names
+// case-insensitively because databases written before Channel.Virtual and
+// Channel.Concurrency carried json tags stored them under their Go field names.
+func newMetaCodec() encoding.Codec {
+	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+}
 
 // channelHeaderSize is the size of the length and the checksum before the body.
 const channelHeaderSize = 8

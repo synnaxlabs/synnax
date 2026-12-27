@@ -115,12 +115,7 @@ func (ws *writers) pickClocks(ctx context.Context, groups []logGroup) error {
 	var offers []state.Offer
 	if !pick[0].w.unstored {
 		var err error
-		if clocks, offers, err = continuedClocks(
-			ctx,
-			ws.e,
-			groups,
-			pick,
-		); err != nil {
+		if clocks, offers, err = continuedClocks(ctx, ws.e, groups, pick); err != nil {
 			return err
 		}
 	}
@@ -245,8 +240,7 @@ func takenClocks(
 	e.keys.RLock()
 	defer e.keys.RUnlock()
 	take := func(clock ChannelKey) {
-		if e.keys.recorded.Contains(clock) ||
-			e.keys.skipped.Contains(clock) {
+		if e.keys.recorded.Contains(clock) || e.keys.skipped.Contains(clock) {
 			taken.Add(clock)
 		}
 	}
@@ -313,8 +307,8 @@ func newestStamps(e *engine, key ChannelKey) (known, own bool, err error) {
 	return true, slices.Contains(clocks, key), nil
 }
 
-// stampsOf reports what stamps reports from the segments of ch, the state of key, and
-// ok false when only the parts of ch can tell whether key stores its own stamps.
+// stampsOf reports what newestStamps reports from the segments of ch, the state of key,
+// and ok false when only the parts of ch can tell whether key stores its own stamps.
 func stampsOf(ch *state.Channel, key ChannelKey) (known, own, ok bool) {
 	if clock, found := ch.NewestClock(); found {
 		return true, clock == key, true

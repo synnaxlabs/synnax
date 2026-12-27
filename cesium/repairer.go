@@ -74,7 +74,8 @@ type repairer struct {
 	rep  Report
 }
 
-// repairRoot does the work of Repair on the root of cfg.
+// repairRoot repairs the root of cfg, as Repair does. It writes nothing before confirm
+// returns true for the report.
 func repairRoot(
 	ctx context.Context,
 	cfg *rootConfig,

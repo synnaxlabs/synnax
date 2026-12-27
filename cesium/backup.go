@@ -37,7 +37,8 @@ func layoutFile(name string) bool {
 	return ok && ext != ""
 }
 
-// metaFiles does the work of MetaFiles.
+// metaFiles returns the paths of the metadata files of the channels in fs, as MetaFiles
+// does.
 func metaFiles(fs xfs.FS) ([]string, error) {
 	keys, err := names.ListDirs(fs)
 	if err != nil {
@@ -57,7 +58,8 @@ func metaFiles(fs xfs.FS) ([]string, error) {
 	return files, nil
 }
 
-// holdsPointerLog does the work of HoldsPointerLog.
+// holdsPointerLog reports whether fs holds a database of the pointer log, as
+// HoldsPointerLog does.
 func holdsPointerLog(fs xfs.FS) (bool, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
@@ -75,7 +77,9 @@ func holdsPointerLog(fs xfs.FS) (bool, error) {
 // directories.
 const OrphansDir = "orphaned"
 
-// restoreMeta does the work of RestoreMeta.
+// restoreMeta undoes the pointer log layout in fs, puts the metadata files in backup
+// back, and moves each channel that backup does not know into the directory orphans, as
+// RestoreMeta does.
 func restoreMeta(
 	fs, backup xfs.FS,
 	orphans string,
@@ -139,8 +143,9 @@ func restoreMeta(
 	return in.reset()
 }
 
-// undoPointerLog does the work of UndoPointerLog, and gives progress the count of the
-// renames done and of all.
+// undoPointerLog renames each file of the pointer log layout in fs and returns the
+// suffix that it gave them, as UndoPointerLog does. It calls progress as
+// WithUndoProgress says.
 func undoPointerLog(fs xfs.FS, progress func(done, total int)) (string, error) {
 	u, err := undoOf(fs)
 	if err != nil {
@@ -155,7 +160,8 @@ func undoPointerLog(fs xfs.FS, progress func(done, total int)) (string, error) {
 	return suffix, nil
 }
 
-// removeConversion does the work of RemoveConversion.
+// removeConversion removes the files of the conversion that drew the identity id, or
+// that stored none when id is 0, and reports whether it did, as RemoveConversion does.
 func removeConversion(fs xfs.FS, id uint64, opts ...UndoOption) (bool, error) {
 	u, err := undoOf(fs)
 	if err != nil || u.begun || u.empty() {
@@ -192,7 +198,8 @@ func undoProgress(opts []UndoOption) func(done, total int) {
 	return o.progress
 }
 
-// rootIdentity does the work of RootIdentity.
+// rootIdentity returns the identity of the database in fs, or 0 when no head passes,
+// and whether an undo of it was cut short, as RootIdentity does.
 func rootIdentity(fs xfs.FS) (id uint64, cut bool, err error) {
 	u, err := undoOf(fs)
 	if err != nil {
@@ -333,7 +340,8 @@ func undoOf(fs xfs.FS) (undo, error) {
 	return u, nil
 }
 
-// undoneSuffixes does the work of UndoneSuffixes.
+// undoneSuffixes returns the suffix of each undone set of files in fs, in rising order,
+// as UndoneSuffixes does.
 func undoneSuffixes(fs xfs.FS) ([]string, error) {
 	infos, err := fs.List("")
 	if err != nil {
@@ -426,7 +434,7 @@ func freeID(id uint64, live set.Set[string], ids map[string][]uint64) uint64 {
 	return id
 }
 
-// clearDeletes does the work of ClearDeletes.
+// clearDeletes clears each delete in fs that has not finished, as ClearDeletes does.
 func clearDeletes(fs xfs.FS) (err error) {
 	exists, err := fs.Exists(intentsFile)
 	if err != nil || !exists {
@@ -486,6 +494,37 @@ func namedIndex(dir xfs.FS, codec encoding.Codec) (ChannelKey, error) {
 	return ch.Index, nil
 }
 
+// removeChannelDir removes the data files of the channel directory name in fs, then its
+// metadata, then the directory, so that a directory with no metadata holds no data. It
+// keeps the files of an undone pointer log layout, and then syncs the directory in
+// place of removing it.
+func removeChannelDir(fs xfs.FS, name string) error {
+	entries, err := fs.List(name)
+	if err != nil {
+		return err
+	}
+	undone := false
+	for _, e := range entries {
+		if names.IsUndone(e.Name()) {
+			undone = true
+			continue
+		}
+		if e.Name() == meta.File {
+			continue
+		}
+		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
+			return err
+		}
+	}
+	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
+		return err
+	}
+	if undone {
+		return fs.SyncDir(name)
+	}
+	return fs.Remove(name)
+}
+
 // finishIntents removes the directory of each key in keys that fs holds, then syncs the
 // root of fs.
 func finishIntents(fs xfs.FS, keys []ChannelKey) error {
@@ -504,7 +543,8 @@ func finishIntents(fs xfs.FS, keys []ChannelKey) error {
 	return fs.SyncDir("")
 }
 
-// holdsChannels does the work of HoldsChannels.
+// holdsChannels reports whether fs has the directory of a channel, as HoldsChannels
+// does.
 func holdsChannels(fs xfs.FS) (bool, error) {
 	keys, err := names.ListDirs(fs)
 	return len(keys) > 0, err

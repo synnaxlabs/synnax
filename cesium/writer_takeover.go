@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// moveKeys moves keys from from to to, as DB.Takeover does.
+// moveKeys moves keys between two open writers, as DB.Takeover does.
 func moveKeys(
 	ctx context.Context,
 	e *engine,

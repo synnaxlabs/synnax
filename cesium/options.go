@@ -13,14 +13,12 @@ import (
 	"context"
 	crand "crypto/rand"
 	"encoding/binary"
-	jsonv2 "encoding/json/v2"
 	"math/rand/v2"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
@@ -61,13 +59,6 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 		return nil, err
 	}
 	return o, nil
-}
-
-// newMetaCodec returns the default codec of channel metadata. It matches object names
-// case-insensitively because databases written before Channel.Virtual and
-// Channel.Concurrency carried json tags stored them under their Go field names.
-func newMetaCodec() encoding.Codec {
-	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 }
 
 // maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB. One of a

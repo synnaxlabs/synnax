@@ -248,12 +248,12 @@ type keyRange struct {
 	closed bool
 }
 
-// open opens a log writer for each group of cfg on the pointer log layout, or for its
-// clock and channels when it has no group. It reads the channels of every group before
-// it opens the first, and closes each writer that it opened when a later one fails.
-// Before it picks a clock, it checks that every group can open, so an open that it
-// refuses there takes no clock key.
-func (ws *writers) open(
+// openLogWriters opens a log writer for each group of cfg on the pointer log layout, or
+// for its clock and channels when it has no group. It reads the channels of every group
+// before it opens the first, and closes each writer that it opened when a later one
+// fails. Before it picks a clock, it checks that every group can open, so an open that
+// it refuses there takes no clock key.
+func (ws *writers) openLogWriters(
 	ctx context.Context,
 	cfg WriterConfig,
 ) ([]*logWriter, error) {
@@ -290,13 +290,7 @@ func (ws *writers) open(
 			)
 		}
 		var err error
-		if cfg.Clock, err = groupClock(
-			ws.e,
-			cfg,
-			g.TimeOf,
-			start,
-			i,
-		); err != nil {
+		if cfg.Clock, err = groupClock(ws.e, cfg, g.TimeOf, start, i); err != nil {
 			return nil, err
 		}
 		if opens[i], err = ws.newLogGroup(cfg, i, g.TimeOf, clocks); err != nil {

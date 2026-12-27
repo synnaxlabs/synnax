@@ -38,11 +38,7 @@ func previewDelete(
 	keys, clocks []ChannelKey,
 	timeRanges, inside []telem.TimeRange,
 ) (DeletePreview, error) {
-	if err := waitForRanges(
-		ctx,
-		r.e,
-		slices.Concat(timeRanges, inside),
-	); err != nil {
+	if err := waitForRanges(ctx, r.e, slices.Concat(timeRanges, inside)); err != nil {
 		return DeletePreview{}, err
 	}
 	c := deleteCount{

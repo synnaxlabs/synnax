@@ -11,13 +11,9 @@ package cesium
 
 import (
 	"context"
-	"path"
 	"time"
 
-	"github.com/synnaxlabs/cesium/internal/meta"
-	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/config"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -109,37 +105,6 @@ func (db *DB) Delete(keys []ChannelKey) error {
 // ends.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 	return db.engine.keys.waitRemoved(ctx, keys)
-}
-
-// removeChannelDir removes the data files of the channel directory name in fs, then its
-// metadata, then the directory, so that a directory with no metadata holds no data. It
-// keeps the files of an undone pointer log layout, and then syncs the directory in
-// place of removing it.
-func removeChannelDir(fs xfs.FS, name string) error {
-	entries, err := fs.List(name)
-	if err != nil {
-		return err
-	}
-	undone := false
-	for _, e := range entries {
-		if names.IsUndone(e.Name()) {
-			undone = true
-			continue
-		}
-		if e.Name() == meta.File {
-			continue
-		}
-		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
-			return err
-		}
-	}
-	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
-		return err
-	}
-	if undone {
-		return fs.SyncDir(name)
-	}
-	return fs.Remove(name)
 }
 
 // Clocks returns, in rising order, the clocks with no channel that the deletes of keys
