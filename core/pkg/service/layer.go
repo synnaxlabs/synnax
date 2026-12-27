@@ -65,6 +65,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -339,6 +340,8 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// Git is for working with the Git repository of the Core.
+	Git *git.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -1256,6 +1259,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("commit"),
 		DB:              cfg.Distribution.DB,
 	}); !ok(err, l.Commit) {
+		return nil, err
+	}
+	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{
+		Instrumentation: cfg.Child("git"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Git) {
 		return nil, err
 	}
 	imports := indexImport{
