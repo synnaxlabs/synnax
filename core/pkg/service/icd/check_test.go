@@ -850,8 +850,8 @@ var _ = Describe("Check", func() {
 			})
 
 		Describe("Requests", func() {
-			request := func(name string, id uint32, reply icd.Message) icd.Message {
-				m := canMessage(name, id)
+			request := func(name string, reply icd.Message) icd.Message {
+				m := canMessage(name, 0x7DF)
 				m.Replies = []icd.MessageKey{reply.Key}
 				return m
 			}
@@ -860,8 +860,8 @@ var _ = Describe("Check", func() {
 				reply := canMessage("Reply", 0x7E8)
 				ic := icd.ICD{Name: "L", Messages: []icd.Message{
 					reply,
-					request("Speed query", 0x7DF, reply),
-					request("Temperature query", 0x7DF, reply),
+					request("Speed query", reply),
+					request("Temperature query", reply),
 				}}
 				Expect(sameMatchProblems(ic)).To(BeEmpty())
 			})
@@ -872,7 +872,7 @@ var _ = Describe("Check", func() {
 				ic := icd.ICD{Name: "L", Messages: []icd.Message{
 					reply,
 					canMessage("Status", 0x7DF),
-					request("Speed query", 0x7DF, reply),
+					request("Speed query", reply),
 				}}
 				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
 					return p.Path + ": " + strings.TrimSuffix(p.Message, why)
@@ -887,9 +887,9 @@ var _ = Describe("Check", func() {
 				reply := canMessage("Reply", 0x7E8)
 				ic := icd.ICD{Name: "L", Messages: []icd.Message{
 					reply,
-					request("Speed query", 0x7DF, reply),
+					request("Speed query", reply),
 					canMessage("Status", 0x7DF),
-					request("Temperature query", 0x7DF, reply),
+					request("Temperature query", reply),
 				}}
 				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
 					return p.Path + ": " + strings.TrimSuffix(p.Message, why)

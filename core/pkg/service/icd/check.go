@@ -262,9 +262,10 @@ type identifierClaim struct {
 	raw  uint64
 }
 
-// clash is a rule of one message that meets the payloads of an earlier message.
+// clash is a rule of one message that meets the payloads of a message that already has
+// a claim.
 type clash struct {
-	// taken is the index of the earlier message.
+	// taken is the index of the message that already has the claim.
 	taken int
 	// at is the path of the rule in the payload.
 	at []string
@@ -319,7 +320,7 @@ func (c *checker) addClash(
 }
 
 // clone returns a copy of cl that an add does not share.
-func (cl claims) clone() *claims {
+func (cl *claims) clone() *claims {
 	values := make(map[string]*JSONClaims, len(cl.values))
 	for k, v := range cl.values {
 		values[k] = v.clone()
@@ -333,8 +334,8 @@ func (cl claims) clone() *claims {
 	}
 }
 
-// add adds the match rule of message i, and returns the clash when an earlier message
-// matches the same payloads.
+// add adds the match rule of message i, and returns the clash when a message that
+// already has a claim matches the same payloads.
 func (cl *claims) add(p Payload, i int) (clash, bool) {
 	switch p := p.Variant.(type) {
 	case BinaryPayload:
