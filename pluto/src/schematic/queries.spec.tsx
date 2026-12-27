@@ -264,19 +264,14 @@ describe("schematic queries", () => {
       ["the requested keys", ["n1", "n2"], ["n1", "n2"]],
       ["the keys that exist", ["n1", "missing", "n2"], ["n1", "n2"]],
       ["nothing for no keys", [], []],
-    ])("useNodes and useConfigs return %s", (_, keys, expected) => {
+    ])("useConfigs returns %s", (_, keys, expected) => {
       const { result } = renderHook(
-        () => ({
-          nodes: Schematic.useNodes({ key: schem.key, keys }),
-          configs: Schematic.useConfigs({ key: schem.key, keys }),
-        }),
+        () => Schematic.useConfigs({ key: schem.key, keys }),
         { wrapper: Wrapper },
       );
-      const { nodes, configs } = result.current;
-      expect(nodes.map((n) => n.key)).toEqual(expected);
-      expect(Array.from(configs, ([key, { variant }]) => [key, variant])).toEqual(
-        expected.map((key) => [key, "tank"]),
-      );
+      expect(
+        Array.from(result.current, ([key, { variant }]) => [key, variant]),
+      ).toEqual(expected.map((key) => [key, "tank"]));
     });
 
     it("useParentOf maps grouped nodes to their group", async () => {
@@ -309,54 +304,6 @@ describe("schematic queries", () => {
       await waitFor(() => {
         expect(result.current.parentOf.get("n1")).toBe("g1");
         expect(result.current.parentOf.get("n2")).toBe("g1");
-      });
-    });
-
-    it("useNodes keeps its reference when an unrelated node changes", async () => {
-      const isolated = await createTestSchematic(proj.key);
-      await loadSchematic(Wrapper, isolated.key);
-      const { result } = renderHook(
-        () => ({
-          nodes: Schematic.useNodes({ key: isolated.key, keys: ["n1"] }),
-          dispatch: Schematic.useDispatch(),
-        }),
-        { wrapper: Wrapper },
-      );
-      const initial = result.current.nodes;
-      expect(initial.map((n) => n.key)).toEqual(["n1"]);
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [
-            schematic.setNodePosition({ key: "n2", position: { x: 50, y: 50 } }),
-          ],
-        });
-      });
-      expect(result.current.nodes).toBe(initial);
-    });
-
-    it("useNodes returns a new array when a requested node changes", async () => {
-      const isolated = await createTestSchematic(proj.key);
-      await loadSchematic(Wrapper, isolated.key);
-      const { result } = renderHook(
-        () => ({
-          nodes: Schematic.useNodes({ key: isolated.key, keys: ["n1"] }),
-          dispatch: Schematic.useDispatch(),
-        }),
-        { wrapper: Wrapper },
-      );
-      const initial = result.current.nodes;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [
-            schematic.setNodePosition({ key: "n1", position: { x: 99, y: 99 } }),
-          ],
-        });
-      });
-      await waitFor(() => {
-        expect(result.current.nodes).not.toBe(initial);
-        expect(result.current.nodes[0].position).toEqual({ x: 99, y: 99 });
       });
     });
 
@@ -804,7 +751,7 @@ describe("schematic queries", () => {
   });
 
   describe("useDispatch — edge segment preprocess", () => {
-    const SEGMENTS: Schematic.Edge.Segmented.connector.Segment[] = [
+    const SEGMENTS: Schematic.Edge.connector.Segment[] = [
       { direction: "x", length: 50 },
       { direction: "y", length: 30 },
       { direction: "x", length: 50 },
@@ -813,11 +760,11 @@ describe("schematic queries", () => {
     interface EdgeCfg {
       variant?: string;
       strokeColor?: schematic.PipeEdgeConfig["strokeColor"];
-      segments?: Schematic.Edge.Segmented.connector.Segment[];
+      segments?: Schematic.Edge.connector.Segment[];
       bends?: xy.XY[];
     }
     const asEdgeCfg = (raw: unknown): EdgeCfg | undefined => raw as EdgeCfg | undefined;
-    const setSegments = (segments: Schematic.Edge.Segmented.connector.Segment[]) =>
+    const setSegments = (segments: Schematic.Edge.connector.Segment[]) =>
       schematic.set({ path: ["edges", "e1", "config", "segments"], value: segments });
 
     let schem: schematic.Schematic;
@@ -1057,7 +1004,7 @@ describe("schematic queries", () => {
     });
 
     it("coalesces successive moves into a single undo step", async () => {
-      const longSegments: Schematic.Edge.Segmented.connector.Segment[] = [
+      const longSegments: Schematic.Edge.connector.Segment[] = [
         { direction: "x", length: 200 },
         { direction: "y", length: 30 },
         { direction: "x", length: 50 },
@@ -1544,24 +1491,5 @@ describe("schematic queries", () => {
         scaleVisible: false,
       });
     });
-  });
-});
-
-describe("inheritedColor", () => {
-  it("should return the stroke color of a symbol", () => {
-    const tank = schematic.elementConfigZ.parse({
-      variant: "tank",
-      strokeColor: { type: "fixed", value: "#0000ff" },
-    });
-    expect(Schematic.inheritedColor(tank)).toEqual({
-      type: "fixed",
-      value: [0, 0, 255, 255],
-    });
-  });
-
-  it("should return undefined for a symbol with no stroke", () => {
-    const tank = schematic.elementConfigZ.parse({ variant: "tank" });
-    expect(Schematic.inheritedColor(tank)).toBeUndefined();
-    expect(Schematic.inheritedColor(undefined)).toBeUndefined();
   });
 });

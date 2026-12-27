@@ -157,7 +157,7 @@ func (s *Service) outputAt(
 	if opts.Group != nil {
 		place.Parent = *opts.Group
 	} else {
-		owner, err := project.SharedOwner(opts)
+		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
 		if err != nil {
 			return channel.Channel{}, err
 		}

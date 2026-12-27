@@ -174,7 +174,10 @@ func createCamera(
 	edits ...func(*camera.Camera),
 ) camera.Camera {
 	GinkgoHelper()
-	c := camera.Camera{Rack: rackKey, Name: "Flame Trench Camera"}
+	c := camera.Camera{
+		Rack: rackKey,
+		Name: "Flame Trench Camera " + uuid.New().String(),
+	}
 	c.SetDefaults()
 	c.Address.Host, c.Address.Port = "127.0.0.1", new(port)
 	for _, edit := range edits {

@@ -26,6 +26,7 @@ import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
 import { tee } from "@/schematic/tee";
 import { useHits } from "@/schematic/useHits";
+import { useMeasured } from "@/schematic/useMeasured";
 import { wall } from "@/schematic/wall";
 import { Diagram as Base } from "@/vis/diagram";
 
@@ -206,6 +207,7 @@ export const usePen = (
   const store = useReactFlowStoreApi();
   const dispatch = useSingleDispatch();
   const hits = useHits();
+  const { portsOf } = useMeasured();
 
   useEffect(() => {
     const width = Edge.Lines.tubeWidth(Edge.REGISTRY.pipe.defaultConfig().strokeWidth);
@@ -215,10 +217,6 @@ export const usePen = (
     // An ⌥-press on a pipe body branches from it. A press on a pipe end moves that end.
     let press: { client: xy.XY; pipe: string; end: End | null } | null = null;
     const nodes = () => store.nodesStore.getState().nodeLookup;
-    const portsOf = (node: string): Base.Port[] => {
-      const internals = nodes().get(node)?.internals;
-      return internals == null ? [] : Base.portsOf(internals);
-    };
     const dom = () => store.optionsStore.getState().domNode;
     const scale = (px: number): number => px / flow.getZoom();
     const pipeOf = (key: string): schematic.Edge | undefined =>
@@ -553,12 +551,7 @@ export const usePen = (
           return ends.filter((h) => h.node === tank).map((h) => h.param);
         }),
       );
-      const nozzles = Node.Tank.add(config.nozzles, held, key, nozzle);
-      return schematic.setChanged({
-        key: tank,
-        base: config,
-        next: { ...config, nozzles },
-      });
+      return Node.Tank.add({ tank, config, held, key, nozzle });
     };
 
     const finish = (s: Session): void => {
@@ -939,5 +932,5 @@ export const usePen = (
       detach();
       clear();
     };
-  }, [lines, edges, configs, flow, store, dispatch, hits, snapRef]);
+  }, [lines, edges, configs, flow, store, dispatch, hits, portsOf, snapRef]);
 };

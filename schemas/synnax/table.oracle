@@ -195,6 +195,7 @@ Table struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
     gridlines Gridlines = GridlinesAlways {
         @doc value "is when the table shows the thin lines between its cells."

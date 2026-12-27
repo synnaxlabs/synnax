@@ -76,6 +76,7 @@ Calculation struct {
         @ref direction write
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
         @ref unique
     }
     expression string        {

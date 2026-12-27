@@ -53,6 +53,7 @@ func newIndexes() indexes {
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
 			Tag:      2, // direction write
+			Owner:    true,
 			Unique:   true,
 			Targets: func(e *Calculation) []channel.Key {
 				return []channel.Key{e.Output}

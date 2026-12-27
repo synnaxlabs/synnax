@@ -663,9 +663,9 @@ func (l *Layer) BindTo(t Transport) {
 		instrumentation = lo.Must(
 			alamos.Middleware(alamos.Config{Instrumentation: l.config.Instrumentation}),
 		)
-		rec      = recovery.Middleware(l.config.Instrumentation, fault.Guard{})
-		gate     = license.Middleware(l.config.Service.License)
-		restrict = restrictMiddleware(
+		rec   = recovery.Middleware(l.config.Instrumentation, fault.Guard{})
+		gate  = license.Middleware(l.config.Service.License)
+		links = linkMiddleware(
 			l.config.Distribution.DB,
 			l.config.Service.Resource,
 			l.config.Service.RBAC,
@@ -683,7 +683,7 @@ func (l *Layer) BindTo(t Transport) {
 		gatedMiddleware    = append(
 			slices.Clone(secureMiddleware),
 			gate,
-			restrict,
+			links,
 			clash,
 			names,
 		)

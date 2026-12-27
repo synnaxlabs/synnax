@@ -69,7 +69,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &sym); err != nil {
 			return resource.ID{}, err
 		}
-		owner, err := project.SharedOwner(opts)
+		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
 		if err != nil {
 			return resource.ID{}, err
 		}

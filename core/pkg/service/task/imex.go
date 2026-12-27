@@ -161,7 +161,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			}
 			return *opts.Record, nil
 		}
-		owner, err := project.SharedOwner(opts)
+		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
 		if err != nil {
 			return resource.ID{}, err
 		}

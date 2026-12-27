@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -478,43 +477,36 @@ func (w Writer) checkCycle(
 	output channel.Channel,
 	deps channel.Keys,
 ) error {
-	type step struct {
-		key  channel.Key
-		path channel.Keys
-	}
-	queue := make([]step, 0, len(deps))
-	for _, d := range deps {
-		queue = append(queue, step{key: d, path: channel.Keys{output.Key(), d}})
-	}
-	visited := set.New[channel.Key]()
-	for len(queue) > 0 {
-		s := queue[0]
-		queue = queue[1:]
-		if s.key == output.Key() {
-			return w.cycleError(ctx, s.path)
+	// readers holds the calculation that first reads each channel.
+	readers := make(map[channel.Key]channel.Key)
+	read := func(reader channel.Key, keys channel.Keys) {
+		for _, k := range keys {
+			if _, ok := readers[k]; !ok {
+				readers[k] = reader
+			}
 		}
-		if visited.Contains(s.key) {
-			continue
+	}
+	read(output.Key(), deps)
+	for r, err := range w.svc.walk(ctx, w.tx, analyzer, deps) {
+		if _, cycle := readers[output.Key()]; cycle {
+			break
 		}
-		visited.Add(s.key)
-		calcs, err := w.svc.Outputs(ctx, w.tx, s.key)
 		if err != nil {
 			return err
 		}
-		for _, c := range calcs {
-			reads, err := w.svc.calculationReads(ctx, w.tx, analyzer, c)
-			if err != nil {
-				return err
-			}
-			for _, r := range reads {
-				queue = append(
-					queue,
-					step{key: r, path: append(slices.Clone(s.path), r)},
-				)
-			}
-		}
+		read(r.Output, r.reads)
 	}
-	return nil
+	reader, cycle := readers[output.Key()]
+	if !cycle {
+		return nil
+	}
+	path := channel.Keys{output.Key()}
+	for ; reader != output.Key(); reader = readers[reader] {
+		path = append(path, reader)
+	}
+	path = append(path, output.Key())
+	slices.Reverse(path)
+	return w.cycleError(ctx, path)
 }
 
 // cycleError returns an error wrapping validate.ErrValidation that names the channels

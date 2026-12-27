@@ -40,11 +40,23 @@ type tails struct {
 }
 
 func (t *tails) fail(clock ChannelKey, err error) {
+	t.markFailed(clock)
+	t.errs = append(t.errs, err)
+}
+
+func (t *tails) markFailed(clock ChannelKey) {
 	if t.failed == nil {
 		t.failed = set.New[ChannelKey]()
 	}
 	t.failed.Add(clock)
-	t.errs = append(t.errs, err)
+}
+
+// notResumed marks the clock of seg, a segment that a takeover could not resume, as
+// failed, unless t holds a proved loss of seg.
+func (t *tails) notResumed(seg state.Segment) {
+	if _, short := t.damaged[seg.Clock][seg.ID]; !short {
+		t.markFailed(seg.Clock)
+	}
 }
 
 // A failed checksum alone cannot prove a tear. Return the boundary, whether the
@@ -695,6 +707,20 @@ func (t *tails) report(e *engine, records []log.Record) {
 	}
 }
 
+// reportHeld gives the error handler errs, the errors of the segments that a takeover
+// could not resume, and then those of t: as one error when t holds a proved loss, and
+// one by one when it holds none.
+func (t *tails) reportHeld(e *engine, errs []error) {
+	t.errs = append(errs, t.errs...)
+	if len(t.damaged) > 0 {
+		t.report(e, nil)
+		return
+	}
+	for _, err := range t.errs {
+		e.errorHandler(err)
+	}
+}
+
 // regroup reads the clock group of r again, keeping only keys, since a delete may have
 // split a pointer while BeginDelete waited for its claim.
 func (e *engine) regroup(r *repair, keys []uint32) error {
@@ -717,12 +743,16 @@ func (e *engine) regroup(r *repair, keys []uint32) error {
 
 // repairHeld cuts the damaged ranges of t at a takeover by the writer st, whose claims
 // do not refuse the cut. It refuses a cut that reaches committed, the time range of the
-// commits of st, since the cut would take the stamps of those samples.
+// commits of st, since the cut would take the stamps of those samples. With no damage,
+// it does nothing.
 func (e *engine) repairHeld(
 	st *state.Writer,
 	committed telem.TimeRange,
 	t *tails,
 ) error {
+	if len(t.damaged) == 0 {
+		return nil
+	}
 	if !e.appends.enter() {
 		return ErrDBClosed
 	}

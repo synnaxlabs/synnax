@@ -22,18 +22,11 @@ export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
   update: async ({ client, data }) => {
     const { key, dataSaving } = data;
     const t = await client.tasks.retrieve({ key, includeStatus: true });
-    const config = t.payload.config;
-    // Only tasks with a dataSavingDisabled field in their config (primarily read
-    // tasks) are eligible. Tasks without this field are skipped.
-    if (
-      typeof config !== "object" ||
-      config == null ||
-      !("dataSavingDisabled" in config)
-    )
-      return data;
+    const { config } = t.payload;
+    // Only a task whose config has dataSavingDisabled, such as a read task, can change.
+    if (!("dataSavingDisabled" in config)) return data;
     const dataSavingDisabled = !dataSaving;
-    if ((config as Record<string, unknown>).dataSavingDisabled === dataSavingDisabled)
-      return data;
+    if (config.dataSavingDisabled === dataSavingDisabled) return data;
     const wasRunning = t.status?.details.running === true;
     const set = task.set({
       path: ["config", "dataSavingDisabled"],

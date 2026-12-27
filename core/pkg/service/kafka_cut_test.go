@@ -58,21 +58,11 @@ var _ = Describe("Kafka cut", func() {
 	It("Should point the policies on a legacy Kafka device at its cluster", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			device.Device{Key: "plant-kafka"}.ResourceID(),
-		)
-		every := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			resource.ID{Type: resource.TypeDevice},
-		)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
+		one, every := cutPolicies(ctx, node, "plant-kafka")
+		Expect(one).To(Equal([]resource.ID{
 			cluster.ResourceID(device.TypedKey("plant-kafka")),
 		}))
-		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElements(
+		Expect(every).To(ContainElements(
 			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeKafkaCluster},
 		))
