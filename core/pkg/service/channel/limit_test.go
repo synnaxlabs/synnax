@@ -37,18 +37,20 @@ func fixedLimit(limit int) channel.LimitChecker {
 	}
 }
 
+// newStored returns a channel that stores its samples and that no Core holds yet.
+func newStored() channel.Channel {
+	return channel.Channel{
+		Name:     channeltestutil.UniqueChannelName(),
+		DataType: telem.Float64T,
+	}
+}
+
 var _ = Describe("Create at a limit of one channel", func() {
 	var x fixture
 	exceeded := MatchError(ContainSubstring("channel limit exceeded"))
 	BeforeEach(func(ctx SpecContext) {
 		x = openFixture(ctx, channel.ServiceConfig{Limit: fixedLimit(1)})
 	})
-	newStored := func() channel.Channel {
-		return channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-	}
 	remove := func(ctx SpecContext, w channel.Writer, ch channel.Channel) error {
 		return w.Delete(ctx, ch.Key(), false)
 	}
@@ -101,22 +103,18 @@ var _ = Describe("Create at a limit of one channel", func() {
 		Expect(x.svc.CountLimited()).To(Equal(base))
 	})
 
-	It(
-		"Should use no key for a refused channel, and take the next after a delete",
-		func(
-			ctx SpecContext,
-		) {
-			first, refused, next, last := newStored(), newStored(), newStored(), newStored()
-			Expect(x.create(ctx, &first)).To(Succeed())
-			Expect(x.create(ctx, &refused)).To(exceeded)
-			Expect(x.write(ctx, func(w channel.Writer) error {
-				return remove(ctx, w, first)
-			})).To(Succeed())
-			Expect(x.create(ctx, &next)).To(Succeed())
-			Expect(next.Key()).To(Equal(first.Key() + 1))
-			Expect(x.create(ctx, &last)).To(exceeded)
-		},
-	)
+	It("Should use no key for a refused create", func(ctx SpecContext) {
+		first, refused := newStored(), newStored()
+		Expect(x.create(ctx, &first)).To(Succeed())
+		Expect(x.create(ctx, &refused)).To(exceeded)
+		Expect(x.write(ctx, func(w channel.Writer) error {
+			return remove(ctx, w, first)
+		})).To(Succeed())
+		next, last := newStored(), newStored()
+		Expect(x.create(ctx, &next)).To(Succeed())
+		Expect(next.Key()).To(Equal(first.Key() + 1))
+		Expect(x.create(ctx, &last)).To(exceeded)
+	})
 
 	DescribeTable("Should not count a create that rolls back",
 		func(ctx SpecContext, end func(gorp.Tx) error) {
@@ -161,10 +159,12 @@ var _ = Describe("Create at a limit of one channel", func() {
 		var next error
 		Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
 			// The hook runs after the commit releases the write lock and before the
-			// hooks that the create registers.
+			// hooks that the create registers. A hook must not commit.
 			gorp.AfterEnd(tx, func(bool) {
+				after := x.db.OpenTx()
+				defer func() { Expect(after.Close()).To(Succeed()) }()
 				ch := newStored()
-				next = x.create(ctx, &ch)
+				next = x.svc.NewWriter(after).Create(ctx, &ch)
 			})
 			ch := newStored()
 			return x.svc.NewWriter(tx).Create(ctx, &ch)
@@ -182,12 +182,6 @@ var _ = Describe("Channel limit", func() {
 		created   []channel.Channel
 		errLimit  = errors.New("channel limit exceeded")
 	)
-	newStored := func() channel.Channel {
-		return channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-	}
 	write := func(ctx context.Context, f func(channel.Writer) error) error {
 		return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return f(svc.NewWriter(tx))

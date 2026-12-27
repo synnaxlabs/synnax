@@ -24,7 +24,8 @@ var _ = Describe("Retrieve", Ordered, func() {
 		x = openFixture(ctx)
 	})
 
-	DescribeTable("Should name a key that no channel holds",
+	DescribeTable(
+		"Should name the missing key in the error for",
 		func(ctx SpecContext, k channel.Key, message string) {
 			var found []channel.Channel
 			Expect(x.svc.NewRetrieve().
@@ -35,8 +36,12 @@ var _ = Describe("Retrieve", Ordered, func() {
 				MatchError(ContainSubstring(message)),
 			))
 		},
-		Entry("435", channel.Key(435), "Channels with keys [435] not found"),
-		Entry("0", channel.Key(0), "Channels with keys [0] not found"),
+		Entry(
+			"a key that no channel has",
+			channel.Key(435),
+			"Channels with keys [435] not found",
+		),
+		Entry("the zero key", channel.Key(0), "Channels with keys [0] not found"),
 	)
 
 	It("Should filter channels by a search term", func(ctx SpecContext) {

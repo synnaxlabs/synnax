@@ -147,34 +147,38 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 			},
 		)
-		It("Should retrieve a free channel again by its name", func(ctx SpecContext) {
-			name := UniqueChannelName()
-			ch := channel.Channel{
-				Name:     name,
-				DataType: telem.Float64T,
-				Virtual:  true,
-				RawKey:   channel.FreeKey,
-			}
-			again := channel.Channel{
-				Name:     name,
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-			for _, c := range []*channel.Channel{&ch, &again} {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).
-						Create(ctx, c, channel.RetrieveIfNameExists())
-				})).To(Succeed())
-				Expect(c.Key().Lease()).To(Equal(node.KeyFree))
-			}
-			Expect(again.Key()).To(Equal(ch.Key()))
-		})
+		DescribeTable("Should create once, and then retrieve by its name,",
+			func(ctx SpecContext, free bool) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+					Virtual:  free,
+				}
+				if free {
+					ch.RawKey = channel.FreeKey
+				}
+				again := ch
+				again.RawKey = 0
+				for _, c := range []*channel.Channel{&ch, &again} {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).
+							Create(ctx, c, channel.RetrieveIfNameExists())
+					})).To(Succeed())
+					Expect(c.Key().Assigned()).To(BeTrue())
+					Expect(c.Key().Free()).To(Equal(free))
+				}
+				Expect(again.Key()).To(Equal(ch.Key()))
+			},
+			Entry("a free channel", true),
+			Entry("a stored channel", false),
+		)
 		Context("Free virtual channel", func() {
 			It(
 				"Should create a free virtual channel with no index of its own",
 				func(ctx SpecContext) {
+					name := UniqueChannelName()
 					calcCh := channel.Channel{
-						Name:     "calculated_temp",
+						Name:     name,
 						DataType: telem.Float64T,
 						RawKey:   channel.FreeKey,
 						Virtual:  true,
@@ -184,7 +188,7 @@ var _ = Describe("Writer", func() {
 					})).To(Succeed())
 					Expect(calcCh.Key().Free()).To(BeTrue())
 					Expect(svc.NewRetrieve().
-						Where(channel.MatchNames("calculated_temp_time")).
+						Where(channel.MatchNames(name+"_time")).
 						Exists(ctx, db)).To(BeFalse())
 				},
 			)
@@ -277,9 +281,9 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should assign a new key when attempting to update a non-virtual channel",
 				func(ctx SpecContext) {
-					// Create initial non-virtual channel
+					first, second := UniqueChannelName(), UniqueChannelName()
 					nonVirtualCh := channel.Channel{
-						Name:     "NonVirtual",
+						Name:     first,
 						DataType: telem.Float64T,
 						Virtual:  false,
 					}
@@ -288,7 +292,7 @@ var _ = Describe("Writer", func() {
 					})).To(Succeed())
 					originalKey := nonVirtualCh.Key()
 
-					nonVirtualCh.Name = "UpdatedName"
+					nonVirtualCh.Name = second
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &nonVirtualCh)
 					})).To(Succeed())
@@ -304,8 +308,8 @@ var _ = Describe("Writer", func() {
 					).To(Succeed())
 					Expect(resChannels).To(HaveLen(2))
 
-					Expect(resChannels[0].Name).To(Equal("NonVirtual"))
-					Expect(resChannels[1].Name).To(Equal("UpdatedName"))
+					Expect(resChannels[0].Name).To(Equal(first))
+					Expect(resChannels[1].Name).To(Equal(second))
 				},
 			)
 		})

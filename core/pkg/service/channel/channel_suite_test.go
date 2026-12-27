@@ -128,8 +128,7 @@ type fixture struct {
 }
 
 // openFixture opens a fixture on a node of its own, with cfgs over the default config
-// of
-// the channel service. It closes when the spec or the container ends.
+// of the channel service. It closes when the spec or the container ends.
 func openFixture(ctx context.Context, cfgs ...channel.ServiceConfig) fixture {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
