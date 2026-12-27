@@ -60,7 +60,7 @@ underneath**
   and structure work in every language, in that language's idiom. A short form is only
   input.
   - You MAY grow a call by adding arguments, never by a rewrite. One more option keeps
-    the short form: `retrieve("pt_01", { includeStatus: true })`. Every resource has the
+    the short form: `retrieve("pt_01", { project: "Stand 3" })`. Every resource has the
     same short path.
   - You MAY read a value one way only. When keys are numbers, a number is a key and a
     string is a name. When keys are strings (range UUIDs), a value in the key's format

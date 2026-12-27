@@ -327,13 +327,15 @@ command asks first. Telemetry deleted after the update does not come back. The u
 cannot run while a Core runs on the data folder. If an undo stops before it finishes,
 the Core does not start until you run the undo again.
 
-In Docker, run the undo with the new image, such as <Releases.Version code />:
+In Docker, run the undo with the new image, such as <Releases.Version code />. `-it`
+gives the command a terminal, so it can ask before an undo to before 0.63. Without a
+terminal, that undo stops. To undo anyway, add `--yes`:
 
 <Releases.Code
   lang="bash"
   code={({
     current,
-  }) => `docker run --rm -v synnax-data:/synnax/synnax-data --entrypoint /synnax/synnax \\
+  }) => `docker run --rm -it -v synnax-data:/synnax/synnax-data --entrypoint /synnax/synnax \\
   synnaxlabs/synnax:${current.version} update undo`}
 />
 
