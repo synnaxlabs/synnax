@@ -54,10 +54,9 @@ var _ = Describe("Group", Ordered, func() {
 		return x.stored(ctx, ch.Key())
 	}
 	deleteGroup := func(ctx context.Context, k group.Key) error {
-		return x.writeGroups(
-			ctx,
-			func(w group.Writer) error { return w.Delete(ctx, k) },
-		)
+		return x.writeGroups(ctx, func(w group.Writer) error {
+			return w.Delete(ctx, k)
+		})
 	}
 
 	It("Should create a channel in a group", func(ctx SpecContext) {

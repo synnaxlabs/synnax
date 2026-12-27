@@ -195,49 +195,61 @@ var _ = Describe("Channels in projects", func() {
 		})
 	})
 
-	DescribeTable("Should match a path in the unit that InUnit sets",
-		func(
+	Describe("InUnit", func() {
+		find := func(
 			ctx SpecContext,
-			in func(q channel.Retrieve, paths channel.Filter) channel.Retrieve,
-			want func() []channel.Channel,
-		) {
+			q channel.Retrieve,
+			paths ...string,
+		) []channel.Key {
+			GinkgoHelper()
 			var chs []channel.Channel
-			Expect(in(
+			Expect(q.Where(channel.MatchPaths(paths...)).Entries(&chs).Exec(ctx, db)).
+				To(Succeed())
+			return channel.KeysFromChannels(chs)
+		}
+
+		It("Should match a path in every unit without it", func(ctx SpecContext) {
+			Expect(find(
+				ctx,
 				svc.NewRetrieve(),
-				channel.MatchPaths(path(pressure, pt), path(facility, pt)),
-			).Entries(&chs).Exec(ctx, db)).To(Succeed())
+				path(pressure, pt),
+				path(facility, pt),
+			)).To(ConsistOf(in3.Key(), in4.Key(), atFacility.Key()))
+		})
+
+		It("Should match a path in the project and in the Core-wide part", func(
+			ctx SpecContext,
+		) {
+			Expect(find(
+				ctx,
+				svc.NewRetrieve().InUnit(stand3.Key),
+				path(pressure, pt),
+				path(facility, pt),
+			)).To(ConsistOf(in3.Key(), atFacility.Key()))
+		})
+
+		It("Should match a path in the Core-wide part alone for zero", func(
+			ctx SpecContext,
+		) {
+			Expect(find(
+				ctx,
+				svc.NewRetrieve().InUnit(uuid.Nil()),
+				path(pressure, pt),
+				path(facility, pt),
+			)).To(ConsistOf(atFacility.Key()))
+		})
+
+		It("Should apply after Where", func(ctx SpecContext) {
+			var chs []channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchPaths(path(pressure, pt), path(facility, pt))).
+				InUnit(stand4.Key).
+				Entries(&chs).
+				Exec(ctx, db)).To(Succeed())
 			Expect(channel.KeysFromChannels(chs)).
-				To(ConsistOf(channel.KeysFromChannels(want())))
-		},
-		Entry(
-			"every unit without it",
-			func(q channel.Retrieve, paths channel.Filter) channel.Retrieve {
-				return q.Where(paths)
-			},
-			func() []channel.Channel { return []channel.Channel{in3, in4, atFacility} },
-		),
-		Entry(
-			"the project and the Core-wide part",
-			func(q channel.Retrieve, paths channel.Filter) channel.Retrieve {
-				return q.InUnit(stand3.Key).Where(paths)
-			},
-			func() []channel.Channel { return []channel.Channel{in3, atFacility} },
-		),
-		Entry(
-			"the Core-wide part alone for zero",
-			func(q channel.Retrieve, paths channel.Filter) channel.Retrieve {
-				return q.InUnit(uuid.Nil()).Where(paths)
-			},
-			func() []channel.Channel { return []channel.Channel{atFacility} },
-		),
-		Entry(
-			"the project of an InUnit after Where",
-			func(q channel.Retrieve, paths channel.Filter) channel.Retrieve {
-				return q.Where(paths).InUnit(stand4.Key)
-			},
-			func() []channel.Channel { return []channel.Channel{in4, atFacility} },
-		),
-	)
+				To(ConsistOf(in4.Key(), atFacility.Key()))
+		})
+	})
 
 	Describe("CheckProject", func() {
 		It("Should accept a project that the subject can see", func(ctx SpecContext) {

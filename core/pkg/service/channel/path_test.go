@@ -218,22 +218,14 @@ var _ = Describe("Paths", Ordered, func() {
 	It("Should delete by name only the channel of the name that is not in a folder",
 		func(ctx SpecContext) {
 			name := UniqueChannelName()
-			atTop, inStand := x.createIn(
-				ctx,
-				name,
-				nil,
-			), x.createIn(
-				ctx,
-				name,
-				standKey,
-			)
+			atTop := x.createIn(ctx, name, nil)
+			inStand := x.createIn(ctx, name, standKey)
 			places := channel.MatchSiblings(
 				group.Sibling{Name: name},
 				group.Sibling{Parent: *standKey, Name: name},
 			)
-			Expect(
-				x.keysAt(ctx, x.db, places),
-			).To(ConsistOf(atTop.Key(), inStand.Key()))
+			Expect(x.keysAt(ctx, x.db, places)).
+				To(ConsistOf(atTop.Key(), inStand.Key()))
 			Expect(x.write(ctx, func(w channel.Writer) error {
 				return w.DeleteManyByNames(ctx, []string{name}, false)
 			})).To(Succeed())
@@ -363,14 +355,15 @@ var _ = Describe("Paths", Ordered, func() {
 
 	Describe("KeysByPaths", Ordered, func() {
 		var (
-			hidden                 *group.Key
-			name, hiddenName       string
-			top, inStand, inHidden channel.Channel
+			hidden                   *group.Key
+			name, hiddenName         string
+			atTop, inStand, inHidden channel.Channel
 		)
 		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
 			name, hiddenName = UniqueChannelName(), UniqueChannelName()
 			hidden = x.folder(ctx, hiddenName, nil)
-			top = x.createIn(ctx, name, nil)
+			atTop = x.createIn(ctx, name, nil)
 			inStand = x.createIn(ctx, name, standKey)
 			inHidden = x.createIn(ctx, name, hidden)
 		})
@@ -381,7 +374,7 @@ var _ = Describe("Paths", Ordered, func() {
 				Expect(x.svc.KeysByPaths(ctx, x.db, allowed, nil, []string{
 					name,
 					stand + "." + name,
-				})).To(Equal(channel.Keys{top.Key(), inStand.Key()}))
+				})).To(Equal(channel.Keys{atTop.Key(), inStand.Key()}))
 			})
 
 		It("Should compare each name in NFC", func(ctx SpecContext) {
@@ -392,17 +385,15 @@ var _ = Describe("Paths", Ordered, func() {
 
 		It("Should name the paths of the name that the subject can see when a path is "+
 			"missing", func(ctx SpecContext) {
-			missing := "rig." + name
+			missing := []string{"rig." + name}
 			shown := []string{name, stand + "." + name}
 			slices.Sort(shown)
-			Expect(
-				x.svc.KeysByPaths(ctx, x.db, allowed, nil, []string{missing}),
-			).Error().
+			Expect(x.svc.KeysByPaths(ctx, x.db, allowed, nil, missing)).Error().
 				To(SatisfyAll(
 					MatchError(query.ErrNotFound),
 					MatchError(fmt.Sprintf(
 						"%s does not exist. Did you mean %s?",
-						missing,
+						missing[0],
 						strings.Join(shown, ", "),
 					)),
 				))
@@ -411,12 +402,10 @@ var _ = Describe("Paths", Ordered, func() {
 		It(
 			"Should treat a channel behind a folder that the subject cannot see as missing",
 			func(ctx SpecContext) {
-				path := hiddenName + "." + name
-				Expect(
-					x.svc.KeysByPaths(ctx, x.db, allowed, nil, []string{path}),
-				).Error().
+				paths := []string{hiddenName + "." + name}
+				Expect(x.svc.KeysByPaths(ctx, x.db, allowed, nil, paths)).Error().
 					To(MatchError(query.ErrNotFound))
-				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, []string{path})).
+				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).
 					To(Equal(channel.Keys{inHidden.Key()}))
 			},
 		)
@@ -424,14 +413,13 @@ var _ = Describe("Paths", Ordered, func() {
 		It(
 			"Should read a string of digits as a path, and not as the key of a live channel",
 			func(ctx SpecContext) {
-				digits := top.Key().String()
-				Expect(
-					x.svc.KeysByPaths(ctx, x.db, nil, nil, []string{digits}),
-				).Error().
+				digits := atTop.Key().String()
+				paths := []string{digits}
+				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).Error().
 					To(MatchError(digits + " does not exist"))
 				named := x.createIn(ctx, UniqueChannelName(), nil)
 				storeName(ctx, x.db, x.svc, named.Key(), digits)
-				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, []string{digits})).
+				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).
 					To(Equal(channel.Keys{named.Key()}))
 			},
 		)
@@ -450,9 +438,8 @@ var _ = Describe("Path reads", func() {
 			{Key: &filter.Set[channel.Key]{In: []channel.Key{}}},
 			{Path: &filter.Set[string]{In: []string{}}},
 		} {
-			Expect(
-				x.keysAt(ctx, x.db, MustSucceed(channel.MatchWhere(w))),
-			).To(BeEmpty())
+			none := MustSucceed(channel.MatchWhere(w))
+			Expect(x.keysAt(ctx, x.db, none)).To(BeEmpty())
 		}
 	})
 })
@@ -492,7 +479,7 @@ func rewrite(ctx SpecContext, renames *channelv1.Renames) string {
 	})).Text
 }
 
-var _ = Describe("Paths over stored namesakes", func() {
+var _ = Describe("Stored namesakes", func() {
 	var x namesakes
 	BeforeEach(func(ctx SpecContext) { x = openNamesakes(ctx) })
 
@@ -505,73 +492,92 @@ var _ = Describe("Paths over stored namesakes", func() {
 			To(ConsistOf(x.inFolder.Key()))
 	})
 
-	It("Should bind a name to the channel with the highest key and read its path", func(
-		ctx SpecContext,
-	) {
-		renames := MustSucceed(channel.PathRename(
-			ctx,
-			x.db,
-			[]channel.Channel{x.atTop, x.inFolder},
-		))
-		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(x.inFolder.Key()))
-		Expect(MustBeOK(renames.Path(x.inFolder.Key()))).To(Equal("stand.pt_01"))
-		_, folded := renames.Path(x.atTop.Key())
-		Expect(folded).To(BeFalse())
-		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
+	Describe("PathRename", func() {
+		It(
+			"Should bind a name to the channel with the highest key and read its path",
+			func(
+				ctx SpecContext,
+			) {
+				renames := MustSucceed(channel.PathRename(
+					ctx,
+					x.db,
+					[]channel.Channel{x.atTop, x.inFolder},
+				))
+				Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(x.inFolder.Key()))
+				Expect(
+					MustBeOK(renames.Path(x.inFolder.Key())),
+				).To(Equal("stand.pt_01"))
+				_, folded := renames.Path(x.atTop.Key())
+				Expect(folded).To(BeFalse())
+				Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
+			},
+		)
 	})
 
-	It("Should retrieve a channel by its key before the namesake in its folder", func(
-		ctx SpecContext,
-	) {
-		retrieveOrCreate := func(ch channel.Channel) channel.Key {
-			GinkgoHelper()
-			Expect(x.create(ctx, &ch, channel.RetrieveIfNameExists())).To(Succeed())
-			return ch.Key()
-		}
-		Expect(retrieveOrCreate(x.atTop)).To(Equal(x.atTop.Key()))
-		byKey := x.inFolder
-		byKey.Group = nil
-		Expect(retrieveOrCreate(byKey)).To(Equal(x.inFolder.Key()))
-		byName := byKey
-		byName.RawKey = channel.FreeKey
-		Expect(retrieveOrCreate(byName)).To(Equal(x.atTop.Key()))
-	})
+	Describe("Create", func() {
+		It(
+			"Should retrieve a channel by its key before the namesake in its folder",
+			func(
+				ctx SpecContext,
+			) {
+				retrieveOrCreate := func(ch channel.Channel) channel.Key {
+					GinkgoHelper()
+					Expect(
+						x.create(ctx, &ch, channel.RetrieveIfNameExists()),
+					).To(Succeed())
+					return ch.Key()
+				}
+				Expect(retrieveOrCreate(x.atTop)).To(Equal(x.atTop.Key()))
+				byKey := x.inFolder
+				byKey.Group = nil
+				Expect(retrieveOrCreate(byKey)).To(Equal(x.inFolder.Key()))
+				byName := byKey
+				byName.RawKey = channel.FreeKey
+				Expect(retrieveOrCreate(byName)).To(Equal(x.atTop.Key()))
+			},
+		)
 
-	It("Should retrieve a channel by its key and the namesake at its place in one "+
-		"create", func(ctx SpecContext) {
-		byKey := x.inFolder
-		byKey.Group = nil
-		byName := byKey
-		byName.RawKey = channel.FreeKey
-		chs := []channel.Channel{byKey, byName}
-		Expect(x.write(ctx, func(w channel.Writer) error {
-			return w.CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
-		})).To(Succeed())
-		Expect(channel.KeysFromChannels(chs)).
-			To(Equal(channel.Keys{x.inFolder.Key(), x.atTop.Key()}))
-	})
+		It("Should retrieve a channel by its key and the namesake at its place in one "+
+			"create", func(ctx SpecContext) {
+			byKey := x.inFolder
+			byKey.Group = nil
+			byName := byKey
+			byName.RawKey = channel.FreeKey
+			chs := []channel.Channel{byKey, byName}
+			Expect(x.write(ctx, func(w channel.Writer) error {
+				return w.CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+			})).To(Succeed())
+			Expect(channel.KeysFromChannels(chs)).
+				To(Equal(channel.Keys{x.inFolder.Key(), x.atTop.Key()}))
+		})
 
-	It("Should refuse a create that names one stored channel twice by its key", func(
-		ctx SpecContext,
-	) {
-		byKey := x.inFolder
-		byKey.Group = nil
-		chs := []channel.Channel{byKey, byKey}
-		Expect(x.write(ctx, func(w channel.Writer) error {
-			return w.CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
-		})).To(MatchError(ContainSubstring(
-			"duplicate channel name 'pt_01' in request",
-		)))
-	})
+		It(
+			"Should refuse a create that names one stored channel twice by its key",
+			func(
+				ctx SpecContext,
+			) {
+				byKey := x.inFolder
+				byKey.Group = nil
+				chs := []channel.Channel{byKey, byKey}
+				Expect(x.write(ctx, func(w channel.Writer) error {
+					return w.CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+				})).To(MatchError(ContainSubstring(
+					"duplicate channel name 'pt_01' in request",
+				)))
+			},
+		)
 
-	It("Should create a channel whose key holds a channel of another name", func(
-		ctx SpecContext,
-	) {
-		renamed := x.atTop
-		renamed.Name = "pt_03"
-		Expect(x.create(ctx, &renamed, channel.RetrieveIfNameExists())).To(Succeed())
-		Expect(renamed.Key()).ToNot(Equal(x.atTop.Key()))
-		Expect(renamed.Name).To(Equal("pt_03"))
+		It("Should create a channel whose key holds a channel of another name", func(
+			ctx SpecContext,
+		) {
+			renamed := x.atTop
+			renamed.Name = "pt_03"
+			Expect(
+				x.create(ctx, &renamed, channel.RetrieveIfNameExists()),
+			).To(Succeed())
+			Expect(renamed.Key()).ToNot(Equal(x.atTop.Key()))
+			Expect(renamed.Name).To(Equal("pt_03"))
+		})
 	})
 })
 

@@ -10,7 +10,6 @@
 package channel_test
 
 import (
-	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -120,7 +119,8 @@ var _ = Describe("Built-in channels", func() {
 		ctx SpecContext,
 	) {
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
-		Expect(x.createMany(ctx, ch)).To(Succeed())
+		held := ch
+		Expect(x.create(ctx, &held)).To(Succeed())
 		base := x.svc.CountLimited()
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(x.svc.CountLimited()).To(Equal(base - 1))
@@ -299,12 +299,9 @@ var _ = Describe("Built-in channels", func() {
 			stand3 = project.Project{Key: uuid.New(), Name: UniqueChannelName()}
 			stand4 = project.Project{Key: uuid.New(), Name: UniqueChannelName()}
 			MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: x.db}))
-			for _, p := range []*project.Project{&stand3, &stand4} {
-				Expect(
-					gorp.WrapWriter[project.Key, *project.Project](x.db).Set(ctx, p),
-				).
-					To(Succeed())
-			}
+			w := gorp.WrapWriter[project.Key, *project.Project](x.db)
+			Expect(w.Set(ctx, &stand3)).To(Succeed())
+			Expect(w.Set(ctx, &stand4)).To(Succeed())
 		})
 		// hold creates a channel named name at the top of stand3, a folder of that name
 		// at the top of stand4, and a channel of the first suffix in stand4.
@@ -425,7 +422,8 @@ var _ = Describe("Built-in channels", func() {
 			) {
 				ch := newChannel()
 				if adopted {
-					Expect(x.createMany(ctx, ch)).To(Succeed())
+					held := ch
+					Expect(x.create(ctx, &held)).To(Succeed())
 				}
 				rollBack(ctx, &ch, end)
 				Expect(x.svc.IsBuiltin(ch.Key())).To(BeFalse())
@@ -471,7 +469,7 @@ var _ = Describe("Built-in channels", func() {
 		func(
 			ctx SpecContext,
 			verb string,
-			change func(context.Context, channel.Key) error,
+			change func(SpecContext, channel.Key) error,
 		) {
 			ch := newCommand()
 			Expect(declare(ctx, &ch)).To(Succeed())
@@ -482,21 +480,15 @@ var _ = Describe("Built-in channels", func() {
 				)),
 			))
 		},
-		Entry("with a delete", "delete", func(
-			ctx context.Context, k channel.Key,
-		) error {
+		Entry("with a delete", "delete", func(ctx SpecContext, k channel.Key) error {
 			return x.write(ctx, func(w channel.Writer) error {
 				return w.Delete(ctx, k, false)
 			})
 		}),
-		Entry("with a rename", "rename", func(
-			ctx context.Context, k channel.Key,
-		) error {
+		Entry("with a rename", "rename", func(ctx SpecContext, k channel.Key) error {
 			return x.rename(ctx, k, "renamed")
 		}),
-		Entry("with a move", "move", func(
-			ctx context.Context, k channel.Key,
-		) error {
+		Entry("with a move", "move", func(ctx SpecContext, k channel.Key) error {
 			return x.move(ctx, x.folder(ctx, "folder", nil), k)
 		}),
 	)

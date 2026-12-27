@@ -148,9 +148,8 @@ var _ = Describe("Paths across a commit", func() {
 			return p.svc.NewWriter(tx).SetGroup(ctx, folder, ch.Key())
 		})
 		Expect(p.keysAt(ctx, p.db, channel.MatchPaths(path))).To(BeEmpty())
-		Expect(
-			p.keysAt(ctx, p.db, channel.MatchPaths(dir+"_b."+name)),
-		).To(ConsistOf(ch.Key()))
+		Expect(p.keysAt(ctx, p.db, channel.MatchPaths(dir+"_b."+name))).
+			To(ConsistOf(ch.Key()))
 		Expect(got).To(BeEmpty(), "path %q during the commit", path)
 	})
 })
