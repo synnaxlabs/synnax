@@ -1187,26 +1187,10 @@ func (s *Server) getAuthorityEntryCompletions(
 		if existingSet.Contains(sym.Name) {
 			return
 		}
-		_, ok, err := sym.ChannelKey(ctx)
-		if err != nil {
-			s.cfg.L.Error(
-				"failed to find the channel of an authority completion",
-				zap.Error(err),
-			)
+		if item, ok := s.authorityItem(ctx, scope, sym); ok {
+			existingSet.Add(sym.Name)
+			items = append(items, item)
 		}
-		if !ok {
-			return
-		}
-		existingSet.Add(sym.Name)
-		item := protocol.CompletionItem{
-			Label:  sym.Name,
-			Kind:   protocol.CompletionItemKindVariable,
-			Detail: protocol.NewOptional(sym.Type.String()),
-		}
-		if sym.Kind == symbol.KindChannel {
-			insertChannelText(&item, scope)
-		}
-		items = append(items, item)
 	}
 	if root != nil {
 		symbols, err := root.Search(ctx, prefix)
@@ -1233,6 +1217,33 @@ func (s *Server) getAuthorityEntryCompletions(
 		}
 	}
 	return items
+}
+
+// authorityItem returns the completion of an authority entry for sym, found by a search
+// of scope. It returns false when sym names no channel.
+func (s *Server) authorityItem(
+	ctx context.Context,
+	scope, sym *symbol.Symbol,
+) (protocol.CompletionItem, bool) {
+	_, ok, err := sym.ChannelKey(ctx)
+	if err != nil {
+		s.cfg.L.Error(
+			"failed to find the channel of an authority completion",
+			zap.Error(err),
+		)
+	}
+	if !ok {
+		return protocol.CompletionItem{}, false
+	}
+	item := protocol.CompletionItem{
+		Label:  sym.Name,
+		Kind:   protocol.CompletionItemKindVariable,
+		Detail: protocol.NewOptional(sym.Type.String()),
+	}
+	if sym.Kind == symbol.KindChannel {
+		insertChannelText(&item, scope)
+	}
+	return item, true
 }
 
 func (s *Server) resolveFunctionType(
