@@ -34,7 +34,7 @@ from websockets.sync.client import (
 from websockets.typing import Data
 
 from freighter.context import Context
-from freighter.exceptions import EOF, ReceiveOverflow, StreamClosed
+from freighter.exceptions import EOF, ReceiveOverflow, StreamClosed, Unreachable
 from freighter.keep_alive import KeepAlive, Liveness
 from freighter.proxy import resolve
 from freighter.stream import AsyncStream, AsyncStreamClient, Stream, StreamClient
@@ -436,6 +436,8 @@ class SyncWebsocketStream(Stream[RQ, RS]):
     _inbox: _Inbox
     _liveness: Liveness
     _recv_closed: ConnectionClosed | None
+    # True once receive raised the end of the stream.
+    _ended: bool
 
     def __init__(
         self,
@@ -457,23 +459,33 @@ class SyncWebsocketStream(Stream[RQ, RS]):
         self._inbox = _Inbox(receive_limit)
         self._liveness = liveness
         self._recv_closed = None
+        self._ended = False
 
     @override
     def receive(self, *, timeout: float | None = None) -> RS:
         server_closed = self._server_closed
         if server_closed is not None:
+            self._ended = True
             raise server_closed
 
         try:
             data = self._next(timeout)
-        except ConnectionClosedOK as e:
-            raise _handle_close_err(e) from e
+        except ConnectionClosed as e:
+            self._ended = True
+            if isinstance(e, ConnectionClosedOK):
+                raise _handle_close_err(e) from e
+            raise
+        except Unreachable:
+            self._ended = True
+            raise
         except ReceiveOverflow as e:
+            self._ended = True
             self._fail(e)
             raise
         msg = self._encoder.decode(data, self._res_msg_t)
 
         if msg.type == "close":
+            self._ended = True
             raise self._close_server(msg.error)
 
         assert msg.payload is not None
@@ -483,23 +495,19 @@ class SyncWebsocketStream(Stream[RQ, RS]):
     def received(self) -> bool:
         # Takes in the messages that already arrived, so that a keep-alive or a part of
         # a message does not count as a response.
-        while (
-            not self._inbox
-            and self._recv_closed is None
-            and self._server_closed is None
-        ):
+        while not self._inbox and not self._ended:
+            if self._recv_closed is not None or self._server_closed is not None:
+                return True
             try:
-                data = self._internal.recv(0)
+                _hold(self._inbox, self._liveness, self._internal.recv(0))
             except TimeoutError:
-                break
+                if not self._liveness.overdue() or self._liveness.grace() > 0:
+                    return False
+                self._fail(self._liveness.unreachable())
             except ConnectionClosed as e:
                 self._recv_closed = e
-                break
-            try:
-                _hold(self._inbox, self._liveness, data)
             except ReceiveOverflow as e:
                 self._fail(e)
-                raise
         return bool(self._inbox)
 
     def receive_open_ack(self) -> None:

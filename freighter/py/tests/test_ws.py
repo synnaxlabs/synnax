@@ -504,13 +504,24 @@ class TestReceived:
         """Should fail the stream when the parts that it takes in pass the limit."""
         client = create_ws_client(overflow_endpoint, receive_limit=_LIMIT)
         stream = client.stream("/", Empty, Message)
-        deadline = time.monotonic() + 5
+        _wait_received(stream)
         with pytest.raises(freighter.exceptions.ReceiveOverflow, match="1024"):
-            while time.monotonic() < deadline:
-                stream.received()
-                time.sleep(0.01)
-        with pytest.raises(freighter.exceptions.ReceiveOverflow):
             stream.receive()
+        assert not stream.received()
+
+    def test_sync_transport_close(self, host: str) -> None:
+        """Should return True until receive raises a close that came with no close
+        message."""
+
+        def handler(ws: ServerConnection) -> None:
+            ws.send(_encode("open", 0, ""))
+
+        with serve_in_thread(handler, host) as url:
+            stream = create_ws_client(url).stream("/", Empty, Message)
+            _wait_received(stream)
+            with pytest.raises(freighter.EOF):
+                stream.receive()
+            assert not stream.received()
 
 
 @pytest.mark.ws
