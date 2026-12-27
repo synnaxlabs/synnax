@@ -24,9 +24,11 @@ import {
   focusCanvas,
   frame,
   glide,
+  isOpened,
   junction,
   type NewNode,
   nodesOf,
+  opened,
   pipe,
   pixels,
   pointsOf,
@@ -844,18 +846,20 @@ describe("Schematic editing", () => {
   });
 
   describe("layers", () => {
-    /** opened waits until the schematic has opened, which gives it its layers. */
-    const opened = async (): Promise<unknown> =>
-      await waitFor(() => query(`.${CSS.BM("schematic", "opened")}`));
-
     it("should show with no layers, then give the lines one in WebKit alone", async () => {
       const layer = window.CSS.supports("font: -apple-system-body")
         ? "transform"
         : "auto";
-      let layers: string[] = [];
+      // No engine but WebKit on a Mac has the layers, so each entry also holds whether
+      // the schematic had opened.
+      const opening = [
+        [false, "auto"],
+        [true, layer],
+      ];
+      let seen: [opened: boolean, layer: string][] = [];
       const watch = new MutationObserver(() => {
         const lines = document.querySelector(`.${CSS.B("lines")}`);
-        if (lines != null) layers.push(getComputedStyle(lines).willChange);
+        if (lines != null) seen.push([isOpened(), getComputedStyle(lines).willChange]);
       });
       watch.observe(document.body, {
         subtree: true,
@@ -864,16 +868,15 @@ describe("Schematic editing", () => {
       });
       onTestFinished(() => watch.disconnect());
       const s = await renderSchematic([valve("a", { x: 100, y: 100 })]);
-      await opened();
-      expect([layers.at(0), layers.at(-1)]).toEqual(["auto", layer]);
-      s.toggle();
+      expect([seen.at(0), seen.at(-1)]).toEqual(opening);
+      s.toggleVisible();
       await waitFor(() =>
         expect(document.querySelector(`.${CSS.B("lines")}`)).toBeNull(),
       );
-      layers = [];
-      s.toggle();
+      seen = [];
+      s.toggleVisible();
       await opened();
-      expect([layers.at(0), layers.at(-1)]).toEqual(["auto", layer]);
+      expect([seen.at(0), seen.at(-1)]).toEqual(opening);
     });
 
     /** fan is a red symbol with a part that turns, or none that moves. */
@@ -930,7 +933,6 @@ describe("Schematic editing", () => {
         },
       };
       await renderSchematic([node], [], [], { editable });
-      await opened();
       const label = query(`.${CSS.BE("symbol", "label")}`);
       const [shown] = await pixels([center(label)]);
       expect(shown).toEqual(srgb(getComputedStyle(label).color).slice(0, 3));
