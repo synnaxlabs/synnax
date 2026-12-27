@@ -308,6 +308,8 @@ describe("Table layout", () => {
       const { onSelectionChange, blank } = await renderSelected();
       await userEvent.dblClick(page.getByText("top left"));
       await expect.poll(() => document.activeElement?.textContent).toBe("top left");
+      // The browser drags selected text itself, and sends no click at the end.
+      window.getSelection()?.collapseToEnd();
       onSelectionChange.mockClear();
       const clicked = vi.fn();
       window.addEventListener("click", clicked, { once: true });
