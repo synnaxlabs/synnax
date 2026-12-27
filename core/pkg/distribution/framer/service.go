@@ -47,10 +47,12 @@ type Service struct {
 	relay    *relay.Relay
 	writer   *writer.Service
 	iterator *iterator.Service
-	// resolver looks up the records of the channels of a delete. It is nil until
-	// SetChannelResolver.
+	// resolver looks up the records of the channels of a delete. Set once at startup
+	// via SetChannelResolver; a delete of a channel that is not free fails until it is
+	// set.
 	resolver atomic.Pointer[channel.Resolver]
-	// clocks tells which clocks a delete can cut. It is nil until SetClocks.
+	// clocks tells which clocks a delete can cut. Set once at startup via SetClocks; a
+	// delete of samples that a clock times fails until it is set.
 	clocks atomic.Pointer[Clocks]
 	cfg    ServiceConfig
 }

@@ -99,6 +99,16 @@ func receiveUpdates(
 }
 
 var _ = Describe("Control", func() {
+	Describe("ServiceConfig", func() {
+		It("Should fail to open without a framer and signals", func(ctx SpecContext) {
+			Expect(control.OpenService(ctx, control.ServiceConfig{})).Error().
+				To(MatchError(SatisfyAll(
+					ContainSubstring("framer: must be non-nil"),
+					ContainSubstring("signals: must be non-nil"),
+				)))
+		})
+	})
+
 	Describe("Control channel", func() {
 		It("Should be created as a free, internal, virtual JSON channel", func(
 			ctx SpecContext,

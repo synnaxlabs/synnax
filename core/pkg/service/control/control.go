@@ -11,19 +11,12 @@
 // control state reads. It is the only writer of the sy_control channel.
 package control
 
-import (
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/x/control"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/framer"
 
 type (
 	// State is the control state of a single channel: the subject holding authority
 	// over it, and the level of that authority.
 	State = framer.ControlState
-	// Transfer is a transition of control over a single channel. A nil From is an
-	// acquire; a nil To is a release.
-	Transfer = control.Transfer[channel.Key]
 	// Update is a batch of transfers that occurred atomically.
 	Update = framer.ControlUpdate
 )
