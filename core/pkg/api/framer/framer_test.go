@@ -1135,7 +1135,7 @@ var _ = Describe("Framer", func() {
 						Scope: &auth.Scope{
 							Name: "Alice, through Core B",
 							Permissions: []auth.Permission{{
-								Types:   []resource.Type{resource.TypeChannel},
+								Types:   []resource.Type{resource.TypeFramer},
 								Actions: access.AllActions,
 							}},
 						},
@@ -1160,6 +1160,7 @@ var _ = Describe("Framer", func() {
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 			},
+			SpecTimeout(10*time.Second),
 		)
 
 		DescribeTable("Should refuse a source that names no resource",

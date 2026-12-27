@@ -741,7 +741,7 @@ var _ = Describe("Change channels", func() {
 			Scope: &auth.Scope{
 				Name: "narrowed",
 				Permissions: []auth.Permission{{
-					Types:   []resource.Type{resource.TypeChannel, resource.TypePolicy},
+					Types:   []resource.Type{resource.TypeFramer, resource.TypePolicy},
 					Actions: []access.Action{access.ActionRetrieve},
 				}},
 			},
