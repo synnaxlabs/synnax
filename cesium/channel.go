@@ -144,16 +144,16 @@ func mayHoldSamples(name string) bool {
 	return name != names.Channel && name != meta.File && name != oldCounterFile
 }
 
-// ClockGroups returns keys in groups that a read can step together: the keys of a
-// group use the same clocks in their segments that can reach tr, or in all of their
-// segments when tr is zero. An index is its own clock, so it is in the group of its
-// data. The keys with no such segment, and those with no channel, form one group. The
-// groups are in the order of their first key in keys, and the keys of a group in the
-// order of keys. A key that comes twice counts once. The answer can be old once it
-// returns. With a zero tr, it can also group keys by the clocks of other keys that
-// share a part with them. A part that it cannot read goes to the error handler, and the
-// clocks in that part stay out. It returns ErrDBClosed after Close, and the error of
-// ctx when ctx ends first.
+// ClockGroups returns keys in groups that a read can step together: the keys of a group
+// use the same clocks in their segments that can reach tr, or in all of their segments
+// when tr is zero. An index is its own clock, so it is in the group of its data. The
+// keys with no such segment, and those with no channel, form one group. The groups are
+// in the order of their first key in keys, and the keys of a group in the order of
+// keys. A key that comes twice counts once. The answer can be old once it returns. With
+// a zero tr, it can also group keys by the clocks of other keys that share a part with
+// them. A part that it cannot read goes to the error handler, and the clocks in that
+// part stay out. It returns ErrDBClosed after Close, and the error of ctx when ctx ends
+// first.
 func (db *DB) ClockGroups(
 	ctx context.Context,
 	keys []ChannelKey,

@@ -491,8 +491,7 @@ func readLogChannels(
 }
 
 // placeOn makes w place its samples on the stored stamps of its clock, which it does
-// not
-// write: that of the channel source, or the channel clock when source is zero.
+// not write: that of the channel source, or the channel clock when source is zero.
 func (w *logWriter) placeOn(clock channel.Channel, source ChannelKey) {
 	w.stamps = &placer{
 		e:      w.e,
@@ -516,8 +515,8 @@ func (w *logWriter) placeOn(clock channel.Channel, source ChannelKey) {
 	}
 }
 
-// refuseClock returns an error when key, of the group at index i of an open, is a
-// clock that cannot hold data on clock, the clock of the group: one that times another
+// refuseClock returns an error when key, of the group at index i of an open, is a clock
+// that cannot hold data on clock, the clock of the group: one that times another
 // channel of the open, or any clock when the open neither picks the clock, which is
 // then 0, nor takes it from a source, as timed says.
 func refuseClock(
