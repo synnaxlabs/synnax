@@ -852,10 +852,8 @@ func (w *copyWriter) place(rec fileRecord, opts *imex.ImportOptions) error {
 		opts.Directory = in
 		return err
 	}
-	scope := rec.typ
-	if group.InProject(rec.typ) {
-		scope = resource.TypeProject
-	} else if !group.Tiered(rec.typ) {
+	scope := group.ScopeOf(rec.typ)
+	if scope == "" {
 		return errors.Wrapf(
 			validate.ErrValidation, "a %s cannot be in a folder", rec.typ,
 		)
