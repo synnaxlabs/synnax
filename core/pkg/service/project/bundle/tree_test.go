@@ -10,7 +10,10 @@
 package bundle_test
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -23,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -32,7 +34,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
+	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -42,8 +46,10 @@ var _ = Describe("Tree", func() {
 	var (
 		l    *service.Layer
 		core *gorp.DB
-		// files is the tree of a project with an Arc that has a task, and with a panel
-		// that has a global color.
+		// stand is a project with an Arc that has a task, and with a panel that has a
+		// global color.
+		stand project.Key
+		// files is the export of stand.
 		files zip.Files
 		// coreRack is the rack of the Core, which runs Arcs. The rack of the embedded
 		// Driver runs them only after the Driver starts.
@@ -89,23 +95,8 @@ var _ = Describe("Tree", func() {
 				Color:   &color.Ref{Variant: color.NamedRef{Key: red.Key}},
 			})
 		})).To(Succeed())
-		copier := MustSucceed(session.NewCopier(session.CopierConfig{
-			ImEx:     l.ImEx,
-			Channel:  l.Channel,
-			Resource: l.Resource,
-			Project:  l.Project,
-			Group:    l.Group,
-			Arc:      l.Arc,
-		}))
-		tree, _ := MustSucceed2(copier.Export(ctx, core, p.Key, nil))
-		files = make(zip.Files, len(tree))
-		for _, f := range tree {
-			if f.Text != nil {
-				files[f.Path] = []byte(*f.Text)
-				continue
-			}
-			files[f.Path] = MustSucceed(json.Marshal(f.Envelope))
-		}
+		stand = p.Key
+		files, _ = MustSucceed2(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll))
 	})
 	everything := func(access.Action, resource.ID) bool { return true }
 	// load imports files for a person who can retrieve and create each record.
@@ -134,6 +125,46 @@ var _ = Describe("Tree", func() {
 		}
 		return out
 	}
+
+	Describe("Export", func() {
+		It("Should write each file of the tree with the encoder", func(
+			ctx SpecContext,
+		) {
+			indented := xjson.NewCodec(jsontext.WithIndent("  "))
+			files, shown := MustSucceed2(
+				l.Bundle.Export(ctx, core, stand, indented, readAll),
+			)
+			Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(
+				"synnax.json",
+				colors,
+				"projects/stand 3/project.json",
+				"projects/stand 3/arc/interlock.json",
+				"projects/stand 3/arc/interlock.arc",
+				"projects/stand 3/panels/operations.json",
+			))
+			Expect(string(files["projects/stand 3/arc/interlock.arc"])).
+				To(Equal("x := 1\n"))
+			Expect(string(files["projects/stand 3/project.json"])).To(HaveSuffix(
+				",\n  \"type\": \"project\",\n  \"name\": \"Stand 3\"\n}\n",
+			))
+			Expect(shown).To(HaveLen(4))
+			Expect(shown).To(ContainElement(project.ResourceID(stand)))
+		})
+
+		It("Should give the same bytes each time", func(ctx SpecContext) {
+			again, _ := MustSucceed2(
+				l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll),
+			)
+			Expect(again).To(Equal(files))
+		})
+
+		It("Should return not found for a project that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(l.Bundle.Export(ctx, core, uuid.New(), xjson.Codec, readAll)).
+				Error().To(MatchError(query.ErrNotFound))
+		})
+	})
 
 	It("Should put the task of an Arc on the only rack that runs Arcs", func(
 		ctx SpecContext,
@@ -170,7 +201,7 @@ var _ = Describe("Tree", func() {
 		)))
 	})
 
-	It("Should tell the shared items that this Core has with other contents", func(
+	It("Should tell the global items that this Core has with other contents", func(
 		ctx SpecContext,
 	) {
 		changed := strings.Replace(string(files[colors]), "#ff0000", "#00ff00", 1)
@@ -178,7 +209,7 @@ var _ = Describe("Tree", func() {
 		files[colors] = []byte(changed)
 		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
-			HaveField("Message", "Imported with the shared items of this Core"),
+			HaveField("Message", "Imported with the global items of this Core"),
 			HaveField("Description", ContainSubstring("- `"+colors+"`")),
 		)))
 	})

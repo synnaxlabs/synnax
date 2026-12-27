@@ -44,7 +44,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -66,19 +65,13 @@ var (
 	colorSvc    *color.Service
 	panelSvc    *panel.Service
 	logSvc      *log.Service
-	// lineplotSvc registers its exporter in a registry the bundle service never sees,
-	// so line plots stand in for children Export cannot serialize.
-	lineplotSvc *lineplot.Service
 	imexSvc     *imex.Service
 	taskSvc     *task.Service
 	arcSvc      *arc.Service
 	rackSvc     *rack.Service
 	statusSvc   *status.Service
 	testRack    rack.Rack
-	icdSvc      *icd.Service
 	projectSvc  *project.Service
-	roleSvc     *role.Service
-	userSvc     *user.Service
 	tx          gorp.Tx
 )
 
@@ -105,10 +98,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
-	roleSvc = MustOpen(role.OpenService(ctx, role.ServiceConfig{
-		DB: db,
-	}))
-	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
+	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: db,
 	}))
 	rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -139,7 +129,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return rackSvc.NewWriter(tx).Create(ctx, &testRack)
 	})).To(Succeed())
 	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
-	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
+	lineplotSvc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
 		Color:   colorSvc,
@@ -168,7 +158,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
-	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+	icdSvc := MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 		DB:   db,
 		ImEx: imexSvc,
 		Enumeration: MustOpen(

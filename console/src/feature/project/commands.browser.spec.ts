@@ -171,9 +171,9 @@ describe("Project Commands", () => {
     // Zip entry names are stored uncompressed, so the archive names its own files.
     const archive = new TextDecoder().decode(await downloads.blobs[0].arrayBuffer());
     expect(archive.startsWith("PK")).toBe(true);
-    expect(archive).toContain("manifest.json");
-    expect(archive).toContain(`${logName.toLowerCase()}.json`);
-    expect(archive).toContain("main.json");
+    expect(archive).toContain("synnax.json");
+    expect(archive).toContain(`/logs/${logName.toLowerCase()}.json`);
+    expect(archive).toContain("/panels/main.json");
   });
 });
 

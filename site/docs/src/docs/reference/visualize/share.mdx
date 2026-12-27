@@ -66,8 +66,10 @@ open project and opens it in a tab.
 
 To export, run the "Export current project" command, or right-click a project in the
 project selector and select **Export**. The Console saves a `.zip` file. It holds each
-panel and visualization of the project, and each task and Arc automation that a panel
-has open in a tab.
+panel, visualization, task, and Arc program of the project, and its colors,
+enumerations, custom symbols, and ICDs. It also holds the global ones that the project
+uses, such as a global task that a panel shows. Each item is a text file in a folder for
+its type, so you can also keep the unzipped folder in Git.
 
 To import, run the "Import project" command, then drop a `.zip` file or its unzipped
 folder on the dialog. You can also drop the file or the folder on the panels area. The
@@ -135,6 +137,15 @@ To create the visualizations of a project from a script, see
 An import always makes a new copy. It does not change the original, so importing the
 same file two times makes two copies. Files from older versions of the Console also
 import.
+
+An imported project uses each global item that this Core already has at the same place,
+such as a color with the same name. It gets its own copy of each other one. A status
+tells you when an item of this Core is not the same as the one in the file.
+
+A device, a secret, or a certificate does not come with a project. The import links the
+one with the same name on this Core. When there is none, the link stays empty, and a
+status lists it. An Arc automation gets a task when one rack on this Core runs Arc
+programs. When several racks do, deploy it to the correct one.
 
 A file does not hold the ranges of a line plot, or the status that each alert of a
 PagerDuty task watches, because they belong to the Core that made the file. After an

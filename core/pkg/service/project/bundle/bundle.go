@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package bundle exports a project and its members as a directory of files, and imports
-// one back as a new project.
+// Package bundle exports a project as a tree of files, and imports one as a new
+// project.
 package bundle
 
 import (
@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // Config is the configuration for creating a Service.
@@ -158,378 +159,43 @@ const (
 	manifestType    = "project"
 )
 
-// unreachedTypes are the resource types a bundle can hold that the walk over the
-// project's members skips, so an export leaves out a task or an Arc of the project that
-// no panel shows. A panel tab is the only way one enters a bundle, and an import leaves
-// each where its importer put it rather than under the directory that held it.
-var unreachedTypes = set.New(
-	resource.TypeTask,
-	resource.TypeArc,
-)
-
-// sharedTypes are the resource types that can also be Core-wide. A bundle leaves out
-// the ones that the project holds: an import creates only folders of views, which
-// cannot hold them.
-var sharedTypes = set.New(
-	resource.TypeColor,
-	resource.TypeEnumeration,
-	resource.TypeICD,
-	resource.TypeSchematicSymbol,
-)
-
-// Export serializes the project identified by key, as snap holds it, and the groups and
-// visualizations it holds as a bundle: one envelope per member document and panel,
-// group children as directories, and a manifest naming the project at the root. It also
-// returns the resource ID of every document, panel, and group that shaped the artifact,
-// so a caller can enforce access on them. The encoder decides both the serialization
-// and the extension every file takes. Each channel link holds the path of its channel,
-// or the raw key of a channel that readable refuses or that sits in a group that
-// readable refuses.
-//
-// A child that is a shared item, or that is not a panel, a group, or a type the leaf
-// registry exports, is skipped, along with every panel tab that references it. The
-// tasks and Arcs a panel's tabs reference export into the panel's directory, since the
-// walk never reaches them otherwise. A group with no exported descendants is dropped.
-// Two members of one directory that resolve to one filename, or a member claiming a
-// reserved root filename, keep distinct names through a numeric suffix. It returns
-// query.ErrNotFound if no project has key.
+// Export returns the files of a copy of the project with key as snap holds it, by their
+// paths, and the ID of each record and folder that they show, so that the caller can
+// enforce access on them. The files are a tree of that project with each global color,
+// enumeration, custom symbol, ICD, task, and Arc that it uses, and Decode reads them. A
+// channel that readable refuses keeps its key in a file. A file leaves out each other
+// link that no path can name, such as the tab of a panel with a record of another
+// project. Export returns query.ErrNotFound if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key project.Key,
-	encoder encoding.FileEncoder,
+	encoder encoding.Encoder,
 	readable func(resource.ID) bool,
 ) (zip.Files, []resource.ID, error) {
-	var proj project.Project
-	if err := s.cfg.Project.NewRetrieve().
-		Where(project.MatchKeys(key)).
-		Entry(&proj).
-		Exec(ctx, snap); err != nil {
-		return nil, nil, err
-	}
-	w := &bundleWalk{
-		svc:     s,
-		snap:    snap,
-		ext:     encoder.Extension(),
-		visited: set.New[resource.ID](),
-		refs:    map[resource.ID]string{},
-	}
-	grouped, err := s.groupedMembers(ctx, snap, project.ResourceID(key))
+	written, records, err := s.copier.Export(ctx, snap, key, readable)
 	if err != nil {
 		return nil, nil, err
 	}
-	w.grouped = grouped
-	manifestFilename := imex.ManifestBaseName + w.ext
-	claims := imex.NewClaims(manifestFilename)
-	if err := w.directory(ctx, project.ResourceID(key), "", claims); err != nil {
-		return nil, nil, err
-	}
-	files := make(zip.Files, len(w.refs)+len(w.panels)+1)
-	exp := session.NewExport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, readable)
-	for id, path := range w.refs {
-		env, err := exp.Export(id)
-		if err != nil {
-			return nil, nil, err
+	files := make(zip.Files, len(written))
+	for _, f := range written {
+		for _, link := range f.Unnamed {
+			s.cfg.L.Warn(
+				"left a link out of an exported project",
+				zap.String("file", f.Path),
+				zap.Strings("field", link.Path),
+				zap.Stringer("target", link.Target),
+			)
 		}
-		if files[path], err = encoder.Encode(env); err != nil {
-			return nil, nil, err
-		}
-	}
-	if err := w.encodePanels(files, encoder); err != nil {
-		return nil, nil, err
-	}
-	manifest, err := encoder.Encode(imex.Manifest{
-		Version: manifestVersion,
-		Type:    manifestType,
-		Name:    proj.Name,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	files[manifestFilename] = manifest
-	return files, w.members(), nil
-}
-
-// everyRecord admits each resource. Export reads every record of the project, and its
-// caller enforces access on the members that Export returns.
-func everyRecord(resource.ID) bool { return true }
-
-// bundleWalk accumulates the bundle's members while directory recurses through the
-// project's groups.
-type bundleWalk struct {
-	svc *Service
-	// snap is the snapshot every read in the walk runs on, so the bundle reflects one
-	// committed state.
-	snap gorp.Snapshot
-	// ext is the extension the encoder gives every member file.
-	ext string
-	// visited holds every resource the walk already placed, so a resource with multiple
-	// parents in the project is placed only once.
-	visited set.Set[resource.ID]
-	// refs maps each member document to its path from the bundle root. Panel encoding
-	// resolves resource tabs through it.
-	refs map[resource.ID]string
-	// panels pairs each member panel's document with its path from the bundle root.
-	panels []bundlePanel
-	// groups holds every group that contributed a directory to the artifact.
-	groups []resource.ID
-	// grouped holds every member that sits in one of the project's groups, so the walk
-	// places it in its group's directory and not at the bundle root.
-	grouped set.Set[resource.ID]
-}
-
-// bundlePanel pairs a member panel's document with its path from the bundle root.
-type bundlePanel struct {
-	panel panel.Panel
-	path  string
-}
-
-// members returns the ID of every resource that shaped the artifact, for access
-// enforcement by the caller.
-func (w *bundleWalk) members() []resource.ID {
-	members := make([]resource.ID, 0, len(w.refs)+len(w.panels)+len(w.groups))
-	for id := range w.refs {
-		members = append(members, id)
-	}
-	for _, p := range w.panels {
-		members = append(members, p.panel.ResourceID())
-	}
-	return append(members, w.groups...)
-}
-
-// directory walks the children of parent into the directory at prefix ("" for the
-// bundle root, "a/b/" otherwise). claims tracks the filenames taken in this directory.
-func (w *bundleWalk) directory(
-	ctx context.Context,
-	parent resource.ID,
-	prefix string,
-	claims *imex.Claims,
-) error {
-	children, err := w.children(ctx, parent)
-	if err != nil {
-		return err
-	}
-	imex.SortResources(children)
-	for _, child := range children {
-		if w.visited.Contains(child.ID) {
+		if f.Text != nil {
+			files[f.Path] = []byte(*f.Text)
 			continue
 		}
-		switch {
-		case child.ID.Type == resource.TypeGroup:
-			if err := w.group(ctx, child, prefix, claims); err != nil {
-				return err
-			}
-		case child.ID.Type == resource.TypePanel:
-			if err := w.panel(ctx, child, prefix, claims); err != nil {
-				return err
-			}
-		case !sharedTypes.Contains(child.ID.Type) &&
-			w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
-			file, err := claims.File(child.Name, w.ext)
-			if err != nil {
-				return err
-			}
-			w.visited.Add(child.ID)
-			w.refs[child.ID] = prefix + file
+		if files[f.Path], err = encoder.Encode(f.Envelope); err != nil {
+			return nil, nil, err
 		}
 	}
-	return nil
-}
-
-// group walks the group child into a directory of its own in the directory at prefix.
-func (w *bundleWalk) group(
-	ctx context.Context,
-	child resource.Resource,
-	prefix string,
-	claims *imex.Claims,
-) error {
-	dirName, err := claims.Directory(child.Name)
-	if err != nil {
-		return err
-	}
-	w.visited.Add(child.ID)
-	before := len(w.refs) + len(w.panels)
-	err = w.directory(ctx, child.ID, prefix+dirName+"/", imex.NewClaims())
-	if err != nil {
-		return err
-	}
-	// An empty group is dropped: it enforces no access, and the name it claimed only
-	// pushes a same-named sibling group to the next suffix.
-	if len(w.refs)+len(w.panels) == before {
-		return nil
-	}
-	w.groups = append(w.groups, child.ID)
-	return nil
-}
-
-// panel adds the panel child and the resources it references to the directory at
-// prefix.
-func (w *bundleWalk) panel(
-	ctx context.Context,
-	child resource.Resource,
-	prefix string,
-	claims *imex.Claims,
-) error {
-	w.visited.Add(child.ID)
-	p, err := w.retrievePanel(ctx, child.ID)
-	if err != nil {
-		return err
-	}
-	// A draft is private to its owner, so it never leaves the Core.
-	if p.Owner != nil {
-		return nil
-	}
-	file, err := claims.File(child.Name, w.ext)
-	if err != nil {
-		return err
-	}
-	w.panels = append(w.panels, bundlePanel{
-		panel: p,
-		path:  prefix + file,
-	})
-	return w.panelRefs(ctx, p, prefix, claims)
-}
-
-// children returns the resources in the directory of parent: the groups and members of
-// a group, or the groups and ungrouped members of the project.
-func (w *bundleWalk) children(
-	ctx context.Context,
-	parent resource.ID,
-) ([]resource.Resource, error) {
-	var ids []resource.ID
-	if parent.Type == resource.TypeProject {
-		var err error
-		if ids, err = w.ungrouped(ctx, parent); err != nil {
-			return nil, err
-		}
-	} else {
-		key, err := group.KeyFromResourceID(parent)
-		if err != nil {
-			return nil, err
-		}
-		if ids, err = w.svc.cfg.Group.Children(ctx, w.snap, key); err != nil {
-			return nil, err
-		}
-	}
-	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
-}
-
-// ungrouped returns the groups and ungrouped members of the project with id, less those
-// of unreachedTypes.
-func (w *bundleWalk) ungrouped(
-	ctx context.Context,
-	id resource.ID,
-) ([]resource.ID, error) {
-	key, err := project.KeyFromResourceID(id)
-	if err != nil {
-		return nil, err
-	}
-	deps, err := w.svc.cfg.Project.Children(ctx, w.snap, key)
-	if err != nil {
-		return nil, err
-	}
-	var ids []resource.ID
-	for _, dep := range deps {
-		if !w.grouped.Contains(dep) && !unreachedTypes.Contains(dep.Type) {
-			ids = append(ids, dep)
-		}
-	}
-	return ids, nil
-}
-
-// groupedMembers returns every member of the groups under the project with id, as seen
-// by snap.
-func (s *Service) groupedMembers(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	id resource.ID,
-) (set.Set[resource.ID], error) {
-	var (
-		members = set.New[resource.ID]()
-		next    = []resource.ID{id}
-	)
-	for len(next) > 0 {
-		var groups []group.Group
-		if err := s.cfg.Group.NewRetrieve().
-			Where(group.MatchParents(next...)).
-			Entries(&groups).
-			Exec(ctx, snap); err != nil {
-			return nil, err
-		}
-		next = next[:0]
-		for _, g := range groups {
-			children, err := s.cfg.Group.Children(ctx, snap, g.Key)
-			if err != nil {
-				return nil, err
-			}
-			members.Add(children...)
-			next = append(next, g.ResourceID())
-		}
-	}
-	return members, nil
-}
-
-// retrievePanel reads the panel document behind id from the snapshot of the walk.
-func (w *bundleWalk) retrievePanel(
-	ctx context.Context,
-	id resource.ID,
-) (panel.Panel, error) {
-	keys, err := panel.KeysFromResourceIDs([]resource.ID{id})
-	if err != nil {
-		return panel.Panel{}, err
-	}
-	var p panel.Panel
-	err = w.svc.cfg.Panel.NewRetrieve().
-		Where(panel.MatchKeys(keys...)).
-		Entry(&p).
-		Exec(ctx, w.snap)
-	return p, err
-}
-
-// panelRefs places the resources p's resource tabs reference, and that the directory
-// walk cannot reach, into the panel's directory. A reference to a resource that no
-// longer exists is skipped, along with the tab that holds it.
-func (w *bundleWalk) panelRefs(
-	ctx context.Context,
-	p panel.Panel,
-	prefix string,
-	claims *imex.Claims,
-) error {
-	var ids []resource.ID
-	for _, id := range panel.ResourceRefs(p.Root) {
-		if !w.visited.Contains(id) &&
-			unreachedTypes.Contains(id.Type) &&
-			w.svc.cfg.ImEx.ExporterRegistered(id.Type) {
-			ids = append(ids, id)
-		}
-	}
-	members, err := w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
-	if err != nil {
-		return err
-	}
-	imex.SortResources(members)
-	for _, m := range members {
-		file, err := claims.File(m.Name, w.ext)
-		if err != nil {
-			return err
-		}
-		w.visited.Add(m.ID)
-		w.refs[m.ID] = prefix + file
-	}
-	return nil
-}
-
-func (w *bundleWalk) encodePanels(files zip.Files, encoder encoding.FileEncoder) error {
-	for _, bp := range w.panels {
-		env, err := panel.EncodeBundle(bp.panel, w.refs)
-		if err != nil {
-			return err
-		}
-		if files[bp.path], err = encoder.Encode(env); err != nil {
-			return err
-		}
-	}
-	return nil
+	return files, records, nil
 }
 
 // Bundle is a project bundle that Decode read, ready for Import.
@@ -607,7 +273,7 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 		layout, ok := files[legacy.LayoutFilename]
 		if !ok {
 			return Bundle{}, errors.Wrapf(
-				validate.ErrValidation, "bundle holds no %s", manifestFilename,
+				validate.ErrValidation, "bundle holds no %s", imex.FormatFilename,
 			)
 		}
 		members, err := legacy.Members(layout, files)
@@ -685,7 +351,7 @@ func (s *Service) decodeMembers(
 // Import creates a fresh project from b on tx: directories become groups, members
 // import through the leaf registry, and panels are recreated at the project top with
 // their resource tabs resolved to the minted IDs. A group or member whose name is taken
-// gets a free one. A tree also makes the tasks, the Arcs, and each shared item that is
+// gets a free one. A tree also makes the tasks, the Arcs, and each global item that is
 // not on this Core. The tasks of its Arcs go to the only rack that runs Arc programs.
 // Import stores a status that lists each link of a tree that it left empty.
 func (s *Service) Import(

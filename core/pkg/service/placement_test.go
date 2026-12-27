@@ -129,11 +129,13 @@ var _ = Describe("Visualization exports", Ordered, func() {
 		Entry("ICD", func() resource.ID { return flow.ResourceID() }),
 	)
 
-	It("Should leave the placement out of every member of a project bundle", func(
+	It("Should leave the placement out of every file of a project copy", func(
 		ctx SpecContext,
 	) {
 		files, _ := MustSucceed2(l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, nil))
-		Expect(files).To(HaveLen(6))
+		Expect(
+			files,
+		).To(HaveKey("projects/exported/schematics/propulsion/schematic.json"))
 		for path, data := range files {
 			By(path)
 			expectUnplaced(data)

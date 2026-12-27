@@ -11,6 +11,7 @@ package session_test
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
@@ -162,6 +164,64 @@ var _ = Describe("Copier", func() {
 		return p, red
 	}
 
+	// createShown makes a project with one panel, which shows a global task that uses a
+	// global ICD, and a global Arc.
+	createShown := func(ctx SpecContext) project.Project {
+		GinkgoHelper()
+		p := c.createProject(ctx, "Stand 3")
+		field := icd.JSONField{Variant: icd.FloatJSONField{}}
+		field.SetBase(icd.JSONBaseField{
+			Key: uuid.New(), Name: "value", Scale: 1, Pointer: "/value",
+		})
+		meter := icd.ICD{Name: "Flow meter", Messages: []icd.Message{{
+			Key:  uuid.New(),
+			Name: "Value",
+			Payload: icd.Payload{Variant: icd.JSONPayload{
+				Fields: []icd.JSONField{field},
+			}},
+		}}}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "interlock",
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "x := 1\n"},
+			}},
+		}}}
+		c.write(ctx, func(tx gorp.Tx) error {
+			if err := c.ICD.NewWriter(tx).Create(ctx, &meter); err != nil {
+				return err
+			}
+			read := task.Task{
+				Name: "Read flow",
+				Type: "websocket_read",
+				Config: msgpack.EncodedJSON{"entries": []any{map[string]any{
+					"key": "entry-1",
+					"icd": meter.Key,
+					"messages": []any{map[string]any{
+						"message": meter.Messages[0].Key, "bindings": []any{},
+					}},
+				}}},
+			}
+			if err := c.Task.NewWriter(tx).Create(ctx, &read); err != nil {
+				return err
+			}
+			if err := c.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
+				return err
+			}
+			var tabs []panel.Tab
+			for _, id := range []resource.ID{read.ResourceID(), a.ResourceID()} {
+				tabs = append(tabs, panel.Tab{Variant: panel.ResourceTab{
+					Key: uuid.New(), Resource: id,
+				}})
+			}
+			return c.Panel.NewWriter(tx).Create(ctx, &panel.Panel{
+				Name:    "Operations",
+				Project: &p.Key,
+				Root:    panel.Node{Variant: panel.LeafNode{Tabs: tabs}},
+			})
+		})
+		return p
+	}
+
 	Describe("NewCopier", func() {
 		It("Should name each missing service", func() {
 			Expect(session.NewCopier()).Error().To(SatisfyAll(
@@ -259,6 +319,24 @@ var _ = Describe("Copier", func() {
 			))
 		})
 
+		It(
+			"Should hold a global task and Arc that a panel shows, and the ICD of the task",
+			func(ctx SpecContext) {
+				p := createShown(ctx)
+				Expect(slices.Sorted(maps.Keys(export(ctx, c, p.Key)))).To(Equal(
+					[]string{
+						"arc/interlock.arc",
+						"arc/interlock.json",
+						"icds/flow meter.json",
+						"projects/stand 3/panels/operations.json",
+						"projects/stand 3/project.json",
+						"synnax.json",
+						"tasks/read flow.json",
+					},
+				))
+			},
+		)
+
 		It("Should return not found for a project that does not exist", func(
 			ctx SpecContext,
 		) {
@@ -315,6 +393,33 @@ var _ = Describe("Copier", func() {
 					Entries(&colors).Exec(ctx, c.db)).To(Succeed())
 				Expect(colors).To(ConsistOf(HaveField("Project", BeNil())))
 			})
+
+		It(
+			"Should make the task and the Arc that a panel shows only when the Core has "+
+				"none",
+			func(ctx SpecContext) {
+				files := export(ctx, c, createShown(ctx).Key)
+				opts := session.CopyOptions{
+					RenameIfTaken: true, Rack: coreRack.ResourceID(),
+				}
+				beside := MustSucceed(create(ctx, c, files, opts))
+				Expect(beside.Kept).To(BeEmpty())
+				Expect(beside.Unmatched).To(BeEmpty())
+				Expect(beside.Records).To(ConsistOf(
+					HaveField("Type", resource.TypePanel),
+				))
+				next := openCore(ctx)
+				made := MustSucceed(create(ctx, next, files, opts))
+				Expect(made.Unmatched).To(BeEmpty())
+				copied := export(ctx, next, made.Project.Key)
+				for at, content := range files {
+					if !strings.HasPrefix(at, "projects/") && at != "synnax.json" {
+						at = "projects/stand 3/" + at
+					}
+					Expect(copied).To(HaveKeyWithValue(at, content))
+				}
+			},
+		)
 
 		It("Should refuse a taken project name", func(ctx SpecContext) {
 			p, _ := createStand(ctx)

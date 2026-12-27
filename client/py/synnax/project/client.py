@@ -160,15 +160,16 @@ class Client:
     def export(
         self, key: Key, dest: FilePath, *, encoding: imex.Encoding = "JSON"
     ) -> None:
-        """Exports a project and its contents as a bundle, streaming it into dest.
+        """Exports a project as a zip archive, streaming it into dest.
 
-        The bundle is a zip archive with one file per document and panel, group
-        children as directories, and a manifest.json that names the project.
+        The archive has one file per record, in a folder per type. It also holds each
+        global color, enumeration, custom symbol, ICD, task, and Arc that the project
+        uses.
 
         :param key: The key of the project to export.
-        :param dest: The path to write the bundle to. It must have a ``.zip``
+        :param dest: The path to write the archive to. It must have a ``.zip``
             extension. The write is atomic: a failure leaves an existing dest as it was.
-        :param encoding: The serialization of the member files.
+        :param encoding: The serialization of the files.
         :raises NotFoundError: If no project exists for key.
         """
         self._file_transport.download(
@@ -176,22 +177,24 @@ class Client:
         )
 
     def import_(self, source: FilePath, *, rename_if_taken: bool = False) -> Project:
-        """Imports a project bundle from a zip archive, streamed from disk.
+        """Imports a zip archive that ``export`` or an older Console wrote, streamed
+        from disk.
 
-        The Core creates a new project and imports every member in one transaction,
-        so a failure leaves nothing behind. When the manifest has no name, the Core
-        names the project after the file, with the extension removed.
+        The Core creates a new project and imports every file in one transaction, so a
+        failure leaves nothing behind. The project uses each global item that the Core
+        already has, and gets its own copy of the others. A status lists each link that
+        the Core has no match for, such as a device.
 
-        :param source: The path of the bundle. It must have a ``.zip`` extension.
+        :param source: The path of the archive. It must have a ``.zip`` extension.
         :param rename_if_taken: Whether a project whose name is taken gets the first
             free number, such as ``"Stand 4 (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created project.
         :raises TooLargeError: If the client, the Core or a proxy refuses the file
             because of its size.
-        :raises ValidationError: If the manifest is missing, malformed, or of another
-            bundle kind, if two member names collide, or if a member cannot be
-            imported.
+        :raises ValidationError: If the archive is no export of a project, if a file
+            cannot be imported, or if a file names a channel that the Core does not
+            have.
         """
         try:
             return self._file_transport.upload(
