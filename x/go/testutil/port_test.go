@@ -36,4 +36,18 @@ var _ = Describe("FreePort", func() {
 			held = append(held, port)
 		}
 	})
+
+	It("Should not return a port that a program binds on a loopback address", func() {
+		held := make([]uint16, 0, 200)
+		for range 200 {
+			port := FreePort()
+			Expect(held).ToNot(ContainElement(port))
+			l := MustSucceed(net.ListenTCP("tcp", &net.TCPAddr{
+				IP:   net.IPv4(127, 0, 0, 1),
+				Port: int(port),
+			}))
+			DeferCleanup(l.Close)
+			held = append(held, port)
+		}
+	})
 })

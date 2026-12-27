@@ -15,6 +15,7 @@ import (
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
+	"github.com/samber/lo"
 )
 
 // The ports that FreePort picks from. They are below the ephemeral range of Linux,
@@ -29,16 +30,29 @@ const (
 // so FreePort picks a port that only an explicit bind can take.
 func FreePort() uint16 {
 	ginkgo.GinkgoHelper()
+	// macOS and Windows let a bind on every interface succeed while another program
+	// holds the port on a loopback address, so FreePort also binds each of them.
+	ips := []net.IP{nil, net.IPv4(127, 0, 0, 1)}
+	if bindable(net.IPv6loopback, 0) {
+		ips = append(ips, net.IPv6loopback)
+	}
 	start := rand.IntN(maxFreePort - minFreePort)
 	for i := range maxFreePort - minFreePort {
 		port := minFreePort + (start+i)%(maxFreePort-minFreePort)
-		l, err := net.ListenTCP("tcp", &net.TCPAddr{Port: port})
-		if err != nil {
-			continue
+		if lo.EveryBy(ips, func(ip net.IP) bool { return bindable(ip, port) }) {
+			return uint16(port)
 		}
-		gomega.Expect(l.Close()).To(gomega.Succeed())
-		return uint16(port)
 	}
 	ginkgo.Fail("found no free port")
 	return 0
+}
+
+func bindable(ip net.IP, port int) bool {
+	ginkgo.GinkgoHelper()
+	l, err := net.ListenTCP("tcp", &net.TCPAddr{IP: ip, Port: port})
+	if err != nil {
+		return false
+	}
+	gomega.Expect(l.Close()).To(gomega.Succeed())
+	return true
 }
