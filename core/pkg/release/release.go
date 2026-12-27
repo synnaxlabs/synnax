@@ -279,8 +279,7 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 type signatures struct{ ed25519, mldsa []byte }
 
 // fetchSignatures returns the statements of both signatures of the file at url. It
-// fails
-// as fetchStatements does.
+// fails as fetchStatements does.
 func fetchSignatures(
 	ctx context.Context,
 	url string,

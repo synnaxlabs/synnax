@@ -251,8 +251,7 @@ func (c client) call(
 }
 
 // explainReach adds to err, the error of a request that got no answer, what the user
-// can
-// do about it.
+// can do about it.
 func explainReach(err error) error {
 	if invalid, ok := errors.AsType[x509.CertificateInvalidError](err); ok &&
 		invalid.Reason == x509.Expired {

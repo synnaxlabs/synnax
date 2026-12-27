@@ -254,6 +254,7 @@ drawout
 driftv
 dsymutil
 dtestutil
+dwfvabp
 ecat
 ecrt
 eeprom
@@ -649,6 +650,8 @@ pypa
 pytestmark
 pythonioencoding
 pytypes
+qslen
+qstr
 qualifiedname
 quser
 rackless
@@ -777,6 +780,7 @@ stlchannels
 stlerrors
 stljoin
 stlmath
+stlop
 stlstrings
 stltest
 stltestutil
@@ -827,6 +831,7 @@ tailscaled
 tareable
 taskconfig
 taskkill
+tasklegacy
 taskreporter
 taskset
 tasktestutil
