@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { describe } from "vitest";
 
 import { task } from "@/task";
@@ -19,6 +19,7 @@ describe("Where", () => {
     const client = createTestClient();
     let racks = new Map<number, number>();
     const keys = new Map<string, string>();
+    const names = new Map<string, string>();
     return {
       client,
       target: "/task/retrieve",
@@ -27,10 +28,13 @@ describe("Where", () => {
           client,
           records.flatMap(([, t]) => (t.rack == null ? [] : [t.rack])),
         );
-        records.forEach(([, t]) => keys.set(t.key, uuid.create()));
+        records.forEach(([, t]) => {
+          keys.set(t.key, uuid.create());
+          names.set(t.name, `${t.name} ${id.create()}`);
+        });
         return {
           keys: new Map(records.map(([alias, t]) => [alias, keys.get(t.key)])),
-          values: new Map<unknown, unknown>([...racks, ...keys]),
+          values: new Map<unknown, unknown>([...racks, ...keys, ...names]),
         };
       },
       write: async (records) => {
@@ -38,6 +42,7 @@ describe("Where", () => {
           records.map(([, { status: _, ...t }]) => ({
             ...t,
             key: keys.get(t.key),
+            name: names.get(t.name) ?? t.name,
             rack: t.rack == null ? undefined : (racks.get(t.rack) ?? t.rack),
           })),
         );

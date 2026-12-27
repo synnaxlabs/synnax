@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -667,6 +666,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
+		Builtins: []group.Key{color.SeriesPalette},
 	}); !ok(err, l.Group) {
 		return nil, err
 	}
@@ -1881,6 +1881,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
 			newGraphMigration(l.Arc, l.Status),
+			newDuplicateNameMigration(
+				l.Status,
+				l.Project,
+				l.Group,
+				l.Schematic,
+				l.Schematic.Symbol,
+				l.LinePlot,
+				l.Log,
+				l.Table,
+				l.Video,
+				l.Panel,
+				l.Enumeration,
+				l.ICD,
+				l.Color,
+				l.Task,
+				l.Label,
+				l.RBAC.Role,
+				l.RBAC.Policy,
+				l.Secret,
+				l.Certificate,
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -2221,7 +2242,7 @@ func holderName(
 		holder gorp.Target,
 	) (string, error) {
 		id := holders.RecordOf(holder)
-		noun := strings.ReplaceAll(string(id.Type), "_", " ")
+		noun := resource.Noun(id.Type)
 		if !res.Provides(id.Type) {
 			return noun, nil
 		}

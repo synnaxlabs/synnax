@@ -160,48 +160,29 @@ const dimensionsChange = (
   ({ type: "dimensions", id, dimensions, resizing }) as unknown as RFNodeChange;
 
 describe("partitionNodeChanges", () => {
-  it("collects finalized dimension changes into sizes", () => {
-    const { sizes, passthrough, removed } = Diagram.partitionNodeChanges([
-      dimensionsChange("a", { width: 40, height: 30 }),
-    ]);
-    expect(sizes).toEqual([["a", { width: 40, height: 30 }]]);
-    expect(passthrough).toHaveLength(0);
-    expect(removed).toHaveLength(0);
+  it("should take the size that React Flow measured", () => {
+    expect(
+      Diagram.partitionNodeChanges([dimensionsChange("a", { width: 40, height: 30 })]),
+    ).toEqual({ moves: [], sizes: [["a", { width: 40, height: 30 }]] });
   });
 
-  it("ignores dimension changes that are still resizing", () => {
-    const { sizes } = Diagram.partitionNodeChanges([
-      dimensionsChange("a", { width: 40, height: 30 }, true),
-    ]);
-    expect(sizes).toHaveLength(0);
+  it.each([
+    ["is still resizing", dimensionsChange("a", { width: 40, height: 30 }, true)],
+    ["has no width", dimensionsChange("a", { width: 0, height: 30 })],
+    ["has no height", dimensionsChange("a", { width: 40, height: 0 })],
+    ["has no size", dimensionsChange("a", null)],
+  ])("should drop the size of a node that %s", (_, change) => {
+    expect(Diagram.partitionNodeChanges([change])).toEqual({ moves: [], sizes: [] });
   });
 
-  it("ignores dimension changes with a zero width or height", () => {
-    const { sizes } = Diagram.partitionNodeChanges([
-      dimensionsChange("a", { width: 0, height: 30 }),
-      dimensionsChange("b", { width: 40, height: 0 }),
-    ]);
-    expect(sizes).toHaveLength(0);
-  });
-
-  it("ignores dimension changes with null dimensions", () => {
-    const { sizes } = Diagram.partitionNodeChanges([dimensionsChange("a", null)]);
-    expect(sizes).toHaveLength(0);
-  });
-
-  it("collects removals and passes them through", () => {
-    const change = { type: "remove", id: "a" } as unknown as RFNodeChange;
-    const { removed, passthrough } = Diagram.partitionNodeChanges([change]);
-    expect(removed).toEqual(["a"]);
-    expect(passthrough).toEqual([change]);
-  });
-
-  it("passes non-dimension changes through", () => {
-    const change = { type: "position", id: "a" } as unknown as RFNodeChange;
-    const { passthrough, sizes, removed } = Diagram.partitionNodeChanges([change]);
-    expect(passthrough).toEqual([change]);
-    expect(sizes).toHaveLength(0);
-    expect(removed).toHaveLength(0);
+  it("should take the new position of a node, and drop a change without one", () => {
+    expect(
+      Diagram.partitionNodeChanges([
+        { type: "position", id: "a", position: { x: 10, y: 20 }, dragging: true },
+        { type: "position", id: "b", dragging: false },
+        { type: "select", id: "c", selected: true },
+      ]),
+    ).toEqual({ moves: [{ key: "a", position: { x: 10, y: 20 } }], sizes: [] });
   });
 });
 

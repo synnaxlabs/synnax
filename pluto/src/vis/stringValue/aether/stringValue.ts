@@ -28,9 +28,6 @@ export const stateZ = live.stateZ.extend({
   level: text.levelZ.default("p"),
   // color is the text color. Absent, the text takes the theme's text color.
   color: color.colorZ.optional(),
-  // stalenessColor is the text color while the value is stale. Absent, the text keeps
-  // its color.
-  stalenessColor: color.colorZ.optional(),
   // fill is the color that the host draws behind the text. Absent, the text draws on
   // the theme's background.
   fill: color.colorZ.optional(),
@@ -94,9 +91,7 @@ export class StringValue
   }
 
   private get textColor(): color.Color {
-    const { stale, stalenessColor, color } = this.state;
-    if (stale && stalenessColor != null) return stalenessColor;
-    return color ?? this.internal.live.theme.colors.text;
+    return this.state.color ?? this.internal.live.theme.colors.text;
   }
 
   private get placeholderColor(): color.Color {

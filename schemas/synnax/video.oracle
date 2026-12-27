@@ -29,6 +29,7 @@ Video struct {
     }
     name    string       {
         @doc value         "is a human-readable name for the video view."
+        @index sibling     group project
         @index sorted
         @patch
         @search

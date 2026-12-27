@@ -49,7 +49,11 @@ export const multipleCreateParamsZ = roleZ.array().transform((roles) => ({ roles
 export const createParamsZ = z.union([singleCreateParamsZ, multipleCreateParamsZ]);
 export type CreateParams = z.input<typeof createParamsZ>;
 
-const createReqZ = z.object({ roles: roleZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  roles: roleZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 
 const createResZ = z.object({ roles: roleZ.array() });
 
@@ -107,9 +111,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
     this.dispatcher = dispatcher;
   }
 
-  async create(role: New): Promise<Role>;
-  async create(roles: New[]): Promise<Role[]>;
-  async create(roles: New | New[]): Promise<Role | Role[]> {
+  async create(role: New, opts?: query.NameOptions): Promise<Role>;
+  async create(roles: New[], opts?: query.NameOptions): Promise<Role[]>;
+  async create(
+    roles: New | New[],
+    opts: query.NameOptions = {},
+  ): Promise<Role | Role[]> {
     const isMany = Array.isArray(roles);
     // Parsed once so the create holds the keys it generated.
     const req = zod.parse(createParamsZ, roles, { label: "role" });
@@ -118,7 +125,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/access/role/create",
-          { ...req, dispatchKey },
+          { ...req, dispatchKey, renameIfTaken: opts.renameIfTaken },
           createReqZ,
           createResZ,
         ),

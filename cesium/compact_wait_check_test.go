@@ -295,7 +295,7 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 	w := &waitDB{
 		disk:  disk,
 		fs:    disk,
-		rate:  rewriteFast,
+		rate:  unpaced,
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 	}
 	w.open(ctx)

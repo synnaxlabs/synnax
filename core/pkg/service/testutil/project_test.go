@@ -34,7 +34,6 @@ var _ = Describe("CreateGroupInNewProject", func() {
 			Where(project.MatchKeys(MustSucceed(project.KeyFromResourceID(*g.Parent)))).
 			Entry(&p).
 			Exec(ctx, db)).To(Succeed())
-		Expect(p.Name).To(Equal("other"))
 		Expect(*g.Parent).To(Equal(project.ResourceID(p.Key)))
 		var res group.Group
 		Expect(groups.NewRetrieve().
