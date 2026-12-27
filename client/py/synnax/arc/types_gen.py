@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, status as status_
+from synnax import channel as channel_, project as project_, status as status_
 from synnax.arc import graph as graph_, program as program_, text as text_
 from synnax.resource import ID
 from x import filter
@@ -133,6 +133,7 @@ class Where(BaseModel):
         key: Selects by key.
         name: Selects by name.
         directories: Matches the Arcs in any of the given directories.
+        projects: Matches the Arcs in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -143,8 +144,9 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     directories: list[UUID] | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("directories", mode="before")
+    @field_validator("directories", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -161,6 +163,7 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "directories": UUID | list[UUID],
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -192,6 +195,7 @@ class Base(BaseModel):
         writes: Are the channels that the Arc writes, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             write, since each node config holds its own.
+        project: Is the project that holds the Arc. Absent when the Arc is global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -204,6 +208,7 @@ class Base(BaseModel):
     writes: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

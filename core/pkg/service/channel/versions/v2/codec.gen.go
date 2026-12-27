@@ -14,6 +14,7 @@ package v2
 import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
@@ -239,6 +240,12 @@ func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if t.Project != nil {
+		w.Bool(true)
+		w.Write((*t.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -266,6 +273,19 @@ func (t *Tombstone) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			t.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			t.Project = &hv
 		}
 	}
 	return nil

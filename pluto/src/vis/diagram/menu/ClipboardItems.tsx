@@ -9,19 +9,14 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { ReactElement } from "react";
 
 import { DUPLICATE_COMMAND } from "@/vis/diagram/Commands";
 
 /** Props for {@link ClipboardItems}. */
-export interface ClipboardItemsProps {
-  cut: () => void;
-  copy: () => void;
-  paste: () => void;
+export interface ClipboardItemsProps extends Menu.ClipboardItemsProps {
   /** Duplicates the selection. Without it, the menu has no Duplicate. */
   duplicate?: () => void;
-  hasSelection: boolean;
 }
 
 /**
@@ -29,40 +24,16 @@ export interface ClipboardItemsProps {
  * showing the keys of its command. Render inside a {@link Menu}.
  */
 export const ClipboardItems = ({
-  cut,
-  copy,
-  paste,
   duplicate,
-  hasSelection,
+  ...rest
 }: ClipboardItemsProps): ReactElement => (
   <>
-    <Menu.Item
-      itemKey="cut"
-      onClick={cut}
-      disabled={!hasSelection}
-      shortcut={Shortcut.CUT_COMMAND}
-    >
-      <Icon.Cut />
-      Cut
-    </Menu.Item>
-    <Menu.Item
-      itemKey="copy"
-      onClick={copy}
-      disabled={!hasSelection}
-      shortcut={Shortcut.COPY_COMMAND}
-    >
-      <Icon.Copy />
-      Copy
-    </Menu.Item>
-    <Menu.Item itemKey="paste" onClick={paste} shortcut={Shortcut.PASTE_COMMAND}>
-      <Icon.Paste />
-      Paste
-    </Menu.Item>
+    <Menu.ClipboardItems {...rest} />
     {duplicate != null && (
       <Menu.Item
         itemKey="duplicate"
         onClick={duplicate}
-        disabled={!hasSelection}
+        disabled={!rest.hasSelection}
         shortcut={DUPLICATE_COMMAND}
       >
         <Icon.Copy />

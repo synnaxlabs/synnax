@@ -11,9 +11,11 @@ import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Color } from "@/color";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import type { FormProps } from "@/schematic/node/spec";
@@ -36,6 +38,19 @@ const TelemForm = (): ReactElement => {
         <Staleness.TimeoutField />
       </Base.Section>
     </Base.Sections>
+  );
+};
+
+const TextColorField = (): ReactElement => {
+  const fill = Color.useResolve()(
+    Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined,
+  );
+  return (
+    <Form.ColorField
+      path={path.textColor}
+      label="Text"
+      fallback={(t) => theme.textOn(t, t.colors.gray.l11, fill)}
+    />
   );
 };
 
@@ -75,7 +90,7 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
           <Base.Section title="Appearance">
             <Form.ColorField path={path.strokeColor} label="Stroke" />
             <Form.FillField />
-            <Form.ColorField path={path.textColor} label="Text" />
+            <TextColorField />
             <Form.LevelSizeField />
             <WidthField />
           </Base.Section>

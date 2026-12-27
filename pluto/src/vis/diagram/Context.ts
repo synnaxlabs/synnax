@@ -24,8 +24,6 @@ export interface ContextValue {
   viewportMode: Viewport.Mode;
   onViewportModeChange: (v: Viewport.Mode) => void;
   gestures: Viewport.Gestures;
-  fitViewOnResize: boolean;
-  setFitViewOnResize: (v: boolean) => void;
   fitViewOptions: diagram.FitViewOptions;
   /** @returns whether the focus is on the diagram, outside a text field. */
   hasFocus: () => boolean;
@@ -46,7 +44,6 @@ export const [Context, useContext] = context.create<ContextValue>({
   defaultValue: {
     container: null,
     editable: true,
-    fitViewOnResize: false,
     fitViewOptions: diagram.FIT_VIEW_OPTIONS,
     gestures: Viewport.SELECT_GESTURES,
     hasFocus: () => false,
@@ -54,7 +51,6 @@ export const [Context, useContext] = context.create<ContextValue>({
     onEditableChange: () => {},
     onSnapChange: () => {},
     onViewportModeChange: () => {},
-    setFitViewOnResize: () => {},
     setResizePosition: () => {},
     viewportMode: "select",
     visible: true,

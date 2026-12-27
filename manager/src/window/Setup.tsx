@@ -23,6 +23,10 @@ export const Setup = (): ReactElement => {
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const toggle = shown ? "Hide password" : "Show password";
+  // The state above names the user, unless a full disk takes its place.
+  const label = Core.isDiskFull(core)
+    ? `New password for the user ${core.state?.setup?.username}`
+    : "New password";
   return (
     // Enter in the field clicks the button.
     <form
@@ -31,7 +35,7 @@ export const Setup = (): ReactElement => {
         e.preventDefault();
       }}
     >
-      <Input.Item label="New password" className={CSS.BE("window", "password")}>
+      <Input.Item label={label} className={CSS.BE("window", "password")}>
         <Input.Text
           type={shown ? "text" : "password"}
           autoComplete="new-password"

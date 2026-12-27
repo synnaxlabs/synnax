@@ -415,17 +415,12 @@ func (s *Service) PlanHandler(
 // changed since. It returns nil for a change with no text part. It opens its own
 // snapshots, so a caller that holds one deadlocks with a waiting transaction.
 func (s *Service) prepare(ctx context.Context, c Change) (*tree.TextPass, error) {
+	if e, ok := s.editOf(c); ok {
+		return s.cfg.Tree.Prepare(ctx, e)
+	}
 	switch v := c.Variant.(type) {
 	case UngroupGroupsChange:
 		return s.cfg.Tree.PrepareUngroup(ctx, v.Groups)
-	case MoveChannelsChange:
-		return s.cfg.Tree.PrepareMove(ctx, v.Channels, v.Group)
-	case RenameChannelChange:
-		return s.cfg.Tree.PrepareRename(ctx, v.Channel, v.Name)
-	case RenameGroupChange:
-		return s.cfg.Tree.PrepareRenameGroup(ctx, v.Group, v.Name)
-	case MoveGroupsChange:
-		return s.cfg.Tree.PrepareMoveGroups(ctx, v.Groups, v.Parent)
 	case DeleteChange:
 		return nil, s.cfg.Tree.Refresh(ctx)
 	}
@@ -482,15 +477,8 @@ func (s *Service) planOf(
 		return impact.Plan{}, err
 	}
 	opts := impact.PlanOptions{Picks: picks, Allowed: s.visible(ctx, snap, allowed)}
-	switch v := req.Change.Variant.(type) {
-	case MoveChannelsChange:
-		return s.cfg.Tree.PlanMove(ctx, snap, v.Channels, v.Group, pass, opts)
-	case RenameChannelChange:
-		return s.cfg.Tree.PlanRename(ctx, snap, v.Channel, v.Name, pass, opts)
-	case RenameGroupChange:
-		return s.cfg.Tree.PlanRenameGroup(ctx, snap, v.Group, v.Name, pass, opts)
-	case MoveGroupsChange:
-		return s.cfg.Tree.PlanMoveGroups(ctx, snap, v.Groups, v.Parent, pass, opts)
+	if e, ok := s.editOf(req.Change); ok {
+		return s.cfg.Tree.Plan(ctx, snap, e, pass, opts)
 	}
 	records, err := deleted(req.Change)
 	if err != nil {
@@ -512,16 +500,67 @@ func (s *Service) planOf(
 func (s *Service) ApplyHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[ApplyRequest, Response] {
+	apply := s.applyAs(binder, func(req ApplyRequest) ApplyRequest { return req })
 	return func(ctx context.Context, req ApplyRequest) (Response, error) {
+		plan, err := apply(ctx, req)
+		if err != nil {
+			return Response{}, err
+		}
+		return respond(req.Change, plan), nil
+	}
+}
+
+// DeleteHandler returns on binder the route of a request that deletes the records that
+// recordsOf returns for it. It deletes as the apply route does with no token and no
+// picks: it stops what must stop first, and it fails when a record that the delete
+// keeps holds a record that it removes and must not lose it. The subject needs what
+// bind.Write checks, so it needs retrieve on the records only when R is bind.Named.
+func (s *Service) DeleteHandler[R any](
+	binder *bind.Service,
+	recordsOf func(R) []resource.ID,
+) freighter.UnaryHandler[R, struct{}] {
+	apply := s.applyAs(binder, func(req R) ApplyRequest {
+		return ApplyRequest{
+			Change: Change{Variant: DeleteChange{Records: recordsOf(req)}},
+		}
+	})
+	return func(ctx context.Context, req R) (struct{}, error) {
+		_, err := apply(ctx, req)
+		return struct{}{}, err
+	}
+}
+
+// applyAs returns on binder a handler that applies the request that requestOf returns,
+// as ApplyHandler describes, and returns its plan. binder checks access for R.
+func (s *Service) applyAs[R any](
+	binder *bind.Service,
+	requestOf func(R) ApplyRequest,
+) freighter.UnaryHandler[R, impact.Plan] {
+	stopping := bind.Read(binder, func(
+		ctx context.Context,
+		snap bind.Snapshot,
+		r R,
+	) ([]resource.ID, error) {
+		return s.stopping(ctx, snap, requestOf(r))
+	})
+	return func(ctx context.Context, r R) (impact.Plan, error) {
 		var (
 			visible bind.Retrievable
-			pass    *tree.TextPass
+			req     = requestOf(r)
 		)
+		ids, err := stopping(ctx, r)
+		if err != nil {
+			return impact.Plan{}, err
+		}
+		pass, err := s.prepare(ctx, req.Change)
+		if err != nil {
+			return impact.Plan{}, err
+		}
 		apply := func(
 			ctx context.Context,
 			tx gorp.Tx,
 			retrievable bind.Retrievable,
-			req ApplyRequest,
+			_ R,
 		) (impact.Plan, error) {
 			visible = retrievable
 			if err := s.refuseApply(ctx, tx, retrievable, req, pass); err != nil {
@@ -529,29 +568,38 @@ func (s *Service) ApplyHandler(
 			}
 			return s.applyOf(ctx, tx, retrievable, req, pass)
 		}
-		ids, err := bind.Read(binder, s.stopping)(ctx, req)
-		if err != nil {
-			return Response{}, err
-		}
-		if pass, err = s.prepare(ctx, req.Change); err != nil {
-			return Response{}, err
-		}
 		if len(ids) > 0 {
 			// A write that its checks refuse must stop nothing, so it runs once and
 			// rolls back before the stop.
-			if err = bind.RehearseRetrievable(binder, apply)(ctx, req); err != nil {
-				return Response{}, bind.Redact(err, visible)
+			if err = bind.RehearseRetrievable(binder, apply)(ctx, r); err != nil {
+				return impact.Plan{}, bind.Redact(err, visible)
 			}
 			if err = s.cfg.Impact.Stop(ctx, ids); err != nil {
-				return Response{}, err
+				return impact.Plan{}, err
 			}
 		}
-		plan, err := bind.WriteRetrievable(binder, apply)(ctx, req)
+		plan, err := bind.WriteRetrievable(binder, apply)(ctx, r)
 		if err != nil {
-			return Response{}, bind.Redact(err, visible)
+			return impact.Plan{}, bind.Redact(err, visible)
 		}
-		return respond(req.Change, plan), nil
+		return plan, nil
 	}
+}
+
+// editOf returns the edit of the channel tree that c asks for, or false when c is a
+// delete or an ungroup.
+func (s *Service) editOf(c Change) (tree.Edit, bool) {
+	switch v := c.Variant.(type) {
+	case MoveChannelsChange:
+		return s.cfg.Tree.Move(v.Channels, v.Group), true
+	case RenameChannelChange:
+		return s.cfg.Tree.Rename(v.Channel, v.Name, editsOf(v)...), true
+	case RenameGroupChange:
+		return s.cfg.Tree.RenameGroup(v.Group, v.Name), true
+	case MoveGroupsChange:
+		return s.cfg.Tree.MoveGroups(v.Groups, v.Parent), true
+	}
+	return tree.Edit{}, false
 }
 
 // editsOf returns the edits that c makes to its channel besides the rename.
@@ -635,23 +683,8 @@ func (s *Service) applyOf(
 		Picks:   picks,
 		Allowed: s.visible(ctx, tx, allowed),
 	}
-	switch v := req.Change.Variant.(type) {
-	case MoveChannelsChange:
-		return s.cfg.Tree.ApplyMove(ctx, tx, v.Channels, v.Group, pass, opts)
-	case RenameChannelChange:
-		return s.cfg.Tree.ApplyRename(
-			ctx,
-			tx,
-			v.Channel,
-			v.Name,
-			pass,
-			opts,
-			editsOf(v)...,
-		)
-	case RenameGroupChange:
-		return s.cfg.Tree.ApplyRenameGroup(ctx, tx, v.Group, v.Name, pass, opts)
-	case MoveGroupsChange:
-		return s.cfg.Tree.ApplyMoveGroups(ctx, tx, v.Groups, v.Parent, pass, opts)
+	if e, ok := s.editOf(req.Change); ok {
+		return s.cfg.Tree.Apply(ctx, tx, e, pass, opts)
 	}
 	records, err := deleted(req.Change)
 	if err != nil {

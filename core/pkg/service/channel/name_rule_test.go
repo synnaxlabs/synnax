@@ -62,19 +62,6 @@ var _ = Describe("Name rule", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		return ch.Name
 	}
-	// storeName writes name to the channel with key k past the writer, as a Core that
-	// ran with the old flag stored it.
-	storeName := func(ctx SpecContext, k channel.Key, name string) {
-		GinkgoHelper()
-		var ch channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(k)).
-			Entry(&ch).
-			Exec(ctx, db)).To(Succeed())
-		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
-			To(Succeed())
-	}
 	rename := func(ctx SpecContext, k channel.Key, name string) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Rename(ctx, k, name, false)
@@ -164,7 +151,7 @@ var _ = Describe("Name rule", Ordered, func() {
 	) {
 		ch := virtual(UniqueChannelName())
 		Expect(create(ctx, &ch)).To(Succeed())
-		storeName(ctx, ch.Key(), "stand.pt.flag")
+		storeName(ctx, db, svc, ch.Key(), "stand.pt.flag")
 		Expect(move(ctx, ch.Key(), &folder.Key)).To(Succeed())
 		Expect(stored(ctx, ch.Key())).To(Equal("stand.pt.flag"))
 		Expect(rename(ctx, ch.Key(), "stand_pt_flag")).To(Succeed())

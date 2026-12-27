@@ -12,6 +12,7 @@
 package cmd
 
 import (
+	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
@@ -21,5 +22,6 @@ import (
 // The start command uses opts.
 func RunMain(opts start.Options) {
 	msgpack.RegisterUUID()
+	opts.Service = service.Current
 	execute(opts)
 }

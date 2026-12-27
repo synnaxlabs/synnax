@@ -91,6 +91,11 @@ tokio = { version = "1.54.2", features = [
 ] }
 
 [dev-dependencies]
+# Makes the certificates of the test Cores.
+rcgen = { version = "0.14.12", default-features = false, features = [
+    "aws_lc_rs",
+    "crypto",
+] }
 # The version that tauri-plugin-updater uses, to check that it takes the proxy's TLS.
 reqwest = { version = "0.13.5", default-features = false }
 tauri = { version = "2.13.1", features = ["test"] }

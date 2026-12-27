@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
@@ -33,6 +34,8 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Master]
 	dispatcher actions.Dispatcher[Key, Action]
+	// onProjectSet is Service.onProjectSet.
+	onProjectSet func(ctx context.Context, tx gorp.Tx, key Key, proj project.Key) error
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -96,10 +99,10 @@ func (w Writer) Create(ctx context.Context, m *Master) error {
 
 // Apply applies the actions to the master stored under key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
-// action edits only its path, so concurrent edits to different fields both survive.
-// Apply returns an error wrapping validate.ErrValidation when an action is a create or
-// the result is invalid, and an error wrapping query.ErrNotFound when no master is
-// stored under key.
+// action edits only its path, so concurrent edits to different fields both survive. A
+// move into a project takes the slaves of the master with it. Apply returns an error
+// wrapping validate.ErrValidation when an action is a create or the result is invalid,
+// and an error wrapping query.ErrNotFound when no master is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.update(ctx, key, func(m Master) (Master, error) {
 		return Reduce(m, acts...)
@@ -150,6 +153,12 @@ func (w Writer) update(
 	}
 	if err := w.checkGroup(ctx, next); err != nil {
 		return err
+	}
+	if w.onProjectSet != nil && next.Project != nil &&
+		lo.FromPtr(prev.Project) != *next.Project {
+		if err := w.onProjectSet(ctx, w.tx, key, *next.Project); err != nil {
+			return err
+		}
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)

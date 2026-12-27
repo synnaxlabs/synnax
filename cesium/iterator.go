@@ -194,8 +194,8 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 }
 
 // startCall starts a public seek, Next, Prev, or chunk read as enterRead does, after it
-// checks that no Delete took a channel of the read. A Delete during the call takes
-// effect at the next call.
+// checks that no Delete took a channel of the read. load checks again after the first
+// load of the call. A Delete after that takes effect at the next call.
 func (i *Iterator) startCall() (*appendGate, error) {
 	if !i.closed && i.gone == nil {
 		i.checkChannels()
@@ -213,8 +213,8 @@ func (i *Iterator) checkChannels() {
 	if deletes == i.deletes {
 		return
 	}
-	i.db.mu.RLock()
-	defer i.db.mu.RUnlock()
+	i.db.engine.keys.RLock()
+	defer i.db.engine.keys.RUnlock()
 	i.deletes = deletes
 	for _, u := range i.internal {
 		if i.db.engine.heldReads(u.Channel.Key) != u.Reads() {
@@ -222,6 +222,16 @@ func (i *Iterator) checkChannels() {
 			return
 		}
 	}
+}
+
+// load loads the state for a call that startCall started, and checks the channels
+// again. A Delete between the first check and this load leaves its channel out of the
+// load, and the read would end early with no error. Later loads of the call keep each
+// channel that this one holds.
+func (i *Iterator) load() error {
+	i.view.load()
+	i.checkChannels()
+	return i.gone
 }
 
 func (i *Iterator) chunks(
@@ -417,6 +427,9 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 		})
 		i.taken = errors.Join(parts.err(), takenErr)
 	}
+	if i.err = i.load(); i.err != nil {
+		return false
+	}
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -456,6 +469,9 @@ func (i *Iterator) read(
 	i.frame = Frame{}
 	i.reset()
 	i.stamps.Reset()
+	if err := i.load(); err != nil {
+		return false, err
+	}
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}

@@ -273,13 +273,15 @@ class TestReadTask:
 
     def test_configure_a_channel_with_no_camera(self, client: sy.Synnax) -> None:
         """Should refuse a channel when the task names no camera."""
-        task = sy.rtsp.ReadTask(name="Video", path="/live", channel=1)
+        task = sy.rtsp.ReadTask(name=f"Video {uuid4()}", path="/live", channel=1)
         with pytest.raises(sy.ValidationError, match="Select a camera for the task"):
             client.tasks.configure(task)
 
     def test_configure_a_channel_with_a_missing_camera(self, client: sy.Synnax) -> None:
         """Should refuse a channel when the camera does not exist."""
-        task = sy.rtsp.ReadTask(name="Video", device=uuid4(), path="/live", channel=1)
+        task = sy.rtsp.ReadTask(
+            name=f"Video {uuid4()}", device=uuid4(), path="/live", channel=1
+        )
         with pytest.raises(sy.NotFoundError):
             client.tasks.configure(task)
 

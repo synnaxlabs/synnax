@@ -51,12 +51,7 @@ var _ = Describe("Allocate", Ordered, func() {
 		Expect(out[2].Key()).To(Equal(out[1].Key() + 1))
 	})
 	It("Should assign a free key to a channel with FreeKey", func(ctx SpecContext) {
-		out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{{
-			RawKey:   channel.FreeKey,
-			Name:     "free",
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}}))
+		out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{free}))
 		Expect(out[0].Key().LocalKey()).ToNot(BeZero())
 		Expect(out[0].Key().Free()).To(BeTrue())
 	})
@@ -82,63 +77,6 @@ var _ = Describe("Allocate", Ordered, func() {
 	})
 })
 
-var _ = Describe("Issued", Ordered, func() {
-	var (
-		n    testutil.Node
-		free channel.Channel
-		last channel.Key
-	)
-	// old is the last key that a Core of v0.62 gave to a channel of the host.
-	old := channel.NewKey(1, 7)
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		n = testutil.NewNode(ctx)
-		Expect(n.Channel.Reserve(ctx, channel.Keys{old})).To(Succeed())
-		out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{
-			{Name: "stored", DataType: telem.TimestampT},
-			{
-				RawKey:   channel.FreeKey,
-				Name:     "free",
-				DataType: telem.Float32T,
-				Virtual:  true,
-			},
-		}))
-		last, free = out[0].Key(), out[1]
-	})
-
-	DescribeTable(
-		"Should report whether a key was issued",
-		func(key func() channel.Key, issued bool) {
-			Expect(n.Channel.Issued(key())).To(Equal(issued))
-		},
-		Entry("an allocated key", func() channel.Key { return last }, true),
-		Entry("an allocated free key", func() channel.Key { return free.Key() }, true),
-		Entry("a host key of v0.62", func() channel.Key { return old }, true),
-		Entry(
-			"a host key that v0.62 never gave",
-			func() channel.Key { return old + 1 },
-			false,
-		),
-		Entry("a key above the counter", func() channel.Key { return last + 1 }, false),
-		Entry(
-			"a free key above the counter",
-			func() channel.Key { return free.Key() + 1 },
-			false,
-		),
-		Entry(
-			"a zero local key",
-			func() channel.Key { return channel.NewKey(1, 0) },
-			false,
-		),
-		Entry("FreeKey", func() channel.Key { return channel.FreeKey }, false),
-		Entry(
-			"a key with lease 0",
-			func() channel.Key { return channel.NewKey(0, 42) },
-			false,
-		),
-	)
-})
-
 var _ = Describe("Free key counter", func() {
 	It("Should not reuse a free key after the Core reopens", func(ctx SpecContext) {
 		store := DeferClose(storagetestutil.OpenLayer(ctx))
@@ -146,13 +84,7 @@ var _ = Describe("Free key counter", func() {
 			GinkgoHelper()
 			n := testutil.OpenNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 			defer func() { Expect(n.Close()).To(Succeed()) }()
-			out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{{
-				RawKey:   channel.FreeKey,
-				Name:     "free",
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}}))
-			return out[0].Key()
+			return allocate(ctx, n.Channel, free)
 		}
 		first := create()
 		Expect(create()).To(BeNumerically(">", first))
@@ -169,33 +101,23 @@ var _ = Describe("Reserve", Ordered, func() {
 		n = testutil.NewNode(ctx)
 		host = n.Identity.HostKey
 	})
-	allocate := func(ctx SpecContext, ch channel.Channel) channel.Key {
-		GinkgoHelper()
-		return MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{ch}))[0].Key()
-	}
-	stored := channel.Channel{Name: "stored", DataType: telem.TimestampT}
-	free := channel.Channel{
-		RawKey:   channel.FreeKey,
-		Name:     "free",
-		DataType: telem.Float32T,
-		Virtual:  true,
-	}
 
 	It("Should allocate past the highest reserved key", func(ctx SpecContext) {
-		last := allocate(ctx, stored)
+		last := allocate(ctx, n.Channel, stored)
 		Expect(n.Channel.Reserve(ctx, channel.Keys{last + 5, last + 3})).To(Succeed())
-		Expect(allocate(ctx, stored)).To(Equal(last + 6))
+		Expect(allocate(ctx, n.Channel, stored)).To(Equal(last + 6))
 	})
 
 	It("Should not lower the counter, and raise nothing for a free key", func(
 		ctx SpecContext,
 	) {
-		last, lastFree := allocate(ctx, stored), allocate(ctx, free)
+		last := allocate(ctx, n.Channel, stored)
+		lastFree := allocate(ctx, n.Channel, free)
 		Expect(n.Channel.Reserve(ctx, channel.Keys{
 			channel.NewKey(host, 1),
 			lastFree + 50,
 		})).To(Succeed())
-		Expect(allocate(ctx, stored)).To(Equal(last + 1))
-		Expect(allocate(ctx, free)).To(Equal(lastFree + 1))
+		Expect(allocate(ctx, n.Channel, stored)).To(Equal(last + 1))
+		Expect(allocate(ctx, n.Channel, free)).To(Equal(lastFree + 1))
 	})
 })

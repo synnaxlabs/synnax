@@ -11,7 +11,9 @@ package writer_test
 
 import (
 	"context"
+	"runtime"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -29,6 +31,21 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
+
+// waitsToLock reports whether a call of fn waits for the write lock of a group.
+func waitsToLock(fn string) func() bool {
+	return func() bool {
+		stacks := make([]byte, 1<<20)
+		stacks = stacks[:runtime.Stack(stacks, true)]
+		for g := range strings.SplitSeq(string(stacks), "\n\n") {
+			if strings.Contains(g, "sync.(*RWMutex).Lock(") &&
+				strings.Contains(g, fn) {
+				return true
+			}
+		}
+		return false
+	}
+}
 
 // commander is an open stream writer of commands.
 type commander struct {
@@ -95,7 +112,7 @@ var _ = Describe("Old commands", func() {
 			Keys:           channel.Keys{valve},
 			Start:          stamps[0],
 		}))
-		clock := w.Clocks[valve]
+		clock := w.Clocks()[valve]
 		Expect(w.Write(commands(clock, stamps...))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		Expect(stampsIn(streamed(ctx), clock)).To(Equal(stamps))
@@ -108,7 +125,7 @@ var _ = Describe("Old commands", func() {
 			Keys:           channel.Keys{other},
 			Start:          stamp,
 		}))
-		clock := w.Clocks[other]
+		clock := w.Clocks()[other]
 		Expect(w.Write(frame.NewMulti(
 			channel.Keys{clock, other},
 			[]telem.Series{telem.NewSeriesV(stamp), telem.NewSeriesV[uint8](1)},
@@ -283,7 +300,7 @@ var _ = Describe("Old commands", func() {
 				Start:          5 * s,
 				Mode:           writer.ModeStreamOnly,
 			}))
-			Expect(click.Write(commands(click.Clocks[valve], 12500*ms))).To(BeTrue())
+			Expect(click.Write(commands(click.Clocks()[valve], 12500*ms))).To(BeTrue())
 			Expect(click.Close()).To(Succeed())
 			Expect(streamed(ctx).Get(valve).Len()).To(Equal(int64(1)))
 			holder := MustSucceed(db.svc.Open(ctx, writer.Config{
@@ -363,7 +380,7 @@ var _ = Describe("Old commands", func() {
 		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 			ControlSubject: person, Keys: keys, Start: 13 * s,
 		}))
-		Expect(w.Write(both(w.Clocks[valve], 13*s))).To(BeTrue())
+		Expect(w.Write(both(w.Clocks()[valve], 13*s))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		Expect(streamed(ctx).Get(virtual).Len()).To(Equal(int64(1)))
 		auto := openAs(ctx, automation, keys...)
@@ -383,7 +400,7 @@ var _ = Describe("Old commands", func() {
 			Keys:           channel.Keys{valve},
 			Authorities:    []control.Authority{50},
 		}))
-		Expect(w.Write(commands(w.Clocks[valve], 13*s))).To(BeTrue())
+		Expect(w.Write(commands(w.Clocks()[valve], 13*s))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		Expect(streamed(ctx).Get(valve).Len()).To(BeZero())
 		sent, late = auto.write(commands(auto.clock, 11*s))
@@ -400,7 +417,7 @@ var _ = Describe("Old commands", func() {
 			Start:          13 * s,
 			Mode:           writer.ModePersistOnly,
 		}))
-		Expect(w.Write(commands(w.Clocks[valve], 13*s))).To(BeTrue())
+		Expect(w.Write(commands(w.Clocks()[valve], 13*s))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		auto := openAs(ctx, automation, valve)
 		sent, late := auto.write(commands(auto.clock, 11*s))
@@ -461,7 +478,7 @@ var _ = Describe("Old commands", func() {
 				SkipsLate:      new(true),
 			}))
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks[valve], valve},
+				channel.Keys{w.Clocks()[valve], valve},
 				[]telem.Series{
 					telem.NewSeriesV(10*s, 12500*ms),
 					telem.NewSeriesV[uint8](1, 2),
@@ -483,7 +500,7 @@ var _ = Describe("Old commands", func() {
 			TimeOf:         other,
 			Start:          14 * s,
 		}))
-		clock := w.Clocks[valve]
+		clock := w.Clocks()[valve]
 		Expect(w.Write(commands(clock, 14*s))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		Expect(stampsIn(streamed(ctx), clock)).To(Equal([]telem.TimeStamp{14 * s}))
@@ -542,7 +559,7 @@ var _ = Describe("Old commands", func() {
 		click := telem.NewSeriesV[uint8](1)
 		click.Clock = uint32(other)
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[valve], valve},
+			channel.Keys{w.Clocks()[valve], valve},
 			[]telem.Series{telem.NewSeriesV(13 * s), click},
 		))).To(BeTrue())
 		Expect(streamed(ctx).Get(valve).Series[0].Clock).To(Equal(uint32(other)))
@@ -593,7 +610,7 @@ var _ = Describe("Old commands", func() {
 			Start:          10 * s,
 			Authorities:    []control.Authority{200},
 		}))
-		clock := w.Clocks[valve]
+		clock := w.Clocks()[valve]
 		send := func(key channel.Key, stamp telem.TimeStamp) frame.Frame {
 			GinkgoHelper()
 			Expect(w.Write(frame.NewMulti(

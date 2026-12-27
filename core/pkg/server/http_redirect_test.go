@@ -196,6 +196,20 @@ var _ = Describe("HttpRedirect", func() {
 	})
 })
 
+var _ = DescribeTable("Reachable",
+	func(host string, reachable bool) {
+		Expect(server.Reachable(host)).To(Equal(reachable))
+	},
+	Entry("no host", "", false),
+	Entry("localhost", "localhost", false),
+	Entry("an IPv4 loopback address", "127.0.0.2", false),
+	Entry("the IPv6 loopback address", "::1", false),
+	Entry("each IPv4 interface", "0.0.0.0", false),
+	Entry("each IPv6 interface", "::", false),
+	Entry("a name", "test-cell-2", true),
+	Entry("a network address", "192.168.1.5", true),
+)
+
 // receive reads the response to a raw request on conn.
 func receive(conn net.Conn) httptestutil.Response {
 	GinkgoHelper()

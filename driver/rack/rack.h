@@ -55,6 +55,7 @@
 #include "driver/file/file.h"
 #include "driver/http/http.h"
 #include "driver/labjack/names.h"
+#include "driver/logix/names.h"
 #include "driver/opcua/opcua.h"
 #include "driver/rack/status/status.h"
 #include "driver/serial/serial.h"
@@ -236,6 +237,7 @@ inline std::vector<std::string> built_integrations() {
         ethercat::INTEGRATION_NAME,
         http::INTEGRATION_NAME,
         file::INTEGRATION_NAME,
+        logix::INTEGRATION_NAME,
         serial::INTEGRATION_NAME,
         tcp::INTEGRATION_NAME,
         udp::INTEGRATION_NAME,

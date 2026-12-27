@@ -120,7 +120,10 @@ func (createRequestTranslator) Backward(
 	if err != nil {
 		return certificate.CreateRequest{}, err
 	}
-	return certificate.CreateRequest{Certificates: inputs}, nil
+	return certificate.CreateRequest{
+		Certificates:  inputs,
+		RenameIfTaken: req.RenameIfTaken,
+	}, nil
 }
 
 func (createResponseTranslator) Forward(

@@ -66,6 +66,7 @@ type indexes struct {
 	edgesConfigStatesSourceCommand *gorp.KeyReference[Key, *Schematic, channel.Key]
 	edgesConfigStatesEnumeration   *gorp.KeyReference[Key, *Schematic, enumeration.Key]
 	search                         *gorp.SearchIndex[Key, *Schematic]
+	sibling                        *gorp.UniqueIndex[Key, *Schematic, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -4992,6 +4993,32 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Schematic records.
+func siblingOf(e *Schematic) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Schematic],
+) group.NamedTable[Key, *Schematic] {
+	return group.NamedTable[Key, *Schematic]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Schematic, name string) { e.Name = name },
 	}
 }
 
@@ -5001,6 +5028,7 @@ func (i indexes) all() []gorp.Index[Key, *Schematic] {
 	return []gorp.Index[Key, *Schematic]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

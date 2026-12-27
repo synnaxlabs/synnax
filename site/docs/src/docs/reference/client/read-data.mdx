@@ -149,6 +149,44 @@ When a channel has fewer than `n` samples, the read returns the samples that exi
 
 <Divider.Divider x />
 
+## Find when a channel has samples
+
+`times_with_data` (`timesWithData` in TypeScript) gives the time ranges in which a
+channel holds stored samples, without a read of the samples. Use it to find when a task
+recorded, or to skip the time when nothing did.
+
+<Client.Tabs
+  unavailable={{
+    console: "A line plot shows where a channel has samples.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+for recorded in client.times_with_data(tr, "temperature"):
+    print(recorded.start, recorded.end)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const recorded = await client.timesWithData(tr, "temperature");
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+A new time range starts each time a writer opens, or a task starts again after it lost
+its device. A delete splits the time range that it cuts. A pause of one open writer does
+not end the time range. A virtual channel gives an empty list. A calculated channel
+stores no samples, so the call fails.
+
+<Divider.Divider x />
+
 ## Read fewer samples
 
 A reduction tells the Core to send fewer samples. Use one to load a long time range for
@@ -471,6 +509,8 @@ Another task can close the iterator while a loop reads it. The loop then raises
 <Field.Item name="chunk_size" id="python-chunk-size" type="int" default="100000">
   The largest number of samples of each channel that one chunk reads. With a stride, the
   count is of the samples before the stride. With a limit, the count is of the points.
+  Use a smaller number when one chunk of all channels is [larger than 256
+  MB](/reference/client/troubleshooting#stream-holds-more-than-268435456bytes-of-unread-messages).
 </Field.Item>
 
 <Field.Item name="reduction" id="python-reduction" type="Reduction" default="None">

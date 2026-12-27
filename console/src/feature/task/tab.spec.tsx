@@ -182,6 +182,23 @@ describe("task tab", () => {
     expect(restored.status?.variant).toEqual("disabled");
   });
 
+  it("should number a restored task whose name another one took", async () => {
+    const { restore } = Task.TAB;
+    assert(restore != null);
+    const draft = { name: uniqueName("taken"), type: "rack_status", config: {} };
+    const { key, resourceID } = await client.tasks.create(draft);
+    await client.tasks.retrieve({ key });
+    await client.tasks.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.tasks.watch(key).getCached())).toBe(true),
+    );
+    await client.tasks.create(draft);
+    const project = await client.projects.create({ name: uniqueName("proj") });
+    await restore({ client, project: project.key, resource: resourceID });
+    const restored = await createTestClient().tasks.retrieve({ key });
+    expect(restored.name).toEqual(`${draft.name} (1)`);
+  });
+
   describe("an EtherCAT task", () => {
     // Creates and deletes a read task that names a channel and a slave, then restores
     // it.

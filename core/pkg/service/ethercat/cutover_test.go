@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -33,9 +33,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 // variant returns v as a T, and fails the spec when v is not one.
@@ -232,12 +230,9 @@ var _ = Describe("Cutover", func() {
 				"position": 1,
 			})
 			setGroups(ctx, first, second)
-			core, logs := observer.New(zapcore.WarnLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				Instrumentation: ins,
 				DB:              cdb,
 				Status:          statuses,
 				Legacy:          devices,
@@ -696,12 +691,9 @@ var _ = Describe("Cutover", func() {
 						},
 					}},
 				})
-				core, logs := observer.New(zapcore.WarnLevel)
-				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-					ZapLogger: zap.New(core),
-				}))
+				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 				svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					Instrumentation: ins,
 					DB:              cdb,
 					Status:          statuses,
 					Legacy:          devices,

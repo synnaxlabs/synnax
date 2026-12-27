@@ -797,7 +797,7 @@ describe("range/Toolbar", () => {
         dataTransfer: new DataTransfer(),
       });
       await waitFor(async () =>
-        expect((await reader.lineplots.retrieve(key)).ranges).toContainEqual(
+        expect((await reader.linePlots.retrieve(key)).ranges).toContainEqual(
           expect.objectContaining({ variant: "key", key: rng.key }),
         ),
       );

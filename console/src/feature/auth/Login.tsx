@@ -44,10 +44,12 @@ import {
 } from "react";
 import * as z from "zod";
 
+import { Certificate } from "@/feature/auth/Certificate";
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { OIDC } from "@/platform/credential/oidc";
 import { CSS } from "@/platform/css";
+import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
 const path = deep.path<z.infer<typeof credentialsZ>>();
@@ -294,9 +296,11 @@ export const Login = (): ReactElement => {
   // leaving the form ends the attempt the status reports on
   const [left, setLeft] = useState(false);
   // A page that a Core serves reaches it through the browser, never the proxy.
-  const proxyReason = Session.Core.proxyReasonOf(
-    servingCore == null ? selectedCore?.cnsa2 : undefined,
-  );
+  const reached = servingCore == null ? selectedCore : undefined;
+  const proxyReason = Session.Core.proxyReasonOf(reached);
+  const certificateRead = Trust.use(reached);
+  // no field shows for a Core that the Console does not trust
+  const untrusted = Trust.statusOf(reached, certificateRead.certificate) != null;
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
   const {
@@ -603,145 +607,150 @@ export const Login = (): ReactElement => {
                   </Flex.Box>
                 )}
               </Flex.Box>
-              <Flex.Box y align="center" gap="medium" full="x">
-                {inviteShown && (
-                  <Input.Item label="Invite code" full="x" padHelpText>
-                    {linked == null ? (
-                      <Input.Text
-                        value={inviteCode}
-                        onChange={setInviteCode}
+              {reached != null && untrusted ? (
+                <Certificate core={reached} {...certificateRead} />
+              ) : (
+                <Flex.Box y align="center" gap="medium" full="x">
+                  {inviteShown && (
+                    <Input.Item label="Invite code" full="x" padHelpText>
+                      {linked == null ? (
+                        <Input.Text
+                          value={inviteCode}
+                          onChange={setInviteCode}
+                          size="large"
+                          full="x"
+                          autoFocus
+                        />
+                      ) : (
+                        <Input.Text
+                          value={linked.code}
+                          onChange={() => {}}
+                          size="large"
+                          full="x"
+                          area
+                          readOnly
+                          className={CSS.BE("login", "invite")}
+                        />
+                      )}
+                    </Input.Item>
+                  )}
+                  {passwordAccepted ? (
+                    // A form, so Enter in either field logs in.
+                    <Flex.Box
+                      el="form"
+                      ref={passwordFormRef}
+                      y
+                      align="center"
+                      gap="medium"
+                      full="x"
+                      onSubmit={handleSubmit}
+                    >
+                      {inviteRevealed && (
+                        <Text.Text level="p" color={9}>
+                          Choose a username and password
+                        </Text.Text>
+                      )}
+                      <Flex.Box y full="x" empty>
+                        <Form.TextField
+                          path={path.username}
+                          required={false}
+                          inputProps={USERNAME_INPUT_PROPS}
+                        />
+                        <Form.TextField
+                          path={path.password}
+                          required={false}
+                          inputProps={PASSWORD_INPUT_PROPS}
+                        />
+                      </Flex.Box>
+                      <Button.Button
+                        type="submit"
+                        disabled={submitDisabled}
+                        variant="filled"
                         size="large"
                         full="x"
-                        autoFocus
-                      />
-                    ) : (
-                      <Input.Text
-                        value={linked.code}
-                        onChange={() => {}}
-                        size="large"
-                        full="x"
-                        area
-                        readOnly
-                        className={CSS.BE("login", "invite")}
-                      />
-                    )}
-                  </Input.Item>
-                )}
-                {passwordAccepted ? (
-                  // A form, so Enter in either field logs in.
-                  <Flex.Box
-                    el="form"
-                    ref={passwordFormRef}
-                    y
-                    align="center"
-                    gap="medium"
-                    full="x"
-                    onSubmit={handleSubmit}
-                  >
-                    {inviteRevealed && (
-                      <Text.Text level="p" color={9}>
-                        Choose a username and password
-                      </Text.Text>
-                    )}
-                    <Flex.Box y full="x" empty>
-                      <Form.TextField
-                        path={path.username}
-                        required={false}
-                        inputProps={USERNAME_INPUT_PROPS}
-                      />
-                      <Form.TextField
-                        path={path.password}
-                        required={false}
-                        inputProps={PASSWORD_INPUT_PROPS}
-                      />
+                        justify="center"
+                      >
+                        {inviteRevealed ? "Redeem invite" : "Log in"}
+                        <Icon.Arrow.Right />
+                      </Button.Button>
                     </Flex.Box>
+                  ) : (
+                    (providersFailure ??
+                    (noLogin && (
+                      <Flex.Box y align="center" gap="small">
+                        <Text.Text level="h4" status="warning">
+                          <Status.Indicator variant="warning" />
+                          No way to log in
+                        </Text.Text>
+                        <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
+                          This Core accepts neither a password nor a provider login. Ask
+                          an administrator to turn on password login or to add a
+                          provider.
+                        </Text.Text>
+                      </Flex.Box>
+                    )))
+                  )}
+                  {passwordAccepted && providers.length > 0 && (
+                    <Flex.Box x align="center" gap="small" full="x">
+                      <Divider.Divider x grow />
+                      <Text.Text level="small" color={8}>
+                        or
+                      </Text.Text>
+                      <Divider.Divider x grow />
+                    </Flex.Box>
+                  )}
+                  {providers.length > 0 && !window.isSecureContext && (
+                    <Status.Summary
+                      variant="warning"
+                      message="Provider login needs HTTPS"
+                      description="The browser can only log in through a provider on a page served over HTTPS. Open the Console over HTTPS, or use the desktop Console."
+                    />
+                  )}
+                  {providersShown && (
+                    <Flex.Box
+                      ref={providersRef}
+                      y
+                      gap="small"
+                      full="x"
+                      className={CSS.BE("login", "providers")}
+                    >
+                      <Icon.Colored>
+                        {providers.map((login) => {
+                          const { label, icon } = OIDC.display(login);
+                          return (
+                            <Button.Button
+                              key={login.provider}
+                              onClick={() => handleProvider(login)}
+                              disabled={redeeming}
+                              variant="outlined"
+                              size="large"
+                              full="x"
+                              justify="center"
+                            >
+                              {icon}
+                              Log in with {label}
+                            </Button.Button>
+                          );
+                        })}
+                      </Icon.Colored>
+                    </Flex.Box>
+                  )}
+                  {inviteOffered && !inviteRevealed && (
                     <Button.Button
-                      type="submit"
-                      disabled={submitDisabled}
-                      variant="filled"
+                      variant="text"
                       size="large"
                       full="x"
                       justify="center"
+                      onClick={() => setInviteRevealed(true)}
                     >
-                      {inviteRevealed ? "Redeem invite" : "Log in"}
-                      <Icon.Arrow.Right />
+                      I have an invite code
                     </Button.Button>
-                  </Flex.Box>
-                ) : (
-                  (providersFailure ??
-                  (noLogin && (
-                    <Flex.Box y align="center" gap="small">
-                      <Text.Text level="h4" status="warning">
-                        <Status.Indicator variant="warning" />
-                        No way to log in
-                      </Text.Text>
-                      <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
-                        This Core accepts neither a password nor a provider login. Ask
-                        an administrator to turn on password login or to add a provider.
-                      </Text.Text>
-                    </Flex.Box>
-                  )))
-                )}
-                {passwordAccepted && providers.length > 0 && (
-                  <Flex.Box x align="center" gap="small" full="x">
-                    <Divider.Divider x grow />
-                    <Text.Text level="small" color={8}>
-                      or
-                    </Text.Text>
-                    <Divider.Divider x grow />
-                  </Flex.Box>
-                )}
-                {providers.length > 0 && !window.isSecureContext && (
-                  <Status.Summary
-                    variant="warning"
-                    message="Provider login needs HTTPS"
-                    description="The browser can only log in through a provider on a page served over HTTPS. Open the Console over HTTPS, or use the desktop Console."
-                  />
-                )}
-                {providersShown && (
-                  <Flex.Box
-                    ref={providersRef}
-                    y
-                    gap="small"
-                    full="x"
-                    className={CSS.BE("login", "providers")}
-                  >
-                    <Icon.Colored>
-                      {providers.map((login) => {
-                        const { label, icon } = OIDC.display(login);
-                        return (
-                          <Button.Button
-                            key={login.provider}
-                            onClick={() => handleProvider(login)}
-                            disabled={redeeming}
-                            variant="outlined"
-                            size="large"
-                            full="x"
-                            justify="center"
-                          >
-                            {icon}
-                            Log in with {label}
-                          </Button.Button>
-                        );
-                      })}
-                    </Icon.Colored>
-                  </Flex.Box>
-                )}
-                {inviteOffered && !inviteRevealed && (
-                  <Button.Button
-                    variant="text"
-                    size="large"
-                    full="x"
-                    justify="center"
-                    onClick={() => setInviteRevealed(true)}
-                  >
-                    I have an invite code
-                  </Button.Button>
-                )}
-                {passwordAccepted && providersFailure != null
-                  ? providersFailure
-                  : errorNote}
-              </Flex.Box>
+                  )}
+                  {passwordAccepted && providersFailure != null
+                    ? providersFailure
+                    : errorNote}
+                </Flex.Box>
+              )}
             </Flex.Box>
           </Form.Form>
         </Flex.Box>

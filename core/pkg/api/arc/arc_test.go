@@ -340,8 +340,7 @@ var _ = Describe("Service", func() {
 				Expect(res.Arcs).To(HaveLen(1))
 				a, ok := res.Arcs[0].Variant.(arc.AutomationArc)
 				Expect(ok).To(BeTrue())
-				_, found := a.Program.Functions.Find("um_api_m.f")
-				Expect(found).To(BeTrue())
+				MustBeOK(a.Program.Functions.Find("um_api_m.f"))
 				Expect(a.Program.WASM).ToNot(BeEmpty())
 			},
 		)

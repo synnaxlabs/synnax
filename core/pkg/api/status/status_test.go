@@ -302,7 +302,7 @@ var _ = Describe("Service.Set access", func() {
 	}
 	createLabel := func(ctx SpecContext) label.Label {
 		GinkgoHelper()
-		l := label.Label{Name: "label", Color: labelColor}
+		l := label.Label{Name: uuid.New().String(), Color: labelColor}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return labelSvc.NewWriter(tx).Create(ctx, &l)
 		})).To(Succeed())
@@ -425,7 +425,7 @@ func createRack(ctx SpecContext) resource.ID {
 
 func createTask(ctx SpecContext) resource.ID {
 	GinkgoHelper()
-	t := task.Task{Key: uuid.New(), Name: "task"}
+	t := task.Task{Key: uuid.New(), Name: uuid.New().String()}
 	Expect(tasks.NewCreate().Entry(&t).Exec(ctx, db)).To(Succeed())
 	return t.ResourceID()
 }

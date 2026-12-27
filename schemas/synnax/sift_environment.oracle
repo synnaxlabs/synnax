@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
@@ -59,13 +60,13 @@ Environment struct {
         @doc value "uniquely identifies the environment."
         @key
     }
-    rack      rack.Key    {
+    rack      rack.Key     {
         @doc value     "is the key of the rack that connects to the environment."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name      string      {
+    name      string       {
         @doc value         "is a human-readable name for the environment."
         @filter
         @index sorted
@@ -73,7 +74,7 @@ Environment struct {
         @search
         @validate required
     }
-    address   net.Address {
+    address   net.Address  {
         @doc value "is the address of the Sift gRPC API. Absent port takes 443."
         @patch
     }
@@ -81,22 +82,31 @@ Environment struct {
         @doc value "is the transport that the Core connects to the Sift API over."
         @patch
     }
-    api_key   secret.Key? {
+    api_key   secret.Key?  {
         @doc value "is the secret that holds the Sift API key, if any."
         @patch
     }
-    status    Status?     {
+    status    Status?      {
         @doc value  "is the current connection status of the environment."
         @go marshal omit
         @include
     }
-    group     group.Key?  {
+    group     group.Key?   {
         @doc value     "is the group the environment sits in, if any."
         @group pinned
         @group scope   device
         @patch
         @ref kind      place
         @ref on_delete detach
+    }
+    project   project.Key? {
+        @doc value     """
+            is the project that holds the environment. Absent when the environment is
+            global.
+        """
+        @patch
+        @ref kind      place
+        @ref on_delete cascade
     }
 
     action Create {
@@ -129,12 +139,15 @@ Where filter Environment {
     key
     name
     rack
-    groups  group.Key[] {
+    groups   group.Key[]   {
         @doc value "matches the environments in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @doc value "matches the environments in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @doc value "matches the environments in any of the given projects."
     }
 
     @doc value         "is a filter that selects Sift environments."

@@ -201,12 +201,12 @@ export class Range {
   }
 
   async write(
-    channel: channel.Key | channel.Name,
+    channel: channel.Lookup | channel.Payload,
     data: CrudeSeries,
     opts?: framer.WriteChannelOptions,
   ): Promise<void>;
   async write(
-    channels: channel.Key[] | channel.Name[],
+    channels: (channel.Lookup | channel.Payload)[],
     data: CrudeSeries[],
     opts?: framer.WriteOptions,
   ): Promise<void>;

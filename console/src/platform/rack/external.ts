@@ -9,3 +9,4 @@
 
 export * from "@/platform/rack/racks";
 export * from "@/platform/rack/useCreateModal";
+export * from "@/platform/rack/useHostListing";
