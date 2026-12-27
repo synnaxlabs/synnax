@@ -144,6 +144,7 @@ describe("copy", () => {
           node("a", 1, 1, { parent: "g" }),
           node("b", 2, 2, { parent: "elsewhere" }),
           node("c", 3, 3),
+          node("d", 4, 4, { parent: "elsewhere" }),
         ],
         edges: [],
       };
@@ -156,6 +157,7 @@ describe("copy", () => {
       expect(copyOf("b")?.parent).toBe("other");
       expect(copyOf("g")).not.toHaveProperty("parent");
       expect(copyOf("c")).not.toHaveProperty("parent");
+      expect(copyOf("d")).not.toHaveProperty("parent");
     });
   });
 

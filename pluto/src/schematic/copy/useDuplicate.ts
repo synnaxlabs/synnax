@@ -34,9 +34,8 @@ interface Drag {
 }
 
 export interface UseDuplicateParams extends SelectionParams {
-  /** @returns the shift that puts a copy of the nodes to their right, or null when the
-   * diagram is not drawn. */
-  besideOf: (keys: string[]) => xy.XY | null;
+  /** besideOf returns the shift that puts a copy of the nodes to their right. */
+  besideOf: (keys: readonly string[]) => xy.XY;
 }
 
 export interface UseDuplicateReturn {
@@ -89,7 +88,6 @@ export const useDuplicate = ({
     }
     if (offset == null || xy.equals(offset, xy.ZERO))
       offset = besideOf(nodes.map((n) => n.key));
-    if (offset == null) return;
     const parentOf = containerOf(s.nodes, sizeOf);
     const { actions, remap, keys } = place({ items, offset, parentOf });
     dispatch(actions);
