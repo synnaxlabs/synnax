@@ -36,11 +36,11 @@ type File struct {
 	// Tree reports whether the file is a file of a tree, which holds no key of its
 	// record and names each other record by its path. Its import updates the record of
 	// its type that has its name, in Options.Group and in the project Options.Parent,
-	// and makes a new record there when none has it. Two such records are a validation
-	// error. An update keeps the fields that an export leaves out. The file must be at
-	// the version that an export writes. Options.Parent is zero for a global record.
-	// The caller refuses a plan with a record that the subject cannot read. A nil
-	// Options.Retrievable lets a path name every record.
+	// and makes a new record there when none has it. An update keeps the fields that an
+	// export leaves out. The file must be at the version that an export writes.
+	// Options.Parent is zero for a global record. The caller refuses a plan with a
+	// record that the subject cannot read. A nil Options.Retrievable lets a path name
+	// every record.
 	Tree bool
 }
 
