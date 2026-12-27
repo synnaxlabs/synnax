@@ -102,7 +102,10 @@ var _ = Describe("ImEx", func() {
 		var id resource.ID
 		err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = imexSvc.Import(ctx, tx, env,
-				imex.ImportOptions{Parent: proj.ResourceID()})
+				imex.ImportOptions{
+					Parent:        proj.ResourceID(),
+					RenameIfTaken: true,
+				})
 			return err
 		})
 		return id, err
@@ -127,6 +130,7 @@ var _ = Describe("ImEx", func() {
 		Expect(id.Key).ToNot(Equal(v.Key.String()))
 		// A range is not in a file, so the copy opens at live video.
 		v.Key, v.Range = MustSucceed(uuid.Parse(id.Key)), nil
+		v.Name = "Exported (1)"
 		Expect(retrieveVideo(ctx, v.Key)).To(Equal(v))
 	})
 

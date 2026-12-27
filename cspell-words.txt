@@ -82,6 +82,7 @@ asname
 assetsv
 asyncua
 authenticode
+authorised
 authtestutil
 authv
 autocapture
@@ -189,6 +190,9 @@ crashable
 crdt
 crio
 cryopump
+cryptenroll
+cryptsetup
+crypttab
 cschkpt
 csingle
 csptrlog
@@ -205,6 +209,7 @@ deadcode
 dealias
 dealiased
 debouncer
+debouncers
 debugf
 debugw
 decaday
@@ -234,6 +239,7 @@ devicepb
 devicev
 deviceversions
 dewesoft
+dframes
 diffable
 differencer
 distchannel
@@ -252,8 +258,13 @@ dpanic
 dprinter
 drawout
 driftv
+dsamples
 dsymutil
 dtestutil
+dwfvabp
+DWMWA
+DWMWCP
+DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
@@ -276,6 +287,7 @@ ethcat
 ethercat
 ethercatmaster
 ethercatslave
+etimes
 excit
 expandednodeid
 failf
@@ -294,7 +306,9 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+findstr
 flatnonzero
+flippable
 flowmeters
 fmock
 forbidigo
@@ -310,6 +324,7 @@ fromdate
 fset
 fspath
 fstestutil
+FTDI
 funlen
 furb
 fuzztime
@@ -332,6 +347,7 @@ githubcli
 gleak
 globex
 glog
+goacme
 goback
 gocognit
 gocoverdir
@@ -345,6 +361,7 @@ gomod
 goprimitives
 goproxy
 gopsutil
+gorace
 goroutineleak
 gorptestutil
 gortsplib
@@ -374,6 +391,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+headerimage
 headerless
 healthpb
 hectosecond
@@ -397,7 +415,9 @@ httpv
 icds
 icdtestutil
 icdv
+ICONSTOP
 idents
+IDOK
 iepe
 imager
 imds
@@ -412,6 +432,7 @@ ingestv
 instdir
 interleavings
 interner
+invalidf
 ioav
 iovs
 issubdtype
@@ -479,6 +500,7 @@ logtext
 lookback
 lreal
 lsan
+luks
 lvclass
 lvdt
 lvlib
@@ -503,6 +525,7 @@ millidays
 millihertz
 minimumsamplinginterval
 minisign
+minusassign
 mjson
 mldsa
 mlkem
@@ -605,6 +628,7 @@ pebblefs
 pebblekv
 pebblev
 pems
+percentassign
 persistable
 pflag
 pform
@@ -620,6 +644,8 @@ pjdotson
 plctag
 plottable
 plugindomain
+PLUGINSDIR
+plusassign
 pointee
 pointwise
 policyversions
@@ -640,6 +666,8 @@ pypa
 pytestmark
 pythonioencoding
 pytypes
+qslen
+qstr
 qualifiedname
 quser
 rackless
@@ -726,6 +754,7 @@ securitycert
 sedosaur
 seldon
 selectables
+sels
 selsrc
 servercapabilities
 serverpb
@@ -743,6 +772,7 @@ simdaq
 sizekind
 sizeversions
 skia
+slashassign
 socketcan
 soem
 soheilhy
@@ -754,6 +784,8 @@ splitn
 spsc
 srcs
 stageless
+starassign
+statedeclare
 statefuls
 statused
 statusv
@@ -765,6 +797,7 @@ stlchannels
 stlerrors
 stljoin
 stlmath
+stlop
 stlstrings
 stltest
 stltestutil
@@ -801,6 +834,7 @@ symtestutil
 syncdir
 syncer
 synchron
+synctest
 synnax
 synnax's
 synnaxlabs
@@ -815,6 +849,7 @@ tailscaled
 tareable
 taskconfig
 taskkill
+tasklegacy
 taskreporter
 taskset
 tasktestutil
@@ -825,6 +860,7 @@ teardowns
 tedsai
 tedsairtd
 telempb
+telemtestutil
 temurin
 ternaryf
 tescom
@@ -834,6 +870,7 @@ testpass
 testpaths
 testutil
 tetratelabs
+textutil
 thans
 thermowell
 thrmcpl
@@ -860,6 +897,7 @@ tsfs
 tstypes
 turbopump
 twmb
+twoinput
 txitem
 typeless
 typeutil
@@ -873,6 +911,7 @@ unacked
 unactivated
 unaries
 unban
+unbitmap
 unbuilt
 unclip
 unclocked
@@ -895,6 +934,7 @@ ungroups
 unheld
 unhold
 unhover
+unicon
 unindexed
 unkeyed
 unlayered
@@ -932,6 +972,7 @@ unvalidated
 upserts
 uptrace
 usbmodem
+usbserial
 userns
 userv
 userversions
@@ -952,6 +993,7 @@ wazero
 webglcontextlost
 webglcontextrestored
 websocketserver
+welcomefinishpage
 werror
 wordmark
 wrapf

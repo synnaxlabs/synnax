@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
@@ -197,15 +199,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{
-		cfg:     cfg,
-		db:      cfg.DB,
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
-	}
-	s.builtins.Store(&builtinSet{})
-	s.builtinFilters = newBuiltinFilters(&s.builtins)
-	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
+	s = newService(cfg)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
@@ -234,21 +228,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	// key counters above each key. Declare takes the built-ins out after the scan. This
 	// is the only walk of the table: no index holds Virtual.
 	var channels []Channel
-	if err = gorp.BindValues(s.table.NewRetrieve(), &channels).
-		Exec(ctx, cfg.DB); !ok(
-		err,
-		nil,
-	) {
+	err = gorp.BindValues(s.table.NewRetrieve(), &channels).Exec(ctx, cfg.DB)
+	if !ok(err, nil) {
 		return nil, err
 	}
-	keys := KeysFromChannels(channels)
-	nonVirtual := make(Keys, 0, len(keys))
-	for i, c := range channels {
-		if !c.Virtual {
-			nonVirtual = append(nonVirtual, keys[i])
-		}
-	}
-	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	keys := s.countChannels(channels)
 	// The pending drops that checkStorage runs end their clocks only once storage knows
 	// the recorded ones.
 	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
@@ -269,6 +253,34 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	cfg.Framer.SetClocks(clocks{db: s.db})
 	return s, nil
+}
+
+// newService returns a Service of cfg with no table open.
+func newService(cfg ServiceConfig) *Service {
+	s := &Service{
+		cfg:     cfg,
+		db:      cfg.DB,
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
+	}
+	s.builtins.Store(&builtinSet{})
+	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
+	return s
+}
+
+// countChannels adds the non-virtual channels of channels, the stored ones, to the set
+// that the channel limit counts, and returns the keys of all.
+func (s *Service) countChannels(channels []Channel) Keys {
+	keys := KeysFromChannels(channels)
+	nonVirtual := make(Keys, 0, len(keys))
+	for i, c := range channels {
+		if !c.Virtual {
+			nonVirtual = append(nonVirtual, keys[i])
+		}
+	}
+	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	return keys
 }
 
 // openTable opens the channel table with its migrations, indexes, and references.
@@ -397,6 +409,29 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// MoveGroups moves the channels in groups into the project top, or makes them global
+// when top is nil, in tx, after those groups move under top. It returns an error
+// wrapping validate.ErrValidation when groups hold a channel and top is not a project.
+func (s *Service) MoveGroups(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups []group.Key,
+	top *resource.ID,
+) error {
+	var moved []Channel
+	if err := s.NewRetrieve().
+		Where(MatchGroups(groups...)).
+		Entries(&moved).
+		Exec(ctx, tx); err != nil || len(moved) == 0 {
+		return err
+	}
+	p, err := project.TopParentProject(top, resource.TypeChannel)
+	if err != nil {
+		return err
+	}
+	return s.NewWriter(tx).setProject(ctx, p, moved)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

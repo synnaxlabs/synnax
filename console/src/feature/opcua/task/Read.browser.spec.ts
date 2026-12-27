@@ -120,7 +120,10 @@ const ZERO_DRAFT: task.New<OPCUA.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<OPCUA.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const retrieveConfig = async (key: string) =>
   (await client.tasks.retrieve({ key, schemas: OPCUA.Task.READ_SCHEMAS })).config;
@@ -246,10 +249,14 @@ describe("Read", () => {
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
     // A draft with no server leaves the device out, as the create hook does.
-    const draft = await client.tasks.create({
-      ...ZERO_DRAFT,
-      config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
-    });
+    const draft = await client.tasks.create(
+      {
+        ...ZERO_DRAFT,
+        config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
+      },
+      undefined,
+      { renameIfTaken: true },
+    );
     await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
       client,
       taskKey: draft.key,
@@ -805,7 +812,7 @@ describe("Read", () => {
     await screen.findByText(new RegExp(speed.nodeName));
     fireEvent.click(screen.getByRole("button", { name: "Export channels to CSV" }));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
-    expect(downloads.anchors[0].download).toBe("OPC UA read task_channels.csv");
+    expect(downloads.anchors[0].download).toBe(`${draft.name}_channels.csv`);
     expect(new TextDecoder().decode(await downloads.blobs[0].arrayBuffer())).toBe(
       [
         "name,node_name,node_id,field,data_type,enabled,time",

@@ -70,10 +70,10 @@ var _ = Describe("Tree files", func() {
 		})
 		return g
 	}
-	createColor := func(ctx SpecContext, in *group.Key) color.Named {
+	createNamed := func(ctx SpecContext, name string, in *group.Key) color.Named {
 		GinkgoHelper()
 		c := color.Named{
-			Name:  "Trip",
+			Name:  name,
 			Light: MustSucceed(xcolor.Parse("#ff0000")),
 			Group: in,
 		}
@@ -81,6 +81,16 @@ var _ = Describe("Tree files", func() {
 			return l.Color.NewWriter(tx).Create(ctx, &c)
 		})
 		return c
+	}
+	createColor := func(ctx SpecContext, in *group.Key) color.Named {
+		GinkgoHelper()
+		return createNamed(ctx, "Trip", in)
+	}
+	// createTwin creates a color in no group with the path of trip as its name, so the
+	// path names two colors.
+	createTwin := func(ctx SpecContext) {
+		GinkgoHelper()
+		createNamed(ctx, "Alarms.Trip", nil)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
@@ -234,21 +244,6 @@ var _ = Describe("Tree files", func() {
 			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 		})
 
-		It("Should refuse two records with the name in the folder", func(
-			ctx SpecContext,
-		) {
-			stored := createLog(ctx, &feed.Key)
-			createLog(ctx, &feed.Key)
-			f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
-			Expect(plan(ctx, f)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					`more than one log is at "Feed.Pressures"`,
-				)),
-			))
-			Expect(apply(ctx, f, "")).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should refuse a plan made before the record existed", func(
 			ctx SpecContext,
 		) {
@@ -272,6 +267,7 @@ var _ = Describe("Tree files", func() {
 			)))
 			f := fileIn(&feed.Key, string(b))
 			f.Tree = false
+			f.Options.RenameIfTaken = true
 			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 			made := MustSucceed(apply(ctx, f, "")).Records
 			Expect(made).To(HaveLen(1))
@@ -353,6 +349,43 @@ var _ = Describe("Tree files", func() {
 			Expect(got.ConfigHash).ToNot(Equal(t.ConfigHash))
 		})
 
+		It("Should find a channel of the project that a task file names", func(
+			ctx SpecContext,
+		) {
+			own := channel.Channel{
+				Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
+				Project: &proj.Key,
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Create(ctx, &own)
+			})
+			t := task.Task{
+				Name:    "Read valves",
+				Type:    "modbus_read",
+				Project: &proj.Key,
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"key": "valve", "type": "coil", "address": 1,
+					"channel": own.Key(),
+				}}},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Create(ctx, &t)
+			})
+			text := treeText(ctx, task.ResourceID(t.Key), nil)
+			Expect(text).To(ContainSubstring(`"channel":"` + own.Name + `"`))
+			f := fileIn(nil, strings.Replace(text, `"address":1`, `"address":2`, 1))
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
+			var got task.Task
+			Expect(l.Task.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Project).To(Equal(&proj.Key))
+			Expect(got.Config["channels"]).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("address", BeNumerically("==", 2)),
+				HaveKeyWithValue("channel", BeNumerically("==", own.Key())),
+			)))
+		})
+
 		It("Should find the secret that a task file names", func(ctx SpecContext) {
 			sec := secret.Secret{Variant: secret.StoredSecret{
 				Base: secret.Base{Name: "PagerDuty key"},
@@ -425,7 +458,7 @@ var _ = Describe("Tree files", func() {
 
 		It("Should refuse a path that two records are at", func(ctx SpecContext) {
 			stored := createLog(ctx, &feed.Key)
-			createColor(ctx, &palette.Key)
+			createTwin(ctx)
 			f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
 			Expect(plan(ctx, f)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -465,7 +498,7 @@ var _ = Describe("Tree files", func() {
 			write(ctx, func(tx gorp.Tx) error {
 				return l.Schematic.NewWriter(tx).Create(ctx, &sch)
 			})
-			createColor(ctx, &palette.Key)
+			createTwin(ctx)
 			f := fileIn(nil, strings.Replace(
 				treeText(ctx, sch.ResourceID(), nil), `"key":"Alarms.Trip",`, "", 1,
 			))
@@ -486,7 +519,7 @@ var _ = Describe("Tree files", func() {
 			ctx SpecContext,
 		) {
 			stored := createLog(ctx, &feed.Key)
-			createColor(ctx, &palette.Key)
+			createTwin(ctx)
 			f := fileIn(&feed.Key, strings.NewReplacer(
 				`"key":"Alarms.Trip",`, "", `"alias":""`, `"alias":"Tank"`,
 			).Replace(treeText(ctx, stored.ResourceID(), nil)))

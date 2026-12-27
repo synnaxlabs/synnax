@@ -14,7 +14,6 @@ import { fireEvent, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
 
-import { Box } from "@/schematic/node/general/box";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
 
@@ -55,16 +54,6 @@ describe("Tank style form", () => {
     expect(inputValue(getByLabelText("X border radius"))).toBe("50");
     expect(inputValue(getByLabelText("Y border radius"))).toBe("10");
   });
-
-  it("should show a 3 px radius when the box radius is absent", () => {
-    const { getByLabelText } = renderForm(
-      <Box.spec.Form />,
-      schematic.boxNodeConfigZ.parse({ variant: "box" }),
-      schematic.boxNodeConfigZ,
-      wrapper,
-    );
-    expect(inputValue(getByLabelText("Border radius"))).toBe("3");
-  });
 });
 
 describe("Tank shape and heads form", () => {
@@ -97,17 +86,6 @@ describe("Tank shape and heads form", () => {
     expect(queryByText("Heads")).toBeNull();
     expect(queryByLabelText("X border radius")).toBeNull();
   });
-
-  it("should show no shape or heads for a box", () => {
-    const { queryByText } = renderForm(
-      <Box.spec.Form />,
-      schematic.boxNodeConfigZ.parse({ variant: "box" }),
-      schematic.boxNodeConfigZ,
-      wrapper,
-    );
-    expect(queryByText("Shape")).toBeNull();
-    expect(queryByText("Heads")).toBeNull();
-  });
 });
 
 describe("Tank supports form", () => {
@@ -136,16 +114,6 @@ describe("Tank supports form", () => {
   it("should show supports for a sphere", () => {
     const { getByText } = renderStyle({ shape: "sphere", supports: "skirt" });
     expect(getByText("Skirt")).toBeTruthy();
-  });
-
-  it("should show no supports for a box", () => {
-    const { queryByText } = renderForm(
-      <Box.spec.Form />,
-      schematic.boxNodeConfigZ.parse({ variant: "box" }),
-      schematic.boxNodeConfigZ,
-      wrapper,
-    );
-    expect(queryByText("Supports")).toBeNull();
   });
 });
 

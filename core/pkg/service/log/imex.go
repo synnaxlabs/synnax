@@ -77,7 +77,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		l.Group, l.Project = opts.Group, &proj
-		w := s.NewWriter(tx)
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if opts.Record != nil {
 			err = w.replace(ctx, *opts.Record, &l)
 		} else {

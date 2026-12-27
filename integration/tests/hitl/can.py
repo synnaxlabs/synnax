@@ -141,7 +141,9 @@ class StationCase(HardwareCase):
                 identifier=sy.icd.CANIdentifier(id=identifier), fields=fields
             ),
         )
-        icd = self.client.icds.create(sy.ICD(name=name, messages=[message]))
+        icd = self.client.icds.create(
+            sy.ICD(name=name, messages=[message]), rename_if_taken=True
+        )
         self.track_test_icds([icd])
         return Counter(
             icd=icd,

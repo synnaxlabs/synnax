@@ -27,10 +27,7 @@ const Grid = ({ snap }: diagram.GridState): null => {
  * backdrop and fill.
  */
 export const Background = (): ReactElement | null => {
-  const { editable, snap: state } = useContext();
-  if (!editable) return null;
-  return (
-    <Grid snap={state == null ? "none" : state.disabled ? "disabled" : "enabled"} />
-  );
+  const { editable, snap } = useContext();
+  return editable ? <Grid snap={!snap.disabled} /> : null;
 };
 Background.displayName = "Diagram.Background";

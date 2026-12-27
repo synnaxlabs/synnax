@@ -213,8 +213,8 @@ func (i *Iterator) checkChannels() {
 	if deletes == i.deletes {
 		return
 	}
-	i.db.mu.RLock()
-	defer i.db.mu.RUnlock()
+	i.db.engine.keys.RLock()
+	defer i.db.engine.keys.RUnlock()
 	i.deletes = deletes
 	for _, u := range i.internal {
 		if i.db.engine.heldReads(u.Channel.Key) != u.Reads() {

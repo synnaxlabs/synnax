@@ -104,7 +104,11 @@ var _ = Describe("DeviceMigration bindings", func() {
 			}),
 			jsonField("temp", "/temp", icd.FloatJSONField{}),
 		)
-		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{m}}
+		ic = icd.ICD{
+			Key:      uuid.New(),
+			Name:     uuid.New().String(),
+			Messages: []icd.Message{m},
+		}
 		created = false
 		idx = createChannel(ctx, telem.TimestampT)
 		value = createChannel(ctx, telem.Float64T)
@@ -453,7 +457,11 @@ var _ = Describe("DeviceMigration bindings", func() {
 				jsonField("snake", "/max_level", icd.FloatJSONField{}),
 				jsonField("camel", "/minLevel", icd.FloatJSONField{}),
 			)
-			ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{m}}
+			ic = icd.ICD{
+				Key:      uuid.New(),
+				Name:     uuid.New().String(),
+				Messages: []icd.Message{m},
+			}
 			post := request(m.Payload, xhttp.MethodPost, "/tank_farm")
 			on := http.ReadEndpoint{
 				Key:     uuid.New().String(),

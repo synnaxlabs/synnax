@@ -83,8 +83,9 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
 	TSFS xfs.FS
-	// Clock is the clock that the time-series engine and the watch of the free space
-	// read the time from. It also times the messages of a conversion and an undo.
+	// Clock is the clock that the time-series engine and the watches of the free space
+	// and of the size of the telemetry read the time from. It also times the messages
+	// of a conversion and an undo.
 	//
 	// [OPTIONAL] - Defaults to the clock of the engine.
 	Clock xtime.Clock
@@ -267,7 +268,8 @@ type Layer struct {
 	// before that, the caller closes the Layer, then undoes the update.
 	Update *Update
 	// disk is nil when nothing watches the free space.
-	disk *disk
+	disk   *disk
+	tsSize sizeWatch
 	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
@@ -378,7 +380,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if held, err = readIdentity(l.KV); !ok(err, nil) {
 		return nil, err
 	}
-	ts, err = openTS(ctx, cfg, tsFS, l.KV)
+	ts, err = openTS(ctx, cfg, tsFS, l.KV, backups)
 	// A repair of a root whose heads are lost sets aside every segment file, so only
 	// a person starts it.
 	corrupt := errors.Is(err, cesium.ErrCorrupt) && !errors.Is(err, cesium.ErrHeadsLost)
@@ -387,11 +389,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// files hold every sample, so a conversion again loses nothing.
 	case held == 0 && update.converts() && (errors.Is(err, cesium.ErrCorrupt) ||
 		errors.Is(err, cesium.ErrIdentity)):
-		ts, err = convertAgain(ctx, cfg, tsFS, l.KV)
+		ts, err = convertAgain(ctx, cfg, tsFS, l.KV, backups)
 	case corrupt && *cfg.UpdateDisabled:
 		err = errors.Wrap(err, damageRefusal)
 	case corrupt:
-		ts, err = repairAndOpen(ctx, cfg, tsFS, l.KV, held, err)
+		ts, err = repairAndOpen(ctx, cfg, tsFS, l.KV, backups, held, err)
 	}
 	switch {
 	case errors.Is(err, cesium.ErrIdentity):
@@ -408,17 +410,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
 	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
+	l.tsSize.ins, l.tsSize.clock = cfg.Instrumentation, cfg.Clock
 	return l, nil
 }
 
-// Run runs the time-series engine, the Gorp DB, and the watch of the free space until
-// ctx ends or one of them fails, then waits for all to stop and returns the first
-// error. Writes to the engine, its streamers, and the opening of Gorp tables with
-// indexes or references need Run to run. Call Run once.
+// Run runs the time-series engine, the Gorp DB, and the watches of the free space and
+// of the size of the telemetry until ctx ends or one of them fails, then waits for all
+// to stop and returns the first error. Writes to the engine, its streamers, and the
+// opening of Gorp tables with indexes or references need Run to run. Call Run once.
 func (s *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return s.TS.Run(ctx) })
 	g.Go(func() error { return s.Gorp.Run(ctx) })
+	g.Go(func() error { return s.tsSize.run(ctx, s.TS) })
 	if s.disk != nil {
 		g.Go(func() error { return s.disk.run(ctx) })
 	}
@@ -446,8 +450,17 @@ func (s *Layer) Close(ctx context.Context) error {
 // KVSize returns the disk space used by the key-value store in bytes.
 func (s *Layer) KVSize() telem.Size { return s.KV.Size() }
 
-// TSSize returns the disk space used by the time-series store in bytes.
-func (s *Layer) TSSize() telem.Size { return s.TS.Metrics().DiskSize }
+// TSSize returns the disk space of the files of the time-series store. Run measures it
+// at its start, then each minute, or less often in a store with many files. TSSize
+// returns false before the first measure. It never blocks and is safe for concurrent
+// use.
+func (s *Layer) TSSize() (telem.Size, bool) {
+	size := s.tsSize.size.Load()
+	if size == nil {
+		return 0, false
+	}
+	return *size, true
+}
 
 func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 	kvFS, tsFS := cfg.KVFS, cfg.TSFS
@@ -689,12 +702,14 @@ func (cfg LayerConfig) report(err error) {
 // openTS opens the time-series engine on fs with the database identity that db stores,
 // so that an open of files that the metadata store does not record refuses. When the
 // engine makes or converts a database, db stores its new identity. A conversion ends
-// when ctx does.
+// when ctx does. The engine replaces the old time-series files once no backup in
+// backups, which is nil for data in memory, can need them.
 func openTS(
 	ctx context.Context,
 	cfg LayerConfig,
 	fs xfs.FS,
 	db kv.DB,
+	backups *Backups,
 ) (*cesium.DB, error) {
 	held, err := readIdentity(db)
 	if err != nil {
@@ -714,6 +729,23 @@ func openTS(
 		p.set(done, total)
 		return ctx.Err()
 	}))
+	if backups != nil {
+		if needed, err := backups.needOldFiles(); err != nil {
+			cfg.L.Warn(
+				"failed to check whether a backup needs the old time-series files, so "+
+					"they stay until the next start",
+				zap.Error(err),
+			)
+		} else if !needed {
+			opts = append(opts, cesium.WithVersion0Rewritable(func() telem.Size {
+				return copyRoom(
+					cfg,
+					backups.cfg.KVFS,
+					path.Join(cfg.Dirname, cesiumDir),
+				)
+			}))
+		}
+	}
 	ts, err := cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
 	p.stop(err)
 	return ts, err

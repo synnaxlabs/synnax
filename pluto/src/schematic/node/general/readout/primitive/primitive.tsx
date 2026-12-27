@@ -39,20 +39,6 @@ const BORDER = 1;
 /** The width inside the border of a readout whose content sets none. */
 export const DEFAULT_WIDTH = 70;
 
-/** PLACEHOLDER shows in a readout while it has no data. */
-export const PLACEHOLDER = "--";
-
-export interface PlaceholderProps {
-  level: text.Level;
-}
-
-/** Placeholder is the {@link PLACEHOLDER} of a readout that shows on the page. */
-export const Placeholder = ({ level }: PlaceholderProps): ReactElement => (
-  <Text.Text level={level} variant="numeric" color={9}>
-    {PLACEHOLDER}
-  </Text.Text>
-);
-
 interface StateStripProps {
   /** The color of the state. A state with no color leaves the strip empty. */
   value?: color.Crude;

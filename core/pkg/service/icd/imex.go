@@ -157,7 +157,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 				return resource.ID{}, err
 			}
 		}
-		w := s.NewWriter(tx)
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if opts.Record != nil {
 			err = w.replace(ctx, *opts.Record, &ic)
 		} else {
@@ -313,7 +313,8 @@ func (s *Service) linkEnumerations(
 			return err
 		}
 		copies := []enumeration.Enumeration{en}
-		if err = s.enumerations.NewWriter(tx).CreateMany(ctx, copies); err != nil {
+		w := s.enumerations.NewWriter(tx).WithRenameIfTaken(true)
+		if err = w.CreateMany(ctx, copies); err != nil {
 			return validate.PathedError(err, "enumerations", strconv.Itoa(i))
 		}
 		to[k] = copies[0].Key

@@ -49,7 +49,8 @@ func (r *checkRequest) run(s *State) {
 		return
 	}
 	r.released = nil
-	if s.core.putBackCheck(r.r, &r.pre); r.pre.missing {
+	s.core.putBackSegment(r.r.Key, r.r.Segment, telem.TimeStamp(r.r.At), &r.pre)
+	if r.pre.missing {
 		r.done <- errMissing
 		return
 	}
@@ -153,21 +154,25 @@ func (s *State) endCheck(records []log.Record, err error) {
 	}
 }
 
-// putBackCheck puts back from p the record of the segment of r when c does not hold
-// the segment: the live part record of the key of r at r.At, when it is that segment.
-// When p lacks the records, it sets p.missing and puts back nothing.
-func (c *core) putBackCheck(r *log.Check, p *preloads) {
-	ch := c.channels[r.Key]
-	if c.segments[r.Segment] != nil || ch == nil {
+// putBackSegment puts back from p the record of segment when c does not hold it: the
+// live part record of key at the stamp at, when it is that segment. When p lacks the
+// records, it sets p.missing and puts back nothing.
+func (c *core) putBackSegment(
+	key uint32,
+	segment uint64,
+	at telem.TimeStamp,
+	p *preloads,
+) {
+	ch := c.channels[key]
+	if c.segments[segment] != nil || ch == nil {
 		return
 	}
-	at := telem.TimeStamp(r.At)
 	pl, _ := p.of(ch, at, at)
 	if pl == nil {
 		return
 	}
 	if i := slices.IndexFunc(pl.Segments, func(seg Segment) bool {
-		return seg.ID == r.Segment
+		return seg.ID == segment
 	}); i >= 0 {
 		c.putBack(ch, pl.Segments[i:i+1])
 	}

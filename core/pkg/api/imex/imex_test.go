@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -279,7 +280,10 @@ var _ = Describe("Import", func() {
 					Name: "importer-" + uuid.New().String(),
 				}),
 			)
-			g = group.Group{Name: "Imported", Scope: resource.TypeSchematicSymbol}
+			g = group.Group{
+				Name:  "Imported " + uuid.New().String(),
+				Scope: resource.TypeSchematicSymbol,
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
@@ -304,6 +308,20 @@ var _ = Describe("Import", func() {
 			return importEnvelope(fctx, env)
 		}
 		symbolType := resource.ID{Type: resource.TypeSchematicSymbol}
+		importNamed := func(ctx SpecContext, options string) (resource.ID, error) {
+			GinkgoHelper()
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(
+				`{"version":2,"type":"log","name":"Fridge","channels":[]}`,
+			), &env)).To(Succeed())
+			fctx := subjectCtx(ctx, u)
+			fctx.Set("params", fmt.Sprintf(
+				`{"filename":"Fridge.json","parent":"project:%s"%s}`,
+				proj.Key,
+				options,
+			))
+			return importEnvelope(fctx, env)
+		}
 		importLog := func(ctx SpecContext, link string) (resource.ID, error) {
 			return importLogAs(subjectCtx(ctx, u), link)
 		}
@@ -322,6 +340,23 @@ var _ = Describe("Import", func() {
 					To(Equal(resource.TypeSchematicSymbol))
 			},
 		)
+		It("Should number a taken name when the params ask for it", func(
+			ctx SpecContext,
+		) {
+			grantLogImport(ctx)
+			MustSucceed(importNamed(ctx, ""))
+			Expect(importNamed(ctx, "")).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("Fridge already exists")),
+			))
+			id := MustSucceed(importNamed(ctx, `,"rename_if_taken":true`))
+			var l log.Log
+			Expect(logSvc.NewRetrieve().
+				Where(log.MatchKeys(uuid.MustParse(id.Key))).
+				Entry(&l).
+				Exec(ctx, db)).To(Succeed())
+			Expect(l.Name).To(Equal("Fridge (1)"))
+		})
 		It("Should reject the request without create on the record", func(
 			ctx SpecContext,
 		) {
@@ -393,7 +428,8 @@ func importLogAs(fctx freighter.Context, link string) (resource.ID, error) {
 		link,
 	), &env)).To(Succeed())
 	fctx.Set("params", fmt.Sprintf(
-		`{"filename":"Pressures.json","parent":"project:%s"}`, proj.Key,
+		`{"filename":"Pressures.json","parent":"project:%s","rename_if_taken":true}`,
+		proj.Key,
 	))
 	return importEnvelope(fctx, env)
 }
@@ -422,7 +458,7 @@ var _ = Describe("Channel links", func() {
 	) []any {
 		GinkgoHelper()
 		l := defaults.Fill(log.Log{
-			Name:    "Links",
+			Name:    uuid.New().String(),
 			Project: new(proj.Key),
 			Channels: []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
 				Channel:  ch,
@@ -476,6 +512,29 @@ var _ = Describe("Channel links", func() {
 	It("Should import a log that names its channel by path", func(ctx SpecContext) {
 		id := MustSucceed(importLogAs(rootCtx(ctx), fmt.Sprintf("%q", chName)))
 		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{ch}))
+	})
+
+	It("Should read a path in the project that the log goes into", func(
+		ctx SpecContext,
+	) {
+		other := project.Project{Name: "Other imports"}
+		in := channel.Channel{
+			Name: "pt_01", DataType: telem.Float32T, Virtual: true, Project: &proj.Key,
+		}
+		elsewhere := in
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projectSvc.NewWriter(tx).Create(ctx, &other); err != nil {
+				return err
+			}
+			elsewhere.Project = &other.Key
+			w := channelSvc.NewWriter(tx)
+			if err := w.Create(ctx, &elsewhere); err != nil {
+				return err
+			}
+			return w.Create(ctx, &in)
+		})).To(Succeed())
+		id := MustSucceed(importLogAs(rootCtx(ctx), `"pt_01"`))
+		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{in.Key()}))
 	})
 
 	It("Should import a log that holds a raw key", func(ctx SpecContext) {

@@ -1203,18 +1203,86 @@ TEST(ForwarderTest, CommitsWithinTheBoundsDuringALargeBatch) {
     auto first = large(0);
     ASSERT_NIL(forwarder.write(first));
     ASSERT_AWAITED_SAME(server->started.load(), 1);
-    constexpr size_t frames = 300;
+    constexpr size_t frames = 700;
     for (size_t i = 1; i <= frames; i++) {
         auto fr = large(i);
         ASSERT_NIL(forwarder.write(fr));
     }
     server->allow(1000);
     ASSERT_AWAITED_SAME(server->written.load(), frames + 1);
-    // 512 KB of frames of 4 KB, and the frame that reaches it.
-    ASSERT_LE(server->most_uncommitted.load(), size_t{512} * 1024 / 4000 + 1);
+    // 2 MB of frames of 4 KB, and the frame that reaches it.
+    ASSERT_LE(server->most_uncommitted.load(), size_t{2048} * 1024 / 4000 + 1);
+    ASSERT_GT(server->most_uncommitted.load(), size_t{1024} * 1024 / 4000);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(budget->used(), 0);
     ASSERT_EQ(budget->held_sent(), 0);
+}
+
+/// @brief it should commit after 512 KB once the frames that all forwarders of a budget
+/// hold for a commit reach a share of it, so many fast tasks keep a bound.
+TEST(ForwarderTest, CommitsSoonerOnceAllForwardersReachTheShare) {
+    // A share of 2 MB, of which a holds 1.6 MB.
+    const auto budget = std::make_shared<Budget>(size_t{32} * 1024 * 1024);
+    const auto first = std::make_shared<GatedFactory>();
+    const auto second = std::make_shared<GatedFactory>();
+    constexpr size_t held = 400;
+    constexpr size_t frames = 500;
+    first->allow(held);
+    second->allow(1000);
+    const ForwarderConfig cfg{.budget = budget, .commit_interval = x::telem::HOUR};
+    Forwarder a(first, {.channels = {1}}, cfg);
+    Forwarder b(second, {.channels = {1}}, cfg);
+    x::defer::defer release([&first] { first->allow(1000); });
+    const auto write = [](Forwarder &forwarder, const size_t n) {
+        for (size_t i = 0; i < n; i++) {
+            auto fr = x::telem::Frame(
+                1,
+                x::telem::Series(std::vector<float>(1000, static_cast<float>(i)))
+            );
+            ASSERT_NIL(forwarder.write(fr));
+        }
+    };
+    // The write that waits for a credit shows that a decided not to commit.
+    write(a, held + 1);
+    ASSERT_AWAITED_SAME(first->started.load(), held + 1);
+    ASSERT_EQ(first->live_commits.load(), 0);
+    write(b, frames);
+    ASSERT_AWAITED_SAME(second->written.load(), frames);
+    ASSERT_LE(second->most_uncommitted.load(), size_t{512} * 1024 / 4000 + 1);
+    ASSERT_NIL(b.close());
+    first->allow(1);
+    ASSERT_NIL(a.close());
+    ASSERT_EQ(budget->held_sent(), 0);
+}
+
+/// @brief it should give back each frame of a commit of 2 MB, so the task thread
+/// allocates no frame while it sends the next one.
+TEST(ForwarderTest, GivesBackEachFrameOfAFullCommit) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(5000);
+    Forwarder forwarder(server, {.channels = {1}}, {.commit_interval = x::telem::HOUR});
+    size_t written = 0;
+    const auto write = [&] {
+        auto fr = x::telem::Frame(
+            1,
+            x::telem::Series(std::vector<float>(1000, static_cast<float>(written++)))
+        );
+        EXPECT_NIL(forwarder.write(fr));
+        return fr.channels != nullptr;
+    };
+    while (server->live_commits.load() == 0) {
+        write();
+        ASSERT_AWAITED_SAME(server->written.load(), written);
+    }
+    const auto sent = server->committed.load();
+    ASSERT_GT(sent, size_t{1024} * 1024 / 4000);
+    // The forwarder thread gives the frames back when it waits for the next one.
+    ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
+    size_t reused = 1;
+    while (reused < sent && write())
+        reused++;
+    ASSERT_EQ(reused, sent);
+    ASSERT_NIL(forwarder.close());
 }
 
 /// @brief it should count the large live frames that wait for a commit across the
@@ -2747,6 +2815,49 @@ protected:
         server->await_started(1);
         for (size_t i = 1; i < SPILL_FRAMES; i++)
             EXPECT_NIL(forwarder->write(trio_frame(static_cast<float>(i))));
+        filled.set_value();
+        server->allow(writes);
+        return forwarder;
+    }
+
+    /// @returns a forwarder with budget that sends count frames of make to server,
+    /// which takes the first writes of them. The frames past the budget wait in a spill
+    /// that the spool refuses once all are there. It takes later segments unless full.
+    [[nodiscard]] std::unique_ptr<Forwarder> unstored_frames(
+        const std::shared_ptr<GatedFactory> &server,
+        const std::shared_ptr<Budget> &budget,
+        const size_t count,
+        const std::function<x::telem::Frame(float)> &make,
+        const size_t writes,
+        const bool full
+    ) const {
+        std::promise<void> filled;
+        auto calls = std::make_shared<std::atomic<int>>(0);
+        auto forwarder = std::make_unique<Forwarder>(
+            server,
+            synnax::framer::WriterConfig{.channels = {1}},
+            ForwarderConfig{
+                .budget = budget,
+                .drain_timeout = SHORT_DRAIN,
+                .commit_interval = x::telem::HOUR,
+                .breaker = {.base_interval = x::telem::MILLISECOND},
+                .spool = this->spool,
+                .segment_header = [calls,
+                                   full,
+                                   header = segment_header(),
+                                   ready = filled.get_future().share()] {
+                    // The first call is the claim at the open.
+                    const auto call = (*calls)++;
+                    if (call == 0 || (call > 1 && !full)) return header();
+                    ready.wait();
+                    return refusal();
+                },
+            }
+        );
+        EXPECT_NIL(forwarder->write(make(0)));
+        server->await_started(1);
+        for (size_t i = 1; i < count; i++)
+            EXPECT_NIL(forwarder->write(make(static_cast<float>(i))));
         filled.set_value();
         server->allow(writes);
         return forwarder;
@@ -8190,6 +8301,70 @@ TEST_F(ForwarderSpoolTest, KeepsTheSentUnstoredFramesWhenTheCoreIsLostAtAWrite) 
     auto want = first_values(SPILL_FRAMES);
     want.erase(want.begin(), want.begin() + static_cast<std::ptrdiff_t>(confirmed));
     ASSERT_GT(want.size(), 1);
+    ASSERT_EQ(this->spooled(), want);
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should keep the shared budget within its size when the Core is lost while
+/// it sends a large spill that the spool refuses, and the spool stays full.
+TEST_F(ForwarderSpoolTest, KeepsTheBudgetWhenTheCoreIsLostInALargeUnstoredSpill) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto budget = std::make_shared<Budget>(size_t{1024} * 1024);
+    constexpr size_t frames = 40;
+    const auto large = [](const float value) {
+        return x::telem::Frame(1, x::telem::Series(std::vector<float>(25000, value)));
+    };
+    const auto
+        forwarder = this->unstored_frames(server, budget, frames, large, 38, true);
+    server->await_started(39);
+    server->lose();
+    // The forwarder puts the sent frames back in the queue before the next open.
+    ASSERT_AWAITED_AT_LEAST(server->failed_opens.load(), 1);
+    ASSERT_LE(budget->used(), budget->size());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(budget->used(), 0);
+    ASSERT_EQ(budget->held_sent(), 0);
+}
+
+/// @brief it should send a long spill that the spool refuses in order, with at most
+/// 1,024 frames between two commits.
+TEST_F(ForwarderSpoolTest, CommitsALongUnstoredSpillWithinTheBounds) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
+    constexpr size_t frames = 3000;
+    const auto forwarder = this->unstored_frames(
+        server,
+        budget,
+        frames,
+        stamped,
+        frames,
+        false
+    );
+    ASSERT_AWAITED_SAME(server->written.load(), frames);
+    ASSERT_NIL(forwarder->close());
+    ASSERT_LE(server->most_uncommitted.load(), 1024);
+    ASSERT_EQ(server->written_values(), first_values(frames));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should keep only the unstored spill frames since the last commit, in
+/// order, when the disk of the Core fills after it committed a part of the spill.
+TEST_F(ForwarderSpoolTest, KeepsTheUnstoredFramesAfterACommitWhenTheDiskFills) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
+    constexpr size_t frames = 3000;
+    const auto
+        forwarder = this->unstored_frames(server, budget, frames, stamped, 1500, false);
+    x::defer::defer release([&server] { server->allow_all(); });
+    server->await_started(1501);
+    const auto confirmed = server->committed.load();
+    ASSERT_GT(confirmed, 100);
+    server->disk_full = true;
+    server->allow_all();
+    ASSERT_AWAITED_AT_LEAST(server->disk_full_writes.load(), 1);
+    ASSERT_NIL(forwarder->close());
+    auto want = first_values(frames);
+    want.erase(want.begin(), want.begin() + static_cast<std::ptrdiff_t>(confirmed));
     ASSERT_EQ(this->spooled(), want);
     ASSERT_EQ(forwarder->dropped().total(), 0);
 }

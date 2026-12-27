@@ -38,9 +38,8 @@ type File struct {
 	// its type that has its name, in Options.Group and in the project Options.Parent,
 	// and makes a new record there when none has it. Two such records are a validation
 	// error. An update keeps the fields that an export leaves out. The file must be at
-	// the version that an export writes. Options.Parent must be zero for a type that no
-	// project holds, such as a task: with a project, no record matches. The caller
-	// refuses a plan with a record that the subject cannot read. A nil
+	// the version that an export writes. Options.Parent is zero for a global record.
+	// The caller refuses a plan with a record that the subject cannot read. A nil
 	// Options.Retrievable lets a path name every record.
 	Tree bool
 }
@@ -151,6 +150,7 @@ func planFile(
 		return filePlan{}, err
 	}
 	options := f.Options
+	options.Tree = f.Tree
 	if f.Tree {
 		if env, options.Record, err = readTree(
 			ctx, registry, channels, resources, snap, f.Options, env,
@@ -162,7 +162,11 @@ func planFile(
 	if err != nil {
 		return filePlan{}, err
 	}
-	imp := NewImport(ctx, registry, channels, snap, f.Options.Retrievable)
+	proj, err := ProjectOf(registry, env, options)
+	if err != nil {
+		return filePlan{}, err
+	}
+	imp := NewImport(ctx, registry, channels, snap, proj, f.Options.Retrievable)
 	write, err := imp.Decode(env, f.Options.Filename)
 	if err != nil {
 		return filePlan{}, err

@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -24,6 +25,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *ICD]
+	named      group.NamedTable[Key, *ICD]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -34,16 +36,26 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to an ICD whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the ICD. Create assigns keys to the ICD, its messages, and their
-// fields where absent. It returns a validation error when an ICD with its key exists,
-// and a path-scoped validation error when the ICD breaks a rule of its schema. Problems
-// that Check finds do not stop the save. Create attaches a create action that carries
-// the stored ICD to the transaction, so its commit broadcasts the action.
+// fields where absent. It returns a validation error when an ICD with its key exists or
+// another one has its name in its project, and a path-scoped validation error when the
+// ICD breaks a rule of its schema. Problems that Check finds do not stop the save.
+// Create attaches a create action that carries the stored ICD to the transaction, so
+// its commit broadcasts the action.
 func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	if ic.Key == uuid.Nil() {
 		ic.Key = uuid.New()
 	}
-	return w.write(ctx, ic, w.table.NewCreate().Exclusive().Entry(ic).Exec)
+	return w.write(ctx, ic, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, ic)
+	})
 }
 
 // replace gives ic the key and the project of the stored ICD id and writes ic in its
@@ -53,13 +65,13 @@ func (w Writer) replace(ctx context.Context, id resource.ID, ic *ICD) (err error
 	if ic.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return w.write(ctx, ic, w.table.NewUpdate().
+	return group.SiblingError(w.write(ctx, ic, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *ICD](ic.Key)).
 		Change(func(_ gorp.Context, stored *ICD) *ICD {
 			ic.Project = stored.Project
 			return ic
 		}).
-		Exec)
+		Exec))
 }
 
 // write gives a key to each part of ic that has none, then checks ic and writes it
@@ -177,7 +189,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return &next, requireKeys(next)
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil

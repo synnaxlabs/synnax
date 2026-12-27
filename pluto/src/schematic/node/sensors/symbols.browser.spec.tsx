@@ -18,14 +18,7 @@ import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
-import {
-  asNode,
-  center,
-  draw,
-  find,
-  MEDIUM,
-  renderOnPipe,
-} from "@/schematic/node/symboltest";
+import { asNode, center, draw, find, MEDIUM } from "@/schematic/node/symboltest";
 import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -186,7 +179,10 @@ describe("Sensors", () => {
     it.each([0.35, 0.6, 1, 2])(
       "should draw a single bend and meet the other handle at scale %d",
       async (scale) => {
-        const node = await renderOnPipe("differential_pressure_transmitter", 20, scale);
+        const node = await asNode("differential_pressure_transmitter", {
+          tube: 20,
+          scale,
+        });
         const tube = await vi.waitUntil(() =>
           node.querySelector<SVGPathElement>(".pluto-sensor__tube"),
         );
@@ -208,7 +204,7 @@ describe("Sensors", () => {
     );
 
     it("should move the reading of a sensor placed on the canvas", async () => {
-      const node = await renderOnPipe("pressure_transmitter", 10);
+      const node = await asNode("pressure_transmitter", { tube: 10 });
       const bar = await find(node, ".pluto-sensor__reading");
       await vi.waitFor(() =>
         expect(computed(bar, "clip-path")).toBe("inset(0px 100% 0px 0px)"),
@@ -234,7 +230,7 @@ describe("Sensors", () => {
       "should fit the level transmitter flange to the pipe at scale %d",
       async (scale) => {
         for (const width of Tube.WIDTHS) {
-          const node = await renderOnPipe("level_transmitter", width, scale);
+          const node = await asNode("level_transmitter", { tube: width, scale });
           const ring = await vi.waitUntil(() =>
             node.querySelector("svg .pluto--solid"),
           );
@@ -254,7 +250,7 @@ describe("Sensors", () => {
         for (const scale of [0.6, 1, 2]) {
           const heights: number[] = [];
           for (const tube of [6, 20]) {
-            const node = await renderOnPipe(name, tube, scale);
+            const node = await asNode(name, { tube, scale });
             const fitting = await vi.waitUntil(() =>
               node.querySelector<SVGGraphicsElement>(
                 name === "humidity_transmitter"

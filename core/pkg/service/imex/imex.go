@@ -574,9 +574,21 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
+	// Tree reports that the envelope is a file of a tree. Each of its links holds the
+	// key of a stored record, and a record of a type that both a project and the Core
+	// can hold is in the project Parent, or Core-wide when Parent is zero. Without it,
+	// a shared item is always Core-wide.
+	Tree bool
+	// Rack is the rack of a new record that needs one and whose file names none, such
+	// as a secret in a file on a rack. It is zero for none.
+	Rack resource.ID
 	// Record is the record to update, of the type of the Importer. Nil makes a new
 	// record.
 	Record *resource.ID
+	// RenameIfTaken gives the imported resource a free name, such as "Overview (1)",
+	// when another one holds its name. Without it, a taken name fails the import. The
+	// records that an import makes beside the resource always get a free name.
+	RenameIfTaken bool
 	// Retrievable reports whether the importer can retrieve a stored record. An import
 	// reuses only such records, and those that Record links already. Nil means none: a
 	// bundle import leaves it nil, so its members reuse no stored record.
