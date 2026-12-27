@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -139,10 +140,9 @@ var _ = Describe("Delete intents of a converted old root", func() {
 			first, second := GenerateChannelKey(), GenerateChannelKey()
 			b := oldIntentBatch(0, first)
 			root(append(b, oldIntentBatch(len(b), second)...), first, second)
-			flip := &flipFS{FS: disk}
-			flip.arm("delete-intents", 1)
-			db := open(ctx, flip)
-			Expect(flip.reads).To(HaveKeyWithValue("delete-intents@0", 1))
+			on := fstestutil.Intercept(disk)
+			flipReads(on, at("delete-intents", fstestutil.OpReadAt), 1)
+			db := open(ctx, on)
 			for _, key := range []cesium.ChannelKey{first, second} {
 				Expect(db.Keys()).ToNot(ContainElement(stored(key)))
 			}

@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/binary"
 	"path"
-	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -499,27 +499,25 @@ var _ = Describe("Disk usage", func() {
 		It("Should scan whole parts for one call at a time", func(ctx SpecContext) {
 			p := createPartRoot(ctx)
 			p.close(ctx)
-			gate := newOpGateFS(p.FS)
-			p.FS = gate
+			disk := fstestutil.Intercept(p.FS)
+			p.FS = disk
 			p.open(ctx)
 			many := make([]cesium.ChannelKey, 100)
 			for i := range many {
 				many[i] = cesium.ChannelKey(i + 1)
 			}
-			gate.arm("read", ".part")
-			release := sync.OnceFunc(func() { close(gate.release) })
-			defer release()
+			gate := disk.Hold(nth(1, at(".part", fstestutil.OpReadAt)))
 			first := make(chan error, 1)
 			go func() {
 				_, err := p.db.DiskUsage(ctx, many)
 				first <- err
 			}()
-			Eventually(gate.waiting).Should(Receive())
+			Eventually(gate.Held).Should(BeClosed())
 			short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 			defer cancel()
 			Expect(p.db.DiskUsage(short, many)).Error().
 				To(MatchError(context.DeadlineExceeded))
-			release()
+			gate.Release()
 			Eventually(first).Should(Receive(BeNil()))
 			Expect(p.db.DiskUsage(ctx, many)).To(HaveField("Unread", BeEmpty()))
 		})

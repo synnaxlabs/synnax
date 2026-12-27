@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -335,19 +336,19 @@ var _ = Describe("Copies of old data files", func() {
 			ctx SpecContext,
 		) {
 			// Only the last segment reaches the second block of the file.
-			flip := &flipFS{FS: disk}
-			_, closeDB := startPass(
-				ctx,
-				flip,
-				func() { flip.armFrom(8*blockSamples, "1/1.domain", 1, 2, 3) },
-				options(roomy)...,
-			)
+			on := fstestutil.Intercept(disk)
+			reads := at("1/1.domain", fstestutil.OpReadAt)
+			p := openPass(ctx, on, func() {
+				flipReads(on, func(c *fstestutil.Call) bool {
+					return reads(c) && c.Offset >= 8*blockSamples
+				}, 1, 2, 3)
+			}, options(roomy)...)
 			Eventually(func() (map[cesium.ChannelKey]int, error) {
 				return checkFiles(disk, keys...)
 			}).Should(HaveEach(2))
 			Consistently(func() []string { return segments(disk, oldIndex) }).
 				Should(BeEmpty())
-			closeDB()
+			p.close()
 			Expect(errs.sent()).To(ConsistOf(
 				MatchError(ContainSubstring("stays unchecked")),
 			))
@@ -374,7 +375,7 @@ var _ = Describe("Copies of old data files", func() {
 				// The replay of the delete reads the part, and then the pass that looks
 				// for the names of each file cannot.
 				unread := &unreadFS{FS: disk}
-				_, closeDB = startPass(
+				p := openPass(
 					ctx,
 					unread,
 					func() { unread.fail(".part") },
@@ -385,7 +386,7 @@ var _ = Describe("Copies of old data files", func() {
 				)
 				Consistently(func() []string { return segments(disk, oldIndex) }).
 					Should(BeEmpty())
-				closeDB()
+				p.close()
 				Expect(errs.sent()).ToNot(ContainElement(
 					MatchError(
 						ContainSubstring("stay as they are until the next open"),
@@ -432,15 +433,12 @@ var _ = Describe("Copies of old data files", func() {
 		ctx SpecContext,
 	) {
 		write(oldSamples)
-		flip := &flipFS{FS: disk}
-		_, closeDB := startPass(
-			ctx,
-			flip,
-			func() { flip.arm("1/1.domain", 1, 2, 3) },
-			options(roomy)...,
-		)
+		on := fstestutil.Intercept(disk)
+		p := openPass(ctx, on, func() {
+			flipReads(on, at("1/1.domain", fstestutil.OpReadAt), 1, 2, 3)
+		}, options(roomy)...)
 		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
-		closeDB()
+		p.close()
 		Expect(errs.sent()).To(ConsistOf(SatisfyAll(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("stays unchecked")),
@@ -713,17 +711,17 @@ var _ = Describe("Copies of old data files", func() {
 		func(ctx SpecContext) {
 			write(oldSamples)
 			check(ctx, 1)
-			gate := newOpGateFS(disk)
-			gate.arm("read", "2/1.domain")
-			db, _ := openConverted(ctx, gate, options(roomy)...)
-			Eventually(gate.waiting).Should(Receive())
+			on := fstestutil.Intercept(disk)
+			gate := on.Hold(nth(1, at("2/1.domain", fstestutil.OpReadAt)))
+			db, _ := openConverted(ctx, on, options(roomy)...)
+			Eventually(gate.Held).Should(BeClosed())
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{oldData},
 				nil,
 				stamp(0).Range(stamp(10)),
 			)).To(Succeed())
-			gate.release <- struct{}{}
+			gate.Release()
 			Eventually(olds).Should(BeEmpty())
 			held := bytesOf(ctx, db, []cesium.ChannelKey{oldData})[oldData]
 			Expect(held).To(HaveLen(8 * (oldSamples - 10)))
