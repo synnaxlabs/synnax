@@ -14,9 +14,12 @@ package host
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net"
 	nethttp "net/http"
+	"time"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
@@ -42,6 +45,9 @@ var (
 	ErrUnsupported = errors.New("the host refused the fetch")
 	// ErrSilent is returned when the host sends nothing for too long.
 	ErrSilent = errors.New("the host does not answer")
+	// ErrCertificate is returned when the client does not trust the certificate of the
+	// host.
+	ErrCertificate = errors.New("the certificate of the host is not trusted")
 )
 
 // protocol is the fetch half of the Git protocol over one transport.
@@ -157,6 +163,19 @@ func explain(ctx context.Context, err error) error {
 		return ErrCredential
 	case errors.Is(err, transport.ErrRepositoryNotFound):
 		return ErrRepository
+	}
+	if c, ok := errors.AsType[x509.CertificateInvalidError](err); ok &&
+		c.Reason == x509.Expired {
+		// The text of err holds the current time, so it is never the same twice.
+		return errors.Wrapf(
+			ErrCertificate,
+			"it is valid from %s to %s",
+			c.Cert.NotBefore.Format(time.RFC3339),
+			c.Cert.NotAfter.Format(time.RFC3339),
+		)
+	}
+	if c, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return errors.Wrap(ErrCertificate, c.Err.Error())
 	}
 	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
 		return errors.Wrap(ErrSilent, err.Error())

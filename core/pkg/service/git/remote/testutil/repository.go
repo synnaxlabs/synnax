@@ -40,6 +40,8 @@ func NewRepository() Repository {
 	r := Repository{root: ginkgo.GinkgoT().TempDir(), work: ginkgo.GinkgoT().TempDir()}
 	gomega.Expect(os.MkdirAll(r.dir(), 0o750)).To(gomega.Succeed())
 	r.Git(nil, "init", "--quiet", "--bare", "--initial-branch=main")
+	// A cleanup after a commit goes on in the background and can outlast the spec.
+	r.Git(nil, "config", "maintenance.auto", "false")
 	return r
 }
 

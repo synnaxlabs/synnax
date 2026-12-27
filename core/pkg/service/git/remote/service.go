@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
-	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -98,9 +97,6 @@ var (
 	}
 )
 
-// maxFile is the largest object that a git.Writer stores.
-const maxFile = 10 * telem.Megabyte
-
 func newTicker(interval time.Duration) (<-chan time.Time, func()) {
 	t := time.NewTicker(interval)
 	return t.C, t.Stop
@@ -142,7 +138,7 @@ func (c ServiceConfig) Validate() error {
 }
 
 func (c ServiceConfig) limits() pack.Limits {
-	return pack.Limits{Pack: c.MaxDownload, Object: maxFile}
+	return pack.Limits{Pack: c.MaxDownload, Object: git.MaxObjectSize}
 }
 
 // Service stores the remote of the Core and fetches it.
@@ -203,11 +199,6 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		dispatcher: s.state.Dispatcher(),
 	}
-}
-
-// Observe returns an observable that notifies callers of changes to the remote.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Remote]] {
-	return s.table.Observe()
 }
 
 // Idempotency returns the idempotency index of Git remotes.

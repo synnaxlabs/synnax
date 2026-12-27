@@ -336,10 +336,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     ethercat.slave.DELETE_CHANNEL_NAME,
   ),
   framer: null,
-  git_remote: changes(
-    git.remote.ACTION_CHANNEL_NAME,
-    git.remote.DELETE_CHANNEL_NAME,
-  ),
+  git_remote: changes(git.remote.ACTION_CHANNEL_NAME, git.remote.DELETE_CHANNEL_NAME),
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: changes(http.server.SET_CHANNEL_NAME, http.server.DELETE_CHANNEL_NAME),
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),

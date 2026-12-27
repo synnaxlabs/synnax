@@ -13,7 +13,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
-	stdpem "encoding/pem"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,7 +25,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/internal/host"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
-	"github.com/synnaxlabs/x/encoding/pem"
+	xpem "github.com/synnaxlabs/x/encoding/pem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -50,7 +50,7 @@ var _ = Describe("API", func() {
 	Describe("App", func() {
 		var (
 			key  = MustSucceed(rsa.GenerateKey(rand.Reader, 2048))
-			text = stdpem.EncodeToMemory(MustSucceed(pem.FromPrivateKey(key)))
+			text = pem.EncodeToMemory(MustSucceed(xpem.FromPrivateKey(key)))
 			app  = host.App{ClientID: "Iv23fridge", PrivateKey: text}
 			now  = time.Date(2026, 12, 27, 18, 0, 0, 0, time.UTC)
 			end  = now.Add(time.Hour)

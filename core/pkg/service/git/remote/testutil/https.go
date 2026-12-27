@@ -11,6 +11,7 @@ package testutil
 
 import (
 	"crypto/x509"
+	"io"
 	"log"
 	"net/http"
 	"net/http/cgi"
@@ -76,4 +77,12 @@ func (s HTTPS) Roots() *x509.CertPool {
 	pool := x509.NewCertPool()
 	pool.AddCert(s.Certificate())
 	return pool
+}
+
+// Stall reads req and then holds its answer back until the client leaves. The server
+// sees that only after it read the whole request.
+func Stall(req *http.Request) {
+	if _, err := io.Copy(io.Discard, req.Body); err == nil {
+		<-req.Context().Done()
+	}
 }

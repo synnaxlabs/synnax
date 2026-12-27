@@ -10,8 +10,8 @@
 package remote
 
 import (
+	"io/fs"
 	"net/url"
-	"path"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -42,17 +42,13 @@ func checkBranch(branch string) error {
 }
 
 func checkFolder(folder string) error {
-	if folder == "" {
+	if folder == "" ||
+		fs.ValidPath(folder) && folder != "." && !strings.Contains(folder, "\\") {
 		return nil
 	}
-	if path.Clean(folder) != folder || path.IsAbs(folder) ||
-		folder == "." || folder == ".." || strings.HasPrefix(folder, "../") ||
-		strings.Contains(folder, "\\") {
-		return validate.Errorf(
-			"must be a path from the root of the repository, such as synnax/config",
-		)
-	}
-	return nil
+	return validate.Errorf(
+		"must be a path from the root of the repository, such as synnax/config",
+	)
 }
 
 func checkAuth(r Remote) error {

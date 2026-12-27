@@ -130,7 +130,12 @@ func (f *fetcher) connect(
 	case TokenAuth:
 		password = host.Password{Username: auth.Username, Password: string(t.secret)}
 	}
-	return host.OpenHTTPS(ctx, client, t.url, password)
+	session, err := host.OpenHTTPS(ctx, client, t.url, password)
+	if errors.Is(err, host.ErrCredential) {
+		// GitHub can end the token of an App early, so the next fetch asks for another.
+		f.token = cachedToken{}
+	}
+	return session, err
 }
 
 // appToken returns the token of the App in t, and asks GitHub for one when the last one

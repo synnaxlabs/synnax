@@ -156,7 +156,28 @@ var _ = Describe("Session", func() {
 			c := host.NewClient(&tls.Config{}, patience)
 			DeferCleanup(c.CloseIdleConnections)
 			Expect(host.OpenHTTPS(ctx, c, s.Repository(), password)).
-				Error().To(MatchError(ContainSubstring("certificate")))
+				Error().To(MatchError(host.ErrCertificate))
+		})
+
+		It("Should say when the certificate of a server is valid", func(
+			ctx SpecContext,
+		) {
+			s := repository.ServeHTTPS(nil)
+			c := host.NewClient(&tls.Config{
+				RootCAs: s.Roots(),
+				Time: func() time.Time {
+					return s.Certificate().NotAfter.Add(time.Hour)
+				},
+			}, patience)
+			DeferCleanup(c.CloseIdleConnections)
+			Expect(host.OpenHTTPS(ctx, c, s.Repository(), password)).
+				Error().To(SatisfyAll(
+				MatchError(host.ErrCertificate),
+				MatchError(ContainSubstring(
+					"to "+s.Certificate().NotAfter.Format(time.RFC3339),
+				)),
+				MatchError(Not(ContainSubstring("current time"))),
+			))
 		})
 
 		It("Should follow a redirect inside the host", func(ctx SpecContext) {
@@ -211,8 +232,9 @@ var _ = Describe("Session", func() {
 						next.ServeHTTP(w, r)
 						return
 					}
-					// The answer to a request with no haves, then a block of the pack
-					// whose end never comes.
+					// The server closes the request when the answer starts, so read it
+					// first. Then comes a block of the pack whose end never comes.
+					MustSucceed(io.Copy(io.Discard, r.Body))
 					MustSucceed(io.WriteString(w, "0008NAK\n00ff\x01PACK"))
 					Expect(http.NewResponseController(w).Flush()).To(Succeed())
 					<-r.Context().Done()
@@ -249,7 +271,7 @@ var _ = Describe("Session", func() {
 			},
 			Entry(
 				"when it stays silent",
-				func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+				func(_ http.ResponseWriter, r *http.Request) { testutil.Stall(r) },
 				host.ErrSilent,
 			),
 			Entry(
@@ -261,6 +283,13 @@ var _ = Describe("Session", func() {
 						"https://git.example.com/fridge.git",
 						http.StatusTemporaryRedirect,
 					)
+				},
+				host.ErrRedirect,
+			),
+			Entry(
+				"when it sends the download to another address of its own",
+				func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, "/moved.git", http.StatusTemporaryRedirect)
 				},
 				host.ErrRedirect,
 			),
@@ -377,8 +406,14 @@ var _ = Describe("Session", func() {
 				ctx SpecContext,
 				connect func(context.Context, time.Duration) error,
 			) {
+				err := connect(ctx, 100*time.Millisecond)
+				Expect(err).To(SatisfyAll(
+					MatchError(host.ErrSilent),
+					MatchError(ContainSubstring(address)),
+				))
+				// Each connection has another port, which the text must not hold.
 				Expect(connect(ctx, 100*time.Millisecond)).
-					To(MatchError(host.ErrSilent))
+					To(MatchError(err.Error()))
 			},
 			Entry("over HTTPS", viaHTTPS),
 			Entry("over SSH", viaSSH),
@@ -397,6 +432,32 @@ var _ = Describe("Session", func() {
 			Entry("over HTTPS", viaHTTPS),
 			Entry("over SSH", viaSSH),
 		)
+	})
+
+	It("Should give one text for each failure of the DNS server", func(
+		ctx SpecContext,
+	) {
+		closed := MustSucceed(net.ListenPacket("udp", "127.0.0.1:0"))
+		server := closed.LocalAddr().String()
+		Expect(closed.Close()).To(Succeed())
+		original := net.DefaultResolver
+		DeferCleanup(func() { net.DefaultResolver = original })
+		net.DefaultResolver = &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "udp", server)
+			},
+		}
+		private, public := testutil.NewKeyPair()
+		repository := MustSucceed(url.Parse("ssh://git@git.example.com/fridge/rig.git"))
+		connect := func() error {
+			_, err := host.OpenSSH(ctx, repository,
+				host.Key{Private: private, Host: public}, patience)
+			return err
+		}
+		err := connect()
+		Expect(err).To(MatchError(ContainSubstring("lookup git.example.com")))
+		Expect(connect()).To(MatchError(err.Error()))
 	})
 
 	DescribeTable("ParseHostKey",

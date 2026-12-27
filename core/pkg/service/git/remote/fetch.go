@@ -12,6 +12,7 @@ package remote
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/samber/lo"
@@ -81,7 +82,7 @@ func (s *Service) Run(ctx context.Context) error {
 }
 
 // fetch brings the branch of the remote up to date and writes the status of the remote.
-// It returns an error only when it cannot write the status.
+// It returns an error only when it cannot read the remote or write the status.
 func (f *fetcher) fetch(ctx context.Context) error {
 	var (
 		t      target
@@ -148,7 +149,7 @@ func (f *fetcher) download(
 	head string,
 ) (err error) {
 	haves, err := f.haves(ctx)
-	if err != nil {
+	if err != nil || slices.Contains(haves, head) {
 		return err
 	}
 	r, err := session.Pack(ctx, head, haves)

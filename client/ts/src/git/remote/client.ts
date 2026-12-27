@@ -131,8 +131,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Re
   }
 
   /**
-   * Disconnects the Core from the repository. The Core keeps what it fetched, and the
-   * secrets and certificates of the remote stay.
+   * Disconnects the Core from the repository. The secrets and certificates of the
+   * remote stay.
    * @throws {AccessDeniedError} if the caller may not delete the remote.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
