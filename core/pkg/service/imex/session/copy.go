@@ -266,9 +266,9 @@ type ProjectFiles struct {
 }
 
 // ReadProject reads files, the files of a tree with one project, by their paths from
-// its root. The global records of the tree are only named colors, enumerations, custom
-// symbols, ICDs, tasks, and Arcs. ReadProject returns a validation error that names
-// every file that it cannot read. It does not look at the links or the fields of a
+// its root. The tree has no global record of another type than those that a copy
+// carries. ReadProject returns a validation error that names every file that it cannot
+// read. It does not look at the links or the fields of a
 // record.
 func (c *Copier) ReadProject(files map[string]string) (ProjectFiles, error) {
 	if _, ok := files[imex.FormatFilename]; !ok {
@@ -627,18 +627,26 @@ func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
 	return nil
 }
 
-// createOne makes the record of rec. whole is false when the record is without a link
-// to
-// another one of its type.
+// createOne makes the record of rec. It leaves out each link to a record of its own
+// type, since that record may not be there yet. whole is false when it left out one.
 func (w *copyWriter) createOne(rec fileRecord) (id resource.ID, whole bool, err error) {
+	env, format, err := w.open(rec)
+	if err != nil {
+		return resource.ID{}, false, err
+	}
 	whole = true
-	env, format, unmatched, err := w.resolve(rec, func(l imex.Link) bool {
-		if l.Type != rec.typ {
-			return false
-		}
-		whole = false
-		return true
-	})
+	if env, err = env.MapLinks(recordLinks(format), func(
+		l imex.Link,
+		_ []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		own := l.Type == rec.typ && name.Project == ""
+		whole = whole && !own
+		return name, !own, nil
+	}); err != nil {
+		return resource.ID{}, false, err
+	}
+	env, unmatched, err := w.resolve(rec, env, format)
 	if err != nil {
 		return resource.ID{}, false, err
 	}
@@ -660,8 +668,11 @@ func (w *copyWriter) createOne(rec fileRecord) (id resource.ID, whole bool, err 
 // complete writes rec to stored, the record that createOne made for it, with its links
 // to the other records of its type.
 func (w *copyWriter) complete(rec fileRecord, stored resource.Resource) error {
-	env, _, _, err := w.resolve(rec, func(imex.Link) bool { return false })
+	env, format, err := w.open(rec)
 	if err != nil {
+		return err
+	}
+	if env, _, err = w.resolve(rec, env, format); err != nil {
 		return err
 	}
 	// The record has another name than its file when a global one held its name.
@@ -670,23 +681,25 @@ func (w *copyWriter) complete(rec fileRecord, stored resource.Resource) error {
 	return err
 }
 
-// resolve returns the file of rec with the key of each record that it names, and its
-// format. It leaves out each link that names no record and that later accepts, and each
-// link to a record that no copy brings, which it returns.
-func (w *copyWriter) resolve(
-	rec fileRecord,
-	later func(l imex.Link) bool,
-) (imex.Envelope, imex.Format, []Unmatched, error) {
+// open returns the file of rec as its importer takes it, and its format.
+func (w *copyWriter) open(rec fileRecord) (imex.Envelope, imex.Format, error) {
 	format, err := w.cfg.ImEx.Format(rec.env)
 	if err != nil {
-		return imex.Envelope{}, imex.Format{}, nil, err
+		return imex.Envelope{}, imex.Format{}, err
 	}
 	env, err := openFile(rec.env, format, rec.beside)
-	if err != nil {
-		return imex.Envelope{}, imex.Format{}, nil, err
-	}
+	return env, format, err
+}
+
+// resolve returns env, the file of rec, with the key of each record that it names. It
+// leaves out each link to a record that no copy brings, and returns those links.
+func (w *copyWriter) resolve(
+	rec fileRecord,
+	env imex.Envelope,
+	format imex.Format,
+) (imex.Envelope, []Unmatched, error) {
 	var unmatched []Unmatched
-	env, err = resolveLinks(env, recordLinks(format), w.recs, func(
+	env, err := resolveLinks(env, recordLinks(format), w.recs, func(
 		l imex.Link,
 		at []string,
 		name imex.Name,
@@ -694,7 +707,7 @@ func (w *copyWriter) resolve(
 		// A new record of the project names no project, so it cannot keep a link that a
 		// global record has to a record of a project.
 		if name.Project == "" && slices.Contains(carriedTypes, l.Type) {
-			return later(l)
+			return false
 		}
 		unmatched = append(unmatched, Unmatched{
 			File: rec.file,
@@ -704,7 +717,7 @@ func (w *copyWriter) resolve(
 		})
 		return true
 	})
-	return env, format, unmatched, err
+	return env, unmatched, err
 }
 
 // write writes env, the file of rec with its links resolved, to the record at, or to a
