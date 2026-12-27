@@ -401,6 +401,69 @@ TEST(ConvertTest, Float32KeepsNaNAndInfinity) {
     EXPECT_TRUE(std::isinf(converted.at<float>(1)));
 }
 
+/// @brief it should truncate each sample of a float64 series that the type holds, and
+/// keep the fields of the series.
+TEST(SaturateTest, Converts) {
+    auto s = series_of<double>({2.5, -2.5, 0});
+    s.alignment = Alignment(3);
+    const auto [out, misfit] = saturate(s, INT16_T);
+    EXPECT_FALSE(misfit);
+    EXPECT_EQ(out.data_type(), INT16_T);
+    EXPECT_EQ(out.values<std::int16_t>(), (std::vector<std::int16_t>{2, -2, 0}));
+    EXPECT_EQ(out.alignment, s.alignment);
+}
+
+/// @brief it should give the closest value of an integer type for a sample out of its
+/// range, and 0 for a NaN.
+TEST(SaturateTest, ClosestInteger) {
+    constexpr auto INF = std::numeric_limits<double>::infinity();
+    constexpr auto NAN_VALUE = std::numeric_limits<double>::quiet_NaN();
+    const auto [narrow, narrow_misfit] = saturate(
+        series_of<double>({-1, 300, 7.9, NAN_VALUE}),
+        UINT8_T
+    );
+    EXPECT_TRUE(narrow_misfit);
+    EXPECT_EQ(narrow.values<std::uint8_t>(), (std::vector<std::uint8_t>{0, 255, 7, 0}));
+    const auto [wide, wide_misfit] = saturate(
+        series_of<double>({-INF, INF, 0x1p63}),
+        INT64_T
+    );
+    EXPECT_TRUE(wide_misfit);
+    constexpr auto MIN = std::numeric_limits<std::int64_t>::min();
+    constexpr auto MAX = std::numeric_limits<std::int64_t>::max();
+    EXPECT_EQ(wide.values<std::int64_t>(), (std::vector{MIN, MAX, MAX}));
+}
+
+/// @brief it should give the largest float32 for a float64 that would round to an
+/// infinity, and keep an infinity and a NaN.
+TEST(SaturateTest, ClosestFloat32) {
+    constexpr auto INF = std::numeric_limits<double>::infinity();
+    constexpr auto MAX = std::numeric_limits<float>::max();
+    const auto [out, misfit] = saturate(series_of<double>({1e300, -1e300}), FLOAT32_T);
+    EXPECT_TRUE(misfit);
+    EXPECT_EQ(out.values<float>(), (std::vector{MAX, -MAX}));
+    const auto [held, held_misfit] = saturate(
+        series_of<double>({INF, std::numeric_limits<double>::quiet_NaN()}),
+        FLOAT32_T
+    );
+    EXPECT_FALSE(held_misfit);
+    EXPECT_TRUE(std::isinf(held.at<float>(0)));
+    EXPECT_TRUE(std::isnan(held.at<float>(1)));
+}
+
+/// @brief it should throw for a series that is not float64 and for a type that is not
+/// a number.
+TEST(SaturateTest, NotNumbers) {
+    EXPECT_THROW(
+        (void) saturate(series_of<float>({1}), INT16_T),
+        std::runtime_error
+    );
+    EXPECT_THROW(
+        (void) saturate(series_of<double>({1}), STRING_T),
+        std::runtime_error
+    );
+}
+
 /// @brief it should convert one number to the type of the target.
 TEST(ConvertSampleTest, Converts) {
     EXPECT_EQ(

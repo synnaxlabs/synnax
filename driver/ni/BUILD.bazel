@@ -61,6 +61,7 @@ cc_library(
         "//client/cpp/ni/device",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
         "//driver/errors",
         "//driver/ni/channel",
         "//driver/ni/daqmx",

@@ -36,6 +36,7 @@ cc_library(
         "//client/cpp/modbus",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
         "//driver/errors",
         "//driver/modbus/device",
         "//driver/modbus/util",

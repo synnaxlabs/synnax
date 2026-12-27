@@ -313,7 +313,7 @@ TEST_F(ModbusReadTest, testUnboundDisabledChannel) {
     auto p = x::json::Parser(cfg);
     const auto task_cfg = std::make_unique<ReadTaskConfig>(client, p);
     ASSERT_NIL(p.error());
-    EXPECT_EQ(task_cfg->data_channel_count, 1);
+    EXPECT_EQ(task_cfg->inputs.size(), 1);
 }
 
 /// @brief it should bound the samples in one read across the enabled channels only.

@@ -34,6 +34,7 @@ cc_library(
         "//client/cpp/rack",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
         "//driver/errors",
         "//driver/logix/address",
         "//driver/logix/browse",

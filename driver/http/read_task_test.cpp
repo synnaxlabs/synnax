@@ -967,8 +967,8 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
         })
     );
     std::vector<synnax::channel::Key> tared;
-    for (const auto &ch: source->channels())
-        tared.push_back(ch.key);
+    for (const auto &input: source->inputs())
+        tared.push_back(input.ch.key);
     std::ranges::sort(tared);
     EXPECT_EQ(
         tared,
@@ -2100,7 +2100,7 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     const auto b = create_float_endpoint(client, "/b", "/v");
     auto endpoints = ASSERT_NIL_P(build_endpoints(client, {a.endpoint, b.endpoint}));
     ASSERT_EQ(endpoints.readers.size(), 2);
-    EXPECT_EQ(endpoints.channels.at(b.channels[0].key).name, b.channels[0].name);
+    EXPECT_EQ(endpoints.inputs.at(b.channels[0].key).ch.name, b.channels[0].name);
     const x::telem::Timestamp received(1000);
     x::telem::Frame fr;
     ASSERT_EQ(

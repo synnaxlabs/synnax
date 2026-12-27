@@ -443,6 +443,7 @@ cc_library(
         "//driver/bus:factory",
         "//driver/bus:receiver",
         "//driver/common",
+        "//driver/common:input",
         "//driver/errors",
         "//driver/icd",
         "//driver/icd:retrieve",
