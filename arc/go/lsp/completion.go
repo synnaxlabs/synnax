@@ -257,7 +257,7 @@ var completions = []completionInfo{
 	{
 		Label:    "ghz",
 		Detail:   "Gigahertz",
-		Doc:      "1000000 hertz",
+		Doc:      "1000000000 hertz",
 		Insert:   "ghz",
 		Kind:     protocol.CompletionItemKindUnit,
 		Category: categoryUnit | categoryValue,

@@ -346,11 +346,14 @@ const CREATE_KEY = "lyra-select-create";
 export interface CreateItemProps {
   /** The name of what the item creates, such as "label". */
   resourceName: string;
-  /** Whether every create happens in a modal, a search term included. */
+  /**
+   * Whether every create leaves the select, a search term included, as one in a modal
+   * does.
+   */
   modal?: boolean;
   /**
-   * Called on a click or Enter with the trimmed search term. A create in a modal, as
-   * from an empty term, closes the dialog and any menu that holds it.
+   * Called on a click or Enter with the trimmed search term. A create that leaves the
+   * select, as from an empty term, closes the dialog and any menu that holds it.
    */
   onCreate: (name: string) => void;
 }

@@ -48,40 +48,47 @@ export interface StackEntry<Action> {
   kind: string;
   /** Wall-clock push time, used only for coalescing. */
   ts: TimeStamp;
-  /** Tick of the earliest push, used to order the entry against remote touches. */
+  /** Tick of the earliest push, used to order the entry against transactions. */
   tick: number;
   targets: readonly string[];
 }
 
+interface Entry<Action> extends StackEntry<Action> {
+  /** Tick at which the inverse was made. A later remote touch makes the entry stale. */
+  madeAt: number;
+}
+
 interface UndoState<Action> {
-  undo: StackEntry<Action>[];
-  redo: StackEntry<Action>[];
-  remoteTouched: Record<string, number>;
+  undo: Entry<Action>[];
+  redo: Entry<Action>[];
+  /** The ticks of the remote touches of each target, in order. */
+  remoteTouched: Record<string, number[]>;
 }
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
-const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
+const join = <A>(top: Entry<A>, next: Entry<A>): Entry<A> => ({
   key: top.key,
   forward: [...top.forward, ...next.forward],
   inverse: [...next.inverse, ...top.inverse],
   kind: next.kind,
   ts: next.ts,
   tick: top.tick,
+  madeAt: top.madeAt,
   targets: [...new Set([...top.targets, ...next.targets])],
 });
 
-const capped = <A>(stack: StackEntry<A>[], cap: number): StackEntry<A>[] =>
+const capped = <A>(stack: Entry<A>[], cap: number): Entry<A>[] =>
   stack.length > cap ? stack.slice(stack.length - cap) : stack;
 
 // A remade entry merges only into the entry it merged into the first time.
 const pushOnto = <A>(
-  stack: StackEntry<A>[],
-  next: StackEntry<A>,
+  stack: Entry<A>[],
+  next: Entry<A>,
   window: TimeSpan,
   cap: number,
   remade: boolean,
-): StackEntry<A>[] => {
+): Entry<A>[] => {
   const top = stack.at(-1);
   const mergeable =
     top != null &&
@@ -97,14 +104,14 @@ const pushOnto = <A>(
 };
 
 /** The first push of an entry, which a failed send makes again. */
-type Pushed = Pick<StackEntry<unknown>, "key" | "ts" | "tick">;
+type Pushed = Pick<Entry<unknown>, "key" | "ts" | "tick">;
 
 /** Opened is the undo stack as a transaction that gathers found it when it began. */
 interface Opened<A> {
   /** tick is the last tick before the transaction began. */
   tick: number;
   /** below is the top entry of the stack when the transaction began. */
-  below?: StackEntry<A>;
+  below?: Entry<A>;
   /** A queued undo still names this group if its last edit fails. */
   groupKey?: string;
 }
@@ -114,11 +121,11 @@ interface Opened<A> {
 // back out of it with a new key and the first tick after the open, so a transaction
 // that opened at the same tick or before also gathers it.
 const gatherOnto = <A>(
-  stack: StackEntry<A>[],
-  next: StackEntry<A> | null,
+  stack: Entry<A>[],
+  next: Entry<A> | null,
   { tick, below, groupKey }: Opened<A>,
   cap: number,
-): StackEntry<A>[] => {
+): Entry<A>[] => {
   let start = stack.length;
   while (start > 0 && stack[start - 1].tick > tick) start--;
   const rest = stack.slice(0, start);
@@ -825,11 +832,23 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     else result.resolve(null);
   }
 
+  // The rollback restores the stacks, and keeps the remote touches marked since the
+  // update.
   private updateUndo(
     key: Key,
     fn: (s: UndoState<Action>) => UndoState<Action>,
   ): destructor.Destructor {
-    return this.undos.set(key, (prev) => fn(prev ?? ZERO_UNDO<Action>()));
+    const prev = this.undos.get(key);
+    this.undos.set(key, (s) => fn(s ?? ZERO_UNDO<Action>()));
+    return () => {
+      const current = this.undos.get(key);
+      if (prev == null) this.undos.delete(key);
+      else
+        this.undos.set(key, {
+          ...prev,
+          remoteTouched: current?.remoteTouched ?? prev.remoteTouched,
+        });
+    };
   }
 
   /**
@@ -1071,7 +1090,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     )({ processed: forward, inverse, targets });
   }
 
-  // A remake keeps the time and tick of the first push and the key that holds it.
+  // A remake keeps the time and tick of the first push and the key that holds it. Its
+  // inverse comes from the current doc, so only a touch after the remake makes it
+  // stale.
   private stackRecorder(
     key: Key,
     kind?: string,
@@ -1082,13 +1103,15 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       if (targets.length === 0) return destructor.NOOP;
       const forward = processed.filter(this.params.isUndoable);
       if (forward.length === 0) return destructor.NOOP;
-      const entry: StackEntry<Action> = {
+      const madeAt = ++this.tick;
+      const entry: Entry<Action> = {
         key: pushed?.key ?? id.create(),
         forward,
         inverse,
         kind: kind ?? this.params.kindOf(processed),
         ts: pushed?.ts ?? this.params.now(),
-        tick: pushed?.tick ?? ++this.tick,
+        tick: pushed?.tick ?? madeAt,
+        madeAt,
         targets,
       };
       const rollback = this.updateUndo(key, (s) => ({
@@ -1129,8 +1152,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     else {
       const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
       for (; idx >= limit; idx--) {
-        const { targets, tick } = stack[idx];
-        if (!targets.some((t) => (state.remoteTouched[t] ?? 0) > tick)) break;
+        const { targets, madeAt } = stack[idx];
+        if (!targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt)) break;
       }
       if (idx < limit && stack.length > 0) {
         this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
@@ -1149,7 +1172,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           // The doc can have changed since the edit, so an undo reverses the redo, and
           // only a change after the redo makes it stale.
           const { inverse, targets } = applied;
-          moved = { ...entry, inverse, targets, tick: ++this.tick };
+          const tick = ++this.tick;
+          moved = { ...entry, inverse, targets, tick, madeAt: tick };
         }
         return this.updateUndo(key, (s) => ({
           ...s,
@@ -1219,10 +1243,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.cached(key);
     if (actions.length === 0) return true;
     const { preprocess, unrecorded = false } = opts;
-    // A remake must not move this change past a later edit of the same field.
-    let tick: number | undefined;
     const commit: Prepared<Action>["commit"] = unrecorded
-      ? (applied) => this.touchRemote(key, touchedBy(applied), (tick ??= ++this.tick))
+      ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
       actions: this.encodeOn(
@@ -1553,8 +1575,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return this.touchRemote(key, targets, ++this.tick);
   }
 
-  // Marks the targets as touched by another writer at the tick, unless a later touch
-  // marked them.
+  // Marks the targets as touched by another writer at the tick. The rollback takes back
+  // only this mark.
   private touchRemote(
     key: Key,
     targets: readonly string[],
@@ -1562,11 +1584,26 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): destructor.Destructor {
     // A touch matters only to existing entries, and writing a state would pin the doc.
     if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
-    return this.updateUndo(key, (s) => {
+    // Only a failed send takes a mark back. With none in flight, the last is enough.
+    const inFlight = this.queues.has(key);
+    this.updateUndo(key, (s) => {
       const remoteTouched = { ...s.remoteTouched };
-      for (const t of targets) remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
+      for (const t of new Set(targets)) {
+        const ticks = remoteTouched[t] ?? [];
+        remoteTouched[t] = [...(inFlight ? ticks : ticks.slice(-1)), tick].sort(
+          (a, b) => a - b,
+        );
+      }
       return { ...s, remoteTouched };
     });
+    return () => {
+      const s = this.undos.get(key);
+      if (s == null) return;
+      const remoteTouched = { ...s.remoteTouched };
+      for (const t of targets)
+        remoteTouched[t] = (remoteTouched[t] ?? []).filter((v) => v !== tick);
+      this.undos.set(key, { ...s, remoteTouched });
+    };
   }
 
   /**

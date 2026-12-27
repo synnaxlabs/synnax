@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
@@ -1572,7 +1573,7 @@ var _ = Describe("Repair", func() {
 			fs = disk
 			damage()
 			m := &createImager{disk: disk}
-			fs = stepFS{FS: disk, m: m}
+			fs = afterSteps(disk, m.take)
 			m.armed.Store(true)
 			want := MustSucceed(repair(ctx, yes))
 			m.armed.Store(false)
@@ -2830,7 +2831,9 @@ var _ = Describe("Repair", func() {
 		// No dead share is above 1, so no Replace after the gap copies a segment whose
 		// samples these specs read.
 		BeforeEach(func() {
-			capped = []cesium.Option{cesium.WithGCConfig(cesium.GCConfig{Threshold: 1})}
+			capped = []cesium.Option{
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 1}),
+			}
 		})
 
 		It("Should not place it when its next Commit is of another write", func(
@@ -4324,7 +4327,7 @@ var _ = Describe("Repair", func() {
 			GinkgoHelper()
 			capped = []cesium.Option{
 				cesium.WithFileSizeCap(extra + 64),
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.25}),
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.25}),
 			}
 			session(ctx, func(db *cesium.DB) {
 				w, d := live(ctx, db, 6, idx), live(ctx, db, 10, data)
@@ -4352,9 +4355,9 @@ var _ = Describe("Repair", func() {
 			breakBetween(3, 4)
 			return values
 		}
-		// rewrite writes the data again at 12 and 13 seconds, with the values 112 and
+		// overwrite writes the data again at 12 and 13 seconds, with the values 112 and
 		// 113.
-		rewrite := func(ctx context.Context, db *cesium.DB) {
+		overwrite := func(ctx context.Context, db *cesium.DB) {
 			GinkgoHelper()
 			w := live(ctx, db, 12, data)
 			MustSucceed2(w.Write(
@@ -4478,9 +4481,9 @@ var _ = Describe("Repair", func() {
 			Entry("with no later write at their stamps", shape{},
 				[]int64{10, 11, 14, 15}),
 			Entry("with a later write at their stamps before the copy of the clock",
-				shape{before: rewrite}, []int64{10, 11, 112, 113, 14, 15}),
+				shape{before: overwrite}, []int64{10, 11, 112, 113, 14, 15}),
 			Entry("with a later write at their stamps after the copy of the clock",
-				shape{after: rewrite}, []int64{10, 11, 112, 113, 14, 15}),
+				shape{after: overwrite}, []int64{10, 11, 112, 113, 14, 15}),
 		)
 
 		It("Should list the data of the gap, and keep a later write, when the copy of "+
@@ -4531,13 +4534,13 @@ var _ = Describe("Repair", func() {
 			},
 			Entry("after it places the gap", shape{}),
 			Entry("after it keeps a later write at the stamps of the gap",
-				shape{deleted: true, after: rewrite}),
+				shape{deleted: true, after: overwrite}),
 		)
 
 		It("Should place the data of two channels of the gap", func(ctx SpecContext) {
 			capped = []cesium.Option{
 				cesium.WithFileSizeCap(extra + 64),
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.25}),
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.25}),
 			}
 			session(ctx, func(db *cesium.DB) {
 				w := live(ctx, db, 6, idx)
@@ -4608,7 +4611,7 @@ var _ = Describe("Repair", func() {
 			func(ctx SpecContext) {
 				capped = []cesium.Option{
 					cesium.WithFileSizeCap(extra + 64),
-					cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.25}),
+					cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.25}),
 				}
 				session(ctx, func(db *cesium.DB) {
 					// A bounded writer writes behind a live one on its own segment
@@ -4663,7 +4666,7 @@ var _ = Describe("Repair", func() {
 			"a Replace copied the data segment", func(ctx SpecContext) {
 			capped = []cesium.Option{
 				cesium.WithFileSizeCap(extra + 64),
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.25}),
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.25}),
 			}
 			var seg uint64
 			session(ctx, func(db *cesium.DB) {
@@ -4708,7 +4711,7 @@ var _ = Describe("Repair", func() {
 					fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
 				))
 				m := &createImager{disk: disk, crashes: crashes}
-				fs = stepFS{FS: disk, m: m}
+				fs = afterSteps(disk, m.take)
 				m.armed.Store(true)
 				want := MustSucceed(repair(ctx, yes))
 				m.armed.Store(false)
@@ -4950,7 +4953,7 @@ var _ = Describe("Repair", func() {
 			capped = []cesium.Option{
 				cesium.WithFileSizeCap(extra + 88),
 				cesium.WithClock(fake),
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.25, Rate: 1 << 20}),
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.25, Rate: 1 << 20}),
 			}
 			var clock uint64
 			return func(db *cesium.DB) func() {
@@ -5054,7 +5057,7 @@ var _ = Describe("Repair", func() {
 					cesium.WithFileSizeCap(extra + 88),
 					cesium.WithClock(fake),
 					cesium.WithGCConfig(
-						cesium.GCConfig{Threshold: 0.25, Rate: 1 << 20},
+						rewrite.GCConfig{Threshold: 0.25, Rate: 1 << 20},
 					),
 				}
 				var kept, lost uint64

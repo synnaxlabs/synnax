@@ -777,6 +777,31 @@ describe("value/aether/Value", () => {
       expect(recorder.loopCalls).toHaveLength(0);
     });
 
+    it("should ask for a frame when the room of an exponent expires first", () => {
+      const { frame, set, recorder } = show(
+        1e-12,
+        { width: 400 },
+        {
+          notation: "engineering",
+        },
+      );
+      frame();
+      vi.advanceTimersByTime(2_000);
+      set(1e-6);
+      vi.advanceTimersByTime(3_000);
+      set(100e3);
+      vi.advanceTimersByTime(1_000);
+      set(1e3);
+      vi.advanceTimersByTime(4_000);
+      expect(recorder.loopCalls).toHaveLength(1);
+      frame();
+      // Passes the frame that the value asks for when it goes stale.
+      vi.advanceTimersByTime(1_500);
+      recorder.clear();
+      vi.advanceTimersByTime(600);
+      expect(recorder.loopCalls).toHaveLength(1);
+    });
+
     it("should hold the number still as its exponent gets shorter", () => {
       const { frame, set } = show(0.997, undefined, { notation: "scientific" });
       const { x, shown } = frame();

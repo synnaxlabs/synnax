@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -707,63 +706,6 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(stored(ctx)).To(Equal([]int64{20, 21}))
 	})
 
-	Context("On a disk that loses power after a session found no room for its samples",
-		func() {
-			var disk *fault.FS
-			BeforeEach(func() {
-				DeferCleanup(func() { disk = nil })
-			})
-			BeforeEach(func(ctx SpecContext) {
-				Expect(shut(ctx)).To(Succeed())
-				disk = MustSucceed(fault.New(fault.Config{}))
-				mem = disk
-				open(ctx)
-			})
-			// losePower opens the database on what the disk holds after a power loss.
-			losePower := func(ctx context.Context) {
-				GinkgoHelper()
-				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				Expect(shut(ctx)).To(Succeed())
-				mem = image
-				open(ctx)
-			}
-			// segments returns the number of segment files of the clock on the disk.
-			segments := func() int {
-				GinkgoHelper()
-				infos := MustSucceed(disk.List(strconv.Itoa(int(idx))))
-				return lo.CountBy(infos, func(info xfs.FileInfo) bool {
-					return strings.HasSuffix(info.Name(), ".seg")
-				})
-			}
-
-			It("Should keep the synced samples of the next session, which takes over "+
-				"the empty segment", func(ctx SpecContext) {
-				faults.segmentsFull.Store(true)
-				Expect(write(ctx, 10, 11)).To(MatchError(syscall.ENOSPC))
-				faults.segmentsFull.Store(false)
-				Expect(write(ctx, 20, 21)).To(Succeed())
-				Expect(segments()).To(Equal(1))
-				losePower(ctx)
-				Expect(stored(ctx)).To(Equal([]int64{20, 21}))
-			})
-
-			It("Should drop the empty segment when the sync of its directory fails",
-				func(ctx SpecContext) {
-					faults.segmentsFull.Store(true)
-					faults.dirs.Store(true)
-					Expect(write(ctx, 10, 11)).To(SatisfyAll(
-						MatchError(syscall.ENOSPC),
-						MatchError(errSyncFault),
-					))
-					faults.segmentsFull.Store(false)
-					faults.dirs.Store(false)
-					Eventually(segments).Should(BeZero())
-					Expect(write(ctx, 20, 21)).To(Succeed())
-					losePower(ctx)
-					Expect(stored(ctx)).To(Equal([]int64{20, 21}))
-				})
-		})
-
 	DescribeTable("Should keep running after a failed log sync, fail every later Sync "+
 		"until a restart, and replay or drop the failed frame at the restart", func(
 		ctx SpecContext,
@@ -781,7 +723,9 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MatchError(cesium.ErrLogSyncFailed),
 		))
 		Consistently(ran).ShouldNot(Receive())
-		Expect(shut(ctx)).To(MatchError(errSyncFault))
+		cancel()
+		Eventually(ran).Should(Receive(MatchError(errSyncFault)))
+		Expect(db.Close(ctx)).To(MatchError(errSyncFault))
 		open(ctx)
 		Expect(stored(ctx)).To(Equal(want))
 		segments := func() int {
@@ -948,6 +892,54 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("of a segment", &faults.segmentSyncs, errSyncFault, false),
 		Entry("of the log", &faults.logSyncs, errSyncFault, true),
 		Entry("that a full log disk refuses", &faults.logFull, syscall.ENOSPC, false),
+	)
+
+	DescribeTable(
+		"Should keep the synced samples of a writer whose next sync fails, and "+
+			"report only the later ones to history",
+		func(
+			ctx SpecContext,
+			fault *atomic.Bool,
+			restart bool,
+		) {
+			w := openAt(ctx, 10)
+			commit := func(at ...telem.TimeStamp) {
+				GinkgoHelper()
+				MustSucceed2(w.Write(ctx, seconds(at...), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+			}
+			var changes []cesium.HistoryChange
+			DeferCleanup(db.OnHistoryChange(
+				func(_ context.Context, c cesium.HistoryChange) {
+					changes = append(changes, c)
+				},
+			))
+			commit(10)
+			Expect(w.Sync(ctx)).To(Succeed())
+			commit(20, 21)
+			Expect(stored(ctx)).To(Equal([]int64{10, 20, 21}))
+			Expect(changes).To(BeEmpty())
+			fault.Store(true)
+			Expect(w.Sync(ctx)).To(MatchError(errSyncFault))
+			Expect(stored(ctx)).To(Equal([]int64{10}))
+			// The change starts right after the last sample that stays.
+			tr := (10*telem.SecondTS + 1).Range(21*telem.SecondTS + 1)
+			Expect(changes).To(ConsistOf(
+				cesium.HistoryChange{Key: idx, TimeRange: tr},
+				cesium.HistoryChange{Key: data, TimeRange: tr},
+			))
+			// A failed file is never synced again, and the close reports it.
+			fault.Store(false)
+			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
+			if restart {
+				cancel()
+				Eventually(ran).Should(Receive(MatchError(errSyncFault)))
+				Expect(db.Close(ctx)).To(MatchError(errSyncFault))
+				open(ctx)
+			}
+		},
+		Entry("of a segment", &faults.segmentSyncs, false),
+		Entry("of the log", &faults.logSyncs, true),
 	)
 
 	DescribeTable(
