@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, Field
 
 from synnax import resource
+from synnax.access import action
 from x import telem
 
 METHOD_PASSWORD: Literal["password"] = "password"
@@ -29,6 +30,18 @@ METHOD_OIDC: Literal["oidc"] = "oidc"
 Method = Literal["password", "api_key", "oidc"]
 
 SessionKey: TypeAlias = UUID
+
+
+class Permission(BaseModel):
+    """Lets a session act on every record of some types.
+
+    Attributes:
+        types: Are the types of the records.
+        actions: Are what the session may do to each of them.
+    """
+
+    types: list[resource.Type] = Field(default_factory=list)
+    actions: list[action.Action] = Field(default_factory=list)
 
 
 class Credentials(BaseModel):
@@ -70,28 +83,19 @@ class OIDCCredentials(BaseModel):
     redirect_uri: str = Field(min_length=1)
 
 
-class Session(BaseModel):
-    """Is a logged-in subject. It ends when it is revoked or when no request has used it
-    for the idle timeout.
+class Scope(BaseModel):
+    """Narrows a session to less than its subject may do. A narrowed session is not its
+    subject: it owns none of the subject's records, reads and changes no password, API
+    key, or session, and changes no user, role, or policy.
 
     Attributes:
-        key: Is the unique identifier for this session.
-        subject: Is the user or rack that logged in.
-        credential: Is the key of the credential record the login matched.
-        last_active: Is the last time a request used the session, to the nearest quarter
-            of the idle timeout.
+        name: Names who uses the session, for control and for logs.
+        permissions: Are what the session may do, where the role of its subject allows
+            it too. With none, it may do nothing.
     """
 
-    key: SessionKey = Field(default_factory=uuid4)
-    subject: resource.ID
-    credential: UUID
-    last_active: telem.Timestamp = Field(
-        ge=-9223372036854775808, le=9223372036854775807
-    )
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
+    name: str = Field(min_length=1, max_length=256)
+    permissions: list[Permission] = Field(default_factory=list)
 
 
 class PasswordProof(Credentials):
@@ -118,3 +122,32 @@ Proof = Annotated[
     PasswordProof | APIKeyProof | OIDCProof,
     Field(discriminator="method"),
 ]
+
+
+class Session(BaseModel):
+    """Is a logged-in subject. It ends when it is revoked or when no request has used it
+    for the idle timeout.
+
+    Attributes:
+        key: Is the unique identifier for this session.
+        subject: Is the user or rack that logged in.
+        credential: Is the key of the credential record the login matched.
+        last_active: Is the last time a request used the session, to the nearest quarter
+            of the idle timeout.
+        scope: Narrows the session. Absent, the session may do all that the role of its
+            subject allows. A Core from before scopes ignores the scope of a login and
+            opens a full session, so a caller that asks for one must refuse a session
+            that comes back without it.
+    """
+
+    key: SessionKey = Field(default_factory=uuid4)
+    subject: resource.ID
+    credential: UUID
+    last_active: telem.Timestamp = Field(
+        ge=-9223372036854775808, le=9223372036854775807
+    )
+    scope: Scope | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
