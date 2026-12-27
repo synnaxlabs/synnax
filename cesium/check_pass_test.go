@@ -71,7 +71,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 			p := openPass(ctx, disk, nil, opts...)
 			p.rounds(1)
 			Expect(checkFiles(disk, passKeys...)).To(Equal(segs))
-			Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.less()))
+			Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without()))
 			Expect(p.cuts()).To(BeEmpty())
 			p.close()
 		}
@@ -94,7 +94,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 			checkFiles(disk, passKeys...),
 		).To(Equal(segmentCounts(disk, passKeys...)))
 		p = openPass(ctx, disk, nil, cesium.WithReadsChecked())
-		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.less()))
+		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without()))
 	},
 		Entry("when the first read is wrong", byte(0xFF)),
 		Entry("when the second read is wrong", byte(0), byte(0xFF)),
@@ -109,7 +109,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 		checkReads := at(".chk", fstestutil.OpRead)
 		flip := flipReads(on, checkReads, 0xFF)
 		p = openPass(ctx, on, nil, cesium.WithReadsChecked())
-		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.less()))
+		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without()))
 		p.close()
 		flip.Stop()
 		flipReads(on, checkReads, 1, 2)
@@ -166,7 +166,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 		}
 		Expect(checkFiles(disk, passKeys...)).To(HaveEach(0))
 		flip.Stop()
-		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.less()))
+		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without()))
 	})
 
 	It(
@@ -178,7 +178,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 			r.write(on)
 			var flip *fstestutil.Rule
 			p := openPass(ctx, on, func() {
-				flip = flipReads(on, at("1/1.domain", fstestutil.OpReadAt), 1, 2, 3)
+				flip = flipReads(on, readsOf("1/1.domain"), 1, 2, 3)
 			})
 			p.rounds(1)
 			Expect(counted(p.logs, failedRead)()).To(Equal(1))
@@ -245,16 +245,13 @@ var _ = Describe("Check pass on the pointer log", func() {
 		func(ctx SpecContext) {
 			on := fstestutil.Intercept(disk)
 			// The failed sync leaves the bytes of the entry for a restart to read. The
-			// file
-			// of the next log, which the DB prepares early, syncs.
+			// file of the next log, which the DB prepares early, syncs.
 			var checked atomic.Bool
 			on.After(at(".chk", fstestutil.OpSync), func() { checked.Store(true) })
-			logSync := at(log.Name(1), fstestutil.OpSync)
-			on.Add(nth(1, func(c *fstestutil.Call) bool {
-				return checked.Load() && logSync(c)
-			}), func(*fstestutil.Call, func() error) error {
-				return errors.New("sync failed")
-			})
+			firstLog := syncOf(log.Name(1))
+			failNext(on, func(c *fstestutil.Call) bool {
+				return checked.Load() && firstLog(c)
+			}, errors.New("sync failed"))
 			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			db := openDBOnFS(
 				ctx,
@@ -267,10 +264,12 @@ var _ = Describe("Check pass on the pointer log", func() {
 			stop()
 			Expect(db.Close(ctx)).To(MatchError(cesium.ErrLogSyncFailed))
 			p := openPass(ctx, disk, nil, cesium.WithReadsChecked())
-			Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.less()))
+			Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without()))
 		},
 	)
+})
 
+var _ = Describe("Check pass reads on the pointer log", func() {
 	Describe("Rate", func() {
 		var (
 			disk *fault.FS
@@ -459,7 +458,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 		).To(Succeed())
 		var read atomic.Int64
 		p := openPass(ctx, disk, func() {
-			disk.Add(at("/1.domain", fstestutil.OpReadAt), func(
+			disk.Add(readsOf("1/1.domain"), func(
 				c *fstestutil.Call,
 				next func() error,
 			) error {

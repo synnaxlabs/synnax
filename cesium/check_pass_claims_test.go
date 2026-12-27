@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -65,7 +64,7 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 		p.rounds(2)
 		Expect(p.cuts()).To(HaveLen(1))
 		Expect(checkFiles(disk, passKeys...)).To(Equal(segs))
-		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.less(2)))
+		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without(2)))
 	})
 
 	It("Should cut the spans of each entry after one that a claim holds, and the "+
@@ -187,7 +186,7 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 		r.write(disk)
 		// The pass reads each block two times, and finds the next pointer of the index
 		// in its first block. At this rate, the read of a block takes time.
-		p := holdPassAt(ctx, disk, nth(3, at("1/1.domain", fstestutil.OpReadAt)),
+		p := holdPassAt(ctx, disk, nth(3, readsOf("1/1.domain")),
 			cesium.WithGCConfig(
 				rewrite.GCConfig{Rate: 1 << 40, TryInterval: tryInterval},
 			),
@@ -262,7 +261,7 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			p.retry()
 			Expect(p.cuts()).To(HaveLen(1))
-			Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.less(14)))
+			Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without(14)))
 			// Sample 9 of the writer has the lost stamp.
 			Expect(dataOf(ctx, p.DB, []cesium.ChannelKey{lateKey})).
 				To(Equal(map[cesium.ChannelKey][]byte{lateKey: telem.NewSeriesV[int32](
@@ -312,8 +311,9 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 			},
 		)
 
-		It("Should make the open of a writer of the same time wait, and then take its "+
-			"commit", func(ctx SpecContext) {
+		It("Should make the open of a writer of the same time wait, then succeed", func(
+			ctx SpecContext,
+		) {
 			start := 3*telem.SecondTS + telem.SecondTS/2
 			waits(func() error {
 				w, err := writerOn(ctx, p.DB, r.index, start, false, r.index, r.data)
@@ -398,8 +398,7 @@ var _ = Describe("Check pass that cuts a clock beside other changes", func() {
 	// holdKeys returns a pass that waits before its first read of an old root: index 1
 	// with stamps, and a key from 2 on for each of pointers, whose one pointer holds
 	// the samples from its first number up to its second one. With parted, the switch
-	// at the
-	// open first moves the records of the keys to a part.
+	// at the open first moves the records of the keys to a part.
 	holdKeys := func(
 		ctx SpecContext,
 		parted bool,
@@ -426,8 +425,7 @@ var _ = Describe("Check pass that cuts a clock beside other changes", func() {
 		return p, disk
 	}
 
-	// commit stores value at the second at of key 2 with a writer of its own on index
-	// 1.
+	// commit stores value at the second at of key 2, with its own writer on index 1.
 	commit := func(ctx SpecContext, p heldPass, at int64, value int32) error {
 		start := telem.TimeStamp(at) * telem.SecondTS
 		w, err := writerOn(ctx, p.DB, 1, start, false, 2)
@@ -602,8 +600,7 @@ var _ = Describe("Check pass that cuts a clock beside other changes", func() {
 		func(ctx SpecContext) {
 			// The stamps fall from 30 to 25, so the pointer of key 2 from 10 to 25
 			// holds 30, and its next pointer starts at 27, below 30. The search of the
-			// pointer for the
-			// end of the delete, 22, finds 30.
+			// pointer for the end of the delete, 22, finds 30.
 			r := fallenRoot{
 				index:  1,
 				data:   2,

@@ -337,7 +337,7 @@ var _ = Describe("Copies of old data files", func() {
 		) {
 			// Only the last segment reaches the second block of the file.
 			on := fstestutil.Intercept(disk)
-			reads := at("1/1.domain", fstestutil.OpReadAt)
+			reads := readsOf("1/1.domain")
 			p := openPass(ctx, on, func() {
 				flipReads(on, func(c *fstestutil.Call) bool {
 					return reads(c) && c.Offset >= 8*blockSamples
@@ -435,7 +435,7 @@ var _ = Describe("Copies of old data files", func() {
 		write(oldSamples)
 		on := fstestutil.Intercept(disk)
 		p := openPass(ctx, on, func() {
-			flipReads(on, at("1/1.domain", fstestutil.OpReadAt), 1, 2, 3)
+			flipReads(on, readsOf("1/1.domain"), 1, 2, 3)
 		}, options(roomy)...)
 		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
 		p.close()
@@ -712,7 +712,7 @@ var _ = Describe("Copies of old data files", func() {
 			write(oldSamples)
 			check(ctx, 1)
 			on := fstestutil.Intercept(disk)
-			gate := on.Hold(nth(1, at("2/1.domain", fstestutil.OpReadAt)))
+			gate := on.Hold(nth(1, readsOf("2/1.domain")))
 			db, _ := openConverted(ctx, on, options(roomy)...)
 			Eventually(gate.Held).Should(BeClosed())
 			Expect(db.DeleteTimeRange(

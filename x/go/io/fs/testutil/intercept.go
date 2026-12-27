@@ -38,8 +38,7 @@ type Call struct {
 	// Data holds the bytes of a Write or a WriteAt, and, once next returned, the bytes
 	// that a Read or a ReadAt read. It is the buffer of the caller, so a rule that
 	// keeps it past the call copies it. A rule can change the bytes of a read, and then
-	// the caller
-	// gets the changed ones. It must not change the bytes of a write.
+	// the caller gets the changed ones. It must not change the bytes of a write.
 	Data []byte
 }
 
@@ -68,8 +67,8 @@ type Do func(c *Call, next func() error) error
 
 // Interceptor is a file system whose opens and changes, and the changes and reads of
 // the files that it opens, pass through the rules that a spec adds and stops while its
-// subject works. Other calls, such as List and Stat, meet no rule. A Sub of it
-// has the same rules and gives them paths from the root.
+// subject works. Other calls, such as List and Stat, meet no rule. A Sub of it has the
+// same rules and gives them paths from the root.
 //
 // Use it to fail, hold, or follow chosen calls. Use fault.FS for what a disk keeps at a
 // crash, and crash.Run to check an engine at each crash point.

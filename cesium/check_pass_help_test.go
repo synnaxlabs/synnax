@@ -26,6 +26,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -98,11 +99,11 @@ func writePassRoot(disk *fault.FS) passSamples {
 	return o
 }
 
-// less returns the bytes of each key of o without samples.
-func (o passSamples) less(samples ...int) map[cesium.ChannelKey][]byte {
+// without returns the bytes of each key of o but those of the samples at indexes.
+func (o passSamples) without(indexes ...int) map[cesium.ChannelKey][]byte {
 	var kept passSamples
 	for i := range o.stamps {
-		if !slices.Contains(samples, i) {
+		if !slices.Contains(indexes, i) {
 			kept.stamps = append(kept.stamps, o.stamps[i])
 			kept.ints = append(kept.ints, o.ints[i])
 			kept.strs = append(kept.strs, o.strs[i])
@@ -172,7 +173,7 @@ func checkFiles(
 	out := make(map[cesium.ChannelKey]int, len(keys))
 	for _, key := range keys {
 		out[key] = 0
-		dir := strconv.FormatUint(uint64(key), 10)
+		dir := channelKeyToPath(key)
 		ok, err := fs.Exists(dir)
 		if err != nil {
 			return nil, err
@@ -198,8 +199,8 @@ func counted(logs *observer.ObservedLogs, message string) func() int {
 	return func() int { return logs.FilterMessage(message).Len() }
 }
 
-// fallenRoot is an old root of an index and an int32 key that the index times. The
-// index has one pointer, and the int32 key has two.
+// fallenRoot is an old root of an index and an int32 key that the index times. Each has
+// one or two pointers.
 type fallenRoot struct {
 	index, data cesium.ChannelKey
 	// stamps are the seconds of the samples of the index. Sample i of data is i + 1.
@@ -278,6 +279,16 @@ func fallenKey(
 	}
 	return k
 }
+
+// fallen returns the stamp in seconds of sample i of a clock whose stamps rise in
+// groups of three samples, where the middle one falls below the first: 2, 1, 3, 5, 4,
+// 6, and so on. The check pass cuts each middle sample.
+func fallen(i int) int64 { return int64(i/3*3) + [3]int64{2, 1, 3}[i%3] }
+
+// With smallEntries, an entry of the log holds perEntry cuts of two keys.
+const perEntry = 1365
+
+var smallEntries = cesium.WithLogDeleteReserve(log.MinDeleteReserve)
 
 // intsOf returns the samples of key in fr, with stamps in seconds.
 func intsOf(fr cesium.Frame, key cesium.ChannelKey) []int64 {
@@ -404,8 +415,7 @@ type pass struct {
 
 // openPass opens fs on the pointer log as openConverted does, calls opened, if any,
 // once the open, and with it the conversion, is done, and then runs the DB until close
-// or the
-// end of the spec. The background work has no pace, unless opts give it one.
+// or the end of the spec. The background work has no pace, unless opts give it one.
 func openPass(
 	ctx context.Context,
 	fs xfs.FS,
@@ -456,8 +466,8 @@ func (p pass) cuts() []map[string]any {
 // tryInterval is the time from a round of a heldPass to the next one.
 const tryInterval = time.Minute
 
-// heldPass is a pass on a clock of its own that waits at its first read of an old data
-// file until release.
+// heldPass is a pass on a clock of its own that waits at one of its file calls until
+// release.
 type heldPass struct {
 	pass
 	fake    *timetestutil.Clock
@@ -466,7 +476,8 @@ type heldPass struct {
 	base int
 }
 
-// holdPass opens fs, and returns once the pass waits at its first read.
+// holdPass opens fs, and returns once the pass waits at its first read of an old data
+// file.
 func holdPass(ctx context.Context, fs xfs.FS, opts ...cesium.Option) heldPass {
 	GinkgoHelper()
 	return holdPassAt(ctx, fs, oldReads, opts...)
@@ -528,7 +539,8 @@ func nth(n int64, match fstestutil.Match) fstestutil.Match {
 }
 
 // flipReads changes the first byte of read i at each offset of each file that match
-// accepts by masks[i]. The bytes on the disk do not change.
+// accepts by masks[i]. The bytes on the disk do not change. Each plain Read counts as
+// one at offset 0, so a file that it flips must fit in one Read.
 func flipReads(
 	disk *fstestutil.Interceptor,
 	match fstestutil.Match,
@@ -541,10 +553,10 @@ func flipReads(
 		err := next()
 		mu.Lock()
 		defer mu.Unlock()
-		at := c.Path + "@" + strconv.FormatInt(c.Offset, 10)
-		if n := reads[at]; n < len(masks) && len(c.Data) > 0 {
+		id := c.Path + "@" + strconv.FormatInt(c.Offset, 10)
+		if n := reads[id]; n < len(masks) && len(c.Data) > 0 {
 			c.Data[0] ^= masks[n]
-			reads[at]++
+			reads[id]++
 		}
 		return err
 	})

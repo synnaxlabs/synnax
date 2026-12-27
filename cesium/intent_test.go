@@ -141,7 +141,7 @@ var _ = Describe("Delete intents of a converted old root", func() {
 			b := oldIntentBatch(0, first)
 			root(append(b, oldIntentBatch(len(b), second)...), first, second)
 			on := fstestutil.Intercept(disk)
-			flipReads(on, at("delete-intents", fstestutil.OpReadAt), 1)
+			flipReads(on, readsOf("delete-intents"), 1)
 			db := open(ctx, on)
 			for _, key := range []cesium.ChannelKey{first, second} {
 				Expect(db.Keys()).ToNot(ContainElement(stored(key)))

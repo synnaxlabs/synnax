@@ -24,7 +24,6 @@ import (
 	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
@@ -46,16 +45,6 @@ var (
 	}
 )
 
-// fallen returns the stamp in seconds of sample i of a clock whose stamps rise in
-// groups of three samples, where the middle one falls below the first: 2, 1, 3, 5, 4,
-// 6, and so on. The check pass cuts each middle sample.
-func fallen(i int) int64 { return int64(i/3*3) + [3]int64{2, 1, 3}[i%3] }
-
-// With smallEntries, an entry of the log holds perEntry cuts of two keys.
-const perEntry = 1365
-
-var smallEntries = cesium.WithLogDeleteReserve(log.MinDeleteReserve)
-
 var _ = Describe("Check pass cuts of the pointer log", func() {
 	var (
 		disk *fault.FS
@@ -76,12 +65,14 @@ var _ = Describe("Check pass cuts of the pointer log", func() {
 			stamps map[int]int64,
 			lost ...int,
 		) {
+			// The first pointer of the int32 key, a timed key, ends with sample 14.
+			Expect(indexPointers(disk, passI32)[0].size).To(Equal(int64(15 * 4)))
 			now := old
 			now.stamps = slices.Clone(old.stamps)
 			for i, stamp := range stamps {
 				now.stamps[i] = telem.TimeStamp(stamp) * telem.SecondTS
 			}
-			want, segs := now.less(lost...), segmentCounts(disk, passKeys...)
+			want, segs := now.without(lost...), segmentCounts(disk, passKeys...)
 			if len(lost) == 10 {
 				// The cut empties a segment of both keys, which then keeps no check.
 				segs[passIdx]--
@@ -106,8 +97,7 @@ var _ = Describe("Check pass cuts of the pointer log", func() {
 				open(change, BeEmpty())
 			} else {
 				// The range lies between the kept stamps on both sides, or ends with
-				// the
-				// pointer, which holds 10 samples.
+				// the pointer, which holds 10 samples.
 				first, last := lost[0], lost[len(lost)-1]
 				tr := telem.TimeRange{
 					Start: old.stamps[first],
@@ -128,7 +118,6 @@ var _ = Describe("Check pass cuts of the pointer log", func() {
 			// The cuts are durable, and the reopen finds no stamp that does not rise.
 			open(nil, BeEmpty())
 		},
-		// The first pointer of the int32 key ends with sample 14.
 		Entry("a zero", false, map[int]int64{2: 0}, 2),
 		Entry("two zeros", false, map[int]int64{2: 0, 3: 0}, 2, 3),
 		Entry("a zero, then a repeat of the stamp before it", false,
@@ -216,7 +205,7 @@ var _ = Describe("Check pass cuts of the pointer log", func() {
 		// Tombstones of the rise check, then the Check.
 		loseStamps(disk, 2)
 		disk.Writeback()
-		want := old.less(2)
+		want := old.without(2)
 		segs := segmentCounts(disk, passKeys...)
 		// check opens image, a crash image of the pass, on a goroutine of the pass, so
 		// it returns errors and asserts nothing.
@@ -507,10 +496,10 @@ var _ = Describe("Check pass cuts after a clock fell back, on the pointer log", 
 
 	It("Should cut the last spans first when the cuts of a pointer need two entries",
 		func(ctx SpecContext) {
-			// An entry holds 1,365 cuts of the two keys, so the second one holds only
-			// that of the first fall. The number of samples makes the search of the
-			// conversion find the second pointer at the stamp 4.
-			const falls = 1365
+			// The second entry holds only the cut of the first fall. The number of
+			// samples makes the search of the conversion find the second pointer at the
+			// stamp 4.
+			const falls = perEntry
 			r := fallenRoot{
 				index: 1, data: 2, stamps: []int64{1, 5, 2, 6}, first: 5 + 2*falls,
 			}
@@ -612,8 +601,8 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 		root.write(disk)
 		var writes atomic.Int32
 		p := openPass(ctx, disk, func() {
-			// A write of zeros fills a new log file.
-			disk.Add(at(".log", fstestutil.OpWriteAt), func(
+			// Count the large log writes, but not the zeros that fill a new file.
+			disk.Add(logWrite, func(
 				c *fstestutil.Call,
 				next func() error,
 			) error {
@@ -761,7 +750,7 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 				HaveKeyWithValue("samples", int64(len(lost))),
 			)))
 			Expect(dataOf(ctx, p.DB, passKeys)).
-				To(Equal(old.less(lost...)), "lost stamps %v", lost)
+				To(Equal(old.without(lost...)), "lost stamps %v", lost)
 			p.close()
 		}
 	})
