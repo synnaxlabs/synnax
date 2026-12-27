@@ -8,3 +8,27 @@
 // included in the file licenses/APL.txt.
 
 @go output "core/pkg/service/core"
+
+Key = uuid {
+    @doc value "is the key of the cluster that a Core belongs to."
+}
+
+Core struct {
+    key  Key    {
+        @doc value """
+            is the key of the cluster of this Core, so a store holds one record.
+        """
+        @key
+    }
+    name string {
+        @doc value """
+            is the name that an administrator gave the Core. The connectivity check
+            shows it before a login, so it must hold no secret.
+        """
+    }
+
+    @doc value  "is what a Core stores about itself. A Core that nobody named has none."
+    @go entry
+    @go marshal
+    @go migrate
+}
