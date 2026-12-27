@@ -481,6 +481,13 @@ describe("RelativeTickFactory", () => {
   it("should return no ticks for an empty span", () => {
     expect(relative(S, S, 500)).toEqual([]);
   });
+
+  it("should end on a span finer than the precision of its offset", () => {
+    // At 2e16 ns, a step of 1 ns is under half the gap between two float64 values.
+    const ticks = relative(2e16, 2e16 + 8, 750);
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(ticks.length).toBeLessThanOrEqual(9);
+  }, 5000);
 });
 
 describe("TimeTickFactory segments", () => {

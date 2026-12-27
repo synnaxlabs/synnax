@@ -17,9 +17,10 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/names"
-	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/remove"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -66,13 +67,13 @@ func (db *DB) DiskUsage(
 	keys []ChannelKey,
 	timeRanges ...telem.TimeRange,
 ) (DiskUsage, error) {
-	db.guard.check()
-	if err := db.waitForRanges(ctx, timeRanges); err != nil {
+	db.guard.Check()
+	if err := remove.WaitForRanges(ctx, db.engine, timeRanges); err != nil {
 		return DiskUsage{}, err
 	}
 	// The registered count keeps each old data file until the read has its size.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := db.engine.Register()
+	defer db.engine.Unregister(count)
 	keys = slices.Sorted(slices.Values(lo.Uniq(keys)))
 	counted := timeRanges
 	if len(counted) == 0 {
@@ -80,18 +81,18 @@ func (db *DB) DiskUsage(
 	}
 	c := usageCount{
 		e:        db.engine,
-		split:    newTimeSplit(counted, nil),
+		split:    read.NewTimeSplit(counted, nil),
 		channels: make(map[ChannelKey]*Usage, len(keys)),
-		olds:     map[oldFile]telem.Size{},
+		olds:     map[store.OldFile]telem.Size{},
 		users:    map[ChannelKey]set.Set[ChannelKey]{},
 		unread:   set.New[ChannelKey](),
 	}
-	recorded, others := db.recordedAmong(keys)
-	if err := db.eachRecord(ctx, recorded, c.add, c.miss); err != nil {
+	recorded, others := remove.RecordedAmong(db.engine, keys)
+	if err := db.reads.EachRecord(ctx, recorded, c.add, c.miss); err != nil {
 		return DiskUsage{}, err
 	}
-	c.clocks = db.hiddenAmong(slices.Sorted(maps.Keys(c.users)), keys)
-	if err := db.eachRecord(ctx, c.clocks, c.add, c.miss); err != nil {
+	c.clocks = remove.HiddenAmong(db.engine, slices.Sorted(maps.Keys(c.users)), keys)
+	if err := db.reads.EachRecord(ctx, c.clocks, c.add, c.miss); err != nil {
 		return DiskUsage{}, err
 	}
 	c.addOldFiles()
@@ -117,11 +118,11 @@ func (db *DB) addFiles(c *usageCount, keys []ChannelKey) error {
 
 // usageCount adds up the usage of channels, and then of clocks, from their records.
 type usageCount struct {
-	e        *engine
-	split    *timeSplit
+	e        *store.Engine
+	split    *read.TimeSplit
 	channels map[ChannelKey]*Usage
 	// olds holds the size of the samples that are left in each old data file.
-	olds map[oldFile]telem.Size
+	olds map[store.OldFile]telem.Size
 	// users holds the channels whose records name each clock that is not their own.
 	users map[ChannelKey]set.Set[ChannelKey]
 	// clocks holds, in rising order, the clocks with no channel, once the channels are
@@ -144,12 +145,12 @@ func (c *usageCount) add(key ChannelKey, seg state.Segment) {
 		c.channels[key] = u
 	}
 	if seg.Pointers.Len() > 0 {
-		u.Stored = unionOf(u.Stored, spanOf(seg.Pointers))
+		u.Stored = unionOf(u.Stored, read.SpanOf(seg.Pointers))
 	}
-	file, live := c.e.diskSizes(key, seg)
-	u.Size += c.split.add(seg.Pointers, live)
+	file, live := read.DiskSizes(c.e, key, seg)
+	u.Size += c.split.Add(seg.Pointers, live)
 	if seg.File != 0 {
-		c.olds[oldFile{key: key, n: seg.File}] += live
+		c.olds[store.OldFile{Key: key, N: seg.File}] += live
 		return
 	}
 	u.Deleted += file - live
@@ -169,13 +170,13 @@ func (c *usageCount) miss(key ChannelKey) {
 // the error of a file whose size it cannot read to the error handler.
 func (c *usageCount) addOldFiles() {
 	for f, live := range c.olds {
-		size, err := c.e.oldFileSize(f)
+		size, err := read.OldFileSize(c.e, f)
 		if err != nil {
-			c.e.errorHandler(err)
-			c.miss(f.key)
+			c.e.ErrorHandler(err)
+			c.miss(f.Key)
 			continue
 		}
-		c.channels[f.key].Deleted += max(size-live, 0)
+		c.channels[f.Key].Deleted += max(size-live, 0)
 	}
 }
 
@@ -192,7 +193,7 @@ func (c *usageCount) usage(keys []ChannelKey, timeRanges []telem.TimeRange) Disk
 		u.Clocks.Stored = unionOf(u.Clocks.Stored, of.Stored)
 	}
 	for _, tr := range timeRanges {
-		u.TimeRanges = append(u.TimeRanges, c.split.in(tr))
+		u.TimeRanges = append(u.TimeRanges, c.split.In(tr))
 	}
 	u.Unread = lo.Filter(keys, func(key ChannelKey, _ int) bool {
 		return c.unread.Contains(key)
@@ -212,43 +213,15 @@ func unionOf(a, b telem.TimeRange) telem.TimeRange {
 	return a.Union(b)
 }
 
-// diskSizes returns the size of the file of seg, a segment of key, up to its committed
-// length, and the part of it that its samples use. For a segment in an old data file,
-// both leave out what other segments use of that file.
-func (e *engine) diskSizes(key ChannelKey, seg state.Segment) (file, live telem.Size) {
-	com := e.files.committed(key, seg)
-	file, live = telem.Size(com.FileOffset(com.Length)), seg.Pointers.Size()
-	switch {
-	case live == 0:
-	case seg.Version == segment.ProgressionVersion:
-		// Its pointers keep the offsets of raw stamps, so they do not tell how much of
-		// the file is deleted.
-		live = file
-	default:
-		live = telem.Size(com.FileOffset(int64(live)))
-	}
-	return file, live
-}
-
-// oldFileSize returns the size of the old data file f.
-func (e *engine) oldFileSize(f oldFile) (telem.Size, error) {
-	name := names.Data(f.key, 0, f.n)
-	info, err := e.files.data(f.n).Stat(name)
-	if err != nil {
-		return 0, errors.Wrapf(err, "failed to read the size of old data file %s", name)
-	}
-	return telem.Size(info.Size()), nil
-}
-
 // DiskSize returns the size of the files that hold samples and of those beside them. It
 // lists the directory of each channel, so its time grows with the number of files. It
 // returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
 func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
-	db.guard.check()
-	if db.closed.Load() {
+	db.guard.Check()
+	if db.engine.Keys.Closed.Load() {
 		return 0, ErrDBClosed
 	}
-	infos, err := db.fs.List("")
+	infos, err := db.opts.FS.List("")
 	if err != nil {
 		return 0, err
 	}
@@ -259,7 +232,7 @@ func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
 		}
 		_, isKey := names.ParseDir(info.Name())
 		if !info.IsDir() ||
-			!isKey && !strings.Contains(info.Name(), deletedDirInfix) {
+			!isKey && !strings.Contains(info.Name(), store.DeletedDirInfix) {
 			continue
 		}
 		n, err := db.dirSize(info.Name(), func(string) bool { return true })
@@ -269,139 +242,4 @@ func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
 		size += n
 	}
 	return size, nil
-}
-
-// waitForRanges returns the errors of waitForRange for each of trs, and waits once.
-func (db *DB) waitForRanges(ctx context.Context, trs []telem.TimeRange) error {
-	for _, tr := range trs {
-		if err := db.checkRange(ctx, tr); err != nil {
-			return err
-		}
-	}
-	return db.waitForRange(ctx, telem.TimeRange{})
-}
-
-// recordedAmong returns each of keys whose samples the records tell of, and apart from
-// them each one whose directory Open skipped or found torn. It leaves out a key that a
-// delete removes, whose records stay until Run drops them.
-func (db *DB) recordedAmong(keys []ChannelKey) (recorded, others []ChannelKey) {
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
-	for _, key := range keys {
-		switch {
-		case db.engine.deleteRunning(key):
-		case db.engine.keys.skipped.Contains(key) || db.engine.keys.torn.Contains(key):
-			others = append(others, key)
-		default:
-			recorded = append(recorded, key)
-		}
-	}
-	return recorded, others
-}
-
-// hiddenAmong returns each of clocks, the clocks of samples, that has no channel and
-// that keys, which rise, do not hold.
-func (db *DB) hiddenAmong(clocks, keys []ChannelKey) []ChannelKey {
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
-	return lo.Filter(clocks, func(clock ChannelKey, _ int) bool {
-		_, asked := slices.BinarySearch(keys, clock)
-		return !asked && db.mayHideClock(clock)
-	})
-}
-
-// liveKeys returns, in rising order, each stored key that no delete removes.
-func (db *DB) liveKeys() []ChannelKey {
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
-	var keys []ChannelKey
-	for key := range db.engine.state.Keys() {
-		if !db.engine.deleteRunning(key) {
-			keys = append(keys, key)
-		}
-	}
-	slices.Sort(keys)
-	return keys
-}
-
-// maxKeyReads is the largest number of keys whose records eachRecord reads one key at a
-// time. A scan of whole parts is faster for more.
-const maxKeyReads = 64
-
-// eachRecord calls f with each live record of keys, which rise. The records of a key
-// with a part that it cannot read are not whole: it sends the error to the error
-// handler and calls unread with the key. One call at a time scans whole parts, and
-// another waits for it until ctx ends.
-func (db *DB) eachRecord(
-	ctx context.Context,
-	keys []ChannelKey,
-	f func(key ChannelKey, seg state.Segment),
-	unread func(key ChannelKey),
-) error {
-	if len(keys) <= maxKeyReads {
-		return db.engine.readRecords(ctx, keys, f, unread)
-	}
-	select {
-	case db.scan <- struct{}{}:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	defer func() { <-db.scan }()
-	return db.engine.scanSegments(keys, f, func(p state.Part, chs []*state.Channel) {
-		for i, ch := range chs {
-			if mayHold(p, ch) {
-				unread(keys[i])
-			}
-		}
-	})
-}
-
-// readRecords is eachRecord for few keys. It reads only the chunks of parts that hold
-// their records.
-func (e *engine) readRecords(
-	ctx context.Context,
-	keys []ChannelKey,
-	f func(key ChannelKey, seg state.Segment),
-	unread func(key ChannelKey),
-) error {
-	// The registered count keeps the parts that the load names.
-	count := e.register()
-	defer e.unregister(count)
-	chs := make([]*state.Channel, len(keys))
-	e.state.Load(keys, chs)
-	for _, ch := range chs {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if ch == nil {
-			continue
-		}
-		for seg := range ch.All() {
-			if seg.Part == 0 {
-				f(ch.Key, *seg)
-			}
-		}
-		if ch.Oldest == 0 {
-			continue
-		}
-		p := &state.Preload{}
-		if _, err := e.ckpt.Cache().Reaching(
-			p,
-			ch,
-			telem.TimeStampMin,
-			telem.TimeStampMax,
-			false,
-		); err != nil {
-			if !errors.Is(err, ErrPartReadFailed) {
-				return err
-			}
-			e.errorHandler(err)
-			unread(ch.Key)
-			continue
-		}
-		for _, seg := range p.Segments {
-			f(ch.Key, seg)
-		}
-	}
-	return nil
 }

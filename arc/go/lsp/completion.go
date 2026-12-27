@@ -257,7 +257,7 @@ var completions = []completionInfo{
 	{
 		Label:    "ghz",
 		Detail:   "Gigahertz",
-		Doc:      "1000000 hertz",
+		Doc:      "1000000000 hertz",
 		Insert:   "ghz",
 		Kind:     protocol.CompletionItemKindUnit,
 		Category: categoryUnit | categoryValue,
@@ -463,19 +463,14 @@ func (s *Server) getCompletionItems(
 		return []protocol.CompletionItem{}
 	}
 
-	if completionCtx == contextImportPath {
-		// The modules that a document can import depend on the record that it edits.
-		root, _, err := s.documentRoot(ctx, doc.URI)
-		if err != nil {
-			s.cfg.L.Error("failed to build the root of an import path", zap.Error(err))
-			return []protocol.CompletionItem{}
-		}
-		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
+	// The names that a document can use depend on the record that it edits.
+	root, _, err := s.documentRoot(ctx, doc.URI)
+	if err != nil {
+		s.cfg.L.Error("failed to build the root of a completion", zap.Error(err))
+		return []protocol.CompletionItem{}
 	}
-
-	var root *symbol.Symbol
-	if s.cfg.NewRoot != nil {
-		root = s.cfg.NewRoot()
+	if completionCtx == contextImportPath {
+		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
 	}
 
 	if completionCtx == contextAuthorityEntry {

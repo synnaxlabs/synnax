@@ -968,6 +968,7 @@ func retrieveResponse(
 			return resolution.Type{}, nil, false
 		}
 		target = override
+		elem = recordRef(override)
 		if fields, ok = resolution.RecordFields(override, c.table); !ok {
 			c.report(diagnostics.Errorf(
 				def,

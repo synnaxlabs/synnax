@@ -41,7 +41,7 @@ def _tcp_server(client: sy.Synnax, rack: sy.rack.Key) -> sy.tcp.server.Server:
 def _ni_device(client: sy.Synnax, rack: sy.rack.Key) -> sy.ni.device.Device:
     return client.ni.devices.create(
         sy.ni.device.Device(
-            rack=rack, name="NI 9205", resource_name=str(uuid4()), model="9205"
+            rack=rack, name=random_name(), resource_name=str(uuid4()), model="9205"
         )
     )
 

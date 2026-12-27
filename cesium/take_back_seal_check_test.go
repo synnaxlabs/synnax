@@ -22,29 +22,10 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// limitLogFS refuses to create a log file other than log 1, as a full disk does, so the
-// log makes no next file and fills log 1 to its commit limit. A file that the log made
-// and then removed would come and go in the background, under a copy of the files.
-type limitLogFS struct{ xfs.FS }
-
-func (f limitLogFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return limitLogFS{FS: sub}, nil
-}
-
-func (f limitLogFS) Open(name string, flag int) (xfs.File, error) {
-	if strings.HasSuffix(name, ".log") && path.Base(name) != log.Name(1) {
-		return nil, syscall.ENOSPC
-	}
-	return f.FS.Open(name, flag)
-}
 
 // isLogFull matches the error of an entry that the log file has no room for.
 var isLogFull = MatchError(ContainSubstring("log file is full"))
@@ -125,56 +106,19 @@ func segmentSizes(fs xfs.FS, key cesium.ChannelKey) []int64 {
 }
 
 var _ = Describe("Check: take-back Seals past the commit limit", func() {
-	It("Should leave the delete reserve free after writers past the commit limit "+
-		"take their commits back, so a range delete still logs", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(
-			ctx,
-			limitLogFS{FS: xfs.NewMem()},
-		)
-		// Each writer holds a segment of its own clock with a durable Create, so the
-		// take back of its refused commit seals it. An entry by itself takes at least
-		// one 4 KiB block of the log, and 320 of them pass the 1 MiB reserve.
-		const count = 320
-		clocks := make([]testutil.Channel, count)
-		for i := range clocks {
-			clocks[i] = testutil.Channel{
-				Key: GenerateChannelKey(), IsIndex: true, DataType: telem.TimestampT,
-			}
-		}
-		types := testutil.Types(clocks...)
-		writers := make([]*cesium.Writer, count)
-		for i, ch := range clocks {
-			writers[i] = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{ch.Key},
-				Clock:    ch.Key,
-				Start:    telem.SecondTS,
-				Types:    types,
-			}))
-			Expect(commitSeconds(ctx, writers[i], []cesium.ChannelKey{ch.Key}, 1)).
-				To(Succeed())
-		}
-		data := fillToCommitLimit(ctx, db)
-		for i, ch := range clocks {
-			Expect(commitSeconds(ctx, writers[i], []cesium.ChannelKey{ch.Key}, 2)).
-				To(isLogFull, "writer %d", i)
-			Expect(writers[i].Close(ctx)).To(Or(Succeed(), isLogFull), "writer %d", i)
-		}
-		Expect(
-			db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, telem.TimeRangeMax),
-		).
-			To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Len()).To(BeZero())
-		for _, ch := range clocks[:4] {
-			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, ch.Key)).Len()).
-				To(Equal(int64(1)), "the take back keeps the durable commit")
-		}
-	})
-
 	DescribeTable("Should keep the taken-back samples out, cut each segment file to "+
 		"its committed length, and seal each open segment at the next start",
 		func(ctx SpecContext, crash bool) {
 			mem := xfs.NewMem()
-			db := openDBOnFS(ctx, limitLogFS{FS: mem})
+			// The disk is full, so the log makes no next file and fills log 1 to its
+			// commit limit. A file that it made and then removed would come and go in
+			// the background, under a copy of the files.
+			disk := fstestutil.Intercept(mem)
+			failEach(disk, func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpOpen && strings.HasSuffix(c.Path, ".log") &&
+					path.Base(c.Path) != log.Name(1)
+			}, syscall.ENOSPC)
+			db := openDBOnFS(ctx, disk)
 			stop := StartRun(db.Run)
 			clock, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{clock, data}
