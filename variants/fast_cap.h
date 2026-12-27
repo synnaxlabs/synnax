@@ -397,15 +397,20 @@ class Forwarder {
     /// each forwarder commits after SHARED_UNCONFIRMED_BYTES.
     static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{2} * 1024 * 1024;
     static constexpr size_t SHARED_UNCONFIRMED_BYTES = size_t{512} * 1024;
+    /// @brief a commit that takes this long is slow, as one that waits for a disk is.
+    static constexpr std::chrono::nanoseconds SLOW_COMMIT = std::chrono::milliseconds(
+        1
+    );
     static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     static constexpr size_t MIN_UNCONFIRMED_FRAMES = 16;
     static constexpr size_t UNCONFIRMED_SHARE = 16;
-    /// @brief the most bytes of sent frames that wait for the task thread to reuse. A
-    /// commit of frames of up to 128 KB fits, so the task thread reuses each of them.
-    /// take() moves the confirmed frames into spent until spent holds this many bytes,
-    /// and frees the rest.
-    static constexpr size_t MAX_SPENT_BYTES = MAX_UNCONFIRMED_BYTES +
-                                              SHARED_UNCONFIRMED_BYTES;
+    /// @brief the most bytes of sent frames that wait for the task thread to reuse, and
+    /// the same while commits are slow. A commit of frames of up to 64 KB, or 128 KB
+    /// while commits are slow, fits, so the task thread reuses each of them. take()
+    /// moves the confirmed frames into spent up to this bound, and frees the rest.
+    static constexpr size_t MAX_SPENT_BYTES = 2 * SHARED_UNCONFIRMED_BYTES;
+    static constexpr size_t MAX_SLOW_SPENT_BYTES = MAX_UNCONFIRMED_BYTES +
+                                                   SHARED_UNCONFIRMED_BYTES;
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
@@ -579,11 +584,13 @@ class Forwarder {
     std::deque<Entry> unconfirmed;
     /// @brief the bytes of the frames of unconfirmed.
     size_t unconfirmed_bytes = 0;
+    /// @brief true once the last commit of live frames took SLOW_COMMIT.
+    bool slow_commit = false;
     /// @brief when the live writer last committed, or opened.
     std::chrono::steady_clock::time_point confirmed_at;
-    /// @brief frames that went to the Core, which writes reuse. Only the task thread
-    /// touches it.
-    std::vector<Entry> reusable;
+    /// @brief cleared frames that went to the Core, which writes reuse. Only the task
+    /// thread touches it.
+    std::vector<x::telem::Frame> reusable;
 
     std::mutex mu;
     std::condition_variable cv;
@@ -983,8 +990,10 @@ class Forwarder {
         bool taken = false;
         {
             std::unique_lock lock(this->mu);
+            const auto most = this->slow_commit ? MAX_SLOW_SPENT_BYTES
+                                                : MAX_SPENT_BYTES;
             for (auto &entry: this->sent) {
-                if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
+                if (this->spent_bytes + entry.bytes > most) break;
                 this->spent_bytes += entry.bytes;
                 this->spent.push_back(std::move(entry));
             }
@@ -1470,15 +1479,17 @@ class Forwarder {
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
             (this->unconfirmed_bytes < SHARED_UNCONFIRMED_BYTES ||
              (!this->share_reached() &&
-              (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
-               frames < MIN_UNCONFIRMED_FRAMES))) &&
+              (frames < MIN_UNCONFIRMED_FRAMES ||
+               (this->slow_commit &&
+                this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES)))) &&
             (more || std::chrono::steady_clock::now() - this->confirmed_at <
                          this->commit_interval))
             return x::errors::NIL;
+        const auto start = this->clock();
+        const auto err = writer.commit();
+        this->slow_commit = this->clock() - start >= SLOW_COMMIT;
         // A writer that lacks control of a channel still gets the reply of the Core.
-        if (const auto err = writer.commit();
-            err && !err.matches(x::errors::UNAUTHORIZED))
-            return err;
+        if (err && !err.matches(x::errors::UNAUTHORIZED)) return err;
         this->confirm();
         return x::errors::NIL;
     }
@@ -3903,13 +3914,17 @@ class Forwarder {
             if (!this->has_spent.load(std::memory_order_relaxed)) return {};
             {
                 std::lock_guard lock(this->mu);
-                this->reusable.swap(this->spent);
+                for (auto &entry: this->spent)
+                    this->reusable.push_back(
+                        std::move(std::get<x::telem::Frame>(entry.op))
+                    );
+                this->spent.clear();
                 this->spent_bytes = 0;
                 this->has_spent.store(false, std::memory_order_relaxed);
             }
         }
         if (this->reusable.empty()) return {};
-        auto fr = std::move(std::get<x::telem::Frame>(this->reusable.back().op));
+        auto fr = std::move(this->reusable.back());
         this->reusable.pop_back();
         fr.clear();
         // A frame with groups gives each emplaced series no group, so a frame filled

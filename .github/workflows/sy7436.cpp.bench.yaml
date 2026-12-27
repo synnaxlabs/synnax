@@ -18,7 +18,7 @@ env:
   BAZEL_REMOTE_CACHE_FLAGS:
     --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
     --remote_cache_compression=true
-  VARIANTS: main pr pr_spent1 pr_swap fast fast_swap
+  VARIANTS: main main_again fast fast_cap
 jobs:
   bench:
     runs-on: ubuntu-build-bot
