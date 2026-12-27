@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type panel, type project, table } from "@synnaxlabs/client";
+import { type panel, table } from "@synnaxlabs/client";
 import { Table } from "@synnaxlabs/pluto";
 import { useDispatch } from "react-redux";
 
@@ -15,11 +15,10 @@ import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
 export interface UseCreateProps {
-  project?: project.Key;
   tabKey?: panel.TabKey;
 }
 
-export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
+export const useCreate = ({ tabKey }: UseCreateProps = {}): ((
   params?: Partial<table.New>,
 ) => void) => {
   const getActiveProject = Session.Project.useGetSelected();
@@ -41,6 +40,6 @@ export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
     update({
       name: "Table",
       ...params,
-      project: params.project ?? project ?? getActiveProject(),
+      project: params.project ?? getActiveProject(),
     });
 };

@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, log, panel, type resource } from "@synnaxlabs/client";
+import { type channel, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { LinePlot as PLinePlot, Synnax } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
-import { Panel } from "@/platform/panel";
 import { Video } from "@/platform/video";
 import { Session } from "@/session";
 
@@ -56,13 +55,12 @@ export const use = (): ((
   options?: OpenOptions,
 ) => void) => {
   const client = Synnax.use();
-  const openInProject = Panel.useOpenInProject();
   const getFocusedTab = Session.Panel.useGetFocusedTab();
   const getSelectedPanel = Session.Panel.useGetSelected();
   const getSelectedProject = Session.Project.useGetSelected();
-  const store = Session.useStore();
   const handleError = Status.useErrorHandler();
   const createPlot = LinePlot.useCreate();
+  const createLog = Log.useCreate();
   const createVideo = Video.useCreate();
   return (item, { newView = false } = {}) => {
     if (client == null) return;
@@ -100,12 +98,7 @@ export const use = (): ((
         }
       }
       if (view === "log") {
-        const { key } = await client.logs.create(
-          { project, name: "Log", channels: [{ channel: channelKey }] },
-          { renameIfTaken: true },
-        );
-        store.dispatch(Session.Log.create({ key }));
-        openInProject({ resource: log.resourceID(key), project });
+        createLog({ project, channels: [{ channel: channelKey }] });
         return;
       }
       createPlot({ project, channels: { y1: [channelKey] } });

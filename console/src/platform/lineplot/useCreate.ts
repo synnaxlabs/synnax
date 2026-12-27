@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, type panel, type project } from "@synnaxlabs/client";
+import { lineplot, type panel } from "@synnaxlabs/client";
 import { LinePlot } from "@synnaxlabs/pluto";
 
 import { Analytics } from "@/platform/analytics";
@@ -15,11 +15,10 @@ import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
 export interface UseCreateProps {
-  project?: project.Key;
   tabKey?: panel.TabKey;
 }
 
-export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
+export const useCreate = ({ tabKey }: UseCreateProps = {}): ((
   params?: Partial<lineplot.New>,
 ) => void) => {
   const getActiveProject = Session.Project.useGetSelected();
@@ -41,6 +40,6 @@ export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
       name: "Line plot",
       ranges: [Session.Range.RECENT_REF],
       ...params,
-      project: params.project ?? project ?? getActiveProject(),
+      project: params.project ?? getActiveProject(),
     });
 };

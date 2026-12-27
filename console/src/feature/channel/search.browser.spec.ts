@@ -128,6 +128,33 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     );
   });
 
+  it("should not offer to add a channel of another project to the focused plot", async () => {
+    const usable = await newStoredChannel(client);
+    const foreign = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT64,
+      project: await createPanelProject(client),
+    });
+    const plot = await client.linePlots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const { store, highlight } = await renderPanes({
+      client,
+      listItem: Channel.SEARCH_LIST_ITEMS.channel,
+      items: [usable, foreign].map((ch) =>
+        createResource(channel.resourceID(ch.key), ch.name),
+      ),
+    });
+    await act(async () => {
+      await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
+    });
+    await screen.findByText("Add to plot");
+    highlight(1);
+    await screen.findByText("Plot");
+    expect(screen.queryByText("Add to plot")).toBeNull();
+  });
+
   it("should show the description of the channel", async () => {
     const ch = await client.channels.create({
       name: uniqueName("ch"),

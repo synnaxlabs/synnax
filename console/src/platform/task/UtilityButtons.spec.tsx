@@ -233,6 +233,25 @@ describe("UtilityButtons", () => {
       expect(await client.linePlots.retrieve({ projects: [proj.key] })).toEqual([]);
     });
 
+    it("should reopen the plot it made in another project", async () => {
+      const { key: other } = await client.projects.create({ name: uniqueName("proj") });
+      const key = await createChannel("float32", other);
+      const { proj, store, container } = await renderPlot([
+        { channel: key, disabled: false },
+      ]);
+      const plot = await findPlot(other);
+      await resolvePendingOpen(store);
+      store.dispatch(Session.Link.clearPending());
+      store.dispatch(Session.Project.select(proj.key));
+      clickIcon(container, "line-plot");
+      expect(await resolvePendingOpen(store)).toEqual({
+        project: other,
+        resource: lineplot.resourceID(plot.key),
+      });
+      const plots = await client.linePlots.retrieve({ projects: [other] });
+      expect(plots.map(({ key }) => key)).toEqual([plot.key]);
+    });
+
     it("should reopen the plot it made, with a new unit on its own axis", async () => {
       const [rpm, degC] = await createFieldChannels(["rpm", "degC"]);
       const { proj, container, form } = await renderPlot([rpm], undefined, ICD_TYPE);

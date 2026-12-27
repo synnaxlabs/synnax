@@ -7,18 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type panel, type project, video } from "@synnaxlabs/client";
+import { type panel, video } from "@synnaxlabs/client";
 import { Video } from "@synnaxlabs/pluto";
 
 import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
 export interface UseCreateProps {
-  project?: project.Key;
   tabKey?: panel.TabKey;
 }
 
-export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
+export const useCreate = ({ tabKey }: UseCreateProps = {}): ((
   params?: Partial<video.New>,
 ) => void) => {
   const getActiveProject = Session.Project.useGetSelected();
@@ -36,6 +35,6 @@ export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
     update({
       name: "Video",
       ...params,
-      project: params.project ?? project ?? getActiveProject(),
+      project: params.project ?? getActiveProject(),
     });
 };
