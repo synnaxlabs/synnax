@@ -17,12 +17,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	xcontrol "github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/control"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/set"
 )
@@ -31,7 +30,7 @@ import (
 // concurrent use.
 type blocked struct {
 	// source is the task, as the subject of its writer names it.
-	source xcontrol.Reference
+	source control.Reference
 	// keys holds the written channels in key order.
 	keys channel.Keys
 	// names holds the name of each written channel.
@@ -40,13 +39,13 @@ type blocked struct {
 	shared set.Set[channel.Key]
 	mu     sync.Mutex
 	// authorities holds the authority of the task on each written channel.
-	authorities map[channel.Key]xcontrol.Authority
+	authorities map[channel.Key]control.Authority
 	// holders holds the control state of each written channel that a writer controls.
-	holders map[channel.Key]control.State
+	holders map[channel.Key]framer.ControlState
 	// running is true from start to stop, and makes changes of holders reach channels.
 	running bool
 	// channels holds the state of each blocked channel, in key order.
-	channels []control.State
+	channels []framer.ControlState
 	// changed holds a signal while a change of channels waits for the reader.
 	changed chan struct{}
 	// applied holds the channels that apply recorded before the seed, which skips them
@@ -56,14 +55,14 @@ type blocked struct {
 
 // newBlocked returns a tracker of the channels that deps writes, for the writer whose
 // subject has source. Seed it with seed.
-func newBlocked(source xcontrol.Reference, deps runtime.Dependencies) *blocked {
+func newBlocked(source control.Reference, deps runtime.Dependencies) *blocked {
 	b := &blocked{
 		source:      source,
 		keys:        slices.Sorted(maps.Keys(deps.Writes)),
 		names:       make(map[channel.Key]string, len(deps.Writes)),
 		shared:      make(set.Set[channel.Key]),
-		authorities: make(map[channel.Key]xcontrol.Authority, len(deps.Writes)),
-		holders:     make(map[channel.Key]control.State),
+		authorities: make(map[channel.Key]control.Authority, len(deps.Writes)),
+		holders:     make(map[channel.Key]framer.ControlState),
 		changed:     make(chan struct{}, 1),
 		applied:     make(set.Set[channel.Key]),
 	}
@@ -81,29 +80,24 @@ func newBlocked(source xcontrol.Reference, deps runtime.Dependencies) *blocked {
 // closers. Call it before the writer opens, so the transfers of the open reach the
 // tracker.
 func (t *impl) openBlocked(
-	ctx context.Context,
 	deps runtime.Dependencies,
 	keys channel.Keys,
-	authorities []xcontrol.Authority,
+	authorities []control.Authority,
 	closers *xio.MultiCloser,
-) (*blocked, error) {
+) *blocked {
 	b := newBlocked(*framer.SubjectReference(t.task.ResourceID()), deps)
 	b.setAuthorities(keys, authorities)
 	*closers = append(
 		*closers,
-		xio.NoFailCloserFunc(t.factoryCfg.Control.OnChange(b.apply)),
+		xio.NoFailCloserFunc(t.factoryCfg.Framer.OnControlUpdate(b.apply)),
 	)
-	states, err := t.factoryCfg.Control.Retrieve(ctx, deps.Writes.Slice()...)
-	if err != nil {
-		return nil, err
-	}
-	b.seed(states)
-	return b, nil
+	b.seed(t.factoryCfg.Framer.ControlStates())
+	return b
 }
 
 // seed records states, read after the tracker began to observe transfers. It skips a
 // channel that a transfer already updated, since states can be older than it.
-func (b *blocked) seed(states []control.State) {
+func (b *blocked) seed(states []framer.ControlState) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, s := range states {
@@ -134,7 +128,7 @@ func (b *blocked) stop() {
 }
 
 // set records that s controls key, or that no writer does when s is nil. Requires mu.
-func (b *blocked) set(key channel.Key, s *control.State) {
+func (b *blocked) set(key channel.Key, s *framer.ControlState) {
 	if _, ok := b.names[key]; !ok {
 		return
 	}
@@ -148,7 +142,7 @@ func (b *blocked) set(key channel.Key, s *control.State) {
 
 // setAuthorities records that the task writes keys at authorities, in the form of a
 // framer.WriterConfig: one authority applies to every key.
-func (b *blocked) setAuthorities(keys channel.Keys, authorities []xcontrol.Authority) {
+func (b *blocked) setAuthorities(keys channel.Keys, authorities []control.Authority) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for i, key := range keys {
@@ -164,7 +158,7 @@ func (b *blocked) setAuthorities(keys channel.Keys, authorities []xcontrol.Autho
 // blocks reports whether h keeps the writes of the task to key out. It follows the rule
 // of the gate of the writer: on a shared channel, a write goes through at the authority
 // of the holder or above. Requires mu.
-func (b *blocked) blocks(key channel.Key, h control.State) bool {
+func (b *blocked) blocks(key channel.Key, h framer.ControlState) bool {
 	if h.Subject.Source != nil && *h.Subject.Source == b.source {
 		return false
 	}
@@ -177,13 +171,13 @@ func (b *blocked) refresh() {
 	if !b.running {
 		return
 	}
-	var next []control.State
+	var next []framer.ControlState
 	for _, key := range b.keys {
 		if h, ok := b.holders[key]; ok && b.blocks(key, h) {
 			next = append(next, h)
 		}
 	}
-	same := func(a, b control.State) bool {
+	same := func(a, b framer.ControlState) bool {
 		return a.Resource == b.Resource && a.Authority == b.Authority &&
 			a.Subject.Key == b.Subject.Key && a.Subject.Name == b.Subject.Name
 	}
@@ -202,7 +196,7 @@ func (b *blocked) signal() {
 }
 
 // apply records the transfers of u. It never blocks, so storage calls it inline.
-func (b *blocked) apply(_ context.Context, u control.Update) {
+func (b *blocked) apply(_ context.Context, u framer.ControlUpdate) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, t := range u.Transfers {

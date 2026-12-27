@@ -394,7 +394,7 @@ func (r distributionResolver) Resolve(
 // clocks tells the distribution layer which clocks a delete of samples can cut.
 type clocks struct{ db *gorp.DB }
 
-// Unheld implements deleter.Clocks.
+// Unheld implements framer.Clocks.
 func (c clocks) Unheld(
 	ctx context.Context,
 	keys []cesium.ChannelKey,

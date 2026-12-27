@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/control"
 	live "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
@@ -57,6 +58,11 @@ type (
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
 	Usage                   = framer.Usage
+	// ControlState is the control state of a channel: the subject that controls it, and
+	// the authority of the subject.
+	ControlState = control.State[channel.Key]
+	// ControlUpdate is a batch of transfers of control that occurred atomically.
+	ControlUpdate = control.Update[channel.Key]
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -339,6 +345,18 @@ func (s *Service) DiskUsage(
 	timeRanges ...telem.TimeRange,
 ) (framer.DiskUsage, error) {
 	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
+}
+
+// ControlStates returns the state of control over each channel that a writer controls.
+func (s *Service) ControlStates() []ControlState { return s.cfg.Framer.ControlStates() }
+
+// OnControlUpdate registers handler to receive every transfer of control between
+// writers. A writer waits for the handler, so the handler must be fast. The returned
+// function unregisters the handler.
+func (s *Service) OnControlUpdate(
+	handler func(context.Context, ControlUpdate),
+) observe.Disconnect {
+	return s.cfg.Framer.OnControlUpdate(handler)
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

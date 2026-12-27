@@ -208,15 +208,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	drt.writeKeys = deps.Writes.Slice()
 	authorities := buildAuthorities(t.prog.Program.Authorities, drt.writeKeys)
 	if len(drt.writeKeys) > 0 {
-		if drt.blocked, err = t.openBlocked(
-			ctx,
-			deps,
-			drt.writeKeys,
-			authorities,
-			&closers,
-		); err != nil {
-			return nil, err
-		}
+		drt.blocked = t.openBlocked(deps, drt.writeKeys, authorities, &closers)
 	}
 	pipeline := plumber.New()
 	ticker, err := t.newTicker(drt)
