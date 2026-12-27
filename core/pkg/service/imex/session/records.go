@@ -11,6 +11,7 @@ package session
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -340,6 +341,15 @@ func (r *records) of(t resource.Type) ([]record, error) {
 	}
 	r.types[t] = all
 	return all, nil
+}
+
+// forget makes r list the records of type t again, after a write of one.
+func (r *records) forget(t resource.Type) {
+	for _, rec := range r.types[t] {
+		delete(r.byID, rec.ID)
+	}
+	delete(r.types, t)
+	maps.DeleteFunc(r.byPlace, func(p place, _ []record) bool { return p.typ == t })
 }
 
 // locate returns p with its project and its folders. No path may name a record when

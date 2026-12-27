@@ -1,0 +1,333 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session
+
+import (
+	"maps"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// folderTypes are the types of the records in each folder of a tree.
+var folderTypes = lo.Invert(typeFolders)
+
+// unitFiles are the records that the files of one unit of a tree hold. A unit is one
+// project, or the global records.
+type unitFiles struct {
+	// folder is the path of the unit in the tree, or "" for the global records.
+	folder string
+	// name is the name of the project, or "" for the global records.
+	name    string
+	records []fileRecord
+}
+
+// fileRecord is one record that a file of a tree holds.
+type fileRecord struct {
+	// text is the text of the file of the record alone.
+	text string
+	// file is the path of the file from the root of the tree.
+	file string
+	// entry is the path of the record in a file with a list of records, or nil when the
+	// file holds only this one.
+	entry []string
+	typ   resource.Type
+	// folders are the names of the folders above the record, from the top down.
+	folders []string
+	env     imex.Envelope
+	// beside is the text of the file beside the file (imex.Format.Text), or nil.
+	beside *string
+}
+
+// at returns err, an error of the record, with the path of the file and of its entry.
+func (r fileRecord) at(err error) error {
+	return errors.Wrap(validate.PathedError(err, r.entry...), r.file)
+}
+
+// place returns text that is equal for two records that take one place in the Core.
+func (r fileRecord) place() string {
+	parts := append([]string{string(r.typ)}, r.folders...)
+	if shipped, ok := r.env.Field(imex.BuiltinField); ok {
+		parts = []string{string(r.typ), imex.BuiltinField, shipped}
+	} else {
+		parts = append(parts, r.env.Name)
+	}
+	return strings.Join(lo.Map(parts, func(p string, _ int) string {
+		return strconv.Quote(p)
+	}), "/")
+}
+
+// readFiles reads the files of a tree, which files holds by their paths from its root,
+// with slashes. It returns the units by folder, sorted. It passes over each file whose
+// name or folder starts with a dot, and each file that is not JSON and not the text of
+// a record, such as a README. The error names every file that it cannot read. readFiles
+// does not look at the links or the fields of a record.
+func readFiles(registry *imex.Service, files map[string]string) ([]unitFiles, error) {
+	r := fileReader{
+		registry: registry,
+		files:    files,
+		units:    map[string]*unitFiles{"": {}},
+		folders:  make(map[string]string),
+	}
+	paths := slices.DeleteFunc(slices.Sorted(maps.Keys(files)), isHidden)
+	if err := r.each(paths, r.readNames); err != nil {
+		return nil, err
+	}
+	if err := r.each(paths, r.readRecords); err != nil {
+		return nil, err
+	}
+	units := make([]unitFiles, 0, len(r.units))
+	for _, folder := range slices.Sorted(maps.Keys(r.units)) {
+		units = append(units, *r.units[folder])
+	}
+	return units, checkPlaces(units)
+}
+
+// isHidden reports whether the name of the file at p, or of a folder above it, starts
+// with a dot.
+func isHidden(p string) bool {
+	return slices.ContainsFunc(strings.Split(p, "/"), func(s string) bool {
+		return strings.HasPrefix(s, ".")
+	})
+}
+
+type fileReader struct {
+	registry *imex.Service
+	files    map[string]string
+	units    map[string]*unitFiles
+	// folders holds the true name of each folder that has a file with one.
+	folders map[string]string
+}
+
+// each calls read with each of paths and joins the errors, each with its path.
+func (r *fileReader) each(paths []string, read func(string) error) error {
+	var wrong []error
+	for _, p := range paths {
+		if err := read(p); err != nil {
+			wrong = append(wrong, errors.Wrap(err, p))
+		}
+	}
+	return errors.Join(wrong...)
+}
+
+// split returns the folder of the unit that holds the file at p, and the rest of p.
+func split(p string) (unit, rest string) {
+	parts := strings.SplitN(p, "/", 3)
+	if len(parts) < 3 || parts[0] != projectsFolder {
+		return "", p
+	}
+	return path.Join(parts[0], parts[1]), parts[2]
+}
+
+// readNames reads the file at p when it holds the name of a folder or a project.
+func (r *fileReader) readNames(p string) error {
+	unit, rest := split(p)
+	if p == imex.FormatFilename {
+		return imex.CheckTreeFormat(r.files[p])
+	}
+	if unit != "" && rest == projectFilename {
+		return r.readProject(unit, p)
+	}
+	if path.Base(p) != imex.FolderFilename {
+		return nil
+	}
+	if strings.Count(rest, "/") < 2 {
+		return errors.Wrap(
+			validate.ErrValidation, "only a folder of records can have a name",
+		)
+	}
+	env, err := decodeText(File{Text: r.files[p]})
+	if err != nil {
+		return err
+	}
+	if env.Name == "" {
+		return validate.PathedError(validate.ErrRequired, "name")
+	}
+	r.folders[path.Dir(p)] = env.Name
+	return nil
+}
+
+// readProject reads the file at p, which holds the project of unit.
+func (r *fileReader) readProject(unit, p string) error {
+	env, err := decodeText(File{Text: r.files[p]})
+	if err != nil {
+		return err
+	}
+	if env.Type != string(resource.TypeProject) {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation, "must be %q", resource.TypeProject,
+		), "type")
+	}
+	if env.Version != projectVersion {
+		return checkVersion(env, imex.Format{Version: projectVersion})
+	}
+	if env.Name == "" {
+		return validate.PathedError(validate.ErrRequired, "name")
+	}
+	r.units[unit] = &unitFiles{folder: unit, name: env.Name}
+	return nil
+}
+
+// readRecords adds the records of the file at p to its unit.
+func (r *fileReader) readRecords(p string) error {
+	folder, rest := split(p)
+	if path.Ext(p) != fileExtension {
+		return r.checkText(p, rest)
+	}
+	if path.Base(p) == imex.FolderFilename || p == imex.FormatFilename ||
+		folder != "" && rest == projectFilename {
+		return nil
+	}
+	unit, ok := r.units[folder]
+	if !ok {
+		return errors.Wrapf(
+			validate.ErrValidation, "folder %s has no %s", folder, projectFilename,
+		)
+	}
+	top, _, inFolder := strings.Cut(rest, "/")
+	typ, ok := folderTypes[top]
+	if !inFolder || !ok {
+		return errors.Wrap(
+			validate.ErrValidation, "a tree has no such file or folder",
+		)
+	}
+	env, err := decodeText(File{Text: r.files[p]})
+	if err != nil {
+		return err
+	}
+	format, err := r.registry.Format(env)
+	if err != nil {
+		return err
+	}
+	if format.Type != typ {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"folder %s holds files of type %s, and this file is a %s",
+			top,
+			typ,
+			env.Type,
+		), "type")
+	}
+	rec := fileRecord{file: p, typ: typ, folders: r.folderNames(p, folder, top)}
+	if format.List != "" {
+		return r.addList(unit, rec, env, format.List)
+	}
+	if env.Name == "" {
+		return validate.PathedError(validate.ErrRequired, "name")
+	}
+	rec.env, rec.text = env, r.files[p]
+	if format.Text != (imex.TextFile{}) {
+		text, ok := r.files[besideOf(p, format.Text.Extension)]
+		if ok {
+			rec.beside = &text
+		}
+	}
+	unit.records = append(unit.records, rec)
+	return nil
+}
+
+// folderNames returns the names of the folders between the folder top of the unit at
+// folder and the file at p.
+func (r *fileReader) folderNames(p, folder, top string) []string {
+	var names []string
+	for dir := path.Dir(p); dir != path.Join(folder, top); dir = path.Dir(dir) {
+		name, ok := r.folders[dir]
+		if !ok {
+			name = path.Base(dir)
+		}
+		names = append(names, name)
+	}
+	slices.Reverse(names)
+	return names
+}
+
+// addList adds to unit each record of the list named list in env. rec holds what they
+// share.
+func (r *fileReader) addList(
+	unit *unitFiles,
+	rec fileRecord,
+	env imex.Envelope,
+	list string,
+) error {
+	texts, err := env.Unpack(list)
+	if err != nil {
+		return err
+	}
+	for i, text := range texts {
+		rec.entry, rec.text = []string{list, strconv.Itoa(i)}, text
+		if rec.env, err = decodeText(
+			File{Text: text},
+		); err == nil &&
+			rec.env.Name == "" {
+			err = validate.PathedError(validate.ErrRequired, "name")
+		}
+		if err != nil {
+			return validate.PathedError(err, rec.entry...)
+		}
+		unit.records = append(unit.records, rec)
+	}
+	return nil
+}
+
+// besideOf returns the path of the file beside the file at p with extension.
+func besideOf(p, extension string) string {
+	return strings.TrimSuffix(p, path.Ext(p)) + extension
+}
+
+// checkText returns an error when the file at p, whose path in its unit is rest, holds
+// the text of a record and no file of the record is beside it. Any other file that is
+// not JSON, such as a README, belongs to no record.
+func (r *fileReader) checkText(p, rest string) error {
+	top, _, _ := strings.Cut(rest, "/")
+	if folderTypes[top] != resource.TypeArc {
+		return nil
+	}
+	format, err := r.registry.Format(imex.Envelope{Type: string(resource.TypeArc)})
+	if err != nil || path.Ext(p) != format.Text.Extension {
+		return err
+	}
+	if _, ok := r.files[besideOf(p, fileExtension)]; ok {
+		return nil
+	}
+	return errors.Wrapf(
+		validate.ErrValidation, "needs a %s file beside it", fileExtension,
+	)
+}
+
+// checkPlaces returns an error for each two records of units that take one place in the
+// Core.
+func checkPlaces(units []unitFiles) error {
+	var wrong []error
+	for _, u := range units {
+		held := make(map[string]fileRecord, len(u.records))
+		for _, rec := range u.records {
+			at := rec.place()
+			if other, ok := held[at]; ok {
+				wrong = append(wrong, rec.at(validate.PathedError(errors.Wrapf(
+					validate.ErrValidation,
+					"%s holds a %s with the name %q in the same folder",
+					other.file,
+					rec.typ,
+					rec.env.Name,
+				), "name")))
+				continue
+			}
+			held[at] = rec
+		}
+	}
+	return errors.Join(wrong...)
+}

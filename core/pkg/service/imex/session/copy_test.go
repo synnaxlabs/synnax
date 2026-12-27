@@ -1,0 +1,520 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session_test
+
+import (
+	"maps"
+	"strings"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/panel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Copier", func() {
+	var c core
+	BeforeEach(func(ctx SpecContext) { c = openCore(ctx) })
+	copierOf := func(of core) *session.Copier {
+		GinkgoHelper()
+		return MustSucceed(session.NewCopier(session.CopierConfig{
+			ImEx:     of.ImEx,
+			Channel:  of.Channel,
+			Resource: of.Resource,
+			Project:  of.Project,
+			Group:    of.Group,
+			Arc:      of.Arc,
+		}))
+	}
+	export := func(ctx SpecContext, of core, key project.Key) map[string]string {
+		GinkgoHelper()
+		files, _ := MustSucceed2(copierOf(of).Export(ctx, of.db, key, nil))
+		return contents(files)
+	}
+	create := func(
+		ctx SpecContext,
+		to core,
+		files map[string]string,
+		opts session.CopyOptions,
+	) (session.Copy, error) {
+		GinkgoHelper()
+		copier := copierOf(to)
+		read := MustSucceed(copier.ReadProject(files))
+		var out session.Copy
+		err := to.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			out, err = copier.CreateProject(ctx, tx, read, opts)
+			return err
+		})
+		return out, err
+	}
+	createChannel := func(ctx SpecContext, to core, name string) channel.Key {
+		GinkgoHelper()
+		ch := channel.Channel{Name: name, DataType: telem.Uint8T, Virtual: true}
+		to.write(ctx, func(tx gorp.Tx) error {
+			return to.Channel.NewWriter(tx).Create(ctx, &ch)
+		})
+		return ch.Key()
+	}
+	createPlot := func(
+		ctx SpecContext,
+		name string,
+		owner project.Key,
+		in *group.Key,
+		named color.Key,
+	) lineplot.LinePlot {
+		GinkgoHelper()
+		p := defaults.Fill(lineplot.LinePlot{
+			Name:    name,
+			Project: &owner,
+			Group:   in,
+			Rules: []lineplot.Rule{{
+				Key:   "limit",
+				Label: "Limit",
+				Axis:  lineplot.AxisKeyY1,
+				Color: &color.Ref{Variant: color.NamedRef{Key: named}},
+			}},
+		})
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.LinePlot.NewWriter(tx).Create(ctx, &p)
+		})
+		return p
+	}
+	// createStand makes a project with a record of each kind of folder, and returns it
+	// with the global color that its line plot names.
+	createStand := func(ctx SpecContext) (project.Project, color.Named) {
+		GinkgoHelper()
+		var (
+			p      = c.createProject(ctx, "Stand 3")
+			alarms = c.createGroup(ctx, group.Group{
+				Name: "Alarms", Scope: resource.TypeColor,
+			})
+			views = c.createGroup(ctx, group.Group{
+				Name: "Feed System", Parent: new(p.ResourceID()),
+			})
+			red  = c.createColor(ctx, "Alarm red", &alarms.Key, nil)
+			plot = createPlot(ctx, "Pressure", p.Key, &views.Key, red.Key)
+			a    = arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:    "interlock",
+				Project: &p.Key,
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: "x := 1\n"},
+				}},
+			}}}
+		)
+		c.createColor(ctx, "Unused", &alarms.Key, nil)
+		c.write(ctx, func(tx gorp.Tx) error {
+			w := c.Arc.NewWriter(tx)
+			if err := w.Create(ctx, &a); err != nil {
+				return err
+			}
+			root := *a.Base().Directory
+			d := directory.Directory{Name: "Feed", Project: &p.Key}
+			if err := w.CreateDirectory(ctx, &d, root); err != nil {
+				return err
+			}
+			if err := w.Move(ctx, root, d.Key, a.ResourceID()); err != nil {
+				return err
+			}
+			if _, err := w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
+				Rack: new(coreRack), AutoStart: new(true),
+			}); err != nil {
+				return err
+			}
+			return c.Panel.NewWriter(tx).Create(ctx, &panel.Panel{
+				Name:    "Operations",
+				Project: &p.Key,
+				Root: panel.Node{Variant: panel.LeafNode{Tabs: []panel.Tab{{
+					Variant: panel.ResourceTab{
+						Key: uuid.New(), Resource: plot.ResourceID(),
+					},
+				}}}},
+			})
+		})
+		return p, red
+	}
+
+	Describe("NewCopier", func() {
+		It("Should name each missing service", func() {
+			Expect(session.NewCopier()).Error().To(SatisfyAll(
+				MatchError(ContainSubstring("imex")),
+				MatchError(ContainSubstring("channel")),
+				MatchError(ContainSubstring("resource")),
+				MatchError(ContainSubstring("project")),
+				MatchError(ContainSubstring("group")),
+				MatchError(ContainSubstring("arc")),
+			))
+		})
+	})
+
+	Describe("Export", func() {
+		It("Should hold the project and only the global records that it uses", func(
+			ctx SpecContext,
+		) {
+			p, red := createStand(ctx)
+			files, shown := MustSucceed2(copierOf(c).Export(ctx, c.db, p.Key, nil))
+			Expect(paths(files)).To(Equal([]string{
+				"colors/alarms/colors.json",
+				"colors/alarms/folder.json",
+				"projects/stand 3/arc/feed/folder.json",
+				"projects/stand 3/arc/feed/interlock.arc",
+				"projects/stand 3/arc/feed/interlock.json",
+				"projects/stand 3/lineplots/feed system/folder.json",
+				"projects/stand 3/lineplots/feed system/pressure.json",
+				"projects/stand 3/panels/operations.json",
+				"projects/stand 3/project.json",
+				"synnax.json",
+			}))
+			Expect(contents(files)["colors/alarms/colors.json"]).To(SatisfyAll(
+				ContainSubstring("Alarm red"), Not(ContainSubstring("Unused")),
+			))
+			Expect(shown).To(ContainElements(
+				p.ResourceID(), red.ResourceID(), group.ResourceID(*red.Group),
+			))
+		})
+
+		It("Should hold the records that a carried record names", func(
+			ctx SpecContext,
+		) {
+			var (
+				p   = c.createProject(ctx, "Stand 3")
+				red = c.createColor(ctx, "Alarm red", nil, nil)
+				e   = enumeration.Enumeration{
+					Name: "Valve state",
+					Entries: []enumeration.Entry{{
+						Key:   "open",
+						Value: 1,
+						Name:  "Open",
+						Color: &color.Ref{Variant: color.NamedRef{Key: red.Key}},
+					}},
+				}
+			)
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.Enumeration.NewWriter(tx).Create(ctx, &e); err != nil {
+					return err
+				}
+				sym := defaults.Fill(
+					symbol.Symbol{Name: "Ball valve", Data: symbol.Spec{
+						Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{
+							Markup: `<svg xmlns="http://www.w3.org/2000/svg"/>`,
+						}},
+						States: []symbol.State{{Variant: symbol.EnumerationState{
+							Key:         "active",
+							Name:        "Active",
+							Enumeration: &e.Key,
+							Match:       symbol.Matcher{Variant: symbol.ExactMatcher{}},
+						}}},
+					}},
+				)
+				if err := c.Schematic.Symbol.NewWriter(tx).Create(
+					ctx, &sym,
+				); err != nil {
+					return err
+				}
+				return c.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
+					Name:    "Overview",
+					Project: &p.Key,
+					Nodes: []schematic.Node{{
+						Key: "valve",
+						Config: defaults.Fill(schematic.NodeConfig{
+							Variant: schematic.SymbolNodeConfig{Spec: symbol.Ref{
+								Variant: symbol.CustomRef{Key: sym.Key},
+							}},
+						}),
+					}},
+				})
+			})
+			Expect(lo.Keys(export(ctx, c, p.Key))).To(ContainElements(
+				"colors/colors.json",
+				"enumerations/valve state.json",
+				"symbols/ball valve.json",
+			))
+		})
+
+		It("Should return not found for a project that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(copierOf(c).Export(ctx, c.db, uuid.New(), nil)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("CreateProject", func() {
+		It("Should make each record on an empty Core, with every link", func(
+			ctx SpecContext,
+		) {
+			p, _ := createStand(ctx)
+			files := export(ctx, c, p.Key)
+			next := openCore(ctx)
+			made := MustSucceed(create(ctx, next, files, session.CopyOptions{
+				Rack: coreRack.ResourceID(),
+			}))
+			Expect(made.Project.Name).To(Equal("Stand 3"))
+			Expect(made.Records).To(HaveLen(4))
+			Expect(made.Kept).To(BeEmpty())
+			Expect(made.Unmatched).To(BeEmpty())
+			// The color is a record of the new project, so its file moves there.
+			want := make(map[string]string, len(files))
+			for at, content := range files {
+				if strings.HasPrefix(at, "colors/") {
+					at = "projects/stand 3/" + at
+				}
+				want[at] = content
+			}
+			Expect(export(ctx, next, made.Project.Key)).To(Equal(want))
+		})
+
+		It("Should use a global record that the Core has, and tell when it differs",
+			func(ctx SpecContext) {
+				p, _ := createStand(ctx)
+				files := export(ctx, c, p.Key)
+				Expect(MustSucceed(create(ctx, c, files, session.CopyOptions{
+					RenameIfTaken: true, Rack: coreRack.ResourceID(),
+				})).Kept).To(BeEmpty())
+				at := "colors/alarms/colors.json"
+				changed := strings.Replace(files[at], "#ff0000", "#00ff00", 1)
+				Expect(changed).ToNot(Equal(files[at]))
+				files[at] = changed
+				made := MustSucceed(create(ctx, c, files, session.CopyOptions{
+					RenameIfTaken: true, Rack: coreRack.ResourceID(),
+				}))
+				Expect(made.Project.Name).To(Equal("Stand 3 (2)"))
+				Expect(made.Kept).To(Equal([]string{at}))
+				Expect(made.Records).To(HaveLen(3))
+				var colors []color.Named
+				Expect(c.Color.NewRetrieve().
+					Where(color.MatchNames("Alarm red")).
+					Entries(&colors).Exec(ctx, c.db)).To(Succeed())
+				Expect(colors).To(ConsistOf(HaveField("Project", BeNil())))
+			})
+
+		It("Should refuse a taken project name", func(ctx SpecContext) {
+			p, _ := createStand(ctx)
+			Expect(create(ctx, c, export(ctx, c, p.Key), session.CopyOptions{})).
+				Error().To(MatchError(ContainSubstring("name")))
+		})
+
+		It("Should give an Arc no task without a rack, and tell it", func(
+			ctx SpecContext,
+		) {
+			p, _ := createStand(ctx)
+			made := MustSucceed(create(
+				ctx, openCore(ctx), export(ctx, c, p.Key), session.CopyOptions{},
+			))
+			Expect(made.Unmatched).To(Equal([]session.Unmatched{{
+				File: "projects/stand 3/arc/feed/interlock.json",
+				Path: []string{"task"},
+				Type: resource.TypeRack,
+			}}))
+		})
+
+		It("Should list every channel path that names no channel", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			for _, name := range []string{"valve_1", "valve_2"} {
+				t := task.Task{
+					Name:    "Read " + name,
+					Type:    "modbus_read",
+					Project: &p.Key,
+					Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+						"key":     "valve",
+						"type":    "coil",
+						"address": 1,
+						"channel": createChannel(ctx, c, name),
+					}}},
+				}
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Task.NewWriter(tx).Create(ctx, &t)
+				})
+			}
+			next := openCore(ctx)
+			Expect(create(
+				ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`no channel is at "valve_1", "valve_2"`,
+				)),
+			))
+			var projects []project.Project
+			Expect(next.Project.NewRetrieve().Entries(&projects).Exec(ctx, next.db)).
+				To(Succeed())
+			Expect(projects).ToNot(ContainElement(HaveField("Name", "Stand 3")))
+		})
+
+		It("Should leave out a tab with a record of another project, and tell it",
+			func(ctx SpecContext) {
+				lab := c.createProject(ctx, "Lab")
+				p := c.createProject(ctx, "Stand 3")
+				red := c.createColor(ctx, "Alarm red", nil, nil)
+				bench := createPlot(ctx, "Bench", lab.Key, nil, red.Key)
+				key := uuid.New()
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Panel.NewWriter(tx).Create(ctx, &panel.Panel{
+						Name:    "Operations",
+						Project: &p.Key,
+						Root: panel.Node{Variant: panel.LeafNode{Tabs: []panel.Tab{
+							{Variant: panel.ResourceTab{
+								Key: key, Resource: bench.ResourceID(),
+							}},
+							{Variant: panel.ViewTab{Key: uuid.New(), Type: "docs"}},
+						}}},
+					})
+				})
+				next := openCore(ctx)
+				made := MustSucceed(create(
+					ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+				))
+				Expect(made.Unmatched).To(ConsistOf(SatisfyAll(
+					HaveField("File", "projects/stand 3/panels/operations.json"),
+					HaveField("Type", resource.TypeLineplot),
+					HaveField("Name", "Bench"),
+				)))
+				Expect(export(ctx, next, made.Project.Key)).To(HaveKeyWithValue(
+					"projects/stand 3/panels/operations.json",
+					SatisfyAll(
+						ContainSubstring("docs"), Not(ContainSubstring(key.String())),
+					),
+				))
+			})
+
+		It("Should name each record that cannot be made", func(ctx SpecContext) {
+			p, red := createStand(ctx)
+			createPlot(ctx, "Flow", p.Key, nil, red.Key)
+			files := export(ctx, c, p.Key)
+			delete(files, "colors/alarms/colors.json")
+			Expect(create(ctx, openCore(ctx), files, session.CopyOptions{
+				Rack: coreRack.ResourceID(),
+			})).Error().To(SatisfyAll(
+				MatchError(ContainSubstring("lineplots/flow.json")),
+				MatchError(ContainSubstring("lineplots/feed system/pressure.json")),
+				MatchError(ContainSubstring(`no color is at "Alarms.Alarm red"`)),
+			))
+		})
+	})
+
+	Describe("ReadProject", func() {
+		var files map[string]string
+		BeforeEach(func(ctx SpecContext) {
+			p, _ := createStand(ctx)
+			files = export(ctx, c, p.Key)
+		})
+		const (
+			plot = "projects/stand 3/lineplots/feed system/pressure.json"
+			root = "projects/stand 3/"
+		)
+
+		It("Should pass over a file that is no part of a tree", func() {
+			files["README.md"] = "# Stand 3"
+			files["projects/stand 3/arc/NOTES.md"] = "Notes"
+			files[".github/workflows/plan.json"] = "{"
+			Expect(copierOf(c).ReadProject(files)).ToNot(BeZero())
+		})
+
+		DescribeTable("Should refuse",
+			func(change func(), message string) {
+				change()
+				Expect(copierOf(c).ReadProject(files)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("files with no format", func() {
+				delete(files, "synnax.json")
+			}, "a tree needs a synnax.json file"),
+			Entry("a newer format", func() {
+				files["synnax.json"] = `{"format": 99}`
+			}, "synnax.json: format: format 99 is newer than this Core"),
+			Entry("no project", func() {
+				maps.DeleteFunc(files, func(at, _ string) bool {
+					return strings.HasPrefix(at, root)
+				})
+			}, "a copy holds one project, and the files hold 0"),
+			Entry("two projects", func() {
+				files["projects/lab/project.json"] = strings.ReplaceAll(
+					files[root+"project.json"], "Stand 3", "Lab",
+				)
+			}, "a copy holds one project, and the files hold 2"),
+			Entry("a project folder with no project file", func() {
+				delete(files, root+"project.json")
+			}, "folder projects/stand 3 has no project.json"),
+			Entry("a project file of another type", func() {
+				files[root+"project.json"] = `{"version":4,"type":"log","name":"A"}`
+			}, `project.json: type: must be "project"`),
+			Entry("a project file at another version", func() {
+				files[root+"project.json"] = `{"version":3,"type":"project","name":"A"}`
+			}, "the file is at version 3"),
+			Entry("a project with no name", func() {
+				files[root+"project.json"] = `{"version":4,"type":"project"}`
+			}, "project.json: name: required"),
+			Entry("a file that is not JSON", func() {
+				files[plot] = "{"
+			}, plot+": file: invalid file"),
+			Entry("a record with no name", func() {
+				files[plot] = strings.Replace(files[plot], `"name":"Pressure",`, "", 1)
+			}, plot+": name: required"),
+			Entry("a file in the folder of another type", func() {
+				files[root+"logs/pressure.json"] = files[plot]
+			}, "folder logs holds files of type log, and this file is a lineplot"),
+			Entry("a folder that no tree has", func() {
+				files[root+"plots/pressure.json"] = files[plot]
+			}, "plots/pressure.json: a tree has no such file or folder"),
+			Entry("a name for the folder of a type", func() {
+				files[root+"lineplots/folder.json"] = `{"name":"Plots"}`
+			}, "only a folder of records can have a name"),
+			Entry("a folder with an empty name", func() {
+				files[root+"lineplots/feed system/folder.json"] = `{}`
+			}, "folder.json: name: required"),
+			Entry("the text of an Arc with no file beside it", func() {
+				delete(files, root+"arc/feed/interlock.json")
+			}, "interlock.arc: needs a .json file beside it"),
+			Entry("two records with one name in a folder", func() {
+				files[root+"lineplots/feed system/other.json"] = files[plot]
+			}, `holds a lineplot with the name "Pressure" in the same folder`),
+			Entry("a global record that no copy brings", func() {
+				files["lineplots/pressure.json"] = files[plot]
+			}, "a copy holds no lineplot outside the project"),
+			Entry("a record of a type that no project holds", func() {
+				files[root+"labels/hot.json"] = `{"version":1,"type":"label","name":"A"}`
+			}, "a copy holds no label in the project"),
+		)
+
+		It("Should name each wrong file", func() {
+			files[plot] = "{"
+			files[root+"panels/operations.json"] = "{"
+			Expect(copierOf(c).ReadProject(files)).Error().To(SatisfyAll(
+				MatchError(ContainSubstring(plot)),
+				MatchError(ContainSubstring("panels/operations.json")),
+			))
+		})
+	})
+})
