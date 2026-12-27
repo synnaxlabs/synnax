@@ -449,9 +449,9 @@ var _ = Describe("Session", func() {
 			},
 		}
 		private, public := testutil.NewKeyPair()
+		repository := MustSucceed(url.Parse("ssh://git@git.example.com/fridge/rig.git"))
 		connect := func() error {
-			_, err := host.OpenSSH(ctx,
-				MustSucceed(url.Parse("ssh://git@git.example.com/fridge/rig.git")),
+			_, err := host.OpenSSH(ctx, repository,
 				host.Key{Private: private, Host: public}, patience)
 			return err
 		}
