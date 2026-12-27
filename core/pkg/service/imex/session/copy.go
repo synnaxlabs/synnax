@@ -268,8 +268,7 @@ type ProjectFiles struct {
 // ReadProject reads files, the files of a tree with one project, by their paths from
 // its root. The tree has no global record of another type than those that a copy
 // carries. ReadProject returns a validation error that names every file that it cannot
-// read. It does not look at the links or the fields of a
-// record.
+// read. It does not look at the links or the fields of a record.
 func (c *Copier) ReadProject(files map[string]string) (ProjectFiles, error) {
 	if _, ok := files[imex.FormatFilename]; !ok {
 		return ProjectFiles{}, errors.Wrapf(
