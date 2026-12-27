@@ -75,5 +75,5 @@ func breakRead(ctx context.Context, db *cesium.DB) ([]int64, error) {
 
 func breakSegments(fs xfs.FS) []string {
 	GinkgoHelper()
-	return segFiles(fs, breakData)
+	return segments(fs, breakData)
 }

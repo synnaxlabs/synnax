@@ -11,12 +11,12 @@ package cesium_test
 
 import (
 	"fmt"
-	"path"
 	"sync"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 )
 
@@ -96,79 +96,14 @@ func (m *createImager) take(step string) {
 	}
 }
 
-// stepTaker takes a crash image of a disk at a step.
-type stepTaker interface{ take(step string) }
-
-// stepFS calls its imager after each change to the disk, in each directory.
-type stepFS struct {
-	xfs.FS
-	m   stepTaker
-	dir string
-}
-
-func (f stepFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	f.m.take("make of " + path.Join(f.dir, name))
-	if err != nil {
-		return nil, err
-	}
-	return stepFS{FS: sub, m: f.m, dir: path.Join(f.dir, name)}, nil
-}
-
-func (f stepFS) Open(name string, flag int) (xfs.File, error) {
-	full := path.Join(f.dir, name)
-	file, err := f.FS.Open(name, flag)
-	f.m.take("open of " + full)
-	if err != nil {
-		return nil, err
-	}
-	return stepFile{File: file, m: f.m, name: full}, nil
-}
-
-func (f stepFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	f.m.take("remove of " + path.Join(f.dir, name))
-	return err
-}
-
-func (f stepFS) Rename(from, to string) error {
-	err := f.FS.Rename(from, to)
-	f.m.take("rename of " + path.Join(f.dir, from))
-	return err
-}
-
-func (f stepFS) SyncDir(name string) error {
-	err := f.FS.SyncDir(name)
-	f.m.take("sync of the directory " + path.Join(f.dir, name))
-	return err
-}
-
-type stepFile struct {
-	xfs.File
-	m    stepTaker
-	name string
-}
-
-func (f stepFile) Write(p []byte) (int, error) {
-	n, err := f.File.Write(p)
-	f.m.take("write of " + f.name)
-	return n, err
-}
-
-func (f stepFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	f.m.take("write of " + f.name)
-	return n, err
-}
-
-func (f stepFile) Truncate(size int64) error {
-	err := f.File.Truncate(size)
-	f.m.take("truncate of " + f.name)
-	return err
-}
-
-func (f stepFile) Sync() error {
-	err := f.File.Sync()
-	f.m.take("sync of " + f.name)
-	return err
+// afterSteps returns disk with a rule that calls take after each change, with the name
+// of the change.
+func afterSteps(disk xfs.FS, take func(step string)) *fstestutil.Interceptor {
+	steps := fstestutil.Intercept(disk)
+	steps.Add(fstestutil.Changes, func(c *fstestutil.Call, next func() error) error {
+		err := next()
+		take(string(c.Op) + " of " + c.Path)
+		return err
+	})
+	return steps
 }

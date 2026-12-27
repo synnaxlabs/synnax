@@ -20,7 +20,6 @@
     "close_order_check_test.go": 20.4,
     "close_read_break_test.go": 0.3,
     "close_reap_check_test.go": 0.5,
-    "close_seal_check_test.go": 0.2,
     "commit_close_check_test.go": 0.1,
     "commit_gate_check_test.go": 2.3,
     "compact_crash_check_test.go": 116.6,
