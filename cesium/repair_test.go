@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -40,6 +41,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -933,6 +935,56 @@ var _ = Describe("Repair", func() {
 		},
 		Entry("in one block", 2, 2, 2, 2, 1),
 		Entry("over the ends of blocks", 2, 9000, 600, 600, 600),
+	)
+
+	// Each entry gives the offsets of the log at which only the first read is bad, from
+	// the offsets of its valid frames and the offset of its bad one.
+	DescribeTable("Should repair the same when the first read of a log is bad",
+		func(ctx SpecContext, misread func(frames []int64, bad int64) []int64) {
+			write(ctx, stretch(10, 3), stretch(13, 2), stretch(15, 1), stretch(16, 2))
+			// The next valid frame is more than a block after the start of the bad one.
+			// The search for the end of the bad one is then the first to read it again.
+			breakBetween(1, 2)
+			var want cesium.Report
+			MustSucceed(repair(ctx, func(r cesium.Report) bool {
+				want = r
+				return false
+			}))
+			Expect(want.BadFrames).To(HaveLen(1))
+			offsets, _, _ := frames()
+			disk := Intercept(fs)
+			fs = disk
+			// The option before this one reads the header for the identity.
+			capped = []cesium.Option{lateOption(func() cesium.Option {
+				for _, at := range misread(offsets, int64(want.BadFrames[0].Offset)) {
+					disk.Add(badRead(log.Name(1), at, flipByte))
+				}
+				return cesium.WithLogFileSize(minLogFileSize)
+			})}
+			rep := MustSucceed(repair(ctx, func(r cesium.Report) bool {
+				Expect(r).To(Equal(want))
+				return true
+			}))
+			Expect(rep.Repaired).To(BeTrue())
+			capped = nil
+			expectRead(ctx, seconds(numbers(10, 8)...), numbers(10, 8))
+		},
+		Entry("in both copies of its header", func([]int64, int64) []int64 {
+			return []int64{0, log.HeaderCopy}
+		}),
+		// A repair that does not read the frame again never ends.
+		Entry("in a frame before the bad one", SpecTimeout(time.Minute), func(
+			frames []int64,
+			_ int64,
+		) []int64 {
+			return frames[:1]
+		}),
+		Entry("in each frame after the bad one", func(
+			frames []int64,
+			bad int64,
+		) []int64 {
+			return slices.DeleteFunc(frames, func(at int64) bool { return at < bad })
+		}),
 	)
 
 	It("Should rebuild a lost commit of a variable-density channel by the lengths of "+
@@ -5334,6 +5386,43 @@ var _ = Describe("Repair", func() {
 			))
 			expectRead(ctx, seconds(10, 11, 30, 31), []int64{10, 11, 30, 31})
 		})
+
+		// The first bad reads of the log give zeros for its header, and each later read
+		// fails.
+		DescribeTable("Should refuse, and write nothing, when a read of a log fails",
+			func(ctx SpecContext, g uint64, bad int64) {
+				loseMiddle(ctx)
+				before := snapshotFS(fs)
+				disk := Intercept(fs)
+				fs = disk
+				var reads atomic.Int64
+				// The option before this one reads the header for the identity.
+				capped = []cesium.Option{lateOption(func() cesium.Option {
+					disk.Add(
+						readsOf(log.Name(g)),
+						func(c *Call, next func() error) error {
+							if reads.Add(1) > bad {
+								return ErrFault
+							}
+							err := next()
+							clear(c.Data[:min(len(c.Data), log.FramesStart)])
+							return err
+						},
+					)
+					return cesium.WithLogFileSize(minLogFileSize)
+				})}
+				Expect(repair(ctx, func(cesium.Report) bool {
+					Fail("confirm called after a failed read")
+					return false
+				})).Error().To(MatchError(ErrFault))
+				Expect(reads.Load()).To(Equal(bad + 1))
+				Expect(snapshotFS(disk.FS)).To(Equal(before))
+			},
+			Entry("the log of the head", uint64(1), int64(0)),
+			Entry("the log of the head, after a bad read", uint64(1), int64(1)),
+			Entry("the log after a lost one", uint64(3), int64(0)),
+			Entry("the log after a lost one, after a bad read", uint64(3), int64(1)),
+		)
 
 		// zero writes zeros over n bytes at off of log g.
 		zero := func(g uint64, off, n int64) {
