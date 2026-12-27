@@ -336,8 +336,8 @@ var _ = Describe("Conn", func() {
 			})
 		}
 		writers.Wait()
-		// 256 KiB of data, and room for the heads and the beats of both ways.
-		Expect(l.most.Load()).To(BeNumerically("<", 272<<10))
+		// 128 KiB of data, and room for the heads and the beats of both ways.
+		Expect(l.most.Load()).To(BeNumerically("<", 144<<10))
 	})
 
 	It("Should hand over no byte that waited while the host slept", func(

@@ -38,7 +38,7 @@ const (
 	beatInterval = 50 * time.Millisecond
 	// maxTransit is the most data that a Conn sends before the other Core proves that
 	// it took some. Data that waits on a full line ages like data on a cut one.
-	maxTransit = 256 << 10
+	maxTransit = 128 << 10
 	// maxFrame is the most data in one frame.
 	maxFrame = 32 << 10
 	// headSize is the size of the kind and the length in front of each frame.
