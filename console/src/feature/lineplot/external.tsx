@@ -40,10 +40,10 @@ const TAB = {
   ),
   restore: async ({ client, project, resource }) => {
     const corpse = query.requireCorpse(
-      client.lineplots.watch(resource.key).getCached(),
+      client.linePlots.watch(resource.key).getCached(),
     );
     // A restored record comes back in the project, as its group may be gone.
-    await client.lineplots.create(
+    await client.linePlots.create(
       {
         ...corpse,
         project,
@@ -53,7 +53,7 @@ const TAB = {
     );
   },
   retrieveProject: async ({ client, key }) =>
-    (await client.lineplots.retrieve({ key })).project,
+    (await client.linePlots.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
   gestures: ({ state, key }) =>

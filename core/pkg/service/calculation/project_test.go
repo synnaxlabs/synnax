@@ -150,7 +150,7 @@ var _ = Describe("Calculations in projects", func() {
 		}),
 	)
 
-	It("Should refuse a Core-wide calculation that reads a channel of a project", func(
+	It("Should refuse a global calculation that reads a channel of a project", func(
 		ctx SpecContext,
 	) {
 		Expect(createOutput(

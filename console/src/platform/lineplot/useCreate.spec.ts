@@ -25,7 +25,7 @@ const client: Synnax = createTestClient();
 
 describeUseCreate("lineplot useCreate", {
   useCreate: LinePlot.useCreate,
-  retrieve: async (client, key) => await client.lineplots.retrieve(key),
+  retrieve: async (client, key) => await client.linePlots.retrieve(key),
   resourceID: lineplot.resourceID,
   defaultName: "Line plot",
 });

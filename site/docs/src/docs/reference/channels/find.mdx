@@ -116,12 +116,12 @@ long-running programs because a rename does not change the key.
 
 Two [projects](/reference/channels#channels-in-a-project) can each have a channel at the
 same path. To choose one, pass `project`: the key of the project, its name, or the
-project itself. The path then finds a channel of that project or a Core-wide channel.
-With no `project`, a path that several projects hold fails with a `MultipleFoundError`
-that names those projects. A key needs no project.
+project itself. The path then finds a channel of that project or a global channel. With
+no `project`, a path that several projects hold fails with a `MultipleFoundError` that
+names those projects. A key needs no project.
 
 To get all the channels that belong to a project, pass its key as `projects`. This
-leaves out the Core-wide channels.
+leaves out the global channels.
 
 <Client.Tabs
   unavailable={{

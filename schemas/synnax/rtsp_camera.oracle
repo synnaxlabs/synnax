@@ -145,7 +145,7 @@ Camera struct {
     }
     project   project.Key?  {
         @doc value     """
-            is the project that holds the camera. Absent when the camera is Core-wide.
+            is the project that holds the camera. Absent when the camera is global.
         """
         @patch
         @ref kind      place

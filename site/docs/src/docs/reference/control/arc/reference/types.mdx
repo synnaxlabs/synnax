@@ -120,7 +120,7 @@ name with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works i
 place that a channel name works. A path that no channel has fails with `E4011`:
 `stand.pt_02 does not exist`. An automation in a
 [project](/reference/channels#channels-in-a-project) finds the channels of that project
-and the Core-wide channels. A Core-wide automation finds only Core-wide channels.
+and the global channels. A global automation finds only global channels.
 
 A dotted name that a call follows, such as `math.avg()`, is always a module member. A
 dotted name that is both a member of an imported module and the path of a channel, such

@@ -164,7 +164,7 @@ class Client:
             output.
         :param project: The project to create the new output at the top of. The
             expression reads paths in it. With neither a project nor a group, the output
-            is Core-wide. Pass it only with ``name``.
+            is global. Pass it only with ``name``.
         :returns: The created calculation, or a list in input order for a sequence.
         :raises ValidationError: If an input gives both or neither of ``output`` and
             ``name``, if ``group``, ``description``, or ``project`` is given with

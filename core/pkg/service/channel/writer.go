@@ -76,7 +76,7 @@ type CreateOption func(*createOptions)
 // RetrieveIfNameExists returns a CreateOption that, when a channel with the same name
 // in the same folder already exists, populates the provided channel from the existing
 // record instead of returning an error. A channel with no group matches a channel at
-// the top of its project, or at the Core-wide top when it names none. A provided
+// the top of its project, or at the top of Global when it names none. A provided
 // channel whose key holds a stored channel of the same name takes that channel, in any
 // folder.
 func RetrieveIfNameExists() CreateOption {
@@ -84,8 +84,7 @@ func RetrieveIfNameExists() CreateOption {
 }
 
 // SetGroup applies a set of the group to each channel with keys, moving it into g, or
-// for nil out of its group to the top of its project, or of the Core-wide part when it
-// has none.
+// for nil out of its group to the top of its project, or of Global when it has none.
 func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 	act := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
 	for _, k := range keys {
@@ -99,9 +98,9 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 // Apply applies the actions to the channel with the given key and attaches them to the
 // transaction of w, with any actions it computes, which it returns. A rename writes
 // only the channel record. A move into a group also moves the channel into the project
-// of the group, or out of its project when the group is Core-wide, whatever project
-// acts name. A move into another project moves it out of its group. Apply returns an
-// error wrapping validate.ErrValidation for an invalid action or result, and
+// of the group, or out of its project when the group is global, whatever project acts
+// name. A move into another project moves it out of its group. Apply returns an error
+// wrapping validate.ErrValidation for an invalid action or result, and
 // query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var prev Channel
@@ -256,9 +255,8 @@ func (s *Service) Place(
 	return next, added, nil
 }
 
-// setProject moves channels, as the store holds them, into p, or makes them Core-wide
-// when p is nil, and attaches the action of each. The caller passes no built-in
-// channel.
+// setProject moves channels, as the store holds them, into p, or makes them global when
+// p is nil, and attaches the action of each. The caller passes no built-in channel.
 func (w Writer) setProject(
 	ctx context.Context,
 	p *project.Key,
@@ -781,13 +779,19 @@ func (w Writer) allocateAndWrite(
 		// sits at one position.
 		return nameTaken(err, siblings(channels))
 	}
+	w.recordCreated(externalCreatedKeys, slices.ContainsFunc(toCreate, recordsClock))
+	return nil
+}
+
+// recordCreated keeps keys in the external non-virtual set when the transaction
+// commits. When madeClock is true, it then gives storage the recorded clocks.
+func (w Writer) recordCreated(keys Keys, madeClock bool) {
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Insert(externalCreatedKeys...)
+		w.svc.mu.externalNonVirtualSet.Insert(keys...)
 		w.svc.mu.Unlock()
 		return nil
 	})
-	madeClock := slices.ContainsFunc(toCreate, recordsClock)
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
 			if madeClock {
@@ -796,10 +800,9 @@ func (w Writer) allocateAndWrite(
 			return
 		}
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
+		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
 	})
-	return nil
 }
 
 // refuseTakenNames refuses a channel at newIndices in channels whose name a channel or
@@ -869,7 +872,7 @@ func validateRepeatedNames(places []group.Sibling) error {
 }
 
 // placeOf returns the place of c: its name in its folder, or with no folder at the top
-// of its project, or of the Core-wide part when it has no project.
+// of its project, or of Global when it has no project.
 func placeOf(c Channel) group.Sibling {
 	s := group.Sibling{Name: c.Name}
 	switch {
@@ -918,24 +921,8 @@ func (w Writer) delete(
 	if err := w.svc.CheckOwedTimes(keys...); err != nil {
 		return err
 	}
-	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
-	if planned != nil {
-		del = del.Planned(*planned)
-	}
-	var (
-		claimed      Keys
-		droppedClock bool
-	)
-	if err := del.
-		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		Guard(func(_ gorp.Context, c *Channel) error {
-			if !c.Key().Free() {
-				claimed = append(claimed, c.Key())
-			}
-			droppedClock = droppedClock || recordsClock(*c)
-			return nil
-		}).
-		Exec(ctx, w.tx); err != nil {
+	claimed, droppedClock, err := w.deleteRecords(ctx, keys, planned)
+	if err != nil {
 		return err
 	}
 	if err := w.clearLimitStatus(ctx); err != nil {
@@ -976,6 +963,32 @@ func (w Writer) delete(
 		}
 	})
 	return nil
+}
+
+// deleteRecords deletes the records of keys. It returns the keys that are not free,
+// whose storage the delete must claim, and whether one of the channels records a clock.
+func (w Writer) deleteRecords(
+	ctx context.Context,
+	keys Keys,
+	planned *gorp.DeleteEffects,
+) (claimed Keys, droppedClock bool, err error) {
+	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
+	if planned != nil {
+		del = del.Planned(*planned)
+	}
+	if err = del.
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		Guard(func(_ gorp.Context, c *Channel) error {
+			if !c.Key().Free() {
+				claimed = append(claimed, c.Key())
+			}
+			droppedClock = droppedClock || recordsClock(*c)
+			return nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return nil, false, err
+	}
+	return claimed, droppedClock, nil
 }
 
 // rename renames the channels with keys to names, which must be in NFC.

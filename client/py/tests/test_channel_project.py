@@ -38,7 +38,7 @@ def create_at(
     client: sy.Synnax, folder: str, project: sy.project.Project | None = None
 ) -> sy.Channel:
     """Creates a channel named pt_01 in a new folder, at the top of the project or of
-    the Core-wide part.
+    Global.
     """
     g = client.groups.create(
         folder,
@@ -117,6 +117,9 @@ class TestChannelProject:
         client.write(start, data.name, 1.5, time=[start], project=project)
         tr = sy.TimeRange(start, start + sy.TimeSpan.SECOND)
         assert client.read(tr, data.name, project=project).to_numpy().tolist() == [1.5]
+        usage = client.disk_usage(data.name, project=project)
+        assert [u.key for u in usage.channels] == [data.key]
+        assert client.preview_delete(data.name, tr, project=project).size > 0
         client.delete(data.name, tr, project=project)
         assert len(client.read(tr, data.name, project=project)) == 0
 
@@ -148,6 +151,8 @@ class TestChannelProject:
             lambda c, p: c.read_latest(p, project=MISSING),
             lambda c, p: c.times_with_data(TR, p, project=MISSING),
             lambda c, p: c.delete(p, TR, project=MISSING),
+            lambda c, p: c.preview_delete(p, TR, project=MISSING),
+            lambda c, p: c.disk_usage(p, project=MISSING),
             lambda c, p: c.control.acquire("", read=p, write=None, project=MISSING),
             lambda c, p: c.control.acquire("", read=None, write=p, project=MISSING),
             lambda c, p: c.control.retrieve(name=p, project=MISSING),
@@ -166,6 +171,8 @@ class TestChannelProject:
             "read_latest",
             "times_with_data",
             "delete_samples",
+            "preview_delete",
+            "disk_usage",
             "acquire_read",
             "acquire_write",
             "control_state",
@@ -207,34 +214,34 @@ class TestChannelProject:
 
 @pytest.mark.channel
 class TestChannelsOfTwoProjects:
-    """Tests of the channels of two projects and of the Core-wide part."""
+    """Tests of the channels of two projects and of Global."""
 
     def test_find_three_channels(self, client: sy.Synnax) -> None:
         """Should find a different channel at one path in each project, and at a
-        Core-wide path.
+        global path.
         """
         pressure, facility = random_name(), random_name()
         stands = [
             client.projects.create(name=f"stand_{n}_{random_name()}") for n in (3, 4)
         ]
         in_3, in_4 = (create_at(client, pressure, stand) for stand in stands)
-        core_wide = create_at(client, facility)
+        in_global = create_at(client, facility)
         path = f"{pressure}.pt_01"
         found = [
             client.channels.retrieve(path, project=stands[0]),
             client.channels.retrieve(path, project=stands[1]),
             client.channels.retrieve(f"{facility}.pt_01"),
         ]
-        assert [ch.key for ch in found] == [in_3.key, in_4.key, core_wide.key]
+        assert [ch.key for ch in found] == [in_3.key, in_4.key, in_global.key]
         assert len({ch.key for ch in found}) == 3
         assert [ch.project for ch in found] == [stands[0].key, stands[1].key, None]
         with pytest.raises(sy.MultipleFoundError):
             client.channels.retrieve(path)
 
-    def test_refuse_a_core_wide_folder(
+    def test_refuse_a_global_folder(
         self, client: sy.Synnax, project: sy.project.Project
     ) -> None:
-        """Should refuse a Core-wide folder of a name that a folder in a project has,
+        """Should refuse a global folder of a name that a folder in a project has,
         and name the project.
         """
         folder = random_name()

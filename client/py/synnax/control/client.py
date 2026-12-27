@@ -84,8 +84,8 @@ class Client:
         :param keys: Read the state of several channels by key.
         :param names: Read the state of several channels by name.
         :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Core-wide
-            part. Without it, a name that several projects hold fails with a
+            the project. A name starts at the top of the project or of the Global tier.
+            Without it, a name that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :returns: A single state, or None when the channel is uncontrolled, if key or
             name is given. Otherwise one state per controlled channel, with
@@ -140,8 +140,8 @@ class Client:
         the same order.
         :param project: The project to read each channel name in, here and in the calls
         of the controller: its key, its name, or the project. A name starts at the top
-        of the project or of the Core-wide part. Without it, a name that several
-        projects hold fails with a MultipleFoundError. A channel key needs no project.
+        of the project or of the Global tier. Without it, a name that several projects
+        hold fails with a MultipleFoundError. A channel key needs no project.
         """
         return Controller(
             name=name,

@@ -105,7 +105,7 @@ func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) e
 	)
 }
 
-// NameProject returns err, an error of SiblingError for a Core-wide name that a project
+// NameProject returns err, an error of SiblingError for a global name that a project
 // holds, with the name of the project in its text. name returns that name, or false to
 // leave the text as it is. NameProject returns any other error unchanged, and calls
 // name for none.

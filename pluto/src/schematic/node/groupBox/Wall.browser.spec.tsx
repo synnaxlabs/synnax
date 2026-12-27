@@ -76,7 +76,7 @@ interface ContainerProps {
 const Container = ({ wall, name = "" }: ContainerProps): ReactElement => (
   <ReactFlowProvider>
     <Haul.Provider>
-      <Node.GroupBox.MembersProvider value={new Map()}>
+      <Node.GroupBox.Parents.Context value={new Map()}>
         <Node.GroupBox.spec.Node
           nodeKey="c"
           selected={false}
@@ -85,7 +85,7 @@ const Container = ({ wall, name = "" }: ContainerProps): ReactElement => (
           onConfigChange={NOOP}
           config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall })}
         />
-      </Node.GroupBox.MembersProvider>
+      </Node.GroupBox.Parents.Context>
     </Haul.Provider>
   </ReactFlowProvider>
 );
@@ -319,10 +319,9 @@ describe("Theme paint", () => {
       },
     ],
   });
-  const NO_VALUES: Node.Custom.StateValues = new Map();
 
   const Painted = (): ReactElement => {
-    const paints = Node.Custom.usePaints(spec, NO_VALUES);
+    const paints = Node.Custom.usePaints(spec, Node.Custom.NO_READINGS);
     return (
       <Node.Primitive.Div>
         <Node.Custom.Drawing spec={spec} paints={paints} />
@@ -416,7 +415,7 @@ describe("Container face", () => {
    * of a tank that the container holds. */
   const LEVEL = [0, 128, 255];
   const AT: xy.XY = { x: 40, y: 30 };
-  const MEMBERS = new Map();
+  const PARENTS = new Map();
   const REGISTRY = { ...diagram.REGISTRY, ...backdrop.REGISTRY };
   const NOOP_VIEWPORT = (): void => {};
 
@@ -472,7 +471,7 @@ describe("Container face", () => {
         <Theming.Provider theme={theme}>
           <Shortcut.Provider bindings={BINDINGS} os="macOS">
             <Haul.Provider>
-              <Node.GroupBox.MembersProvider value={MEMBERS}>
+              <Node.GroupBox.Parents.Context value={PARENTS}>
                 <WallContext value={w}>
                   <div style={{ width: 600, height: 400 }}>
                     <Faced
@@ -492,7 +491,7 @@ describe("Container face", () => {
                     />
                   </div>
                 </WallContext>
-              </Node.GroupBox.MembersProvider>
+              </Node.GroupBox.Parents.Context>
             </Haul.Provider>
           </Shortcut.Provider>
         </Theming.Provider>

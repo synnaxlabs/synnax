@@ -118,7 +118,7 @@ type Channel struct {
 	// calculation is the key of the calculation that writes the channel. It is set only
 	// when the caller can retrieve the calculation.
 	Calculation *string `protobuf:"bytes,15,opt,name=calculation,proto3,oneof" json:"calculation,omitempty"`
-	// project is the project that holds the channel. Absent when Core-wide.
+	// project is the project that holds the channel. Absent when global.
 	Project       *string `protobuf:"bytes,16,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -372,8 +372,8 @@ type RetrieveRequest struct {
 	// include_path includes the path of each record.
 	IncludePath bool `protobuf:"varint,7,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
 	// project is the project to read each path of the where in, and each name of a strict
-	// where: from the top of the project and of the Core-wide part. An absent project
-	// reads them in every project. A project that does not exist fails as not found.
+	// where: from the top of the project and of the Global tier. An absent project reads
+	// them in every project. A project that does not exist fails as not found.
 	Project *string `protobuf:"bytes,8,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	// strict looks up each key, name, and path of the where as the Core does: a name is
 	// the channel of that name at the top level, and a missing one fails as not found. A

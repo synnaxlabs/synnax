@@ -19,7 +19,7 @@ import (
 )
 
 // BenchmarkMoveGroupIntoProject measures the move of a group with 10,000 channels into
-// a project and back to the Core-wide part.
+// a project and back to Global.
 func BenchmarkMoveGroupIntoProject(b *testing.B) {
 	const count = 10_000
 	env := newBenchEnv(b, 1)

@@ -76,7 +76,7 @@ Chassis struct {
     project       project.Key? {
         @cpp omit
         @doc value     """
-            is the project that holds the chassis. Absent when the chassis is Core-wide.
+            is the project that holds the chassis. Absent when the chassis is global.
         """
         @patch
         @pb omit

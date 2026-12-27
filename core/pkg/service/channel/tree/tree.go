@@ -369,7 +369,7 @@ func (s *Service) check(
 
 // recordPlaces returns the current project and path of each of records, each a channel
 // or a channel folder, as snap sees them, in the order of impact.SortedRecords. A
-// record of the Core-wide part has the zero project.
+// record of Global has the zero project.
 func (s *Service) recordPlaces(
 	ctx context.Context,
 	snap gorp.Snapshot,

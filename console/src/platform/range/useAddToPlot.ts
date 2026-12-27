@@ -24,7 +24,7 @@ export const useAddToPlot = (): ((
   return (plot, ranges) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      await client.lineplots.dispatch(
+      await client.linePlots.dispatch(
         plot,
         ranges.map((key) => lineplot.addRange({ range: { variant: "key", key } })),
       );

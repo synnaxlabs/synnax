@@ -31,8 +31,8 @@ import (
 // New returns a resolver that maps the channels of channels to Arc symbols by path,
 // name, or key, for analyzing and compiling Arc expressions such as calculations. It
 // looks up channels in snap, as the text of a record of reader names them: a name or a
-// path starts at the top of the project reader or of the Core-wide part, or of the
-// Core-wide part alone when reader is nil. A key finds a channel of any project.
+// path starts at the top of the project reader or of Global, or of Global alone when
+// reader is nil. A key finds a channel of any project.
 func New(
 	channels *channel.Service,
 	snap gorp.Snapshot,
@@ -45,8 +45,8 @@ func New(
 type Text struct {
 	// Source is the Arc text.
 	Source string
-	// Project is the project whose channels Source can name beside the Core-wide ones,
-	// or nil for a Core-wide record.
+	// Project is the project whose channels Source can name beside the global ones, or
+	// nil for a global record.
 	Project *project.Key
 	// Output is the channel whose project the record takes, such as the output of a
 	// calculation, or zero for a record that holds its own.
@@ -91,8 +91,7 @@ func NewSubject(
 type symbolResolver struct {
 	channels *channel.Service
 	snap     gorp.Snapshot
-	// reader is the project of the record that holds the text, or nil for a Core-wide
-	// one.
+	// reader is the project of the record that holds the text, or nil for a global one.
 	reader *project.Key
 	// access returns a check of whether the subject of the resolver can retrieve a
 	// record, or is nil when the resolver sees every channel and folder.

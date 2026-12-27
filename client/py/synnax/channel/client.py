@@ -93,7 +93,7 @@ class Channel(Payload):
             joined by '.', set only when a retrieve asks for it.
         :param description: Free text that says what the channel holds, at most 1,024
             characters.
-        :param project: The project that holds the channel, or None when Core-wide.
+        :param project: The project that holds the channel, or None when global.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -306,8 +306,8 @@ class Client:
         :param group: The group to create the channel in, if any.
         :param description: Free text that says what the channel holds.
         :param project: The project to create the channel at the top of. With neither a
-            project nor a group, the channel is Core-wide. A channel in a group is in
-            the project of the group.
+            project nor a group, the channel is global. A channel in a group is in the
+            project of the group.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
         channel with the same name at the same place, if one exists.
         :returns: The created channel.
@@ -580,7 +580,7 @@ class Client:
         :param include_path: Attaches each channel's path. A channel gets None when the
             subject cannot retrieve every folder on its path.
         :param project: The project to read each path in: its key, its name, or the
-            project. A path starts at the top of the project or of the Core-wide part.
+            project. A path starts at the top of the project or of the Global tier.
             Without it, a path that several projects hold fails when it names one
             channel or an item of a list, and a filter returns the channel of each
             project. A channel key needs no project.

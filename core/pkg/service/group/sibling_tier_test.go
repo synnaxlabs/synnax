@@ -247,12 +247,8 @@ var _ = Describe("Siblings of two tiers", func() {
 			n, ok := names[key]
 			return n, ok
 		}
-		unnamed := func(uuid.UUID) (string, bool) {
-			Fail("asked for the name of a project")
-			return "", false
-		}
 
-		It("Should name the project that holds a Core-wide name", func(
+		It("Should name the project that holds a global name", func(
 			ctx SpecContext,
 		) {
 			store(ctx, stand3, "pressure")
@@ -294,6 +290,11 @@ var _ = Describe("Siblings of two tiers", func() {
 		})
 
 		It("Should return any other error unchanged", func(ctx SpecContext) {
+			asked := false
+			unnamed := func(uuid.UUID) (string, bool) {
+				asked = true
+				return "", false
+			}
 			Expect(group.NameProject(nil, unnamed)).To(Succeed())
 			Expect(group.NameProject(validate.ErrValidation, unnamed)).
 				To(Equal(validate.ErrValidation))
@@ -306,6 +307,7 @@ var _ = Describe("Siblings of two tiers", func() {
 			})
 			Expect(err).To(MatchError(inGlobal))
 			Expect(group.NameProject(err, unnamed)).To(Equal(err))
+			Expect(asked).To(BeFalse())
 		})
 	})
 

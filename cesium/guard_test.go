@@ -110,7 +110,15 @@ var _ = Describe("Skip guard", func() {
 		Entry("Read", func(ctx context.Context) {
 			MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
 		}),
-		Entry("Metrics", func(context.Context) { db.Metrics() }),
+		Entry("DiskSize", func(ctx context.Context) { MustSucceed(db.DiskSize(ctx)) }),
+		Entry("DiskUsage", func(ctx context.Context) {
+			MustSucceed(db.DiskUsage(ctx, []cesium.ChannelKey{index}))
+		}),
+		Entry("PreviewDelete", func(ctx context.Context) {
+			MustSucceed(
+				db.PreviewDelete(ctx, []cesium.ChannelKey{index}, nil, nil, nil),
+			)
+		}),
 		Entry("Run", func(ctx context.Context) {
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()

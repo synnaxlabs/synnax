@@ -204,7 +204,7 @@ class Payload(BaseModel):
         description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
-        project: Is the project that holds the channel. Absent when Core-wide.
+        project: Is the project that holds the channel. Absent when global.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -238,9 +238,9 @@ class RetrieveRequest(BaseModel):
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
         project: Is the project to read each path of the where in, and each name of a
-            strict where: from the top of the project and of the Core-wide part. An
-            absent project reads them in every project. A project that does not exist
-            fails as not found.
+            strict where: from the top of the project and of the Global tier. An absent
+            project reads them in every project. A project that does not exist fails as
+            not found.
         strict: Looks up each key, name, and path of the where as the Core does: a name
             is the channel of that name at the top level, and a missing one fails as not
             found. A strict where holds only key, name, and path matches, at the top

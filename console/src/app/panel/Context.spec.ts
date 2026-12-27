@@ -43,7 +43,7 @@ interface OwnedCase {
 }
 
 const OWNED: OwnedCase[] = [
-  { type: "lineplot", create: async (r) => await client.lineplots.create(r) },
+  { type: "lineplot", create: async (r) => await client.linePlots.create(r) },
   { type: "schematic", create: async (r) => await client.schematics.create(r) },
   { type: "table", create: async (r) => await client.tables.create(r) },
   { type: "log", create: async (r) => await client.logs.create(r) },

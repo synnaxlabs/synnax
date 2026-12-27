@@ -78,10 +78,9 @@ func (s *Service) Rename(key channel.Key, name string, edits ...channel.Action) 
 }
 
 // Move returns the move of the channels keys to the channel folder to, or for nil to
-// the top of the project that holds each, or of the Core-wide part. A folder that is
-// not a channel folder fails with a validation error. A channel whose new path holds a
-// channel that the plan does not delete fails the move, as channel.Writer.SetGroup
-// does.
+// the top of the project that holds each, or of Global. A folder that is not a channel
+// folder fails with a validation error. A channel whose new path holds a channel that
+// the plan does not delete fails the move, as channel.Writer.SetGroup does.
 func (s *Service) Move(keys []channel.Key, to *group.Key) Edit {
 	moves := make(map[channel.Key]*group.Key, len(keys))
 	for _, k := range keys {
@@ -151,11 +150,11 @@ func (s *Service) RenameGroup(key group.Key, name string) Edit {
 }
 
 // MoveGroups returns the move of the channel folders groups into the channel folder
-// parent, or for nil to the top of the project that holds each, or of the Core-wide
-// part. A group or a parent that is not a channel folder fails with a validation error.
-// A name that a sibling holds, or a move into a folder below itself, fails, as
-// group.Writer.SetParent does. Its token holds the parent apart from the groups, so a
-// move of a folder into a folder and a move of both to the top differ.
+// parent, or for nil to the top of the project that holds each, or of Global. A group
+// or a parent that is not a channel folder fails with a validation error. A name that a
+// sibling holds, or a move into a folder below itself, fails, as group.Writer.SetParent
+// does. Its token holds the parent apart from the groups, so a move of a folder into a
+// folder and a move of both to the top differ.
 func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 	var value string
 	if parent != nil {

@@ -95,7 +95,7 @@ type MoveChannelsChange struct {
 	// Channels are the channels to move.
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
 	// Group is the channel folder to move the channels to. Absent moves each to the top
-	// of the project that holds it, or of the Core-wide part.
+	// of the project that holds it, or of the Global tier.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
@@ -133,7 +133,7 @@ type MoveGroupsChange struct {
 	// Groups are the channel folders to move.
 	Groups []group.Key `json:"groups" msgpack:"groups"`
 	// Parent is the channel folder to move the folders into. Absent moves each to the
-	// top of the project that holds it, or of the Core-wide part.
+	// top of the project that holds it, or of the Global tier.
 	Parent *group.Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
 }
 

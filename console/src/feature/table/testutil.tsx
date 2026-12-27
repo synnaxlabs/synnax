@@ -114,21 +114,28 @@ export const createPreloadedState = (
 
 const stubStateZ = z.looseObject({});
 
-class TableStub extends aether.Composite<typeof stubStateZ> {
+class CompositeStub extends aether.Composite<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-class CellStub extends aether.Leaf<typeof stubStateZ> {
+class LeafStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-// The published ether entry does not export the workers that cells draw through.
-const CELL_WORKERS = ["value", "StringValue", "StateIndicator", "Button", "Setpoint"];
+// The published ether entry exports no worker that the content of a cell draws through.
+const CONTENT_WORKERS = [
+  "value",
+  "StringValue",
+  "StateIndicator",
+  "Button",
+  "Setpoint",
+];
 
 /** Stands in for the workers of a table and its cells, which draw nothing in a spec. */
 export const STUB_REGISTRY: aether.ComponentRegistry = {
-  Table: TableStub,
-  ...Object.fromEntries(CELL_WORKERS.map((type) => [type, CellStub])),
+  Table: CompositeStub,
+  TableCell: CompositeStub,
+  ...Object.fromEntries(CONTENT_WORKERS.map((type) => [type, LeafStub])),
 };
 
 export interface RenderTableOptions {

@@ -1062,7 +1062,7 @@ var _ = Describe("Projects", func() {
 		Expect(wide.Unresolved).To(ConsistOf("total"))
 	})
 
-	It("Should read from a project a Core-wide output that is not stored yet", func(
+	It("Should read from a project a global output that is not stored yet", func(
 		ctx SpecContext,
 	) {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)

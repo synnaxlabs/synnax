@@ -14,7 +14,9 @@ import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import { draw, find, MEDIUM, renderOnPipe } from "@/schematic/node/symboltest";
+import { Flowmeters } from "@/schematic/node/flowmeters";
+import { asNode, draw, drawWalls, find, MEDIUM } from "@/schematic/node/symboltest";
+import { Tube } from "@/schematic/tube";
 
 /** BEND is the radius of the bends of a Coriolis meter's tube, in units of its
  * drawing. */
@@ -95,10 +97,35 @@ describe("Flowmeters", () => {
   });
 
   describe("on a pipe", () => {
+    it.each(Object.keys(Flowmeters.DEFINITIONS))(
+      "should lay the walls of %s over the walls of each pipe, past its ports",
+      async (name) => {
+        const pairs = [
+          [6, 20],
+          [14, 10],
+        ];
+        for (const widths of pairs)
+          for (const scale of [0.5, 1, 2]) {
+            const tubes = new Map(widths.map((width, i) => [String(i + 1), width]));
+            const isWall = await drawWalls(name, tubes, scale);
+            for (const [key, width] of tubes) {
+              const wall = (width - Tube.WALL) / 2;
+              expect({
+                port: { key, width, scale },
+                walls: [-wall, 0, wall].map((offset) => isWall(key, -0.9, offset)),
+              }).toEqual({
+                port: { key, width, scale },
+                walls: [true, false, true],
+              });
+            }
+          }
+      },
+    );
+
     it("should grow with a wider pipe, and keep its box and its axis", async () => {
       const drawn: Array<{ width: number; axis: number; middle: number }> = [];
       for (const tube of [10, 20]) {
-        const node = await renderOnPipe("flowmeter_general", tube);
+        const node = await asNode("flowmeter_general", { tube });
         const frame = await vi.waitUntil(() =>
           node.querySelector<HTMLElement>(".pluto-custom-drawing__frame"),
         );
@@ -128,7 +155,7 @@ describe("Flowmeters", () => {
       [6, 10, 20].flatMap((tube) => [0.5, 0.8, 1, 2].map((scale) => [tube, scale])),
     )("a Coriolis meter on a pipe %d wide at scale %d", (tube, scale) => {
       it("should keep its measuring tube within the radius of its bends", async () => {
-        const node = await renderOnPipe("flowmeter_coriolis", tube, scale);
+        const node = await asNode("flowmeter_coriolis", { tube, scale });
         const path = await vi.waitUntil(() =>
           node.querySelector<SVGPathElement>(`path.pluto-meter__wall[d^="M-"]`),
         );

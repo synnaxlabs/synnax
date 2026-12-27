@@ -39,7 +39,7 @@ describe("Channel.useLink", () => {
     const tab = await resolveFocusedTab(store, client);
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     expect(tab.resource.type).toBe("lineplot");
-    const plot = await client.lineplots.retrieve(tab.resource.key);
+    const plot = await client.linePlots.retrieve(tab.resource.key);
     expect(plot.name).toBe(`${ch.name} Plot`);
     expect(plot.channels.y1).toEqual([ch.key]);
   });
@@ -57,7 +57,7 @@ describe("Channel.useLink", () => {
     await handler({ client, key: String(ch.key) });
     const pending = await resolvePendingOpen(store);
     expect(pending.project).toEqual(project);
-    const plot = await client.lineplots.retrieve(pending.resource.key);
+    const plot = await client.linePlots.retrieve(pending.resource.key);
     expect(plot.project).toEqual(project);
     expect(plot.channels.y1).toEqual([ch.key]);
   });

@@ -319,7 +319,7 @@ func (s *Service) addNamesNear(
 	if f.Parent != nil {
 		siblings = group.MatchParents(*f.Parent)
 		if f.Parent.Type != resource.TypeGroup {
-			// A name at the top of a project clashes with a Core-wide one.
+			// A name at the top of a project clashes with a global one.
 			siblings = group.Or(siblings, group.MatchHasParent(false))
 		} else {
 			k, err := group.KeyFromResourceID(*f.Parent)

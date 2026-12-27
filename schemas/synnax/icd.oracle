@@ -735,7 +735,7 @@ ICD struct {
     }
     project  project.Key?   {
         @cpp omit
-        @doc value     "is the project that holds the ICD. Absent when Core-wide."
+        @doc value     "is the project that holds the ICD. Absent when global."
         @pb omit
         @ref kind      place
         @ref on_delete cascade

@@ -295,7 +295,7 @@ describe("Command.Sheet", () => {
     };
 
     const createPlot = async (): Promise<lineplot.LinePlot> =>
-      await client.lineplots.create({
+      await client.linePlots.create({
         project: await createPanelProject(client),
         name: uniqueName("plot"),
       });

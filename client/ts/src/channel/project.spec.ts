@@ -140,25 +140,25 @@ describe("a channel lookup in a project", () => {
     let stand4: project.Project;
     let in3: channel.Channel;
     let in4: channel.Channel;
-    let coreWide: channel.Channel;
+    let inGlobal: channel.Channel;
     beforeAll(async () => {
       stand3 = await client.projects.create({ name: `stand_3_${id.create()}` });
       stand4 = await client.projects.create({ name: `stand_4_${id.create()}` });
       in3 = await createAt(pressure, "pt_01", stand3);
       in4 = await createAt(pressure, "pt_01", stand4);
-      coreWide = await createAt(facility, "pt_01");
+      inGlobal = await createAt(facility, "pt_01");
     });
 
     it("should find a different channel at each path", async () => {
       const at3 = await client.channels.retrieve(path, { project: stand3 });
       const at4 = await client.channels.retrieve(path, { project: stand4 });
       const wide = await client.channels.retrieve(`${facility}.pt_01`);
-      expect([at3.key, at4.key, wide.key]).toEqual([in3.key, in4.key, coreWide.key]);
-      expect(new Set([in3.key, in4.key, coreWide.key]).size).toEqual(3);
+      expect([at3.key, at4.key, wide.key]).toEqual([in3.key, in4.key, inGlobal.key]);
+      expect(new Set([in3.key, in4.key, inGlobal.key]).size).toEqual(3);
     });
 
     it("should return the project of each channel", async () => {
-      const keys = [in3.key, in4.key, coreWide.key];
+      const keys = [in3.key, in4.key, inGlobal.key];
       const found = await createTestClient().channels.retrieve(keys);
       expect(found.map((ch) => ch.project)).toEqual([
         stand3.key,
@@ -171,7 +171,7 @@ describe("a channel lookup in a project", () => {
       await expect(client.channels.retrieve(path)).rejects.toThrow(MultipleFoundError);
     });
 
-    it("should refuse a Core-wide folder of a name that a project holds", async () => {
+    it("should refuse a global folder of a name that a project holds", async () => {
       await expect(
         client.groups.create({ name: pressure, scope: "channel" }),
       ).rejects.toThrow(/a group named .* already exists in the project stand_/);
@@ -331,6 +331,8 @@ describe("a channel lookup in a project", () => {
       ],
       ["openIterator", (path, project) => client.openIterator(tr, path, { project })],
       ["delete of samples", (path, project) => client.delete(path, tr, { project })],
+      ["previewDelete", (path, project) => client.previewDelete(path, tr, { project })],
+      ["diskUsage", (path, project) => client.diskUsage(path, [], { project })],
     ])("should fail a %s", async (_, call) => {
       const { name } = await newStoredChannel(client);
       await expect(call(name, missing)).rejects.toThrow(

@@ -71,7 +71,7 @@ type Import struct {
 }
 
 // ProjectOf returns the project of the record that the import of env with opts makes.
-// It is zero for a record that its importer makes Core-wide whatever opts.Parent names,
+// It is zero for a record that its importer makes global whatever opts.Parent names,
 // such as an Arc. It fails as registry.ResolveType fails.
 func ProjectOf(
 	registry *imex.Service,
@@ -91,8 +91,8 @@ func ProjectOf(
 
 // NewImport returns an Import that decodes through registry and resolves channel paths
 // against snap through the groups and channels that readable allows. A path names a
-// channel of project or a Core-wide one, or only a Core-wide one when project is zero.
-// Pass the project of the records that the import makes.
+// channel of project or a global one, or only a global one when project is zero. Pass
+// the project of the records that the import makes.
 func NewImport(
 	ctx context.Context,
 	registry *imex.Service,

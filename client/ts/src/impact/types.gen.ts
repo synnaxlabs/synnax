@@ -133,7 +133,7 @@ const moveChannelsChangeZSchema = z.object({
   channels: channel.keyZ.array().default(() => []),
   /**
    * group is the channel folder to move the channels to. Absent moves each to the top
-   * of the project that holds it, or of the Core-wide part.
+   * of the project that holds it, or of the Global tier.
    */
   group: group.keyZ.optional(),
 });
@@ -189,7 +189,7 @@ const moveGroupsChangeZSchema = z.object({
   groups: group.keyZ.array().default(() => []),
   /**
    * parent is the channel folder to move the folders into. Absent moves each to the top
-   * of the project that holds it, or of the Core-wide part.
+   * of the project that holds it, or of the Global tier.
    */
   parent: group.keyZ.optional(),
 });

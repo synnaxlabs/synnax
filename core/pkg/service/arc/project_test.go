@@ -357,7 +357,7 @@ var _ = Describe("Projects", func() {
 				"in a project, held Core-wide",
 				func() *project.Key { return nil },
 				func() *project.Key { return stand3 },
-				`name "limits" is already used Core-wide`,
+				`name "limits" is already used in Global`,
 			),
 			Entry(
 				"Core-wide, held in a project",
@@ -375,7 +375,7 @@ var _ = Describe("Projects", func() {
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.CreateDirectory(ctx, &d, root)
 			})).To(MatchError(ContainSubstring(
-				`name "limits" is already used Core-wide`,
+				`name "limits" is already used in Global`,
 			)))
 		})
 
@@ -540,7 +540,7 @@ var _ = Describe("Projects", func() {
 	Describe("Channels", func() {
 		var (
 			// at3 and at4 are pressure.pt_01 in the two projects, and wide is
-			// facility.pt_01 in the Core-wide part.
+			// facility.pt_01 in Global.
 			at3, at4, wide channel.Channel
 			folder4        group.Group
 		)
@@ -619,7 +619,7 @@ var _ = Describe("Projects", func() {
 			Expect(reads(ctx, a)).To(ConsistOf(at4.Key()))
 		})
 
-		It("Should compile a program of any project against a Core-wide channel", func(
+		It("Should compile a program of any project against a global channel", func(
 			ctx SpecContext,
 		) {
 			for name, p := range map[string]*project.Key{
@@ -633,7 +633,7 @@ var _ = Describe("Projects", func() {
 		})
 
 		It(
-			"Should not compile a Core-wide program that names a project's channel",
+			"Should not compile a global program that names a project's channel",
 			func(
 				ctx SpecContext,
 			) {
@@ -645,7 +645,7 @@ var _ = Describe("Projects", func() {
 			},
 		)
 
-		It("Should refuse a Core-wide folder with the name of a project's folder", func(
+		It("Should refuse a global folder with the name of a project's folder", func(
 			ctx SpecContext,
 		) {
 			Expect(createFolder(ctx, nil, "pressure")).Error().To(SatisfyAll(
@@ -719,7 +719,7 @@ var _ = Describe("Projects", func() {
 				Expect(diagnose(ctx, facility, "facility.pt_01")).To(BeEmpty())
 			})
 
-			It("Should read only Core-wide channels for a place the subject cannot "+
+			It("Should read only global channels for a place the subject cannot "+
 				"retrieve", func(ctx SpecContext) {
 				id := folder4.ResourceID()
 				Expect(diagnose(ctx, id, "pressure.pt_01", id)).To(undefined)

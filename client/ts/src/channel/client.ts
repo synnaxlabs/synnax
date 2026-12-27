@@ -146,7 +146,7 @@ export class Channel {
   readonly path?: string;
   /** Free text that says what the channel holds. */
   readonly description: string;
-  /** The project that holds the channel, if any. A Core-wide channel has none. */
+  /** The project that holds the channel, if any. A global channel has none. */
   readonly project?: project.Key;
 
   constructor({
@@ -551,7 +551,7 @@ export class Client extends query.Retriever<
    * `dataType` is the data type of its samples. The Core keeps the time of each sample:
    * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
    * `project` is the key of the project to put the channel in, at its top. A channel in
-   * a group is in the project of the group. With neither, the channel is Core-wide.
+   * a group is in the project of the group. With neither, the channel is global.
    * @param options - Set `retrieveIfNameExists` to true to return the channel of the
    * same name at the same place, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}

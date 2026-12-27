@@ -33,7 +33,7 @@ message Channel {
   string description = 5;
   // group is the group the channel sits in, if any.
   optional string group = 6;
-  // project is the project that holds the channel. Absent when Core-wide.
+  // project is the project that holds the channel. Absent when global.
   optional string project = 7;
 }
 

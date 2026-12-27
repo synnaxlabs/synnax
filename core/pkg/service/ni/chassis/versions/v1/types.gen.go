@@ -53,8 +53,7 @@ type Chassis struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the chassis sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the chassis. Absent when the chassis is
-	// Core-wide.
+	// Project is the project that holds the chassis. Absent when the chassis is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

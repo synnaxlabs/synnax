@@ -48,7 +48,7 @@ var _ = Describe("Name clash", func() {
 			return svc.Group.NewWriter(tx).Create(ctx, &held)
 		})).To(Succeed())
 	})
-	// create creates a Core-wide folder of the name of held as the holder of token.
+	// create creates a global folder of the name of held as the holder of token.
 	create := func(token string) error {
 		GinkgoHelper()
 		return post(token, "/api/v1/group/create", apigroup.CreateRequest{
@@ -109,7 +109,7 @@ var _ = Describe("Name clash", func() {
 		))
 	})
 
-	It("Should name no project for a clash in the Core-wide part", func(
+	It("Should name no project for a clash in Global", func(
 		ctx SpecContext,
 	) {
 		wide := group.Group{
