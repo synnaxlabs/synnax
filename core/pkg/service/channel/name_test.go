@@ -111,7 +111,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			func(ctx SpecContext) {
 				grouped := x.createIn(ctx, UniqueChannelName(), folder)
 				again := createAgain(ctx, grouped.Name, nil)
-				Expect(again.Key()).ToNot(Equal(grouped.Key()))
+				Expect(again.Key()).ToNot(BeElementOf(channel.Key(0), grouped.Key()))
 				Expect(again.Group).To(BeNil())
 			})
 
