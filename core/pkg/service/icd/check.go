@@ -10,6 +10,7 @@
 package icd
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -273,30 +274,62 @@ type clash struct {
 }
 
 // checkClaims adds a problem to each of two messages that match the same payloads.
-// Rules that other checks report as invalid claim nothing.
+// Rules that other checks report as invalid claim nothing. A task only sends a request,
+// so two requests may share a match rule, and each request is checked against the
+// messages that a task reads.
 func (c *checker) checkClaims(messages []Message) {
-	cl := claims{
+	reads := claims{
 		identifiers: make(map[identifierClaim]int),
 		prefixes:    make(map[string]int),
 		values:      make(map[string]*JSONClaims),
 	}
 	for i, m := range messages {
-		found, ok := cl.add(m.Payload, i)
-		// A task only sends a request, so two requests may share a match rule. A
-		// request still clashes with a message that a task reads.
-		if !ok || (len(m.Replies) > 0 && len(messages[found.taken].Replies) > 0) {
-			continue
+		if len(m.Replies) == 0 {
+			c.addClash(messages, i, reads.add)
 		}
-		for _, pair := range [2][2]int{{i, found.taken}, {found.taken, i}} {
-			c.addf(
-				pathOf(
-					[]string{"messages", strconv.Itoa(pair[0]), "payload"},
-					found.at...,
-				),
-				"message %q "+found.format+", so a task cannot read both from one source",
-				append([]any{messages[pair[1]].Name}, found.args...)...,
-			)
+	}
+	for i, m := range messages {
+		if len(m.Replies) > 0 {
+			c.addClash(messages, i, reads.clone().add)
 		}
+	}
+}
+
+// addClash adds a problem to message i and to the message whose rule add returns as
+// matching the same payloads.
+func (c *checker) addClash(
+	messages []Message,
+	i int,
+	add func(Payload, int) (clash, bool),
+) {
+	found, ok := add(messages[i].Payload, i)
+	if !ok {
+		return
+	}
+	for _, pair := range [2][2]int{{i, found.taken}, {found.taken, i}} {
+		c.addf(
+			pathOf(
+				[]string{"messages", strconv.Itoa(pair[0]), "payload"},
+				found.at...,
+			),
+			"message %q "+found.format+", so a task cannot read both from one source",
+			append([]any{messages[pair[1]].Name}, found.args...)...,
+		)
+	}
+}
+
+// clone returns a copy of cl that an add does not share.
+func (cl claims) clone() *claims {
+	values := make(map[string]*JSONClaims, len(cl.values))
+	for k, v := range cl.values {
+		values[k] = v.clone()
+	}
+	return &claims{
+		identifiers: maps.Clone(cl.identifiers),
+		cans:        CANClaims{claims: slices.Clone(cl.cans.claims)},
+		prefixes:    maps.Clone(cl.prefixes),
+		values:      values,
+		pointers:    slices.Clone(cl.pointers),
 	}
 }
 

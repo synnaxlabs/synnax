@@ -881,6 +881,50 @@ var _ = Describe("Check", func() {
 					`messages.2.payload.identifier.id: message "Status" matches the same CAN ID 0x7DF`,
 				))
 			})
+
+			It("Should give a problem to a request that shares a CAN ID with a "+
+				"message that is not a request after an earlier request", func() {
+				reply := canMessage("Reply", 0x7E8)
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					reply,
+					request("Speed query", 0x7DF, reply),
+					canMessage("Status", 0x7DF),
+					request("Temperature query", 0x7DF, reply),
+				}}
+				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
+					return p.Path + ": " + strings.TrimSuffix(p.Message, why)
+				})).To(ConsistOf(
+					`messages.1.payload.identifier.id: message "Status" matches the same CAN ID 0x7DF`,
+					`messages.2.payload.identifier.id: message "Speed query" matches the same CAN ID 0x7DF`,
+					`messages.2.payload.identifier.id: message "Temperature query" matches the same CAN ID 0x7DF`,
+					`messages.3.payload.identifier.id: message "Status" matches the same CAN ID 0x7DF`,
+				))
+			})
+
+			It("Should give a problem to a request that shares a prefix with a "+
+				"message that is not a request after an earlier request", func() {
+				text := func(name, prefix string) icd.Message {
+					return icd.Message{
+						Key:  uuid.New(),
+						Name: name,
+						Payload: icd.Payload{
+							Variant: icd.TextPayload{Prefix: prefix},
+						},
+					}
+				}
+				reply := text("Reply", "R")
+				first, second := text("First", "Q"), text("Second", "Q")
+				first.Replies = []icd.MessageKey{reply.Key}
+				second.Replies = []icd.MessageKey{reply.Key}
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					reply, first, text("Status", "Q"), second,
+				}}
+				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
+					return p.Path + ": " + strings.TrimSuffix(p.Message, why)
+				})).To(ContainElement(
+					`messages.3.payload.prefix: message "Status" has the same prefix "Q"`,
+				))
+			})
 		})
 
 		Describe("JSON rules", func() {
