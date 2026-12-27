@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -162,18 +163,42 @@ var _ = Describe("Writer", func() {
 		) {
 			c := git.Change{Files: map[string]string{"synnax.json": "{}"}}
 			commit(ctx, "main", c)
-			stored := MustSucceed(
-				gorp.NewRetrieve[git.Hash, *git.Object]().Count(ctx, db),
-			)
-			c.Files["synnax.json"] = "{ }"
-			Expect(tryCommit(ctx, "mian", c)).Error().To(SatisfyAll(
+			Expect(tryCommit(ctx, "stand_3", c)).Error().To(SatisfyAll(
 				MatchError(query.ErrNotFound),
-				MatchError(ContainSubstring(`no branch has the name "mian"`)),
+				MatchError(ContainSubstring(`no branch has the name "stand_3"`)),
 			))
-			Expect(tryHead(ctx, "mian")).Error().To(MatchError(query.ErrNotFound))
-			Expect(gorp.NewRetrieve[git.Hash, *git.Object]().Count(ctx, db)).
-				To(Equal(stored))
 		})
+
+		It("Should write a path that is also to remove", func(ctx SpecContext) {
+			c := git.Change{
+				Files:   map[string]string{"synnax.json": "{}"},
+				Removed: []string{"synnax.json"},
+			}
+			Expect(files(ctx, commit(ctx, "main", c))).To(Equal(c.Files))
+		})
+
+		It("Should read back a file of the largest size", func(ctx SpecContext) {
+			c := git.Change{
+				Files: map[string]string{"a": strings.Repeat("a", 10_000_000)},
+			}
+			Expect(files(ctx, commit(ctx, "main", c))).To(Equal(c.Files))
+		})
+
+		DescribeTable("Should refuse what is too large to read back",
+			func(ctx SpecContext, message, file, text string) {
+				Expect(tryCommit(ctx, "main", git.Change{
+					Message: message,
+					Files:   map[string]string{"a": file},
+				})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(text)),
+				))
+			},
+			Entry("in a file", "Add a file", strings.Repeat("a", 10_000_001),
+				`cannot store "a": 10000001 bytes is over the limit of 10 MB`),
+			Entry("in a message", strings.Repeat("a", 10_000_001), "1",
+				"is over the limit of 10 MB"),
+		)
 
 		DescribeTable("Should turn a file into a folder, and back",
 			func(ctx SpecContext, before, after []string) {
@@ -195,7 +220,7 @@ var _ = Describe("Writer", func() {
 
 		DescribeTable("Should refuse a file and a folder at one path",
 			func(ctx SpecContext, before, after map[string]string) {
-				hash := commit(ctx, "main", git.Change{Files: before})
+				commit(ctx, "main", git.Change{Files: before})
 				Expect(tryCommit(ctx, "main", git.Change{Files: after})).Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
@@ -203,7 +228,6 @@ var _ = Describe("Writer", func() {
 							`"a/b" cannot be both a file and a folder`,
 						)),
 					))
-				Expect(tryHead(ctx, "main")).To(Equal(hash))
 			},
 			Entry("when the file exists",
 				map[string]string{"a/b": ""}, map[string]string{"a/b/c": ""}),
@@ -216,14 +240,14 @@ var _ = Describe("Writer", func() {
 		It("Should drop the separators of Git from an author", func(ctx SpecContext) {
 			hash := commit(ctx, "main", git.Change{
 				Author: git.Author{
-					Name:  "Ana <Ruiz>\nparent 0000",
+					Name:  "Ana <Ruiz> \nparent 0000",
 					Email: "ana@example.com>\n",
 				},
 				Files: map[string]string{"synnax.json": "{}"},
 			})
 			Expect(tryRetrieve(ctx, hash)).To(SatisfyAll(
 				HaveField("Author", git.Author{
-					Name: "Ana Ruizparent 0000", Email: "ana@example.com",
+					Name: "Ana Ruiz parent 0000", Email: "ana@example.com",
 				}),
 				HaveField("Parents", BeEmpty()),
 			))

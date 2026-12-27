@@ -814,6 +814,7 @@ stltestutil
 stltime
 storagetest
 storagetestutil
+storer
 straightenable
 stratifier
 streamless

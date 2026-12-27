@@ -18,7 +18,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
 )
+
+// maxObjectSize is the most bytes that the codec of Gorp reads back in one field. It
+// writes a longer field with no error.
+const maxObjectSize = 10_000_000
 
 // store is the object store that go-git reads and writes in one transaction or
 // snapshot.
@@ -47,18 +52,28 @@ func (s store) SetEncodedObject(o plumbing.EncodedObject) (plumbing.Hash, error)
 	if s.tx == nil {
 		return plumbing.ZeroHash, errUnsupported
 	}
-	if err := s.HasEncodedObject(hash); !errors.Is(err, plumbing.ErrObjectNotFound) {
-		return hash, err
+	if o.Size() > maxObjectSize {
+		return plumbing.ZeroHash, validate.Errorf(
+			"%d bytes is over the limit of 10 MB", o.Size(),
+		)
+	}
+	if err := s.HasEncodedObject(hash); err == nil {
+		return hash, nil
+	} else if !errors.Is(err, plumbing.ErrObjectNotFound) {
+		return plumbing.ZeroHash, err
 	}
 	content, err := read(o)
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}
-	return hash, s.objects.NewCreate().Entry(&Object{
+	if err = s.objects.NewCreate().Entry(&Object{
 		Hash:    hash.String(),
 		Type:    ObjectType(o.Type().String()),
 		Content: content,
-	}).Exec(s.ctx, s.tx)
+	}).Exec(s.ctx, s.tx); err != nil {
+		return plumbing.ZeroHash, err
+	}
+	return hash, nil
 }
 
 // EncodedObject implements storer.EncodedObjectStorer.
@@ -85,8 +100,10 @@ func (s store) EncodedObject(
 	}
 	o := new(plumbing.MemoryObject)
 	o.SetType(storedType)
-	_, err = o.Write(entry.Content)
-	return o, err
+	if _, err = o.Write(entry.Content); err != nil {
+		return nil, err
+	}
+	return o, nil
 }
 
 // HasEncodedObject implements storer.EncodedObjectStorer.
@@ -121,11 +138,14 @@ func (s store) IterEncodedObjects(
 // repository borrows no objects from another one.
 func (s store) AddAlternate(string) error { return errUnsupported }
 
-func read(o plumbing.EncodedObject) (_ []byte, err error) {
+func read(o plumbing.EncodedObject) ([]byte, error) {
 	r, err := o.Reader()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Combine(err, r.Close()) }()
-	return io.ReadAll(r)
+	content, err := io.ReadAll(r)
+	if err = errors.Combine(err, r.Close()); err != nil {
+		return nil, err
+	}
+	return content, nil
 }

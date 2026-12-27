@@ -13,6 +13,7 @@ import (
 	"context"
 	"io/fs"
 	"maps"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -40,14 +41,16 @@ type Change struct {
 	Author Author
 	// Message says what changed. It is required.
 	Message string
-	// Files holds the new content of each file to write, by its path.
+	// Files holds the new content of each file to write, by its path. A file holds at
+	// most 10 MB.
 	Files map[string]string
-	// Removed are the paths of the files to remove. A path with no file has no effect.
+	// Removed are the paths of the files to remove. A path with no file has no effect,
+	// and Commit writes a path that is also in Files.
 	Removed []string
 }
 
-// validate returns a validation error when c names no author, has no message, or has a
-// path that Git refuses.
+// validate returns a validation error when c names no author, has no message, or holds
+// a bad path.
 func (c Change) validate() error {
 	v := validate.New()
 	v.NotEmptyString("author.name", cleanSignature(c.Author.Name))
@@ -61,8 +64,8 @@ func (c Change) validate() error {
 	return v.Error()
 }
 
-// checkPath returns a validation error on field when Git accepts no file or folder at
-// p.
+// checkPath returns a validation error on field unless p is a clean UTF-8 path below
+// the root with no part named .git.
 func checkPath(field, p string) error {
 	if fs.ValidPath(p) && p != "." && !strings.ContainsRune(p, 0) &&
 		!slices.ContainsFunc(strings.Split(p, "/"), func(name string) bool {
@@ -71,7 +74,7 @@ func checkPath(field, p string) error {
 		return nil
 	}
 	return validate.PathedError(
-		validate.Errorf("%q is not a path that Git accepts", p), field,
+		validate.Errorf("%q is not a valid path", p), field,
 	)
 }
 
@@ -84,8 +87,7 @@ type Writer struct {
 
 // Commit commits c on the head of branch, moves branch to the new commit, and returns
 // its hash. The commit keeps each file that c does not name. When c leaves every file
-// as
-// it is, Commit makes no commit and returns the head.
+// as it is, Commit makes no commit and returns the head.
 //
 // Commit makes branch only in an empty repository. It returns an error wrapping
 // query.ErrNotFound when the repository has other branches but not this one, because a
@@ -176,8 +178,8 @@ func (w Writer) store(ctx context.Context) store {
 	return s
 }
 
-// cleanSignature drops the characters that separate the parts of a signature, as Git
-// does. A line break in a name could add a line to the header of the commit.
+// cleanSignature drops the characters that separate the parts of a signature. A line
+// break in a name could add a line to the header of the commit.
 func cleanSignature(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r < ' ' || r == '<' || r == '>' {
@@ -207,7 +209,6 @@ func newFolder(c Change) *folder {
 		f.files[name] = content
 	}
 	for _, p := range c.Removed {
-		// A path in both lists is written.
 		if _, ok := c.Files[p]; !ok {
 			f, name := root.at(p)
 			f.removed = append(f.removed, name)
@@ -269,12 +270,12 @@ func (s store) writeFolder(
 		}
 	}
 	for name, child := range f.folders {
-		if err = s.changeFolder(entries, name, child, p+name+"/"); err != nil {
+		if err = s.changeFolder(entries, name, child, path.Join(p, name)); err != nil {
 			return plumbing.ZeroHash, false, err
 		}
 	}
 	for name, content := range f.files {
-		if err = s.changeFile(entries, name, content, p+name); err != nil {
+		if err = s.changeFile(entries, name, content, path.Join(p, name)); err != nil {
 			return plumbing.ZeroHash, false, err
 		}
 	}
@@ -318,7 +319,7 @@ func (s store) changeFolder(
 		if empty {
 			return nil
 		}
-		return newClashError(strings.TrimSuffix(p, "/"))
+		return newClashError(p)
 	}
 	if empty {
 		delete(entries, name)
@@ -348,8 +349,11 @@ func (s store) changeFile(
 		return err
 	}
 	hash, err := s.SetEncodedObject(o)
+	if err != nil {
+		return errors.Wrapf(err, "cannot store %q", p)
+	}
 	entries[name] = object.TreeEntry{Name: name, Mode: mode, Hash: hash}
-	return err
+	return nil
 }
 
 func newClashError(p string) error {

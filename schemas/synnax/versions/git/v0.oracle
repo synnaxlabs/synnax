@@ -33,11 +33,11 @@ Object struct {
         @doc value "is the content of the object in Git's format."
     }
 
-    @doc value """
+    @doc value  """
         is one object of the Git repository of the Core. An object never changes, since
         its hash names its content.
     """
-    @go entry "git_object"
+    @go entry   "git_object"
     @go marshal
 }
 
@@ -50,7 +50,7 @@ Ref struct {
         @doc value "is the hash of the commit that the ref points at."
     }
 
-    @doc value "is a name that points at a commit of the Git repository of the Core."
-    @go entry "git_ref"
+    @doc value  "is a name that points at a commit of the Git repository of the Core."
+    @go entry   "git_ref"
     @go marshal
 }

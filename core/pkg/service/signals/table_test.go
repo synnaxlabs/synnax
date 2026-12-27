@@ -27,6 +27,7 @@ import (
 	ethercatmasterversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions"
 	ethercatslaveversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	gitremoteversions "github.com/synnaxlabs/synnax/pkg/service/git/remote/versions"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	httpserverversions "github.com/synnaxlabs/synnax/pkg/service/http/server/versions"
 	icdversions "github.com/synnaxlabs/synnax/pkg/service/icd/versions"
@@ -188,6 +189,12 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[channelversions.Key, channelversions.Channel](),
 				"sy_channel_set",
 				"sy_channel_delete",
+			),
+			Entry(
+				"gitremote.Remote",
+				defaultChannelNames[gitremoteversions.Key, gitremoteversions.Remote](),
+				"sy_git_remote_set",
+				"sy_git_remote_delete",
 			),
 			Entry(
 				"group.Group",
