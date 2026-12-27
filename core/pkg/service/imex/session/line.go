@@ -44,8 +44,8 @@ func (l *unitLine) applies() bool {
 func (w *unitApply) pair(m *matcher) error {
 	var wrong []error
 	for _, p := range w.in.Picks {
-		if p.Pair != nil {
-			wrong = append(wrong, m.pick(p.Path, *p.Pair))
+		if p.From != nil {
+			wrong = append(wrong, m.pick(p.Path, *p.From))
 		}
 	}
 	m.findFits()
@@ -126,13 +126,7 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 	}
 	l.Path, l.Type = t.path, t.typ
 	for _, f := range c.fits {
-		p := impact.UnitPair{}
-		if f.id.IsZero() {
-			p.Path = &f.path
-		} else {
-			p.Record = &f.id
-		}
-		l.Pairs = append(l.Pairs, p)
+		l.Fits = append(l.Fits, f.path)
 	}
 	return l, true
 }
@@ -307,7 +301,7 @@ func (w *unitApply) finish() (UnitResult, error) {
 	})
 	w.res.Lines = make([]impact.UnitLine, len(w.lines))
 	for i, l := range w.lines {
-		l.Pairs = append([]impact.UnitPair{}, l.Pairs...)
+		l.Fits = append([]string{}, l.Fits...)
 		l.Racks = append([]rack.Key{}, l.Racks...)
 		w.res.Lines[i] = l.UnitLine
 	}

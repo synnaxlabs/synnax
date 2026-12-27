@@ -157,23 +157,6 @@ UnitChoice enum {
     @doc value "is what an apply does with one line of a unit plan."
 }
 
-UnitPair struct {
-    path   string?      {
-        @doc value """
-            is the path of a record of the last apply whose file is gone. Absent for a
-            pair with a record of the Core.
-        """
-    }
-    record resource.ID? {
-        @doc value """
-            is a record of the Core that no file holds. Absent when the Core no longer
-            has the record of path.
-        """
-    }
-
-    @doc value "is what a new file can be a rename of."
-}
-
 UnitLine struct {
     path        string        {
         @doc value """
@@ -211,10 +194,10 @@ UnitLine struct {
     after_text  string?       {
         @doc value "is the text beside the file of the record after the apply."
     }
-    pairs       UnitPair[]    {
+    fits        string[]      {
         @doc value """
-            are the records that the file is most likely a rename of, when the plan
-            cannot tell. A pick can name one of them.
+            are the paths of the records with no file that the file is most likely a
+            rename of, when the plan cannot tell. A pick can name one of them.
         """
     }
     racks       rack.Key[]    {
@@ -246,8 +229,12 @@ UnitPick struct {
     choice UnitChoice? {
         @doc value "is what the apply does with the lines. Absent takes the default."
     }
-    pair   UnitPair?   {
-        @doc value "is what the file is a rename of. Absent leaves it a new record."
+    from   string?     {
+        @doc value """
+            is the path of the record with no file that the file is a rename of: where
+            the Core has it, or where the last apply had it. Absent leaves the file a
+            new record.
+        """
     }
     rack   rack.Key?   {
         @doc value "is the rack of a new record that needs one."
