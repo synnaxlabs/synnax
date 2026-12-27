@@ -514,7 +514,7 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 		refused = refused || clockRefused
 		end = max(end, clockEnd)
 	}
-	if syncErr := s.syncNow(ctx); syncErr != nil {
+	if syncErr := s.syncCommits(ctx, true); syncErr != nil {
 		return 0, false, syncErr
 	}
 	if refused {
@@ -592,28 +592,24 @@ func (s *session) fail(err error) error {
 	return s.controls.nameHolder(err)
 }
 
-// maybeSync syncs as syncNow does when the session does not auto commit or
-// persistInterval is not positive. Otherwise it wakes the background syncs at most once
-// each persistInterval, and does not wait for them: at once when persistInterval has
-// passed since the last wake, else when it passes. It first returns the error of a
-// failed background sync.
+// maybeSync syncs the Cesium writers and waits when the session does not auto commit or
+// persistInterval is not positive. Otherwise it leaves the sync to the background.
 func (s *session) maybeSync(ctx context.Context) error {
-	if !s.autoCommit || s.persistInterval <= 0 {
-		return s.syncNow(ctx)
-	}
-	if err := s.takeSyncErr(); err != nil {
-		return err
-	}
-	s.scheduleSync()
-	return nil
+	return s.syncCommits(ctx, !s.autoCommit || s.persistInterval <= 0)
 }
 
-// syncNow syncs the Cesium writers and waits until their commits are durable. It first
-// returns the error of a failed background sync. A sync of a writer of data against
-// stored stamps ends with the error of ctx when ctx ends first.
-func (s *session) syncNow(ctx context.Context) error {
+// syncCommits syncs the Cesium writers. With wait, it returns once their commits are
+// durable. Without, it wakes the background syncs at most once each persistInterval: at
+// once when persistInterval has passed since the last wake, else when it passes. It
+// first returns the error of a failed background sync. A sync of a writer of data
+// against stored stamps ends with the error of ctx when ctx ends first.
+func (s *session) syncCommits(ctx context.Context, wait bool) error {
 	if err := s.takeSyncErr(); err != nil {
 		return err
+	}
+	if !wait {
+		s.scheduleSync()
+		return nil
 	}
 	if s.w != nil {
 		return s.syncShared(ctx)

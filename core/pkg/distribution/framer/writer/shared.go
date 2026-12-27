@@ -166,7 +166,7 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 	if err != nil {
 		return 0, false, err
 	}
-	if err = s.syncNow(ctx); err != nil {
+	if err = s.syncCommits(ctx, true); err != nil {
 		return 0, false, err
 	}
 	if refused {
