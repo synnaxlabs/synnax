@@ -95,7 +95,10 @@ func Parse[K primitive](s string) (K, error) {
 func parseArray(s string, size int) ([]byte, error) {
 	if size == len(uuid.UUID{}) {
 		u, err := uuid.Parse(s)
-		return u[:], err
+		if err != nil {
+			return nil, err
+		}
+		return u[:], nil
 	}
 	b, err := hex.DecodeString(s)
 	if err != nil {
