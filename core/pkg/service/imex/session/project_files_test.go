@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -341,24 +342,38 @@ var _ = Describe("Project files", func() {
 			}
 		})
 
-		It("Should give another plan token for another text", func(ctx SpecContext) {
+		It("Should give another plan token for another text, rack, or directory", func(
+			ctx SpecContext,
+		) {
 			create(ctx, automation("Interlock", source, &proj.Key))
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeArc)
-			token := func(beside string) string {
+			var feed resource.ID
+			c.write(ctx, func(tx gorp.Tx) error {
+				feed = c.directory(ctx, tx, "feed", proj.ResourceID())
+				return nil
+			})
+			token := func(beside string, opts imex.ImportOptions) string {
 				GinkgoHelper()
+				opts.Parent = proj.ResourceID()
 				return MustSucceed(session.PlanImport(
 					ctx, c.ImEx, c.Channel, c.Resource, c.db,
 					session.File{
 						Text:    texts(files[1:])[files[1].Path],
 						Beside:  &beside,
 						Tree:    true,
-						Options: imex.ImportOptions{Parent: proj.ResourceID()},
+						Options: opts,
 					},
 					impact.PlanOptions{},
 				)).Token
 			}
-			Expect(token(source)).To(Equal(token(source)))
-			Expect(token(source)).ToNot(Equal(token("x := 2\n")))
+			tokens := []string{
+				token(source, imex.ImportOptions{}),
+				token("x := 2\n", imex.ImportOptions{}),
+				token(source, imex.ImportOptions{Rack: coreRack.ResourceID()}),
+				token(source, imex.ImportOptions{Directory: feed}),
+			}
+			Expect(token(source, imex.ImportOptions{})).To(Equal(tokens[0]))
+			Expect(lo.Uniq(tokens)).To(Equal(tokens))
 		})
 
 		It("Should refuse a text file with no source beside it", func(
@@ -452,19 +467,24 @@ var _ = Describe("Project files", func() {
 			rng = r.ResourceID()
 		})
 
-		It("Should name the record of each tab by its path", func(ctx SpecContext) {
-			lab := c.createProject(ctx, "Lab")
-			p := create(ctx, layout(
+		It("Should name its color and the record of each tab by the path", func(
+			ctx SpecContext,
+		) {
+			red := c.createColor(ctx, "Alarm red", nil, nil)
+			view := layout(
 				rng,
 				plotIn(ctx, c, "Pressure", &proj.Key),
-				plotIn(ctx, c, "Bench", &lab.Key),
+				plotIn(ctx, c, "Flow", &proj.Key),
 				icdIn(ctx, c, "Pump"),
-			))
+			)
+			view.Color = &color.Ref{Variant: color.NamedRef{Key: red.Key}}
+			p := create(ctx, view)
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			Expect(paths(files)).
 				To(Equal([]string{"projects/stand 3/panels/operations.json"}))
 			Expect(texts(files)[files[0].Path]).To(MatchJSON(fmt.Sprintf(`{
 				"version": 6, "type": "panel", "name": "Operations",
+				"color": {"type": "named", "key": "Alarm red"},
 				"root": {
 					"variant": "split", "direction": "x", "size": 0.25,
 					"first": {"variant": "leaf", "tabs": [
@@ -473,9 +493,8 @@ var _ = Describe("Project files", func() {
 						{"key": %q, "variant": "view", "type": "docs"}
 					]},
 					"last": {"variant": "leaf", "tabs": [
-						{"key": %q, "variant": "resource", "resource": {
-							"type": "lineplot", "project": "Lab", "key": "Bench"
-						}},
+						{"key": %q, "variant": "resource",
+						 "resource": {"type": "lineplot", "key": "Flow"}},
 						{"key": %q, "variant": "resource",
 						 "resource": {"type": "icd", "key": "Pump"}}
 					]}
@@ -486,6 +505,81 @@ var _ = Describe("Project files", func() {
 				Path:   []string{"root", "first", "tabs", "0", "resource"},
 				Target: rng,
 			}}))
+		})
+
+		It("Should leave out and keep a tab of another project", func(
+			ctx SpecContext,
+		) {
+			lab := c.createProject(ctx, "Lab")
+			bench := plotIn(ctx, c, "Bench", &lab.Key)
+			// The path of this plot names a plot of the project too.
+			pressure := plotIn(ctx, c, "Pressure", &lab.Key)
+			p := create(ctx, layout(
+				bench,
+				plotIn(ctx, c, "Pressure", &proj.Key),
+				pressure,
+				icdIn(ctx, c, "Pump"),
+			))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
+			Expect(files[0].Unnamed).To(ConsistOf(
+				HaveField("Target", bench), HaveField("Target", pressure),
+			))
+			c.apply(ctx, files, proj.ResourceID(), resource.TypePanel)
+			Expect(stored(ctx, p.Key)).To(Equal(p))
+		})
+
+		It("Should leave out and keep a tab whose path names two records", func(
+			ctx SpecContext,
+		) {
+			feed := c.createGroup(ctx, group.Group{
+				Name:   "Feed",
+				Scope:  resource.TypeProject,
+				Parent: new(proj.ResourceID()),
+			})
+			inFolder := defaults.Fill(lineplot.LinePlot{
+				Name: "Pump", Project: &proj.Key, Group: &feed.Key,
+			})
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.LinePlot.NewWriter(tx).Create(ctx, &inFolder)
+			})
+			top := plotIn(ctx, c, "Feed.Pump", &proj.Key)
+			p := create(ctx, layout(
+				inFolder.ResourceID(),
+				plotIn(ctx, c, "Pressure", &proj.Key),
+				top,
+				icdIn(ctx, c, "Pump"),
+			))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
+			Expect(files[0].Unnamed).To(ConsistOf(
+				HaveField("Target", inFolder.ResourceID()), HaveField("Target", top),
+			))
+			c.apply(ctx, files, proj.ResourceID(), resource.TypePanel)
+			Expect(stored(ctx, p.Key)).To(Equal(p))
+		})
+
+		It("Should refuse a tab that names a project", func(ctx SpecContext) {
+			plotIn(ctx, c, "Pressure", &proj.Key)
+			Expect(session.PlanImport(
+				ctx, c.ImEx, c.Channel, c.Resource, c.db,
+				session.File{
+					Text: `{"version": 6, "type": "panel", "name": "Operations",
+						"root": {"variant": "leaf", "tabs": [{
+							"key": "0a7f5a3c-7e0a-4c53-9a0c-000000000001",
+							"variant": "resource",
+							"resource": {
+								"type": "lineplot",
+								"project": "Stand 3",
+								"key": "Pressure"
+							}
+						}]}}`,
+					Tree:    true,
+					Options: imex.ImportOptions{Parent: proj.ResourceID()},
+				},
+				impact.PlanOptions{},
+			)).Error().To(MatchError(ContainSubstring(
+				"root.tabs.0.resource: a file of a project cannot name the project of " +
+					"a record",
+			)))
 		})
 
 		It("Should give the same file after an import into another Core", func(
@@ -561,77 +655,118 @@ var _ = Describe("Project files", func() {
 		})
 	})
 
+	// Each view shows the channel ch and has the named color ref.
 	DescribeTable("Views", func(
 		ctx SpecContext,
 		typ resource.Type,
 		folder string,
-		create func(ctx SpecContext, to core, in *group.Key, owner *project.Key),
+		create func(
+			ctx SpecContext,
+			tx gorp.Tx,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
+		) error,
 	) {
 		feed := c.createGroup(ctx, group.Group{
 			Name:   "Feed",
 			Scope:  resource.TypeProject,
 			Parent: new(proj.ResourceID()),
 		})
-		create(ctx, c, &feed.Key, &proj.Key)
+		ch := createChannel(ctx, c, "pressure", &proj.Key)
+		red := c.createColor(ctx, "Alarm red", nil, nil)
+		c.write(ctx, func(tx gorp.Tx) error {
+			return create(ctx, tx, &feed.Key, ch, &color.Ref{
+				Variant: color.NamedRef{Key: red.Key},
+			})
+		})
 		files := c.files(ctx, proj.ResourceID(), nil, typ)
 		Expect(paths(files)).To(ConsistOf(
 			HaveSuffix("/"+folder+"/feed/folder.json"),
 			HaveSuffix("/"+folder+"/feed/overview.json"),
 		))
+		view := texts(files)[files[1].Path]
+		Expect(view).To(ContainSubstring(`"pressure"`))
+		Expect(view).ToNot(ContainSubstring(ch.String()))
+		if typ != resource.TypeVideo {
+			Expect(view).To(ContainSubstring(`{"type":"named","key":"Alarm red"}`))
+		}
 
 		next := openCore(ctx)
 		nextProj := next.createProject(ctx, "Stand 3")
-		next.apply(ctx, files, nextProj.ResourceID(), typ)
-		Expect(texts(next.files(ctx, nextProj.ResourceID(), nil, typ))).
-			To(Equal(texts(files)))
+		// The channel gets another key than on the first Core.
+		createChannel(ctx, next, "flow", &nextProj.Key)
+		createChannel(ctx, next, "pressure", &nextProj.Key)
+		next.createColor(ctx, "Alarm red", nil, nil)
+		// The second import finds the view that the first one made.
+		for range 2 {
+			next.apply(ctx, files, nextProj.ResourceID(), typ)
+			Expect(texts(next.files(ctx, nextProj.ResourceID(), nil, typ))).
+				To(Equal(texts(files)))
+		}
 	},
 		Entry("line plot", resource.TypeLineplot, "lineplots", func(
-			ctx SpecContext, to core, in *group.Key, owner *project.Key,
-		) {
-			v := defaults.Fill(lineplot.LinePlot{
-				Name: "Overview", Group: in, Project: owner,
-			})
-			to.write(ctx, func(tx gorp.Tx) error {
-				return to.LinePlot.NewWriter(tx).Create(ctx, &v)
-			})
+			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+		) error {
+			return c.LinePlot.NewWriter(tx).Create(ctx, new(
+				defaults.Fill(lineplot.LinePlot{
+					Name: "Overview", Group: in, Project: &proj.Key,
+					Channels: lineplot.Channels{Y1: []channel.Key{ch}},
+					Lines: []lineplot.Line{defaults.Fill(lineplot.Line{
+						Key:      "pressure",
+						YAxis:    lineplot.YAxisKeyY1,
+						YChannel: ch,
+						Color:    ref,
+					})},
+				}),
+			))
 		}),
 		Entry("log", resource.TypeLog, "logs", func(
-			ctx SpecContext, to core, in *group.Key, owner *project.Key,
-		) {
-			v := defaults.Fill(log.Log{Name: "Overview", Group: in, Project: owner})
-			to.write(ctx, func(tx gorp.Tx) error {
-				return to.Log.NewWriter(tx).Create(ctx, &v)
-			})
+			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+		) error {
+			return c.Log.NewWriter(tx).Create(ctx, new(defaults.Fill(log.Log{
+				Name: "Overview", Group: in, Project: &proj.Key,
+				Channels: []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
+					Channel: ch, Color: ref, Alias: "Tank",
+				})},
+			})))
 		}),
 		Entry("schematic", resource.TypeSchematic, "schematics", func(
-			ctx SpecContext, to core, in *group.Key, owner *project.Key,
-		) {
-			v := defaults.Fill(schematic.Schematic{
-				Name: "Overview", Group: in, Project: owner,
-			})
-			to.write(ctx, func(tx gorp.Tx) error {
-				return to.Schematic.NewWriter(tx).Create(ctx, &v)
-			})
+			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+		) error {
+			readout := defaults.Fill(schematic.ReadoutNodeConfig{})
+			readout.Channel, readout.FillColor = ch, ref
+			return c.Schematic.NewWriter(tx).Create(ctx, new(
+				defaults.Fill(schematic.Schematic{
+					Name: "Overview", Group: in, Project: &proj.Key,
+					Nodes: []schematic.Node{{
+						Key: "readout", Config: schematic.NodeConfig{Variant: readout},
+					}},
+				}),
+			))
 		}),
 		Entry("table", resource.TypeTable, "tables", func(
-			ctx SpecContext, to core, in *group.Key, owner *project.Key,
-		) {
-			v := defaults.Fill(table.Table{
-				Name: "Overview", Group: in, Project: owner,
-			})
-			to.write(ctx, func(tx gorp.Tx) error {
-				return to.Table.NewWriter(tx).Create(ctx, &v)
-			})
+			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+		) error {
+			readout := defaults.Fill(table.ReadoutCellConfig{})
+			readout.Channel = ch
+			return c.Table.NewWriter(tx).Create(ctx, new(defaults.Fill(table.Table{
+				Name: "Overview", Group: in, Project: &proj.Key,
+				Columns: []table.Column{{Key: "a", Size: 80}},
+				Rows: []table.Row{{Key: "1", Size: 30, Cells: []table.Cell{{
+					Key:       "a1",
+					Config:    table.CellConfig{Variant: readout},
+					FillColor: ref,
+				}}}},
+			})))
 		}),
+		// A video has no color.
 		Entry("video", resource.TypeVideo, "videos", func(
-			ctx SpecContext, to core, in *group.Key, owner *project.Key,
-		) {
-			v := defaults.Fill(video.Video{
-				Name: "Overview", Group: in, Project: owner,
-			})
-			to.write(ctx, func(tx gorp.Tx) error {
-				return to.Video.NewWriter(tx).Create(ctx, &v)
-			})
+			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, _ *color.Ref,
+		) error {
+			return c.Video.NewWriter(tx).Create(ctx, new(defaults.Fill(video.Video{
+				Name: "Overview", Group: in, Project: &proj.Key, Channel: &ch,
+			})))
 		}),
 	)
 })
