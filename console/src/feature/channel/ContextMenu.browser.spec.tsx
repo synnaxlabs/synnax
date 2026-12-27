@@ -8,18 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { channel, DataType, NotFoundError } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { waitForDelete } from "@/feature/channel/testutil";
+import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
   createTestClientWithGrants,
   resolveFocusedTab,
+  resolvePendingOpen,
   selectTestProject,
 } from "@/testutil";
 
@@ -85,6 +86,21 @@ describe("Channel.ContextMenu", () => {
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       expect(tab.resource).toEqual(channel.resourceID(ch.key));
+    });
+
+    it("should open the page of a channel of another project in that project", async () => {
+      const project = await createPanelProject(client);
+      const ch = await createVirtualChannel(client, project);
+      const { store } = await renderResourceMenu(
+        <Channel.ContextMenu keys={[ch.key]} />,
+        { client },
+      );
+      await selectTestProject(store, client);
+      fireEvent.click(await screen.findByText("Open"));
+      expect(await resolvePendingOpen(store)).toEqual({
+        project,
+        resource: channel.resourceID(ch.key),
+      });
     });
 
     it("should leave Open out for two channels", async () => {

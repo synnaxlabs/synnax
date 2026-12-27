@@ -27,6 +27,7 @@ import { Panel } from "@/feature/panel";
 import { Persist } from "@/feature/persist";
 import { Project } from "@/feature/project";
 import { CSS } from "@/platform/css";
+import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
 const SideEffect = (): null => {
@@ -36,6 +37,7 @@ const SideEffect = (): null => {
   EtherCAT.Device.useListenForReplacements();
   Notifications.useForward();
   Link.useDeep();
+  PlatformPanel.useOpenPending();
   Persist.useStoreStatus();
   return null;
 };

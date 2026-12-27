@@ -209,7 +209,7 @@ func (i *Iterator) startCall() (*appendGate, error) {
 // checkChannels sets gone when a Delete took a channel of the read since its open. The
 // key gets new Reads at its next segment, which the read does not read.
 func (i *Iterator) checkChannels() {
-	deletes := i.db.deletes.Load()
+	deletes := i.db.engine.keys.deletes.Load()
 	if deletes == i.deletes {
 		return
 	}

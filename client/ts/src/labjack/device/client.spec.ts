@@ -14,13 +14,12 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { NotFoundError, PathError, ValidationError } from "@/index";
 import { labjack } from "@/labjack";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -396,18 +395,12 @@ describe("LabJack device", async () => {
     it("should rename a device in a subscribed search", async () => {
       const token = `ljdev${Math.random().toString(36).slice(2)}`;
       const d = await create(token);
-      expect(
-        await client.resources.search({ searchTerm: token, types: ["labjack_device"] }),
-      ).toHaveLength(1);
-      const list = await subscribeSearch(client, {
-        searchTerm: token,
-        types: ["labjack_device"],
-      });
-      await client.labjack.devices.dispatch(d.key, rename(`${token} renamed`));
-      const key = resource.idToString(labjack.device.resourceID(d.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(
+        client,
+        labjack.device.resourceID(d.key),
+        token,
+        async (to) => await client.labjack.devices.dispatch(d.key, rename(to)),
+      );
     });
   });
 

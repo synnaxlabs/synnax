@@ -302,7 +302,7 @@ func (c *checker) fatal(err error) error {
 func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, error) {
 	count := c.e.register()
 	defer c.e.unregister(count)
-	segs, found, err := c.e.reaching(t.key, t.first, t.last)
+	segs, found, err := segmentsReaching(c.e, t.key, t.first, t.last)
 	if err != nil || !found {
 		return state.Segment{}, err != nil, err
 	}
@@ -354,49 +354,13 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 	return seg, true, nil
 }
 
-// reaching returns the segments of key that no part holds, and the live records of the
-// parts of key whose pointers reach the stamps from first to last, in rising order of
-// identity. It returns false when the state holds no key. Call it between a register
-// and its unregister, which keep the parts that it reads and the files of its segments.
-// It returns the errors of checkpoint.Cache.Reaching.
-func (e *engine) reaching(
-	key ChannelKey,
-	first, last telem.TimeStamp,
-) ([]state.Segment, bool, error) {
-	chs := []*state.Channel{nil}
-	e.state.Load([]uint32{key}, chs)
-	ch := chs[0]
-	if ch == nil {
-		return nil, false, nil
-	}
-	parted := ch.Oldest != 0
-	segs := make([]state.Segment, 0, ch.Len())
-	for s := range ch.All() {
-		if !parted || s.Part == 0 {
-			segs = append(segs, *s)
-		}
-	}
-	if !parted {
-		return segs, true, nil
-	}
-	p := &state.Preload{}
-	if _, err := e.ckpt.Cache().Reaching(p, ch, first, last, false); err != nil {
-		return nil, false, err
-	}
-	segs = append(segs, p.Segments...)
-	slices.SortFunc(
-		segs,
-		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
-	)
-	return segs, true, nil
-}
-
 // usersOf returns the keys other than clock with a segment of snap, or a record in the
 // parts of the last head, that names clock as its clock. It can also return a deleted
 // key, or one with no sample left on clock, until a checkpoint marks its records dead.
 // Call it between a register and its unregister. It returns the errors of
 // checkpoint.Cache.Users.
-func (e *engine) usersOf(
+func usersOf(
+	e *engine,
 	snap *state.Snapshot,
 	clock ChannelKey,
 ) (set.Set[ChannelKey], error) {
@@ -567,7 +531,7 @@ func (c *checker) cutEntry(
 	// end.
 	count := c.e.register()
 	defer c.e.unregister(count)
-	users, err := c.e.usersOf(snap, clock)
+	users, err := usersOf(c.e, snap, clock)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -671,7 +635,7 @@ func (c *checker) tombstones(
 ) ([]*log.Tombstone, error) {
 	// The state can lack key here: a removal that checked the claims before the cut
 	// began can still log its Drop. Then key holds no sample.
-	segs, _, err := c.e.reaching(key, tr.Start, tr.End-1)
+	segs, _, err := segmentsReaching(c.e, key, tr.Start, tr.End-1)
 	if err != nil {
 		return nil, channel.Wrap(key, err)
 	}

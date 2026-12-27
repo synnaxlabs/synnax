@@ -23,7 +23,12 @@ import { describe, expect, it } from "vitest";
 import { Open } from "@/feature/channel/open";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
 import { createResource } from "@/platform/tree/testutil";
-import { createConsoleWrapper, resolveFocusedTab, selectTestProject } from "@/testutil";
+import {
+  createConsoleWrapper,
+  resolveFocusedTab,
+  resolvePendingOpen,
+  selectTestProject,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -178,5 +183,65 @@ describe("Open.use", () => {
     if (second.variant !== "resource") throw new Error("expected a resource tab");
     const plot = await client.linePlots.retrieve({ key: second.resource.key });
     expect(plot.channels.y1).toEqual([other.key]);
+  });
+
+  it.each([
+    { view: "plot", type: "lineplot", dataType: DataType.FLOAT32 },
+    { view: "log", type: "log", dataType: DataType.TIMESTAMP },
+    { view: "video", type: "video", dataType: DataType.VIDEO },
+  ])(
+    "should open a channel of another project in a $view of that project",
+    async ({ type, dataType }) => {
+      const { key: project } = await client.projects.create({
+        name: uniqueName("project"),
+      });
+      const ch = await client.channels.create({
+        name: uniqueName("other"),
+        dataType,
+        virtual: dataType.equals(DataType.VIDEO),
+        project,
+      });
+      const { wrapper, store } = await createConsoleWrapper({ client });
+      await selectTestProject(store, client);
+      const { result } = renderHook(Open.use, { wrapper });
+      act(() => {
+        result.current(createResource(channel.resourceID(ch.key), ch.name));
+      });
+      const pending = await resolvePendingOpen(store);
+      expect(pending.project).toEqual(project);
+      expect(pending.resource.type).toEqual(type);
+    },
+  );
+
+  it("should not add a channel of another project to the focused plot", async () => {
+    const data = await createData();
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
+    const foreign = await client.channels.create({
+      name: uniqueName("foreign"),
+      dataType: DataType.FLOAT32,
+      project,
+    });
+    const { wrapper, store } = await createConsoleWrapper({ client });
+    await selectTestProject(store, client);
+    const { result } = renderHook(Open.use, { wrapper });
+    act(() => {
+      result.current(createResource(channel.resourceID(data.key), data.name));
+    });
+    const focused = await resolveFocusedTab(
+      store,
+      client,
+      isResourceOf(lineplot.TYPE_RESOURCE_ID),
+    );
+    if (focused.variant !== "resource") throw new Error("expected a resource tab");
+    act(() => {
+      result.current(createResource(channel.resourceID(foreign.key), foreign.name));
+    });
+    const { resource: opened } = await resolvePendingOpen(store);
+    const plot = await client.linePlots.retrieve({ key: opened.key });
+    expect(plot.channels.y1).toEqual([foreign.key]);
+    const old = await client.linePlots.retrieve({ key: focused.resource.key });
+    expect(old.channels.y1).toEqual([data.key]);
   });
 });
