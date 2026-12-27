@@ -30,7 +30,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import framer, project as project_, rack as rack_, resource
+from synnax import framer, project as project_, rack as rack_
 from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
@@ -761,7 +761,7 @@ class Client:
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
-        devices: resource.ID | list[resource.ID] = ...,
+        devices: ID | list[ID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -784,7 +784,7 @@ class Client:
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
-        devices: resource.ID | list[resource.ID] = ...,
+        devices: ID | list[ID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -807,7 +807,7 @@ class Client:
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
-        devices: resource.ID | list[resource.ID] = ...,
+        devices: ID | list[ID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -833,7 +833,7 @@ class Client:
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
-        devices: resource.ID | list[resource.ID] = ...,
+        devices: ID | list[ID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
