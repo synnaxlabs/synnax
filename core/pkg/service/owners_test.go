@@ -358,7 +358,7 @@ var _ = Describe("Links between projects", Ordered, func() {
 			GinkgoHelper()
 			c := chassis.Chassis{
 				Rack:         layer.Rack.EmbeddedKey,
-				Name:         "PXIe-1071",
+				Name:         uuid.New().String(),
 				Serial:       uuid.New().String(),
 				ResourceName: uuid.New().String(),
 				Model:        "PXIe-1071",
@@ -374,7 +374,7 @@ var _ = Describe("Links between projects", Ordered, func() {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.NI.Devices.NewWriter(tx).Create(ctx, &device.Device{
 					Rack:         layer.Rack.EmbeddedKey,
-					Name:         "PXI-6255",
+					Name:         uuid.New().String(),
 					Serial:       new(uuid.New().String()),
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
