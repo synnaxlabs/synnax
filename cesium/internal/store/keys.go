@@ -11,6 +11,7 @@ package store
 
 import (
 	"context"
+	"iter"
 	"maps"
 	"slices"
 	"sync"
@@ -265,14 +266,30 @@ func (e *Engine) Gone(key channel.Key) bool {
 	return e.Usable(key) != nil
 }
 
-// MayHideClock reports whether key is a hidden clock when write.IsClock also reports
+// MayHideClock reports whether key is a hidden clock when read.IsClock also reports
 // it. A hidden clock is a clock that SetRecordedClocks did not name: a key that an open
 // picked for a group, which holds the stamps of other keys. Before the first call of
 // SetRecordedClocks, no key is a hidden clock. The caller holds the lock, and asks
-// write.IsClock, which can read a part, after the lock is free.
+// read.IsClock, which can read a part, after the lock is free.
 func (k *keys) MayHideClock(key channel.Key) bool {
 	return k.Recorded != nil && !k.Recorded.Contains(key) &&
 		!k.Deleting.Contains(key) && !k.Skipped.Contains(key)
+}
+
+// MayHideAmong returns each of clocks that is not one of asked and for which
+// MayHideClock reports true. The caller holds the lock.
+func (k *keys) MayHideAmong(
+	clocks iter.Seq[channel.Key],
+	asked []channel.Key,
+) []channel.Key {
+	named := set.New(asked...)
+	var maybe []channel.Key
+	for key := range clocks {
+		if !named.Contains(key) && k.MayHideClock(key) {
+			maybe = append(maybe, key)
+		}
+	}
+	return maybe
 }
 
 // CheckRange returns an error that wraps validate.ErrValidation when tr starts after
@@ -303,6 +320,33 @@ func (e *Engine) WriteError() error {
 		return ErrDBClosed
 	}
 	return err
+}
+
+// WaitForRange waits until e can change what tr holds. It returns the errors of
+// CheckRange, and the cause while the recovery entry of Open is pending.
+func (e *Engine) WaitForRange(ctx context.Context, tr telem.TimeRange) error {
+	if err := e.CheckRange(ctx, tr); err != nil {
+		return err
+	}
+	if err := e.WriteError(); err != nil {
+		return err
+	}
+	select {
+	case <-e.Ready:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return e.CheckRange(ctx, tr)
+}
+
+// WaitForRanges returns the errors of WaitForRange for each of trs, and waits once.
+func (e *Engine) WaitForRanges(ctx context.Context, trs []telem.TimeRange) error {
+	for _, tr := range trs {
+		if err := e.CheckRange(ctx, tr); err != nil {
+			return err
+		}
+	}
+	return e.WaitForRange(ctx, telem.TimeRange{})
 }
 
 // AnyRecorded reports whether SetRecordedClocks named one of keys. The caller does not
@@ -369,4 +413,44 @@ func ClockUsers(s *state.Snapshot) map[channel.Key]set.Set[channel.Key] {
 		}
 	}
 	return users
+}
+
+// LiveKeys returns, in rising order, each stored key that no delete removes.
+func (e *Engine) LiveKeys() []channel.Key {
+	e.Keys.RLock()
+	defer e.Keys.RUnlock()
+	var keys []channel.Key
+	for key := range e.State.Keys() {
+		if !e.DeleteRunning(key) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// RecordedAmong returns each of keys whose samples the records tell of, and apart from
+// them each one whose directory Open skipped or found torn. It leaves out a key that a
+// delete removes, whose records stay until Run drops them.
+func (e *Engine) RecordedAmong(keys []channel.Key) (recorded, others []channel.Key) {
+	e.Keys.RLock()
+	defer e.Keys.RUnlock()
+	for _, key := range keys {
+		switch {
+		case e.DeleteRunning(key):
+		case e.Keys.Skipped.Contains(key) || e.Keys.Torn.Contains(key):
+			others = append(others, key)
+		default:
+			recorded = append(recorded, key)
+		}
+	}
+	return recorded, others
+}
+
+// HiddenAmong returns each of clocks, the clocks of samples, that has no channel and
+// that keys do not hold.
+func (e *Engine) HiddenAmong(clocks, keys []channel.Key) []channel.Key {
+	e.Keys.RLock()
+	defer e.Keys.RUnlock()
+	return e.Keys.MayHideAmong(slices.Values(clocks), keys)
 }
