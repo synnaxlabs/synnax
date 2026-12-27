@@ -400,7 +400,7 @@ var _ = Describe("Copier", func() {
 			func(ctx SpecContext) {
 				files := export(ctx, c, createShown(ctx).Key)
 				opts := session.CopyOptions{
-					RenameIfTaken: true, Rack: coreRack.ResourceID(),
+					RenameIfTaken: true, Rack: embeddedRack.ResourceID(),
 				}
 				beside := MustSucceed(create(ctx, c, files, opts))
 				Expect(beside.Kept).To(BeEmpty())
