@@ -334,27 +334,22 @@ var _ = Describe("Service", Ordered, func() {
 
 	Describe("TombstoneEntries", func() {
 		It("Should list each tombstone with its path", func(ctx SpecContext) {
-			outer := createFolder(ctx, nil)
-			inner := createFolder(ctx, &outer)
-			dead := create(ctx, UniqueChannelName(), inner)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Delete(ctx, dead.Key(), false)
-			})).To(Succeed())
-			Expect(svc.TombstoneEntries(ctx, db, dead.Key())).
-				To(Equal([]impact.Entry{{
-					Record: dead.ResourceID(),
-					Effect: impact.EffectDelete,
-					Path:   new(outer.Name + "." + inner.Name + "." + dead.Name),
-				}}))
+			outer := e.createFolder(ctx, nil)
+			inner := e.createFolder(ctx, &outer)
+			dead := deleteShown(ctx, inner)
+			Expect(e.svc.TombstoneEntries(ctx, e.db, dead.Key())).
+				To(Equal([]impact.Entry{
+					entryOf(dead, outer.Name+"."+inner.Name+"."+dead.Name),
+				}))
 		})
 
 		It("Should list nothing for no keys", func(ctx SpecContext) {
-			Expect(svc.TombstoneEntries(ctx, db)).To(BeEmpty())
+			Expect(e.svc.TombstoneEntries(ctx, e.db)).To(BeEmpty())
 		})
 
 		It("Should fail for a channel with no tombstone", func(ctx SpecContext) {
-			live := create(ctx, UniqueChannelName(), createFolder(ctx, nil))
-			Expect(svc.TombstoneEntries(ctx, db, live.Key())).Error().
+			live := create(ctx, UniqueChannelName(), e.createFolder(ctx, nil))
+			Expect(e.svc.TombstoneEntries(ctx, e.db, live.Key())).Error().
 				To(MatchError(query.ErrNotFound))
 		})
 	})
