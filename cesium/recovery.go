@@ -12,6 +12,7 @@ package cesium
 import (
 	"bytes"
 	"io"
+	"math/rand/v2"
 	"os"
 	"slices"
 
@@ -20,10 +21,40 @@ import (
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 )
+
+// rootConfig configures the files and the state of the root of a DB, for its open and
+// for a repair of it.
+type rootConfig struct {
+	fs        xfs.FS
+	metaCodec encoding.Codec
+	clock     xtime.Clock
+	random    rand.Source
+	executor  func(f func())
+	// steps runs each step of the owners of the DB. It is nil without WithExecutor, so
+	// that each owner runs its steps on its own goroutine.
+	steps func(f func())
+	// identity is the database identity that the caller holds, or 0 when it holds none.
+	identity uint64
+	// identityStore has the caller store the identity that Open draws.
+	identityStore func(id uint64) error
+	// logFileSize is the size of each new log file.
+	logFileSize int64
+	// logDeleteReserve is the delete reserve of each log file.
+	logDeleteReserve int64
+	// fileSize is the size cap of a segment file.
+	fileSize telem.Size
+	// threshold is GCConfig.Threshold.
+	threshold float32
+}
 
 // recovery reads a root on the pointer log: the newest head that passes its checks,
 // then every log entry after it, in log order.
@@ -1257,4 +1288,63 @@ func (r *recovery) next() (uint32, error) {
 	}
 	r.gen, r.first, r.logHeader, r.size = gen, h.Sequence, h, r.logSize
 	return h.CRC(), nil
+}
+
+// stateConfig returns the config of the state of the root of cfg, without the hooks of
+// its owner.
+func stateConfig(cfg *rootConfig) state.Config {
+	return state.Config{
+		Versions: set.New[uint16](
+			0, segment.RawVersion, segment.ProgressionVersion, segment.KeyframeVersion,
+		),
+		Version:    segment.VersionOf,
+		Threshold:  cfg.threshold,
+		Block:      segment.BlockSize,
+		EntryLimit: log.EntryLimitAt(cfg.logDeleteReserve),
+		Executor:   cfg.steps,
+		Bounds:     state.Bounds{Length: int64(cfg.fileSize)},
+		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(cfg.clock.Now()) },
+	}
+}
+
+// create removes the head and log files that a cut-short create left in the root of r,
+// and draws the identity of a new database.
+func (r *recovery) create(cfg *rootConfig) error {
+	for _, g := range r.heads {
+		if err := cfg.fs.Remove(checkpoint.Name(g)); err != nil {
+			return err
+		}
+	}
+	for _, g := range r.logs {
+		if err := cfg.fs.Remove(log.Name(g)); err != nil {
+			return err
+		}
+	}
+	if err := cfg.fs.SyncDir(""); err != nil {
+		return err
+	}
+	db := cfg.random.Uint64()
+	for db == 0 {
+		db = cfg.random.Uint64()
+	}
+	r.db, r.head = db, checkpoint.Header{DB: db, Generation: 1}
+	r.parts = &checkpoint.Index{}
+	return nil
+}
+
+// commit has the caller store the identity that create drew, then writes snapshot, the
+// state of the new database, as head 1 over the file of log 1, whose header the log
+// writes at its start.
+func (r *recovery) commit(cfg *rootConfig, snapshot *state.Snapshot) error {
+	if err := log.Prepare(cfg.fs, 1, cfg.logFileSize); err != nil {
+		return err
+	}
+	if err := cfg.identityStore(r.db); err != nil {
+		return err
+	}
+	if err := checkpoint.Write(cfg.fs, r.db, 1, snapshot); err != nil {
+		return err
+	}
+	r.heads, r.logs = []uint64{1}, []uint64{1}
+	return nil
 }

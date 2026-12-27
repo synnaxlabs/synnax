@@ -12,6 +12,7 @@ package cesium
 import (
 	"context"
 
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 )
@@ -42,7 +43,12 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 // openLog opens the database of o on its pointer log layout.
 func openLog(ctx context.Context, o *options) (*DB, error) {
 	changes := observe.New[HistoryChange]()
-	e, recovered, err := openEngine(o, convertRoot)
+	e, recovered, err := openEngine(
+		&o.engineConfig,
+		func(db uint64, pointers int) (*state.Snapshot, []UnreadFile, error) {
+			return convertRoot(&o.engineConfig, o.conversionProgress, db, pointers)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

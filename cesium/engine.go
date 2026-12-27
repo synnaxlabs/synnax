@@ -121,19 +121,33 @@ type engine struct {
 	logStopped chan struct{}
 }
 
-// converter converts the old layout in the root of o into segments of database db, each
-// of at most pointers pointers. It returns their state, and the old files and channel
-// directories that it left unread.
-type converter func(o *options, db uint64, pointers int) (
-	*state.Snapshot,
-	[]UnreadFile,
-	error,
-)
+// engineConfig configures the engine of a DB.
+type engineConfig struct {
+	rootConfig
+	alamos.Instrumentation
+	// errorHandler receives each error that no call returns.
+	errorHandler func(error)
+	// clearHandler receives the marker of each kind of fault that cleared.
+	clearHandler func(error)
+	// partSize is the size of the sealed segment records in a head at which a switch
+	// moves them to a part, or zero for the default of the checkpoint owner.
+	partSize int64
+	// readsChecked makes each data read of the pointer log check its blocks.
+	readsChecked bool
+}
 
-// openEngine recovers the database of the root of o, or makes a new one, with convert
+// converter converts the old layout of the root into segments of database db, each of
+// at most pointers pointers. It returns their state, and the old files and channel
+// directories that it left unread.
+type converter func(db uint64, pointers int) (*state.Snapshot, []UnreadFile, error)
+
+// openEngine recovers the database of the root of cfg, or makes a new one, with convert
 // when the root holds the old layout. It returns the recovered state.
-func openEngine(o *options, convert converter) (*engine, *state.Snapshot, error) {
-	r := &recovery{fs: o.fs, logSize: o.logFileSize, held: o.identity}
+func openEngine(
+	cfg *engineConfig,
+	convert converter,
+) (*engine, *state.Snapshot, error) {
+	r := &recovery{fs: cfg.fs, logSize: cfg.logFileSize, held: cfg.identity}
 	old, err := r.list()
 	if err != nil {
 		return nil, nil, err
@@ -147,17 +161,17 @@ func openEngine(o *options, convert converter) (*engine, *state.Snapshot, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	e := newEngine(o)
-	bounds := state.Bounds{Length: int64(o.fileSize)}.OrDefault()
+	e := newEngine(cfg)
+	bounds := state.Bounds{Length: int64(cfg.fileSize)}.OrDefault()
 	created := snapshot == nil
 	if created {
-		if err = r.create(o); err != nil {
+		if err = r.create(&cfg.rootConfig); err != nil {
 			return nil, nil, err
 		}
 		snapshot = &state.Snapshot{}
 	}
 	if created && old {
-		snapshot, e.opened.Unread, err = convert(o, r.db, bounds.Pointers)
+		snapshot, e.opened.Unread, err = convert(r.db, bounds.Pointers)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -167,17 +181,22 @@ func openEngine(o *options, convert converter) (*engine, *state.Snapshot, error)
 	// A head whose sealed segment records pass the part size, such as the head of a
 	// conversion, asks for a switch, which moves them to a part.
 	sealedSize, oversized := checkpoint.Oversized(snapshot, e.partSize)
-	if err = e.openState(o, r, snapshot, bounds); err != nil {
+	if err = e.openState(&cfg.rootConfig, r, snapshot, bounds); err != nil {
 		return nil, nil, err
 	}
 	// A conversion whose state breaks a rule leaves the root to the old layout, so
 	// head 1 commits only once its state loads.
 	if created {
-		if err = r.commit(o, snapshot); err != nil {
+		if err = r.commit(&cfg.rootConfig, snapshot); err != nil {
 			return nil, nil, err
 		}
 	}
-	if e.files, err = newFiles(o.fs, r.db, o.executor, o.readsChecked); err != nil {
+	if e.files, err = newFiles(
+		cfg.fs,
+		r.db,
+		cfg.executor,
+		cfg.readsChecked,
+	); err != nil {
 		return nil, nil, err
 	}
 	if err = e.recover(r); err != nil {
@@ -186,7 +205,7 @@ func openEngine(o *options, convert converter) (*engine, *state.Snapshot, error)
 	// A pending repair has no log yet, so the next switch moves them.
 	if oversized && e.restartError() == nil {
 		restart := e.askSwitch()
-		o.L.Info(
+		cfg.L.Info(
 			"asked for a switch that moves the sealed segment records of the head to a "+
 				"part",
 			zap.Uint64("head", r.head.Generation),
@@ -199,23 +218,23 @@ func openEngine(o *options, convert converter) (*engine, *state.Snapshot, error)
 	return e, e.orphanHead, nil
 }
 
-// newEngine returns an engine of o with no state.
-func newEngine(o *options) *engine {
-	unstored := telem.LeadingDomainAt(telem.NewTimeStamp(o.clock.Now()))
+// newEngine returns an engine of cfg with no state.
+func newEngine(cfg *engineConfig) *engine {
+	unstored := telem.LeadingDomainAt(telem.NewTimeStamp(cfg.clock.Now()))
 	return &engine{
-		Instrumentation: o.Instrumentation,
-		errorHandler:    o.errorHandler,
-		clearHandler:    o.clearHandler,
-		fs:              o.fs,
-		clock:           o.clock,
-		partSize:        int(o.partSize),
-		exec:            o.executor,
-		steps:           o.steps,
+		Instrumentation: cfg.Instrumentation,
+		errorHandler:    cfg.errorHandler,
+		clearHandler:    cfg.clearHandler,
+		fs:              cfg.fs,
+		clock:           cfg.clock,
+		partSize:        int(cfg.partSize),
+		exec:            cfg.executor,
+		steps:           cfg.steps,
 		ready:           make(chan struct{}),
 		deletes:         make(chan struct{}, 1),
 		unstored:        telem.NewAlignmentCounter(unstored),
-		reserve:         o.logDeleteReserve,
-		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),
+		reserve:         cfg.logDeleteReserve,
+		entryLimit:      log.EntryLimitAt(cfg.logDeleteReserve),
 		cover:           newCover(),
 		keys:            newKeys(),
 		rewrites:        newRewriteSignal(),
@@ -227,77 +246,18 @@ func newEngine(o *options) *engine {
 
 // openState opens the state of e on snapshot, the state of the head that r picked.
 func (e *engine) openState(
-	o *options,
+	root *rootConfig,
 	r *recovery,
 	snapshot *state.Snapshot,
 	bounds state.Bounds,
 ) error {
-	cfg := stateConfig(o)
+	cfg := stateConfig(root)
 	cfg.Append, cfg.OnHead, cfg.OnDead = e.append, e.onHead, e.pushDead
 	cfg.Preload, cfg.Bounds, cfg.After = e.preload, bounds, e.drained
 	cfg.Generation, cfg.Parts = r.head.Generation, r.parts.Parts()
 	var err error
 	e.state, err = state.Open(cfg, snapshot)
 	return err
-}
-
-// stateConfig returns the config of the state of the root of o, without the hooks of
-// its owner.
-func stateConfig(o *options) state.Config {
-	return state.Config{
-		Versions: set.New[uint16](
-			0, segment.RawVersion, segment.ProgressionVersion, segment.KeyframeVersion,
-		),
-		Version:    segment.VersionOf,
-		Threshold:  o.gcCfg.Threshold,
-		Block:      segment.BlockSize,
-		EntryLimit: log.EntryLimitAt(o.logDeleteReserve),
-		Executor:   o.steps,
-		Bounds:     state.Bounds{Length: int64(o.fileSize)},
-		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
-	}
-}
-
-// create removes the head and log files that a cut-short create left in the root of r,
-// and draws the identity of a new database.
-func (r *recovery) create(o *options) error {
-	for _, g := range r.heads {
-		if err := o.fs.Remove(checkpoint.Name(g)); err != nil {
-			return err
-		}
-	}
-	for _, g := range r.logs {
-		if err := o.fs.Remove(log.Name(g)); err != nil {
-			return err
-		}
-	}
-	if err := o.fs.SyncDir(""); err != nil {
-		return err
-	}
-	db := o.random.Uint64()
-	for db == 0 {
-		db = o.random.Uint64()
-	}
-	r.db, r.head = db, checkpoint.Header{DB: db, Generation: 1}
-	r.parts = &checkpoint.Index{}
-	return nil
-}
-
-// commit has the caller store the identity that create drew, then writes snapshot, the
-// state of the new database, as head 1 over the file of log 1, whose header the log
-// writes at its start.
-func (r *recovery) commit(o *options, snapshot *state.Snapshot) error {
-	if err := log.Prepare(o.fs, 1, o.logFileSize); err != nil {
-		return err
-	}
-	if err := o.identityStore(r.db); err != nil {
-		return err
-	}
-	if err := checkpoint.Write(o.fs, r.db, 1, snapshot); err != nil {
-		return err
-	}
-	r.heads, r.logs = []uint64{1}, []uint64{1}
-	return nil
 }
 
 // recover replays the log, and makes a first frame durable before any segment can
@@ -946,28 +906,6 @@ func scanPart(
 	f func(key ChannelKey, record state.Segment),
 ) error {
 	return c.Scan(p, killsIn(p, keys, chs), f)
-}
-
-// killsIn returns the kills lookup of Scan and Salvage for the part p: the kills of
-// the channel of chs at the position of a key in keys, and false for a key whose
-// channel cannot hold a live record of p.
-func killsIn(
-	p state.Part,
-	keys []ChannelKey,
-	chs []*state.Channel,
-) func(key ChannelKey) ([]state.Kill, bool) {
-	return func(key ChannelKey) ([]state.Kill, bool) {
-		i, ok := slices.BinarySearch(keys, key)
-		if !ok || !mayHold(p, chs[i]) {
-			return nil, false
-		}
-		return chs[i].Kills, true
-	}
-}
-
-// mayHold reports whether p can hold a live record of the key of ch.
-func mayHold(p state.Part, ch *state.Channel) bool {
-	return ch != nil && ch.Oldest != 0 && ch.Oldest <= p.ID && p.ID <= ch.Newest
 }
 
 // orphansOf runs the orphan pass in the directory of key. It removes each segment file

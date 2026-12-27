@@ -289,7 +289,7 @@ func Repair(
 	if err = openFS(o); err != nil {
 		return Report{}, err
 	}
-	rp, err := openRepair(o)
+	rp, err := openRepair(&o.rootConfig)
 	if err != nil || rp == nil {
 		return Report{}, err
 	}
@@ -324,9 +324,9 @@ func Repair(
 // repairer holds the state of one repair: the recovery of the root, the state that it
 // rebuilds in replay mode, and the report.
 type repairer struct {
-	o  *options
-	fs xfs.FS
-	r  *recovery
+	cfg *rootConfig
+	fs  xfs.FS
+	r   *recovery
 	// state is in replay mode for the whole repair, and holds the records of the parts.
 	state *state.State
 	// ckpt reads the parts of the head of recovery and writes the head of the repair,
@@ -371,15 +371,15 @@ type repairer struct {
 	rep  Report
 }
 
-// openRepair reads the newest head of the root of o that passes, with no write, and
+// openRepair reads the newest head of the root of cfg that passes, with no write, and
 // returns the repairer of its state, or nil for an unused root. When no head passes, it
 // rebuilds the state from the parts and the logs.
-func openRepair(o *options) (*repairer, error) {
+func openRepair(cfg *rootConfig) (*repairer, error) {
 	r := &recovery{
-		fs:       o.fs,
+		fs:       cfg.fs,
 		readOnly: true,
-		logSize:  o.logFileSize,
-		held:     o.identity,
+		logSize:  cfg.logFileSize,
+		held:     cfg.identity,
 	}
 	old, err := r.list()
 	if err != nil {
@@ -393,7 +393,7 @@ func openRepair(o *options) (*repairer, error) {
 	}
 	snapshot, err := r.pickHead()
 	if errors.Is(err, ErrHeadsLost) {
-		return openLost(o, r)
+		return openLost(cfg, r)
 	}
 	var bad []BadFile
 	if errors.Is(err, place.ErrCorrupt) {
@@ -406,8 +406,8 @@ func openRepair(o *options) (*repairer, error) {
 	}
 	r.covered = snapshot.Sequence
 	rp := &repairer{
-		o:        o,
-		fs:       o.fs,
+		cfg:      cfg,
+		fs:       cfg.fs,
 		r:        r,
 		dead:     make(map[uint64]ChannelKey),
 		lastLost: make(map[ChannelKey]telem.TimeStamp),
@@ -439,7 +439,7 @@ func (rp *repairer) open(snapshot *state.Snapshot) (err error) {
 	for _, s := range buried {
 		rp.dead[s.Segment] = s.Key
 	}
-	cfg := stateConfig(rp.o)
+	cfg := stateConfig(rp.cfg)
 	cfg.Append = func(*log.Entry) {}
 	cfg.OnHead = func(uint64, *state.Snapshot) {}
 	cfg.OnDead = func(dead []state.Dead) {
@@ -456,8 +456,8 @@ func (rp *repairer) open(snapshot *state.Snapshot) (err error) {
 
 // openLost returns the repairer of a root that holds segment or part files and no head
 // or log of its database.
-func openLost(o *options, r *recovery) (*repairer, error) {
-	rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
+func openLost(cfg *rootConfig, r *recovery) (*repairer, error) {
+	rp := &repairer{cfg: cfg, fs: cfg.fs, r: r, aside: set.New[uint64](), lost: true}
 	if err := rp.listLost(); err != nil {
 		return nil, err
 	}
@@ -486,7 +486,7 @@ func (rp *repairer) own(parts *checkpoint.Index) error {
 		OnFailed: func(_ uint64, err error) {
 			rp.failed = errors.Join(rp.failed, err)
 		},
-		Executor: rp.o.executor,
+		Executor: rp.cfg.executor,
 		Parts:    parts,
 		// The clean of the head would remove a bad log before a lost one. The next open
 		// cleans the root.

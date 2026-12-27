@@ -36,41 +36,15 @@ type Option func(*options)
 const defaultChunkSize = 1 << 23
 
 type options struct {
-	alamos.Instrumentation
-	fs        xfs.FS
-	metaCodec encoding.Codec
+	engineConfig
 	dirname   string
 	gcCfg     GCConfig
-	fileSize  telem.Size
 	chunkSize int64
-	// errorHandler receives each error that no call returns.
-	errorHandler func(error)
-	// clearHandler receives the marker of each kind of fault that cleared.
-	clearHandler func(error)
-	// logFileSize is the size of each new log file.
-	logFileSize int64
-	// logDeleteReserve is the delete reserve of each log file.
-	logDeleteReserve int64
-	// partSize is the size of the sealed segment records in a head at which a switch
-	// moves them to a part, or zero for the default of the checkpoint owner.
-	partSize int64
-	clock    xtime.Clock
-	random   rand.Source
-	executor func(f func())
-	// steps runs each step of the owners of the DB. It is nil without WithExecutor, so
-	// that each owner runs its steps on its own goroutine.
-	steps func(f func())
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
-	// identity is the database identity that the caller holds, or 0 when it holds none.
-	identity uint64
-	// identityStore has the caller store the identity that Open draws.
-	identityStore func(id uint64) error
 	// conversionProgress receives the progress of a conversion of the old layout. It is
 	// nil without WithConversionProgress.
 	conversionProgress func(done, total int) error
-	// readsChecked makes each data read of the pointer log check its blocks.
-	readsChecked bool
 }
 
 func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dirname} }
@@ -133,7 +107,7 @@ func mergeAndValidateOptions(o *options) error {
 	if err := gcCfg.Validate(); err != nil {
 		return err
 	}
-	o.gcCfg = gcCfg
+	o.gcCfg, o.threshold = gcCfg, gcCfg.Threshold
 	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
 	if o.fileSize > maxSegmentSize {
 		return errors.Wrapf(
