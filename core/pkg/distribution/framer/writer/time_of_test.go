@@ -210,7 +210,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				streamsOnly(from(groupsConfig("viewer", 9, channel.Keys{keyA2}), 10)),
 			),
 			spanStep("d", channel.Keys{keyA2}, channel.Keys{keyB, keyA2}, 10, 11, 20),
-			commitStep("d", after(20), true).holds("A 10 11 | 20", "B 10 11 | 20"),
+			commitStep("d", after(20), false).holds("A 10 11 | 20", "B 10 11 | 20"),
 			openStep(persistOnly(data("backfill", 9, keyA2))),
 			spanStep("backfill", nil, channel.Keys{keyA2}, 10, 11),
 			commitStep("backfill", after(11), true).
