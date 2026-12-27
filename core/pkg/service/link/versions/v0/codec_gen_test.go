@@ -17,12 +17,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/encoding/orc"
-	"github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/synnax/pkg/service/link/versions/v0"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
+	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
+	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -38,25 +38,25 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Link{
-Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Name: "test_2",
-Route: v0.Route{Variant: v0.DialRoute{
-Address: net.Address{Host: "test_5", Port: new(uint16(7))},
-Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-Serve: false,
-}},
-Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
-}),
+				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name: "test_2",
+				Route: v0.Route{Variant: v0.DialRoute{
+					Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+					Serve:     false,
+				}},
+				Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			}),
 			Entry("zero values", v0.Link{
-Key: uuid.Nil(),
-Name: "",
-Route: v0.Route{Variant: v0.DialRoute{
-Address: net.Address{Host: "", Port: nil},
-Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-Serve: false,
-}},
-Secret: uuid.Nil(),
-}),
+				Key:  uuid.Nil(),
+				Name: "",
+				Route: v0.Route{Variant: v0.DialRoute{
+					Address:   net.Address{Host: "", Port: nil},
+					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+					Serve:     false,
+				}},
+				Secret: uuid.Nil(),
+			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Link]()).To(Equal("core_link"))
@@ -75,10 +75,10 @@ Secret: uuid.Nil(),
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("dial variant", v0.Route{Variant: v0.DialRoute{
-Address: net.Address{Host: "test_2", Port: new(uint16(4))},
-Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-Serve: true,
-}}),
+				Address:   net.Address{Host: "test_2", Port: new(uint16(4))},
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+				Serve:     true,
+			}}),
 			Entry("answer variant", v0.Route{Variant: v0.AnswerRoute{User: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}}),
 		)
 	})
@@ -86,15 +86,15 @@ Serve: true,
 
 func BenchmarkEncodeDecodeLink(b *testing.B) {
 	seed := v0.Link{
-Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Name: "test_2",
-Route: v0.Route{Variant: v0.DialRoute{
-Address: net.Address{Host: "test_5", Port: new(uint16(7))},
-Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-Serve: false,
-}},
-Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
-}
+		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Name: "test_2",
+		Route: v0.Route{Variant: v0.DialRoute{
+			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			Serve:     false,
+		}},
+		Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -112,10 +112,10 @@ Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 
 func BenchmarkEncodeDecodeRoute(b *testing.B) {
 	seed := v0.Route{Variant: v0.DialRoute{
-Address: net.Address{Host: "test_2", Port: new(uint16(4))},
-Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-Serve: true,
-}}
+		Address:   net.Address{Host: "test_2", Port: new(uint16(4))},
+		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+		Serve:     true,
+	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -134,15 +134,15 @@ Serve: true,
 func FuzzDecodeLink(f *testing.F) {
 	{
 		seed := v0.Link{
-Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Name: "test_2",
-Route: v0.Route{Variant: v0.DialRoute{
-Address: net.Address{Host: "test_5", Port: new(uint16(7))},
-Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-Serve: false,
-}},
-Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
-}
+			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name: "test_2",
+			Route: v0.Route{Variant: v0.DialRoute{
+				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+				Serve:     false,
+			}},
+			Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -151,15 +151,15 @@ Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 	}
 	{
 		seed := v0.Link{
-Key: uuid.Nil(),
-Name: "",
-Route: v0.Route{Variant: v0.DialRoute{
-Address: net.Address{Host: "", Port: nil},
-Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-Serve: false,
-}},
-Secret: uuid.Nil(),
-}
+			Key:  uuid.Nil(),
+			Name: "",
+			Route: v0.Route{Variant: v0.DialRoute{
+				Address:   net.Address{Host: "", Port: nil},
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+				Serve:     false,
+			}},
+			Secret: uuid.Nil(),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -191,10 +191,10 @@ Secret: uuid.Nil(),
 func FuzzDecodeRoute(f *testing.F) {
 	{
 		seed := v0.Route{Variant: v0.DialRoute{
-Address: net.Address{Host: "test_2", Port: new(uint16(4))},
-Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-Serve: true,
-}}
+			Address:   net.Address{Host: "test_2", Port: new(uint16(4))},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			Serve:     true,
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

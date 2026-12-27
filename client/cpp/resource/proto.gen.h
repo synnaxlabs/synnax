@@ -76,6 +76,7 @@ type_to_pb(const std::string &cpp) {
         {TYPE_VIDEO, ::service::resource::pb::TYPE_VIDEO},
         {TYPE_LOGIX_CONTROLLER, ::service::resource::pb::TYPE_LOGIX_CONTROLLER},
         {TYPE_COMMIT, ::service::resource::pb::TYPE_COMMIT},
+        {TYPE_CORE_LINK, ::service::resource::pb::TYPE_CORE_LINK},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -186,6 +187,8 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_LOGIX_CONTROLLER, x::errors::NIL};
         case ::service::resource::pb::TYPE_COMMIT:
             return {TYPE_COMMIT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_CORE_LINK:
+            return {TYPE_CORE_LINK, x::errors::NIL};
         default:
             return {
                 {},

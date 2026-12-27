@@ -46,13 +46,13 @@ type RouteVariant interface {
 // DialRoute is a link that this Core opens.
 type DialRoute struct {
 	// Address is the address of the port that serves the Console of the other Core.
-// Absent port takes 9090.
+	// Absent port takes 9090.
 	Address net.Address `json:"address" msgpack:"address"`
 	// Transport is how this Core connects to the other one, and which certificates it
-// trusts.
+	// trusts.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
 	// Serve is true when the other Core may also call this one. Each call logs in here,
-// so it can do what its user can do.
+	// so it can do what its user can do.
 	Serve bool `json:"serve" msgpack:"serve"`
 }
 
@@ -79,11 +79,12 @@ func (d DialRoute) Validate() error {
 // AnswerRoute is a link that the other Core opens.
 type AnswerRoute struct {
 	// User is the user that the other Core logs in as to open the link. A user opens at
-// most one link.
+	// most one link.
 	User user.Key `json:"user" msgpack:"user"`
 }
 
 func (AnswerRoute) isRouteVariant() {}
+
 // Route is which of the two Cores opens the connection of a link.
 type Route struct {
 	Variant RouteVariant
@@ -180,6 +181,7 @@ func (u Route) Validate() error {
 	}
 	return v.Error()
 }
+
 // StatusDetails identifies the link that a status pertains to.
 type StatusDetails struct {
 	// Link is the key of the link.
@@ -188,9 +190,9 @@ type StatusDetails struct {
 	Connected bool `json:"connected" msgpack:"connected"`
 }
 
-
 // Status is the connection status of a link.
 type Status = status.Status[StatusDetails]
+
 // Link connects this Core to another one, so that a person on either of them can use
 // the data and the schematics of the other.
 type Link struct {
@@ -201,12 +203,11 @@ type Link struct {
 	// Route is which Core opens the connection, and how.
 	Route Route `json:"route" msgpack:"route"`
 	// Secret is the secret that holds the API key with which this Core logs in to the
-// other one.
+	// other one.
 	Secret secret.Key `json:"secret" msgpack:"secret"`
 	// Status is the current connection status of the link.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 }
-
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.

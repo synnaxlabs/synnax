@@ -30,7 +30,7 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
-		svc = openServices(ctx, env.Node.DB, env.Status, env.Rack, env.Provider)
+		svc = openServices(ctx, env.Node.DB, env.Status, env.Rack, env.Provider, nil)
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			apiKey = svc.createSecret(ctx, tx)
 			return nil

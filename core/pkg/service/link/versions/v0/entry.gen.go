@@ -11,9 +11,7 @@
 
 package v0
 
-import (
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // CustomTypeName returns the name of the Gorp table that stores Link.
 func (Link) CustomTypeName() string { return "core_link" }

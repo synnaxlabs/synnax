@@ -95,4 +95,3 @@ func (ar *AnswerRoute) Patch(c patch.Cursor) error {
 		return c.UnknownField()
 	}
 }
-

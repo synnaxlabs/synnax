@@ -12,7 +12,6 @@
 package v0
 
 import (
-
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -21,7 +20,9 @@ import (
 func (lv Link) EncodeOrc(w *orc.Writer) error {
 	w.Write(lv.Key[:])
 	w.String(lv.Name)
-	if err := lv.Route.EncodeOrc(w); err != nil { return err }
+	if err := lv.Route.EncodeOrc(w); err != nil {
+		return err
+	}
 	w.Write(lv.Secret[:])
 	return nil
 }
@@ -29,10 +30,18 @@ func (lv Link) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (lv *Link) DecodeOrc(r *orc.Reader) error {
 	var err error
-	if _, err := r.Read(lv.Key[:]); err != nil { return err }
-	if lv.Name, err = r.String(); err != nil { return err }
-	if err = lv.Route.DecodeOrc(r); err != nil { return err }
-	if _, err := r.Read(lv.Secret[:]); err != nil { return err }
+	if _, err := r.Read(lv.Key[:]); err != nil {
+		return err
+	}
+	if lv.Name, err = r.String(); err != nil {
+		return err
+	}
+	if err = lv.Route.DecodeOrc(r); err != nil {
+		return err
+	}
+	if _, err := r.Read(lv.Secret[:]); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -41,8 +50,12 @@ func (rv Route) EncodeOrc(w *orc.Writer) error {
 	switch v := rv.Variant.(type) {
 	case DialRoute:
 		w.String("dial")
-		if err := v.Address.EncodeOrc(w); err != nil { return err }
-		if err := v.Transport.EncodeOrc(w); err != nil { return err }
+		if err := v.Address.EncodeOrc(w); err != nil {
+			return err
+		}
+		if err := v.Transport.EncodeOrc(w); err != nil {
+			return err
+		}
 		w.Bool(v.Serve)
 	case AnswerRoute:
 		w.String("answer")
@@ -56,17 +69,27 @@ func (rv Route) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rv *Route) DecodeOrc(r *orc.Reader) error {
 	tag, err := r.StringBytes()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	switch string(tag) {
 	case "dial":
 		var v DialRoute
-		if err = v.Address.DecodeOrc(r); err != nil { return err }
-		if err = v.Transport.DecodeOrc(r); err != nil { return err }
-		if v.Serve, err = r.Bool(); err != nil { return err }
+		if err = v.Address.DecodeOrc(r); err != nil {
+			return err
+		}
+		if err = v.Transport.DecodeOrc(r); err != nil {
+			return err
+		}
+		if v.Serve, err = r.Bool(); err != nil {
+			return err
+		}
 		rv.Variant = v
 	case "answer":
 		var v AnswerRoute
-		if _, err := r.Read(v.User[:]); err != nil { return err }
+		if _, err := r.Read(v.User[:]); err != nil {
+			return err
+		}
 		rv.Variant = v
 	default:
 		return errors.Newf("Route: unknown variant %q", tag)

@@ -718,12 +718,20 @@ var _ = Describe("HTTP", func() {
 				refusal := func(method, path string) string {
 					GinkgoHelper()
 					if method == http.MethodGet {
-						conn, _ := MustSucceed2(fhttptestutil.Dial(
+						conn, res, err := fhttptestutil.Dial(
 							context.Background(),
 							websocket.DefaultDialer,
 							"ws"+strings.TrimPrefix(srv.URL, "http")+path,
 							headers,
-						))
+						)
+						if res.StatusCode == http.StatusBadRequest {
+							// A raw route answers like a unary one.
+							Expect(err).To(MatchError(websocket.ErrBadHandshake))
+							var pld errors.Payload
+							Expect(json.Unmarshal(res.Body, &pld)).To(Succeed(), path)
+							return pld.Type
+						}
+						Expect(err).To(Succeed(), path)
 						_, data := MustSucceed2(conn.ReadMessage())
 						Expect(conn.Close()).To(Succeed())
 						var msg fhttp.WSMessage[struct{}]
@@ -929,25 +937,6 @@ var _ = Describe("HTTP", func() {
 			Expect(json.Unmarshal(body, &pld)).To(Succeed())
 			Expect(api.NewErrorCodec().Decode(pld)).To(MatchError(license.ErrMissing))
 		})
-
-		DescribeTable("Should refuse to connect a link",
-			func(token func() string, refusal error) {
-				req := httptest.NewRequest(
-					http.MethodGet, "/api/v1/link/connect", http.NoBody,
-				)
-				if tk := token(); tk != "" {
-					req.Header.Set("Authorization", "Bearer "+tk)
-				}
-				res := httptestutil.Serve(app, req)
-				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-				var pld errors.Payload
-				Expect(json.Unmarshal(res.Body, &pld)).To(Succeed())
-				Expect(api.NewErrorCodec().Decode(pld)).To(MatchError(refusal))
-			},
-			Entry("without a login", func() string { return "" }, auth.ErrAuth),
-			Entry("while no license is active",
-				func() string { return logIn() }, license.ErrMissing),
-		)
 
 		It("Should keep a cookie's token out of a refused response", func() {
 			req := httptest.NewRequest(

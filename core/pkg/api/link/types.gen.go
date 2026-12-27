@@ -17,6 +17,7 @@ import (
 	servicelink "github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/x/validate"
 )
+
 // Cursor is a position in an order of links: the sort value and the key of a link.
 type Cursor struct {
 	// Key is the key of the link at the position.
@@ -41,6 +42,7 @@ func (o OrderField) IsValid() bool {
 		return false
 	}
 }
+
 // Order is a sort of links.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort in storage order.
@@ -49,7 +51,6 @@ type Order struct {
 	Descending bool `json:"descending" msgpack:"descending"`
 }
 
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Order) Validate() error {
@@ -57,6 +58,7 @@ func (o Order) Validate() error {
 	v.Ternaryf("field", !o.Field.IsValid(), "invalid field: %v", o.Field)
 	return v.Error()
 }
+
 // RetrieveRequest is a request to retrieve links.
 type RetrieveRequest struct {
 	// Where selects the links to retrieve. An absent where selects all of them.
@@ -73,7 +75,6 @@ type RetrieveRequest struct {
 	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
 }
 
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
@@ -83,15 +84,15 @@ func (r RetrieveRequest) Validate() error {
 	}
 	return v.Error()
 }
+
 // RetrieveResponse holds the links a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Links are the links the request selects.
 	Links []servicelink.Link `json:"links" msgpack:"links"`
 	// Seq is the number of the last commit that the retrieve reads. The response holds
-// each action batch with a seq at or below it.
+	// each action batch with a seq at or below it.
 	Seq uint64 `json:"seq" msgpack:"seq"`
 }
-
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.

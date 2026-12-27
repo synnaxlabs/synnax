@@ -30,7 +30,7 @@ var (
 	// errWaiting is the cause of a link that the other Core opens and has not opened.
 	errWaiting = errors.New("the other Core has not connected yet")
 	// errNameless is returned while this Core has no name to log in with.
-	errNameless = errors.New("this Core has no name")
+	errNameless = errors.New("this Core has no name: name it first")
 )
 
 const (

@@ -15,7 +15,7 @@ import (
 	"net"
 	nethttp "net/http"
 	"reflect"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/freighter/http"
@@ -39,7 +39,10 @@ const (
 	// defaultPort is the port of a Core whose address names none.
 	defaultPort = 9090
 	// maxRetryInterval is the longest wait before a Core dials again.
-	maxRetryInterval = 30 * time.Second
+	maxRetryInterval = 10 * time.Second
+	// settleTime is how long a link must live before the wait starts again at its
+	// shortest. A Core that accepts and ends at once would get a try each second.
+	settleTime = 10 * time.Second
 	// openTimeout bounds each attempt to open a link.
 	openTimeout = 10 * time.Second
 	// serveParam is the query parameter of a connection over which the Core that dials
@@ -56,8 +59,8 @@ type peer struct {
 	// ctx ends when the link changes, when it is deleted, or when Run ends.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// open holds the one connection of the caller.
-	open sync.Mutex
+	// refusal is the ErrRelease for which the link is not connected, or nil.
+	refusal atomic.Pointer[error]
 	// done closes when the peer dials no more.
 	done chan struct{}
 }
@@ -137,13 +140,18 @@ func (s *Service) dialUntilStopped(p *peer, route DialRoute) {
 		Scale:        2,
 		MaxInterval:  maxRetryInterval,
 		MaxRetries:   breaker.InfiniteRetries,
+		Clock:        s.cfg.Clock,
 	})
 	if err != nil {
 		s.report(p, err)
 		return
 	}
 	for {
-		s.report(p, s.dial(p, route, retry.Reset))
+		var up time.Time
+		s.report(p, s.dial(p, route, func() { up = s.cfg.Clock.Now() }))
+		if !up.IsZero() && s.cfg.Clock.Now().Sub(up) >= settleTime {
+			retry.Reset()
+		}
 		if !retry.Wait(p.ctx) {
 			return
 		}
@@ -251,13 +259,22 @@ func (s *Service) logIn(
 //
 // The other Core calls this one over the connection, unless the serve parameter is
 // true. This Core then calls the other one, which it allows only for a link that names
-// u.
+// u. Accept returns a validation error while another connection of u lives that calls
+// the same way: with one key on two Cores, each would end the connection of the other.
 func (s *Service) Accept(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
 	u user.Key,
 ) error {
-	if r.URL.Query().Get(serveParam) != "true" {
+	isServed := r.URL.Query().Get(serveParam) == "true"
+	leave, ok := s.enter(visitor{user: u, isServed: isServed})
+	if !ok {
+		return errors.Wrap(
+			validate.ErrValidation, "another Core is connected as this user",
+		)
+	}
+	defer leave()
+	if !isServed {
 		c, err := conn.Accept(w, r)
 		if err != nil {
 			return err
@@ -272,12 +289,6 @@ func (s *Service) Accept(
 			validate.ErrValidation, "no link of this Core answers the user",
 		), serveParam)
 	}
-	if !p.open.TryLock() {
-		return validate.PathedError(errors.Wrap(
-			validate.ErrValidation, "the link is already connected",
-		), serveParam)
-	}
-	defer p.open.Unlock()
 	c, err := conn.Accept(w, r)
 	if err != nil {
 		return err
@@ -297,6 +308,29 @@ func (s *Service) Accept(
 	return nil
 }
 
+// visitor names one connection that another Core can have to this one.
+type visitor struct {
+	user user.Key
+	// isServed is true when this Core calls the other one over the connection.
+	isServed bool
+}
+
+// enter returns false while v is connected. The caller must call leave when the
+// connection of v ends.
+func (s *Service) enter(v visitor) (leave func(), ok bool) {
+	s.visitors.Lock()
+	defer s.visitors.Unlock()
+	if s.visitors.connected.Contains(v) {
+		return nil, false
+	}
+	s.visitors.connected.Add(v)
+	return func() {
+		s.visitors.Lock()
+		defer s.visitors.Unlock()
+		s.visitors.connected.Remove(v)
+	}, true
+}
+
 // answering returns the peer of the link that u opens.
 func (s *Service) answering(u user.Key) (*peer, bool) {
 	s.peers.Lock()
@@ -314,8 +348,8 @@ func (s *Service) answering(u user.Key) (*peer, bool) {
 func (s *Service) Listener() net.Listener { return s.listener }
 
 // Transport returns what sends requests to the other Core of the link with key. A
-// request fails with ErrDown when it never left this Core, and with an error that wraps
-// freighter.ErrInterrupted when the other Core may have acted on it.
+// request fails with ErrDown or ErrRelease when it never left this Core, and with an
+// error that wraps freighter.ErrInterrupted when the other Core may have acted on it.
 func (s *Service) Transport(key Key) nethttp.RoundTripper {
 	return transport{svc: s, key: key}
 }
@@ -337,10 +371,13 @@ func (t transport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
 		return nil, ErrDown
 	}
 	res, err := p.caller.RoundTrip(r)
-	if err != nil {
-		return nil, nameError(err, p.link.Name)
+	if err == nil {
+		return res, nil
 	}
-	return res, nil
+	if refusal := p.refusal.Load(); refusal != nil && errors.Is(err, conn.ErrDown) {
+		return nil, *refusal
+	}
+	return nil, nameError(err, p.link.Name)
 }
 
 // report sets the status of the link of p: connected, or why it is not.
@@ -348,10 +385,15 @@ func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
 	}
+	if errors.Is(cause, ErrRelease) {
+		p.refusal.Store(&cause)
+	} else {
+		p.refusal.Store(nil)
+	}
 	st := Status{
 		Owner:   new(p.link.ResourceID()),
 		Name:    p.link.Name,
-		Time:    telem.Now(),
+		Time:    telem.NewTimeStamp(s.cfg.Clock.Now()),
 		Variant: status.VariantSuccess,
 		Message: "Connected",
 		Details: StatusDetails{Link: p.link.Key, Connected: true},

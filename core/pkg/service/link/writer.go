@@ -46,9 +46,8 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create stores l and sets its status to not connected. A link with a nil key gets a
 // new one. Create returns a validation error when this Core has no name, when a link is
-// stored
-// under the key or the name of l, when another link has the user of l, or when l fails
-// Validate. It also refuses a secret or a certificate that is a file of a rack, a
+// stored under the key or the name of l, when another link has the user of l, or when l
+// fails Validate. It also refuses a secret or a certificate that is a file of a rack, a
 // client certificate with no private key, and a link over plain TCP that serves the API
 // of a Core that uses TLS. After the transaction commits, Create broadcasts a create
 // action that carries the stored link.
@@ -81,8 +80,7 @@ func (w Writer) Create(ctx context.Context, l *Link) error {
 // action edits only its path, so edits to other paths that committed before it survive.
 // A rename also renames the status. Apply returns an error wrapping query.ErrNotFound
 // when no link is stored under key, and a validation error when an action is a create
-// or
-// fails, or when the result fails the checks of Create.
+// or fails, or when the result fails the checks of Create.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Link
 	if err := w.svc.table.NewUpdate().
@@ -127,7 +125,7 @@ func (w Writer) check(ctx context.Context, l Link) error {
 		return err
 	}
 	v := validate.New()
-	v.Ternary("core.name", !isNamed, "must be set, because the other Core shows it")
+	v.Ternary("core.name", !isNamed, "is empty: name this Core first")
 	if err := v.Error(); err != nil {
 		return err
 	}

@@ -15,10 +15,13 @@ import "github.com/synnaxlabs/synnax/pkg/service/link/versions/v0"
 
 // Key uniquely identifies a link.
 type Key = v0.Key
+
 // Route is which of the two Cores opens the connection of a link.
 type Route = v0.Route
+
 // RouteVariant is implemented by every Route variant.
 type RouteVariant = v0.RouteVariant
+
 // RouteType is the "type" value that selects a variant of Route.
 type RouteType = v0.RouteType
 
@@ -28,14 +31,19 @@ const (
 	// AnswerRouteType is a link that the other Core opens.
 	AnswerRouteType RouteType = v0.AnswerRouteType
 )
+
 // DialRoute is a link that this Core opens.
 type DialRoute = v0.DialRoute
+
 // AnswerRoute is a link that the other Core opens.
 type AnswerRoute = v0.AnswerRoute
+
 // StatusDetails identifies the link that a status pertains to.
 type StatusDetails = v0.StatusDetails
+
 // Status is the connection status of a link.
 type Status = v0.Status
+
 // Link connects this Core to another one, so that a person on either of them can use
 // the data and the schematics of the other.
 type Link = v0.Link

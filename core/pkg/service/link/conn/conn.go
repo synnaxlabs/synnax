@@ -63,8 +63,7 @@ var ErrStale = errors.Newf("no data younger than %s came from the other Core", m
 
 // Conn is a connection to another Core that hands over no byte which left that Core
 // more than one second ago. When it cannot prove that, it ends. So a message that
-// waited
-// on a cut or a full line never arrives late.
+// waited on a cut or a full line never arrives late.
 //
 // Each side sends beats, and the other one returns them in line with its data. Data
 // behind a returned beat left after that beat did, so it is younger. This compares no
@@ -222,8 +221,7 @@ func (c *Conn) take(p []byte) (n int, proven time.Duration, ok bool) {
 // keep holds data for the next Read. It never waits for one, because the proofs of the
 // data that this side sends come behind it. Two limits bound what it holds: HTTP/2 lets
 // the other Core send only what the windows of the open streams allow, and a reader
-// that
-// is stuck for maxAge ends the connection.
+// that is stuck for maxAge ends the connection.
 func (c *Conn) keep(data []byte) error {
 	proven := time.Duration(c.proven.Load())
 	c.unread.Lock()

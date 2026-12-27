@@ -29,7 +29,7 @@ var _ = Describe("Where", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		db = env.DB
-		s := openServices(ctx, db, env.Status, env.Rack, nil)
+		s := openServices(ctx, db, env.Status, env.Rack, nil, nil)
 		svc = s.link
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			apiKey := s.createSecret(ctx, tx)

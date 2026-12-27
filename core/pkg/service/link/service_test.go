@@ -45,7 +45,7 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServices(ctx)
 		db, stat, rackSvc = env.DB, env.Status, env.Rack
-		services = openServices(ctx, db, stat, rackSvc, nil)
+		services = openServices(ctx, db, stat, rackSvc, nil, nil)
 		svc = services.link
 		tx = DeferClose(db.OpenTx())
 	})
@@ -190,7 +190,7 @@ var _ = Describe("Service", func() {
 			l := newLink(ctx)
 			otherTx := DeferClose(nameless.DB.OpenTx())
 			Expect(other.NewWriter(otherTx).Create(ctx, &l)).
-				To(beInvalid("core.name", "must be set"))
+				To(beInvalid("core.name", "name this Core first"))
 		})
 
 		DescribeTable("Should refuse",
@@ -264,7 +264,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			env := racktestutil.OpenServices(ctx)
-			insecure := openServices(ctx, env.DB, env.Status, env.Rack, nil)
+			insecure := openServices(ctx, env.DB, env.Status, env.Rack, nil, nil)
 			Expect(insecure.link.Close()).To(Succeed())
 			open := MustOpen(link.OpenService(ctx, insecure.cfg, link.ServiceConfig{
 				PlaintextServed: new(true),

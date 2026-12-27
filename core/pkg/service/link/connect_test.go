@@ -36,13 +36,14 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 const (
 	token = "a-token"
-	// reconnectTimeout has room for the first wait before a Core dials again.
-	reconnectTimeout = 15 * time.Second
+	// maxWait is the longest wait before a Core dials again.
+	maxWait = 10 * time.Second
 )
 
 // cuttable is a net.Listener whose connections cut can end.
@@ -78,12 +79,14 @@ func (l *cuttable) cut() {
 // runningCore is a link service behind the routes that a link needs of a Core.
 type runningCore struct {
 	services
-	db      *gorp.DB
-	status  *status.Service
-	server  *httptest.Server
-	line    *cuttable
-	user    user.Key
-	version string
+	db     *gorp.DB
+	status *status.Service
+	server *httptest.Server
+	line   *cuttable
+	clock  *timetestutil.Clock
+	user   user.Key
+	// version is the release that the connectivity check gives.
+	version atomic.Pointer[string]
 	// scoped is false for a Core that opens each session without the scope.
 	scoped bool
 	// scope is the scope that the last login asked for.
@@ -98,16 +101,18 @@ type runningCore struct {
 func openCore(ctx SpecContext, name string) *runningCore {
 	GinkgoHelper()
 	env := racktestutil.OpenServices(ctx)
+	clock := timetestutil.NewClock(time.Now())
 	c := &runningCore{
-		services: openServices(ctx, env.DB, env.Status, env.Rack, nil),
+		services: openServices(ctx, env.DB, env.Status, env.Rack, nil, clock),
+		clock:    clock,
 		db:       env.DB,
 		status:   env.Status,
 		user:     uuid.New(),
-		version:  version.Get(),
 		scoped:   true,
 		hold:     make(chan struct{}),
 		held:     make(chan struct{}, 1),
 	}
+	c.version.Store(new(version.Get()))
 	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
 		createUser(ctx, tx, c.user)
 		return c.core.NewWriter(tx).Rename(ctx, name)
@@ -155,7 +160,7 @@ func (c *runningCore) refuse(w http.ResponseWriter, err error) {
 }
 
 func (c *runningCore) check(w http.ResponseWriter, _ *http.Request) {
-	c.respond(w, http.StatusOK, map[string]string{"node_version": c.version})
+	c.respond(w, http.StatusOK, map[string]string{"node_version": *c.version.Load()})
 }
 
 func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
@@ -334,17 +339,21 @@ var _ = Describe("Connections", func() {
 		})
 
 		It("Should refuse a Core of another release", func(ctx SpecContext) {
-			a.version = "9.41.0"
+			a.version.Store(new("9.41.0"))
 			key := b.dial(ctx, a, "Core A", false)
 			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(
-				"Core A runs 9.41.0 and this Core runs " + version.Get(),
+			reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(reason))
+			Expect(b.get(ctx, key, "/name")).Error().To(SatisfyAll(
+				MatchError(link.ErrRelease),
+				MatchError(ContainSubstring(reason)),
+				Not(MatchError(link.ErrDown)),
 			))
 		})
 
 		It("Should accept another patch of its release", func(ctx SpecContext) {
 			release := strings.SplitN(version.Get(), ".", 3)
-			a.version = release[0] + "." + release[1] + ".99"
+			a.version.Store(new(release[0] + "." + release[1] + ".99"))
 			key := b.dial(ctx, a, "Core A", false)
 			b.keep()
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
@@ -357,15 +366,47 @@ var _ = Describe("Connections", func() {
 				Should(beDown("no link of this Core answers the user"))
 		})
 
-		It("Should connect again after the connection ends", func(ctx SpecContext) {
-			key := b.dial(ctx, a, "Core A", false)
-			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
-			a.line.cut()
-			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
-			Eventually(b.statusOf).WithArguments(ctx, key).
-				WithTimeout(reconnectTimeout).Should(beConnected())
-		})
+		// waitOf returns how long b waits before it dials again.
+		waitOf := func() time.Duration {
+			GinkgoHelper()
+			Eventually(b.clock.Deadlines).Should(HaveLen(1))
+			return b.clock.Deadlines()[0].Sub(b.clock.Now())
+		}
+
+		It("Should wait longer before each try, and at most 10 seconds",
+			func(ctx SpecContext) {
+				a.version.Store(new("9.41.0"))
+				b.dial(ctx, a, "Core A", false)
+				b.keep()
+				for _, seconds := range []time.Duration{1, 2, 4, 8, 10, 10} {
+					Expect(waitOf()).To(Equal(seconds * time.Second))
+					b.clock.Advance(seconds * time.Second)
+				}
+			})
+
+		DescribeTable("Should connect again after the connection ends",
+			func(ctx SpecContext, lived, wait time.Duration) {
+				a.version.Store(new("9.41.0"))
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Expect(waitOf()).To(Equal(time.Second))
+				a.version.Store(new(version.Get()))
+				b.clock.Advance(time.Second)
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				b.clock.Advance(lived)
+				a.line.cut()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
+				Expect(waitOf()).To(Equal(wait))
+				// Core A can need a moment to see the cut, and refuses a try until
+				// then.
+				Eventually(func() (link.Status, error) {
+					b.clock.Advance(maxWait)
+					return b.statusOf(ctx, key)
+				}).Should(beConnected())
+			},
+			Entry("soon, when it had settled", 10*time.Second, time.Second),
+			Entry("later, when it ended at once", 9*time.Second, 2*time.Second),
+		)
 
 		It("Should end the connection of a link that is deleted",
 			func(ctx SpecContext) {
@@ -409,7 +450,7 @@ var _ = Describe("Connections", func() {
 			Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
 			Expect(request(ctx)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("already connected")),
+				MatchError(ContainSubstring("another Core is connected as this user")),
 			))
 			Expect(a.statusOf(ctx, toB)).To(beConnected())
 		})

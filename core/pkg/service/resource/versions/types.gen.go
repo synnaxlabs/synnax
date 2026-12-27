@@ -108,6 +108,8 @@ const (
 	TypeLogixController Type = v0.TypeLogixController
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = v0.TypeCommit
+	// TypeCoreLink identifies a link to another Core.
+	TypeCoreLink Type = v0.TypeCoreLink
 )
 
 // ID is a unique identifier for a Resource. An example:

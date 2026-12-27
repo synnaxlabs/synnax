@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 )
 
 func TestLink(t *testing.T) {
@@ -55,6 +56,7 @@ func openServices(
 	stat *status.Service,
 	racks *rack.Service,
 	sigs *signals.Provider,
+	clock xtime.Clock,
 ) (s services) {
 	GinkgoHelper()
 	s.secrets = secrettestutil.OpenService(
@@ -81,6 +83,7 @@ func openServices(
 		Secret:      s.secrets,
 		Certificate: s.certs,
 		Signals:     sigs,
+		Clock:       clock,
 	}
 	s.link = MustOpen(link.OpenService(ctx, s.cfg))
 	return s

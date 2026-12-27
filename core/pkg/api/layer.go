@@ -415,8 +415,7 @@ type Transport struct {
 	LinkDispatch freighter.UnaryServer[link.DispatchRequest, struct{}]
 	LinkDelete   freighter.UnaryServer[link.DeleteRequest, struct{}]
 	// LinkConnect is the route over which another Core opens a link. The transport
-	// binds
-	// its handler, which needs the request itself.
+	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport
 
 	// SIFT ENVIRONMENT
