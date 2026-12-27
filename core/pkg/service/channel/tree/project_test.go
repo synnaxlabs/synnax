@@ -455,8 +455,8 @@ var _ = Describe("Projects", Ordered, func() {
 			first  = folderAt(ctx, stand3, UniqueChannelName())
 			second = folderAt(ctx, stand3, UniqueChannelName())
 			top    = folderAt(ctx, stand3, UniqueChannelName())
-			keys   []group.Key
-			in     []channel.Key
+			keys   = make([]group.Key, 0, 3)
+			in     = make([]channel.Key, 0, 3)
 		)
 		for _, g := range []group.Group{
 			folderIn(ctx, first, UniqueChannelName()),
