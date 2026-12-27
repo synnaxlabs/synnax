@@ -137,16 +137,16 @@ var _ = Describe("Options", func() {
 var _ = Describe("Open", func() {
 	for fsName, openFS := range FileSystems {
 		Context("FS: "+fsName, Ordered, func() {
-			var fs fs.FS
+			var disk fs.FS
 			BeforeAll(func() {
 				ShouldNotLeakGoroutines()
-				fs = openFS()
+				disk = openFS()
 			})
 			Describe("Opening db on existing folder", func() {
 				It(
 					"Should not panic when opening a db in a directory with already existing files",
 					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("sub"))
+						s := MustSucceed(disk.Sub("sub"))
 						MustSucceed(s.Sub("1234notnumeric"))
 						f := MustSucceed(s.Open("123.txt", os.O_CREATE))
 						Expect(f.Close()).To(Succeed())
@@ -160,7 +160,7 @@ var _ = Describe("Open", func() {
 					"Should skip and report a numeric folder whose metadata cannot be "+
 						"read, delete nothing, and load the rest",
 					func(ctx SpecContext, dir string, emptyMeta bool) {
-						s := MustSucceed(fs.Sub(dir))
+						s := MustSucceed(disk.Sub(dir))
 						key := GenerateChannelKey()
 						Expect(oldlayout.Write(s, oldlayout.Key{
 							Channel: oldlayout.Channel{
@@ -196,7 +196,7 @@ var _ = Describe("Open", func() {
 					"Should refuse a writer on the key of a skipped directory, and "+
 						"remove the directory on a delete of the key",
 					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("skipped_delete"))
+						s := MustSucceed(disk.Sub("skipped_delete"))
 						// An old directory whose metadata does not decode.
 						bad := MustSucceed(s.Sub("999999"))
 						f := MustSucceed(bad.Open("meta.json", os.O_CREATE))
@@ -226,7 +226,7 @@ var _ = Describe("Open", func() {
 							loaded, skipped []cesium.ChannelKey,
 						),
 					) {
-						s := MustSucceed(fs.Sub(
+						s := MustSucceed(disk.Sub(
 							"skipped_" + strconv.Itoa(int(GenerateChannelKey())),
 						))
 						idx, data := writeOldIndexed(s)
@@ -311,7 +311,7 @@ var _ = Describe("Open", func() {
 				It(
 					"Should not error when db gets created with proper numeric folders",
 					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("sub0"))
+						s := MustSucceed(disk.Sub("sub0"))
 						db := openDBOnFS(ctx, s)
 						key := GenerateChannelKey()
 						Expect(db.Close(ctx)).To(Succeed())
@@ -336,7 +336,7 @@ var _ = Describe("Open", func() {
 				It(
 					"Should not error when db is opened on existing directory",
 					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("sub3"))
+						s := MustSucceed(disk.Sub("sub3"))
 						db := openDBOnFS(ctx, s)
 						stop := StartRun(db.Run)
 						indexKey := GenerateChannelKey()
