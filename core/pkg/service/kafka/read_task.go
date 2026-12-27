@@ -63,8 +63,10 @@ type readGroup struct {
 	replaying bool
 	// reserved is the time up to which the filler of the task can store samples.
 	reserved telem.TimeStamp
-	// hold is the time that the live writer holds.
-	hold hold
+	// held is the time from which on only the live writer can write, or TimeStampMax.
+	held telem.TimeStamp
+	// storing is false when the next write that stores starts at a new held.
+	storing bool
 }
 
 // setKeys sets the keys of a frame of g for w.
@@ -88,17 +90,6 @@ type readRecords struct {
 	records map[string]map[string]*readRecord
 	// groups holds the groups of every record.
 	groups []*readGroup
-}
-
-func (r *readRecords) add(topic, key string, rd *readRecord) {
-	if r.records == nil {
-		r.records = make(map[string]map[string]*readRecord)
-	}
-	if r.records[topic] == nil {
-		r.records[topic] = make(map[string]*readRecord)
-	}
-	r.records[topic][key] = rd
-	r.groups = append(r.groups, rd.groups...)
 }
 
 // recordID locates a record.
@@ -126,8 +117,7 @@ type readTask struct {
 	// config order.
 	topics []string
 	readRecords
-	// gapRecords are the same records with buffers of their own, which read the gaps
-	// beside the live side. A task that saves no data has none.
+	// gapRecords are the same records with buffers of their own, for the filler.
 	gapRecords readRecords
 	// gaps holds the records of the current run that the Core did not save.
 	gaps *gaps
@@ -209,31 +199,42 @@ func (f *factory) buildReadRecords(
 		if err != nil {
 			return err
 		}
-		for _, rec := range enabled {
-			if _, ok := live.records[rec.topic][rec.RecordKey]; ok {
-				return errors.Wrapf(
-					validate.ErrValidation,
-					"topic %q: record key %q: claimed by more than one record",
-					rec.topic, rec.RecordKey,
-				)
-			}
-			for _, records := range []*readRecords{&live, &gaps} {
-				if records == &gaps && cfg.DataSavingDisabled {
-					continue
-				}
-				source, err := c.Bind(rec.read)
-				if err != nil {
-					return err
-				}
-				rd := newReadRecord(rec.topic, rec.ReadRecord, source)
-				records.add(rec.topic, rec.RecordKey, rd)
-			}
+		if live, err = bindRecords(c, enabled); err != nil {
+			return err
 		}
-		return nil
+		gaps, err = bindRecords(c, enabled)
+		return err
 	}); err != nil {
 		return readRecords{}, readRecords{}, err
 	}
 	return live, gaps, nil
+}
+
+// bindRecords returns enabled with buffers of their own.
+func bindRecords(c read.Checker, enabled []topicRecord) (readRecords, error) {
+	rs := readRecords{records: make(map[string]map[string]*readRecord)}
+	for _, rec := range enabled {
+		keys, ok := rs.records[rec.topic]
+		if !ok {
+			keys = make(map[string]*readRecord)
+			rs.records[rec.topic] = keys
+		}
+		if _, ok = keys[rec.RecordKey]; ok {
+			return readRecords{}, errors.Wrapf(
+				validate.ErrValidation,
+				"topic %q: record key %q: claimed by more than one record",
+				rec.topic, rec.RecordKey,
+			)
+		}
+		source, err := c.Bind(rec.read)
+		if err != nil {
+			return readRecords{}, err
+		}
+		rd := newReadRecord(rec.topic, rec.ReadRecord, source)
+		keys[rec.RecordKey] = rd
+		rs.groups = append(rs.groups, rd.groups...)
+	}
+	return rs, nil
 }
 
 // topicRecord is a record of a read task, the name of its topic, and its read.
@@ -678,9 +679,7 @@ func (t *readTask) keepGroups() (keys, size int) {
 		}
 		keys += len(g.keys)
 		size += g.size()
-		if !g.Virtual && g.hold.state == holdNone {
-			g.hold = hold{start: g.rows[0].ts, state: holdPending}
-		}
+		g.held = min(g.held, g.rows[0].ts)
 	}
 	return keys, size
 }

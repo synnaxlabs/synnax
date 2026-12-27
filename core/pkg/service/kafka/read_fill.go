@@ -51,8 +51,9 @@ type missedGroup struct {
 	// writer stores the current stretch of rows, up to last. It is nil between two
 	// stretches.
 	writer *framer.Writer
-	// waits is true once a row cannot be saved in the current pass. The later rows then
-	// wait too, since a group is saved in time order.
+	// waits is true once a row cannot be stored in the current pass. The later rows
+	// then
+	// wait too, since a group is stored in time order.
 	waits bool
 }
 
@@ -66,9 +67,9 @@ type filler struct {
 	lost int64
 	// failure is the first error of a group in the current pass.
 	failure error
-	// waiting holds the lowest offset of each partition whose row waits for a later
-	// pass.
-	waiting map[partition]int64
+	// blocked is true once a row waits for a later pass. The gaps then keep their
+	// starts, and that pass reads the records again.
+	blocked bool
 }
 
 func newFiller(t *readTask) *filler {
@@ -143,11 +144,17 @@ type lane struct {
 	read    int64
 	// at is the highest timestamp read, or zero before the first record.
 	at telem.TimeStamp
-	// taken is the offset after the last record taken.
-	taken int64
 }
 
 func (l *lane) done() bool { return l.read >= l.end }
+
+// next returns the offset of the first record that is not taken.
+func (l *lane) next() int64 {
+	if len(l.records) > 0 {
+		return l.records[0].Offset
+	}
+	return l.read
+}
 
 // add appends the records of the gap in recs.
 func (l *lane) add(recs []*kgo.Record) {
@@ -164,20 +171,15 @@ func (l *lane) add(recs []*kgo.Record) {
 }
 
 // take removes and returns the records up to the first one after limit.
-func (l *lane) take(limit telem.TimeStamp) []*kgo.Record {
+func (l *lane) take(limit telem.TimeStamp) (taken []*kgo.Record) {
 	n := slices.IndexFunc(l.records, func(r *kgo.Record) bool {
 		return telem.NewTimeStamp(r.Timestamp) > limit
 	})
 	if n == -1 {
 		n = len(l.records)
 	}
-	out := l.records[:n]
-	if l.records = l.records[n:]; len(l.records) > 0 {
-		l.taken = l.records[0].Offset
-	} else {
-		l.taken = l.read
-	}
-	return out
+	taken, l.records = l.records[:n], l.records[n:]
+	return taken
 }
 
 // lanes are the open gaps of a pass.
@@ -224,19 +226,14 @@ func (f *filler) pass(ctx context.Context) (err error) {
 		return err
 	}
 	defer cl.Close()
-	f.failure = nil
-	f.waiting = make(map[partition]int64, len(ls))
+	f.failure, f.blocked = nil, false
 	for _, g := range f.missed {
 		g.last, g.waits = 0, g.Virtual
 	}
 	defer func() { err = errors.Combine(err, f.closeWriters()) }()
-	for slices.ContainsFunc(ls, func(l *lane) bool { return l.taken < l.end }) {
-		if !slices.ContainsFunc(
-			f.missed,
-			func(g *missedGroup) bool { return !g.waits },
-		) {
-			break
-		}
+	reading := func(l *lane) bool { return l.next() < l.end }
+	storing := func(g *missedGroup) bool { return !g.waits }
+	for slices.ContainsFunc(ls, reading) && slices.ContainsFunc(f.missed, storing) {
 		if err = f.fetch(ctx, cl, ls); err != nil {
 			return err
 		}
@@ -261,7 +258,7 @@ func (f *filler) lanes(ctx context.Context) (lanes, error) {
 	}
 	var (
 		ls     lanes
-		closed []partition
+		closed bool
 	)
 	for p, g := range open {
 		start, ok := starts.Lookup(p.topic, p.id)
@@ -270,24 +267,21 @@ func (f *filler) lanes(ctx context.Context) (lanes, error) {
 		}
 		if start.Err != nil {
 			return nil, errors.Wrapf(
-				start.Err,
-				"listing the oldest record of %s/%d",
-				p.topic,
-				p.id,
+				start.Err, "listing the oldest record of %s/%d", p.topic, p.id,
 			)
 		}
 		if start.Offset > g.from {
 			f.lost += min(start.Offset, g.end) - g.from
-			if f.gaps.advance(p, start.Offset) {
-				closed = append(closed, p)
-			}
+			closed = f.gaps.advance(p, start.Offset) || closed
 			g.from = start.Offset
 		}
 		if g.from < g.end {
-			ls = append(ls, &lane{partition: p, gap: g, read: g.from, taken: g.from})
+			ls = append(ls, &lane{partition: p, gap: g, read: g.from})
 		}
 	}
-	f.commitClosed(ctx, closed)
+	if closed {
+		f.commit(ctx)
+	}
 	return ls, nil
 }
 
@@ -353,17 +347,16 @@ func (f *filler) store(ctx context.Context, ls lanes) error {
 			return err
 		}
 	}
-	var closed []partition
-	for _, l := range ls {
-		from := l.taken
-		if offset, ok := f.waiting[l.partition]; ok {
-			from = min(from, offset)
-		}
-		if f.gaps.advance(l.partition, from) {
-			closed = append(closed, l.partition)
-		}
+	if f.blocked {
+		return nil
 	}
-	f.commitClosed(ctx, closed)
+	closed := false
+	for _, l := range ls {
+		closed = f.gaps.advance(l.partition, l.next()) || closed
+	}
+	if closed {
+		f.commit(ctx)
+	}
 	return nil
 }
 
@@ -372,55 +365,48 @@ func (f *filler) store(ctx context.Context, ls lanes) error {
 // only an error that ends the pass.
 func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
 	if g.waits {
-		f.wait(g.rows)
 		return nil
 	}
 	slices.SortStableFunc(g.rows, func(a, b row) int { return cmp.Compare(a.ts, b.ts) })
 	// Each row can move a nanosecond past the one before it.
 	last := g.rows[len(g.rows)-1].ts + telem.TimeStamp(len(g.rows))
-	heldFrom := f.gaps.reserve(g.live, last)
+	held := f.gaps.reserve(g.live, last)
 	from := g.rows[0].ts
 	if g.writer != nil {
 		from = min(from, g.last+1)
 	}
 	stored, err := f.stored(ctx, g, telem.TimeRange{Start: from, End: last + 1})
 	if err != nil {
-		f.fail(g, g.rows, err)
-		return nil
+		return f.fail(g, err)
 	}
-	free, waiting := g.free(stored, heldFrom)
+	free, wait := g.free(stored, held)
 	for i, rows := range free {
 		// Only the first stretch can go on with the writer of the last batch.
 		if i > 0 || len(stored) > 0 && stored[0].Start <= rows[0].ts {
-			err = g.close()
+			if err = g.close(); err != nil {
+				return f.fail(g, err)
+			}
 		}
-		if err == nil {
-			err = f.write(ctx, g, rows)
-		}
-		if err != nil {
-			f.fail(g, slices.Concat(free[i:]...), err)
-			break
+		if err = f.write(ctx, g, rows); err != nil {
+			return f.fail(g, err)
 		}
 	}
-	if len(waiting) > 0 {
-		g.waits = true
-		f.wait(waiting)
-	}
-	if errors.Is(err, storage.ErrDiskFull) {
-		return err
+	if wait {
+		g.waits, f.blocked = true, true
 	}
 	return nil
 }
 
-// free returns the rows of g before heldFrom, split where a time range of stored lies
-// between them, and the rows from heldFrom on, which wait. It drops each row whose time
-// holds data.
+// free returns the rows of g that can be stored, split where a time range of stored
+// lies
+// between them. It drops each row whose time holds data. wait is true when it leaves
+// out rows from held on.
 func (g *missedGroup) free(
 	stored []telem.TimeRange,
-	heldFrom telem.TimeStamp,
-) (free [][]row, waiting []row) {
+	held telem.TimeStamp,
+) (free [][]row, wait bool) {
 	split := true
-	for i, r := range g.rows {
+	for _, r := range g.rows {
 		for len(stored) > 0 && stored[0].End <= r.ts {
 			stored, split = stored[1:], true
 		}
@@ -433,8 +419,8 @@ func (g *missedGroup) free(
 			}
 			r.ts = g.last + 1
 		}
-		if r.ts >= heldFrom {
-			return free, g.rows[i:]
+		if r.ts >= held {
+			return free, true
 		}
 		g.last = r.ts
 		if split {
@@ -442,7 +428,7 @@ func (g *missedGroup) free(
 		}
 		free[len(free)-1] = append(free[len(free)-1], r)
 	}
-	return free, nil
+	return free, false
 }
 
 // stored returns the parts of tr that hold data of a channel of g, in time order.
@@ -490,20 +476,15 @@ func (f *filler) write(ctx context.Context, g *missedGroup, rows []row) error {
 	return nil
 }
 
-// fail makes rows, and each later row of g, wait for the next pass after err.
-func (f *filler) fail(g *missedGroup, rows []row, err error) {
-	g.waits = true
+// fail makes the rows of g wait for a later pass after err. It returns err when that
+// ends the current pass for every group.
+func (f *filler) fail(g *missedGroup, err error) error {
+	g.waits, f.blocked = true, true
 	f.failure = cmp.Or(f.failure, errors.Wrapf(err, "saving %s", g.name))
-	f.wait(rows)
-}
-
-func (f *filler) wait(rows []row) {
-	for _, r := range rows {
-		p := partition{topic: r.topic, id: r.partition}
-		if offset, ok := f.waiting[p]; !ok || r.offset < offset {
-			f.waiting[p] = r.offset
-		}
+	if errors.Is(err, storage.ErrDiskFull) {
+		return err
 	}
+	return nil
 }
 
 func (g *missedGroup) close() error {
@@ -522,36 +503,24 @@ func (f *filler) closeWriters() (err error) {
 	return err
 }
 
-// commitClosed commits the committed offsets of closed again, so that they no longer
-// name a gap. A topic with no new record gets no other commit.
-func (f *filler) commitClosed(ctx context.Context, closed []partition) {
-	offsets := make(map[string]map[int32]kgo.EpochOffset, len(closed))
-	committed := f.client.CommittedOffsets()
-	for _, p := range closed {
-		// A partition that moved to another member has none.
-		offset, ok := committed[p.topic][p.id]
-		if !ok {
-			continue
-		}
-		if offsets[p.topic] == nil {
-			offsets[p.topic] = make(map[int32]kgo.EpochOffset)
-		}
-		offsets[p.topic][p.id] = offset
-	}
-	if len(offsets) == 0 {
-		return
-	}
+// commit commits the committed offsets again, so that they no longer name a gap that
+// closed. A topic with no new record gets no other commit.
+func (f *filler) commit(ctx context.Context) {
 	var err error
-	f.client.CommitOffsetsSync(f.gaps.commitContext(ctx), offsets, func(
-		_ *kgo.Client, _ *kmsg.OffsetCommitRequest, _ *kmsg.OffsetCommitResponse, e error,
-	) {
-		err = e
-	})
+	f.client.CommitOffsetsSync(
+		f.gaps.commitContext(ctx),
+		f.client.CommittedOffsets(),
+		func(
+			_ *kgo.Client,
+			_ *kmsg.OffsetCommitRequest,
+			_ *kmsg.OffsetCommitResponse,
+			e error,
+		) {
+			err = e
+		},
+	)
 	if err != nil {
-		// A later start then reads the records again and saves none of them.
-		f.factoryCfg.L.Warn(
-			"failed to clear a gap from an offset commit",
-			zap.Error(err),
-		)
+		// A later start then reads the records again and stores none of them.
+		f.factoryCfg.L.Warn("failed to commit that a gap closed", zap.Error(err))
 	}
 }

@@ -56,34 +56,12 @@ func parseGap(s string) (g gap, ok bool) {
 	return g, true
 }
 
-// holdState says what the live writer of a task does with the time of a group.
-type holdState uint8
-
-const (
-	// holdNone means that the live writer holds no time.
-	holdNone holdState = iota
-	// holdPending means that the write of the first sample is in flight.
-	holdPending
-	// holdStored means that it stores a stretch.
-	holdStored
-	// holdEnded means that a full disk ended the stretch. The time after its last
-	// sample stays held until the live writer stores the next one.
-	holdEnded
-)
-
-// hold is the time of a group that only the live writer of its task can write: all time
-// from start on, unless state is holdNone.
-type hold struct {
-	start telem.TimeStamp
-	state holdState
-}
-
 // gaps holds the gaps of the partitions of a read task. The commit of a partition names
 // its gap, so that a gap outlives the task. It is safe for concurrent use.
 type gaps struct {
 	// ready receives when a gap may have time that a fill can write.
 	ready chan struct{}
-	// mu guards open, and last, reserved, and hold of each live group.
+	// mu guards open, and last, reserved, held, and storing of each live group.
 	mu   sync.Mutex
 	open map[partition]gap
 }
@@ -91,7 +69,7 @@ type gaps struct {
 // newGaps returns the gaps of a run whose live writer is not open yet and writes live.
 func newGaps(live []*readGroup) *gaps {
 	for _, grp := range live {
-		grp.reserved, grp.hold = 0, hold{}
+		grp.reserved, grp.held, grp.storing = 0, telem.TimeStampMax, false
 	}
 	return &gaps{ready: make(chan struct{}, 1), open: make(map[partition]gap)}
 }
@@ -103,22 +81,23 @@ func (g *gaps) signal() {
 	}
 }
 
-// saved updates the holds of groups after a write that stored their rows.
+// saved notes that the live writer stored the rows of groups.
 func (g *gaps) saved(groups []*readGroup) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, grp := range groups {
-		if grp.Virtual || len(grp.rows) == 0 || grp.hold.state == holdStored {
+		if grp.Virtual || grp.storing || len(grp.rows) == 0 {
 			continue
 		}
-		grp.hold = hold{start: grp.rows[0].ts, state: holdStored}
+		grp.held, grp.storing = grp.rows[0].ts, true
 		if len(g.open) > 0 {
 			g.signal()
 		}
 	}
 }
 
-// unsaved adds the rows of groups to the gaps after a write that stored none of them.
+// unsaved adds the rows of groups to the gaps, since the live writer stored none of
+// them.
 func (g *gaps) unsaved(groups []*readGroup) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -126,13 +105,7 @@ func (g *gaps) unsaved(groups []*readGroup) {
 		if grp.Virtual {
 			continue
 		}
-		switch grp.hold.state {
-		case holdPending:
-			grp.hold = hold{}
-		case holdStored:
-			grp.hold.state = holdEnded
-		default:
-		}
+		grp.storing = false
 		for _, r := range grp.rows {
 			p := partition{topic: r.topic, id: r.partition}
 			o, ok := g.open[p]
@@ -150,12 +123,11 @@ func (g *gaps) unsaved(groups []*readGroup) {
 func (g *gaps) reserve(grp *readGroup, last telem.TimeStamp) telem.TimeStamp {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if grp.hold.state != holdNone {
-		return grp.hold.start
+	if grp.held == telem.TimeStampMax {
+		grp.reserved = max(grp.reserved, last)
+		grp.last = max(grp.last, last)
 	}
-	grp.reserved = max(grp.reserved, last)
-	grp.last = max(grp.last, last)
-	return telem.TimeStampMax
+	return grp.held
 }
 
 // list returns a copy of the gaps.
