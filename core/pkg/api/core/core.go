@@ -73,7 +73,8 @@ var objectID = resource.ID{Type: resource.TypeBuiltin, Key: "core"}
 
 // RenameRequest is a request to name the Core.
 type RenameRequest struct {
-	// Name is the new name of the Core.
+	// Name is the new name of the Core. The connectivity check shows it before a login,
+	// so it must hold no secret.
 	Name string `json:"name"`
 }
 

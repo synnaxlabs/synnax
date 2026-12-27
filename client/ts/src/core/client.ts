@@ -31,7 +31,8 @@ export class Client {
 
   /**
    * Gives the Core a name, in place of any that it holds. Every client then reads it
-   * from the details of its connection status.
+   * from the details of its connection status. Anyone who can reach the Core sees the
+   * name before a login, so do not put a secret in it.
    * @throws {ValidationError} if the name is empty or longer than 256 characters.
    * @throws {AccessDeniedError} if the caller lacks permission to name the Core.
    */

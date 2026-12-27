@@ -19,7 +19,10 @@ Core struct {
     name string {
         @validate required
         @validate max_length 256
-        @doc value "is the name that an administrator gave the Core."
+        @doc value """
+            is the name that an administrator gave the Core. The connectivity check
+            shows it before a login, so it must hold no secret.
+        """
     }
 
     @doc value  "is what a Core stores about itself. A Core that nobody named has none."

@@ -26,7 +26,8 @@ class Client:
 
     def rename(self, name: str) -> None:
         """Gives the Core a name, in place of any that it holds. Each client reads it
-        from its connection state on the next check.
+        from its connection state on the next check. Anyone who can reach the Core sees
+        the name before a login, so do not put a secret in it.
 
         :param name: The new name.
         :raises ValidationError: If the name is empty or longer than 256 characters.

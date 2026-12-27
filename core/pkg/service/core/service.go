@@ -108,7 +108,8 @@ type Writer struct {
 	tx  gorp.Tx
 }
 
-// Rename gives this Core a name, in place of any that it holds. It returns a validation
+// Rename gives this Core a name, in place of any that it holds. The connectivity check
+// shows the name before a login, so it must hold no secret. Rename returns a validation
 // error for a name that is empty or too long.
 func (w Writer) Rename(ctx context.Context, name string) error {
 	c := Core{Key: w.svc.key, Name: name}
