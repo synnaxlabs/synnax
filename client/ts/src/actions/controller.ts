@@ -48,15 +48,18 @@ export interface StackEntry<Action> {
   kind: string;
   /** Wall-clock push time, used only for coalescing. */
   ts: TimeStamp;
-  /** Tick of the earliest push, used to order the entry against remote touches. */
+  /** Tick of the earliest push, used to order the entry against transactions. */
   tick: number;
+  /** Tick at which the inverse was made. A later remote touch makes the entry stale. */
+  madeAt: number;
   targets: readonly string[];
 }
 
 interface UndoState<Action> {
   undo: StackEntry<Action>[];
   redo: StackEntry<Action>[];
-  remoteTouched: Record<string, number>;
+  /** The ticks of the remote touches of each target, in order. */
+  remoteTouched: Record<string, number[]>;
 }
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
@@ -68,6 +71,7 @@ const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
   kind: next.kind,
   ts: next.ts,
   tick: top.tick,
+  madeAt: top.madeAt,
   targets: [...new Set([...top.targets, ...next.targets])],
 });
 
@@ -1083,7 +1087,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     )({ processed: forward, inverse, targets });
   }
 
-  // A remake keeps the time and tick of the first push and the key that holds it.
+  // A remake keeps the time and tick of the first push and the key that holds it. Its
+  // inverse comes from the current doc, so only a touch after the remake makes it
+  // stale.
   private stackRecorder(
     key: Key,
     kind?: string,
@@ -1094,13 +1100,15 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       if (targets.length === 0) return destructor.NOOP;
       const forward = processed.filter(this.params.isUndoable);
       if (forward.length === 0) return destructor.NOOP;
+      const madeAt = ++this.tick;
       const entry: StackEntry<Action> = {
         key: pushed?.key ?? id.create(),
         forward,
         inverse,
         kind: kind ?? this.params.kindOf(processed),
         ts: pushed?.ts ?? this.params.now(),
-        tick: pushed?.tick ?? ++this.tick,
+        tick: pushed?.tick ?? madeAt,
+        madeAt,
         targets,
       };
       const rollback = this.updateUndo(key, (s) => ({
@@ -1141,8 +1149,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     else {
       const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
       for (; idx >= limit; idx--) {
-        const { targets, tick } = stack[idx];
-        if (!targets.some((t) => (state.remoteTouched[t] ?? 0) > tick)) break;
+        const { targets, madeAt } = stack[idx];
+        if (!targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt)) break;
       }
       if (idx < limit && stack.length > 0) {
         this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
@@ -1161,7 +1169,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           // The doc can have changed since the edit, so an undo reverses the redo, and
           // only a change after the redo makes it stale.
           const { inverse, targets } = applied;
-          moved = { ...entry, inverse, targets, tick: ++this.tick };
+          const tick = ++this.tick;
+          moved = { ...entry, inverse, targets, tick, madeAt: tick };
         }
         return this.updateUndo(key, (s) => ({
           ...s,
@@ -1231,10 +1240,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.cached(key);
     if (actions.length === 0) return true;
     const { preprocess, unrecorded = false } = opts;
-    // A remake must not move this change past a later edit of the same field.
-    let tick: number | undefined;
     const commit: Prepared<Action>["commit"] = unrecorded
-      ? (applied) => this.touchRemote(key, touchedBy(applied), (tick ??= ++this.tick))
+      ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
       actions: this.encodeOn(
@@ -1565,8 +1572,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return this.touchRemote(key, targets, ++this.tick);
   }
 
-  // Marks the targets as touched by another writer at the tick, unless a later touch
-  // marked them.
+  // Marks the targets as touched by another writer at the tick. The rollback takes back
+  // only this mark.
   private touchRemote(
     key: Key,
     targets: readonly string[],
@@ -1574,25 +1581,24 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): destructor.Destructor {
     // A touch matters only to existing entries, and writing a state would pin the doc.
     if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
-    const before = new Map<string, number | undefined>();
+    // Only a failed send takes a mark back. With none in flight, the last is enough.
+    const inFlight = this.queues.has(key);
     this.updateUndo(key, (s) => {
       const remoteTouched = { ...s.remoteTouched };
-      for (const t of targets) {
-        before.set(t, s.remoteTouched[t]);
-        remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
+      for (const t of new Set(targets)) {
+        const ticks = remoteTouched[t] ?? [];
+        remoteTouched[t] = [...(inFlight ? ticks : ticks.slice(-1)), tick].sort(
+          (a, b) => a - b,
+        );
       }
       return { ...s, remoteTouched };
     });
-    // The rollback takes back only the marks of this touch that no later touch raised.
     return () => {
       const s = this.undos.get(key);
       if (s == null) return;
       const remoteTouched = { ...s.remoteTouched };
-      before.forEach((prev, t) => {
-        if (remoteTouched[t] !== tick) return;
-        if (prev == null) delete remoteTouched[t];
-        else remoteTouched[t] = prev;
-      });
+      for (const t of targets)
+        remoteTouched[t] = (remoteTouched[t] ?? []).filter((v) => v !== tick);
       this.undos.set(key, { ...s, remoteTouched });
     };
   }

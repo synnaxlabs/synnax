@@ -404,6 +404,41 @@ describe("actions.Controller", () => {
       expect(controller.prepareUndo("k")).toBeNull();
     });
 
+    it.each(["undo", "redo"] as const)(
+      "keeps an entry stale that a foreign change touched before a failed %s",
+      async (side) => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0, b: 0 });
+        recordSet(controller, "k", "b", 1, 0);
+        recordSet(controller, "k", "a", 1, 0);
+        if (side === "redo") controller.prepareUndo("k")?.commit();
+        const reversed = controller[side]("k");
+        controller.applyRemote("k", 1, "foreign", [set("b", 7)]);
+        calls[0].reject(new Error("boom"));
+        await expect(reversed).rejects.toThrow("boom");
+        if (side === "undo") controller.prepareUndo("k")?.commit();
+        expect(controller.prepareUndo("k")).toBeNull();
+      },
+    );
+
+    it("keeps an edit live that it makes again on top of a foreign change", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0, b: 0, c: 0 });
+      recordSet(controller, "k", "c", 1, 0);
+      const failed = controller.dispatch("k", [set("a", 1)]);
+      const queued = controller.dispatch("k", [set("b", 1)]);
+      controller.applyRemote("k", 1, "foreign", [set("b", 7)]);
+      calls[0].reject(new Error("boom"));
+      await expect(failed).rejects.toThrow("boom");
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+      calls[1].resolve();
+      await queued;
+      expect(docs.get("k")).toEqual({ values: { a: 0, b: 1, c: 0 } });
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 7)]);
+    });
+
     it("holds the dispatch pending until its echo arrives", async () => {
       const { docs, controller, send } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -3595,6 +3630,19 @@ describe("actions.Controller", () => {
       docs.ingest("k", { values: { a: 5 } }, { mode: "set", seq: 3 });
       controller.applyRemote("k", 3, "foreign", [set("a", 5)]);
       expect(docs.get("k")).toEqual({ values: { a: 5 } });
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it("keeps the stale mark of a late frame when an unrecorded send fails", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      docs.ingest("k", { values: { a: 0 } }, { seq: 1 });
+      recordSet(controller, "k", "a", 1, 0);
+      docs.ingest("k", { values: { a: 5 } }, { mode: "set", seq: 3 });
+      const unrecorded = controller.dispatch("k", [set("a", 6)], { unrecorded: true });
+      controller.applyRemote("k", 3, "foreign", [set("a", 5)]);
+      calls[0].reject(new Error("boom"));
+      await expect(unrecorded).rejects.toThrow("boom");
       expect(controller.prepareUndo("k")).toBeNull();
     });
 
