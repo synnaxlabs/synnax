@@ -40,14 +40,13 @@ const placeAt = (rows: RowFormat[], y: number, x: number): Place | undefined => 
 /** @returns every edge of the table, in order along each line of edges. */
 export const edges = (rows: RowFormat[]): Edge[] => {
   const height = rows.length;
-  const width = Math.max(0, ...rows.map(({ cells }) => cells.length));
+  const width = rows[0]?.cells.length ?? 0;
   const all: Edge[] = [];
-  const add = (edge: Edge): void => {
-    if (edge.before != null || edge.after != null) all.push(edge);
-  };
+  // Rows stay when a table loses its last column, with no cell to draw an edge on.
+  if (width === 0) return all;
   for (let index = 0; index <= height; index++)
     for (let span = 0; span < width; span++)
-      add({
+      all.push({
         direction: "x",
         index,
         span,
@@ -56,7 +55,7 @@ export const edges = (rows: RowFormat[]): Edge[] => {
       });
   for (let index = 0; index <= width; index++)
     for (let span = 0; span < height; span++)
-      add({
+      all.push({
         direction: "y",
         index,
         span,
