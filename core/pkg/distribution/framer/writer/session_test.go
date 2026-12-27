@@ -381,10 +381,10 @@ func laterFailedCommit(name string, err types.GomegaMatcher) storeStep {
 	) {
 		GinkgoHelper()
 		var got error
-		Eventually(func() error {
+		Eventually(func() bool {
 			_, _, got = s.commit(name)
-			return got
-		}, callLimit).Should(HaveOccurred())
+			return got != nil
+		}, callLimit).Should(BeTrue())
 		Expect(got).To(err)
 	}}
 }
