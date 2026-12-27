@@ -356,6 +356,16 @@ var _ = Describe("Signal", func() {
 			Eventually(done).Should(BeClosed())
 		})
 
+		It("Should return an error the routine returns after a cancellation", func() {
+			ctx, cancel := signal.Isolated()
+			ctx.Go(func(ctx context.Context) error {
+				<-ctx.Done()
+				return errRoutineFailed
+			}, signal.WithRetryOnPanic())
+			closer := signal.NewHardShutdown(ctx, cancel)
+			Expect(closer.Close()).To(MatchError(errRoutineFailed))
+		})
+
 		It("Should report a restarted routine as running", func() {
 			var (
 				attempts atomic.Int32

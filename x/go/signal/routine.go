@@ -370,8 +370,9 @@ func (r *routine) goRun(f func(context.Context) error) {
 		r.ctx.mu.Unlock()
 
 		r.ctx.internal.Go(func() (err error) {
+			var recovered bool
 			for {
-				recovered := false
+				recovered = false
 				func() {
 					defer func() {
 						if e := recover(); e != nil {
@@ -389,10 +390,11 @@ func (r *routine) goRun(f func(context.Context) error) {
 				r.ctx.mu.Unlock()
 			}
 			// When a breaker-managed routine exits its retry loop and the context is
-			// cancelled, always report the context error. This ensures deterministic
-			// behavior regardless of whether the cancellation landed during the
-			// breaker wait or during a re-execution of f.
-			if r.useBreaker && r.ctx.Err() != nil {
+			// cancelled, report the context error, whether the cancellation landed
+			// during the breaker wait or during a re-execution of f. An error that f
+			// returns is a failure, and stays.
+			if r.useBreaker && r.ctx.Err() != nil &&
+				(recovered || err == nil || isContextError(err)) {
 				err = r.ctx.Err()
 			}
 			err = r.runPostlude(err)
