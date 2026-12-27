@@ -296,7 +296,7 @@ func (r *partRoot) switchLog(ctx context.Context) {
 
 // size returns the bytes of the samples of r, less those that switchLog wrote.
 func (r *partRoot) size() telem.Size {
-	return r.db.Metrics().DiskSize - 8*telem.Size(r.filled)
+	return sampleSize(r.db) - 8*telem.Size(r.filled)
 }
 
 // kill opens r again on its files at one instant, as a process that died leaves them.

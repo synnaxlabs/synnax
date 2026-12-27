@@ -17,33 +17,16 @@ import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
-import { Deleted } from "@/schematic/node/common/deleted";
-import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
 import { Scale as BaseScale } from "@/schematic/node/common/scale";
+import { Shell } from "@/schematic/node/common/shell";
 import { Scale } from "@/schematic/node/general/scale/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { Scale as VisScale } from "@/vis/scale";
 
-export const Symbol = ({
-  nodeKey,
-  name,
-  onNameChange,
-  position,
-  onConfigChange,
-  selected,
-  config,
-}: NodeProps<schematic.ScaleNodeConfig>): ReactElement => {
-  const {
-    label,
-    places,
-    dimensions: dims,
-    orientation,
-    channel,
-    rollingAverage,
-  } = config;
+export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElement => {
+  const { nodeKey, position, onConfigChange, config } = props;
+  const { dimensions: dims, orientation, channel, rollingAverage } = config;
   const dir = location.direction(orientation);
   // The configured dimensions are the bar's own. The ticks live beside it, so the
   // symbol takes the gutter on top of them.
@@ -83,26 +66,19 @@ export const Symbol = ({
           : { width, height: Math.max(0, height - gutter) },
     });
   return (
-    <Grid.Grid
-      editable={selected}
-      nodeKey={nodeKey}
-      orientation={orientation}
-      places={places}
-      onPlacesChange={onConfigChange}
-      onRotate={handleRotate}
-      resizeValue={dims}
-      onResize={handleResize}
+    <Shell.Shell
+      {...props}
+      grid={{
+        orientation,
+        onRotate: handleRotate,
+        resizeValue: dims,
+        onResize: handleResize,
+      }}
+      stale={stale}
+      deleted={deleted}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-      />
-      <Indicator.Corner stale={stale} />
-      {deleted && <Deleted.Item />}
       <div style={outer} className={CSS.B("symbol-primitive")} />
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
 

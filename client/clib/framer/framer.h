@@ -205,7 +205,8 @@ SYNNAX_EXPORT int32_t synnax_writer_write_strings(
 );
 
 /// @brief commits pending writes, writing the committed end timestamp (ns) to
-/// out_end_ts when non-NULL. Unnecessary when auto commit is on.
+/// out_end_ts when non-NULL. Returns once every commit of the writer is on the disk of
+/// the Core. With auto commit on, call it only to wait for the disk.
 SYNNAX_EXPORT int32_t
 synnax_writer_commit(SynnaxWriter *writer, int64_t *out_end_ts, SynnaxError *err);
 

@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { modbus, status, type task, TimeSpan } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createListPortsReply,
+  createSerialScanDriver,
+  createTestClient,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -166,6 +170,24 @@ describe("Modbus.Server.useConnectModal", () => {
     );
     expect(screen.getByText("Little-endian")).toBeTruthy();
     expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+  });
+
+  it("should fill the serial port with one that the Driver finds", async () => {
+    const rack = await createRunningRack(client, "modbus", "serial");
+    const path = "/dev/ttyUSB7";
+    const { answered } = await createSerialScanDriver(
+      client,
+      rack,
+      createListPortsReply([{ path }]),
+    );
+    await renderModalOpener(Modbus.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Serial"));
+    fireEvent.click(await screen.findByRole("button", { name: "Find ports" }));
+    fireEvent.mouseDown(await screen.findByText(path));
+    expect(screen.getByLabelText<HTMLInputElement>(/^Serial port/).value).toBe(path);
+    await answered;
   });
 
   it("should show the request counters that the Driver reports", async () => {

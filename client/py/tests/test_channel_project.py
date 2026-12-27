@@ -101,6 +101,9 @@ class TestChannelProject:
         client.write(start, data.name, 1.5, time=[start], project=project)
         tr = sy.TimeRange(start, start + sy.TimeSpan.SECOND)
         assert client.read(tr, data.name, project=project).to_numpy().tolist() == [1.5]
+        usage = client.disk_usage(data.name, project=project)
+        assert [u.key for u in usage.channels] == [data.key]
+        assert client.preview_delete(data.name, tr, project=project).size > 0
         client.delete(data.name, tr, project=project)
         assert len(client.read(tr, data.name, project=project)) == 0
 
@@ -132,6 +135,8 @@ class TestChannelProject:
             lambda c, p: c.read_latest(p, project=MISSING),
             lambda c, p: c.times_with_data(TR, p, project=MISSING),
             lambda c, p: c.delete(p, TR, project=MISSING),
+            lambda c, p: c.preview_delete(p, TR, project=MISSING),
+            lambda c, p: c.disk_usage(p, project=MISSING),
             lambda c, p: c.control.acquire("", read=p, write=None, project=MISSING),
             lambda c, p: c.control.acquire("", read=None, write=p, project=MISSING),
             lambda c, p: c.control.retrieve(name=p, project=MISSING),
@@ -150,6 +155,8 @@ class TestChannelProject:
             "read_latest",
             "times_with_data",
             "delete_samples",
+            "preview_delete",
+            "disk_usage",
             "acquire_read",
             "acquire_write",
             "control_state",

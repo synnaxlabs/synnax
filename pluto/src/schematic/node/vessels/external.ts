@@ -7,11 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { JunctionPreview, JUNCTIONS } from "@/schematic/node/vessels/Junction";
-export {
-  BUILTINS,
-  NAMES,
-  REGISTRY,
-  TEE_BODIES,
-  type TeeBody,
-} from "@/schematic/node/vessels/symbols";
+export { JunctionPreview } from "@/schematic/node/vessels/Junction";
+export { DEFINITIONS, REGISTRY } from "@/schematic/node/vessels/symbols";
