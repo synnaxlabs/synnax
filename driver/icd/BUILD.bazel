@@ -100,6 +100,7 @@ cc_test(
     ],
     deps = [
         ":retrieve",
+        "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/enumeration",
         "//client/cpp/icd",

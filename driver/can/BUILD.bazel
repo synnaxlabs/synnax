@@ -586,6 +586,7 @@ cc_test(
         "//client/cpp/can/bus",
         "//client/cpp/channel",
         "//client/cpp/icd",
+        "//client/cpp/scale/testutil",
         "//client/cpp/task",
         "//client/cpp/testutil",
         "//driver/task",
