@@ -186,7 +186,8 @@ func AddFlags(cmd *cobra.Command) {
 		cmd.Flags(),
 		FlagSlowConsumerTimeout,
 		2500*time.Millisecond,
-		"Terminate slow consumers of the relay after this timeout",
+		"Close a stream, a download, or an export whose client takes no data for "+
+			"this long",
 	)
 	cmd.Flags().Int(
 		FlagStreamPartSize,
