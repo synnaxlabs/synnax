@@ -12,14 +12,17 @@ package link
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -213,4 +216,19 @@ func (s *Service) Retrieve(
 		res.Links[i].Status = st
 	}
 	return res, nil
+}
+
+// Connect takes the connection that another Core opens with r, and holds it until it
+// ends. It returns a validation error when the caller is not a user, and the errors of
+// link.Service.Accept.
+func (s *Service) Connect(w http.ResponseWriter, r *http.Request) error {
+	id, err := auth.ResolveUser(r.Context(), resource.ID{})
+	if err != nil {
+		return err
+	}
+	key, err := user.KeyFromResourceID(id)
+	if err != nil {
+		return err
+	}
+	return s.cfg.Link.Accept(w, r, key)
 }

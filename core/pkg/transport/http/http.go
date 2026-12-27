@@ -91,6 +91,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 		router.StreamMessageSizeLimit(),
 	)
 	csvEncoder := framer.NewCSVEncoder()
+	linkConnect := router.NewRawServer("GET /api/v1/link/connect")
+	linkConnect.BindHandler(layer.Link.Connect)
 	t := api.Transport{
 		// AUTH
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
@@ -960,6 +962,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/delete",
 		),
+		LinkConnect: linkConnect,
 
 		// SIFT ENVIRONMENT
 		SiftEnvironmentCreate: unary[

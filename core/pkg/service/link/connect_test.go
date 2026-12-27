@@ -1,0 +1,486 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package link_test
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+const (
+	token = "a-token"
+	// reconnectTimeout has room for the first wait before a Core dials again.
+	reconnectTimeout = 15 * time.Second
+)
+
+// cuttable is a net.Listener whose connections cut can end.
+type cuttable struct {
+	net.Listener
+	sync.Mutex
+	conns []net.Conn
+}
+
+// Accept implements net.Listener.
+func (l *cuttable) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	l.Lock()
+	defer l.Unlock()
+	l.conns = append(l.conns, conn)
+	return conn, nil
+}
+
+// cut ends each connection that l accepted, as a line that fails does.
+func (l *cuttable) cut() {
+	GinkgoHelper()
+	l.Lock()
+	defer l.Unlock()
+	for _, conn := range l.conns {
+		Expect(conn.Close()).To(Or(Succeed(), MatchError(net.ErrClosed)))
+	}
+	l.conns = nil
+}
+
+// runningCore is a link service behind the routes that a link needs of a Core.
+type runningCore struct {
+	services
+	db      *gorp.DB
+	status  *status.Service
+	server  *httptest.Server
+	line    *cuttable
+	user    user.Key
+	version string
+	// scoped is false for a Core that opens each session without the scope.
+	scoped bool
+	// scope is the scope that the last login asked for.
+	scope atomic.Pointer[auth.Scope]
+	// hold is what the route /hold waits for.
+	hold chan struct{}
+	// held gets a value for each request that waits on /hold.
+	held chan struct{}
+}
+
+// openCore opens a Core with the given name. Its routes run until the spec ends.
+func openCore(ctx SpecContext, name string) *runningCore {
+	GinkgoHelper()
+	env := racktestutil.OpenServices(ctx)
+	c := &runningCore{
+		services: openServices(ctx, env.DB, env.Status, env.Rack, nil),
+		db:       env.DB,
+		status:   env.Status,
+		user:     uuid.New(),
+		version:  version.Get(),
+		scoped:   true,
+		hold:     make(chan struct{}),
+		held:     make(chan struct{}, 1),
+	}
+	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+		createUser(ctx, tx, c.user)
+		return c.core.NewWriter(tx).Rename(ctx, name)
+	})).To(Succeed())
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/connectivity/check", c.check)
+	mux.HandleFunc("POST /api/v1/auth/session/create", c.logIn)
+	mux.HandleFunc("GET /api/v1/link/connect", c.connect)
+	mux.HandleFunc("GET /name", func(w http.ResponseWriter, _ *http.Request) {
+		defer GinkgoRecover()
+		MustSucceed(io.WriteString(w, name))
+	})
+	mux.HandleFunc("GET /hold", func(_ http.ResponseWriter, r *http.Request) {
+		c.held <- struct{}{}
+		select {
+		case <-c.hold:
+		case <-r.Context().Done():
+		}
+	})
+	c.server = httptest.NewUnstartedServer(mux)
+	c.line = &cuttable{Listener: c.server.Listener}
+	c.server.Listener = c.line
+	c.server.Start()
+	DeferCleanup(c.server.Close)
+	linked := &http.Server{Handler: mux}
+	served := make(chan error, 1)
+	go func() { served <- linked.Serve(c.link.Listener()) }()
+	DeferCleanup(func() {
+		Expect(linked.Close()).To(Succeed())
+		Eventually(served).Should(Receive(MatchError(http.ErrServerClosed)))
+	})
+	return c
+}
+
+func (*runningCore) respond(w http.ResponseWriter, code int, body any) {
+	defer GinkgoRecover()
+	w.Header().Set("Content-Type", json.Codec.ContentType())
+	w.WriteHeader(code)
+	Expect(json.Codec.EncodeStream(w, body)).To(Succeed())
+}
+
+func (c *runningCore) refuse(w http.ResponseWriter, err error) {
+	codec := errors.NewCodec(validate.ErrorProvider(), auth.ErrorProvider())
+	c.respond(w, http.StatusBadRequest, codec.Encode(err, false))
+}
+
+func (c *runningCore) check(w http.ResponseWriter, _ *http.Request) {
+	c.respond(w, http.StatusOK, map[string]string{"node_version": c.version})
+}
+
+func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
+	defer GinkgoRecover()
+	var req struct {
+		Proof auth.Proof  `json:"proof"`
+		Scope *auth.Scope `json:"scope"`
+	}
+	Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
+	if p, ok := req.Proof.Variant.(auth.APIKeyProof); !ok || p.Key != "key" {
+		c.refuse(w, auth.ErrInvalidCredentials)
+		return
+	}
+	c.scope.Store(req.Scope)
+	session := map[string]any{}
+	if c.scoped {
+		session["scope"] = req.Scope
+	}
+	c.respond(w, http.StatusOK, map[string]any{"token": token, "session": session})
+}
+
+func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer "+token {
+		c.refuse(w, auth.ErrInvalidToken)
+		return
+	}
+	if err := c.link.Accept(w, r, c.user); err != nil {
+		c.refuse(w, err)
+	}
+}
+
+// keep keeps the links of c connected until the spec ends.
+func (c *runningCore) keep() {
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- c.link.Run(ctx) }()
+	DeferCleanup(func() {
+		cancel()
+		Eventually(ended).Should(Receive(BeNil()))
+	})
+}
+
+func (c *runningCore) create(ctx context.Context, name string, r link.Route) link.Key {
+	GinkgoHelper()
+	l := link.Link{Name: name, Route: r}
+	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+		l.Secret = c.createSecret(ctx, tx)
+		return c.link.NewWriter(tx).Create(ctx, &l)
+	})).To(Succeed())
+	return l.Key
+}
+
+// dial stores a link of c that dials to.
+func (c *runningCore) dial(
+	ctx context.Context,
+	to *runningCore,
+	name string,
+	serve bool,
+) link.Key {
+	GinkgoHelper()
+	return c.create(ctx, name, link.Route{Variant: link.DialRoute{
+		Address: MustSucceed(xnet.Parse(
+			strings.TrimPrefix(to.server.URL, "http://"),
+		)),
+		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+		Serve:     serve,
+	}})
+}
+
+// answer stores a link of c that the other Core opens.
+func (c *runningCore) answer(ctx context.Context, name string) link.Key {
+	GinkgoHelper()
+	return c.create(ctx, name, link.Route{Variant: link.AnswerRoute{User: c.user}})
+}
+
+func (c *runningCore) remove(ctx context.Context, key link.Key) {
+	GinkgoHelper()
+	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return c.link.NewWriter(tx).Delete(ctx, key)
+	})).To(Succeed())
+}
+
+func (c *runningCore) statusOf(ctx context.Context, key link.Key) (link.Status, error) {
+	var s link.Status
+	err := c.status.NewRetrieve[link.StatusDetails]().
+		Where(status.MatchOwners[link.StatusDetails](link.ResourceID(key))).
+		Entry(&s).
+		Exec(ctx, c.db)
+	return s, err
+}
+
+// get returns what the other Core of the link answers at path.
+func (c *runningCore) get(
+	ctx context.Context,
+	key link.Key,
+	path string,
+) (string, error) {
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodGet, "http://core"+path, http.NoBody,
+	)
+	if err != nil {
+		return "", err
+	}
+	res, err := c.link.Transport(key).RoundTrip(req)
+	if err != nil {
+		return "", err
+	}
+	body, err := io.ReadAll(res.Body)
+	return string(body), errors.Combine(err, res.Body.Close())
+}
+
+func beConnected() OmegaMatcher {
+	return SatisfyAll(
+		HaveField("Variant", status.VariantSuccess),
+		HaveField("Message", "Connected"),
+		HaveField("Details.Connected", BeTrue()),
+	)
+}
+
+func beDown(reason string) OmegaMatcher {
+	return SatisfyAll(
+		HaveField("Variant", status.VariantWarning),
+		HaveField("Message", "Not connected"),
+		HaveField("Details.Connected", BeFalse()),
+		HaveField("Description", ContainSubstring(reason)),
+	)
+}
+
+var _ = Describe("Connections", func() {
+	var a, b *runningCore
+	BeforeEach(func(ctx SpecContext) {
+		a, b = openCore(ctx, "Core A"), openCore(ctx, "Core B")
+	})
+
+	Describe("Run", func() {
+		It("Should connect a stored link and show it", func(ctx SpecContext) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
+		})
+
+		It("Should connect a link that is created later", func(ctx SpecContext) {
+			b.keep()
+			key := b.dial(ctx, a, "Core A", false)
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+		})
+
+		It("Should let both Cores call when the Core that dials serves its API",
+			func(ctx SpecContext) {
+				toB := a.answer(ctx, "Core B")
+				a.keep()
+				Eventually(a.statusOf).WithArguments(ctx, toB).
+					Should(beDown("has not connected yet"))
+				toA := b.dial(ctx, a, "Core A", true)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, toA).Should(beConnected())
+				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+				Expect(a.get(ctx, toB, "/name")).To(Equal("Core B"))
+				Expect(b.get(ctx, toA, "/name")).To(Equal("Core A"))
+			})
+
+		It("Should log in with its name and no permission", func(ctx SpecContext) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			Expect(a.scope.Load()).To(HaveValue(Equal(auth.Scope{Name: "Core B"})))
+		})
+
+		It("Should refuse a session that is not narrowed", func(ctx SpecContext) {
+			a.scoped = false
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(beDown("too many rights"))
+		})
+
+		It("Should refuse a Core of another release", func(ctx SpecContext) {
+			a.version = "9.41.0"
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(
+				"Core A runs 9.41.0 and this Core runs " + version.Get(),
+			))
+		})
+
+		It("Should accept another patch of its release", func(ctx SpecContext) {
+			release := strings.SplitN(version.Get(), ".", 3)
+			a.version = release[0] + "." + release[1] + ".99"
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+		})
+
+		It("Should say why the other Core refused", func(ctx SpecContext) {
+			key := b.dial(ctx, a, "Core A", true)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(beDown("no link of this Core answers the user"))
+		})
+
+		It("Should connect again after the connection ends", func(ctx SpecContext) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			a.line.cut()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				WithTimeout(reconnectTimeout).Should(beConnected())
+		})
+
+		It("Should end the connection of a link that is deleted",
+			func(ctx SpecContext) {
+				toB := a.answer(ctx, "Core B")
+				a.keep()
+				toA := b.dial(ctx, a, "Core A", true)
+				b.keep()
+				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+				b.remove(ctx, toA)
+				Eventually(func() error {
+					_, err := b.get(ctx, toA, "/name")
+					return err
+				}).Should(MatchError(link.ErrDown))
+				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beDown(""))
+			})
+	})
+
+	Describe("Accept", func() {
+		// request asks a for a connection over which the caller serves its API.
+		request := func(ctx context.Context) error {
+			GinkgoHelper()
+			req := httptest.NewRequestWithContext(
+				ctx, http.MethodGet, "/api/v1/link/connect?serve=true", http.NoBody,
+			)
+			return a.link.Accept(httptest.NewRecorder(), req, a.user)
+		}
+
+		It("Should refuse a user that no link answers", func(ctx SpecContext) {
+			a.keep()
+			Expect(request(ctx)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("no link of this Core answers the user")),
+			))
+		})
+
+		It("Should refuse a second connection of one link", func(ctx SpecContext) {
+			toB := a.answer(ctx, "Core B")
+			a.keep()
+			b.dial(ctx, a, "Core A", true)
+			b.keep()
+			Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+			Expect(request(ctx)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already connected")),
+			))
+			Expect(a.statusOf(ctx, toB)).To(beConnected())
+		})
+	})
+
+	Describe("Transport", func() {
+		It("Should fail with ErrDown for a link that does not exist",
+			func(ctx SpecContext) {
+				Expect(b.get(ctx, uuid.New(), "/name")).
+					Error().To(MatchError(link.ErrDown))
+			})
+
+		It("Should name the Core that it cannot reach", func(ctx SpecContext) {
+			key := a.answer(ctx, "Core B")
+			a.keep()
+			Eventually(a.statusOf).WithArguments(ctx, key).Should(beDown(""))
+			Expect(a.get(ctx, key, "/name")).Error().To(SatisfyAll(
+				MatchError(link.ErrDown),
+				MatchError(ContainSubstring("Core B: the link is down")),
+				Not(MatchError(freighter.ErrInterrupted)),
+			))
+		})
+
+		It("Should say that a Core may have acted on a call when the link ends",
+			func(ctx SpecContext) {
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				failed := make(chan error, 1)
+				go func() {
+					_, err := b.get(ctx, key, "/hold")
+					failed <- err
+				}()
+				Eventually(a.held).Should(Receive())
+				a.line.cut()
+				Eventually(failed).Should(Receive(SatisfyAll(
+					MatchError(freighter.ErrInterrupted),
+					Not(MatchError(link.ErrDown)),
+					MatchError("the link to Core A ended during the call, so Core A "+
+						"may have acted on it"),
+				)))
+			})
+	})
+
+	Describe("Listener", func() {
+		It("Should end with net.ErrClosed when it is closed", func() {
+			l := a.link.Listener()
+			Expect(l.Close()).To(Succeed())
+			Expect(l.Accept()).Error().To(MatchError(net.ErrClosed))
+		})
+	})
+})
+
+var _ = Describe("ErrorProvider", func() {
+	codec := errors.NewCodec(link.ErrorProvider())
+	DescribeTable("Should keep an error and its text over the wire",
+		func(err, kind error) {
+			Expect(codec.Decode(codec.Encode(err, false))).To(SatisfyAll(
+				MatchError(kind), MatchError(err.Error()),
+			))
+		},
+		Entry("down", link.ErrDown, link.ErrDown),
+		Entry("down, with the Core",
+			errors.Wrap(link.ErrDown, "Core A"), link.ErrDown),
+		Entry("release", link.ErrRelease, link.ErrRelease),
+		Entry("release, with the Cores",
+			errors.Wrap(link.ErrRelease, "Core A runs 0.64.0"), link.ErrRelease),
+	)
+
+	It("Should leave other errors to other providers", func() {
+		Expect(codec.Encode(validate.ErrValidation, false).Type).
+			ToNot(HavePrefix("sy.link"))
+	})
+})

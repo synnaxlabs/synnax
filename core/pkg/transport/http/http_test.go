@@ -930,6 +930,25 @@ var _ = Describe("HTTP", func() {
 			Expect(api.NewErrorCodec().Decode(pld)).To(MatchError(license.ErrMissing))
 		})
 
+		DescribeTable("Should refuse to connect a link",
+			func(token func() string, refusal error) {
+				req := httptest.NewRequest(
+					http.MethodGet, "/api/v1/link/connect", http.NoBody,
+				)
+				if tk := token(); tk != "" {
+					req.Header.Set("Authorization", "Bearer "+tk)
+				}
+				res := httptestutil.Serve(app, req)
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				var pld errors.Payload
+				Expect(json.Unmarshal(res.Body, &pld)).To(Succeed())
+				Expect(api.NewErrorCodec().Decode(pld)).To(MatchError(refusal))
+			},
+			Entry("without a login", func() string { return "" }, auth.ErrAuth),
+			Entry("while no license is active",
+				func() string { return logIn() }, license.ErrMissing),
+		)
+
 		It("Should keep a cookie's token out of a refused response", func() {
 			req := httptest.NewRequest(
 				http.MethodPost,

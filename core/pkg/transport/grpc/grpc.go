@@ -360,6 +360,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LinkRetrieve = noop.UnaryServer[link.RetrieveRequest, link.RetrieveResponse]{}
 	t.LinkDispatch = noop.UnaryServer[link.DispatchRequest, struct{}]{}
 	t.LinkDelete = noop.UnaryServer[link.DeleteRequest, struct{}]{}
+	t.LinkConnect = noop.UnaryServer[struct{}, struct{}]{}
 
 	// SIFT ENVIRONMENT
 	t.SiftEnvironmentCreate = noop.UnaryServer[

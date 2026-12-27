@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -58,7 +59,7 @@ func startCore(handler http.Handler) *core {
 // connect carries requests from calling to serving, and waits until they pass.
 func (c *core) connect(calling, serving *conn.Conn) {
 	GinkgoHelper()
-	go func() { c.used <- c.caller.Use(calling) }()
+	go func() { c.used <- c.caller.Use(calling, func() error { return nil }) }()
 	go func() { c.served <- c.lis.Serve(serving) }()
 	Eventually(func() error {
 		req := httptest.NewRequest(http.MethodGet, "http://a/ping", http.NoBody)
@@ -143,6 +144,31 @@ var _ = Describe("Caller and Listener", func() {
 		Entry("the Core that dialed calls", true),
 		Entry("the Core that answered calls", false),
 	)
+
+	It("Should call up once requests can go out", func(ctx SpecContext) {
+		c := startCore(http.HandlerFunc(echo))
+		dialed, accepted, _ := open(ctx, conn.DialConfig{})
+		go func() { c.served <- c.lis.Serve(accepted) }()
+		var answer string
+		up := func() (err error) {
+			answer, err = c.post(ctx, "/ping", "open")
+			return errors.Combine(err, dialed.Close())
+		}
+		Expect(c.caller.Use(dialed, up)).To(MatchError(net.ErrClosed))
+		Expect(answer).To(Equal("OPEN"))
+		Eventually(c.served).Should(Receive())
+	})
+
+	It("Should end the connection when up fails", func(ctx SpecContext) {
+		c := startCore(http.HandlerFunc(echo))
+		dialed, accepted, _ := open(ctx, conn.DialConfig{})
+		go func() { c.served <- c.lis.Serve(accepted) }()
+		refused := errors.New("refused")
+		Expect(c.caller.Use(dialed, func() error { return refused })).
+			To(MatchError(refused))
+		Eventually(c.served).Should(Receive())
+		Expect(c.post(ctx, "/ping", "open")).Error().To(MatchError(conn.ErrDown))
+	})
 
 	It("Should say that a request never left when no connection is up", func(
 		ctx SpecContext,

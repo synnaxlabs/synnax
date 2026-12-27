@@ -914,6 +914,7 @@ func (b *boot) listen() error {
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
+		Connections:     b.service.Link.Listener(),
 		Instrumentation: b.cfg.Child("server"),
 		Security:        server.SecurityConfig{Insecure: b.cfg.insecure},
 	})
