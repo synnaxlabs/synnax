@@ -328,8 +328,7 @@ cannot run while a Core runs on the data folder. If an undo stops before it fini
 the Core does not start until you run the undo again.
 
 In Docker, run the undo with the new image, such as <Releases.Version code />. `-it`
-gives the command a terminal, so it can ask before an undo to before 0.63. Without a
-terminal, that undo stops. To undo anyway, remove `-it` and add `--yes`:
+gives the command a terminal, so it can ask before an undo to before 0.63:
 
 <Releases.Code
   lang="bash"
@@ -338,6 +337,9 @@ terminal, that undo stops. To undo anyway, remove `-it` and add `--yes`:
   }) => `docker run --rm -it -v synnax-data:/synnax/synnax-data --entrypoint /synnax/synnax \\
   synnaxlabs/synnax:${current.version} update undo`}
 />
+
+Without a terminal, such as in a script, that undo stops. To undo anyway, remove `-it`
+from the command and add `--yes` after `update undo`.
 
 To go back to the exact state before the upgrade, replace the data folder with the copy
 you made before the upgrade instead, then start the earlier version.
