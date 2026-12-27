@@ -8,7 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, Unreachable } from "@synnaxlabs/freighter";
-import { disposable, errors, Series, sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  type breaker,
+  disposable,
+  errors,
+  Series,
+  sleep,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { channel } from "@/channel";
@@ -71,6 +78,27 @@ class FakeStreamer implements framer.Streamer {
 
   [Symbol.asyncIterator](): AsyncIterator<framer.Frame> {
     return this;
+  }
+}
+
+/**
+ * Ends at its first update, as the Core ends a stream whose update it refuses. The read
+ * fails before the update does, or after it when readLast is true.
+ */
+class RefusingStreamer extends FakeStreamer {
+  private readonly ended = Promise.withResolvers<never>();
+
+  constructor(refusal: Error, readLast: boolean) {
+    super();
+    this.update.mockImplementation(async () => {
+      if (readLast) setTimeout(() => this.ended.reject(refusal), 5);
+      else {
+        this.ended.reject(refusal);
+        await sleep.sleep(TimeSpan.milliseconds(1));
+      }
+      throw refusal;
+    });
+    this.read.mockImplementation(async () => await this.ended.promise);
   }
 }
 
@@ -364,6 +392,63 @@ describe("HardenedStreamer", () => {
       expect(await hardened.read()).toBe(A);
       expect(opener).toHaveBeenCalledTimes(2);
       expect(opener.mock.lastCall![0]).toEqual({ channels: [1] });
+    });
+
+    describe("when the Core ends the stream with its refusal", () => {
+      const REFUSAL = new AccessDeniedError("no access to channel 2");
+      // Longer than a spec, so a stream that waits for it never opens.
+      const BASE = TimeSpan.seconds(60);
+
+      const refuse = async (breaker: breaker.Config, readLast = false) => {
+        const next = new FakeStreamer([A, NEVER]);
+        const opener = createOpener(new RefusingStreamer(REFUSAL, readLast), next);
+        const onDrop = vi.fn();
+        const hardened = await open(opener, { onDrop, breaker });
+        const read = hardened.read();
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        const update = hardened.update([1, 2], { untimedKeys: [2] });
+        await expect(update).rejects.toBe(REFUSAL);
+        return { hardened, opener, next, onDrop, read };
+      };
+
+      it.each([
+        ["new", { baseInterval: BASE }],
+        ["old", { baseInterval: BASE, maxInterval: TimeSpan.milliseconds(5) }],
+      ])("should reopen a %s stream at once with the channels it had", async (_, b) => {
+        const { opener, onDrop, read } = await refuse(b);
+        expect(await read).toBe(A);
+        expect(opener).toHaveBeenCalledTimes(2);
+        expect(opener.mock.lastCall![0]).toEqual({ channels: [1] });
+        expect(onDrop).toHaveBeenCalledExactlyOnceWith(REFUSAL);
+      });
+
+      it.each([
+        ["before", false],
+        ["after", true],
+      ])("should reopen once when the read fails %s the update", async (_, last) => {
+        const refused = await refuse({ baseInterval: BASE }, last);
+        const { hardened, opener, next, read } = refused;
+        await hardened.update([1, 3]);
+        expect(next.update).toHaveBeenCalledExactlyOnceWith([1, 3], undefined);
+        expect(await read).toBe(A);
+        expect(opener).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it("should send an update again when its stream drops right after the ack", async () => {
+      const first = new FakeStreamer();
+      const ended = Promise.withResolvers<never>();
+      first.read.mockImplementation(async () => await ended.promise);
+      first.update.mockImplementation(async () => {
+        ended.reject(DOWN);
+        await sleep.sleep(TimeSpan.ZERO);
+      });
+      const next = new FakeStreamer([A, NEVER]);
+      const hardened = await open(createOpener(first, next));
+      const read = hardened.read();
+      await hardened.update([1, 2]);
+      expect(next.update).toHaveBeenCalledExactlyOnceWith([1, 2], undefined);
+      expect(await read).toBe(A);
     });
   });
 });
