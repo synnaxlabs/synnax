@@ -231,8 +231,8 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * @returns the newest entries of the log of the Driver on the rack, oldest first, also
-   * when the Driver is out of reach. The Core keeps them until it stops.
+   * @returns the newest entries of the log of the Driver on the rack, oldest first,
+   * also when the Driver is out of reach. The Core keeps them until it stops.
    * @throws {AccessDeniedError} if the caller cannot update the rack.
    * @throws {NotFoundError} if the rack does not exist.
    * @throws {ValidationError} if the rack is embedded, as the log of the Core holds the

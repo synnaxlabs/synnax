@@ -10,7 +10,7 @@
 import type { installation } from "@synnaxlabs/client";
 import type { TimeStamp } from "@synnaxlabs/x";
 
-/** One line of the log of a Core or a Driver. A line with no structure has only text. */
+/** A line of the log of a Core or a Driver. A line with no structure has only text. */
 export interface Entry {
   /** The level as the program wrote it, such as "info" or "error". */
   level: string | null;
