@@ -1129,7 +1129,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker Test Broker is on another rack: validation error",
+				"broker: broker " + other.Name + " is on another rack: validation error",
 			))
 		})
 	})

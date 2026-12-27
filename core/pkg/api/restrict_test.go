@@ -267,7 +267,7 @@ var _ = Describe("Restrict", func() {
 			cam = camera.Camera{}
 			cam.SetDefaults()
 			cam.Rack = host.Key
-			cam.Name = "Test Stand Camera"
+			cam.Name = "Test Stand Camera " + uuid.New().String()
 			cam.Address = net.Address{Host: "camera.example.com"}
 			cam.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: live.Key()}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

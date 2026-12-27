@@ -976,13 +976,14 @@ func (e *engine) orphansOf(
 	changed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
-		switch {
-		case !stored && !e.opened.Converted:
-		case strings.HasSuffix(name, truncatedTmpSuffix):
-			copies = append(copies, name)
-		case strings.HasSuffix(name, convert.TempSuffix),
-			strings.HasSuffix(name, convert.GCSuffix):
-			changed = e.oldCompaction(name, infos, olds) || changed
+		if stored || e.opened.Converted {
+			switch {
+			case strings.HasSuffix(name, truncatedTmpSuffix):
+				copies = append(copies, name)
+			case strings.HasSuffix(name, convert.TempSuffix),
+				strings.HasSuffix(name, convert.GCSuffix):
+				changed = e.oldCompaction(name, infos, olds) || changed
+			}
 		}
 		if !names.IsSegmentOrCheck(name) {
 			if stored && !e.opened.Converted && e.rewritesOld {
@@ -990,26 +991,11 @@ func (e *engine) orphansOf(
 			}
 			continue
 		}
-		id, ok := names.ParseNumber(info.Name(), ".chk")
-		if ok && checked.Contains(id) {
-			continue
+		removed, err := e.trimOrphan(name, info, named, checked)
+		if err != nil {
+			return nil, err
 		}
-		id, ok = names.ParseNumber(info.Name(), ".seg")
-		end, live := named[id]
-		if !ok || !live {
-			// No read opens a file that neither the state nor a part names, so no read
-			// handle needs a close first.
-			if err = e.fs.Remove(name); err != nil {
-				return nil, err
-			}
-			changed = true
-			continue
-		}
-		if info.Size() > end {
-			if err = e.cut(name, end); err != nil {
-				return nil, err
-			}
-		}
+		changed = changed || removed
 	}
 	if changed {
 		if err = e.fs.SyncDir(dir); err != nil {
@@ -1017,6 +1003,35 @@ func (e *engine) orphansOf(
 		}
 	}
 	return copies, nil
+}
+
+// trimOrphan removes the segment or check file name, which info describes, when neither
+// named nor checked holds it, and reports whether it did. It cuts a segment file that
+// it keeps to the size that named gives its identity.
+func (e *engine) trimOrphan(
+	name string,
+	info os.FileInfo,
+	named map[uint64]int64,
+	checked set.Set[uint64],
+) (removed bool, err error) {
+	id, ok := names.ParseNumber(info.Name(), ".chk")
+	if ok && checked.Contains(id) {
+		return false, nil
+	}
+	id, ok = names.ParseNumber(info.Name(), ".seg")
+	end, live := named[id]
+	if !ok || !live {
+		// No read opens a file that neither the state nor a part names, so no read
+		// handle needs a close first.
+		if err = e.fs.Remove(name); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	if info.Size() > end {
+		return false, e.cut(name, end)
+	}
+	return false, nil
 }
 
 // deletedDirInfix marks a channel directory that a delete of an older Core renamed and

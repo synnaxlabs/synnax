@@ -279,8 +279,7 @@ func (ws *writers) openLogWriters(
 	})
 	named := cfg.Clock
 	for i, g := range groups {
-		cfg.Clock = named
-		cfg = groupConfig(cfg, g)
+		cfg = groupConfig(cfg, named, g)
 		var err error
 		if cfg.Clock, err = groupClock(ws.e, cfg, g.TimeOf, start, i); err != nil {
 			return nil, err
@@ -315,10 +314,11 @@ func (ws *writers) openLogWriters(
 	return writers, nil
 }
 
-// groupConfig returns cfg for the keys of g, on the clock that g names, if any.
-func groupConfig(cfg WriterConfig, g Group) WriterConfig {
+// groupConfig returns cfg with the clock and the channels of g, and the type of that
+// clock. The clock is named when g has none.
+func groupConfig(cfg WriterConfig, named ChannelKey, g Group) WriterConfig {
 	if g.Clock == 0 {
-		cfg.Channels = lo.Uniq(g.Keys)
+		cfg.Clock, cfg.Channels = named, lo.Uniq(g.Keys)
 		return cfg
 	}
 	cfg.Clock = g.Clock
@@ -462,7 +462,7 @@ func readLogChannels(
 		// does not write.
 		if key == cfg.Clock && !timed {
 			ch.IsIndex = true
-		} else if err := refuseClock(e, cfg.Clock, key, i, timed, clocks); err != nil {
+		} else if err := checkDataKey(e, key, cfg.Clock, i, timed, clocks); err != nil {
 			return state.WriterConfig{}, err
 		}
 		lk := &logKey{
@@ -475,7 +475,7 @@ func readLogChannels(
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
 	}
 	if _, ok := w.byKey[w.clock]; !ok && !picked {
-		w.placeOn(clock, source)
+		w.placeOnClock(clock, cfg.Start, source)
 	}
 	slices.SortStableFunc(w.keys, func(a, b *logKey) int {
 		return boolOrder(b.ch.Key == w.clock) - boolOrder(a.ch.Key == w.clock)
@@ -490,38 +490,12 @@ func readLogChannels(
 	}, nil
 }
 
-// placeOn makes w place its samples on the stored stamps of its clock, which it does
-// not write: that of the channel source, or the channel clock when source is zero.
-func (w *logWriter) placeOn(clock channel.Channel, source ChannelKey) {
-	w.stamps = &placer{
-		e:      w.e,
-		clock:  w.clock,
-		start:  w.start,
-		last:   w.start - 1,
-		source: source,
-	}
-	if source != 0 {
-		w.stamps.times = &logKey{ch: channel.Channel{
-			Key:      w.clock,
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}}
-		return
-	}
-	w.clockKey = &logKey{
-		ch:     clock,
-		code:   telem.CodeOf(clock.DataType),
-		newDir: !w.e.state.HasSegments(w.clock),
-	}
-}
-
-// refuseClock returns an error when key, of the group at index i of an open, is a clock
-// that cannot hold data on clock, the clock of the group: one that times another
-// channel of the open, or any clock when the open neither picks the clock, which is
-// then 0, nor takes it from a source, as timed says.
-func refuseClock(
+// checkDataKey checks that the group at index i of an open can write key as data on
+// clock, which is zero when the open picks it. timed is true when the group has a
+// source. clocks gives clocksOfOthers of the open.
+func checkDataKey(
 	e *engine,
-	clock, key ChannelKey,
+	key, clock ChannelKey,
 	i int,
 	timed bool,
 	clocks func() (set.Set[ChannelKey], error),
@@ -530,12 +504,15 @@ func refuseClock(
 	known, own, err := newestStamps(e, key)
 	moved := known && !own && err == nil
 	own, err = partFault(e, own, err)
+	if err != nil {
+		return err
+	}
 	// A recorded channel counts as a clock until its newest samples are data on another
 	// one. In a group on a clock that the open did not pick, it always does, since that
 	// clock can be the channel itself.
 	own = own || ((!moved || !picked) && e.keys.anyRecorded(key))
-	if err != nil || !own {
-		return err
+	if !own {
+		return nil
 	}
 	if !picked && !timed {
 		return channel.Wrap(key, errors.Wrapf(
@@ -560,6 +537,35 @@ func refuseClock(
 	// The new samples of the key are data on the clock of the group. Its older segments
 	// keep their own stamps.
 	return nil
+}
+
+// placeOnClock makes w place its samples from start on its clock, which is not one of
+// its keys: clock, or that of the channel source when it is not zero.
+func (w *logWriter) placeOnClock(
+	clock channel.Channel,
+	start telem.TimeStamp,
+	source ChannelKey,
+) {
+	w.stamps = &placer{
+		e:      w.e,
+		clock:  w.clock,
+		start:  start,
+		last:   start - 1,
+		source: source,
+	}
+	if source != 0 {
+		w.stamps.times = &logKey{ch: channel.Channel{
+			Key:      w.clock,
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}}
+		return
+	}
+	w.clockKey = &logKey{
+		ch:     clock,
+		code:   telem.CodeOf(clock.DataType),
+		newDir: !w.e.state.HasSegments(w.clock),
+	}
 }
 
 // checkWriterKeys checks under the lock of the keys that cfg gives a type for each of
@@ -1356,41 +1362,50 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		w.waited = true
 	}
 	if lk.w == nil {
-		id, err := w.st.NewSegment(lk.ch.Key)
-		if err != nil {
+		if err := w.createSegment(lk); err != nil {
 			return err
 		}
-		if lk.newDir {
-			if err = makeKeyDir(w.e, lk.ch.Key); err != nil {
-				return err
-			}
-			lk.newDir = false
-		}
-		h, err := w.e.files.create(lk.ch.Key, id)
-		if err != nil {
-			return err
-		}
-		cfg := w.segmentConfig(lk, id)
-		sw, err := segment.NewWriter(h, cfg)
-		if err != nil {
-			return errors.Join(err, h.Close())
-		}
-		// The log holds no Create of a segment whose file the writer cannot use.
-		w.entry.Add(&log.Create{
-			Segment:  id,
-			Key:      lk.ch.Key,
-			Clock:    w.clock,
-			Version:  cfg.Version,
-			DataType: uint8(lk.code),
-		})
-		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
-		// The log must not name the file before its directory entry is durable, also
-		// when the write below fails.
-		lk.dirty = true
 	}
 	if err := lk.w.Write(p); err != nil {
 		return channel.Wrap(lk.ch.Key, err)
 	}
+	lk.dirty = true
+	return nil
+}
+
+// createSegment creates the next segment of lk, and its directory when lk is new, and
+// makes it the open one.
+func (w *logWriter) createSegment(lk *logKey) error {
+	id, err := w.st.NewSegment(lk.ch.Key)
+	if err != nil {
+		return err
+	}
+	if lk.newDir {
+		if err = makeKeyDir(w.e, lk.ch.Key); err != nil {
+			return err
+		}
+		lk.newDir = false
+	}
+	h, err := w.e.files.create(lk.ch.Key, id)
+	if err != nil {
+		return err
+	}
+	cfg := w.segmentConfig(lk, id)
+	sw, err := segment.NewWriter(h, cfg)
+	if err != nil {
+		return errors.Join(err, h.Close())
+	}
+	// The log holds no Create of a segment whose file the writer cannot use.
+	w.entry.Add(&log.Create{
+		Segment:  id,
+		Key:      lk.ch.Key,
+		Clock:    w.clock,
+		Version:  cfg.Version,
+		DataType: uint8(lk.code),
+	})
+	lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
+	// The log must not name the file before its directory entry is durable, also
+	// when the write below fails.
 	lk.dirty = true
 	return nil
 }
