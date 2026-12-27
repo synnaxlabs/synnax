@@ -554,9 +554,8 @@ func analyzeIdentifier(
 	}
 }
 
-// bareTemplate returns the diagnostic of the name of the template sym, with no call, as
-// a
-// node that prevNode feeds.
+// bareTemplate returns the diagnostic of a node that prevNode feeds and that names the
+// template sym with no call.
 func bareTemplate(
 	ctx context.Context[parser.IIdentifierContext],
 	prevNode parser.IFlowNodeContext,
@@ -584,12 +583,12 @@ func notFlowNode(
 	name string,
 ) diagnostics.Diagnostic {
 	d := codes.ChannelExpected.Atf(id, "%s is not a channel", name)
-	if sym.Kind != symbol.KindFunction {
-		return d
+	if sym.Kind == symbol.KindFunction {
+		call := id.GetText() + "()"
+		d = d.WithNote("use "+name+"() to instantiate the function").
+			WithEdits("Change to `"+call+"`", formatter.Replace(id, call))
 	}
-	call := id.GetText() + "()"
-	return d.WithNote("use "+name+"() to instantiate the function").
-		WithEdits("Change to `"+call+"`", formatter.Replace(id, call))
+	return d
 }
 
 // checkFlowTarget reports whether a flow can write to sym, and says why when it cannot.

@@ -593,6 +593,7 @@ nsis
 ntdll
 objcopy
 oici
+oidx
 okalias
 okdot
 oldlayout
