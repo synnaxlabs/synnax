@@ -251,6 +251,26 @@
                 pointer-events: all;
             }
 
+            /* The target keeps its size on screen, so it would cover a small symbol
+               when zoomed out. It reaches 3 px of the drawing into the symbol. */
+            --pluto-handle-inset: max(0px, 50% - 3px / var(--pluto-handle-scale));
+
+            &.react-flow__handle-left::before {
+                clip-path: inset(0 var(--pluto-handle-inset) 0 0);
+            }
+
+            &.react-flow__handle-right::before {
+                clip-path: inset(0 0 0 var(--pluto-handle-inset));
+            }
+
+            &.react-flow__handle-top::before {
+                clip-path: inset(0 0 var(--pluto-handle-inset) 0);
+            }
+
+            &.react-flow__handle-bottom::before {
+                clip-path: inset(var(--pluto-handle-inset) 0 0 0);
+            }
+
             &::after {
                 width: 1rem;
                 height: 1rem;

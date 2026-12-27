@@ -754,7 +754,12 @@ export const usePen = (
         if (node == null || param == null) return;
         const held = port.endsAt(edges.current, { node, param }, portsOf(node));
         if (held.length !== 1) return;
-        stop(e);
+        // Holding back the mouse events keeps React Flow from drawing a new pipe. A
+        // press that stays still still clicks the symbol, so it takes the focus here.
+        e.preventDefault();
+        handle
+          .closest<HTMLElement>(".react-flow__node")
+          ?.focus({ preventScroll: true });
         const [{ pipe, end }] = held;
         press = { client, pipe: pipe.key, end };
         return;

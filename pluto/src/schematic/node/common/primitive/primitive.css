@@ -26,14 +26,16 @@
     }
 
     .react-flow__handle {
+        --pluto-handle-scale: var(
+            --pluto-diagram-handle-scale,
+            calc(1 / var(--pluto-diagram-zoom, 1))
+        );
+
         transform: translate(-50%, -50%);
 
         &::before,
         &::after {
-            scale: var(
-                --pluto-diagram-handle-scale,
-                calc(1 / var(--pluto-diagram-zoom, 1))
-            );
+            scale: var(--pluto-handle-scale);
         }
     }
 

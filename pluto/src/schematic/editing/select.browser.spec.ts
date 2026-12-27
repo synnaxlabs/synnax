@@ -30,6 +30,7 @@ import {
   junction,
   midpoint,
   near,
+  type NewEdge,
   type NewNode,
   pipe,
   port,
@@ -514,6 +515,113 @@ describe("Schematic editing", () => {
     });
   });
 
+  describe("small symbol", () => {
+    const small = (key: string, position: xy.XY, name: string): NewNode => ({
+      key,
+      position,
+      config: {
+        variant: "symbol",
+        spec: { type: "builtin", name },
+        orientation: "left",
+      },
+    });
+
+    /** render draws a small symbol between two valves at about half size, where the
+     * press areas of its ports are the largest beside it. */
+    const render = async (
+      name = "filter",
+      edges: NewEdge[] = [],
+    ): Promise<Rendered> => {
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 0, y: 0 }),
+          small("s", { x: 300, y: 200 }, name),
+          valve("b", { x: 700, y: 400 }),
+        ],
+        edges,
+      );
+      while (zoomOf() > 0.55) await zoomOut(body("s"), 20);
+      return s;
+    };
+
+    const zoomOf = (): number => new DOMMatrix(viewOf()).a;
+
+    describe.each(["filter", "orifice", "strainer"])("%s", (name) => {
+      it("should select on a click in its middle", async () => {
+        await render(name);
+        await tap(body("s"));
+        await waitFor(() => expect(selectedKeys()).toEqual(["s"]));
+      });
+
+      it("should move on a drag from its middle", async () => {
+        const s = await render(name);
+        const from = body("s");
+        await drag(from, xy.translate(from, { x: 60, y: 40 }));
+        await waitFor(async () => {
+          const { nodes, edges } = await s.stored();
+          expect(nodes.find((n) => n.key === "s")?.position.x).toBeGreaterThan(350);
+          expect(edges).toHaveLength(0);
+        });
+      });
+    });
+
+    it("should select on a click on a free port", async () => {
+      await render();
+      await tap(port("s", "2"));
+      await waitFor(() => expect(selectedKeys()).toEqual(["s"]));
+    });
+
+    it("should select on a click on a port in use", async () => {
+      await render("filter", [pipe("p", ["a", "2"], ["s", "1"])]);
+      await tap(port("s", "1"));
+      await waitFor(() => expect(selectedKeys()).toEqual(["s"]));
+    });
+
+    it("should delete it after a click on a port in use", async () => {
+      const s = await render("filter", [pipe("p", ["a", "2"], ["s", "1"])]);
+      await tap(port("s", "1"));
+      await waitFor(() => expect(selectedKeys()).toEqual(["s"]));
+      await press("Delete");
+      await waitFor(async () =>
+        expect((await s.stored()).nodes.map(({ key }) => key).sort()).toEqual([
+          "a",
+          "b",
+        ]),
+      );
+    });
+
+    it("should keep only the symbol whose port is clicked in a selection", async () => {
+      await render("filter", [pipe("p", ["a", "2"], ["s", "1"])]);
+      fireEvent.keyDown(document, { key: "Shift", code: "ShiftLeft" });
+      await tap(body("b"), { shiftKey: true });
+      await tap(port("s", "1"), { shiftKey: true });
+      fireEvent.keyUp(document, { key: "Shift", code: "ShiftLeft" });
+      await waitFor(() => expect(selectedKeys()).toEqual(["b", "s"]));
+      await tap(port("s", "1"));
+      await waitFor(() => expect(selectedKeys()).toEqual(["s"]));
+    });
+
+    it("should draw no pipe from a click on one port and then another", async () => {
+      const s = await render();
+      await tap(port("s", "2"));
+      await tap(port("b", "1"));
+      await waitFor(() => expect(selectedKeys()).toEqual(["b"]));
+      expect((await s.stored()).edges).toHaveLength(0);
+    });
+
+    it("should draw a pipe on a drag from beside its port", async () => {
+      const s = await render();
+      const from = xy.translate(port("s", "2"), { x: 5, y: 0 });
+      const bend = xy.translate(from, { x: 40, y: 0 });
+      await drag(from, bend);
+      await glide(bend, port("b", "1"), 0);
+      await click(port("b", "1"));
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["s:2>b:1"]),
+      );
+    });
+  });
+
   describe("box around one symbol", () => {
     it("should draw a pipe from a port of the symbol", async () => {
       const s = await renderSchematic([
@@ -612,6 +720,15 @@ describe("Schematic editing", () => {
       expect(
         screen.queryByRole("menuitem", { name: /^Delete/, hidden: true }),
       ).toBeNull();
+    });
+
+    it("should not select a locked symbol on a click on its port", async () => {
+      await renderSchematic(NODES);
+      await tap(body("a"));
+      await waitFor(() => expect(selectedKeys()).toEqual(["a"]));
+      await tap(port("c", "1"));
+      await act(frame);
+      expect(selectedKeys()).not.toContain("c");
     });
 
     it("should start and end a line on the ports of a locked symbol", async () => {
