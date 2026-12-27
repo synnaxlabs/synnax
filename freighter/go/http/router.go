@@ -117,9 +117,8 @@ func NewRouter(configs ...RouterConfig) (*Router, error) {
 }
 
 // Router collects unary, stream, and raw servers and serves them as one http.Handler.
-// Run owns the WebSocket streams and the raw calls, which net/http does not track once
-// a
-// handler hijacks their connection.
+// Run owns the WebSocket streams and the raw calls, which net/http does not track after
+// a handler hijacks their connection.
 type Router struct {
 	cfg   RouterConfig
 	guard lifetime.Guard
@@ -166,10 +165,10 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mux.ServeHTTP(w, req)
 }
 
-// Run runs each stream and each raw call of the router in its own goroutine
-// on a child of ctx, until ctx ends. A stream that opens before Run starts waits for
-// it. When ctx ends, Run ends every stream, waits for its handler to return, and
-// returns nil. A stream that opens after that fails. Run returns an error when it runs
+// Run runs each stream and each raw call of the router in its own goroutine on a child
+// of ctx, until ctx ends. A stream that opens before Run starts waits for it. When ctx
+// ends, Run ends every stream, waits for its handler to return, and returns nil. A
+// stream that opens after that fails. Run returns an error when it runs
 // a second time.
 func (r *Router) Run(ctx context.Context) error {
 	if err := r.guard.Begin(); err != nil {
