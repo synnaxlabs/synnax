@@ -212,7 +212,6 @@ const Connect = ({
                 path={path.connection.endpoint}
                 label="Endpoint"
                 padHelpText={false}
-                inputProps={ENDPOINT_INPUT_PROPS}
               />
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
               <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
@@ -363,8 +362,7 @@ const HEADER = ["Device", "Connect", "OPC UA server"];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;
-
-const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;

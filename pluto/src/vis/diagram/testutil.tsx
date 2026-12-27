@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { PropsWithChildren, ReactElement } from "react";
+
 import {
   CLEAR_SELECTION_COMMAND,
   DELETE_COMMAND,
@@ -19,6 +21,16 @@ import {
   UNGROUP_COMMAND,
   ZOOM_COMMANDS,
 } from "@/vis/diagram/Commands";
+import { Context, useContext } from "@/vis/diagram/Context";
+
+export interface ModeProps extends PropsWithChildren {
+  editable?: boolean;
+}
+
+/** Mode puts parts of a diagram in view mode, or in edit mode, without a diagram. */
+export const Mode = ({ editable = false, children }: ModeProps): ReactElement => (
+  <Context value={{ ...useContext(), editable }}>{children}</Context>
+);
 
 /** The keys of the diagram commands, as the Console binds them. */
 export const BINDINGS: Record<string, string[]> = {
