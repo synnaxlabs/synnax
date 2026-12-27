@@ -12,17 +12,10 @@ import "@/feature/channel/Address.css";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
+import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 
 const B = "channel-address";
-
-const SHORT = 12;
-
-/**
- * @returns whether an address is longer than a port, such as "port0/line31". A node ID
- * or a topic is.
- */
-export const isLong = (address: string): boolean => address.length > SHORT;
 
 export interface AddressProps extends Pick<
   Text.TextProps,
@@ -33,11 +26,13 @@ export interface AddressProps extends Pick<
 
 /** Where a channel sits on its device. A long address gives up its start first. */
 export const Address = ({ address, ...rest }: AddressProps): ReactElement => (
-  <span className={CSS.cls(CSS.B(B), isLong(address) && CSS.BM(B, "long"))}>
+  <span
+    className={CSS.cls(CSS.B(B), Channel.isLongAddress(address) && CSS.BM(B, "long"))}
+  >
     <Text.Text
       el="bdi"
       level="small"
-      variant={isLong(address) ? "prose" : "numeric"}
+      variant={Channel.isLongAddress(address) ? "prose" : "numeric"}
       overflow="nowrap"
       {...rest}
     >

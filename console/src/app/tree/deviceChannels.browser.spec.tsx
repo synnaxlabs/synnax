@@ -350,6 +350,22 @@ describe("channels of a device", () => {
       await newStoredChannel(client),
     ];
     const lineOf = [0, 1, 31];
+    const analog = await newStoredChannel(client);
+    await on.createTask({
+      name: uniqueName("read"),
+      type: "ni_analog_read",
+      config: {
+        channels: [
+          {
+            key: "0",
+            type: "ai_voltage",
+            device: device.key,
+            channel: analog.key,
+            port: 0,
+          },
+        ],
+      },
+    });
     await on.createTask({
       name: uniqueName("read"),
       type: "ni_digital_read",
@@ -366,7 +382,8 @@ describe("channels of a device", () => {
     await renderRecords(Tree.toResource("ni_device")(device));
     await open(device.name);
     await screen.findByText("port0/line31");
-    const [first, ...others] = channels.map(
+    await screen.findByText("ai0");
+    const [first, ...others] = [analog, ...channels].map(
       ({ name }) => screen.getByText(name).getBoundingClientRect().left,
     );
     others.forEach((left) => expect(left).toBeCloseTo(first, 1));

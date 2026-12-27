@@ -288,7 +288,11 @@ describe("Store", () => {
     const [A_KEY, B_KEY] = resource.idToString([A, B]);
 
     const at = (parent: resource.ID, name: string, ...addresses: string[]) =>
-      Tree.placeIn(parent, res("channel", name, name), { addresses, disabled: false });
+      Tree.placeIn(parent, res("channel", name, name), {
+        addresses,
+        disabled: false,
+        wide: false,
+      });
 
     const open = async (inA: Tree.Resource[], inB: Tree.Resource[] = []) => {
       const groups = [res("group", "a", "A"), res("group", "b", "B")];

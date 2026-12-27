@@ -72,6 +72,8 @@ export interface CreateSourceOptions {
    * since pages come in name order. Defaults to true.
    */
   paged?: boolean;
+  /** Changes the listed resources together, such as to line up their places. */
+  arrange?: (resources: Resource[]) => Resource[];
 }
 
 /** Builds a source that lists the records a typed client matches for the query. */
@@ -79,7 +81,7 @@ export const createSource = <Q, D extends record.Keyed<record.Key>>(
   retriever: Retriever<Q, D>,
   q: Q,
   toResource: (record: D) => Resource,
-  { paged = true }: CreateSourceOptions = {},
+  { paged = true, arrange = (resources) => resources }: CreateSourceOptions = {},
 ): Source => {
   const list = retriever.watch({
     ...q,
@@ -102,7 +104,10 @@ export const createSource = <Q, D extends record.Keyed<record.Key>>(
     if (held?.from !== from)
       held = {
         from,
-        window: { resources: from.records.map(convert), more: from.end != null },
+        window: {
+          resources: arrange(from.records.map(convert)),
+          more: from.end != null,
+        },
       };
     return held.window;
   };
