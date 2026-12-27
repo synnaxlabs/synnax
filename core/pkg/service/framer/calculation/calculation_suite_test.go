@@ -71,16 +71,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation: svcs.Calculation,
 	}
 	config = calculation.ServiceConfig{
-		DB:     dist.DB,
-		Framer: dist.Framer,
+		DB: dist.DB,
 		Writer: MustSucceed(writer.NewService(writer.ServiceConfig{
 			DB:      dist.DB,
-			Framer:  dist.Framer,
 			Channel: svcs.Channel,
 		})),
 		Iterator: MustSucceed(iterator.NewService(iterator.ServiceConfig{
 			DB:          dist.DB,
-			Framer:      dist.Framer,
 			Channel:     svcs.Channel,
 			Calculation: svcs.Calculation,
 		})),
