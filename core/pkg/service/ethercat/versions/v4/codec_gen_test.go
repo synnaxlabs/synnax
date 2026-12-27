@@ -147,14 +147,15 @@ var _ = Describe("Codec", func() {
 				},
 				StartupParameters: []v4.SlaveStartupParameters{
 					{
-						Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+						Key:    "test_15",
+						Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 						Parameters: []v4.StartupParameter{
 							{
-								Index:    18,
-								SubIndex: 19,
-								DataType: telem.DataType("test_19"),
-								Value:    20.5,
-								Name:     "test_21",
+								Index:    19,
+								SubIndex: 20,
+								DataType: telem.DataType("test_20"),
+								Value:    21.5,
+								Name:     "test_22",
 							},
 						},
 					},
@@ -196,20 +197,26 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v4.SlaveStartupParameters{
-				Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Key:    "test_1",
+				Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 				Parameters: []v4.StartupParameter{
 					{
-						Index:    4,
-						SubIndex: 5,
-						DataType: telem.DataType("test_5"),
-						Value:    6.5,
-						Name:     "test_7",
+						Index:    5,
+						SubIndex: 6,
+						DataType: telem.DataType("test_6"),
+						Value:    7.5,
+						Name:     "test_8",
 					},
 				},
 			}),
-			Entry("zero values", v4.SlaveStartupParameters{Device: nil, Parameters: []v4.StartupParameter{}}),
+			Entry("zero values", v4.SlaveStartupParameters{
+				Key:        "",
+				Device:     nil,
+				Parameters: []v4.StartupParameter{},
+			}),
 			Entry("empty collections", v4.SlaveStartupParameters{
-				Device:     new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Key:        "test_1",
+				Device:     new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 				Parameters: []v4.StartupParameter{},
 			}),
 		)
@@ -366,14 +373,15 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		},
 		StartupParameters: []v4.SlaveStartupParameters{
 			{
-				Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Key:    "test_15",
+				Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 				Parameters: []v4.StartupParameter{
 					{
-						Index:    18,
-						SubIndex: 19,
-						DataType: telem.DataType("test_19"),
-						Value:    20.5,
-						Name:     "test_21",
+						Index:    19,
+						SubIndex: 20,
+						DataType: telem.DataType("test_20"),
+						Value:    21.5,
+						Name:     "test_22",
 					},
 				},
 			},
@@ -396,14 +404,15 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 
 func BenchmarkEncodeDecodeSlaveStartupParameters(b *testing.B) {
 	seed := v4.SlaveStartupParameters{
-		Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		Key:    "test_1",
+		Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 		Parameters: []v4.StartupParameter{
 			{
-				Index:    4,
-				SubIndex: 5,
-				DataType: telem.DataType("test_5"),
-				Value:    6.5,
-				Name:     "test_7",
+				Index:    5,
+				SubIndex: 6,
+				DataType: telem.DataType("test_6"),
+				Value:    7.5,
+				Name:     "test_8",
 			},
 		},
 	}
@@ -639,14 +648,15 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			},
 			StartupParameters: []v4.SlaveStartupParameters{
 				{
-					Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+					Key:    "test_15",
+					Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 					Parameters: []v4.StartupParameter{
 						{
-							Index:    18,
-							SubIndex: 19,
-							DataType: telem.DataType("test_19"),
-							Value:    20.5,
-							Name:     "test_21",
+							Index:    19,
+							SubIndex: 20,
+							DataType: telem.DataType("test_20"),
+							Value:    21.5,
+							Name:     "test_22",
 						},
 					},
 				},
@@ -715,14 +725,15 @@ func FuzzDecodeReadConfig(f *testing.F) {
 func FuzzDecodeSlaveStartupParameters(f *testing.F) {
 	{
 		seed := v4.SlaveStartupParameters{
-			Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Key:    "test_1",
+			Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 			Parameters: []v4.StartupParameter{
 				{
-					Index:    4,
-					SubIndex: 5,
-					DataType: telem.DataType("test_5"),
-					Value:    6.5,
-					Name:     "test_7",
+					Index:    5,
+					SubIndex: 6,
+					DataType: telem.DataType("test_6"),
+					Value:    7.5,
+					Name:     "test_8",
 				},
 			},
 		}
@@ -733,7 +744,11 @@ func FuzzDecodeSlaveStartupParameters(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.SlaveStartupParameters{Device: nil, Parameters: []v4.StartupParameter{}}
+		seed := v4.SlaveStartupParameters{
+			Key:        "",
+			Device:     nil,
+			Parameters: []v4.StartupParameter{},
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -742,7 +757,8 @@ func FuzzDecodeSlaveStartupParameters(f *testing.F) {
 	}
 	{
 		seed := v4.SlaveStartupParameters{
-			Device:     new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Key:        "test_1",
+			Device:     new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 			Parameters: []v4.StartupParameter{},
 		}
 		w := orc.NewWriter(0)

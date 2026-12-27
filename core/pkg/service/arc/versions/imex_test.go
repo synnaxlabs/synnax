@@ -14,7 +14,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	graph "github.com/synnaxlabs/arc/graph/versions/v1"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -287,4 +289,30 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		// otherwise lift to a blank Arc instead of failing.
 		Entry("versionless export", "testdata/import_unrecognized_versionless.json"),
 	)
+})
+
+var _ = Describe("RewriteText", func() {
+	automation := func(src versions.Source) versions.Arc {
+		return versions.Arc{Variant: versions.AutomationArc{Base: versions.Base{
+			Name: "interlock", Source: src,
+		}}}
+	}
+
+	It("Should give a text the form of the current language", func() {
+		src := versions.TextSource{Text: text.Text{
+			Raw: "stage hold() {\n    1 -> out\n    limit := abs (5)\n}",
+		}}
+		got := versions.RewriteText(automation(versions.Source{Variant: src})).Base()
+		Expect(got.Source.Variant.(versions.TextSource).Text.Raw).
+			To(Equal("stage hold() {\n    limit := abs(5)\n    1 -> out\n}"))
+	})
+
+	It("Should give each function body of a graph that form", func() {
+		src := versions.GraphSource{Graph: graph.Graph{Functions: ir.Functions{{
+			Key: "size", Body: ir.Body{Raw: "{ x := abs (2) }"},
+		}}}}
+		got := versions.RewriteText(automation(versions.Source{Variant: src})).Base()
+		Expect(got.Source.Variant.(versions.GraphSource).Graph.Functions[0].Body.Raw).
+			To(Equal("{ x := abs(2) }"))
+	})
 })

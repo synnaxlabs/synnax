@@ -45,23 +45,17 @@ var _ = Describe("Tree", func() {
 		// files is the tree of a project with an Arc that has a task, and with a panel
 		// that has a global color.
 		files zip.Files
+		// coreRack is the rack of the Core, which runs Arcs. The rack of the embedded
+		// Driver runs them only after the Driver starts.
+		coreRack rack.Rack
 	)
-	// runArc makes the rack with key one that runs Arc programs, as its Driver does.
-	runArc := func(ctx SpecContext, key rack.Key) {
-		GinkgoHelper()
-		Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Rack.NewWriter(tx).Apply(ctx, key, rack.NewSetAction(
-				rack.SetPayload{
-					Path:  []string{"integrations"},
-					Value: []rack.Integration{rack.IntegrationArc},
-				},
-			))
-		})).To(Succeed())
-	}
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		l, core = MustOpenContext(layer.Open(ctx, node)), node.DB
-		runArc(ctx, l.Rack.EmbeddedKey)
+		Expect(l.Rack.NewRetrieve().
+			Where(rack.MatchIntegration(rack.IntegrationArc)).
+			Entry(&coreRack).
+			Exec(ctx, core)).To(Succeed())
 		red := color.Named{
 			Name: "Alarm red", Light: MustSucceed(xcolor.Parse("#ff0000")),
 		}
@@ -85,7 +79,7 @@ var _ = Describe("Tree", func() {
 				return err
 			}
 			if _, err := w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
-				Rack: &l.Rack.EmbeddedKey,
+				Rack: &coreRack.Key,
 			}); err != nil {
 				return err
 			}
@@ -141,7 +135,6 @@ var _ = Describe("Tree", func() {
 		return out
 	}
 
-	// The Core has a rack of its own too, which runs no Arc.
 	It("Should put the task of an Arc on the only rack that runs Arcs", func(
 		ctx SpecContext,
 	) {
@@ -154,19 +147,20 @@ var _ = Describe("Tree", func() {
 			Entries(&tasks).
 			Exec(ctx, core)).To(Succeed())
 		Expect(tasks).To(HaveLen(2))
-		Expect(tasks).To(HaveEach(
-			HaveField("Rack", HaveValue(Equal(l.Rack.EmbeddedKey))),
-		))
+		Expect(tasks).To(HaveEach(HaveField("Rack", HaveValue(Equal(coreRack.Key)))))
 	})
 
 	It("Should tell the Arcs that got no task because several racks run Arcs", func(
 		ctx SpecContext,
 	) {
-		other := rack.Rack{Name: "Stand 4 rack"}
 		Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Rack.NewWriter(tx).Create(ctx, &other)
+			return l.Rack.NewWriter(tx).Apply(ctx, l.Rack.EmbeddedKey,
+				rack.NewSetAction(rack.SetPayload{
+					Path:  []string{"integrations"},
+					Value: []rack.Integration{rack.IntegrationArc},
+				}),
+			)
 		})).To(Succeed())
-		runArc(ctx, other.Key)
 		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Imported with empty links"),

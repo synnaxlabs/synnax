@@ -157,12 +157,18 @@ class SlaveStartupParameters(BaseModel):
     """Holds the startup parameters that a read task writes to one slave.
 
     Attributes:
+        key: Uniquely identifies the entry within the task.
         device: Is the key of the slave the parameters are written to, if any.
         parameters: Are the parameters written to the slave, in order.
     """
 
+    key: str = Field(default_factory=lambda: str(uuid4()))
     device: slave.Key | None = None
     parameters: list[StartupParameter] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class WriteConfig(task.PersistConfig):

@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -191,8 +192,8 @@ func (r *fileReader) readProject(unit, p string) error {
 			validate.ErrValidation, "must be %q", resource.TypeProject,
 		), "type")
 	}
-	if env.Version != projectVersion {
-		return checkVersion(env, imex.Format{Version: projectVersion})
+	if env.Version != projectversions.Latest {
+		return checkVersion(env, imex.Format{Version: projectversions.Latest})
 	}
 	if env.Name == "" {
 		return validate.PathedError(validate.ErrRequired, "name")
