@@ -1126,6 +1126,7 @@ var _ = Describe("Pause moves", func() {
 				// A writer with no start opens at the time of the clock.
 				start(ctx, cesium.WithClock(timetestutil.NewClock(time.Unix(1000, 0))))
 				session := func() *cesium.Writer {
+					GinkgoHelper()
 					cfg := cesium.WriterConfig{
 						Types:  chTypes,
 						Groups: []cesium.Group{{Keys: keys(d1, d2), Adaptive: true}},
@@ -1524,6 +1525,7 @@ var _ = Describe("Pause moves", func() {
 			// Size switches of the log already passed the head names that switchTwice
 			// waits for.
 			lastHead := func() string {
+				GinkgoHelper()
 				var last string
 				for _, info := range MustSucceed(disk.List("")) {
 					if path.Ext(info.Name()) == ".head" && info.Name() > last {
@@ -1630,8 +1632,9 @@ var _ = Describe("Pause moves", func() {
 			Expect(w.Sync(ctx)).To(Succeed())
 			synced1, synced2 := all(ctx, d1), all(ctx, d2)
 			var image *fault.FS
-			crash := func() { image = MustSucceed(disk.Crash(fault.CrashConfig{})) }
-			hook.Store(&crash)
+			hook.Store(new(func() {
+				image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+			}))
 			moved := firstLeased + 1
 			fr := step(ctx, w, d1, d2)
 			Expect(clockOf(fr, d1)).To(Equal(moved))

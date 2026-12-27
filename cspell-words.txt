@@ -1,3 +1,10 @@
+DWMWA
+DWMWCP
+DWMWINDOWATTRIBUTE
+FTDI
+ICONSTOP
+IDOK
+PLUGINSDIR
 absl
 acontext
 actiongraph
@@ -189,6 +196,9 @@ crashable
 crdt
 crio
 cryopump
+cryptenroll
+cryptsetup
+crypttab
 cschkpt
 csingle
 csptrlog
@@ -276,6 +286,7 @@ ethcat
 ethercat
 ethercatmaster
 ethercatslave
+etimes
 excit
 expandednodeid
 failf
@@ -294,6 +305,7 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+findstr
 flatnonzero
 flowmeters
 fmock
@@ -332,6 +344,7 @@ githubcli
 gleak
 globex
 glog
+goacme
 goback
 gocognit
 gocoverdir
@@ -345,6 +358,7 @@ gomod
 goprimitives
 goproxy
 gopsutil
+gorace
 goroutineleak
 gorptestutil
 gortsplib
@@ -482,6 +496,7 @@ logtext
 lookback
 lreal
 lsan
+luks
 lvclass
 lvdt
 lvlib
@@ -506,6 +521,7 @@ millidays
 millihertz
 minimumsamplinginterval
 minisign
+minusassign
 mjson
 mldsa
 mlkem
@@ -608,6 +624,7 @@ pebblefs
 pebblekv
 pebblev
 pems
+percentassign
 persistable
 pflag
 pform
@@ -623,6 +640,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+plusassign
 pointee
 pointwise
 policyversions
@@ -643,6 +661,8 @@ pypa
 pytestmark
 pythonioencoding
 pytypes
+qslen
+qstr
 qualifiedname
 quser
 rackless
@@ -748,6 +768,7 @@ simdaq
 sizekind
 sizeversions
 skia
+slashassign
 socketcan
 soem
 soheilhy
@@ -759,6 +780,8 @@ splitn
 spsc
 srcs
 stageless
+starassign
+statedeclare
 statefuls
 statused
 statusv
@@ -770,6 +793,7 @@ stlchannels
 stlerrors
 stljoin
 stlmath
+stlop
 stlstrings
 stltest
 stltestutil
@@ -806,6 +830,7 @@ symtestutil
 syncdir
 syncer
 synchron
+synctest
 synnax
 synnax's
 synnaxlabs
@@ -940,6 +965,7 @@ unvalidated
 upserts
 uptrace
 usbmodem
+usbserial
 userns
 userv
 userversions

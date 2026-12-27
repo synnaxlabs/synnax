@@ -15,8 +15,13 @@ use crate::watch::Watcher;
 
 pub const LABEL: &str = "window";
 const WIDTH: f64 = 420.0;
-// Windows leaves 672 above its taskbar on a Full HD screen at 150 %.
+/// The height of the page, which draws a title bar of 42 on macOS.
+#[cfg(target_os = "macos")]
 const HEIGHT: f64 = 668.0;
+/// The height below the title bar of Windows, which takes 32. Windows leaves 672 above
+/// its taskbar on a Full HD screen at 150 %.
+#[cfg(windows)]
+const HEIGHT: f64 = 626.0;
 
 /// Opens the window, or brings it to the front when it is open.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
@@ -44,10 +49,9 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
-    // The page draws the title bar.
-    #[cfg(windows)]
-    let builder = builder.decorations(false);
     let window = builder.build()?;
+    #[cfg(windows)]
+    crate::frame::join_title_bar(&window)?;
     window.set_focus()?;
     #[cfg(target_os = "macos")]
     {

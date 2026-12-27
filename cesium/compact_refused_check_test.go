@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -88,14 +87,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			}
 			db := open(fs)
 			stop := GoRun(ctx, db.Run)
-			types := testutil.Types(
-				testutil.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				testutil.Channel{
-					Key: data, Index: idx, DataType: telem.Int64T,
-				},
-			)
+			types := testutil.Types(withIndex(idx, data, telem.Int64T)...)
 			write := func(first int, values []int64) {
 				GinkgoHelper()
 				stamps := make([]telem.TimeStamp, len(values))
@@ -103,21 +95,16 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 					stamps[i] = stamp(first + i)
 				}
 				keys := []cesium.ChannelKey{idx, data}
-				w := MustSucceed(db.OpenWriter(
-					ctx,
-					cesium.WriterConfig{
-						Clock:    idx,
-						Channels: keys,
-						Start:    stamp(first),
-						Types:    types,
-					},
-				))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(
-					keys,
-					[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
+				Expect(commitOn(
+					ctx, db, idx, stamp(first), types,
+					telem.MultiFrame(
+						keys,
+						[]telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+						},
+					),
+				)).To(Succeed())
 			}
 			values := make([]int64, n)
 			for i := range values {
@@ -129,12 +116,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			// The compactor first encodes the sealed clock, a second of the clock for
 			// each MiB it reads. The delete waits until the encode replaces the file of
 			// the clock, so that the Replace the log refuses is the one of data.
-			sealed := ""
-			for _, e := range MustSucceed(mem.List("1")) {
-				if sealed == "" && strings.HasSuffix(e.Name(), ".seg") {
-					sealed = "1/" + e.Name()
-				}
-			}
+			sealed := segments(mem, 1)[0]
 			Eventually(func() bool {
 				fake.Advance(time.Second)
 				return MustSucceed(mem.Exists(sealed))
@@ -169,18 +151,9 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			// A restart reads the log as the failed sync left it.
 			re := open(mem)
 			stop = GoRun(ctx, re.Run)
-			read := func(ctx context.Context) []int64 {
-				GinkgoHelper()
-				var out []int64
-				for _, s := range MustSucceed(re.Read(ctx, telem.TimeRangeMax, data)).
-					Get(data).Series {
-					for i := range int(s.Len()) {
-						out = append(out, s.ValueAt[int64](i))
-					}
-				}
-				return out
-			}
-			Expect(read(ctx)).To(Equal(append(values[1<<17:], -1)))
+			Expect(
+				readValues[int64](ctx, re, data),
+			).To(Equal(append(values[1<<17:], -1)))
 			Expect(stop()).To(Succeed())
 			Expect(re.Close(ctx)).To(Succeed())
 		})
