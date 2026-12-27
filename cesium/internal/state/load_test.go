@@ -255,7 +255,7 @@ var _ = Describe("Keys", func() {
 	})
 })
 
-var _ = Describe("Holds", func() {
+var _ = Describe("HasSegments", func() {
 	It("Should tell a key with a segment or a live record in a part from the others",
 		func() {
 			s := MustSucceed(state.Open(
@@ -264,9 +264,9 @@ var _ = Describe("Holds", func() {
 			))
 			run(s)
 			Expect(s.Settle()).To(Succeed())
-			Expect(s.Holds(5)).To(BeTrue())
-			Expect(s.Holds(6)).To(BeFalse())
-			Expect(s.Holds(9)).To(BeFalse())
+			Expect(s.HasSegments(5)).To(BeTrue())
+			Expect(s.HasSegments(6)).To(BeFalse())
+			Expect(s.HasSegments(9)).To(BeFalse())
 			Expect(s.Parted(
 				1,
 				nil,
@@ -277,7 +277,7 @@ var _ = Describe("Holds", func() {
 			)).To(Succeed())
 			Expect(s.Settle()).To(Succeed())
 			Expect(s.Channel(6).Len()).To(BeZero())
-			Expect(s.Holds(6)).To(BeTrue())
+			Expect(s.HasSegments(6)).To(BeTrue())
 		},
 	)
 })

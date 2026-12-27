@@ -528,8 +528,9 @@ func (s *State) Channel(key uint32) *Channel {
 	return ch.pub.Load()
 }
 
-// Holds reports whether key has a segment in the state, or a live record in a part.
-func (s *State) Holds(key uint32) bool {
+// HasSegments reports whether key has a segment in the state, or a live record in a
+// part. A key that the state holds can have neither.
+func (s *State) HasSegments(key uint32) bool {
 	ch := s.Channel(key)
 	return ch != nil && (ch.Oldest != 0 || ch.Len() > 0)
 }

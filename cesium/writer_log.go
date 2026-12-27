@@ -494,7 +494,7 @@ func (db *DB) readLogChannels(
 		lk := &logKey{
 			ch:     ch,
 			code:   telem.CodeOf(ch.DataType),
-			newDir: !db.engine.state.Holds(key),
+			newDir: !db.engine.state.HasSegments(key),
 		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
@@ -518,7 +518,7 @@ func (db *DB) readLogChannels(
 			w.clockKey = &logKey{
 				ch:     clock,
 				code:   telem.CodeOf(clock.DataType),
-				newDir: !db.engine.state.Holds(w.clock),
+				newDir: !db.engine.state.HasSegments(w.clock),
 			}
 		}
 	}
@@ -1809,8 +1809,9 @@ func (w *logWriter) rise(lk *logKey, first telem.TimeStamp) error {
 }
 
 // sealBounds returns the bounds at which a commit or an open seals a segment of dt. The
-// next segment of a type with keyframes starts at the first one past the bounds of e,
-// so that a read of a segment needs no sample of the segment before it.
+// next segment of a type with keyframes starts at the first one past the bounds of the
+// state, so that a read of a segment needs no sample of the segment before it. When no
+// keyframe comes, the segment seals at twice those bounds.
 func (e *engine) sealBounds(dt telem.DataType) state.Bounds {
 	b := e.state.Bounds()
 	if dt.HasKeyframes() {

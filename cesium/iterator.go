@@ -186,7 +186,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 	if i.view == nil || len(i.internal)+len(i.pending) == 0 {
 		return nil, nil
 	}
-	g := i.view.e.appends
+	g := i.view.shared.e.appends
 	if !g.enter() {
 		return nil, ErrDBClosed
 	}

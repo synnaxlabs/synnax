@@ -47,20 +47,20 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	reads := newLimiter(o.clock, o.gcCfg.Rate)
-	files := newLimiter(o.clock, o.gcCfg.Rate)
+	readLimit := newLimiter(o.clock, o.gcCfg.Rate)
+	fileLimit := newLimiter(o.clock, o.gcCfg.Rate)
 	db := &DB{
 		options:        o,
 		closed:         &atomic.Bool{},
 		historyChanges: changes,
 		engine:         e,
 		reads:          newReads(e),
-		compact:        newCompactor(e, reads, files),
+		compact:        newCompactor(e, readLimit, fileLimit),
 		check: newChecker(
 			e,
 			o.L,
-			reads,
-			files,
+			readLimit,
+			fileLimit,
 			o.gcCfg.TryInterval,
 			changes.Notify,
 		),

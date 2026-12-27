@@ -48,9 +48,8 @@ import (
 // range that it times and that the bounds cut, since a lookup counts the samples from
 // there. A step of a cursor reads no part.
 type logView struct {
-	// shared is what v came from and goes back to, and e is its engine.
+	// shared is what v came from and goes back to.
 	shared *reads
-	e      *engine
 	ins    alamos.Instrumentation
 	// keys holds the data keys of the read, and then its clocks, and chs their
 	// Channels. next is the array that the next load fills. live counts the keys that
@@ -153,10 +152,10 @@ func newLogView(shared *reads, ins alamos.Instrumentation, keys int) *logView {
 	v, ok := shared.views.Get().(*logView)
 	if !ok {
 		v = &logView{}
-	} else if invariants.Enabled && v.e != nil {
-		panic("cesium: a pooled pointer log view that its free did not clear")
+	} else if invariants.Enabled && v.shared != nil {
+		panic("cesium: the pool holds a pointer log view that its free did not clear")
 	}
-	v.shared, v.e, v.ins = shared, shared.e, ins
+	v.shared, v.ins = shared, ins
 	if v.keys == nil {
 		v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
 		v.loads, v.cursors, v.sources = v.loadArr[:0], v.cursorArr[:0], v.sourceArr[:0]
@@ -210,7 +209,7 @@ func (v *logView) fill(others []ChannelKey) (chs []*state.Channel, count uint64)
 	n := len(v.keys)
 	v.keys = append(v.keys, others...)
 	chs = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-	count = v.e.state.Load(v.keys, chs)
+	count = v.shared.e.state.Load(v.keys, chs)
 	v.keys, v.next = v.keys[:n], chs[:n]
 	return chs[n:], count
 }
@@ -387,11 +386,11 @@ func (v *logView) loadWith(take func() uint64) {
 		return
 	}
 	v.fresh = true
-	if v.loaded && !v.moved && v.e.state.Count() == v.at {
+	if v.loaded && !v.moved && v.shared.e.state.Count() == v.at {
 		return
 	}
 	v.moved = false
-	count := v.e.register()
+	count := v.shared.e.register()
 	if v.takeKept(count, take != nil) {
 		return
 	}
@@ -408,7 +407,7 @@ func (v *logView) loadWith(take func() uint64) {
 				count, loaded))
 		}
 		if !v.loaded && v.outside() {
-			v.e.unregister(count)
+			v.shared.e.unregister(count)
 			return
 		}
 		// The keys freeze first, so a clock reaches the ranges of a key that freezes. A
@@ -424,7 +423,7 @@ func (v *logView) loadWith(take func() uint64) {
 	}
 	v.settle(original)
 	if v.live == 0 {
-		v.e.unregister(count)
+		v.shared.e.unregister(count)
 		return
 	}
 	previous := 0
@@ -436,7 +435,7 @@ func (v *logView) loadWith(take func() uint64) {
 	}
 	if v.use(count, v.live) {
 		// The view already holds this count. Drop only the extra registration.
-		v.e.unregister(count)
+		v.shared.e.unregister(count)
 	}
 	if previous > 0 {
 		v.release(v.cur, previous)
@@ -507,7 +506,7 @@ func (v *logView) misses(ch *state.Channel) bool {
 	if ch.Oldest == 0 {
 		return true
 	}
-	before, err := v.e.ckpt.Cache().Before(ch, v.bounds.End)
+	before, err := v.shared.e.ckpt.Cache().Before(ch, v.bounds.End)
 	return err == nil && before
 }
 
@@ -587,7 +586,7 @@ func (v *logView) window(i int, tr telem.TimeRange) {
 		last--
 	}
 	if k.win == nil || !k.win.Serves(ch, tr.Start, last) {
-		w, err := v.e.ckpt.Cache().Window(ch, tr.Start, last)
+		w, err := v.shared.e.ckpt.Cache().Window(ch, tr.Start, last)
 		if err != nil {
 			k.win, k.fault = nil, err
 			return
@@ -798,7 +797,7 @@ func (v *logView) hold(i int) {
 		k.named, k.fault = true, nil
 		return
 	}
-	clocks, err := v.e.ckpt.Cache().Clocks(k.ch)
+	clocks, err := v.shared.e.ckpt.Cache().Clocks(k.ch)
 	if err != nil {
 		k.fault, k.win = err, nil
 		return
@@ -827,7 +826,7 @@ func (v *logView) release(count uint64, n int) {
 		}
 		if v.loads[i].uses -= n; v.loads[i].uses == 0 {
 			v.loads = slices.Delete(v.loads, i, i+1)
-			v.e.unregister(count)
+			v.shared.e.unregister(count)
 		}
 		return
 	}
@@ -837,7 +836,7 @@ func (v *logView) release(count uint64, n int) {
 
 // reset makes the view load again at its next seek.
 func (v *logView) reset() {
-	if invariants.Enabled && v.e == nil {
+	if invariants.Enabled && v.shared == nil {
 		panic("cesium: use of a pointer log view after the Close of its iterator")
 	}
 	v.fresh = false
@@ -865,7 +864,7 @@ func (v *logView) close(c *logCursor) {
 func (v *logView) park() {
 	keep := v.keeps()
 	for _, l := range v.loads {
-		v.e.unregister(l.count)
+		v.shared.e.unregister(l.count)
 	}
 	clear(v.loads)
 	v.loads = v.loads[:0]

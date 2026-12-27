@@ -67,7 +67,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 		// The clock of the newest segment is the first index of the key. A key with no
 		// sample, or whose samples only parts hold, reads nothing until Iterator.take
-		// opens it, unless the engine holds its Reads.
+		// opens it, unless db.reads holds its Reads.
 		r, clock, parted := db.reads.at(key, chs[n])
 		if r == nil {
 			it.untaken = it.untaken || parted
