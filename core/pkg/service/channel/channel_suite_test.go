@@ -127,16 +127,19 @@ type fixture struct {
 	svc    *channel.Service
 }
 
-// openFixture opens a fixture on a node of its own. It closes when the spec or the
-// container ends.
-func openFixture(ctx context.Context) fixture {
+// openFixture opens a fixture on a node of its own, with cfgs over the default config
+// of the channel service. It closes when the spec or the container ends.
+func openFixture(ctx context.Context, cfgs ...channel.ServiceConfig) fixture {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	cfg, groups := serviceConfig(ctx, node, node.DB)
 	return fixture{
 		db:     node.DB,
 		groups: groups,
-		svc:    MustOpen(channel.OpenService(ctx, cfg)),
+		svc: MustOpen(channel.OpenService(
+			ctx,
+			append([]channel.ServiceConfig{cfg}, cfgs...)...,
+		)),
 	}
 }
 
