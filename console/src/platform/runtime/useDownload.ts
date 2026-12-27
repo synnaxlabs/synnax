@@ -108,7 +108,7 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         if (writable != null) await writable.abort().catch(console.error);
         // The picker made the file, or cleared it, and only a whole download fills it.
         throw new Error(`${location} is empty, because the download failed`, {
-          cause: errors.fromUnknown(error),
+          cause: error,
         });
       }
       addFinishStatus(location);
@@ -124,13 +124,18 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
       const location = Status.inlineCode(savePath);
       const stream = await open();
       addStartStatus(location);
+      let failure: Error | undefined;
       try {
         await writeFile(savePath, stream);
       } catch (error) {
+        // Tauri rejects with a string, and a status shows only a cause that is an Error.
+        failure = errors.fromUnknown(error);
+      }
+      if (failure != null) {
         // The cancel of a stream that failed rejects with the error that ended it.
         await stream.cancel().catch(() => {});
         throw new Error(`${location} may be incomplete, because the download failed`, {
-          cause: errors.fromUnknown(error),
+          cause: failure,
         });
       }
       addFinishStatus(location);
