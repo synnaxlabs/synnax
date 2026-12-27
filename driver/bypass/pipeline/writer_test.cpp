@@ -132,11 +132,17 @@ WriterFactory spooling_core(
 /// @brief a writer factory over a mock Core, with the bus and the control states that
 /// it shares.
 struct Rig {
+    /// @brief the bus that the factory publishes the frames of its writers to.
     std::shared_ptr<Bus> bus = std::make_shared<Bus>();
+    /// @brief the control states that the factory reads and updates.
     std::shared_ptr<control::States> states = std::make_shared<control::States>();
+    /// @brief the mock Core that the factory opens its writers on.
     std::shared_ptr<::driver::pipeline::testutil::WriterFactory> mock_factory;
+    /// @brief the factory under test.
     WriterFactory factory;
 
+    /// @brief builds the factory over mock_factory. The factory puts group in the
+    /// config of each writer, so the Core can drop duplicate writes.
     explicit Rig(
         std::shared_ptr<::driver::pipeline::testutil::WriterFactory> mock_factory =
             std::make_shared<::driver::pipeline::testutil::WriterFactory>(),
