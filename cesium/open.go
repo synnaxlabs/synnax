@@ -48,12 +48,20 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 	}
 	readLimit := newLimiter(o.clock, o.gcCfg.Rate)
 	fileLimit := newLimiter(o.clock, o.gcCfg.Rate)
+	guard := &skipGuard{}
 	db := &DB{
 		options:        o,
 		historyChanges: changes,
+		guard:          guard,
 		engine:         e,
 		reads:          newReads(e),
-		compact:        newCompactor(e, readLimit, fileLimit),
+		writers: &writers{
+			e:         e,
+			clockKeys: o.clockKeys,
+			history:   changes.Notify,
+			guard:     guard,
+		},
+		compact: newCompactor(e, readLimit, fileLimit),
 		check: newChecker(
 			e,
 			o.L,

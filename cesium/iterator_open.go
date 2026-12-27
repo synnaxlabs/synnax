@@ -99,7 +99,7 @@ func (db *DB) newIterator(cfg IteratorConfig) *Iterator {
 		chunkSize:  db.chunkSize,
 		chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
 		ins:        db.Instrumentation,
-		guard:      &db.guard,
+		guard:      db.guard,
 		db:         db,
 		deletes:    db.engine.keys.deletes.Load(),
 		bounds:     cfg.Bounds,

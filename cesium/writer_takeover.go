@@ -19,36 +19,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Takeover moves keys from the writer from to the writer to, which writes them on
-// another clock. Open to with Inheriting, so that the claims of from do not refuse its
-// open. Takeover first commits the samples of from on the clock of each key, with no
-// skip, and syncs them. It leaves out a key that from does not claim, or that to claims
-// or does not write.
-//
-// to claims each moved key from its start, after the newest stored sample of the key
-// when that is later, or from its first write when it opened with no start. to starts a
-// new segment of the key, in its own data type. A write of a moved key on from fails as
-// a write of a key that another writer claims, until a Takeover moves the key back.
-// Takeover waits for a time range delete of a moved key, and never fails for stored
-// data: each commit of to checks it.
-//
-// Each clock of from moves its keys as one event. After an error, the keys of an
-// earlier clock have moved, and those of the failed clock have not. An error that is
-// marked with ErrTakeoverRefused is one of from: the caller closes from, and the next
-// write of to claims the keys. Takeover fails with a validation error when one of the
-// writers stores no samples or when both write a key on one clock, and with an error
-// that wraps errors.ErrUnsupported when from is bounded, or when a group of either
-// writer that holds a key has TimeOf. Other sessions may use from during Takeover, and
-// to may not be in use.
-func (db *DB) Takeover(
+// moveKeys moves keys from from to to, as DB.Takeover does.
+func moveKeys(
 	ctx context.Context,
+	e *engine,
 	from, to *Writer,
-	keys ...ChannelKey,
+	keys []ChannelKey,
 ) error {
-	db.guard.check()
-	if db.engine.keys.closed.Load() {
-		return ErrDBClosed
-	}
 	if from == to {
 		return errors.Mark(errors.Wrap(
 			validate.ErrValidation,
@@ -68,7 +45,7 @@ func (db *DB) Takeover(
 			if found = old != nil; !found {
 				return nil, nil, err
 			}
-			return old, next, db.takeover(ctx, from, to, old, next, keys)
+			return old, next, takeover(ctx, e, from, to, old, next, keys)
 		})
 		if err != nil || !found {
 			return err
@@ -187,8 +164,9 @@ func sharedKey(a, b *logWriter, keys []ChannelKey) (ChannelKey, bool) {
 // wait for stamps or a sync. old seals the open segment of each moved key, whose
 // samples are durable by then, so a key that moves back starts a new segment. A failed
 // seal fails from, and the keys stay with to.
-func (db *DB) takeover(
+func takeover(
 	ctx context.Context,
+	e *engine,
 	from, to *Writer,
 	old, next *logWriter,
 	keys []ChannelKey,
@@ -230,7 +208,7 @@ func (db *DB) takeover(
 			continue
 		}
 		if err = from.fail(old.seal(lk)); err != nil {
-			db.errorHandler(channel.Wrap(lk.ch.Key, err))
+			e.errorHandler(channel.Wrap(lk.ch.Key, err))
 			continue
 		}
 		lk.id, lk.committed, lk.dirty = 0, 0, false

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -111,10 +112,10 @@ type HeldError = claim.HeldError
 type DB struct {
 	*options
 	historyChanges observe.Observer[HistoryChange]
-	// writers counts the writers that opened.
-	writers atomic.Uint64
+	// writers holds what the opens of the writers share.
+	writers *writers
 	// guard catches a skip predicate of a writer that calls into the DB.
-	guard skipGuard
+	guard *skipGuard
 	// engine holds the state and the files of the DB.
 	engine *engine
 	// reads holds what the iterators share.
@@ -187,6 +188,60 @@ func (db *DB) Read(
 		frame = frame.Extend(iter.Value())
 	}
 	return frame, err
+}
+
+// OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
+// ErrDBClosed if db is closed. It refuses a writer that stores data while the recovery
+// entry of Open is pending, and returns the cause. When a group needs a new clock, it
+// returns the error of the function of WithClockKeys, or an error when db has none.
+func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
+	db.guard.check()
+	return db.writers.openWriter(ctx, cfgs...)
+}
+
+// SetRecordedClocks replaces the set of keys that can hold stamps and that the caller
+// records as channels, one that times no other key included. A writer open never picks
+// one of them as the clock of a group, and no delete of other keys takes their stamps.
+// An open that must pick a clock fails until the first call. Make each call with the
+// whole set, and make no two calls at once.
+func (db *DB) SetRecordedClocks(keys []ChannelKey) {
+	db.guard.check()
+	db.engine.keys.Lock()
+	defer db.engine.keys.Unlock()
+	db.engine.keys.recorded = set.New(keys...)
+}
+
+// Takeover moves keys from the writer from to the writer to, which writes them on
+// another clock. Open to with Inheriting, so that the claims of from do not refuse its
+// open. Takeover first commits the samples of from on the clock of each key, with no
+// skip, and syncs them. It leaves out a key that from does not claim, or that to claims
+// or does not write.
+//
+// to claims each moved key from its start, after the newest stored sample of the key
+// when that is later, or from its first write when it opened with no start. to starts a
+// new segment of the key, in its own data type. A write of a moved key on from fails as
+// a write of a key that another writer claims, until a Takeover moves the key back.
+// Takeover waits for a time range delete of a moved key, and never fails for stored
+// data: each commit of to checks it.
+//
+// Each clock of from moves its keys as one event. After an error, the keys of an
+// earlier clock have moved, and those of the failed clock have not. An error that is
+// marked with ErrTakeoverRefused is one of from: the caller closes from, and the next
+// write of to claims the keys. Takeover fails with a validation error when one of the
+// writers stores no samples or when both write a key on one clock, and with an error
+// that wraps errors.ErrUnsupported when from is bounded, or when a group of either
+// writer that holds a key has TimeOf. Other sessions may use from during Takeover, and
+// to may not be in use.
+func (db *DB) Takeover(
+	ctx context.Context,
+	from, to *Writer,
+	keys ...ChannelKey,
+) error {
+	db.guard.check()
+	if db.engine.keys.closed.Load() {
+		return ErrDBClosed
+	}
+	return moveKeys(ctx, db.engine, from, to, keys)
 }
 
 // Run runs the engine until ctx ends. It then waits for it to stop and returns its

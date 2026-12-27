@@ -470,8 +470,8 @@ type stampPlan struct {
 
 // place finds the stamp of each sample of the checked frame of w, a writer that does
 // not write its clock, and stores nothing. When one of them has none, it returns an
-// error, and w stays as it was. A source that db deletes has no samples.
-func (w *logWriter) place(db *DB) error {
+// error, and w stays as it was. A source that a delete removes has no samples.
+func (w *logWriter) place() error {
 	if w.stamps == nil || w.in.n == 0 || w.in.held || w.in.taking {
 		return nil
 	}
@@ -480,7 +480,7 @@ func (w *logWriter) place(db *DB) error {
 	switch source := w.stamps.source; {
 	case source == 0:
 		w.plan.pieces, err = w.plan.after.count(w.plan.pieces[:0], uint32(w.in.n))
-	case db.engine.gone(source):
+	case w.e.gone(source):
 		err = w.stamps.noSample(w.in.times, 0)
 	default:
 		w.plan.pieces, err = w.plan.after.lookup(w.plan.pieces[:0], w.in.times)

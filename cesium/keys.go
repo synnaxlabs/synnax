@@ -301,3 +301,11 @@ func (e *engine) writeError() error {
 	}
 	return err
 }
+
+// anyRecorded reports whether SetRecordedClocks named one of keys. The caller does not
+// hold the lock.
+func (k *keys) anyRecorded(keys ...ChannelKey) bool {
+	k.RLock()
+	defer k.RUnlock()
+	return slices.ContainsFunc(keys, k.recorded.Contains)
+}

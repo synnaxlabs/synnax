@@ -67,9 +67,9 @@ func (g *logGroup) dropClock() {
 
 // checkGroups returns the error that the open of one of groups would return now. It
 // takes no claim.
-func (db *DB) checkGroups(ctx context.Context, groups []logGroup) error {
+func checkGroups(ctx context.Context, e *engine, groups []logGroup) error {
 	for _, g := range groups {
-		if err := db.engine.state.CheckOpen(ctx, g.cfg); err != nil {
+		if err := e.state.CheckOpen(ctx, g.cfg); err != nil {
 			return err
 		}
 	}
@@ -79,14 +79,14 @@ func (db *DB) checkGroups(ctx context.Context, groups []logGroup) error {
 // openGroup opens the state writer of groups[i]. When another writer takes the clock
 // that the group continues before it opens, it gives the group another clock and tries
 // again.
-func (db *DB) openGroup(ctx context.Context, groups []logGroup, i int) error {
+func (ws *writers) openGroup(ctx context.Context, groups []logGroup, i int) error {
 	for {
 		err := groups[i].w.openState(ctx, groups[i].cfg)
 		if !errors.Is(err, state.ErrClockTaken) {
 			return err
 		}
 		groups[i].dropClock()
-		if err = db.pickClocks(ctx, groups); err != nil {
+		if err = ws.pickClocks(ctx, groups); err != nil {
 			return err
 		}
 	}
@@ -95,7 +95,7 @@ func (db *DB) openGroup(ctx context.Context, groups []logGroup, i int) error {
 // pickClocks gives each of groups with no clock the clock that it continues, or else a
 // new clock key. An unstored group continues no clock, since it takes no claim that
 // keeps other writers off the clock.
-func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
+func (ws *writers) pickClocks(ctx context.Context, groups []logGroup) error {
 	var pick []*logGroup
 	for i := range groups {
 		if groups[i].cfg.Clock == 0 {
@@ -105,9 +105,9 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	if len(pick) == 0 {
 		return nil
 	}
-	db.engine.keys.RLock()
-	recorded := db.engine.keys.recorded != nil
-	db.engine.keys.RUnlock()
+	ws.e.keys.RLock()
+	recorded := ws.e.keys.recorded != nil
+	ws.e.keys.RUnlock()
 	if !recorded {
 		return errNoRecordedClocks
 	}
@@ -115,17 +115,22 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	var offers []state.Offer
 	if !pick[0].w.unstored {
 		var err error
-		if clocks, offers, err = db.continuedClocks(ctx, groups, pick); err != nil {
+		if clocks, offers, err = continuedClocks(
+			ctx,
+			ws.e,
+			groups,
+			pick,
+		); err != nil {
 			return err
 		}
 	}
 	var fresh []ChannelKey
 	if n := lo.Count(clocks, 0); n > 0 {
-		if db.clockKeys == nil {
+		if ws.clockKeys == nil {
 			return errNoClockKeys
 		}
 		var err error
-		if fresh, err = db.clockKeys(ctx, n); err != nil {
+		if fresh, err = ws.clockKeys(ctx, n); err != nil {
 			return err
 		}
 	}
@@ -144,8 +149,9 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 // continuedClocks returns the clock that each of pick continues, or zero for a group
 // that continues none. No group continues a clock that has a channel, that Open
 // skipped, or that another of groups writes.
-func (db *DB) continuedClocks(
+func continuedClocks(
 	ctx context.Context,
+	e *engine,
 	groups []logGroup,
 	pick []*logGroup,
 ) ([]ChannelKey, []state.Offer, error) {
@@ -157,11 +163,11 @@ func (db *DB) continuedClocks(
 		)
 	}
 	for {
-		offers := offersOf(db.engine, keys)
-		clocks, err := db.engine.state.PickClocks(
+		offers := offersOf(e, keys)
+		clocks, err := e.state.PickClocks(
 			ctx,
 			keys,
-			db.takenClocks(groups, keys, offers),
+			takenClocks(e, groups, keys, offers),
 			offers,
 			pick[0].cfg.Start,
 			pick[0].cfg.Idle,
@@ -174,7 +180,7 @@ func (db *DB) continuedClocks(
 		}
 		// A key can gain a segment on an index channel after takenClocks read its
 		// clocks.
-		if !db.anyRecorded(clocks...) {
+		if !e.keys.anyRecorded(clocks...) {
 			return clocks, offers, nil
 		}
 	}
@@ -222,21 +228,10 @@ func offerOf(e *engine, key ChannelKey) (state.Offer, bool) {
 	return o, true
 }
 
-// SetRecordedClocks replaces the set of keys that can hold stamps and that the caller
-// records as channels, one that times no other key included. A writer open never picks
-// one of them as the clock of a group, and no delete of other keys takes their stamps.
-// An open that must pick a clock fails until the first call. Make each call with the
-// whole set, and make no two calls at once.
-func (db *DB) SetRecordedClocks(keys []ChannelKey) {
-	db.guard.check()
-	db.engine.keys.Lock()
-	defer db.engine.keys.Unlock()
-	db.engine.keys.recorded = set.New(keys...)
-}
-
 // takenClocks returns the clocks that no group with the channels of keys may continue
 // in an open of groups.
-func (db *DB) takenClocks(
+func takenClocks(
+	e *engine,
 	groups []logGroup,
 	keys [][]ChannelKey,
 	offers []state.Offer,
@@ -247,17 +242,17 @@ func (db *DB) takenClocks(
 			taken.Add(g.cfg.Clock)
 		}
 	}
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
+	e.keys.RLock()
+	defer e.keys.RUnlock()
 	take := func(clock ChannelKey) {
-		if db.engine.keys.recorded.Contains(clock) ||
-			db.engine.keys.skipped.Contains(clock) {
+		if e.keys.recorded.Contains(clock) ||
+			e.keys.skipped.Contains(clock) {
 			taken.Add(clock)
 		}
 	}
 	for _, group := range keys {
 		for _, key := range group {
-			if ch := db.engine.state.Channel(key); ch != nil {
+			if ch := e.state.Channel(key); ch != nil {
 				for _, clock := range ch.Clocks() {
 					take(clock)
 				}
@@ -270,13 +265,6 @@ func (db *DB) takenClocks(
 		}
 	}
 	return lo.Keys(taken)
-}
-
-// anyRecorded reports whether SetRecordedClocks named one of keys.
-func (db *DB) anyRecorded(keys ...ChannelKey) bool {
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
-	return slices.ContainsFunc(keys, db.engine.keys.recorded.Contains)
 }
 
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs

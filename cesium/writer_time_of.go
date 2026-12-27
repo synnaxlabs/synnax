@@ -25,7 +25,8 @@ import (
 // at index i of an open. It refuses a source that is missing or that times itself, and
 // a start that is not a stored sample of source. It returns the restart error while
 // recovery is pending, for an unstored writer too.
-func (db *DB) timeOfClock(
+func timeOfClock(
+	e *engine,
 	source ChannelKey,
 	start telem.TimeStamp,
 	i int,
@@ -33,16 +34,16 @@ func (db *DB) timeOfClock(
 	refuse := func(err error) error {
 		return validate.PathedError(err, "groups", strconv.Itoa(i), "time_of")
 	}
-	if err := db.engine.writeError(); err != nil {
+	if err := e.writeError(); err != nil {
 		return 0, err
 	}
-	db.engine.keys.RLock()
-	err := db.engine.usable(source)
-	db.engine.keys.RUnlock()
+	e.keys.RLock()
+	err := e.usable(source)
+	e.keys.RUnlock()
 	if err != nil {
 		return 0, refuse(err)
 	}
-	clock, found, err := clockOfSample(db.engine, source, start)
+	clock, found, err := clockOfSample(e, source, start)
 	if err != nil {
 		return 0, err
 	}
@@ -51,7 +52,7 @@ func (db *DB) timeOfClock(
 	}
 	// A recorded channel that another clock times now can still hold older samples on
 	// its own stamps.
-	timesItself, err := storesOwnStamps(db.engine, source)
+	timesItself, err := storesOwnStamps(e, source)
 	if err != nil {
 		return 0, err
 	}
