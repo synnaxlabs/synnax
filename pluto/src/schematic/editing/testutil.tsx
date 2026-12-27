@@ -148,8 +148,8 @@ export interface Keys {
   shiftKey?: boolean;
 }
 
-// Sends a pointer event to whatever is drawn at a point, then the mouse event a browser
-// sends after it unless a handler prevents it.
+/** fire sends a pointer event to whatever is drawn at a point, then the mouse event a
+ * browser sends after it unless a handler prevents it. */
 export const fire = (
   type: keyof typeof MOUSE,
   at: xy.XY,
@@ -807,10 +807,12 @@ export const pressDuplicate = async (): Promise<void> =>
     await frame();
   });
 
-// Copies the selection and pastes it at the pointer, through the clipboard events. A
-// fireEvent call copies its clipboardData, so the events are built here to share one.
+/** copyAndPaste copies the selection and pastes it at the pointer, through the
+ * clipboard events. */
 export const copyAndPaste = async (): Promise<void> =>
   await act(async () => {
+    // A fireEvent call copies its clipboardData, so the events are built here to share
+    // one.
     const clipboardData = new DataTransfer();
     const target = query(".pluto-diagram__container");
     for (const type of ["copy", "paste"])
