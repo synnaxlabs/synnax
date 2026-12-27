@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -193,6 +194,19 @@ func storedSamples(
 	factor uint32,
 ) (out, values []float64) {
 	GinkgoHelper()
+	return storedSteps(ctx, api, ch, bounds, factor, telem.TimeSpanMax)
+}
+
+// storedSteps is storedSamples in steps of span.
+func storedSteps(
+	ctx SpecContext,
+	api *apiframer.Service,
+	ch channel.Key,
+	bounds telem.TimeRange,
+	factor uint32,
+	span telem.TimeSpan,
+) (out, values []float64) {
+	GinkgoHelper()
 	client, done := serve(ctx, api.Iterate)
 	req := apiframer.IteratorRequest{Keys: channel.Keys{ch}, Bounds: bounds}
 	if factor > 1 {
@@ -214,7 +228,7 @@ func storedSamples(
 	}
 	if do(apiframer.IteratorRequest{Command: apiframer.IteratorCommandSeekFirst}) {
 		for do(apiframer.IteratorRequest{
-			Command: apiframer.IteratorCommandNext, Span: telem.TimeSpanMax,
+			Command: apiframer.IteratorCommandNext, Span: span,
 		}) {
 			continue
 		}
@@ -325,6 +339,14 @@ func since(all []float64, start float64) (out []float64) {
 		}
 	}
 	return out
+}
+
+// cpuTime returns the CPU time that this process has used.
+func cpuTime() time.Duration {
+	GinkgoHelper()
+	var u syscall.Rusage
+	Expect(syscall.Getrusage(syscall.RUSAGE_SELF, &u)).To(Succeed())
+	return time.Duration(u.Utime.Nano() + u.Stime.Nano())
 }
 
 func boundsFrom(start float64) telem.TimeRange {
@@ -550,7 +572,233 @@ var _ = Describe("Proof 3: samples", func() {
 				Window: calculation.Window{Duration: new(4 * telem.Second)},
 			},
 		}}),
+		Entry("peak of 4 s", "peak of 4 s", "return $a", []calculation.Operation{{
+			Variant: calculation.MaxOperation{
+				Window: calculation.Window{Duration: new(4 * telem.Second)},
+			},
+		}}),
 	)
+
+	Describe("an average of 4 s from storage", func() {
+		average := func(
+			ctx SpecContext,
+			in channel.Channel,
+			seconds telem.TimeSpan,
+		) channel.Channel {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + in.Name,
+				Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
+					Window: calculation.Window{Duration: new(seconds * telem.Second)},
+				}}},
+			}))
+		}
+		store := func(ctx SpecContext, ch channel.Key, seconds ...float64) {
+			GinkgoHelper()
+			cfg := writer(ch)
+			cfg.Mode = svcframer.WriterModePersistOnly
+			w := MustSucceed(openAPIWriter(ctx, apiSvc, cfg))
+			w.write(seconds...)
+			note, ok := w.commit()
+			Expect(ok).To(BeTrue(), note)
+			Expect(w.end()).To(Succeed())
+		}
+		span := func(from, to, step float64) (out []float64) {
+			for i := 0; from+float64(i)*step < to; i++ {
+				out = append(out, from+float64(i)*step)
+			}
+			return out
+		}
+		between := func(from, to float64) telem.TimeRange {
+			return telem.TimeStamp(from * float64(telem.SecondTS)).
+				Range(telem.TimeStamp(to * float64(telem.SecondTS)))
+		}
+		show := func(title string, at, values []float64) {
+			GinkgoWriter.Printf(
+				"RESULT %s\n  times  %v\n  values %v\n",
+				title,
+				at,
+				values,
+			)
+		}
+
+		It("read from inside a window, and up to a time inside one", func(
+			ctx SpecContext,
+		) {
+			in := createStored(ctx, telem.Float64T)
+			out := average(ctx, in, 4).Key()
+			store(ctx, in.Key(), span(100, 124, 1)...)
+			for _, b := range [][2]float64{
+				{100, 124}, {102, 124}, {104, 124}, {100, 122}, {100, 120}, {104, 116},
+			} {
+				at, values := storedSamples(ctx, apiSvc, out, between(b[0], b[1]), 1)
+				show(fmt.Sprintf("read of %v to %v s", b[0], b[1]), at, values)
+			}
+		})
+
+		DescribeTable("read in many parts",
+			func(ctx SpecContext, title string, step float64, part telem.TimeSpan) {
+				in := createStored(ctx, telem.Float64T)
+				out := average(ctx, in, 4).Key()
+				store(ctx, in.Key(), span(100, 140, step)...)
+				whole, _ := storedSamples(ctx, apiSvc, out, telem.TimeRangeMax, 1)
+				at, values := storedSteps(ctx, apiSvc, out, between(100, 140), 1, part)
+				show(title, at, values)
+				GinkgoWriter.Printf("  the read in one step has the times %v\n", whole)
+			},
+			Entry("steps of 3 s", "steps of 3 s", 1.0, 3*telem.Second),
+			Entry("steps of 8 s", "steps of 8 s", 1.0, 8*telem.Second),
+			Entry("one step over 400,000 samples", "one step over 400,000 samples",
+				0.0001, telem.TimeSpanMax),
+		)
+
+		It("while samples still come, also of an average of it", func(
+			ctx SpecContext,
+		) {
+			in := createStored(ctx, telem.Float64T)
+			inner := average(ctx, in, 4)
+			outer := average(ctx, inner, 12).Key()
+			cfg := writer(in.Key())
+			cfg.EnableAutoCommit = true
+			w := MustSucceed(openAPIWriter(ctx, apiSvc, cfg))
+			first := 96.0
+			for _, end := range []float64{98, 100, 102, 104, 108, 110} {
+				w.write(span(first, end, 1)...)
+				first = end
+				Eventually(func() []float64 {
+					return storedSeconds(ctx, apiSvc, in.Key(), telem.TimeRangeMax, 1)
+				}).Should(ContainElement(end - 1))
+				for _, c := range []struct {
+					name string
+					key  channel.Key
+				}{{"average of 4 s", inner.Key()}, {"average of 12 s of it", outer}} {
+					at, values := storedSamples(
+						ctx, apiSvc, c.key, telem.TimeRangeMax, 1,
+					)
+					show(
+						fmt.Sprintf("%s, samples up to %v s", c.name, end-1),
+						at,
+						values,
+					)
+				}
+			}
+			Expect(w.end()).To(Succeed())
+		})
+
+		It("before and after a late sample in a window that has ended", func(
+			ctx SpecContext,
+		) {
+			in := createStored(ctx, telem.Float64T)
+			out := average(ctx, in, 4).Key()
+			store(ctx, in.Key(), 100, 101)
+			store(ctx, in.Key(), 103, 104, 105, 106)
+			store(ctx, in.Key(), 108, 109, 110, 111)
+			at, values := storedSamples(ctx, apiSvc, out, telem.TimeRangeMax, 1)
+			show("before the late samples", at, values)
+			store(ctx, in.Key(), 102)
+			at, values = storedSamples(ctx, apiSvc, out, telem.TimeRangeMax, 1)
+			show("after a late sample at 102 s, in the middle", at, values)
+			store(ctx, in.Key(), 107)
+			at, values = storedSamples(ctx, apiSvc, out, telem.TimeRangeMax, 1)
+			show("after a late sample at 107 s, at the end", at, values)
+		})
+	})
+
+	It("the cost of 1,000 calculated channels, read once a second and live", func(
+		ctx SpecContext,
+	) {
+		in := createStored(ctx, telem.Float64T)
+		outs := make(channel.Keys, 1000)
+		for i := range outs {
+			outs[i] = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + in.Name + " * 2",
+			})).Key()
+		}
+		cfg := writer(in.Key())
+		cfg.EnableAutoCommit = true
+		w := MustSucceed(openAPIWriter(ctx, apiSvc, cfg))
+		// next holds the second of the next sample. The channel gets 100 a second.
+		next := 1000.0
+		turn := func() (from float64) {
+			from = next
+			stamps := make([]float64, 100)
+			for i := range stamps {
+				stamps[i] = from + float64(i)/100
+			}
+			next++
+			w.write(stamps...)
+			return from
+		}
+		const turns = 10
+		measure := func(title string, step func()) {
+			GinkgoHelper()
+			before, start := cpuTime(), time.Now()
+			for i := range turns {
+				step()
+				time.Sleep(time.Until(start.Add(time.Duration(i+1) * time.Second)))
+			}
+			GinkgoWriter.Printf(
+				"RESULT %s: %v of CPU for each second of data\n",
+				title, (cpuTime()-before)/turns,
+			)
+		}
+		measure("nobody reads", func() { turn() })
+		measure("1,000 channels read once a second", func() {
+			from := turn()
+			Eventually(func() int {
+				return len(storedSeconds(ctx, apiSvc, in.Key(), boundsFrom(from), 1))
+			}).Should(Equal(100))
+			start := time.Now()
+			client, done := serve(ctx, apiSvc.Iterate)
+			Expect(client.Send(apiframer.IteratorRequest{
+				Keys: outs, Bounds: boundsFrom(from),
+			})).To(Succeed())
+			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
+			samples := 0
+			do := func(req apiframer.IteratorRequest) bool {
+				Expect(client.Send(req)).To(Succeed())
+				for {
+					res := MustSucceed(client.Receive())
+					if res.Variant == apiframer.IteratorResponseVariantAck {
+						return res.Ack
+					}
+					samples += int(res.Frame.Len())
+				}
+			}
+			do(apiframer.IteratorRequest{Command: apiframer.IteratorCommandSeekFirst})
+			for do(apiframer.IteratorRequest{
+				Command: apiframer.IteratorCommandNext, Span: telem.TimeSpanMax,
+			}) {
+				continue
+			}
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			GinkgoWriter.Printf(
+				"  one read: %v, length %d\n",
+				time.Since(start),
+				samples,
+			)
+		})
+		client, done := serve(ctx, apiSvc.Stream)
+		Expect(client.Send(apiframer.StreamerRequest{Keys: outs})).To(Succeed())
+		MustSucceed(client.Receive())
+		ended := make(chan struct{})
+		go func() {
+			defer close(ended)
+			for {
+				if _, err := client.Receive(); err != nil {
+					return
+				}
+			}
+		}()
+		measure("1,000 channels live", func() { turn() })
+		Expect(client.CloseSend()).To(Succeed())
+		Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
+		Eventually(ended).WithTimeout(5 * time.Second).Should(BeClosed())
+		Expect(w.end()).To(Succeed())
+	})
 
 	Describe("a second writer behind a live one", func() {
 		// attempt sends seconds with a new writer that only persists, and says what
