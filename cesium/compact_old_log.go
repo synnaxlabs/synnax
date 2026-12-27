@@ -78,7 +78,7 @@ func (e *engine) copySize(key ChannelKey, seg state.Segment, live int64) telem.S
 	if live == 0 {
 		return 0
 	}
-	com := e.committed(key, seg)
+	com := e.files.committed(key, seg)
 	com.Bare, com.Version = false, segment.VersionOf(seg.DataType)
 	blocks := (live + segment.BlockSize - 1) / segment.BlockSize
 	return telem.Size(com.FileOffset(blocks * segment.BlockSize))

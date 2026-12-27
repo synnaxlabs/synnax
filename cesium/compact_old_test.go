@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -38,9 +39,9 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// oldFilesOf returns the paths of the old data files under fs that hold bytes. It fails
+// oldPathsOf returns the paths of the old data files under fs that hold bytes. It fails
 // when a file goes while it reads.
-func oldFilesOf(fs xfs.FS) ([]string, error) {
+func oldPathsOf(fs xfs.FS) ([]string, error) {
 	files, err := treeOf(fs)
 	if err != nil {
 		return nil, err
@@ -67,7 +68,7 @@ func (f noRenameFS) Sub(name string) (xfs.FS, error) {
 
 func (f noRenameFS) Rename(oldPath, newPath string) error {
 	if strings.HasSuffix(oldPath, ".domain_temp") {
-		return errInjected
+		return errors.New("injected fault of a rename")
 	}
 	return f.FS.Rename(oldPath, newPath)
 }
@@ -127,7 +128,7 @@ var _ = Describe("Copies of old data files", func() {
 		closeDB()
 		return held
 	}
-	olds := func() ([]string, error) { return oldFilesOf(disk) }
+	olds := func() ([]string, error) { return oldPathsOf(disk) }
 	copyOf := func() *fault.FS {
 		GinkgoHelper()
 		disk.Writeback()
@@ -517,7 +518,7 @@ var _ = Describe("Copies of old data files", func() {
 		) {
 			probe := copyOf()
 			_, closeDB := openConverted(ctx, probe, options(roomy)...)
-			Eventually(oldFilesOf).WithArguments(probe).Should(BeEmpty())
+			Eventually(oldPathsOf).WithArguments(probe).Should(BeEmpty())
 			closeDB()
 			size := int64(0)
 			for name, b := range filesOf(probe) {
@@ -676,7 +677,7 @@ var _ = Describe("Copies of old data files", func() {
 			hold.Store(false)
 			db, closeDB = openConverted(ctx, fs, opts...)
 			if room != nil {
-				Eventually(oldFilesOf).WithArguments(fs).Should(BeEmpty())
+				Eventually(oldPathsOf).WithArguments(fs).Should(BeEmpty())
 			}
 			size = MustSucceed(db.DiskSize(ctx))
 			closeDB()
@@ -755,14 +756,14 @@ var _ = Describe("Copies of old data files", func() {
 			for i, image := range im.list {
 				for _, fs := range []*fault.FS{image.strict, image.lossy} {
 					By(fmt.Sprintf("image %d, lossy %v", i, fs == image.lossy))
-					if len(MustSucceed(oldFilesOf(fs))) < 2 {
+					if len(MustSucceed(oldPathsOf(fs))) < 2 {
 						gone++
 					}
 					db, closeDB := openConverted(ctx, fs, options(nil)...)
 					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
 					closeDB()
 					db, closeDB = openConverted(ctx, fs, options(roomy)...)
-					Eventually(oldFilesOf).WithArguments(fs).Should(BeEmpty())
+					Eventually(oldPathsOf).WithArguments(fs).Should(BeEmpty())
 					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
 					Expect(segFiles(fs, oldData)).To(HaveLen(1))
 					closeDB()

@@ -123,7 +123,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "API token"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -256,7 +256,7 @@ var _ = Describe("Service", func() {
 			keys := make([]certificate.Key, 2)
 			for i := range keys {
 				c := certificate.Certificate{Variant: certificate.FileCertificate{
-					Name: "Server certificate",
+					Name: uuid.New().String(),
 					Path: "/certs/server.pem",
 					Rack: rackSvc.EmbeddedKey,
 				}}
@@ -860,7 +860,7 @@ var _ = Describe("Service", func() {
 		other := rack.Rack{Name: "Other"}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "API token"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "token",
 			Rack:     other.Key,
 		}}

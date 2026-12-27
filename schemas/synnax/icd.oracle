@@ -710,7 +710,8 @@ ICD struct {
         @key
     }
     name     string         {
-        @doc value    "is a human-readable name for the ICD."
+        @doc value     "is a human-readable name for the ICD."
+        @index sibling project
         @index sorted
         @search
     }

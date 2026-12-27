@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -151,12 +152,12 @@ func deniedOn(
 // createSchematic creates a schematic that shows the channel, in its own project.
 func createSchematic(ctx SpecContext, ch channel.Key) schematic.Schematic {
 	GinkgoHelper()
-	proj := project.Project{Name: "schematic"}
+	proj := project.Project{Name: uuid.New().String()}
 	var value schematic.ReadoutNodeConfig
 	value.SetDefaults()
 	value.Channel = ch
 	sch := schematic.Schematic{
-		Name: "pid",
+		Name: uuid.New().String(),
 		Nodes: []schematic.Node{{
 			Key:    "value",
 			Config: schematic.NodeConfig{Variant: value},

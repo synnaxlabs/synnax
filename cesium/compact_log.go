@@ -332,11 +332,8 @@ func (c *compactor) replace(ctx context.Context, cand state.Candidate) (bool, er
 // error handler once until the file opens. Both return a nil file.
 func (c *compactor) open(cand state.Candidate) (io.ReaderAt, func()) {
 	id := cand.Segment.ID
-	hs := c.e.readHandles(cand.Key, id, cand.Segment.File)
-	h := hs.take(c.e.budget, c.e.dataFS(cand.Segment.File))
-	file, err := h.Hold()
+	file, err := c.e.files.hold(cand.Key, cand.Segment)
 	if err != nil {
-		hs.give(h)
 		switch {
 		case errors.Is(err, place.ErrCorrupt):
 			c.skip(id, err)
@@ -351,10 +348,7 @@ func (c *compactor) open(cand state.Candidate) (io.ReaderAt, func()) {
 		return nil, nil
 	}
 	c.unopened.Remove(id)
-	return file, func() {
-		h.Release()
-		hs.give(h)
-	}
+	return file.ReaderAt, file.release
 }
 
 // skip keeps segment id out of the rewrites until the next open, and sends err to the
@@ -412,7 +406,7 @@ func (c *compactor) copyLive(
 	id uint64,
 	file io.ReaderAt,
 ) (*log.Replace, bool, error) {
-	src, err := c.e.checkedCommitted(cand.Key, cand.Segment)
+	src, err := c.e.files.checkedCommitted(cand.Key, cand.Segment)
 	if err != nil {
 		return nil, false, errors.Mark(err, errSourceFailed)
 	}
@@ -469,7 +463,7 @@ func (c *compactor) write(
 	version uint16,
 	fill func(w *segment.Writer) (bool, error),
 ) (*log.Replace, error) {
-	dst, err := c.e.budget.CreateHeld(c.e.fs, names.Segment(key, id))
+	dst, err := c.e.files.create(key, id)
 	if err != nil {
 		return nil, err
 	}
@@ -481,7 +475,7 @@ func (c *compactor) write(
 		fits, err = fill(w)
 	}
 	if err == nil && fits {
-		err = c.e.budget.Sync([]*segment.Handle{dst})
+		err = c.e.files.sync(dst)
 	}
 	if err = errors.Join(err, dst.Close()); err != nil || !fits {
 		return nil, errors.Join(err, c.remove(key, id))

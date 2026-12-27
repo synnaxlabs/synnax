@@ -83,7 +83,7 @@ var _ = Describe("Service", func() {
 			"server logs in with",
 		func(ctx SpecContext) {
 			token := secret.Secret{Variant: secret.StoredSecret{
-				Base: secret.Base{Name: "API token"},
+				Base: secret.Base{Name: uuid.New().String()},
 			}}
 			var srv server.Server
 			srv.SetDefaults()
@@ -416,7 +416,7 @@ var _ = Describe("Service", func() {
 					Where(icd.MatchKeys(*ep.ICD)).
 					Entry(&ic).
 					Exec(ctx, db)).To(Succeed())
-				Expect(ic.Name).To(Equal("http_read"))
+				Expect(ic.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 				Expect(ic.Messages).To(HaveLen(2))
 				req, m := ic.Messages[0], ic.Messages[1]
 				Expect(req.Name).To(Equal("POST /values"))
@@ -480,7 +480,7 @@ var _ = Describe("Service", func() {
 					Where(icd.MatchKeys(*ep.ICD)).
 					Entry(&ic).
 					Exec(ctx, db)).To(Succeed())
-				Expect(ic.Name).To(Equal("http_write"))
+				Expect(ic.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 				Expect(ic.Messages).To(HaveLen(1))
 				m := ic.Messages[0]
 				Expect(m.Name).To(Equal("PUT /setpoint"))
@@ -525,13 +525,13 @@ var _ = Describe("Service", func() {
 				var cfg http.WriteConfig
 				Expect(MustSucceed(svc.Write.Read(ctx, db, key)).Unmarshal(&cfg)).
 					To(Succeed())
-				m := retrieveICD(ctx, *cfg.Endpoints[0].ICD).Messages[0]
+				ic := retrieveICD(ctx, *cfg.Endpoints[0].ICD)
 				icdtestutil.ExpectStates(
 					ctx,
 					db,
 					enumerationSvc,
-					as[icd.JSONPayload](m.Payload.Variant).Fields[0],
-					"http_write: value",
+					as[icd.JSONPayload](ic.Messages[0].Payload.Variant).Fields[0],
+					ic.Name+": value",
 					enumeration.Entry{Value: 1, Name: "OPEN"},
 					enumeration.Entry{Value: 0, Name: "SHUT"},
 				)
@@ -602,9 +602,9 @@ var _ = Describe("Service", func() {
 				jsonField("value", "/value", icd.FloatJSONField{}),
 			)
 			m.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/setpoint"}
-			ic = icd.ICD{Name: "Pump", Messages: []icd.Message{m}}
+			ic = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 			})).To(Succeed())
 			cmd = createChannel(ctx, telem.Float64T)
 			key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
