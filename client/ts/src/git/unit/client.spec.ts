@@ -13,8 +13,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { framer } from "@/framer";
 import { git } from "@/git";
 import { query } from "@/query";
-import { createTestClient } from "@/testutil";
-import { PushStreamer } from "@/testutil/streamer";
+import { createTestClient, PushStreamer } from "@/testutil";
 
 const PROJECT = uuid.create();
 
@@ -34,7 +33,7 @@ describe("git.unit.Client", () => {
       const streamer = new PushStreamer();
       const cache = new query.Cache({ openStreamer: async () => streamer });
       onTestFinished(async () => await cache.close());
-      const send = vi.fn(async () => ({ units }));
+      const send = vi.fn().mockResolvedValue({ units });
       const client = new git.unit.Client({ unary: { send, use: vi.fn() }, cache });
       return { client, send, streamer };
     };
