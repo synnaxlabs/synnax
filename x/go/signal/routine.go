@@ -220,6 +220,9 @@ func (r *routine) runPostlude(err error) error {
 	r.state.state = RoutineStateStopping
 	r.ctx.mu.Unlock()
 
+	if failure := withoutContextErrors(err); failure != nil {
+		err = failure
+	}
 	var deferErr, deferCtxErr error
 	for i := range r.deferrals {
 		dErr := r.deferrals[len(r.deferrals)-i-1].f()

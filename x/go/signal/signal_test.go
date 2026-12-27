@@ -366,15 +366,23 @@ var _ = Describe("Signal", func() {
 			Expect(closer.Close()).To(MatchError(errRoutineFailed))
 		})
 
-		It("Should keep a failure joined with the context error", func() {
-			ctx, cancel := signal.Isolated()
-			ctx.Go(func(ctx context.Context) error {
-				<-ctx.Done()
-				return errors.Join(ctx.Err(), errRoutineFailed)
-			}, signal.WithRetryOnPanic())
-			cancel()
-			Expect(ctx.Wait()).To(MatchError(errRoutineFailed))
-		})
+		DescribeTable("Should keep a failure joined with the context error",
+			func(opts ...signal.RoutineOption) {
+				ctx, cancel := signal.Isolated()
+				ctx.Go(func(ctx context.Context) error {
+					<-ctx.Done()
+					return ctx.Err()
+				})
+				ctx.Go(func(ctx context.Context) error {
+					<-ctx.Done()
+					return errors.Join(ctx.Err(), errRoutineFailed)
+				}, opts...)
+				closer := signal.NewHardShutdown(ctx, cancel)
+				Expect(closer.Close()).To(MatchError(errRoutineFailed))
+			},
+			Entry("without a retry"),
+			Entry("with a retry", signal.WithRetryOnPanic()),
+		)
 
 		It("Should report a restarted routine as running", func() {
 			var (
