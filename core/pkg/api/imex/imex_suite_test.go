@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -146,6 +147,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	apiSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:    imexSvc,
 		Channel: channelSvc,
+		Resource: MustSucceed(resource.NewService(resource.ServiceConfig{
+			Providers: map[resource.Type]resource.Provider{
+				resource.TypeChannel: channelSvc.Resources(),
+			},
+		})),
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),

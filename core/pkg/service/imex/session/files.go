@@ -29,6 +29,7 @@ import (
 var typeFolders = map[resource.Type]string{
 	resource.TypeArc:             "arc",
 	resource.TypeCertificate:     "certificates",
+	resource.TypeChannel:         "channels",
 	resource.TypeColor:           "colors",
 	resource.TypeEnumeration:     "enumerations",
 	resource.TypeICD:             "icds",
@@ -326,9 +327,14 @@ func (t *Tree) writeRecords(
 		}
 		if format.List != "" {
 			list = format.List
-			envs = append(envs, env)
 			packed.Records = append(packed.Records, r.ID)
 			packed.Unnamed = append(packed.Unnamed, unnamed...)
+			if format.Part != nil {
+				if env, err = t.joinPart(&packed, r.ID, env, *format.Part); err != nil {
+					return nil, nil, err
+				}
+			}
+			envs = append(envs, env)
 			continue
 		}
 		name, err := taken.File(r.Name, fileExtension)
@@ -354,6 +360,34 @@ func (t *Tree) writeRecords(
 		return nil, nil, err
 	}
 	return append(files, packed), taken, nil
+}
+
+// joinPart returns env, the file of the record id, with the file of its part in it, and
+// adds the part to packed. It returns env when the record has no part.
+func (t *Tree) joinPart(
+	packed *TreeFile,
+	id resource.ID,
+	env imex.Envelope,
+	part imex.Part,
+) (imex.Envelope, error) {
+	rec, _, err := t.recs.get(id)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	partID, ok, err := t.recs.at(part.Type, rec.folder(), rec.Name)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	if !ok {
+		return env, nil
+	}
+	file, _, unnamed, err := t.file(partID)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	packed.Records = append(packed.Records, partID)
+	packed.Unnamed = append(packed.Unnamed, unnamed...)
+	return part.Join(env, file)
 }
 
 // file returns the file of the record id, with its format and the links that it leaves

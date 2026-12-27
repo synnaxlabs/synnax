@@ -196,8 +196,9 @@ func (s *Service) list(
 	return resources, nil
 }
 
-// Placed returns every record of type t that Search can return, with its places. It
-// reads through snap. A type with no Provider is a validation error.
+// Placed returns every record of type t that has a place in the tree of the
+// configuration, as Provider.Placed does. It reads through snap. A type with no
+// Provider is a validation error.
 func (s *Service) Placed(
 	ctx context.Context,
 	snap gorp.Snapshot,
