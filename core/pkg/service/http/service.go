@@ -213,6 +213,7 @@ func readServiceConfig(
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:               cfg.DB,
 		References:       readConfigReferences(),
+		Points:           readPoints,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             "http_read",
 		Migrations:       versions.ReadMigrations,
@@ -242,6 +243,7 @@ func writeServiceConfig(
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:               cfg.DB,
 		References:       writeConfigReferences(),
+		Points:           writePoints,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             "http_write",
 		Migrations:       versions.WriteMigrations,

@@ -222,6 +222,7 @@ import {
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
   PiSwatches,
+  PiTreeStructureBold,
   PiTreeViewBold,
   PiUploadSimple,
   PiWaveformBold,
@@ -589,6 +590,7 @@ export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
+export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
 export const Angle = wrapSVGIcon(TbAngle, "angle");
@@ -828,6 +830,7 @@ const icons = {
   Caret,
   Settings,
   Reference,
+  UsedBy,
   Bolt,
   Download,
   DownloadData,

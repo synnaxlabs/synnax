@@ -380,7 +380,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if held, err = readIdentity(l.KV); !ok(err, nil) {
 		return nil, err
 	}
-	ts, err = openTS(ctx, cfg, tsFS, l.KV)
+	ts, err = openTS(ctx, cfg, tsFS, l.KV, backups)
 	// A repair of a root whose heads are lost sets aside every segment file, so only
 	// a person starts it.
 	corrupt := errors.Is(err, cesium.ErrCorrupt) && !errors.Is(err, cesium.ErrHeadsLost)
@@ -389,11 +389,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// files hold every sample, so a conversion again loses nothing.
 	case held == 0 && update.converts() && (errors.Is(err, cesium.ErrCorrupt) ||
 		errors.Is(err, cesium.ErrIdentity)):
-		ts, err = convertAgain(ctx, cfg, tsFS, l.KV)
+		ts, err = convertAgain(ctx, cfg, tsFS, l.KV, backups)
 	case corrupt && *cfg.UpdateDisabled:
 		err = errors.Wrap(err, damageRefusal)
 	case corrupt:
-		ts, err = repairAndOpen(ctx, cfg, tsFS, l.KV, held, err)
+		ts, err = repairAndOpen(ctx, cfg, tsFS, l.KV, backups, held, err)
 	}
 	switch {
 	case errors.Is(err, cesium.ErrIdentity):
@@ -702,12 +702,14 @@ func (cfg LayerConfig) report(err error) {
 // openTS opens the time-series engine on fs with the database identity that db stores,
 // so that an open of files that the metadata store does not record refuses. When the
 // engine makes or converts a database, db stores its new identity. A conversion ends
-// when ctx does.
+// when ctx does. The engine replaces the old time-series files once no backup in
+// backups, which is nil for data in memory, can need them.
 func openTS(
 	ctx context.Context,
 	cfg LayerConfig,
 	fs xfs.FS,
 	db kv.DB,
+	backups *Backups,
 ) (*cesium.DB, error) {
 	held, err := readIdentity(db)
 	if err != nil {
@@ -727,6 +729,23 @@ func openTS(
 		p.set(done, total)
 		return ctx.Err()
 	}))
+	if backups != nil {
+		if needed, err := backups.needOldFiles(); err != nil {
+			cfg.L.Warn(
+				"failed to check whether a backup needs the old time-series files, so "+
+					"they stay until the next start",
+				zap.Error(err),
+			)
+		} else if !needed {
+			opts = append(opts, cesium.WithVersion0Rewritable(func() telem.Size {
+				return copyRoom(
+					cfg,
+					backups.cfg.KVFS,
+					path.Join(cfg.Dirname, cesiumDir),
+				)
+			}))
+		}
+	}
 	ts, err := cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
 	p.stop(err)
 	return ts, err
