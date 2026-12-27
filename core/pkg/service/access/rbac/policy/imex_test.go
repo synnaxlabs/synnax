@@ -30,11 +30,11 @@ import (
 var _ = Describe("ImEx", func() {
 	var tx gorp.Tx
 	BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
-	create := func(ctx SpecContext, name string) policy.Policy {
+	create := func(ctx SpecContext) policy.Policy {
 		GinkgoHelper()
 		p := policy.Policy{
 			Role:    owner.Key,
-			Name:    name,
+			Name:    "Read logs",
 			Objects: []resource.ID{{Type: "log", Key: "k1"}, {Type: "label"}},
 			Actions: []access.Action{access.ActionRetrieve},
 		}
@@ -96,7 +96,7 @@ var _ = Describe("ImEx", func() {
 	It("Should export the role and leave out the internal mark", func(
 		ctx SpecContext,
 	) {
-		p := create(ctx, "Read logs")
+		p := create(ctx)
 		env := export(ctx, p)
 		body := MustSucceed(env.Decode[map[string]any]())
 		Expect(body).To(HaveKeyWithValue("role", owner.Key.String()))
@@ -113,7 +113,7 @@ var _ = Describe("ImEx", func() {
 	It("Should import the policy of an export under a new key", func(
 		ctx SpecContext,
 	) {
-		p := create(ctx, "Read logs")
+		p := create(ctx)
 		id := MustSucceed(importOne(ctx, export(ctx, p), imex.ImportOptions{
 			RenameIfTaken: true,
 		}))
@@ -128,7 +128,7 @@ var _ = Describe("ImEx", func() {
 	It("Should update the record of the options and keep its key", func(
 		ctx SpecContext,
 	) {
-		p := create(ctx, "Read logs")
+		p := create(ctx)
 		env := export(ctx, p)
 		env.Name = "Read the logs"
 		id := policy.ResourceID(p.Key)
@@ -137,7 +137,7 @@ var _ = Describe("ImEx", func() {
 	})
 
 	It("Should refuse to update a policy of a built-in role", func(ctx SpecContext) {
-		p := create(ctx, "Read logs")
+		p := create(ctx)
 		env := export(ctx, p)
 		p.Key, p.Name, p.Role = uuid.Nil(), "Read all", createBuiltin(ctx).Key
 		Expect(svc.NewWriter(tx, true).Create(ctx, &p)).To(Succeed())
@@ -147,14 +147,14 @@ var _ = Describe("ImEx", func() {
 	})
 
 	It("Should refuse a file that is not in a tree", func(ctx SpecContext) {
-		env := export(ctx, create(ctx, "Read logs"))
+		env := export(ctx, create(ctx))
 		write := MustSucceed(svc.Decode(ctx, env))
 		Expect(write(ctx, tx, imex.ImportOptions{RenameIfTaken: true})).Error().
 			To(MatchError(ContainSubstring("cannot be imported by itself")))
 	})
 
 	It("Should refuse a policy of a built-in role", func(ctx SpecContext) {
-		p := create(ctx, "Read logs")
+		p := create(ctx)
 		p.Role = createBuiltin(ctx).Key
 		env := imex.Envelope{
 			Version: versions.Latest, Type: "policy", Name: "Read more",

@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -107,8 +108,9 @@ func (s *Service) Format(typ string) imex.Format {
 // a validation error. A file with no version header is a legacy Console export at
 // version zero. With opts.Record, the Write replaces only the config of that task.
 //
-// The Write takes no parent and no group from its options: a task always parents under
-// its config record and the task group.
+// The Write creates the task in the project of a tree file (project.SharedOwner), and
+// as a global task from any other file. It takes no group from its options, because a
+// task has none.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	store, ok := s.cfg.Configs.Store(env.Type)
 	if !ok {
@@ -159,7 +161,11 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			}
 			return *opts.Record, nil
 		}
-		t := Task{Name: env.Name, Type: env.Type, Config: config}
+		owner, err := project.SharedOwner(opts)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		t := Task{Name: env.Name, Type: env.Type, Config: config, Project: owner}
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if err := w.Create(ctx, &t); err != nil {
 			return resource.ID{}, fileError(err)

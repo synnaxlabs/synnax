@@ -30,21 +30,21 @@ func (c Certificate) Details() (Details, bool) {
 
 // ExportBody implements imex.BodyExporter. The fields of a union are in its variant, so
 // the body is the variant with its source.
-func (u Certificate) ExportBody() any {
+func (c Certificate) ExportBody() any {
 	type source struct {
 		Source secret.Source `json:"source"`
 	}
-	switch v := u.Variant.(type) {
+	switch v := c.Variant.(type) {
 	case StoredCertificate:
 		return struct {
 			source
 			StoredCertificate
-		}{source: source{Source: u.Source()}, StoredCertificate: v}
+		}{Source: c.Source(), StoredCertificate: v}
 	case FileCertificate:
 		return struct {
 			source
 			FileCertificate
-		}{source: source{Source: u.Source()}, FileCertificate: v}
+		}{Source: c.Source(), FileCertificate: v}
 	}
 	return nil
 }
