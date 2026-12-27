@@ -851,11 +851,21 @@ var _ = Describe("Project files", func() {
 		}
 
 		ambient := createChannel(ctx, c, "ambient", nil)
+		weather := c.createGroup(ctx, group.Group{
+			Name: "Weather", Scope: resource.TypeProject,
+		})
 		c.write(ctx, func(tx gorp.Tx) error {
-			return create(ctx, tx, nil, nil, ambient, ref)
+			if err := create(ctx, tx, nil, nil, ambient, ref); err != nil {
+				return err
+			}
+			return create(ctx, tx, nil, &weather.Key, ambient, ref)
 		})
 		global := c.files(ctx, resource.ID{}, nil, typ)
-		Expect(paths(global)).To(HaveExactElements(folder + "/overview.json"))
+		Expect(paths(global)).To(ConsistOf(
+			folder+"/overview.json",
+			folder+"/weather/folder.json",
+			folder+"/weather/overview.json",
+		))
 		createChannel(ctx, next, "ambient", nil)
 		next.apply(ctx, global, resource.ID{}, typ)
 		Expect(texts(next.files(ctx, resource.ID{}, nil, typ))).

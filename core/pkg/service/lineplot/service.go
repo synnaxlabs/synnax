@@ -212,9 +212,9 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-// MoveGroups moves the line plots in groups into the project top, in tx, after those
-// groups move under top. It returns a validation error when one of the groups holds a
-// line plot and top is not a project.
+// MoveGroups moves the line plots in groups into the project top, or makes them global
+// when top is nil, in tx, after those groups move under top. It returns a validation
+// error when one of the groups holds a line plot and top is neither.
 func (s *Service) MoveGroups(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -233,5 +233,5 @@ func (s *Service) MoveGroups(
 		return err
 	}
 	keys := lo.Map(moved, func(e LinePlot, _ int) Key { return e.Key })
-	return s.NewWriter(tx).setProject(ctx, *p, keys...)
+	return s.NewWriter(tx).setProject(ctx, p, keys...)
 }

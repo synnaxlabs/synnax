@@ -108,7 +108,6 @@ Channel struct {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
-        @group tiered
         @ref kind         place
         @ref on_delete    detach
     }

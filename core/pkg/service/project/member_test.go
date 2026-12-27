@@ -203,15 +203,10 @@ var _ = Describe("GroupProject", func() {
 		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeColor)).To(BeNil())
 	})
 
-	It("Should refuse a group under no project", func(ctx SpecContext) {
-		// The writer refuses such a group, so the spec stores it as a v0.62 Core did.
-		g := group.Group{Key: uuid.New(), Name: "Folder", Scope: resource.TypeProject}
-		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).
-			To(Succeed())
-		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeSchematic)).Error().
-			To(MatchError(ContainSubstring(
-				"group: a schematic sits only in a group under a project",
-			)))
+	It("Should return nil for a global folder of views", func(ctx SpecContext) {
+		g := createGroup(ctx, nil, resource.TypeProject)
+		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeSchematic)).
+			To(BeNil())
 	})
 
 	It("Should refuse a group whose scope cannot hold the type", func(ctx SpecContext) {
@@ -282,28 +277,16 @@ var _ = Describe("TopParentProject", func() {
 		)).To(Equal(&k))
 	})
 
-	DescribeTable(
-		"Should refuse a top parent that is not a project",
-		func(top *resource.ID) {
-			Expect(project.TopParentProject(top, resource.TypeSchematic)).Error().
-				To(MatchError(ContainSubstring(
-					"group: a schematic sits only in a group under a project",
-				)))
-		},
-		Entry("no top parent", nil),
-		Entry("a range", new(ranger.ResourceID(uuid.New()))),
-	)
-
-	It("Should return nil for a color with no top parent", func() {
-		Expect(project.TopParentProject(nil, resource.TypeColor)).To(BeNil())
+	It("Should return nil for no top parent", func() {
+		Expect(project.TopParentProject(nil, resource.TypeSchematic)).To(BeNil())
 	})
 
-	It("Should refuse a color whose top parent is not a project", func() {
+	It("Should refuse a top parent that is not a project", func() {
 		Expect(project.TopParentProject(
 			new(ranger.ResourceID(uuid.New())),
-			resource.TypeColor,
+			resource.TypeSchematic,
 		)).Error().To(MatchError(ContainSubstring(
-			"group: a color sits only in a group under a project",
+			"group: a schematic sits only in a group with no parent or under a project",
 		)))
 	})
 

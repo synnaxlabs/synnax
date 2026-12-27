@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -89,8 +90,7 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err 
 }
 
 // write fills in and checks s, then writes it through store. prev is the stored
-// schematic
-// that s replaces, or nil for a new one.
+// schematic that s replaces, or nil for a new one.
 func (w Writer) write(
 	ctx context.Context,
 	prev, s *Schematic,
@@ -131,31 +131,31 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 	return validateDocument(*s)
 }
 
-// setProject moves the schematics with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
+// setProject moves the schematics with keys into p, or makes them global when p is nil.
+// It attaches the action of each one that moves.
+func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) error {
+	act := NewRemoveAction(RemovePayload{Key: "project"})
+	if p != nil {
+		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
+	}
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
 			gorp.MatchKeys[Key, *Schematic](keys...),
 			gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
+				return lo.FromPtr(e.Project) != lo.FromPtr(p), nil
 			}),
 		)).
 		Change(func(_ gorp.Context, e *Schematic) *Schematic {
 			moved = append(moved, e.Key)
-			e.Project = &p
+			e.Project = p
 			return e
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
+		w.dispatcher.Attach(w.tx, k, act)
 	}
 	return nil
 }
