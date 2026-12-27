@@ -7,7 +7,8 @@ topic: Import and export
   item, such as `projects/stand 3/schematics/overview.json`. It now also holds every
   task, Arc program, color, enumeration, custom symbol, and ICD of the project, and the
   global ones that the project uses. When the Core already has a global item at the same
-  place, the imported project uses that item. Before, an import made a second task or
-  Arc program with a number in its name. Projects that older versions exported still
-  import, but v0.62 cannot import the new layout. See
+  place, the imported project uses that item. Before, an import made a second task with
+  the same name, and it failed when an Arc program had the name of one in the file.
+  Projects that older versions exported still import, but v0.62 cannot import the new
+  layout. See
   [copy a project to a file](/reference/visualize/share#copy-a-project-to-a-file).
