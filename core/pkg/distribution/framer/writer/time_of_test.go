@@ -189,7 +189,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			commitStep("d", 0, false).holds("A 10 11 | 20", "B 10 11 | 20"),
 			failedOpen(persistOnly(data("backfill", 9, keyA2)), SatisfyAll(
 				MatchError(control.ErrUnauthorized),
-				MatchError(ContainSubstring("because writer [d-key]<d> holds it")),
+				MatchError(ContainSubstring("because writer [d]<d-key> holds it")),
 			)),
 			closeStep("viewer"),
 			commitStep("d", after(20), true).
@@ -210,7 +210,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				streamsOnly(from(groupsConfig("viewer", 9, channel.Keys{keyA2}), 10)),
 			),
 			spanStep("d", channel.Keys{keyA2}, channel.Keys{keyB, keyA2}, 10, 11, 20),
-			commitStep("d", 0, false).holds("A 10 11 | 20", "B 10 11 | 20"),
+			commitStep("d", after(20), true).holds("A 10 11 | 20", "B 10 11 | 20"),
 			openStep(persistOnly(data("backfill", 9, keyA2))),
 			spanStep("backfill", nil, channel.Keys{keyA2}, 10, 11),
 			commitStep("backfill", after(11), true).
@@ -265,8 +265,9 @@ var _ = Describe("Data at the stamps of a source", func() {
 				closeStep("first"),
 				openStep(data("d", 5, keyB)),
 				spanStep("d", nil, groupB, 10, 11),
-				writeStep("d", 20, keyB),
-				writeStep("d", 30, keyB),
+				// A write at the stamps of another writer commits the samples before it.
+				writeStep("d", 20, keyB).holds("A 10 11 | 20 | 30", "B 10 11"),
+				writeStep("d", 30, keyB).holds("A 10 11 | 20 | 30", "B 10 11 | 20"),
 				commitStep("d", after(30), true).
 					holds("A 10 11 | 20 | 30", "B 10 11 | 20 | 30"),
 				closeStep("d"),
