@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -509,6 +510,29 @@ var _ = Describe("Channel links", func() {
 	It("Should import a log that names its channel by path", func(ctx SpecContext) {
 		id := MustSucceed(importLogAs(rootCtx(ctx), fmt.Sprintf("%q", chName)))
 		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{ch}))
+	})
+
+	It("Should read a path in the project that the log goes into", func(
+		ctx SpecContext,
+	) {
+		other := project.Project{Name: "Other imports"}
+		in := channel.Channel{
+			Name: "pt_01", DataType: telem.Float32T, Virtual: true, Project: &proj.Key,
+		}
+		elsewhere := in
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projectSvc.NewWriter(tx).Create(ctx, &other); err != nil {
+				return err
+			}
+			elsewhere.Project = &other.Key
+			w := channelSvc.NewWriter(tx)
+			if err := w.Create(ctx, &elsewhere); err != nil {
+				return err
+			}
+			return w.Create(ctx, &in)
+		})).To(Succeed())
+		id := MustSucceed(importLogAs(rootCtx(ctx), `"pt_01"`))
+		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{in.Key()}))
 	})
 
 	It("Should import a log that holds a raw key", func(ctx SpecContext) {

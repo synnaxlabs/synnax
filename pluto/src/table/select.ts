@@ -10,7 +10,7 @@
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isComposing, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { type box, xy } from "@synnaxlabs/x";
-import { type RefObject, useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { useDrag } from "@/table/drag";
 import {
@@ -33,6 +33,36 @@ interface Ends {
   anchor: string;
   head: string;
 }
+
+// The cell that the keys go on from once the selected cells are gone.
+interface Place {
+  // The top left cell of the selection, or the one that took its place.
+  cell: string;
+  rows: RowLayout[];
+  isTaken: boolean;
+}
+
+// placeOf returns the top left cell of a block that is in the rows.
+const placeOf = (rows: RowLayout[], { anchor, head }: Ends): Place | null => {
+  const a = findCellPosition(rows, anchor);
+  const b = findCellPosition(rows, head);
+  if (a == null || b == null) return null;
+  const cell = rows[Math.min(a.y, b.y)].cells[Math.min(a.x, b.x)];
+  return { cell, rows, isTaken: false };
+};
+
+// follow returns the place after a change to the rows. A cell that is gone gives way to
+// the one now at its position, or to the nearest one at the end of the table. Returns
+// null when the selection was cleared, not removed.
+const follow = (place: Place, rows: RowLayout[]): Place | null => {
+  if (findCellPosition(rows, place.cell) != null)
+    return place.isTaken ? { ...place, rows } : null;
+  const at = findCellPosition(place.rows, place.cell);
+  if (at == null) return null;
+  const row = rows.at(Math.min(at.y, rows.length - 1));
+  const cell = row?.cells.at(Math.min(at.x, row.cells.length - 1));
+  return cell == null ? null : { cell, rows, isTaken: true };
+};
 
 // indexAt returns which of the rows or columns holds pos. Past an end, it is the last
 // one at that end.
@@ -113,11 +143,26 @@ export const useSelect = ({
   const selectedRef = useSyncedRef(selected);
   const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Ends | null>(null);
+  const placeRef = useRef<Place | null>(null);
   const pressedRef = useRef("");
+
+  // The caller owns the selection and can change it, so a block with an end that is no
+  // longer selected gives way to one from the first to the last selected cell.
+  const currentBlock = (): Ends | null => {
+    const keys = new Set(selectedRef.current);
+    const cells = rowsRef.current.flatMap((r) => r.cells.filter((c) => keys.has(c)));
+    const block = blockRef.current;
+    if (block != null && cells.includes(block.anchor) && cells.includes(block.head))
+      return block;
+    const [anchor] = cells;
+    const head = cells.at(-1);
+    return anchor == null || head == null ? null : { anchor, head };
+  };
 
   const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
     blockRef.current = block;
+    if (block == null) placeRef.current = null;
     onChange?.(cells);
   };
 
@@ -177,9 +222,10 @@ export const useSelect = ({
       return;
     }
     const head = cells[cells.length - 1];
-    if (e.shiftKey && blockRef.current != null) {
+    const old = currentBlock();
+    if (e.shiftKey && old != null) {
       const rows = rowsRef.current;
-      const at = findCellPosition(rows, blockRef.current.anchor);
+      const at = findCellPosition(rows, old.anchor);
       const from = at == null ? null : anchorOf(at);
       const anchor = from == null ? null : rows[from.y].cells[from.x];
       if (anchor != null && selectBlock({ anchor, head })) return;
@@ -209,6 +255,13 @@ export const useSelect = ({
       ?.querySelector(`td[id="${cell}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
+  useLayoutEffect(() => {
+    const block = currentBlock();
+    if (block != null) placeRef.current = placeOf(rows, block);
+    else if (placeRef.current != null)
+      placeRef.current = follow(placeRef.current, rows);
+  }, [rows, selected]);
+
   const handleKeyDown = (e: React.KeyboardEvent): void => {
     if (!editable || isComposing(e.nativeEvent)) return;
     const isTyping = isInputOrContentEditable(e);
@@ -217,7 +270,7 @@ export const useSelect = ({
     const arrow = isTyping ? undefined : ARROWS[e.key];
     if (arrow == null && !isTab && !isEnter) return;
     const rows = rowsRef.current;
-    const { anchor, head } = blockRef.current ?? {};
+    const { anchor, head } = currentBlock() ?? {};
     const extend = arrow != null && e.shiftKey;
     const from = isTyping ? cellAt(rows, e.target) : extend ? head : anchor;
     // Tab and Enter commit the text under edit, and move on from its cell.
@@ -227,7 +280,14 @@ export const useSelect = ({
       ref.current?.focus({ preventScroll: true });
     }
     const at = from == null ? null : findCellPosition(rows, from);
-    if (at == null) return;
+    if (at == null) {
+      const place = placeRef.current;
+      if (place?.isTaken !== true) return;
+      e.preventDefault();
+      select([place.cell]);
+      reveal(place.cell);
+      return;
+    }
     e.preventDefault();
     const back = e.shiftKey ? -1 : 1;
     let next: xy.XY | null;

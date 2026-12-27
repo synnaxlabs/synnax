@@ -339,3 +339,29 @@ In Docker, run the undo with the new image, such as <Releases.Version code />:
 
 To go back to the exact state before the upgrade, replace the data folder with the copy
 you made before the upgrade instead, then start the earlier version.
+
+<Divider.Divider x />
+
+## Free the space of data from before 0.63
+
+The update to 0.63 keeps the data files of the older Core as they are, so you can undo
+it. While a backup from before 0.63 exists, deletes free less space in those files:
+
+- A delete of all the data in a file frees its space.
+- A delete of a part of a file frees nothing. A
+  [preview](/reference/client/delete-data#preview-a-delete) does not count that space.
+
+The Core keeps the three newest backups, so the last backup from before 0.63 goes away
+at the third update after the update to 0.63. The Core then copies each old file to a
+new one in the background, without the deleted data, and removes the old file. It starts
+with the files that hold deleted data. This takes about a minute for each GB.
+
+To free the space earlier, remove the backups from before 0.63. You cannot undo the
+update to 0.63 after that.
+
+1. List the backups with `synnax update history`. Each name ends with the version of the
+   Core before the update.
+2. Stop the Core.
+3. In the `backups` folder of the data folder, delete the files of the backups from
+   before 0.63.
+4. Start the Core.
