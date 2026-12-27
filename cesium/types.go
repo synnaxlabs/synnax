@@ -71,7 +71,7 @@ func (e *engine) typesOf(key ChannelKey, tr telem.TimeRange) []telem.DataType {
 		}
 	}
 	for seg := range ch.All() {
-		if reaches(seg.Pointers, tr) {
+		if _, ok := seg.Pointers.Reaching(tr.Start, tr.End-1); ok {
 			add(*seg)
 		}
 	}

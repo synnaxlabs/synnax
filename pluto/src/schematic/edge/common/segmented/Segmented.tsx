@@ -354,6 +354,7 @@ export const Edge = ({
       <g
         className={CSS.cls(
           CSS.BE("diagram-edge", "body"),
+          Diagram.ZOOM_CLASS,
           editable && Cursor.DRAG_CLASS,
         )}
         style={{ [ZONE]: `${line.width + 4}px` }}

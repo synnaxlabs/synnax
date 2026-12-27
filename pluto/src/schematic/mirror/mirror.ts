@@ -190,8 +190,7 @@ export const actions = ({
       : [],
   );
   if (turns.length === 0) return [];
-  const isBox = (n: schematic.Node): boolean =>
-    n.config.variant === Node.GroupBox.VARIANT;
+  const isBox = (n: schematic.Node): boolean => Node.GroupBox.isConfig(n.config);
   const moved = free.filter((n) => !isBox(n));
   if (moved.length === 1) {
     const [only] = moved;

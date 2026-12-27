@@ -180,6 +180,8 @@ func (c *checker) run(ctx context.Context) error {
 		again, err := c.round(ctx)
 		if err == nil {
 			c.l.Debug("finished a round of the check pass")
+			// The compactor waits for the checks of each segment of an old data file.
+			c.e.rewrites.signal()
 			if !again {
 				return nil
 			}
@@ -769,6 +771,9 @@ func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
 		last = max(last, p.Last)
 	}
 	err := c.e.state.Check(&log.Check{Segment: seg.ID, Key: key, At: int64(last)})
+	if err == nil {
+		c.e.rewrites.change(key, last.SpanRange(1))
+	}
 	if errors.Is(err, state.ErrStale) {
 		if rmErr := c.e.fs.Remove(name); rmErr != nil &&
 			!errors.Is(rmErr, os.ErrNotExist) {
@@ -787,7 +792,7 @@ func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
 // state.ErrStale when a Drop took key.
 func (c *checker) writeChecks(key ChannelKey, name string, b []byte) error {
 	c.files.limit.reserve(newFileCost)
-	if err := c.createChecks(key, name, b); err != nil {
+	if err := c.e.createChecks(key, name, b); err != nil {
 		return err
 	}
 	err := c.e.fs.SyncDir(names.Dir(key))
@@ -796,31 +801,6 @@ func (c *checker) writeChecks(key ChannelKey, name string, b []byte) error {
 			"%s: %v", key, name, err)
 	}
 	return err
-}
-
-// createChecks writes b to the check file name of key, and syncs and closes it, under
-// the lock that a Drop takes to mark key. A Drop then never removes the directory of
-// key while the file is open or not yet made. It writes nothing once a Drop took key.
-func (c *checker) createChecks(key ChannelKey, name string, b []byte) error {
-	c.e.cover.marking.Lock()
-	defer c.e.cover.marking.Unlock()
-	if c.e.dropping(key) {
-		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of %s",
-			key, name)
-	}
-	f, err := c.e.fs.Open(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
-	if errors.Is(err, os.ErrNotExist) {
-		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of "+
-			"%s: %v", key, name, err)
-	}
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	return errors.Join(err, f.Close())
 }
 
 // badSpan is the span of n samples of pointer p of a clock from sample i whose stamps

@@ -48,8 +48,9 @@ import (
 // range that it times and that the bounds cut, since a lookup counts the samples from
 // there. A step of a cursor reads no part.
 type logView struct {
-	e   *engine
-	ins alamos.Instrumentation
+	// shared is what v came from and goes back to.
+	shared *reads
+	ins    alamos.Instrumentation
 	// keys holds the data keys of the read, and then its clocks, and chs their
 	// Channels. next is the array that the next load fills. live counts the keys that
 	// do not keep their last Channel, whose Channels came from the load of cur.
@@ -145,16 +146,16 @@ type viewClock struct {
 // on more clocks finds them in a map, so its open stays linear in the channels.
 const maxScannedClocks = 8
 
-// newLogView returns a view of e with room for keys data keys, from the pool of e when
+// newLogView returns a view with room for keys data keys, from the pool of shared when
 // it holds one.
-func newLogView(e *engine, ins alamos.Instrumentation, keys int) *logView {
-	v, ok := e.views.Get().(*logView)
+func newLogView(shared *reads, ins alamos.Instrumentation, keys int) *logView {
+	v, ok := shared.views.Get().(*logView)
 	if !ok {
 		v = &logView{}
-	} else if invariants.Enabled && v.e != nil {
-		panic("cesium: the engine pools a pointer log view that its free did not clear")
+	} else if invariants.Enabled && v.shared != nil {
+		panic("cesium: the pool holds a pointer log view that its free did not clear")
 	}
-	v.e, v.ins = e, ins
+	v.shared, v.ins = shared, ins
 	if v.keys == nil {
 		v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
 		v.loads, v.cursors, v.sources = v.loadArr[:0], v.cursorArr[:0], v.sourceArr[:0]
@@ -169,11 +170,11 @@ func newLogView(e *engine, ins alamos.Instrumentation, keys int) *logView {
 	return v
 }
 
-// free clears v and gives it back to its engine. The iterators of the read must be
+// free clears v and gives it back to its pool. The iterators of the read must be
 // closed, and v must not be used after it. v keeps its empty arrays and its cleared
 // clocks for the next read.
 func (v *logView) free() {
-	e := v.e
+	shared := v.shared
 	clear(v.chs)
 	// A load can fill fewer entries than an earlier one, so next can hold more past its
 	// end.
@@ -197,7 +198,7 @@ func (v *logView) free() {
 		// clocks can still be on the array, which holds clock0.
 		clockArr: [1]*viewClock{&v.clock0},
 	}
-	e.views.Put(v)
+	shared.views.Put(v)
 }
 
 // fill sets next to the visible state of each key of v, and returns that of each of
@@ -208,7 +209,7 @@ func (v *logView) fill(others []ChannelKey) (chs []*state.Channel, count uint64)
 	n := len(v.keys)
 	v.keys = append(v.keys, others...)
 	chs = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-	count = v.e.state.Load(v.keys, chs)
+	count = v.shared.e.state.Load(v.keys, chs)
 	v.keys, v.next = v.keys[:n], chs[:n]
 	return chs[n:], count
 }
@@ -385,11 +386,11 @@ func (v *logView) loadWith(take func() uint64) {
 		return
 	}
 	v.fresh = true
-	if v.loaded && !v.moved && v.e.state.Count() == v.at {
+	if v.loaded && !v.moved && v.shared.e.state.Count() == v.at {
 		return
 	}
 	v.moved = false
-	count := v.e.register()
+	count := v.shared.e.register()
 	if v.takeKept(count, take != nil) {
 		return
 	}
@@ -406,7 +407,7 @@ func (v *logView) loadWith(take func() uint64) {
 				count, loaded))
 		}
 		if !v.loaded && v.outside() {
-			v.e.unregister(count)
+			v.shared.e.unregister(count)
 			return
 		}
 		// The keys freeze first, so a clock reaches the ranges of a key that freezes. A
@@ -422,7 +423,7 @@ func (v *logView) loadWith(take func() uint64) {
 	}
 	v.settle(original)
 	if v.live == 0 {
-		v.e.unregister(count)
+		v.shared.e.unregister(count)
 		return
 	}
 	previous := 0
@@ -434,7 +435,7 @@ func (v *logView) loadWith(take func() uint64) {
 	}
 	if v.use(count, v.live) {
 		// The view already holds this count. Drop only the extra registration.
-		v.e.unregister(count)
+		v.shared.e.unregister(count)
 	}
 	if previous > 0 {
 		v.release(v.cur, previous)
@@ -505,7 +506,7 @@ func (v *logView) misses(ch *state.Channel) bool {
 	if ch.Oldest == 0 {
 		return true
 	}
-	before, err := v.e.ckpt.Cache().Before(ch, v.bounds.End)
+	before, err := v.shared.e.ckpt.Cache().Before(ch, v.bounds.End)
 	return err == nil && before
 }
 
@@ -585,7 +586,7 @@ func (v *logView) window(i int, tr telem.TimeRange) {
 		last--
 	}
 	if k.win == nil || !k.win.Serves(ch, tr.Start, last) {
-		w, err := v.e.ckpt.Cache().Window(ch, tr.Start, last)
+		w, err := v.shared.e.ckpt.Cache().Window(ch, tr.Start, last)
 		if err != nil {
 			k.win, k.fault = nil, err
 			return
@@ -796,7 +797,7 @@ func (v *logView) hold(i int) {
 		k.named, k.fault = true, nil
 		return
 	}
-	clocks, err := v.e.ckpt.Cache().Clocks(k.ch)
+	clocks, err := v.shared.e.ckpt.Cache().Clocks(k.ch)
 	if err != nil {
 		k.fault, k.win = err, nil
 		return
@@ -825,7 +826,7 @@ func (v *logView) release(count uint64, n int) {
 		}
 		if v.loads[i].uses -= n; v.loads[i].uses == 0 {
 			v.loads = slices.Delete(v.loads, i, i+1)
-			v.e.unregister(count)
+			v.shared.e.unregister(count)
 		}
 		return
 	}
@@ -835,7 +836,7 @@ func (v *logView) release(count uint64, n int) {
 
 // reset makes the view load again at its next seek.
 func (v *logView) reset() {
-	if invariants.Enabled && v.e == nil {
+	if invariants.Enabled && v.shared == nil {
 		panic("cesium: use of a pointer log view after the Close of its iterator")
 	}
 	v.fresh = false
@@ -863,7 +864,7 @@ func (v *logView) close(c *logCursor) {
 func (v *logView) park() {
 	keep := v.keeps()
 	for _, l := range v.loads {
-		v.e.unregister(l.count)
+		v.shared.e.unregister(l.count)
 	}
 	clear(v.loads)
 	v.loads = v.loads[:0]
@@ -900,7 +901,7 @@ var _ domain.Source = (*logSource)(nil)
 
 // OpenCursor implements domain.Source.
 func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	c, ok := s.view.e.cursors.Get().(*logCursor)
+	c, ok := s.view.shared.cursors.Get().(*logCursor)
 	if !ok {
 		c = &logCursor{}
 	}
@@ -961,7 +962,7 @@ const noPosition = -3
 
 var _ domain.Ranges = (*logCursor)(nil)
 
-// live panics in a build with invariants when c went back to the engine.
+// live panics in a build with invariants when c went back to its pool.
 func (c *logCursor) live() {
 	if invariants.Enabled && c.src == nil {
 		panic("cesium: use of a pointer log cursor after its Close")
@@ -1258,21 +1259,22 @@ func (c *logCursor) Location() domain.Location {
 // OpenReader implements domain.Ranges.
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	c.live()
-	r, e, key := c.cur, c.src.view.e, c.src.view.keys[c.src.nth]
-	com, err := e.files.readCommitted(key, *r.Segment)
+	r, shared, key := c.cur, c.src.view.shared, c.src.view.keys[c.src.nth]
+	files := shared.e.files
+	com, err := files.readCommitted(key, *r.Segment)
 	if err != nil {
 		return nil, err
 	}
-	file, err := e.files.hold(key, *r.Segment)
+	file, err := files.hold(key, *r.Segment)
 	if err != nil {
 		return nil, err
 	}
-	lr, ok := e.readers.Get().(*logReader)
+	lr, ok := shared.readers.Get().(*logReader)
 	if !ok {
 		lr = &logReader{}
 	}
 	if c.rd == nil {
-		c.rd = e.files.reader()
+		c.rd = files.reader()
 	}
 	var lender *logCursor
 	var own *segment.Reader
@@ -1281,11 +1283,11 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		lender = c
 		c.open++
 	} else {
-		own = e.files.decoder()
+		own = files.decoder()
 	}
 	c.seeked = false
 	*lr = logReader{
-		e:      e,
+		shared: shared,
 		lender: lender,
 		own:    own,
 		seg:    com,
@@ -1305,7 +1307,7 @@ func (c *logCursor) Error() error {
 
 // Close implements domain.Ranges. Each range reader of c must close before it. The
 // Close of a data cursor releases its use of the view, and every use of the view after
-// the last data cursor of the view. It gives c back to the engine, so c must not be
+// the last data cursor of the view. It gives c back to its pool, so c must not be
 // used after it.
 func (c *logCursor) Close() error {
 	c.live()
@@ -1313,8 +1315,8 @@ func (c *logCursor) Close() error {
 		panic("cesium: close of a pointer log cursor with an open range reader")
 	}
 	s := c.src
-	e := s.view.e
-	e.files.giveReader(c.rd)
+	shared := s.view.shared
+	shared.e.files.giveReader(c.rd)
 	if !s.clock {
 		if c.counted {
 			s.view.release(c.from, 1)
@@ -1323,7 +1325,7 @@ func (c *logCursor) Close() error {
 	}
 	err := c.err
 	*c = logCursor{}
-	e.cursors.Put(c)
+	shared.cursors.Put(c)
 	return err
 }
 
@@ -1332,7 +1334,8 @@ func (c *logCursor) Close() error {
 // of its cursor or its view keeps the segment for the call that opens and closes it.
 // With read checks on, it checks each block that it reads.
 type logReader struct {
-	e *engine
+	// shared is what r came from and goes back to, or nil after the Close of r.
+	shared *reads
 	// lender is the cursor whose segment reader r reads through, or nil when reads are
 	// not checked.
 	lender *logCursor
@@ -1345,7 +1348,7 @@ type logReader struct {
 	// sought is the position and the offset of the last sample that SampleOffset found.
 	sought struct{ n, off int64 }
 	// buf is scratch space for SampleOffset and CountWithin, which r keeps when it goes
-	// back to the engine.
+	// back to its pool.
 	buf []byte
 }
 
@@ -1466,7 +1469,7 @@ func (r *logReader) Size() telem.Size {
 	return telem.Size(r.size)
 }
 
-// Close implements domain.RangeReader. It gives r back to the engine, so r must not be
+// Close implements domain.RangeReader. It gives r back to its pool, so r must not be
 // used after it.
 func (r *logReader) Close() error {
 	r.live()
@@ -1474,16 +1477,16 @@ func (r *logReader) Close() error {
 		r.lender.open--
 	}
 	r.file.release()
-	e := r.e
-	e.files.giveReader(r.own)
+	shared := r.shared
+	shared.e.files.giveReader(r.own)
 	*r = logReader{buf: r.buf}
-	e.readers.Put(r)
+	shared.readers.Put(r)
 	return nil
 }
 
-// live panics in a build with invariants when r went back to the engine.
+// live panics in a build with invariants when r went back to its pool.
 func (r *logReader) live() {
-	if invariants.Enabled && r.e == nil {
+	if invariants.Enabled && r.shared == nil {
 		panic("cesium: use of a pointer log range reader after its Close")
 	}
 }

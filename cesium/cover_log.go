@@ -12,6 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // pushDead takes dead, which the owner of the state pushes from its step, into cover,
@@ -493,6 +495,31 @@ func (e *engine) dropping(key ChannelKey) bool {
 	return dropped
 }
 
+// createChecks writes b to the check file name of key, and syncs and closes it, under
+// the lock that a Drop takes to mark key. A Drop then never removes the directory of
+// key while the file is open or not yet made. It writes nothing once a Drop took key.
+func (e *engine) createChecks(key ChannelKey, name string, b []byte) error {
+	e.cover.marking.Lock()
+	defer e.cover.marking.Unlock()
+	if e.dropping(key) {
+		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of %s",
+			key, name)
+	}
+	f, err := e.fs.Open(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of "+
+			"%s: %v", key, name, err)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
+}
+
 // rewriteSignal wakes the owner of the rewrites when the engine made a candidate, or
 // freed the disk space that the last pass lacked.
 type rewriteSignal struct {
@@ -501,10 +528,49 @@ type rewriteSignal struct {
 	// counts the calls of removed.
 	starved  atomic.Bool
 	removals atomic.Uint64
+	// mu guards tracked and changed.
+	mu sync.Mutex
+	// tracked holds the keys of the old data files, and changed the time range of the
+	// records of each of them that changed since the last takeChanged.
+	tracked set.Set[ChannelKey]
+	changed map[ChannelKey]telem.TimeRange
 }
 
 func newRewriteSignal() rewriteSignal {
-	return rewriteSignal{wake: make(chan struct{}, 1)}
+	return rewriteSignal{
+		wake:    make(chan struct{}, 1),
+		tracked: set.New[ChannelKey](),
+		changed: make(map[ChannelKey]telem.TimeRange),
+	}
+}
+
+// track makes r keep the changes of key.
+func (r *rewriteSignal) track(key ChannelKey) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tracked.Add(key)
+}
+
+// change tells r that the state changed records of key in tr, and returns at once.
+func (r *rewriteSignal) change(key ChannelKey, tr telem.TimeRange) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.tracked.Contains(key) {
+		return
+	}
+	if last, ok := r.changed[key]; ok {
+		tr = last.Union(tr)
+	}
+	r.changed[key] = tr
+}
+
+// takeChanged returns the changes of the tracked keys since the last call.
+func (r *rewriteSignal) takeChanged() map[ChannelKey]telem.TimeRange {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	changed := r.changed
+	r.changed = make(map[ChannelKey]telem.TimeRange)
+	return changed
 }
 
 // signal asks for a look for candidates, and returns at once.
