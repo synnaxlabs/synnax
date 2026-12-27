@@ -1292,6 +1292,7 @@ describe("connection", () => {
         "streamDenied",
         "epoch",
         "clusterKey",
+        "coreName",
         "clientVersion",
         "nodeVersion",
         "nodeKey",
