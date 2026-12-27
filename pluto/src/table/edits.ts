@@ -12,10 +12,21 @@ import type { direction } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
 import { insert, type InsertOptions } from "@/table/insert";
-import { useGetCurrent, useSetChanged, useSingleDispatch } from "@/table/queries";
+import {
+  useCells,
+  useGetCurrent,
+  useSetChanged,
+  useSingleDispatch,
+} from "@/table/queries";
 
 const REGULAR = 400;
 const BOLD = 600;
+
+/** @returns whether the cells are one text cell, which a person can edit in place. */
+export const useCanEditText = (cells: string[]): boolean => {
+  const configs = useCells({ cellKeys: cells.length === 1 ? cells : [] });
+  return configs.get(cells[0])?.variant === "text";
+};
 
 export interface UseEditsProps {
   selected: string[];

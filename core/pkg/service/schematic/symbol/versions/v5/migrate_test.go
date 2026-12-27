@@ -388,7 +388,8 @@ var _ = Describe("Migration", func() {
 			migrate(ctx)
 			sym := retrieve(ctx, old.Key)
 			e := enumerationOf(ctx, sym)
-			Expect(e.Name).To(Equal("Valve"))
+			// The Core ships an enumeration named Valve.
+			Expect(e.Name).To(Equal("Valve (1)"))
 			Expect(e.Entries).To(Equal([]enumeration.Entry{
 				{Key: "off", Value: 0, Name: "off", Color: fixed(red)},
 				{Key: "on", Value: 1, Name: "on", Color: fixed(green)},

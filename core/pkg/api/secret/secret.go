@@ -181,6 +181,9 @@ func (in Input) secret() (Secret, error) {
 // CreateRequest holds the secrets to create.
 type CreateRequest struct {
 	Secrets []Input `json:"secrets"`
+	// RenameIfTaken gives a secret whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse holds the created secrets, without their values.
@@ -231,7 +234,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.NewWriter(tx)
+	w := s.internal.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	res := CreateResponse{Secrets: make([]Secret, len(req.Secrets))}
 	for i, in := range req.Secrets {
 		sec, err := in.secret()
