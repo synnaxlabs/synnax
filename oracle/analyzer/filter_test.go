@@ -995,6 +995,36 @@ var _ = Describe("Filter definitions", func() {
 			}))
 		})
 
+		It("Should hold a generic @response type over any", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				Thing struct {
+					key uuid { @key }
+				}
+				Wire struct<D> {
+					key     uuid
+					details D
+				}
+				Where filter Thing {
+					key
+
+					@response type Wire
+				}
+			`, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			res, ok := table.MustGet("test.RetrieveResponse").
+				Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			Expect(fieldTypes(res)["things"]).To(Equal(resolution.TypeRef{
+				Name: "Array",
+				TypeArgs: []resolution.TypeRef{{
+					Name:     "test.Wire",
+					TypeArgs: []resolution.TypeRef{{Name: "any"}},
+				}},
+			}))
+		})
+
 		It("Should take the response type and its outputs from @response", func() {
 			table, diag := Analyze(`
 				import "schemas/x/filter"
