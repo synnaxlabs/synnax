@@ -12,6 +12,7 @@ package server_test
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"io"
 	"net"
 	"net/http"
@@ -87,7 +88,11 @@ var _ = Describe("Proof 2: an upgraded connection of a Core that serves TLS", fu
 			addr, anchors := serveSecure(
 				&server.GRPCBranch{}, &server.SecureHTTPBranch{Fallback: mux},
 			)
-			conn := dialSecure(addr, anchors, "http/1.1")
+			host, _ := MustSucceed2(net.SplitHostPort(addr))
+			// An HTTP/2 connection cannot be upgraded, so the dialer offers HTTP/1.1.
+			conn := MustSucceed(tls.Dial("tcp", addr, &tls.Config{
+				RootCAs: anchors, ServerName: host, NextProtos: []string{"http/1.1"},
+			}))
 			req := MustSucceed(http.NewRequest(
 				http.MethodGet, "https://"+addr+"/connect", nil,
 			))
@@ -97,11 +102,9 @@ var _ = Describe("Proof 2: an upgraded connection of a Core that serves TLS", fu
 			r := bufio.NewReader(conn)
 			res := MustSucceed(http.ReadResponse(r, req))
 			Expect(res.StatusCode).To(Equal(http.StatusSwitchingProtocols))
-			Expect(conn.SetDeadline(time.Time{})).To(Succeed())
 			dialed := upgradedConn{Conn: conn, r: r}
 			var accepted net.Conn
 			Eventually(upgraded).Should(Receive(&accepted))
-			DeferCleanup(accepted.Close)
 			if dialerCalls {
 				carry(dialed, accepted)
 			} else {
