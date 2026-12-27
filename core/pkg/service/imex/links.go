@@ -207,7 +207,7 @@ func mapLinks(
 		}
 		here := append(slices.Clip(at), step)
 		rest, l, linked := follow(links, c.name)
-		keep := true
+		var keep bool
 		if linked {
 			c.value, keep, err = mapLink(c, l, here, change)
 		} else {
