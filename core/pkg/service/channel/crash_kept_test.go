@@ -12,7 +12,6 @@ package channel_test
 import (
 	"context"
 	"strconv"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -94,12 +93,7 @@ var _ = Describe("Crash adapter, kept data", func() {
 			restart(ctx)
 			Expect(e.read(ctx, data)).To(Equal([]byte("taco")))
 			// The pending drop rolled back with the delete of the record.
-			var pending []channel.PendingDrop
-			Expect(gorp.BindValues(
-				gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](),
-				&pending,
-			).Exec(ctx, e.db)).To(Succeed())
-			Expect(pending).To(BeEmpty())
+			Expect(pendingDrops(ctx, e.db)).To(BeEmpty())
 			clock := cesium.ChannelKey(e.clock.Key())
 			Expect(commitFrame(ctx, e.cesium, clock, 2*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{

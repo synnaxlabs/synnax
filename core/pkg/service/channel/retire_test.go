@@ -293,22 +293,7 @@ var _ = Describe("RetireIndexes", func() {
 			channeltestutil.StageIndexFacts(ctx, tx, empty.Key(), bare.Key())
 			return nil
 		})).To(Succeed())
-		keys := []cesium.ChannelKey{uint32(index.Key()), uint32(data.Key())}
-		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    keys[0],
-			Types: map[cesium.ChannelKey]telem.DataType{
-				keys[0]: telem.TimestampT,
-				keys[1]: telem.Float64T,
-			},
-			Start: telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-			telem.NewSeriesV(1.0, 2.0, 3.0),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		writeTimed(ctx, node.Storage.TS, index.Key(), data.Key(), telem.SecondTS)
 	})
 
 	It("Should remove the records, keep the path of each, and keep the times of the "+
@@ -649,17 +634,10 @@ var _ = Describe("RetireIndexes", func() {
 		stamp := func(ctx SpecContext, ch channel.Key, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
 			key := uint32(ch)
-			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{key},
-				Clock:    key,
-				Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
-				Start:    seconds[0] * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(
-				ctx, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(seconds...)), nil,
-			))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			start := seconds[0] * telem.SecondTS
+			Expect(commitFrame(ctx, node.Storage.TS, key, start, telem.UnaryFrame(
+				key, telem.NewSeriesSecondsTSV(seconds...),
+			))).To(Succeed())
 		}
 
 		// failCopy makes the copy of the stamps of index to bare fail: storage refuses
@@ -926,13 +904,9 @@ var _ = Describe("RetireIndexes", func() {
 				StartRun(svc.Run)
 				failCopy(ctx)
 				Expect(owed(ctx, index.Key())).To(HaveValue(Equal(bare.Key())))
-				var warning status.Status[any]
-				Expect(
-					gorp.BindValue(gorp.NewRetrieve[status.Key, *status.Status[any]]().
-						Where(gorp.MatchKeys[status.Key, *status.Status[any]](
-							"channel_extra_times",
-						)), &warning).Exec(ctx, node.DB),
-				).To(Succeed())
+				warning := MustSucceed(
+					storedStatus(ctx, node.DB, "channel_extra_times"),
+				)
 				Expect(warning).To(SatisfyAll(
 					HaveField("Variant", status.VariantWarning),
 					HaveField(

@@ -12,13 +12,11 @@ package channel_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -93,22 +91,7 @@ var _ = Describe("Users of a retired clock", func() {
 	// write commits a sample of data on the clock index.
 	write := func(ctx SpecContext, index, data distchannel.LocalKey) {
 		GinkgoHelper()
-		clock, ch := uint32(key(index)), uint32(key(data))
-		keys := []cesium.ChannelKey{clock, ch}
-		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    clock,
-			Types: map[cesium.ChannelKey]telem.DataType{
-				clock: telem.TimestampT,
-				ch:    telem.Float64T,
-			},
-			Start: telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(1), telem.NewSeriesV(1.0),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		writeTimed(ctx, n.Storage.TS, key(index), key(data), telem.SecondTS)
 	}
 	BeforeEach(func(ctx SpecContext) { n = testutil.NewNode(ctx) })
 
@@ -245,12 +228,7 @@ var _ = Describe("Users of a retired clock", func() {
 			)
 			restart(ctx)
 			Expect(retired(ctx)).To(HaveKey(key(first)))
-			var st status.Status[any]
-			Expect(gorp.BindValue(gorp.NewRetrieve[status.Key, *status.Status[any]]().
-				Where(gorp.MatchKeys[status.Key, *status.Status[any]](
-					"channel_kept_data",
-				)), &st).
-				Exec(ctx, n.DB)).To(Succeed())
+			st := MustSucceed(storedStatus(ctx, n.DB, "channel_kept_data"))
 			Expect(st.Description).To(ContainSubstring(key(dataB).String()))
 		},
 	)

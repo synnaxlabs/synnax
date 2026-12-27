@@ -13,16 +13,13 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"strings"
 	"uuid"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -44,22 +41,10 @@ import (
 // did, which gives key storage.
 func writeIndex(ctx context.Context, ts *cesium.DB, key channel.Key) {
 	GinkgoHelper()
-	w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: []cesium.ChannelKey{uint32(key)},
-		Types: cesiumtestutil.Types(cesiumtestutil.Channel{
-			Key:      uint32(key),
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}),
-		Clock: uint32(key),
-		Start: telem.SecondTS,
-	}))
-	MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+	Expect(commitFrame(ctx, ts, uint32(key), telem.SecondTS, telem.UnaryFrame(
 		uint32(key),
 		telem.NewSeriesSecondsTSV(1, 2, 3),
-	), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	))).To(Succeed())
 }
 
 // specClock is the clock that clockKeys gives in most specs. It names no channel.
@@ -104,15 +89,6 @@ func liveKey(key channel.Key) types.GomegaMatcher {
 var _ = Describe("Storage", func() {
 	var node testutil.Node
 	BeforeEach(func(ctx SpecContext) { node = testutil.NewNode(ctx) })
-	pendingDrops := func(ctx context.Context, r gorp.Snapshot) []channel.PendingDrop {
-		GinkgoHelper()
-		var found []channel.PendingDrop
-		Expect(
-			gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](), &found).
-				Exec(ctx, r),
-		).To(Succeed())
-		return found
-	}
 	createChannel := func(ctx SpecContext, svc *channel.Service) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
@@ -125,12 +101,7 @@ var _ = Describe("Storage", func() {
 		return ch
 	}
 	keptData := func(ctx context.Context) (status.Status[any], error) {
-		var st status.Status[any]
-		err := gorp.BindValue(gorp.NewRetrieve[status.Key, *status.Status[any]]().
-			Where(gorp.MatchKeys[status.Key, *status.Status[any]]("channel_kept_data")),
-			&st).
-			Exec(ctx, node.DB)
-		return st, err
+		return storedStatus(ctx, node.DB, "channel_kept_data")
 	}
 
 	Describe("Run", func() {
@@ -381,18 +352,6 @@ var _ = Describe("Storage", func() {
 		StartRun(store.Run)
 		return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store}), tsFS
 	}
-	failedDrops := func(ctx SpecContext, node testutil.Node) []status.Status[any] {
-		GinkgoHelper()
-		var raised []status.Status[any]
-		Expect(
-			gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &raised).
-				Exec(ctx, node.DB),
-		).To(Succeed())
-		return lo.Filter(raised, func(st status.Status[any], _ int) bool {
-			return strings.HasPrefix(st.Key, "channel_drop_failed/")
-		})
-	}
-
 	It("Should keep a pending drop whose storage delete fails at open, raise one "+
 		"status for it at each start, and leave its keys out of the warning", func(
 		ctx SpecContext,
@@ -412,7 +371,7 @@ var _ = Describe("Storage", func() {
 		}
 		tsFS.SetOptions()
 		Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
-		Expect(failedDrops(ctx, node)).To(ConsistOf(SatisfyAll(
+		Expect(failedDrops(ctx, node.DB)).To(ConsistOf(SatisfyAll(
 			HaveField("Key", "channel_drop_failed/"+drop.Key.String()),
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Failed to delete the data of deleted channels"),
@@ -441,7 +400,7 @@ var _ = Describe("Storage", func() {
 			)).To(Succeed())
 			openService(ctx, node)
 			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
-			Expect(failedDrops(ctx, node)).To(BeEmpty())
+			Expect(failedDrops(ctx, node.DB)).To(BeEmpty())
 		})
 
 	It("Should keep a pending drop whose storage delete fails at runtime, and raise "+

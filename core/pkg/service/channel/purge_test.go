@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -50,32 +49,7 @@ var _ = Describe("Purge", func() {
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
 		index, data = key(900), key(901)
-		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{uint32(index), uint32(data)},
-			Types: cesiumtestutil.Types(
-				cesiumtestutil.Channel{
-					Key:      uint32(index),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesiumtestutil.Channel{
-					Key:      uint32(data),
-					Index:    uint32(index),
-					DataType: telem.Float64T,
-				},
-			),
-			Clock: uint32(index),
-			Start: telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{uint32(index), uint32(data)},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-				telem.NewSeriesV(1.0, 2.0, 3.0),
-			},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustSucceed(channel.OpenService(ctx, cfg))
 		ch := channel.Channel{

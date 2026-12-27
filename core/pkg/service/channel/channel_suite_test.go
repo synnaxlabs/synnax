@@ -15,10 +15,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -433,4 +435,102 @@ func corrupt[T any, E interface {
 	Expect(iter.Close()).To(Succeed())
 	Expect(raw).ToNot(BeNil())
 	Expect(db.Set(ctx, raw, []byte("corrupt"))).To(Succeed())
+}
+
+// commitFrame writes fr from start with one writer on clock, commits it, and closes the
+// writer. Each key of fr gets the data type of its series.
+func commitFrame(
+	ctx context.Context,
+	db *cesium.DB,
+	clock cesium.ChannelKey,
+	start telem.TimeStamp,
+	fr cesium.Frame,
+) error {
+	types := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
+	for key, s := range fr.Entries() {
+		types[key] = s.DataType
+	}
+	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: fr.KeysSlice(),
+		Clock:    clock,
+		Start:    start,
+		Types:    types,
+	})
+	if err != nil {
+		return err
+	}
+	if _, _, err = w.Write(ctx, fr, nil); err == nil {
+		_, _, err = w.Commit(ctx, nil)
+	}
+	return errors.Join(err, w.Close(ctx))
+}
+
+// writeTimed writes the values 1 to 3 of the Float64 channel data to ts, from start and
+// 1 s apart, on the clock index.
+func writeTimed(
+	ctx context.Context,
+	ts *cesium.DB,
+	index, data channel.Key,
+	start telem.TimeStamp,
+) {
+	GinkgoHelper()
+	Expect(commitFrame(ctx, ts, uint32(index), start, telem.MultiFrame(
+		[]cesium.ChannelKey{uint32(index), uint32(data)},
+		[]telem.Series{
+			telem.NewSeriesV(start, start.Add(telem.Second), start.Add(2*telem.Second)),
+			telem.NewSeriesV(1.0, 2.0, 3.0),
+		},
+	))).To(Succeed())
+}
+
+// clockOf opens a writer of the Float64 channel data in a group with no index and
+// returns the clock that ts picks for it.
+func clockOf(ctx context.Context, ts *cesium.DB, data channel.Key) channel.Key {
+	GinkgoHelper()
+	w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
+		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data)}}},
+		Types:  map[cesium.ChannelKey]telem.DataType{uint32(data): telem.Float64T},
+		Start:  10 * telem.SecondTS,
+	}))
+	clocks := w.Clocks()
+	Expect(w.Close(ctx)).To(Succeed())
+	Expect(clocks).To(HaveLen(1))
+	return channel.Key(clocks[0])
+}
+
+// pendingDrops returns the channel deletes whose storage drop has not finished.
+func pendingDrops(ctx context.Context, r gorp.Snapshot) []channel.PendingDrop {
+	GinkgoHelper()
+	var drops []channel.PendingDrop
+	Expect(
+		gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](), &drops).
+			Exec(ctx, r),
+	).To(Succeed())
+	return drops
+}
+
+// storedStatus returns the status with key.
+func storedStatus(
+	ctx context.Context,
+	r gorp.Snapshot,
+	key status.Key,
+) (status.Status[any], error) {
+	var st status.Status[any]
+	err := gorp.BindValue(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+		Where(gorp.MatchKeys[status.Key, *status.Status[any]](key)), &st).
+		Exec(ctx, r)
+	return st, err
+}
+
+// failedDrops returns the statuses of storage drops that failed.
+func failedDrops(ctx context.Context, r gorp.Snapshot) []status.Status[any] {
+	GinkgoHelper()
+	var raised []status.Status[any]
+	Expect(
+		gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &raised).
+			Exec(ctx, r),
+	).To(Succeed())
+	return lo.Filter(raised, func(st status.Status[any], _ int) bool {
+		return strings.HasPrefix(st.Key, "channel_drop_failed/")
+	})
 }

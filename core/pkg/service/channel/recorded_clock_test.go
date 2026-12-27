@@ -12,7 +12,6 @@ package channel_test
 import (
 	"context"
 	"sync"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -71,46 +70,16 @@ var _ = Describe("Recorded clocks", func() {
 		})).To(Succeed())
 		return ix.Key(), d.Key()
 	}
-	// write commits three samples of data timed by index.
 	write := func(ctx SpecContext, index, data channel.Key) {
 		GinkgoHelper()
-		keys := []cesium.ChannelKey{uint32(index), uint32(data)}
-		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    uint32(index),
-			Types: map[cesium.ChannelKey]telem.DataType{
-				uint32(index): telem.TimestampT,
-				uint32(data):  telem.Float64T,
-			},
-			Start: telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-			telem.NewSeriesV(1.0, 2.0, 3.0),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-	}
-	// clockOf opens a writer of data in a group with no index and returns the clock
-	// that storage picks for it.
-	clockOf := func(ctx SpecContext, data channel.Key) cesium.ChannelKey {
-		GinkgoHelper()
-		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data)}}},
-			Types:  map[cesium.ChannelKey]telem.DataType{uint32(data): telem.Float64T},
-			Start:  10 * telem.SecondTS,
-		}))
-		clocks := w.Clocks()
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(clocks).To(HaveLen(1))
-		return clocks[0]
+		writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
 	}
 
 	It("Should record an index channel that a create commits", func(ctx SpecContext) {
 		svc := openService(ctx, node)
 		index, data := create(ctx, svc)
 		write(ctx, index, data)
-		Expect(clockOf(ctx, data)).To(Equal(cesium.ChannelKey(fresh)))
+		Expect(clockOf(ctx, node.Storage.TS, data)).To(Equal(fresh))
 	})
 
 	It(
@@ -123,7 +92,7 @@ var _ = Describe("Recorded clocks", func() {
 			write(ctx, index, data)
 			node.Storage.TS.SetRecordedClocks(nil)
 			StartRun(MustOpen(channel.OpenService(ctx, cfg)).Run)
-			Expect(clockOf(ctx, data)).To(Equal(cesium.ChannelKey(fresh)))
+			Expect(clockOf(ctx, node.Storage.TS, data)).To(Equal(fresh))
 		},
 	)
 
@@ -145,7 +114,7 @@ var _ = Describe("Recorded clocks", func() {
 			wg.Wait()
 			for i := range indexes {
 				write(ctx, indexes[i], data[i])
-				Expect(clockOf(ctx, data[i])).To(Equal(cesium.ChannelKey(fresh)))
+				Expect(clockOf(ctx, node.Storage.TS, data[i])).To(Equal(fresh))
 			}
 		},
 	)
@@ -187,12 +156,12 @@ var _ = Describe("Recorded clocks", func() {
 		}
 
 		It("Should record one that a create commits", func(ctx SpecContext) {
-			Expect(clockOf(ctx, data)).To(Equal(cesium.ChannelKey(fresh)))
+			Expect(clockOf(ctx, node.Storage.TS, data)).To(Equal(fresh))
 		})
 
 		It("Should record one that changes its data type", func(ctx SpecContext) {
 			retype(ctx)
-			Expect(clockOf(ctx, data)).To(Equal(cesium.ChannelKey(fresh)))
+			Expect(clockOf(ctx, node.Storage.TS, data)).To(Equal(fresh))
 		})
 
 		DescribeTable("Should leave the stamps of its channels at a delete", func(
@@ -202,13 +171,9 @@ var _ = Describe("Recorded clocks", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, kept, false)
 			})).To(Succeed())
-			Eventually(func(g Gomega) {
-				var left []channel.PendingDrop
-				g.Expect(gorp.BindValues(
-					gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](), &left,
-				).Exec(ctx, node.DB)).To(Succeed())
-				g.Expect(left).To(BeEmpty())
-			}).Should(Succeed())
+			Eventually(func() []channel.PendingDrop {
+				return pendingDrops(ctx, node.DB)
+			}).Should(BeEmpty())
 			read := MustSucceed(
 				node.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(data)),
 			)
@@ -226,7 +191,7 @@ var _ = Describe("Recorded clocks", func() {
 			index, data := create(ctx, svc)
 			_, other := create(ctx, svc)
 			write(ctx, index, other)
-			Expect(clockOf(ctx, other)).To(Equal(cesium.ChannelKey(fresh)))
+			Expect(clockOf(ctx, node.Storage.TS, other)).To(Equal(fresh))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
 				if err := w.Delete(ctx, data, false); err != nil {
@@ -234,7 +199,7 @@ var _ = Describe("Recorded clocks", func() {
 				}
 				return w.Delete(ctx, index, false)
 			})).To(Succeed())
-			Expect(clockOf(ctx, other)).To(Equal(cesium.ChannelKey(index)))
+			Expect(clockOf(ctx, node.Storage.TS, other)).To(Equal(index))
 		},
 	)
 })

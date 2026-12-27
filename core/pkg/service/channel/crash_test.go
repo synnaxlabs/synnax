@@ -825,34 +825,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 	)
 })
 
-// commitFrame writes fr from start with one writer on clock, commits it, and closes the
-// writer. Each key of fr gets the data type of its series.
-func commitFrame(
-	ctx context.Context,
-	db *cesium.DB,
-	clock cesium.ChannelKey,
-	start telem.TimeStamp,
-	fr cesium.Frame,
-) error {
-	types := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
-	for key, s := range fr.Entries() {
-		types[key] = s.DataType
-	}
-	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: fr.KeysSlice(),
-		Clock:    clock,
-		Start:    start,
-		Types:    types,
-	})
-	if err != nil {
-		return err
-	}
-	if _, _, err = w.Write(ctx, fr, nil); err == nil {
-		_, _, err = w.Commit(ctx, nil)
-	}
-	return errors.Join(err, w.Close(ctx))
-}
-
 // commitSamples writes two samples of key, 1s and 2s, on a clock that no channel has.
 func commitSamples(
 	ctx context.Context,

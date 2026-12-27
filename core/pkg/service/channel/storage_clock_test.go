@@ -23,14 +23,12 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -211,26 +209,6 @@ var _ = Describe("The end of a clock", func() {
 			return nil
 		})).To(Succeed())
 	}
-	drops := func(ctx context.Context) []channel.PendingDrop {
-		GinkgoHelper()
-		var found []channel.PendingDrop
-		Expect(
-			gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](), &found).
-				Exec(ctx, node.DB),
-		).To(Succeed())
-		return found
-	}
-	failed := func(ctx context.Context) []status.Status[any] {
-		GinkgoHelper()
-		var raised []status.Status[any]
-		Expect(
-			gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &raised).
-				Exec(ctx, node.DB),
-		).To(Succeed())
-		return lo.Filter(raised, func(st status.Status[any], _ int) bool {
-			return st.Message == "Failed to delete the data of deleted channels"
-		})
-	}
 
 	Describe("A delete of channels", func() {
 		It("Should keep the clock while a channel uses it, and delete it with the "+
@@ -266,37 +244,12 @@ var _ = Describe("The end of a clock", func() {
 			func(ctx SpecContext) {
 				ix := index
 				data := distchannel.NewKey(node.Identity.HostKey, 901)
-				w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{uint32(ix), uint32(data)},
-					Clock:    uint32(ix),
-					Types: cesiumtestutil.Types(
-						cesiumtestutil.Channel{
-							Key:      uint32(ix),
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesiumtestutil.Channel{
-							Key:      uint32(data),
-							Index:    uint32(ix),
-							DataType: telem.Float64T,
-						},
-					),
-					Start: telem.SecondTS,
-				}))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{uint32(ix), uint32(data)},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV(1.0, 2.0, 3.0),
-					},
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
+				writeTimed(ctx, node.Storage.TS, ix, data, telem.SecondTS)
 				drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{data}}
 				Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).
 					Set(ctx, &drop)).To(Succeed())
 				start(ctx)
-				Expect(drops(ctx)).To(BeEmpty())
+				Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
 				removed(data)
 				Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(ix)))
 				Expect(MustSucceed(node.Storage.TS.Read(
@@ -317,14 +270,14 @@ var _ = Describe("The end of a clock", func() {
 			corrupt[channel.RetiredClock](ctx, node.DB, clock)
 			deleteChannels(ctx, svc, b)
 			Eventually(failed).WithArguments(ctx).Should(HaveLen(1))
-			Expect(drops(ctx)).To(HaveLen(1))
+			Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
 			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(b)))
 			Expect(isClock()).To(BeTrue())
 			stop()
 			Expect(retired.Delete(ctx, clock)).To(Succeed())
 			start(ctx)
-			Expect(drops(ctx)).To(BeEmpty())
-			Expect(failed(ctx)).To(BeEmpty())
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+			Expect(failedDrops(ctx, node.DB)).To(BeEmpty())
 			removed(b)
 			ended()
 		})
@@ -363,14 +316,14 @@ var _ = Describe("The end of a clock", func() {
 			svc, stop := start(ctx)
 			deleteChannels(ctx, svc, a, b)
 			Eventually(failed).WithArguments(ctx).Should(HaveLen(1))
-			Expect(drops(ctx)).To(HaveLen(1))
+			Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
 			removed(a)
 			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(b)))
 			stop()
 			tsFS.SetOptions()
 			start(ctx)
-			Expect(drops(ctx)).To(BeEmpty())
-			Expect(failed(ctx)).To(BeEmpty())
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+			Expect(failedDrops(ctx, node.DB)).To(BeEmpty())
 			removed(a, b)
 			// The drop of a ended at the first start, so storage tries the removal of a
 			// again only at its next delete or its next Open. The clock waits for a.
@@ -393,10 +346,10 @@ var _ = Describe("The end of a clock", func() {
 			stopped := MustSucceed(channel.OpenService(ctx, cfg))
 			deleteChannels(ctx, stopped, a, b)
 			Expect(stopped.Close()).To(Succeed())
-			Expect(drops(ctx)).ToNot(BeEmpty())
+			Expect(pendingDrops(ctx, node.DB)).ToNot(BeEmpty())
 			Expect(isClock()).To(BeTrue())
 			start(ctx)
-			Expect(drops(ctx)).To(BeEmpty())
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
 			removed(a, b)
 			ended()
 		})

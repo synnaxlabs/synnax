@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"sync/atomic"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -61,11 +60,7 @@ func (c *deleteCases) observe(ctx context.Context, image *fault.FS) {
 	e := &crashEngine{fs: cp, removing: &atomic.Int32{}}
 	defer func() { Expect(e.Close(ctx)).To(Succeed()) }()
 	Expect(e.openKV(ctx, MustSucceed(cp.Sub("kv")))).To(Succeed())
-	var pending []channel.PendingDrop
-	Expect(gorp.BindValues(
-		gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](),
-		&pending,
-	).Exec(ctx, e.db)).To(Succeed())
+	pending := pendingDrops(ctx, e.db)
 	// The recovery under test reports an image that Cesium cannot open.
 	ts, err := openCrashCesium(
 		ctx,
