@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -90,25 +89,6 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			got = append(got, s.Unmarshal[int64]()...)
 		}
 		return got
-	}
-	writeIdx := func(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{breakIdx},
-			Clock:    breakIdx,
-			Start:    s * telem.SecondTS,
-			Types: testutil.Types(testutil.Channel{
-				Key:      breakIdx,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}),
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{breakIdx},
-			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// open opens db on fs and returns the errors that db sends to its error handler.
 	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, func() []error) {
@@ -259,7 +239,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			nil,
 		),
 		Entry("at a crash after a write to the index",
-			func(ctx context.Context, db *cesium.DB) { writeIdx(ctx, db, 30) },
+			func(ctx context.Context, db *cesium.DB) { breakWriteIdx(ctx, db, 30) },
 			[]cesium.ChannelKey{breakIdx},
 			[]int64{10, 11, 12, 30},
 			nil,
