@@ -19,7 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
+	gomegatypes "github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
@@ -518,7 +518,7 @@ func writeSamples(ctx context.Context, ts *cesium.DB, key channel.Key) channel.K
 }
 
 // liveKey matches a stored key of storage that is key and has no delete in progress.
-func liveKey(key channel.Key) types.GomegaMatcher {
+func liveKey(key channel.Key) gomegatypes.GomegaMatcher {
 	return SatisfyAll(HaveField("Key", uint32(key)), HaveField("Deleted", BeFalse()))
 }
 
