@@ -368,7 +368,9 @@ scan finds the second kind, but the Driver writes two fields of an OPC UA server
   Phase 54 removes it.
 - **A change of only the device file**: A stored task keeps its copy of the old channel
   until an apply writes the task again. So the plan gives a line to each task of a
-  device that it changes, and writes the task after the device.
+  device that it changes, and writes the task after the device. A Global device can
+  serve the tasks of projects. The plan lists each of those that the person can change,
+  and names the others in a warning.
 - **Shared connections**: A CAN bus, serial port, TCP server, UDP socket, WebSocket
   server, MQTT broker, or Kafka cluster is a connection that many units share. A task
   entry stands for one unit and holds its channels (`docs/agents/domain-model.md`), so
