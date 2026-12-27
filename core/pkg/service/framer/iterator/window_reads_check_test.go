@@ -49,10 +49,7 @@ var _ = Describe(
 				slow := createTurned(ctx, node, channelSvc, "table_slow", false)
 				storeTurns(ctx, node, in, 1, turns)
 				storeTurns(ctx, node, slow, 100, slowTurns)
-				var stored []float64
-				for _, t := range turns {
-					stored = append(stored, t.seconds...)
-				}
+				stored := storedSeconds(turns)
 				type sample struct {
 					at    float64
 					value float32
@@ -69,10 +66,7 @@ var _ = Describe(
 					}
 					return sum / n
 				}
-				var slowStored []float64
-				for _, t := range slowTurns {
-					slowStored = append(slowStored, t.seconds...)
-				}
+				slowStored := storedSeconds(slowTurns)
 				var onSlow []sample
 				for _, at := range slowStored {
 					last := -1
@@ -146,21 +140,23 @@ var _ = Describe(
 					names[ch.Key()], byKey[ch.Key()] = c.name, c
 					keys = append(keys, ch.Key())
 				}
-				tableReads{
-					svc: iteratorSvc, names: names, sets: readSets(keys, 4),
-					entry: entry, stride: windowReadStride,
-					want: func(
-						key channel.Key, r historyRead,
-						stamps []telem.TimeStamp, values []float32,
+				checkReads(
+					ctx, iteratorSvc, readSets(keys, 4), names, nil,
+					entry*windowReadStride/4, windowReadStride,
+					func(
+						key channel.Key,
+						r historyRead,
+						stamps []telem.TimeStamp,
+						values []float32,
 					) (wantStamps []telem.TimeStamp, wantValues []float32) {
-						c := byKey[key]
-						for _, s := range c.samples {
+						for _, s := range byKey[key].samples {
 							if s.at >= r.from && s.at < r.to {
 								wantStamps = append(wantStamps, secs(s.at))
 								wantValues = append(wantValues, s.value)
 							}
 						}
-						if c.value == nil {
+						value := byKey[key].value
+						if value == nil {
 							return wantStamps, wantValues
 						}
 						for i, s := range stored {
@@ -173,16 +169,16 @@ var _ = Describe(
 							if at < 0 && !last {
 								continue
 							}
-							want := c.value(s)
+							wantStamps = append(wantStamps, secs(s))
+							want := value(s)
 							if at >= 0 && math.Abs(float64(values[at]-want)) < 1e-3 {
 								want = values[at]
 							}
-							wantStamps = append(wantStamps, secs(s))
 							wantValues = append(wantValues, want)
 						}
 						return wantStamps, wantValues
 					},
-				}.expect(ctx)
+				)
 			},
 			Entry("of one session", SpecTimeout(time.Minute), 0,
 				[]readTurn{{0, span(1, 40)}},

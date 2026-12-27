@@ -130,10 +130,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				}
 				store(ctx, node, in, 1, turns)
 				store(ctx, node, slow, 100, slowTurns)
-				var stored []float64
-				for _, t := range turns {
-					stored = append(stored, t.seconds...)
-				}
+				stored := storedSeconds(turns)
 				held := func(s float32) float32 {
 					return 100 * (2*float32(int((s-0.5)/2)) + 0.5)
 				}
@@ -210,21 +207,24 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 						owns[ch.Key()] = compiler.OwnClock(ch.Key())
 					}
 				}
-				tableReads{
-					svc: iteratorSvc, names: names, owns: owns, sets: readSets(keys, 8),
-					entry: entry, stride: historyReadStride,
-					want: func(
-						key channel.Key, r historyRead, _ []telem.TimeStamp, _ []float32,
-					) (stamps []telem.TimeStamp, values []float32) {
+				checkReads(
+					ctx, iteratorSvc, readSets(keys, 8), names, owns,
+					entry*historyReadStride/4, historyReadStride,
+					func(
+						key channel.Key,
+						r historyRead,
+						_ []telem.TimeStamp,
+						_ []float32,
+					) (wantStamps []telem.TimeStamp, wantValues []float32) {
 						for _, s := range stored {
 							if s >= r.from && s < r.to {
-								stamps = append(stamps, secs(s))
-								values = append(values, byKey[key](float32(s)))
+								wantStamps = append(wantStamps, secs(s))
+								wantValues = append(wantValues, byKey[key](float32(s)))
 							}
 						}
-						return stamps, values
+						return wantStamps, wantValues
 					},
-				}.expect(ctx)
+				)
 			},
 			Entry("of one session", SpecTimeout(time.Minute), 0, false,
 				[]readTurn{{0, span(1, 40)}},
@@ -278,85 +278,6 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 	},
 )
 
-// tableReads are the reads of one entry of a table of history reads.
-type tableReads struct {
-	svc *iterator.Service
-	// names holds the name of each calculation, and owns the clock of each calculation
-	// that has a clock of its own.
-	names map[channel.Key]string
-	owns  map[channel.Key]channel.Key
-	sets  []channel.Keys
-	// stride takes one of this many reads, from a first one that entry picks.
-	entry, stride int
-	// want returns the samples that r has to give of key. It gets the ones that r gave.
-	want func(
-		key channel.Key, r historyRead, stamps []telem.TimeStamp, values []float32,
-	) ([]telem.TimeStamp, []float32)
-}
-
-// expect plays the reads, and expects the samples of want from each.
-func (t tableReads) expect(ctx SpecContext) {
-	GinkgoHelper()
-	var (
-		wrong []string
-		count int
-		next  = t.entry * t.stride / 4
-	)
-	for _, set := range t.sets {
-		label := make([]string, len(set))
-		for i, key := range set {
-			label[i] = t.names[key]
-		}
-		for _, r := range historyReads() {
-			if next++; next%t.stride != 0 {
-				continue
-			}
-			count++
-			fail := func(format string, args ...any) {
-				wrong = append(wrong, fmt.Sprintf(
-					"[%s] %v: %s",
-					strings.Join(label, " "), r, fmt.Sprintf(format, args...),
-				))
-			}
-			stamps, values, ok := readSet(ctx, t.svc, set, t.names, t.owns, r, fail)
-			if !ok {
-				continue
-			}
-			for _, key := range set {
-				wantStamps, wantValues := t.want(key, r, stamps[key], values[key])
-				if !slices.Equal(stamps[key], wantStamps) {
-					got := make([]float64, len(stamps[key]))
-					for i, stamp := range stamps[key] {
-						got[i] = float64(stamp) / float64(telem.Second)
-					}
-					fail(
-						"%s has %d stamps, not %d: %v",
-						t.names[key], len(got), len(wantStamps), got,
-					)
-				} else if !slices.Equal(values[key], wantValues) {
-					fail(
-						"%s has values %v, not %v",
-						t.names[key], values[key], wantValues,
-					)
-				}
-			}
-		}
-	}
-	AddReportEntry("reads", count)
-	Expect(count).To(BeNumerically(">", 15))
-	// The first two faults of each set of calculations.
-	var shown []string
-	seen := make(map[string]int)
-	for _, w := range wrong {
-		set, _, _ := strings.Cut(w, "]")
-		if seen[set]++; seen[set] <= 2 && len(shown) < 24 {
-			shown = append(shown, w)
-		}
-	}
-	Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
-		len(wrong), count, strings.Join(shown, "\n"))
-}
-
 // readSets returns the sets of keys that a table reads: each key alone, all of them in
 // two orders, and shuffles sets of two to four of them.
 func readSets(keys channel.Keys, shuffles int) []channel.Keys {
@@ -376,6 +297,100 @@ func readSets(keys channel.Keys, shuffles int) []channel.Keys {
 		sets = append(sets, set[:2+random.IntN(3)])
 	}
 	return sets
+}
+
+// storedSeconds returns each second of turns, in turn order.
+func storedSeconds(turns []readTurn) []float64 {
+	var seconds []float64
+	for _, t := range turns {
+		seconds = append(seconds, t.seconds...)
+	}
+	return seconds
+}
+
+// checkReads reads each of sets with one of each stride reads of historyReads, from
+// the read at next, and fails with the first faults of each set. names and owns are as
+// in readSet. want returns the stamps and values that key must have in the read r,
+// given the stamps and values that the read gave for it.
+func checkReads(
+	ctx SpecContext,
+	svc *iterator.Service,
+	sets []channel.Keys,
+	names map[channel.Key]string,
+	owns map[channel.Key]channel.Key,
+	next, stride int,
+	want func(
+		key channel.Key,
+		r historyRead,
+		stamps []telem.TimeStamp,
+		values []float32,
+	) ([]telem.TimeStamp, []float32),
+) {
+	GinkgoHelper()
+	var wrong []string
+	count := 0
+	for _, set := range sets {
+		label := make([]string, len(set))
+		for i, key := range set {
+			label[i] = names[key]
+		}
+		for _, r := range historyReads() {
+			if next++; next%stride != 0 {
+				continue
+			}
+			count++
+			fail := func(format string, args ...any) {
+				wrong = append(wrong, fmt.Sprintf(
+					"[%s] %v: %s",
+					strings.Join(label, " "),
+					r,
+					fmt.Sprintf(format, args...),
+				))
+			}
+			stamps, values, ok := readSet(ctx, svc, set, names, owns, r, fail)
+			if !ok {
+				continue
+			}
+			for _, key := range set {
+				wantStamps, wantValues := want(key, r, stamps[key], values[key])
+				if !slices.Equal(stamps[key], wantStamps) {
+					got := make([]float64, len(stamps[key]))
+					for i, t := range stamps[key] {
+						got[i] = float64(t) / float64(telem.Second)
+					}
+					fail(
+						"%s has %d stamps, not %d: %v",
+						names[key], len(got), len(wantStamps), got,
+					)
+				} else if !slices.Equal(values[key], wantValues) {
+					fail(
+						"%s has values %v, not %v",
+						names[key], values[key], wantValues,
+					)
+				}
+			}
+		}
+	}
+	expectNoFaults(wrong, count)
+}
+
+// expectNoFaults fails with the first faults in wrong of each set of calculations, and
+// when the table took too few of its count reads.
+func expectNoFaults(wrong []string, count int) {
+	GinkgoHelper()
+	AddReportEntry("reads", count)
+	Expect(count).To(BeNumerically(">", 15))
+	// The first two faults of each set of calculations.
+	var shown []string
+	seen := make(map[string]int)
+	for _, w := range wrong {
+		set, _, _ := strings.Cut(w, "]")
+		if seen[set]++; seen[set] <= 2 && len(shown) < 24 {
+			shown = append(shown, w)
+		}
+	}
+	Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
+		len(wrong), count, strings.Join(shown, "\n"))
 }
 
 // readSet reads the calculations of set with r and returns the stamps and the values

@@ -21,6 +21,7 @@ import (
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
@@ -95,6 +96,10 @@ type ServiceConfig[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	//
 	// [REQUIRED]
 	WriteDevice func(cfg PW) *uuid.UUID
+	// DeviceID returns the resource ID of the device with key.
+	//
+	// [REQUIRED]
+	DeviceID func(key uuid.UUID) resource.ID
 	// HashDevice writes to h how the Driver connects to the device with key, read
 	// through snap, so an edit to the connection changes the config hash of each task
 	// on the device. The Driver reads the device only when it configures the task. key
@@ -176,6 +181,7 @@ func (c ServiceConfig[R, W, PR, PW]) Override(
 	c.Targets = override.Nil(c.Targets, other.Targets)
 	c.ReadDevice = override.Nil(c.ReadDevice, other.ReadDevice)
 	c.WriteDevice = override.Nil(c.WriteDevice, other.WriteDevice)
+	c.DeviceID = override.Nil(c.DeviceID, other.DeviceID)
 	c.HashDevice = override.Nil(c.HashDevice, other.HashDevice)
 	c.DeviceTables = override.Slice(c.DeviceTables, other.DeviceTables)
 	c.CheckRead = override.Nil(c.CheckRead, other.CheckRead)
@@ -202,6 +208,7 @@ func (c ServiceConfig[R, W, PR, PW]) Validate() error {
 	v.NotNil("targets", c.Targets)
 	v.NotNil("read_device", c.ReadDevice)
 	v.NotNil("write_device", c.WriteDevice)
+	v.NotNil("device_id", c.DeviceID)
 	v.NotNil("hash_device", c.HashDevice)
 	v.NotEmptySlice("device_tables", c.DeviceTables)
 	return v.Error()
@@ -290,6 +297,12 @@ func (s *Service[R, W, PR, PW]) readConfig(
 		HashedTables:     slices.Concat(icd.HashedTables(), cfg.DeviceTables),
 		ResolveEntry:     s.resolveRead,
 		ValidateEntry:    func(c PR) error { return c.Validate() },
+		Points: func(c PR) []config.Point {
+			return readPoints(
+				config.DeviceID(cfg.ReadDevice(c), cfg.DeviceID),
+				cfg.Entries(c),
+			)
+		},
 	}
 }
 
@@ -312,6 +325,12 @@ func (s *Service[R, W, PR, PW]) writeConfig(
 		HashedTables:     slices.Concat(icd.HashedTables(), cfg.DeviceTables),
 		ResolveEntry:     s.resolveWrite,
 		ValidateEntry:    func(c PW) error { return c.Validate() },
+		Points: func(c PW) []config.Point {
+			return writePoints(
+				config.DeviceID(cfg.WriteDevice(c), cfg.DeviceID),
+				cfg.Targets(c),
+			)
+		},
 	}
 }
 

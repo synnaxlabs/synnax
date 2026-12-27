@@ -72,6 +72,6 @@ describe("MQTT.Task Commands", () => {
     expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
     const created = await client.tasks.retrieve({ key: tab.resource.key });
     expect(created.type).toBe(MQTT.Task.EDGE_TYPE);
-    expect(created.name).toBe("Sparkplug edge node");
+    expect(created.name).toMatch(/^Sparkplug edge node/);
   });
 });

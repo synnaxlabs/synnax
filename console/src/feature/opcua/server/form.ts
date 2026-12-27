@@ -34,7 +34,7 @@ const path = deep.path<FormValues>();
 
 export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
-  name: "OPC UA server",
+  name: "",
   connection: {
     endpoint: "opc.tcp://",
     auth: { type: "anonymous" },

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -56,7 +57,7 @@ describe("live list order", () => {
       async (client, names) => {
         const rack = await client.racks.create({ name: `where-order-${id.create()}` });
         const master = await client.ethercat.masters.create({
-          name: "Bus",
+          name: uniqueName("Bus"),
           rack: rack.key,
           interface: `e${id.create()}`,
         });

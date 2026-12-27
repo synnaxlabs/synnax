@@ -16,9 +16,9 @@ import { Flux } from "@synnaxlabs/pluto";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
-import { AddButton, Section } from "@/feature/range/overview/Section";
 import { Tree } from "@/feature/range/tree";
 import { CSS } from "@/platform/css";
+import { RecordPage } from "@/platform/record-page";
 
 /**
  * A range that has run longer than a day, such as a campaign, holds many children, so
@@ -64,7 +64,7 @@ export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
   const [selected, setSelected] = useState<ranger.Key[]>([]);
   const tree = Tree.use({ roots: list.data, expanded, order });
   return (
-    <Section
+    <RecordPage.Section
       title="Child ranges"
       icon={<Icon.Range />}
       className={CSS.BE("range-overview", "children")}
@@ -76,7 +76,7 @@ export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
             layouts={CHILD_LAYOUTS}
           />
           {onCreate != null && (
-            <AddButton tooltip="Create child range" onClick={onCreate} />
+            <RecordPage.AddButton tooltip="Create child range" onClick={onCreate} />
           )}
         </>
       }
@@ -102,6 +102,6 @@ export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
           caretless={caretless}
         />
       </Select.Frame>
-    </Section>
+    </RecordPage.Section>
   );
 };
