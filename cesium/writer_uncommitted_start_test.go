@@ -77,6 +77,8 @@ var _ = Describe("Writer of data that opens before the stamps at its start", fun
 			)
 		}
 	}
+	// closeAll closes ws in order. The clock goes first: its close makes the stamps
+	// durable, which the close of the data needs.
 	closeAll := func(ctx SpecContext, ws ...*cesium.Writer) {
 		GinkgoHelper()
 		for _, w := range ws {
@@ -103,6 +105,7 @@ var _ = Describe("Writer of data that opens before the stamps at its start", fun
 		w := open(ctx, d, 10)
 		stamp(ctx, clock, 10, 11)
 		if !autoCommit {
+			// Until the clock commits, the samples have no stamps.
 			samples := telem.UnaryFrame(d, telem.NewSeriesV[int64](10, 11))
 			Expect(w.Write(ctx, samples, nil)).Error().
 				To(MatchError(index.ErrDiscontinuous))
