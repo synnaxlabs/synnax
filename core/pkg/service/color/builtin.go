@@ -37,8 +37,7 @@ type shipped struct {
 // series holds the series colors in order. The order names each color ("Series 1"), and
 // files name a color by it, so it never changes. Each value has 3:1 contrast on the
 // canvas of its theme. Under each color vision deficiency, the first eight stay at
-// least
-// 0.05 apart in OKLab.
+// least 0.05 apart in OKLab.
 var series = [...]shipped{
 	{uuid.MustParse("3f00d0f0-26ed-418f-8bf4-1d264a0a55f1"), 0xDC136CFF, 0xDC136CFF},
 	{uuid.MustParse("c9972ff4-924f-44a0-80d8-c3997017fa17"), 0x099BE9FF, 0x20A4F3FF},

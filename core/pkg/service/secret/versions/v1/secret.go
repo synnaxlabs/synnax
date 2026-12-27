@@ -11,21 +11,21 @@ package v1
 
 // ExportBody implements imex.BodyExporter. The fields of a union are in its variant, so
 // the body is the variant with its source.
-func (u Secret) ExportBody() any {
+func (s Secret) ExportBody() any {
 	type source struct {
 		Source Source `json:"source"`
 	}
-	switch v := u.Variant.(type) {
+	switch v := s.Variant.(type) {
 	case StoredSecret:
 		return struct {
 			source
 			StoredSecret
-		}{source: source{Source: u.Source()}, StoredSecret: v}
+		}{Source: s.Source(), StoredSecret: v}
 	case FileSecret:
 		return struct {
 			source
 			FileSecret
-		}{source: source{Source: u.Source()}, FileSecret: v}
+		}{Source: s.Source(), FileSecret: v}
 	}
 	return nil
 }

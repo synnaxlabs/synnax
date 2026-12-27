@@ -534,7 +534,7 @@ var _ = Describe("Tree", func() {
 	It("Should change nothing when the files of a Core go back to it", func(
 		ctx SpecContext,
 	) {
-		proj := c.createProject(ctx, "Fridge")
+		proj := c.createProject(ctx, "Stand 3")
 		fill(ctx, proj)
 		before := c.stored(ctx)
 		for _, typ := range sharedTypes {
@@ -676,15 +676,14 @@ var _ = Describe("Tree", func() {
 				return c.RBAC.Role.NewWriter(tx, false).
 					Create(ctx, &role.Role{Name: "Shift lead"})
 			})
-			_, err := session.PlanImport(
+			Expect(session.PlanImport(
 				ctx, c.ImEx, c.Channel, c.Resource, c.db, session.File{
 					Text: `{"version":2,"type":"policy","name":"Read",` +
 						`"role":"Shift lead","actions":["retrieve"],` +
 						`"objects":[` + object + `]}`,
 					Tree: true,
 				}, impact.PlanOptions{},
-			)
-			Expect(err).To(SatisfyAll(
+			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(message)),
 			))
