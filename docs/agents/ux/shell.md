@@ -128,6 +128,8 @@
   project. The items show only when each selected item sits at the top level.
 - A move goes through the change dialog (`confirms.md`). One that breaks a link does not
   happen, and the dialog says "A global record can use only global records."
+- A channel or folder made in the Console with no folder picked goes at the top of the
+  open project. One made in a folder goes in the folder's tier.
 - The search covers the open project and Global. While it is open, the results fill the
   toolbar and the section hides.
 - One tree with a project folder and a Global folder at its top was rejected.

@@ -66,6 +66,7 @@ in the [write](/reference/client/write-data).
    [command palette](/reference/get-started/ui-overview#search-and-command-palette).
 2. Enter a name.
 3. To put the channel in a folder, select the folder under **Folder**, or create one.
+   With no folder, the channel goes at the top level of the open project.
 4. Keep **Data** selected, then select the data type.
 5. To say what the channel holds, type it under **Description**.
 6. Click **Create**. To keep the dialog open for the next channel, turn on **Create
@@ -133,9 +134,10 @@ Use this option to run the same script many times.
 
 ### In a project
 
-A new channel is global unless you put it in a project. Pass the key of the project, or
-the key of a group in that project. Two projects can hold channels with the same name,
-but a project cannot use a name that is at the top level of Global. See
+The Console creates a channel in the open project, or in the project of its folder. A
+channel that a script creates is global unless you put it in a project. Pass the key of
+the project, or the key of a group in that project. Two projects can hold channels with
+the same name, but a project cannot use a name that is at the top level of Global. See
 [channels in a project](/reference/channels#channels-in-a-project).
 
 <Client.Tabs

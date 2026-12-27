@@ -25,27 +25,32 @@ import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 
 const path = Channel.formPath;
 
 type Kind = "data" | "virtual";
 
 export interface CreateParams {
-  /** The folder that the new channel sits in. Absent, it sits at the top. */
+  /**
+   * The folder that the new channel sits in. Absent, it sits at the top of the open
+   * project.
+   */
   group?: group.Key;
 }
 
 const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
   const [createMore, setCreateMore] = useState(false);
   const { capture } = Analytics.use();
+  const project = Session.Project.useSelectOptionalSelected();
+  const initialValues = { ...Channel.ZERO_FORM_VALUES, project };
   const { form, variant, save } = Channel.useForm({
     query: null,
-    initialValues: { ...Channel.ZERO_FORM_VALUES, group },
+    initialValues: { ...initialValues, group },
     afterSave: ({ reset, get }) => {
       capture("channel_created", { calculated: false });
       // The next channel goes into the same folder.
-      if (createMore)
-        reset({ ...Channel.ZERO_FORM_VALUES, group: get(path.group).value });
+      if (createMore) reset({ ...initialValues, group: get(path.group).value });
       else close();
     },
   });
@@ -94,7 +99,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
           </Flex.Box>
           <Form.Field path={path.group} label="Folder">
             {({ value, onChange }) => (
-              <FolderSelect value={value} onChange={onChange} />
+              <FolderSelect value={value} onChange={onChange} tier={project ?? null} />
             )}
           </Form.Field>
           <DescriptionField />

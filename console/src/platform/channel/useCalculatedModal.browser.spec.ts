@@ -12,6 +12,7 @@ import {
   type channel,
   DataType,
   type group,
+  type project,
   query,
   type Synnax,
 } from "@synnaxlabs/client";
@@ -36,6 +37,7 @@ import {
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import { getInputItem, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
@@ -53,10 +55,12 @@ const expressionOf = async (
 const openModal = async (
   params?: Channel.CalculatedModalParams,
   analytics?: Analytics.Sink,
+  open?: project.Project,
 ): Promise<ModalOpenerHandle<void>> => {
   const handle = await renderModalOpener(Channel.useCalculatedModal, [params ?? {}], {
     client,
     analytics,
+    preloadedState: open == null ? undefined : { project: createActiveState(open) },
   });
   await screen.findByPlaceholderText("Channel name");
   // The expression editor suspends until Monaco loads, and Monaco draws its text layer
@@ -471,6 +475,46 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect((await client.channels.retrieve(ch.key)).name).toBe(next);
       expect(await expressionOf(client, ch.key)).toBe("return 2 + 1");
+    });
+  });
+
+  describe("projects", () => {
+    const createOpen = async (): Promise<project.Project> =>
+      await client.projects.create({ name: uniqueName("open") });
+
+    const create = async (name: string): Promise<channel.Channel> => {
+      typeName(name);
+      await typeExpression("return 1");
+      await pressCreate();
+      return await waitFor(async () => {
+        const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+        if (ch == null) throw new Error("the channel does not exist yet");
+        return ch;
+      });
+    };
+
+    it("should open the expression at the open project and create the channel at the top of it", async () => {
+      const open = await createOpen();
+      await openModal({}, undefined, open);
+      await waitFor(() =>
+        expect(getExpressionEditorURI()).toMatch(
+          new RegExp(`^arc://block/project:${open.key}/[^/#]+#`),
+        ),
+      );
+      const ch = await create(uniqueName("calc_open"));
+      expect(ch.project).toBe(open.key);
+      expect(ch.group).toBeUndefined();
+    });
+
+    it("should create a Global channel in a Global folder while a project is open", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await openModal({ group: folder.key }, undefined, await createOpen());
+      const ch = await create(uniqueName("calc_global"));
+      expect(ch.group).toBe(folder.key);
+      expect(ch.project).toBeUndefined();
     });
   });
 

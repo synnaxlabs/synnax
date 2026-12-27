@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/freighter/recovery"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
@@ -134,6 +136,20 @@ var _ = Describe("NewErrorCodec", func() {
 			Data: "write overlaps with existing data in database",
 		}),
 	)
+	It("Should encode a link between two owners as a crossed link", func() {
+		pld := codec.Encode(gorp.OwnerError{Links: []gorp.CrossedLink{{
+			Holder:      gorp.Target{Table: "arc", Key: "1"},
+			Target:      gorp.Target{Table: "channel", Key: "2"},
+			TargetOwner: gorp.Target{Table: "project", Key: "3"},
+			Reference:   "source",
+		}}}, false)
+		Expect(pld).To(Equal(errors.Payload{
+			Type: "sy.validation.crossed_link",
+			Data: "arc 1 has no owner and cannot reference channel 2 of project 3 " +
+				"through source",
+		}))
+		MustBeOK(errors.AsType[gorp.OwnerError](codec.Decode(pld)))
+	})
 	It(
 		"Should encode a refused writer subject of one channel as subject taken",
 		func() {

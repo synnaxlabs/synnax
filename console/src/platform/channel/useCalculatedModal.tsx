@@ -14,6 +14,7 @@ import {
   DataType,
   group,
   impact,
+  project,
   type resource,
   status,
   TimeSpan,
@@ -40,12 +41,16 @@ import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 
 const path = Channel.calculatedFormPath;
 
 export interface CalculatedModalParams {
   channelKey?: channel.Key;
-  /** The folder that a new channel sits in. Absent, it sits at the top. */
+  /**
+   * The folder that a new channel sits in. Absent, it sits at the top of the open
+   * project.
+   */
   group?: group.Key;
 }
 
@@ -105,9 +110,11 @@ const ExpressionEditor = ({
 const editorResource = (
   channelKey?: channel.Key,
   folder?: group.Key | null,
+  open?: project.Key,
 ): resource.ID | undefined => {
   if (primitive.isNonZero(channelKey)) return channel.resourceID(channelKey);
-  return folder == null ? undefined : group.resourceID(folder);
+  if (folder != null) return group.resourceID(folder);
+  return open == null ? undefined : project.resourceID(open);
 };
 
 const Calculated = ({
@@ -121,6 +128,8 @@ const Calculated = ({
   const client = Synnax.use();
   const planRename = Impact.useDialog();
   const handleError = Status.useErrorHandler();
+  const open = Session.Project.useSelectOptionalSelected();
+  const initialValues = { ...Channel.ZERO_CALCULATED_FORM_VALUES, project: open };
   const {
     form,
     variant,
@@ -129,7 +138,7 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group: initialFolder },
+    initialValues: { ...initialValues, group: initialFolder },
     afterSave: ({ reset, get }) => {
       // handleSave closes the editor of an edit, which can wait for a rename to apply.
       if (isEdit) return;
@@ -139,7 +148,7 @@ const Calculated = ({
         return;
       }
       // The next channel goes into the same folder.
-      reset({ ...Channel.ZERO_CALCULATED_FORM_VALUES, group: get(path.group).value });
+      reset({ ...initialValues, group: get(path.group).value });
       nameRef.current?.focus();
     },
   });
@@ -151,7 +160,7 @@ const Calculated = ({
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
   const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
-  const resource = editorResource(channelKey, folder);
+  const resource = editorResource(channelKey, folder, open);
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
@@ -190,7 +199,7 @@ const Calculated = ({
           {!isEdit && (
             <Form.Field path={path.group} label="Folder">
               {({ value, onChange }) => (
-                <FolderSelect value={value} onChange={onChange} />
+                <FolderSelect value={value} onChange={onChange} tier={open ?? null} />
               )}
             </Form.Field>
           )}

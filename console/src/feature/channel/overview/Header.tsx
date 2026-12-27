@@ -200,6 +200,7 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
     <div className={CSS.BE("channel-overview", "folder-select")}>
       <Channel.FolderSelect
         value={ch.group ?? undefined}
+        tier={ch.project ?? null}
         onChange={(next) =>
           handleError(async () => {
             await client?.channels.setGroup([ch.key], next ?? null);
