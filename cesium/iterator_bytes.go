@@ -68,9 +68,21 @@ func (i *Iterator) cutToBytes(
 // their own. A sample counts for at least the size of its stamp, so the stamps of the
 // chunk stay within the same limit.
 func (i *Iterator) shareAuto() int64 {
+	// The lookups for the channels with no sample cost time, so they run only when the
+	// share of all channels would cut a chunk.
+	n := i.shareFixed(false)
+	if len(i.internal) == 0 || n >= i.internal[0].AutoChunkSize {
+		return n
+	}
+	return i.shareFixed(true)
+}
+
+// shareFixed returns the share of shareAuto over all channels, or over those with a
+// sample to read when skip is set.
+func (i *Iterator) shareFixed(skip bool) int64 {
 	size, row := i.chunkBytes, telem.Size(0)
 	for j, u := range i.internal {
-		if i.view.Skips(j) {
+		if skip && i.view.Skips(j) {
 			continue
 		}
 		if i.isVariable(j) {
