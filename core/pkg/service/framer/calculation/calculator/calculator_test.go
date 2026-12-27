@@ -2872,12 +2872,13 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + 1", base[0].Name),
-			}, graph)
-			Expect(calc).ToNot(BeNil())
-			// The first time key of a graph is the largest key below those of a node.
-			c, err := calculator.Open(ctx, graph, calculator.Config{
-				Module: compiler.Module{Clock: 1<<20 - 1},
 			})
+			mod := calc.Module()
+			mod.Clock = clocks[0]
+			MustOpenContext(calculator.Open(ctx, calculator.Config{Module: mod}, graph))
+			// The first time key of a graph is the largest key below those of a node.
+			mod.Clock, mod.Primary = 1<<20-1, 0
+			c, err := calculator.Open(ctx, calculator.Config{Module: mod}, graph)
 			Expect(err).To(MatchError(ContainSubstring("time key 1048575 is in use")))
 			Expect(c).To(BeNil())
 		})
