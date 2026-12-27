@@ -126,16 +126,6 @@ var unreachedTypes = set.New(
 	resource.TypeArc,
 )
 
-// sharedTypes are the types of the shared items, such as named colors. A bundle leaves
-// out the ones that the project holds: an import creates only folders of views, which
-// cannot hold them.
-var sharedTypes = set.New(
-	resource.TypeColor,
-	resource.TypeEnumeration,
-	resource.TypeICD,
-	resource.TypeSchematicSymbol,
-)
-
 // Export serializes the project identified by key, as snap holds it, and the groups and
 // visualizations it holds as a bundle: one envelope per member document and panel,
 // group children as directories, and a manifest naming the project at the root. It also
@@ -145,13 +135,13 @@ var sharedTypes = set.New(
 // or the raw key of a channel that readable refuses or that sits in a group that
 // readable refuses.
 //
-// A child that is a shared item, or that is not a panel, a group, or a type the leaf
-// registry exports, is skipped, along with every panel tab that references it. The
-// tasks and Arcs a panel's tabs reference export into the panel's directory, since the
-// walk never reaches them otherwise. A group with no exported descendants is dropped.
-// Two members of one directory that resolve to one filename, or a member claiming a
-// reserved root filename, keep distinct names through a numeric suffix. It returns
-// query.ErrNotFound if no project has key.
+// A child that is a shared item or a device, or that is not a panel, a group, or a type
+// the leaf registry exports, is skipped, along with every panel tab that references it.
+// The tasks and Arcs a panel's tabs reference export into the panel's directory, since
+// the walk never reaches them otherwise. A group with no exported descendants is
+// dropped. Two members of one directory that resolve to one filename, or a member
+// claiming a reserved root filename, keep distinct names through a numeric suffix. It
+// returns query.ErrNotFound if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -282,7 +272,8 @@ func (w *bundleWalk) directory(
 			if err := w.panel(ctx, child, prefix, claims); err != nil {
 				return err
 			}
-		case !sharedTypes.Contains(child.ID.Type) &&
+		// An import creates only folders of views, which hold no shared item or device.
+		case group.InProject(child.ID.Type) &&
 			w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
 			file, err := claims.File(child.Name, w.ext)
 			if err != nil {

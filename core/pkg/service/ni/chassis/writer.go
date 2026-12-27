@@ -167,6 +167,28 @@ func (w Writer) Update(
 	return nil
 }
 
+// replace stores c, read from a file, over the chassis that id names, and fills c with
+// the stored chassis. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, c *Chassis) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.Update(ctx, key, func(Chassis) (Chassis, error) {
+		return *c, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Chassis](key)), c).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Chassis: *c}))
+	return nil
+}
+
 // Delete removes the chassis stored under keys with their modules and statuses. Delete
 // is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {

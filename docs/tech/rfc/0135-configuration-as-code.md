@@ -139,8 +139,8 @@ projects/stand_3/panels/operations.json
   (`schemas/synnax/lineplot.oracle:254`) or the status of a PagerDuty alert
   (`schemas/synnax/pagerduty.oracle:23`). Export leaves a marked field out, and apply
   keeps the record's value, so it never shows as a change or a conflict. The plan lists
-  each marked link that a new record starts without. Wiring is never marked, even where
-  a deploy wrote it, as on a CAN bus (`schemas/synnax/can_bus.oracle:184-195`). The mark
+  each marked link that a new record starts without. Wiring is marked only on a shared
+  connection, such as a CAN bus, since the files of its tasks hold it (§4.3). The mark
   is NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the
   wire.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
@@ -319,14 +319,16 @@ of the project that it leaves, so a move keeps them.
 
 A device file holds the fields that people set (§4.0). Devices come in two kinds:
 
-| Kind                | Types                                                                              | In the file                                                                                                            | Only in the Core                                                                                            |
-| ------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                          | Name, identifier, folder if the type has one, wiring, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, the port list of a scan, and all else that a scan reads |
-| Set up by a person  | CAN bus, HTTP, Kafka, Modbus, MQTT, OPC UA, serial port, Sift, TCP, UDP, WebSocket | Name, folder if the type has one, wiring, and the connection, with each secret and certificate by name                 | Rack, and the server trust of an OPC UA server                                                              |
+| Kind                | Types                                                                                                  | In the file                                                                                                               | Only in the Core                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                                              | Name, identifier, wiring, the model of a LabJack device, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, any other model, resource name, alias, chassis, the port list of a scan, and all else that a scan reads |
+| Set up by a person  | CAN bus, HTTP, Kafka, Logix, Modbus, MQTT, OPC UA, RTSP camera, serial port, Sift, TCP, UDP, WebSocket | Name, wiring, and the connection, with each secret and certificate by name                                                | Rack, and the server trust of an OPC UA server                                                                        |
 
 The Driver keeps the first kind in step with its scans, and writes only the fields in
-the last column (`driver/common/sync.h:86-91`). No scan finds the second kind, but the
-Driver writes two fields of an OPC UA server:
+the last column (`driver/common/sync.h:86-91`). The path of a file holds the device's
+folder, not the file. The file of a LabJack device holds the model, since the model
+selects the ports. An apply refuses it for a device of another model and names both. No
+scan finds the second kind, but the Driver writes two fields of an OPC UA server:
 
 - **Server trust**: With `first_use`, the Driver pins the first certificate that the
   server shows (`schemas/synnax/opcua_server.oracle:82-96`). The pin is this Core's own
@@ -343,8 +345,7 @@ Driver writes two fields of an OPC UA server:
 ```json
 // projects/stand_3/devices/mod1.json
 { "type": "ni_device", "name": "Mod1", "identifier": "S3M1",
-  "analog_input": { "index": "pressure.time",
-    "channels": { "0": "pressure.pt_01", "1": "pressure.pt_02" } } }
+  "analog_input": { "channels": { "0": "pressure.pt_01", "1": "pressure.pt_02" } } }
 
 // projects/stand_3/tasks/daq_analog_read.json, one entry
 { "type": "ai_voltage", "key": "ai_0", "device": "Mod1", "port": 0,
@@ -356,16 +357,25 @@ Driver writes two fields of an OPC UA server:
   a channel path (RFC 0081 port maps). A task entry names the device and the port, and
   how to sample it. Apply fills the task config's `channel` field from the device. The
   config keeps that copy until a follow-up to RFC 0120 Phase 54 removes it.
-- **Missing channels**: Wiring that names a path that no channel file and no record
-  defines creates the channel at that path on apply. The create step that RFC 0120 Phase
-  54 adds at task save gives its data type, and the path takes the place of the name and
-  folder that the step proposes. A task entry for a port with no wiring gets a channel
-  from the same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item
-  3). The next export writes each one into its folder file and into the device's wiring.
-  The plan lists each new channel, so a typing mistake shows before the apply.
-  Stored-data principle 11.3 fails on an unknown path instead. This is a departure, so
-  that a person can wire new hardware in one file. When the device is global, its new
-  channel and wiring are global changes, so a project apply names them and stops (§4.4).
+- **Shared connections**: A CAN bus, serial port, TCP server, UDP socket, WebSocket
+  server, MQTT broker, or Kafka cluster is a connection that many units share. A task
+  entry stands for one unit and holds its channels (`docs/agents/domain-model.md`), so
+  the task file holds their paths. The device keeps the channels of its last deployed
+  tasks, keyed by the keys of their entries, and its file leaves them out.
+- **Binding keys**: The key of a binding of an OPC UA server or a Logix controller is
+  its channel's key, so the file leaves it out. The file of an HTTP server, a Modbus
+  server, or an RTSP camera keeps it, as each part of a record does (§4.0).
+- **Missing channels**: An apply refuses wiring that names a path that no channel file
+  and no record defines, and the error names the path (stored-data principle 11.3). Once
+  RFC 0120 Phase 54 lands, the apply creates the channel at that path instead, so that a
+  person can wire new hardware in one file. That departs from the principle, so the plan
+  lists each new channel, and a typing mistake shows before the apply. The create step
+  that Phase 54 adds at task save gives the data type, and the path takes the place of
+  the name and folder that the step proposes. A task entry for a port with no wiring
+  gets a channel from the same step, in a folder at the root of the device's owner (RFC
+  0120 §4.9 item 3). The next export writes each one into its folder file and into the
+  device's wiring. When the device is global, its new channel and wiring are global
+  changes, so a project apply names them and stops (§4.4).
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
@@ -569,9 +579,11 @@ client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the ma
 project. Phase 12 also writes calculations and `folder.json`, and Phase 15 writes
 `project.json` and `synnax.json`.
 
-Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the
-root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here
-passes the device's project to it. If Phase 7 lands first, Phase 54 does.
+Phase 13 does not wait for RFC 0120 Phase 54, which makes a task's channels in a folder
+at the root of the device's owner (RFC 0120 §4.9 item 3). Until Phase 54 lands, an apply
+refuses a path with no channel, and the change that creates the channel comes after it
+(§4.3). If Phase 54 lands first, Phase 7 here passes the device's project to it. If
+Phase 7 lands first, Phase 54 does.
 
 Compatibility: the new `project` fields are optional, so stored records upgrade as
 global records. Phases 8 and 10 migrate the names that break the rules of §4.2 at Core

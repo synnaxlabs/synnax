@@ -51,7 +51,9 @@ func (p MovePayload) Handle(d Device) (Device, error) {
 // is invalid, changes the model, carries ports for another model, gives a pin two
 // roles, or maps a Mux80 port or address line against the Mux80 state.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.update(ctx, key, acts); err != nil {
+	if err := w.update(ctx, key, func(d Device) (Device, error) {
+		return Reduce(d, acts...)
+	}); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)

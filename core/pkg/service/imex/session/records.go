@@ -97,7 +97,11 @@ func (r record) folder() resource.ID {
 	return r.folders[len(r.folders)-1].ID
 }
 
+// path returns the path that names the record in a file.
 func (r record) path() string {
+	if isDevice(r.ID.Type) {
+		return r.Name
+	}
 	names := make([]string, 0, len(r.folders)+1)
 	for _, f := range r.folders {
 		names = append(names, f.Name)
@@ -106,7 +110,9 @@ func (r record) path() string {
 }
 
 // at returns the record of type t with name in folder and in the project of the files.
-// ok is false when there is none. The record may be one that no path may name.
+// A device can be in any folder. ok is false when there is none. The record may be one
+// that
+// no path may name.
 func (r *records) at(
 	t resource.Type,
 	folder resource.ID,
@@ -117,7 +123,8 @@ func (r *records) at(
 		return resource.ID{}, false, err
 	}
 	for _, rec := range all {
-		if rec.Name == name && rec.project == r.project && rec.folder() == folder {
+		if rec.Name == name && rec.project == r.project &&
+			(isDevice(t) || rec.folder() == folder) {
 			return rec.ID, true, nil
 		}
 	}

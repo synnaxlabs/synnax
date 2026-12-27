@@ -97,13 +97,29 @@ func (w Writer) Create(ctx context.Context, e *Environment) error {
 // query.ErrNotFound when no environment is stored under key, and a validation error
 // when an action is a create or fails, or when the result fails the checks of Create.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if err := w.update(ctx, key, func(e Environment) (Environment, error) {
+		return Reduce(e, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// update applies change to the environment stored under key. A rename or rack move
+// updates the status.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Environment) (Environment, error),
+) error {
 	var prev, next Environment
 	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Environment](key)).
 		ChangeErr(func(_ gorp.Context, e *Environment) (*Environment, error) {
 			prev = *e
-			updated, err := Reduce(*e, acts...)
+			updated, err := change(*e)
 			if err != nil {
 				return nil, err
 			}
@@ -137,7 +153,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return err
 		}
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil
 }
 
@@ -189,6 +204,28 @@ func (w Writer) setStatus(ctx context.Context, e Environment, reset bool) error 
 	st.Name = e.Name
 	st.Details.Rack = e.Rack
 	return w.status.Set(ctx, &st)
+}
+
+// replace stores e, read from a file, over the environment that id names, and fills e
+// with the stored environment. After the transaction commits, replace broadcasts a
+// create action that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, e *Environment) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(Environment) (Environment, error) {
+		return *e, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Environment](key)), e).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Environment: *e}))
+	return nil
 }
 
 // Delete removes the environments stored under keys with their statuses. Delete is

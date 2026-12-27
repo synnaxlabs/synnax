@@ -184,6 +184,28 @@ func (w Writer) update(
 	return nil
 }
 
+// replace stores c, read from a file, over the cluster that id names, and fills c with
+// the stored cluster. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, c *Cluster) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(Cluster) (Cluster, error) {
+		return *c, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Cluster](key)), c).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Cluster: *c}))
+	return nil
+}
+
 // Delete removes the clusters stored under keys with their statuses. Delete is
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {

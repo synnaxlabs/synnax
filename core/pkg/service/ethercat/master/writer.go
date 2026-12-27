@@ -174,6 +174,28 @@ func (w Writer) update(
 	return nil
 }
 
+// replace stores m, read from a file, over the master that id names, and fills m with
+// the stored master. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, m *Master) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(Master) (Master, error) {
+		return *m, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Master](key)), m).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Master: *m}))
+	return nil
+}
+
 // Delete removes the masters stored under keys with their slaves and statuses. Delete
 // is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {

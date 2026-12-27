@@ -11,6 +11,8 @@ package service_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"math/rand/v2"
 	"uuid"
 
@@ -20,10 +22,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -41,13 +46,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/service/tcp/server"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/service/websocket/server"
 	"github.com/synnaxlabs/x/defaults"
+	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -72,6 +80,8 @@ type typedDevice interface {
 	inProject(ctx context.Context, snap gorp.Snapshot, p project.Key) (
 		[]resource.ID, error,
 	)
+	// stored returns the records of the devices that the projects filter matches.
+	stored(ctx context.Context, snap gorp.Snapshot, p project.Key) (any, error)
 }
 
 // deviceRecord is a stored device D with the key K.
@@ -133,13 +143,29 @@ func (d *deviceCalls[K, D, W, Q]) set(
 	)
 }
 
+func (d *deviceCalls[K, D, W, Q]) stored(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p project.Key,
+) (any, error) {
+	return d.records(ctx, snap, p)
+}
+
+func (d *deviceCalls[K, D, W, Q]) records(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p project.Key,
+) (records []D, err error) {
+	return records, d.query(p).Entries(&records).Exec(ctx, snap)
+}
+
 func (d *deviceCalls[K, D, W, Q]) inProject(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	p project.Key,
 ) ([]resource.ID, error) {
-	var records []D
-	if err := d.query(p).Entries(&records).Exec(ctx, snap); err != nil {
+	records, err := d.records(ctx, snap, p)
+	if err != nil {
 		return nil, err
 	}
 	ids := make([]resource.ID, len(records))
@@ -162,7 +188,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer = svclayer.Start(ctx, node)
 		// These types refuse a rack that does not run their integration.
 		r := rack.Rack{Name: "Fridge", Integrations: []rack.Integration{
 			rack.IntegrationKafka,
@@ -773,6 +799,132 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Expect(slaves).To(ContainElement(HaveField("Key", s.Key)))
 	})
 
+	nameOf := func(ctx SpecContext, snap gorp.Snapshot, id resource.ID) string {
+		GinkgoHelper()
+		return MustSucceed(layer.Resource.Names(ctx, snap, []resource.ID{id}))[0]
+	}
+
+	Describe("Files", func() {
+		// foundTypes are the types that only a scan makes.
+		foundTypes := set.New(
+			resource.TypeEtherCATMaster,
+			resource.TypeEtherCATSlave,
+			resource.TypeLabjackDevice,
+			resource.TypeNIChassis,
+			resource.TypeNIDevice,
+		)
+		// file returns the path and the text of the one file of the type t in p.
+		file := func(
+			ctx SpecContext, t resource.Type, p project.Key,
+		) (string, string) {
+			GinkgoHelper()
+			tree := session.NewTree(
+				ctx, layer.ImEx, layer.Channel, layer.Resource, db, nil, p.ResourceID(),
+			)
+			files := MustSucceed(tree.Files(t))
+			Expect(files).To(HaveLen(1))
+			return files[0].Path, string(MustSucceed(json.Marshal(files[0].Envelope)))
+		}
+		apply := func(ctx SpecContext, text string, p project.Key) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := session.ApplyImport(
+					ctx,
+					layer.ImEx,
+					layer.Channel,
+					layer.Resource,
+					tx,
+					session.File{
+						Text: text,
+						Tree: true,
+						Options: imex.ImportOptions{
+							Parent: p.ResourceID(), Rack: rk.ResourceID(),
+						},
+					},
+					impact.ApplyOptions{},
+				)
+				return err
+			})
+		}
+
+		DescribeTable("Should change nothing when the file of a device goes back",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				before := MustSucceed(d.stored(ctx, db, stand3))
+				at, text := file(ctx, id.Type, stand3)
+				Expect(
+					at,
+				).To(MatchRegexp(`^projects/[^/]+/devices/fridge [^/]+\.json$`))
+				Expect(apply(ctx, text, stand3)).To(Succeed())
+				Expect(d.stored(ctx, db, stand3)).To(Equal(before))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should add no file to the bundle of the project",
+			func(ctx SpecContext, d typedDevice) {
+				create(ctx, d, &stand3)
+				files, members := MustSucceed2(layer.Bundle.Export(
+					ctx,
+					db,
+					stand3,
+					xjson.Codec,
+					func(resource.ID) bool { return true },
+				))
+				Expect(files).To(SatisfyAll(HaveLen(1), HaveKey("manifest.json")))
+				Expect(members).To(BeEmpty())
+			},
+			everyType,
+		)
+
+		DescribeTable("Should send the stored device to each client after an apply",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				_, text := file(ctx, id.Type, stand3)
+				var ch channel.Channel
+				Expect(layer.Channel.NewRetrieve().
+					Where(channel.MatchNames("sy_"+string(id.Type)+"_action_set")).
+					Entry(&ch).
+					Exec(ctx, db)).To(Succeed())
+				streamer := svctestutil.OpenStreamer(ctx, layer.Framer, ch.Key())
+				Expect(apply(ctx, text, stand3)).To(Succeed())
+				batch := svctestutil.ReceiveJSON[struct {
+					Key     uuid.UUID        `json:"key"`
+					Actions []jsontext.Value `json:"actions"`
+				}](streamer)
+				Expect(batch.Key.String()).To(Equal(id.Key))
+				Expect(batch.Actions).To(HaveLen(1))
+				Expect(string(batch.Actions[0])).To(SatisfyAll(
+					ContainSubstring(`"type":"create"`),
+					ContainSubstring(`"name":"`+nameOf(ctx, db, id)+`"`),
+				))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should make a new device only for a type that a person sets up",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				_, text := file(ctx, id.Type, stand3)
+				if foundTypes.Contains(id.Type) {
+					Expect(apply(ctx, text, stand4)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(
+							ContainSubstring("a scan must find the device first"),
+						),
+					))
+					Expect(inProject(ctx, d, stand4)).To(BeEmpty())
+					return
+				}
+				Expect(apply(ctx, text, stand4)).To(Succeed())
+				Expect(inProject(ctx, d, stand4)).
+					To(ConsistOf(SatisfyAll(Not(Equal(id)), HaveField("Type", id.Type))))
+				_, copied := file(ctx, id.Type, stand4)
+				Expect(copied).To(Equal(text))
+			},
+			everyType,
+		)
+	})
+
 	Describe("Unique names", func() {
 		var (
 			tx   gorp.Tx
@@ -782,10 +934,6 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			tx = DeferClose(db.OpenTx())
 			name = "Fridge " + uuid.New().String()
 		})
-		nameOf := func(ctx SpecContext, id resource.ID) string {
-			GinkgoHelper()
-			return MustSucceed(layer.Resource.Names(ctx, tx, []resource.ID{id}))[0]
-		}
 		// taken matches the refusal of name, which a device holds at the place where.
 		taken := func(name, where string) OmegaMatcher {
 			return SatisfyAll(
@@ -825,7 +973,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				} {
 					n.device.renameIfTaken = true
 					id := MustSucceed(d.create(ctx, tx, n.device))
-					Expect(nameOf(ctx, id)).To(Equal(n.stored))
+					Expect(nameOf(ctx, tx, id)).To(Equal(n.stored))
 				}
 			},
 			everyType,

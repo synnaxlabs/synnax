@@ -322,16 +322,20 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	return nil
 }
 
-// update applies acts to the device stored under key and stores the result. A rename or
-// rack move updates the status, or writes a pending one when it is missing.
-func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
+// update applies change to the device stored under key and stores the result. A rename
+// or rack move updates the status, or writes a pending one when it is missing.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Device) (Device, error),
+) error {
 	var prev, next Device
 	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Device](key)).
 		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
 			prev = *d
-			updated, err := Reduce(*d, acts...)
+			updated, err := change(*d)
 			if err != nil {
 				return nil, err
 			}
@@ -372,6 +376,28 @@ func refuseModelChange(stored, next Model) error {
 	v := validate.New()
 	v.Ternaryf("model", next != stored, "cannot change from %s to %s", stored, next)
 	return v.Error()
+}
+
+// replace stores d, read from a file, over the device that id names, and fills d with
+// the stored device. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, d *Device) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(Device) (Device, error) {
+		return *d, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Device](key)), d).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Device: *d}))
+	return nil
 }
 
 // Delete removes the devices stored under keys with their statuses. Delete is

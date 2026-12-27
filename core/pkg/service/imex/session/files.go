@@ -25,26 +25,55 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
+// devicesFolder is the folder of a tree that holds the files of every type of device.
+// The
+// name of a device is unique among the devices of every type, so they can share one.
+const devicesFolder = "devices"
+
 // typeFolders are the folders of a tree that hold the files of each type.
 var typeFolders = map[resource.Type]string{
 	resource.TypeArc:             "arc",
+	resource.TypeCANBus:          devicesFolder,
 	resource.TypeCertificate:     "certificates",
 	resource.TypeColor:           "colors",
 	resource.TypeEnumeration:     "enumerations",
+	resource.TypeEtherCATMaster:  devicesFolder,
+	resource.TypeEtherCATSlave:   devicesFolder,
+	resource.TypeHTTPServer:      devicesFolder,
 	resource.TypeICD:             "icds",
+	resource.TypeKafkaCluster:    devicesFolder,
 	resource.TypeLabel:           "labels",
+	resource.TypeLabjackDevice:   devicesFolder,
 	resource.TypeLineplot:        "lineplots",
 	resource.TypeLog:             "logs",
+	resource.TypeLogixController: devicesFolder,
+	resource.TypeModbusServer:    devicesFolder,
+	resource.TypeMqttBroker:      devicesFolder,
+	resource.TypeNIChassis:       devicesFolder,
+	resource.TypeNIDevice:        devicesFolder,
+	resource.TypeOPCUAServer:     devicesFolder,
 	resource.TypePanel:           "panels",
 	resource.TypePolicy:          "policies",
 	resource.TypeRole:            "roles",
+	resource.TypeRTSPCamera:      devicesFolder,
 	resource.TypeSchematic:       "schematics",
 	resource.TypeSchematicSymbol: "symbols",
 	resource.TypeSecret:          "secrets",
+	resource.TypeSerialPort:      devicesFolder,
+	resource.TypeSiftEnvironment: devicesFolder,
 	resource.TypeTable:           "tables",
 	resource.TypeTask:            "tasks",
+	resource.TypeTCPServer:       devicesFolder,
+	resource.TypeUDPSocket:       devicesFolder,
 	resource.TypeVideo:           "videos",
+	resource.TypeWebsocketServer: devicesFolder,
 }
+
+// isDevice reports whether t is a type of device. The path of a device is its name
+// alone, wherever it sits, because the folders of devices stand below racks, and no
+// path
+// names a rack.
+func isDevice(t resource.Type) bool { return typeFolders[t] == devicesFolder }
 
 const (
 	// projectsFolder is the folder of a tree that holds a folder for each project.
@@ -118,7 +147,7 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	var files []TreeFile
+	tops := make(map[string]*folder)
 	for _, typ := range types {
 		name, ok := typeFolders[typ]
 		if !ok {
@@ -128,12 +157,19 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		top := new(folder)
+		top, ok := tops[name]
+		if !ok {
+			top = new(folder)
+			tops[name] = top
+		}
 		for _, rec := range all {
 			if rec.project == t.recs.project {
 				top.add(rec)
 			}
 		}
+	}
+	var files []TreeFile
+	for name, top := range tops {
 		written, err := t.write(path.Join(root, name), top)
 		if err != nil {
 			return nil, err

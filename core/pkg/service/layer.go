@@ -1626,6 +1626,30 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	ok(nil, xio.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
+	for _, ie := range []imex.ImportExporter{
+		l.CAN.Buses,
+		l.EtherCAT.Masters,
+		l.EtherCAT.Slaves,
+		l.HTTP.Servers,
+		l.Kafka.Clusters,
+		l.LabJack.Devices,
+		l.Logix.Controllers,
+		l.Modbus.Servers,
+		l.MQTT.Brokers,
+		l.NI.Chassis,
+		l.NI.Devices,
+		l.OPCUA.Servers,
+		l.RTSP.Cameras,
+		l.Serial.Ports,
+		l.Sift.Environments,
+		l.TCP.Servers,
+		l.UDP.Sockets,
+		l.WebSocket.Servers,
+	} {
+		if err = l.ImEx.RegisterImportExporter(ie); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if l.File, err = file.OpenService(ctx, file.ServiceConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
