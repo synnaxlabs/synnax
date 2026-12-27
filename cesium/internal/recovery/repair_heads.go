@@ -57,8 +57,8 @@ func (r *Recovery) repairHead(err error) (*state.Snapshot, []BadFile, error) {
 	if lostErr != nil || db == 0 {
 		return nil, nil, cmp.Or(lostErr, err)
 	}
-	if db != r.Held {
-		return nil, nil, identityError(db, r.Held)
+	if db != r.held {
+		return nil, nil, identityError(db, r.held)
 	}
 	gen, first, logs, lostErr := r.oldestLog(db)
 	if lostErr != nil || gen == 0 {
@@ -85,7 +85,7 @@ func (r *Recovery) repairHead(err error) (*state.Snapshot, []BadFile, error) {
 func (r *Recovery) lostHeads() ([]BadFile, bool, error) {
 	var bad []BadFile
 	for _, g := range r.Heads {
-		_, _, err := checkpoint.Read(r.FS, g)
+		_, _, err := checkpoint.Read(r.fs, g)
 		switch {
 		case err == nil:
 			return nil, false, nil
@@ -127,7 +127,7 @@ type partSegment struct {
 // partLimit returns one above the identity in the name of each part file of the root of
 // r. A crash in an earlier repair can leave a part that no head names.
 func (r *Recovery) partLimit() (uint64, error) {
-	infos, err := r.FS.List("")
+	infos, err := r.fs.List("")
 	if err != nil {
 		return 0, err
 	}
@@ -147,7 +147,7 @@ func (r *Recovery) partLimit() (uint64, error) {
 func (r *Recovery) loadParts(
 	db uint64,
 ) (map[uint64]partSegment, state.Limits, []BadFile, error) {
-	infos, err := r.FS.List("")
+	infos, err := r.fs.List("")
 	if err != nil {
 		return nil, state.Limits{}, nil, err
 	}
@@ -161,7 +161,7 @@ func (r *Recovery) loadParts(
 		if !ok || info.IsDir() {
 			continue
 		}
-		p, err := checkpoint.ReadPart(r.FS, id)
+		p, err := checkpoint.ReadPart(r.fs, id)
 		if errors.Is(err, place.ErrCorrupt) {
 			bad = append(bad, BadFile{File: info.Name(), Reason: err.Error()})
 			continue
@@ -483,7 +483,7 @@ func (r *Recovery) startIn(
 			sequence,
 		)
 	}
-	r.Gen, r.First, r.logHeader, r.Size = v.gen, s.sequence, h, v.size
+	r.Gen, r.First, r.logHeader, r.size = v.gen, s.sequence, h, v.size
 	return s, true, false, nil
 }
 

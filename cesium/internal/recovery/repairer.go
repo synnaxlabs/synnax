@@ -118,16 +118,11 @@ func RepairRoot(
 // returns the repairer of its state, or nil for an unused root. When no head passes, it
 // rebuilds the state from the parts and the logs.
 func openRepair(cfg *RootConfig) (*repairer, error) {
-	r := &Recovery{
-		FS:       cfg.FS,
-		readOnly: true,
-		LogSize:  cfg.LogFileSize,
-		Held:     cfg.Identity,
-	}
-	old, err := r.List()
+	r, old, err := Open(cfg.FS, cfg.LogFileSize, cfg.Identity)
 	if err != nil {
 		return nil, err
 	}
+	r.readOnly = true
 	if old && len(r.Heads) == 0 {
 		return nil, errors.Wrap(
 			errors.ErrUnsupported,
@@ -522,7 +517,7 @@ func (r *Recovery) lostOf(bf BadFrame, off, at int64) ([]RepairRecord, error) {
 	sequence := bf.FirstSequence
 	if ok {
 		for range count {
-			records, n, err := decodeEntry(&r.Dec, entries)
+			records, n, err := decodeEntry(&r.dec, entries)
 			if err != nil || sequence > bf.LastSequence {
 				break
 			}

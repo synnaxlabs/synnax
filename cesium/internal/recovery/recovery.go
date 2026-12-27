@@ -64,7 +64,7 @@ type RootConfig struct {
 // Recovery reads a root on the pointer log: the newest head that passes its checks,
 // then every log entry after it, in log order.
 type Recovery struct {
-	FS xfs.FS
+	fs xfs.FS
 	// LogSize is the size of each new log file.
 	LogSize int64
 	// Heads and logs are the generations of the head and log files in the listing taken
@@ -73,8 +73,8 @@ type Recovery struct {
 	// DB is the identity of the database, and Head the header of the head in use.
 	DB   uint64
 	Head checkpoint.Header
-	// Held is the database identity that the caller holds, or 0 when it holds none.
-	Held uint64
+	// held is the database identity that the caller holds, or 0 when it holds none.
+	held uint64
 	// readOnly is true for a repair, whose head pick removes no incomplete head.
 	readOnly bool
 	// Parts are the parts that Head names. A replay of a Tombstone or a Check reads
@@ -87,32 +87,39 @@ type Recovery struct {
 	covered uint64
 	gaps    []gap
 	lost    []lostLog
-	// Gen is the generation of the newest log, Size the size of its file, and Fresh is
+	// Gen is the generation of the newest log, size the size of its file, and Fresh is
 	// true when it holds no header yet. logHeader is its header.
 	Gen       uint64
-	Size      int64
+	size      int64
 	Fresh     bool
 	logHeader log.Header
 	// First is the sequence of the first entry of the newest log, and Pos is where it
 	// goes on.
 	First uint64
 	Pos   log.Position
-	// Clean is true when the last valid frame is a clean mark.
-	Clean bool
+	// clean is true when the last valid frame is a clean mark.
+	clean bool
 	// preparing is true while the file of the next log can be cut short, and Switched
 	// once the next log is live, so that a retry of Restart goes on from there.
 	preparing, Switched bool
-	// Last is the last valid frame of the newest log and its offset, which recovery
+	// last is the last valid frame of the newest log and its offset, which Rewrite
 	// writes again. It is empty when that log holds no frame.
-	Last    []byte
+	last    []byte
 	lastOff int64
-	Dec     log.Decoder
+	dec     log.Decoder
 }
 
-// List sorts the head and log files of the root, and reports whether a channel
-// directory of the old layout exists.
-func (r *Recovery) List() (old bool, err error) {
-	infos, err := r.FS.List("")
+// Open lists the head and log files of the root of fs, and reports whether a channel
+// directory of the old layout exists. logSize is the size of each new log file, and
+// held the database identity that the caller holds, or 0 when it holds none.
+func Open(fs xfs.FS, logSize int64, held uint64) (r *Recovery, old bool, err error) {
+	r = &Recovery{fs: fs, LogSize: logSize, held: held}
+	old, err = r.list()
+	return r, old, err
+}
+
+func (r *Recovery) list() (old bool, err error) {
+	infos, err := r.fs.List("")
 	if err != nil {
 		return false, err
 	}
@@ -122,7 +129,7 @@ func (r *Recovery) List() (old bool, err error) {
 			if _, ok := names.ParseDir(name); !ok {
 				continue
 			}
-			if ok, err := r.FS.Exists(name + "/" + meta.File); err != nil {
+			if ok, err := r.fs.Exists(name + "/" + meta.File); err != nil {
 				return false, err
 			} else if ok {
 				old = true
@@ -159,7 +166,7 @@ func newest(gs []uint64) uint64 {
 func (r *Recovery) PickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.Heads) {
-		h, s, err := checkpoint.Read(r.FS, g)
+		h, s, err := checkpoint.Read(r.fs, g)
 		switch {
 		case errors.Is(err, checkpoint.ErrIncomplete):
 			incomplete = append(incomplete, g)
@@ -169,19 +176,19 @@ func (r *Recovery) PickHead() (*state.Snapshot, error) {
 		case err != nil:
 			return nil, err
 		}
-		if h.DB != r.Held {
-			return nil, identityError(h.DB, r.Held)
+		if h.DB != r.held {
+			return nil, identityError(h.DB, r.held)
 		}
 		if r.readOnly {
 			incomplete = nil
 		}
 		for _, gen := range incomplete {
-			if err := r.FS.Remove(checkpoint.Name(gen)); err != nil {
+			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
 				return nil, err
 			}
 		}
 		if len(incomplete) > 0 {
-			if err := r.FS.SyncDir(""); err != nil {
+			if err := r.fs.SyncDir(""); err != nil {
 				return nil, err
 			}
 		}
@@ -257,7 +264,7 @@ func (r *Recovery) unused(incomplete []uint64) (bool, error) {
 // DataFile returns the name of a file that only a running database makes, or no name
 // when the root holds none: a part, or a segment or check file of a channel directory.
 func (r *Recovery) DataFile() (string, error) {
-	infos, err := r.FS.List("")
+	infos, err := r.fs.List("")
 	if err != nil {
 		return "", err
 	}
@@ -272,7 +279,7 @@ func (r *Recovery) DataFile() (string, error) {
 		if _, ok := names.ParseDir(name); !ok {
 			continue
 		}
-		files, err := r.FS.List(name)
+		files, err := r.fs.List(name)
 		if err != nil {
 			return "", err
 		}
@@ -319,7 +326,7 @@ func (r *Recovery) zerosIn(v *logBytes, off int64) (bool, error) {
 func (r *Recovery) newestHead(skip ...error) (checkpoint.Header, bool, error) {
 	skip = append(skip, checkpoint.ErrIncomplete, place.ErrCorrupt)
 	for _, g := range slices.Backward(r.Heads) {
-		h, _, err := checkpoint.Read(r.FS, g)
+		h, _, err := checkpoint.Read(r.fs, g)
 		if err == nil {
 			return h, true, nil
 		}
@@ -332,8 +339,9 @@ func (r *Recovery) newestHead(skip ...error) (checkpoint.Header, bool, error) {
 
 // LogEmpty reports whether the log of generation holds no frame, from the identity in
 // its own header, since no head names one.
-func (r *Recovery) LogEmpty(generation uint64) (empty bool, err error) {
-	v, ok, err := r.openLog(generation, nil)
+func LogEmpty(fs xfs.FS, generation uint64) (empty bool, err error) {
+	r := &Recovery{fs: fs}
+	v, ok, err := r.openLog(generation)
 	if err != nil {
 		return false, err
 	}
@@ -414,8 +422,8 @@ func (r *Recovery) CheckLogs() error {
 	}
 	// An undo that stopped after it renamed the logs leaves the heads of another
 	// database, which PickHead would refuse.
-	if h.DB != r.Held {
-		return identityError(h.DB, r.Held)
+	if h.DB != r.held {
+		return identityError(h.DB, r.held)
 	}
 	if lost, err = r.lostLog(h.Generation, h.DB); err != nil || lost == 0 {
 		return err
@@ -476,10 +484,10 @@ type logBytes struct {
 // openLog opens the log file of generation. It returns false when no such file exists.
 func (r *Recovery) openLog(generation uint64) (*logBytes, bool, error) {
 	name := log.Name(generation)
-	if ok, err := r.FS.Exists(name); err != nil || !ok {
+	if ok, err := r.fs.Exists(name); err != nil || !ok {
 		return nil, false, err
 	}
-	f, err := r.FS.Open(name, os.O_RDONLY)
+	f, err := r.fs.Open(name, os.O_RDONLY)
 	if err != nil {
 		return nil, false, err
 	}
@@ -487,7 +495,7 @@ func (r *Recovery) openLog(generation uint64) (*logBytes, bool, error) {
 	if err != nil {
 		return nil, false, errors.Join(err, f.Close())
 	}
-	return &logBytes{fs: r.FS, gen: generation, size: info.Size(), file: f}, true, nil
+	return &logBytes{fs: r.fs, gen: generation, size: info.Size(), file: f}, true, nil
 }
 
 // again opens the file of v as a new window of the same size, for a second read.
@@ -571,7 +579,7 @@ func (v *logBytes) zerosFrom(off int64) (bool, error) {
 
 // reread reads n bytes at off of the log of generation again, into b.
 func (r *Recovery) reread(generation uint64, b []byte, off int64) error {
-	f, err := r.FS.Open(log.Name(generation), os.O_RDONLY)
+	f, err := r.fs.Open(log.Name(generation), os.O_RDONLY)
 	if err != nil {
 		return err
 	}
@@ -718,7 +726,7 @@ func (r *Recovery) openHead() (*logBytes, log.Header, uint32, bool, error) {
 
 // headOf checks the header of v, the log of the head.
 func (r *Recovery) headOf(v *logBytes) (log.Header, uint32, bool, error) {
-	r.Size = v.size
+	r.size = v.size
 	b, err := v.bytes(0, log.FramesStart)
 	if err != nil {
 		return log.Header{}, 0, false, err
@@ -862,9 +870,9 @@ func (r *Recovery) goesOn(
 			return 0, false, err
 		}
 		r.Gen++
-		r.First, r.logHeader, r.Size = h.Sequence, h, next.size
+		r.First, r.logHeader, r.size = h.Sequence, h, next.size
 		// The offset of last is in the log before, where its frame is durable.
-		r.Last = r.Last[:0]
+		r.last = r.last[:0]
 		return crc, true, nil
 	case passes:
 		return 0, false, errors.Wrapf(
@@ -916,8 +924,8 @@ func (r *Recovery) framesIn(
 			return 0, 0, 0, err
 		}
 		end = off + int64(f.Size())
-		r.Last, r.lastOff = append(r.Last[:0], b...), off
-		r.Clean = f.Count == 0 && f.Clean
+		r.last, r.lastOff = append(r.last[:0], b...), off
+		r.clean = f.Count == 0 && f.Clean
 		sequence, prev = f.Sequence+uint64(f.Count), f.CRC
 	}
 }
@@ -929,7 +937,7 @@ func (r *Recovery) entries(
 ) error {
 	b := f.Entries
 	for i := range uint64(f.Count) {
-		records, n, err := decodeEntry(&r.Dec, b)
+		records, n, err := decodeEntry(&r.dec, b)
 		if err != nil {
 			return err
 		}
@@ -1012,11 +1020,12 @@ func (r *Recovery) frameFrom(v *logBytes, from int64) (int64, log.Frame, bool, e
 // writes again, with the same bytes, the last valid frame and both header copies of the
 // newest log: a failed sync before the stop may have left them only in the page cache.
 // It then syncs the head in use, and writes nothing to it, since a crash can zero a
-// block that a write touches, and the head may have no older copy.
+// block that a write touches, and the head may have no older copy. It drops the
+// buffers of the replay, since a Restart that fails keeps r.
 func (r *Recovery) Rewrite() error {
 	// A removed next log can come back while its removal is not durable. Its header
 	// links to the last valid frame, so recovery would refuse a live log that went on.
-	if err := r.FS.SyncDir(""); err != nil {
+	if err := r.fs.SyncDir(""); err != nil {
 		return err
 	}
 	// A fresh log 1 holds nothing yet.
@@ -1025,17 +1034,18 @@ func (r *Recovery) Rewrite() error {
 			return err
 		}
 	}
-	return checkpoint.Sync(r.FS, r.Head.Generation)
+	r.last, r.dec = nil, log.Decoder{}
+	return checkpoint.Sync(r.fs, r.Head.Generation)
 }
 
 func (r *Recovery) rewriteLog() error {
-	f, err := r.FS.Open(log.Name(r.Gen), os.O_RDWR)
+	f, err := r.fs.Open(log.Name(r.Gen), os.O_RDWR)
 	if err != nil {
 		return err
 	}
 	err = r.writeHeaders(f)
-	if err == nil && len(r.Last) > 0 && r.lastOff >= log.FramesStart {
-		_, err = f.WriteAt(r.Last, r.lastOff)
+	if err == nil && len(r.last) > 0 && r.lastOff >= log.FramesStart {
+		_, err = f.WriteAt(r.last, r.lastOff)
 	}
 	if err == nil {
 		err = f.Sync()
@@ -1075,8 +1085,14 @@ func (r *Recovery) writeHeaders(f xfs.File) error {
 // ErrRestartSize is the error of a restart whose first frame no log file can hold.
 var ErrRestartSize = errors.New("restart frame does not fit")
 
-// FrameStart returns the offset of the first whole block after the last valid frame.
-func (r *Recovery) FrameStart() int64 {
+// Stopped reports whether the database stopped cleanly and the newest log still has
+// room for a mark, so that the tails need no check.
+func (r *Recovery) Stopped() bool {
+	return r.clean && r.frameStart()+log.FrameHeaderSize <= r.size
+}
+
+// frameStart returns the offset of the first whole block after the last valid frame.
+func (r *Recovery) frameStart() int64 {
 	return (r.Pos.End + log.BlockSize - 1) &^ (log.BlockSize - 1)
 }
 
@@ -1085,7 +1101,7 @@ func (r *Recovery) FrameStart() int64 {
 // and Restart, even after a retry in a new log.
 func (r *Recovery) Restart(records []log.Record) error {
 	frame := log.Frame{Sequence: r.Pos.Sequence, PrevCRC: r.Pos.PrevCRC}
-	start := r.FrameStart()
+	start := r.frameStart()
 	if len(records) > 0 {
 		var e log.Entry
 		for _, rec := range records {
@@ -1098,7 +1114,7 @@ func (r *Recovery) Restart(records []log.Record) error {
 		}
 	}
 	b := frame.Append(nil, r.DB, r.Gen, uint64(start))
-	f, err := r.FS.Open(log.Name(r.Gen), os.O_RDWR)
+	f, err := r.fs.Open(log.Name(r.Gen), os.O_RDWR)
 	if err != nil {
 		return err
 	}
@@ -1118,7 +1134,7 @@ func (r *Recovery) Restart(records []log.Record) error {
 
 func (r *Recovery) fitRestart(frame *log.Frame, start int64) (int64, error) {
 	size := int64(frame.Size())
-	limit := min(int64(log.MaxFrame), max(r.Size-start, r.LogSize-log.FramesStart))
+	limit := min(int64(log.MaxFrame), max(r.size-start, r.LogSize-log.FramesStart))
 	if size > limit {
 		return 0, errors.Wrapf(
 			ErrRestartSize,
@@ -1127,16 +1143,16 @@ func (r *Recovery) fitRestart(frame *log.Frame, start int64) (int64, error) {
 			limit,
 		)
 	}
-	if r.Switched || start+size <= r.Size/4*3 || log.FramesStart+size > r.LogSize {
+	if r.Switched || start+size <= r.size/4*3 || log.FramesStart+size > r.LogSize {
 		return start, nil
 	}
 	whole, err := r.nextWhole()
 	if err != nil {
 		return 0, err
 	}
-	if start+size > r.Size && (!whole || r.preparing) {
+	if start+size > r.size && (!whole || r.preparing) {
 		r.preparing = true
-		if err = log.Prepare(r.FS, r.Gen+1, r.LogSize); err != nil {
+		if err = log.Prepare(r.fs, r.Gen+1, r.LogSize); err != nil {
 			return 0, err
 		}
 		r.preparing, whole = false, true
@@ -1154,11 +1170,11 @@ func (r *Recovery) fitRestart(frame *log.Frame, start int64) (int64, error) {
 // nextWhole reports whether the file of the next log exists at its full size.
 func (r *Recovery) nextWhole() (bool, error) {
 	name := log.Name(r.Gen + 1)
-	ok, err := r.FS.Exists(name)
+	ok, err := r.fs.Exists(name)
 	if err != nil || !ok {
 		return false, err
 	}
-	f, err := r.FS.Open(name, os.O_RDONLY)
+	f, err := r.fs.Open(name, os.O_RDONLY)
 	if err != nil {
 		return false, err
 	}
@@ -1181,7 +1197,7 @@ func (r *Recovery) next() (uint32, error) {
 		Size:       uint64(r.LogSize),
 		PrevCRC:    r.Pos.PrevCRC,
 	}
-	f, err := r.FS.Open(log.Name(gen), os.O_RDWR)
+	f, err := r.fs.Open(log.Name(gen), os.O_RDWR)
 	if err != nil {
 		return 0, err
 	}
@@ -1193,7 +1209,7 @@ func (r *Recovery) next() (uint32, error) {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return 0, err
 	}
-	r.Gen, r.First, r.logHeader, r.Size = gen, h.Sequence, h, r.LogSize
+	r.Gen, r.First, r.logHeader, r.size = gen, h.Sequence, h, r.LogSize
 	return h.CRC(), nil
 }
 
