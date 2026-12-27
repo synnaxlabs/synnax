@@ -39,6 +39,7 @@ from synnax import (
     ethercat as ethercat_,
     exceptions,
     framer,
+    git as git_,
     group,
     http as http_,
     icd,
@@ -469,6 +470,11 @@ class Synnax(framer.Client):
     def ethercat(self) -> ethercat_.Client:
         """The clients of the EtherCAT resources in the Core."""
         return ethercat_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def git(self) -> git_.Client:
+        """The clients of the Git resources in the Core."""
+        return git_.Client(client=self._transport.unary)
 
     @_Lazy
     def http(self) -> http_.Client:

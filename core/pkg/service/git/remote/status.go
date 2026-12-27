@@ -66,8 +66,9 @@ func (f *fetcher) updateExpiry(ctx context.Context, client *http.Client, t targe
 	}
 }
 
-// newStatus returns the status of r after a fetch that ended with err.
-func (f *fetcher) newStatus(r Remote, err error) status.Status[any] {
+// newStatus returns the status of r after a fetch that found head, or none in a
+// repository with no commit, or ended with err.
+func (f *fetcher) newStatus(r Remote, head git.Hash, err error) status.Status[any] {
 	now := f.cfg.Now()
 	s := status.Status[any]{
 		Owner:       new(r.ResourceID()),
@@ -82,6 +83,9 @@ func (f *fetcher) newStatus(r Remote, err error) status.Status[any] {
 		s.Message = "Failed to fetch " + r.Branch
 		s.Description = describe(err)
 		return s
+	}
+	if head == "" {
+		s.Description = "The repository has no commit yet."
 	}
 	expires := f.expiry.expires
 	if expires.IsZero() ||

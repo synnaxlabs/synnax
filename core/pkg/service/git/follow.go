@@ -68,20 +68,6 @@ func (r Reader) Missing(ctx context.Context, hashes ...Hash) ([]Hash, error) {
 	return missing, nil
 }
 
-// ref returns the hash that the ref with name holds, or none when there is no such ref.
-func (r Reader) ref(ctx context.Context, name string) (Hash, error) {
-	var stored Ref
-	entry := &stored
-	err := r.refs.NewRetrieve().
-		Where(gorp.MatchKeys[string, *Ref](name)).
-		Entry(&entry).
-		Exec(ctx, r.snap)
-	if errors.Is(err, query.ErrNotFound) {
-		return "", nil
-	}
-	return entry.Hash, err
-}
-
 // Store stores each object that the repository does not hold yet. An object with no ref
 // that reaches it does no harm, so a caller can store many objects in several
 // transactions and move the ref in the last one.

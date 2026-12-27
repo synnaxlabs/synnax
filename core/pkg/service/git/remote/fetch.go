@@ -86,11 +86,12 @@ func (f *fetcher) fetch(ctx context.Context) error {
 	var (
 		t      target
 		exists bool
+		head   git.Hash
 		err    error
 	)
 	for range attempts {
 		if t, exists, err = f.read(ctx); err == nil && exists {
-			err = f.update(ctx, t)
+			head, err = f.update(ctx, t)
 		}
 		if !errors.Is(err, git.ErrMoved) {
 			break
@@ -106,12 +107,13 @@ func (f *fetcher) fetch(ctx context.Context) error {
 			zap.Error(err),
 		)
 	}
-	return f.writeStatus(ctx, t.remote, f.newStatus(t.remote, err))
+	return f.writeStatus(ctx, t.remote, f.newStatus(t.remote, head, err))
 }
 
-// update fetches the remote of t once. It returns git.ErrMoved when another write moved
+// update fetches the remote of t once. It returns the commit that the branch holds now,
+// or none for a repository with no commit, and git.ErrMoved when another write moved
 // the branch or changed the remote.
-func (f *fetcher) update(ctx context.Context, t target) (err error) {
+func (f *fetcher) update(ctx context.Context, t target) (head git.Hash, err error) {
 	var client *http.Client
 	if t.tls != nil {
 		client = host.NewClient(t.tls, f.cfg.Silence)
@@ -119,24 +121,24 @@ func (f *fetcher) update(ctx context.Context, t target) (err error) {
 	}
 	session, err := f.connect(ctx, client, t)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { err = errors.Combine(err, session.Close()) }()
 	f.updateExpiry(ctx, client, t)
-	head, err := session.Head(t.remote.Branch)
-	if err != nil || head == "" || head == t.head {
-		return err
+	if head, err = session.Head(t.remote.Branch); err != nil || head == "" ||
+		head == t.head {
+		return head, err
 	}
 	if f.refused.url == t.remote.URL && f.refused.head == head {
-		return f.refused.err
+		return "", f.refused.err
 	}
 	if err = f.download(ctx, session, head); err != nil {
 		if errors.Is(err, pack.ErrTooLarge) {
 			f.refused = refusal{url: t.remote.URL, head: head, err: err}
 		}
-		return err
+		return "", err
 	}
-	return f.follow(ctx, t, head)
+	return head, f.follow(ctx, t, head)
 }
 
 // download stores the objects that head reaches and that the Core lacks.

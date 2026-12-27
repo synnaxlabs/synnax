@@ -51,6 +51,7 @@ import {
 } from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
+import { git } from "@/git";
 import { group } from "@/group";
 import { http } from "@/http";
 import { icd } from "@/icd";
@@ -335,6 +336,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     ethercat.slave.DELETE_CHANNEL_NAME,
   ),
   framer: null,
+  git_remote: changes(
+    git.remote.ACTION_CHANNEL_NAME,
+    git.remote.DELETE_CHANNEL_NAME,
+  ),
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: changes(http.server.SET_CHANNEL_NAME, http.server.DELETE_CHANNEL_NAME),
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
@@ -437,6 +442,7 @@ export default class Synnax extends framer.Client {
   readonly http: http.Client;
   readonly kafka: kafka.Client;
   readonly labjack: labjack.Client;
+  readonly git: git.Client;
   readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
   readonly logix: logix.Client;
@@ -835,6 +841,7 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.certificates = new certificate.Client({ unary, cache });
+    this.git = new git.Client({ unary, cache });
     this.icds = new icd.Client({ unary, cache });
     this.schematics = new schematic.Client({
       unary,
