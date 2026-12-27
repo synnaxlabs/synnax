@@ -91,7 +91,7 @@ func (c *Client) Send[RQ, RS any](
 	r.Header.Set(headerContentType, json.Codec.ContentType())
 	r.Header.Set(headerAccept, json.Codec.ContentType())
 	if token != "" {
-		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set(headerAuthorization, "Bearer "+token)
 	}
 	answer, err := c.cfg.Transport.RoundTrip(r)
 	if err != nil {
