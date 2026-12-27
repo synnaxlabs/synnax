@@ -189,6 +189,9 @@ crashable
 crdt
 crio
 cryopump
+cryptenroll
+cryptsetup
+crypttab
 cschkpt
 csingle
 csptrlog
@@ -486,6 +489,7 @@ logtext
 lookback
 lreal
 lsan
+luks
 lvclass
 lvdt
 lvlib
@@ -817,6 +821,7 @@ symtestutil
 syncdir
 syncer
 synchron
+synctest
 synnax
 synnax's
 synnaxlabs
