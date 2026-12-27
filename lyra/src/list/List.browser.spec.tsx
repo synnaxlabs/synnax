@@ -12,6 +12,7 @@ import { commands, userEvent } from "vitest/browser";
 
 import { Haul } from "@/haul";
 import { List } from "@/list";
+import { renderKeyItem } from "@/list/testutil";
 import { computed, dropHighlight, renderThemed, resolve } from "@/styletest";
 
 const SELECTED = new Set(["2", "3"]);
@@ -155,13 +156,7 @@ describe("static", () => {
         <List.Frame data={DATA} itemHeight={30}>
           <Capture />
           <List.Scroll>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest} id={rest.itemKey}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>
       </div>,
@@ -188,13 +183,7 @@ describe("virtual", () => {
       <div id="host" style={{ height: 200, display: "flex" }}>
         <List.Frame data={DATA} virtual itemHeight={30}>
           <List.Scroll>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest} id={rest.itemKey}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>
       </div>,
