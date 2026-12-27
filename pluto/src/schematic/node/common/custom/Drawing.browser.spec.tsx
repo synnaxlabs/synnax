@@ -610,7 +610,7 @@ describe("Custom.Drawing layer", () => {
     "should give %s its layer in an open schematic",
     async (_, spec, still, expected) => {
       const { container } = await render(
-        <div className={CSS.BM("schematic", "opened")}>
+        <div className={CSS.BM("diagram", "opened")}>
           <Custom.MotionProvider>
             <Primitive.Div>
               <Custom.Drawing spec={spec} still={still} />

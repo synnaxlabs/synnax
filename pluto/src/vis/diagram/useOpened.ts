@@ -9,18 +9,18 @@
 
 import { useEffect, useState } from "react";
 
-// The symbols and the lines take their places within this many frames.
+// The nodes and the edges take their places within this many frames.
 const OPENING_FRAMES = 10;
 
 /**
- * @param visible - Whether the schematic is on screen. A hidden one draws nothing, so
- * it opens again each time it shows.
- * @returns whether the schematic has opened: its first frames are drawn.
+ * @param drawn - Whether the diagram draws its nodes and edges. A hidden diagram does
+ * not, so it opens again each time it shows.
+ * @returns whether the diagram has opened: its first frames are drawn.
  */
-export const useOpened = (visible: boolean): boolean => {
+export const useOpened = (drawn: boolean): boolean => {
   const [opened, setOpened] = useState(false);
   useEffect(() => {
-    if (!visible) return;
+    if (!drawn) return;
     let left = OPENING_FRAMES;
     let frame = 0;
     const next = (): void => {
@@ -33,6 +33,6 @@ export const useOpened = (visible: boolean): boolean => {
       cancelAnimationFrame(frame);
       setOpened(false);
     };
-  }, [visible]);
+  }, [drawn]);
   return opened;
 };

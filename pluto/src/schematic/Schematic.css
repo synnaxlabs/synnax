@@ -372,7 +372,7 @@
    opening, so the layers wait until the schematic has opened. Chromium gains nothing
    from them and draws softer walls. */
 @supports (font: -apple-system-body) {
-    .pluto-schematic--opened :is(.pluto-lines, .pluto-symbol__drawing--moving) {
+    .pluto-diagram--opened :is(.pluto-lines, .pluto-symbol__drawing--moving) {
         will-change: transform;
     }
 }

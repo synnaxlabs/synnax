@@ -846,19 +846,26 @@ describe("Schematic editing", () => {
   });
 
   describe("layers", () => {
-    it("should show with no layers, then give the lines one in WebKit alone", async () => {
-      const layer = window.CSS.supports("font: -apple-system-body")
-        ? "transform"
-        : "auto";
-      // No engine but WebKit on a Mac has the layers, so each entry also holds whether
-      // the schematic had opened.
-      const opening = [
-        [false, "auto"],
-        [true, layer],
-      ];
-      let seen: [opened: boolean, layer: string][] = [];
+    const LAYER = window.CSS.supports("font: -apple-system-body")
+      ? "transform"
+      : "auto";
+    // No engine but WebKit on a Mac has the layers, so each entry also holds whether
+    // the schematic had opened.
+    const OPENING = [
+      [false, "auto"],
+      [true, LAYER],
+    ];
+
+    const linesOf = (): Element | null => document.querySelector(`.${CSS.B("lines")}`);
+
+    /**
+     * opening returns the first and the last layer of the lines while run draws them,
+     * up to when the schematic has opened.
+     */
+    const opening = async (run: () => unknown): Promise<unknown[]> => {
+      const seen: [opened: boolean, layer: string][] = [];
       const watch = new MutationObserver(() => {
-        const lines = document.querySelector(`.${CSS.B("lines")}`);
+        const lines = linesOf();
         if (lines != null) seen.push([isOpened(), getComputedStyle(lines).willChange]);
       });
       watch.observe(document.body, {
@@ -867,16 +874,43 @@ describe("Schematic editing", () => {
         attributeFilter: ["class"],
       });
       onTestFinished(() => watch.disconnect());
-      const s = await renderSchematic([valve("a", { x: 100, y: 100 })]);
-      expect([seen.at(0), seen.at(-1)]).toEqual(opening);
-      s.toggleVisible();
-      await waitFor(() =>
-        expect(document.querySelector(`.${CSS.B("lines")}`)).toBeNull(),
-      );
-      seen = [];
-      s.toggleVisible();
+      await run();
       await opened();
-      expect([seen.at(0), seen.at(-1)]).toEqual(opening);
+      await frame();
+      return [seen.at(0), seen.at(-1)];
+    };
+
+    const open = async (): Promise<Rendered> =>
+      await renderSchematic([valve("a", { x: 100, y: 100 })]);
+
+    const hide = async (s: Rendered): Promise<void> => {
+      s.toggleVisible();
+      await waitFor(() => expect(linesOf()).toBeNull());
+    };
+
+    it("should open with no layers, then give the lines one in WebKit alone", async () => {
+      expect(await opening(open)).toEqual(OPENING);
+    });
+
+    it("should open again when its tab shows again", async () => {
+      const s = await open();
+      await hide(s);
+      expect(await opening(() => s.toggleVisible())).toEqual(OPENING);
+    });
+
+    it("should open when its content gets a size after its tab shows", async () => {
+      const s = await open();
+      await hide(s);
+      const content = document.querySelector<HTMLElement>(
+        `.${CSS.BE("diagram", "container")}`,
+      )!;
+      content.style.display = "none";
+      await frame();
+      s.toggleVisible();
+      // More frames than a schematic takes to open.
+      for (let i = 0; i < 20; i++) await frame();
+      expect(linesOf()).toBeNull();
+      expect(await opening(() => (content.style.display = ""))).toEqual(OPENING);
     });
 
     /** fan is a red symbol with a part that turns, or none that moves. */

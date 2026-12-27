@@ -310,7 +310,7 @@ export const query = (selector: string): Element => {
   return el;
 };
 
-const OPENED = `.${CSS.BM("schematic", "opened")}`;
+const OPENED = `.${CSS.BM("diagram", "opened")}`;
 
 /** isOpened returns whether the schematic has opened, which gives it its layers. */
 export const isOpened = (): boolean => document.querySelector(OPENED) != null;
