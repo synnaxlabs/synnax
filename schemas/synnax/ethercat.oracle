@@ -183,7 +183,7 @@ ReadConfig struct extends task.ReadConfig {
     startup_parameters SlaveStartupParameters[] = [] {
         @doc value "are the startup parameters the task writes to its slaves."
     }
-    inline             task.InlineScales?       {
+    inline             scale.InlineList?        {
         @cpp omit
         @doc value  """
             holds the scales of a config from before scales were records. A write makes

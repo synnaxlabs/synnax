@@ -9,7 +9,7 @@
 
 import "schemas/synnax/versions/labjack_device/v0"
 import "schemas/synnax/versions/scale/v0"
-import "schemas/synnax/versions/task/v5"
+import "schemas/synnax/versions/task/v2"
 import "schemas/x/versions/telem/v0"
 
 TemperatureUnits = v2.TemperatureUnits
@@ -67,7 +67,7 @@ ReadConfig struct extends v3.ReadConfig {
     device labjack_device.Key? {
         @doc value "is the key of the device the task acquires from."
     }
-    inline task.InlineScales? {
+    inline scale.InlineList? {
         @doc value  """
             holds the scales of a config from before scales were records. A write makes
             a scale for each, and clears them.

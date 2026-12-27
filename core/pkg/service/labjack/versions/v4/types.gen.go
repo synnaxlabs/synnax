@@ -337,7 +337,7 @@ type ReadConfig struct {
 	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Inline holds the scales of a config from before scales were records. A write
 	// makes a scale for each, and clears them.
-	Inline *task.InlineScales `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *scale.InlineList `json:"inline,omitzero" msgpack:"inline,omitempty"`
 	// Channels are the channels the task acquires.
 	Channels []ReadChannel `json:"channels" msgpack:"channels"`
 	// DeviceScanBacklogWarnOnCount is the device-side scan backlog above which the task

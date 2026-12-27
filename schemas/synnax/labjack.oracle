@@ -200,7 +200,7 @@ ReadConfig struct extends task.ReadConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    inline                            task.InlineScales?  {
+    inline                            scale.InlineList?   {
         @cpp omit
         @doc value  """
             holds the scales of a config from before scales were records. A write makes

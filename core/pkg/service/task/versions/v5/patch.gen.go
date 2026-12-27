@@ -11,34 +11,7 @@
 
 package v5
 
-import (
-	"github.com/synnaxlabs/x/content"
-	"github.com/synnaxlabs/x/patch"
-)
-
-// HashContent writes the content of the value to h, without its keys.
-func (is *InlineScale) HashContent(h *content.Hash) {
-	h.String(is.Channel)
-	is.Scale.HashContent(h)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (is *InlineScales) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scales":
-		return patch.Value(&is.Scales, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (is *InlineScales) HashContent(h *content.Hash) {
-	h.Len(len(is.Scales))
-	for i0 := range is.Scales {
-		is.Scales[i0].HashContent(h)
-	}
-}
+import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
 func (t *Task) Patch(c patch.Cursor) error {

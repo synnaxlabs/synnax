@@ -114,24 +114,3 @@ PersistConfig = v2.PersistConfig
 ReadConfig = v2.ReadConfig
 
 ScanConfig = v2.ScanConfig
-
-Scale = v2.Scale
-
-InlineScale struct {
-    channel string {
-        @doc value "is the key, within the config, of the channel that has the scale."
-    }
-    scale   Scale = none {
-        @doc value "is the scale."
-    }
-
-    @doc value "is the scale of a channel from before scales were records."
-}
-
-InlineScales struct {
-    scales InlineScale[] = [] {
-        @doc value "are the scales, at most one for each channel."
-    }
-
-    @doc value "holds the scales of a config from before scales were records."
-}

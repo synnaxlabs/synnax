@@ -436,7 +436,7 @@ type ReadConfig struct {
 	StartupParameters []SlaveStartupParameters `json:"startup_parameters" msgpack:"startup_parameters"`
 	// Inline holds the scales of a config from before scales were records. A write
 	// makes a scale for each, and clears them.
-	Inline *task.InlineScales `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *scale.InlineList `json:"inline,omitzero" msgpack:"inline,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
