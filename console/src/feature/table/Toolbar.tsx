@@ -407,6 +407,7 @@ interface RedlineSectionsProps {
 // the bands of every cell, and an option edit keeps each cell's own bands.
 const RedlineSections = ({ selection, total }: RedlineSectionsProps): ReactElement => {
   const redlines = selection.values("redline").map((r) => r ?? EMPTY_REDLINE);
+  const reach = <MultiEdit.Reach count={redlines.length} total={total} />;
   const mixed = MultiEdit.common(redlines.map(bandsOf)) == null;
   const smooth = MultiEdit.common(redlines.map((r) => r.smooth));
   const redline: color.Scale = {
@@ -435,9 +436,10 @@ const RedlineSections = ({ selection, total }: RedlineSectionsProps): ReactEleme
       <Value.RedlineSections
         path={redlinePath.redline}
         smoothMixed={smooth == null}
-        actions={
+        optionsActions={reach}
+        bandsActions={
           <>
-            <MultiEdit.Reach count={redlines.length} total={total} />
+            {reach}
             {mixed && (
               <Text.Text level="small" color={9}>
                 Mixed

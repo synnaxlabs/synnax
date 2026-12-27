@@ -157,7 +157,9 @@ export interface RedlineSectionsProps {
   /** Whether the transition differs across the values that the form edits. */
   smoothMixed?: boolean;
   /** Shown in the header of the band section. */
-  actions?: ReactNode;
+  bandsActions?: ReactNode;
+  /** Shown in the header of the option section. */
+  optionsActions?: ReactNode;
 }
 
 /**
@@ -168,7 +170,8 @@ export const RedlineSections = ({
   path,
   markable = false,
   smoothMixed = false,
-  actions,
+  bandsActions,
+  optionsActions,
 }: RedlineSectionsProps): ReactElement => {
   const redline = Form.useFieldValue(path);
   const { push, remove } = Form.useFieldListUtils(path.bands);
@@ -216,7 +219,11 @@ export const RedlineSections = ({
 
   return (
     <>
-      <Form.Section title="Bands" actions={actions} className={CSS.B("redline-form")}>
+      <Form.Section
+        title="Bands"
+        actions={bandsActions}
+        className={CSS.B("redline-form")}
+      >
         <Flex.Box y empty className={CSS.BE("redline-form", "bands")}>
           <List.Frame data={keys}>
             <List.Scroll>
@@ -251,7 +258,7 @@ export const RedlineSections = ({
           </Button.Button>
         </Flex.Box>
       </Form.Section>
-      <Form.Section title="Options">
+      <Form.Section title="Options" actions={optionsActions}>
         <TransitionField path={path} mixed={smoothMixed} />
       </Form.Section>
     </>
