@@ -29,6 +29,7 @@ const createStreamedClient = async (send: Mock) => {
     file: new HTTPClient({ endpoint, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
     retrieveTopLevel: async () => [],
+    lookUpProject: async () => "",
   });
   const statuses = new status.Client({ unary, cache });
   const arcs = new arc.Client({

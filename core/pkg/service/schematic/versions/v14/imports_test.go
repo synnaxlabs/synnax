@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	enumerationv0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumerationv1 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	symbolv4 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v4"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
@@ -36,10 +36,10 @@ var _ = Describe("ImportCustomNodes", func() {
 	var (
 		db          *gorp.DB
 		src         symbol.Symbol
-		enum        enumerationv0.Enumeration
+		enum        enumerationv1.Enumeration
 		retrievable func(resource.ID) bool
 		calls       []interned
-		keys        []enumerationv0.Key
+		keys        []enumerationv1.Key
 		created     []symbol.Symbol
 	)
 	// states returns the states off and on with the shape a in the colors of each pair.
@@ -116,8 +116,8 @@ var _ = Describe("ImportCustomNodes", func() {
 		state, ok := src.Data.States[0].Variant.(symbol.EnumerationState)
 		Expect(ok).To(BeTrue())
 		Expect(
-			gorp.BindValue(gorp.NewRetrieve[enumerationv0.Key, *enumerationv0.Enumeration]().
-				Where(gorp.MatchKeys[enumerationv0.Key, *enumerationv0.Enumeration](
+			gorp.BindValue(gorp.NewRetrieve[enumerationv1.Key, *enumerationv1.Enumeration]().
+				Where(gorp.MatchKeys[enumerationv1.Key, *enumerationv1.Enumeration](
 					*state.Enumeration,
 				)), &enum).
 				Exec(ctx, db),
@@ -149,12 +149,12 @@ var _ = Describe("ImportCustomNodes", func() {
 				func(
 					_ context.Context,
 					name string,
-					entries []enumerationv0.Entry,
-				) (enumerationv0.Enumeration, error) {
+					entries []enumerationv1.Entry,
+				) (enumerationv1.Enumeration, error) {
 					key := uuid.New()
 					calls = append(calls, interned{name: name, entries: entries})
 					keys = append(keys, key)
-					return enumerationv0.Enumeration{Key: key}, nil
+					return enumerationv1.Enumeration{Key: key}, nil
 				},
 				func(_ context.Context, sym *symbol.Symbol) error {
 					sym.Key = uuid.New()
@@ -205,7 +205,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			[2]*xcolor.Color{shade(4), shade(9)},
 		)
 	}
-	colors := func(entries []enumerationv0.Entry) []*servicecolor.Ref {
+	colors := func(entries []enumerationv1.Entry) []*servicecolor.Ref {
 		out := make([]*servicecolor.Ref, len(entries))
 		for i, e := range entries {
 			out[i] = e.Color
@@ -299,7 +299,7 @@ var _ = Describe("ImportCustomNodes", func() {
 	It("Should draw override i on value i when the entries are out of order",
 		func(ctx SpecContext) {
 			slices.Reverse(enum.Entries)
-			Expect(gorp.NewCreate[enumerationv0.Key, *enumerationv0.Enumeration]().
+			Expect(gorp.NewCreate[enumerationv1.Key, *enumerationv1.Enumeration]().
 				Entry(&enum).
 				Exec(ctx, db)).To(Succeed())
 			run(ctx, src.Key, states(
@@ -333,8 +333,8 @@ var _ = Describe("ImportCustomNodes", func() {
 
 	It("Should leave a node on its symbol when its user cannot retrieve an "+
 		"enumeration that its copy keeps", func(ctx SpecContext) {
-		mode := enumerationv0.Enumeration{Key: uuid.New(), Name: "Mode"}
-		Expect(gorp.NewCreate[enumerationv0.Key, *enumerationv0.Enumeration]().
+		mode := enumerationv1.Enumeration{Key: uuid.New(), Name: "Mode"}
+		Expect(gorp.NewCreate[enumerationv1.Key, *enumerationv1.Enumeration]().
 			Entry(&mode).
 			Exec(ctx, db)).To(Succeed())
 		src.Data.States = append(src.Data.States, symbol.State{
@@ -391,12 +391,12 @@ var _ = Describe("ImportCustomNodes", func() {
 
 	It("Should give a custom actuator on a symbol with one state a copy that draws "+
 		"value 1 as value 0 and reads it as the entry On", func(ctx SpecContext) {
-		e := enumerationv0.Enumeration{
+		e := enumerationv1.Enumeration{
 			Key:     uuid.New(),
 			Name:    "Tank",
-			Entries: []enumerationv0.Entry{{Key: "base", Value: 0, Name: "Base"}},
+			Entries: []enumerationv1.Entry{{Key: "base", Value: 0, Name: "Base"}},
 		}
-		Expect(gorp.NewCreate[enumerationv0.Key, *enumerationv0.Enumeration]().
+		Expect(gorp.NewCreate[enumerationv1.Key, *enumerationv1.Enumeration]().
 			Entry(&e).
 			Exec(ctx, db)).To(Succeed())
 		on := func(values ...float64) *symbol.Condition {
@@ -423,7 +423,7 @@ var _ = Describe("ImportCustomNodes", func() {
 		}))
 		Expect(calls).To(Equal([]interned{{
 			name: "Tank (Panel)",
-			entries: []enumerationv0.Entry{
+			entries: []enumerationv1.Entry{
 				{Key: "base", Value: 0, Name: "Base"},
 				{Key: "on", Value: 1, Name: "On"},
 			},

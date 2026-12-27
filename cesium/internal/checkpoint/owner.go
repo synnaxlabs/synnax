@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/synnaxlabs/cesium/internal/loop"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -190,8 +192,9 @@ func (c Config) validate() error {
 // or on the goroutine of Run without one, and its calls return at once. An Owner is
 // safe for concurrent use.
 type Owner struct {
-	cfg  Config
-	wake chan struct{}
+	cfg Config
+	// loop runs a step each time a log or a head is queued.
+	loop *loop.Loop
 	mu   struct {
 		sync.Mutex
 		prepare []uint64
@@ -200,7 +203,6 @@ type Owner struct {
 		// timer calls Switch once the last head is SwitchInterval old.
 		timer xtime.Timer
 	}
-	stepped chan bool
 	// index holds the parts that the last head names, and older the identities of the
 	// parts of the head before it and of the head that the last clean kept. Only a step
 	// touches them.
@@ -224,23 +226,17 @@ func New(cfg Config) (*Owner, error) {
 		return nil, err
 	}
 	o := &Owner{
-		cfg:     cfg,
-		wake:    make(chan struct{}, 1),
-		stepped: make(chan bool, 1),
-		index:   cfg.Parts,
-		listed:  cfg.Live == 0,
+		cfg:    cfg,
+		index:  cfg.Parts,
+		listed: cfg.Live == 0,
 	}
+	o.loop = loop.New(o.run, cfg.Executor, cfg.After)
 	if o.index == nil {
 		o.index = &Index{}
 	}
 	o.older = set.New[uint64]()
 	if o.cfg.PartSize == 0 {
 		o.cfg.PartSize = defaultPartSize
-	}
-	if o.cfg.After == nil {
-		after := make(chan struct{})
-		close(after)
-		o.cfg.After = after
 	}
 	if o.cfg.CacheSize == 0 {
 		o.cfg.CacheSize = defaultCacheSize
@@ -249,20 +245,13 @@ func New(cfg Config) (*Owner, error) {
 	o.cache.name(o.index.refs(), o.index.Parts())
 	if o.cfg.Live != 0 {
 		// The first step cleans the root against the head of recovery.
-		o.signal()
+		o.loop.Wake()
 	}
 	return o, nil
 }
 
 // Cache returns the part cache, which reads the parts of each head until its Forget.
 func (o *Owner) Cache() *Cache { return o.cache }
-
-func (o *Owner) signal() {
-	select {
-	case o.wake <- struct{}{}:
-	default:
-	}
-}
 
 // Prepare queues the file of the log of generation next and the removal of a leftover
 // head of that generation. It reports the result to OnPrepared: an error that wraps
@@ -271,7 +260,7 @@ func (o *Owner) Prepare(next uint64) {
 	o.mu.Lock()
 	o.mu.prepare = append(o.mu.prepare, next)
 	o.mu.Unlock()
-	o.signal()
+	o.loop.Wake()
 }
 
 type head struct {
@@ -288,7 +277,7 @@ func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 	o.mu.heads = append(o.mu.heads, head{generation: generation, snapshot: s})
 	o.armLocked()
 	o.mu.Unlock()
-	o.signal()
+	o.loop.Wake()
 }
 
 // armLocked sets the timer to call Switch once SwitchInterval passes from now. The
@@ -322,34 +311,18 @@ func (o *Owner) Run(ctx context.Context) {
 	o.armLocked()
 	o.mu.Unlock()
 	defer o.disarm()
-	var after <-chan struct{}
-	done := ctx.Done()
-	for {
-		select {
-		case <-done:
-			done, after = nil, o.cfg.After
-			continue
-		case <-after:
-			o.mu.Lock()
-			o.mu.closed = true
-			o.mu.Unlock()
-		case <-o.wake:
-		}
-		if o.cfg.Executor == nil {
-			o.run()
-		} else {
-			o.cfg.Executor(o.run)
-		}
-		if <-o.stepped {
-			return
-		}
-	}
+	o.loop.Run(ctx, func() {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.mu.closed = true
+	})
 }
 
-// run is one step: it prepares each queued log, then writes each queued head.
+// run is one step: it prepares each queued log, then writes each queued head. It never
+// ends the loop.
 func (o *Owner) run() {
 	o.mu.Lock()
-	prepare, heads, closed := o.mu.prepare, o.mu.heads, o.mu.closed
+	prepare, heads := o.mu.prepare, o.mu.heads
 	o.mu.prepare, o.mu.heads = nil, nil
 	o.mu.Unlock()
 	if !o.listed {
@@ -365,7 +338,7 @@ func (o *Owner) run() {
 			o.cfg.OnFailed(h.generation, err)
 		}
 	}
-	o.stepped <- closed
+	o.loop.Done(false)
 }
 
 const writeFailed = "failed to write the head of log %d"
@@ -550,7 +523,7 @@ func countLogs(fs xfs.FS, below uint64) (int, error) {
 	}
 	var n int
 	for _, e := range entries {
-		if g, ok := generationOf(e.Name(), ".log"); ok && g < below {
+		if g, ok := names.ParseNumber(e.Name(), ".log"); ok && g < below {
 			n++
 		}
 	}

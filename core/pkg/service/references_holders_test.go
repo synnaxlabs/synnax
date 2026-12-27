@@ -48,7 +48,9 @@ var _ = Describe("References across holders", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		proj = project.Project{Name: "Holders"}
+	})
+	BeforeEach(func(ctx SpecContext) {
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
@@ -314,7 +316,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			}
 			return w.Create(ctx, &user)
 		})).To(Succeed())
-		r := resolver.New(layer.Channel, db)
+		r := resolver.New(layer.Channel, db, nil)
 		Eventually(func(g Gomega) {
 			g.Expect(r.Search(ctx, prefix)).
 				To(ContainElement(HaveField("ID", int(user.Key()))))

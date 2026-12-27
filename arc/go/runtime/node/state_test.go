@@ -2025,6 +2025,63 @@ var _ = Describe("ProgramState", func() {
 			Expect(reader.RefreshInputs()).To(BeTrue())
 		})
 
+		It("Should re-arm the trigger of a node that feeds the variable it reads "+
+			"only on Reset", func() {
+			value := func(name string) types.Params {
+				return types.Params{{Name: name, Type: types.I32()}}
+			}
+			s := MustSucceed(node.New(ir.IR{
+				Nodes: ir.Nodes{
+					{
+						Key:     "trigger",
+						Type:    "trigger",
+						Outputs: value(ir.DefaultOutputParam),
+					},
+					{
+						Key:     "v",
+						Type:    "stateful_variable",
+						Inputs:  value(ir.DefaultInputParam),
+						Outputs: value(ir.DefaultOutputParam),
+					},
+					{
+						Key:  "feeder",
+						Type: "f",
+						Inputs: types.Params{{
+							Name:  "count",
+							Type:  types.VarRef(types.I32(), "v"),
+							Value: int32(0),
+						}},
+						Outputs: value(ir.DefaultOutputParam),
+					},
+				},
+				Edges: ir.Edges{
+					{
+						Source: ir.Handle{
+							Node:  "trigger",
+							Param: ir.DefaultOutputParam,
+						},
+						Target: ir.Handle{Node: "feeder", Param: ir.DefaultInputParam},
+					},
+					{
+						Source: ir.Handle{Node: "feeder", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "v", Param: ir.DefaultInputParam},
+					},
+				},
+			}))
+			trigger, feeder := s.Node("trigger"), s.Node("feeder")
+			fire := func(second telem.TimeStamp) {
+				*trigger.Output(0) = telem.NewSeriesV[int32](1)
+				*trigger.OutputTime(0) = telem.NewSeriesSecondsTSV(second)
+				trigger.MarkFresh(0)
+			}
+			fire(10)
+			Expect(feeder.RefreshInputs()).To(BeTrue())
+			fire(20)
+			Expect(feeder.RefreshInputs()).To(BeFalse())
+			feeder.Reset(node.Context{})
+			Expect(feeder.RefreshInputs()).To(BeTrue())
+		})
+
 		It(
 			"Should absorb a derived variable's pending data so only later values fire",
 			func(ctx SpecContext) {

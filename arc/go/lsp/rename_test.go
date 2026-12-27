@@ -20,7 +20,6 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
-	. "github.com/synnaxlabs/x/lsp/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -33,18 +32,16 @@ var _ = Describe("Rename", func() {
 	)
 
 	BeforeEach(func() {
-		server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+		server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 			return NewRoot(nil)
-		}}))
-		server.SetClient(&MockClient{})
+		}})
 		docURI = "file:///test.arc"
 	})
 
 	// open replaces server with a server on cfg, and opens content in it at docURI.
 	open := func(ctx SpecContext, cfg lsp.Config, content string) {
 		GinkgoHelper()
-		server = MustSucceed(lsp.New(cfg))
-		server.SetClient(&MockClient{})
+		server, _ = SetupTestServer(cfg)
 		OpenArcDocument(server, ctx, docURI, content)
 	}
 
@@ -99,14 +96,13 @@ var _ = Describe("Rename", func() {
 		})
 
 		It("should return nil for global/builtin symbols", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 				return NewRoot(nil, symbol.Symbol{
 					Name: "myGlobal",
 					Type: types.I32(),
 					Kind: symbol.KindVariable,
 				})
-			}}))
-			server.SetClient(&MockClient{})
+			}})
 
 			content := "func test() i32 {\n    return myGlobal\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -323,14 +319,13 @@ func main() {
 		})
 
 		It("should return nil for global/builtin symbols", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 				return NewRoot(nil, symbol.Symbol{
 					Name: "myGlobal",
 					Type: types.I32(),
 					Kind: symbol.KindVariable,
 				})
-			}}))
-			server.SetClient(&MockClient{})
+			}})
 
 			content := "func test() i32 {\n    return myGlobal\n}"
 			OpenArcDocument(server, ctx, docURI, content)

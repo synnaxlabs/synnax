@@ -18,13 +18,13 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -47,36 +47,27 @@ const (
 
 // checker gives each unchecked version 0 segment its check file and turns its checks
 // on, newest last stamp first. Each job of a segment runs on the executor: it reads at
-// most jobBlocks blocks of the old data file, each two or three times, and counts every
-// read in the limiter of the background reads. In a segment of a clock, it also cuts
-// the samples of each pointer whose stamps lie outside the range of the pointer or do
-// not rise, with the samples of each key that the stamps time. It warns once a round of
-// the cuts of each clock.
+// most jobBlocks blocks of the old data file, each two or three times. It counts every
+// read and each check file in the limiters of the background work. In a segment of a
+// clock, it also cuts the samples of each pointer whose stamps lie outside the range of
+// the pointer or do not rise, with the samples of each key that the stamps time. It
+// warns once a round of the cuts of each clock.
 type checker struct {
-	e     *engine
-	l     *alamos.Logger
-	pacer *pacer
+	e *engine
+	l *alamos.Logger
+	// reads paces the bytes that the jobs read, and files the check files.
+	reads, files *pacer
 	// history receives the time range of each cut, for each key that lost samples.
 	history func(context.Context, HistoryChange)
 	// retry is the time from a round that a claim or a change cut short to the next
 	// one.
 	retry time.Duration
-	// started is closed once the orphan pass is done, which would remove a check file
-	// in progress.
-	started  chan struct{}
-	stop     chan struct{}
-	exit     chan struct{}
-	stopping sync.Once
-	mu       struct {
-		sync.Mutex
-		// began is true once run starts, and closed once close runs, so close waits
-		// only for a run that started.
-		began, closed bool
-	}
+	// stop is closed to end run.
+	stop chan struct{}
 	// targets holds the targets of the next round, newest last stamp first.
 	targets []target
-	// reads holds the three reads of a block.
-	reads [3][]byte
+	// blocks holds the three reads of a block.
+	blocks [3][]byte
 	// sg is the segment in progress.
 	sg pass
 	// cuts holds what the round in progress cut from each clock.
@@ -131,7 +122,7 @@ func targetOf(key ChannelKey, seg state.Segment) (target, bool) {
 func newChecker(
 	e *engine,
 	l *alamos.Logger,
-	limit *limiter,
+	reads, files *limiter,
 	retry time.Duration,
 	history func(context.Context, HistoryChange),
 ) *checker {
@@ -140,62 +131,61 @@ func newChecker(
 		l:       l,
 		history: history,
 		retry:   retry,
-		started: make(chan struct{}),
 		stop:    make(chan struct{}),
-		exit:    make(chan struct{}),
 		stepped: make(chan error, 1),
 	}
-	for i := range c.reads {
-		c.reads[i] = make([]byte, segment.BlockSize)
+	for i := range c.blocks {
+		c.blocks[i] = make([]byte, segment.BlockSize)
 	}
-	c.pacer = newPacer(e.clock, limit, c.stop)
+	c.reads = newPacer(e.clock, reads, c.stop)
+	c.files = newPacer(e.clock, files, c.stop)
 	c.step = func() { c.stepped <- c.readBlocks() }
 	return c
 }
 
-// start lets run check targets, once the orphan pass is done. targets can hold a target
-// more than once.
-func (c *checker) start(targets []target) {
-	slices.SortFunc(targets, func(a, b target) int {
+// add makes seg, a segment of key that the orphan pass found, a target when it needs a
+// check. Call it only before run.
+func (c *checker) add(key ChannelKey, seg state.Segment) {
+	if t, ok := targetOf(key, seg); ok {
+		c.targets = append(c.targets, t)
+	}
+}
+
+// sortTargets puts the newest last stamp first, and drops a target that add got twice.
+func (c *checker) sortTargets() {
+	slices.SortFunc(c.targets, func(a, b target) int {
 		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg, b.seg))
 	})
-	targets = slices.CompactFunc(targets, func(a, b target) bool {
+	c.targets = slices.CompactFunc(c.targets, func(a, b target) bool {
 		return a.seg == b.seg
 	})
-	slices.SortStableFunc(targets, func(a, b target) int {
+	slices.SortStableFunc(c.targets, func(a, b target) int {
 		return cmp.Compare(b.last, a.last)
 	})
-	c.targets = targets
-	close(c.started)
 }
 
 // run checks the targets in rounds: once at the start, and again retry after a round
 // that a claim or a change cut short. It returns nil after a round that cut none short
-// or at close, and the error of ctx or of a failed state otherwise.
+// or once stop is closed, and the error of ctx or of a failed state otherwise.
 func (c *checker) run(ctx context.Context) error {
-	c.mu.Lock()
-	if c.mu.closed {
-		c.mu.Unlock()
-		return nil
-	}
-	c.mu.began = true
-	c.mu.Unlock()
-	defer close(c.exit)
+	c.sortTargets()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-c.stop:
 		return nil
-	case <-c.started:
+	default:
 	}
 	for {
 		again, err := c.round(ctx)
 		if err == nil {
 			c.l.Debug("finished a round of the check pass")
+			// The compactor waits for the checks of each segment of an old data file.
+			c.e.rewrites.signal()
 			if !again {
 				return nil
 			}
-			err = c.pacer.wait(ctx, c.e.clock.Now().Add(c.retry))
+			err = c.reads.wait(ctx, c.e.clock.Now().Add(c.retry))
 		}
 		if errors.Is(err, errStopped) {
 			return nil
@@ -203,18 +193,6 @@ func (c *checker) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-	}
-}
-
-// close stops run, which drops a check in progress, and waits for it to return.
-func (c *checker) close() {
-	c.mu.Lock()
-	c.mu.closed = true
-	began := c.mu.began
-	c.mu.Unlock()
-	c.stopping.Do(func() { close(c.stop) })
-	if began {
-		<-c.exit
 	}
 }
 
@@ -240,9 +218,13 @@ func (c *checker) round(ctx context.Context) (again bool, err error) {
 
 // check checks t, and logs a failure. It reports whether a claim or a change cut the
 // check short, so that the next round tries t again. It returns only an error of ctx,
-// of close, or of a failed state.
+// of stop, or of a failed state.
 func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 	defer func() { c.sg = pass{} }()
+	// A wait after the read would give a change more time to make the check stale.
+	if err := c.files.pace(ctx, 0); err != nil {
+		return false, err
+	}
 	fields := []zap.Field{zap.Uint32("key", t.key), zap.Uint64("segment", t.seg)}
 	seg, live, err := c.read(ctx, t)
 	switch {
@@ -327,7 +309,12 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 		return seg, false, nil
 	}
 	from := int64(seg.Pointers.At(0).Offset) / segment.BlockSize
-	c.sg = pass{key: t.key, com: c.e.committed(t.key, seg), from: from, next: from}
+	c.sg = pass{
+		key:  t.key,
+		com:  c.e.files.committed(t.key, seg),
+		from: from,
+		next: from,
+	}
 	if seg.Clock == t.key {
 		c.sg.rise = &rise{
 			ptrs: seg.Pointers,
@@ -337,21 +324,18 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 			},
 		}
 	}
-	hs := c.e.readHandles(t.key, seg.ID, seg.File)
-	h := hs.take(c.e.budget, c.e.dataFS(seg.File))
-	defer hs.give(h)
-	file, err := h.Hold()
+	file, err := c.e.files.hold(t.key, seg)
 	if err != nil {
 		return state.Segment{}, true, err
 	}
-	defer h.Release()
-	c.sg.file = file
+	defer file.release()
+	c.sg.file = file.ReaderAt
 	for c.sg.next*segment.BlockSize < c.sg.com.Length && err == nil {
 		read := c.sg.read
 		c.e.exec(c.step)
 		err = <-c.stepped
 		// The reads of a job that fails count too, so a bad disk is not read faster.
-		if paceErr := c.pacer.pace(ctx, c.sg.read-read); paceErr != nil {
+		if paceErr := c.reads.pace(ctx, c.sg.read-read); paceErr != nil {
 			err = paceErr
 		}
 	}
@@ -398,9 +382,11 @@ func (e *engine) reaching(
 	return segs, true, nil
 }
 
-// usersOf returns the keys of snap other than clock whose segments, or live records in
-// the parts of the last head over all time, name clock as their clock. Call it between
-// a register and its unregister. It returns the errors of checkpoint.Cache.Users.
+// usersOf returns the keys other than clock with a segment of snap, or a record in the
+// parts of the last head, that names clock as its clock. It can also return a deleted
+// key, or one with no sample left on clock, until a checkpoint marks its records dead.
+// Call it between a register and its unregister. It returns the errors of
+// checkpoint.Cache.Users.
 func (e *engine) usersOf(
 	snap *state.Snapshot,
 	clock ChannelKey,
@@ -421,23 +407,7 @@ func (e *engine) usersOf(
 		return nil, err
 	}
 	for _, u := range records {
-		i, ok := slices.BinarySearchFunc(
-			snap.Channels,
-			u.Key,
-			func(ch *state.Channel, key ChannelKey) int {
-				return cmp.Compare(ch.Key, key)
-			},
-		)
-		if !ok {
-			continue
-		}
-		ch, part := snap.Channels[i], u.Segment.Part
-		if ch.Oldest != 0 && ch.Oldest <= part && part <= ch.Newest &&
-			!slices.ContainsFunc(ch.Kills, func(k state.Kill) bool {
-				return k.Segment == u.Segment.ID
-			}) {
-			users.Add(u.Key)
-		}
+		users.Add(u.Key)
 	}
 	return users, nil
 }
@@ -476,7 +446,7 @@ func (c *checker) readBlocks() error {
 func (c *checker) agree(off int64, size int) ([]byte, error) {
 	sg := &c.sg
 	read := func(i int) ([]byte, error) {
-		p := c.reads[i][:size]
+		p := c.blocks[i][:size]
 		n, err := sg.file.ReadAt(p, sg.com.FileOffset(off))
 		sg.read += int64(n)
 		if n < size {
@@ -524,18 +494,22 @@ func (c *checker) cut(ctx context.Context, clock ChannelKey, spans []badSpan) er
 		return cmp.Compare(aFrom, bFrom)
 	})
 	for len(spans) > 0 {
-		timed, n, err := c.cutEntry(clock, spans)
+		keys, n, err := c.cutEntry(clock, spans)
 		if err != nil {
 			return err
 		}
 		var entry []badSpan
 		spans, entry = spans[:len(spans)-n], spans[len(spans)-n:]
+		if len(keys) == 0 {
+			// A delete took the samples after the check read them.
+			continue
+		}
 		samples, tr := 0, entry[0].timeRange()
 		for _, b := range entry {
 			samples += int(b.n)
 			tr = tr.Union(b.timeRange())
 		}
-		for _, key := range append(timed, clock) {
+		for _, key := range keys {
 			c.history(ctx, HistoryChange{Key: key, TimeRange: tr})
 		}
 		done, ok := c.cuts[clock]
@@ -544,7 +518,8 @@ func (c *checker) cut(ctx context.Context, clock ChannelKey, spans []badSpan) er
 		}
 		done.samples += samples
 		done.tr = done.tr.Union(tr)
-		done.timed.Add(timed...)
+		done.timed.Add(keys...)
+		done.timed.Remove(clock)
 		c.cuts[clock] = done
 	}
 	return nil
@@ -565,15 +540,15 @@ func (c *checker) warnCuts() {
 }
 
 // cutEntry cuts the samples of the last of spans, as many as fit in one log entry and
-// whose Tombstones fall in each key, and returns the keys that clock times where it cut
-// a sample, and the number of spans that it cut. The cuts are by position, since the
-// stamps there do not rise. A span inside its pointer splits it around the span, and
-// one that reaches the end of its pointer cuts it there. The timed keys go first, since
-// the state refuses a cut of a range of clock that a key still uses.
+// whose Tombstones fall in each key, and returns the keys where it cut a sample, and
+// the number of spans that it took. The cuts are by position, since the stamps there do
+// not rise. A span inside its pointer splits it around the span, and one that reaches
+// the end of its pointer cuts it there. The keys that clock times go first, since the
+// state refuses a cut of a range of clock that a key still uses.
 func (c *checker) cutEntry(
 	clock ChannelKey,
 	spans []badSpan,
-) (timed []ChannelKey, _ int, _ error) {
+) (cut []ChannelKey, _ int, _ error) {
 	drops := c.e.state.Drops()
 	snap, err := c.e.state.Snapshot()
 	if err != nil {
@@ -606,8 +581,8 @@ func (c *checker) cutEntry(
 	}
 	// A channel Delete of a key that d claims waits for d to end.
 	defer c.e.askDelete()
-	rd := c.e.segmentReader()
-	defer c.e.giveSegmentReader(rd)
+	rd := c.e.files.reader()
+	defer c.e.files.giveReader(rd)
 	var buf []byte
 	ofs := make([][]*log.Tombstone, len(keys))
 	for i, key := range keys {
@@ -628,21 +603,20 @@ func (c *checker) cutEntry(
 	for _, of := range ofs {
 		n = min(n, falling(of))
 	}
-	timed, ts := lastTombstones(keys, clock, ofs, n)
+	cut, ts := lastTombstones(keys, ofs, n)
 	if err = d.Log(ts); err != nil {
 		return nil, 0, err
 	}
-	return timed, n, nil
+	return cut, n, nil
 }
 
 // lastTombstones returns the Tombstones of the last n spans of each of keys from ofs,
-// last span first, and the keys other than clock that they cut.
+// last span first, and the keys that they cut.
 func lastTombstones(
 	keys []ChannelKey,
-	clock ChannelKey,
 	ofs [][]*log.Tombstone,
 	n int,
-) (timed []ChannelKey, ts []*log.Tombstone) {
+) (cut []ChannelKey, ts []*log.Tombstone) {
 	ts = make([]*log.Tombstone, 0, len(keys)*n)
 	for i, of := range ofs {
 		of = slices.DeleteFunc(
@@ -650,12 +624,12 @@ func lastTombstones(
 			func(t *log.Tombstone) bool { return t == nil },
 		)
 		slices.Reverse(of)
-		if keys[i] != clock && len(of) > 0 {
-			timed = append(timed, keys[i])
+		if len(of) > 0 {
+			cut = append(cut, keys[i])
 		}
 		ts = append(ts, of...)
 	}
-	return timed, ts
+	return cut, ts
 }
 
 // falling returns how many of the last spans of an entry can cut a key in it, from of,
@@ -686,12 +660,11 @@ func (c *checker) tombstones(
 	spans []badSpan,
 	tr telem.TimeRange,
 ) ([]*log.Tombstone, error) {
-	segs, found, err := c.e.reaching(key, tr.Start, tr.End-1)
+	// The state can lack key here: a removal that checked the claims before the cut
+	// began can still log its Drop. Then key holds no sample.
+	segs, _, err := c.e.reaching(key, tr.Start, tr.End-1)
 	if err != nil {
 		return nil, channel.Wrap(key, err)
-	}
-	if !found {
-		return nil, nil
 	}
 	ts := make([]*log.Tombstone, len(spans))
 	for _, seg := range segs {
@@ -765,14 +738,14 @@ func (c *checker) cutPointer(
 		}
 		var err error
 		if b.i > 0 && p.Alignment < from {
-			if t.Left, err = c.cutAt(rd, buf, key, seg, p, from, b.prev); err != nil {
+			if t.Left, err = c.e.cutAt(rd, buf, key, seg, p, from, b.prev); err != nil {
 				return err
 			}
 		}
 		if !split {
 			return nil
 		}
-		if t.Right, err = c.cutAt(rd, buf, key, seg, p, to, b.next); err != nil {
+		if t.Right, err = c.e.cutAt(rd, buf, key, seg, p, to, b.next); err != nil {
 			return err
 		}
 		// The next cut counts its samples from this one.
@@ -782,48 +755,13 @@ func (c *checker) cutPointer(
 	return nil
 }
 
-// cutAt returns the cut of pointer p of seg, a segment of key, at the sample at
-// alignment at, which p holds after its first sample. stamp is the last kept stamp
-// before a left cut, or the stamp of the sample at a right cut.
-func (c *checker) cutAt(
-	rd *segment.Reader,
-	buf *[]byte,
-	key ChannelKey,
-	seg state.Segment,
-	p state.Pointer,
-	at telem.Alignment,
-	stamp telem.TimeStamp,
-) (*log.Cut, error) {
-	k := at.SampleIndex() - p.Alignment.SampleIndex()
-	dt := telem.DataTypeCode(seg.DataType).DataType()
-	var offset uint32
-	if dt.IsVariable() {
-		if *buf == nil {
-			*buf = make([]byte, segment.BlockSize)
-		}
-		edge := &state.Edge{Segment: seg, Pointer: p}
-		var err error
-		if offset, err = c.e.variableOffset(rd, *buf, key, edge, int(k)); err != nil {
-			return nil, err
-		}
-	} else {
-		offset = p.Offset + uint32(dt.Density().Size(int64(k)))
-	}
-	return &log.Cut{
-		Segment:   seg.ID,
-		Offset:    offset,
-		Alignment: uint64(at),
-		Stamp:     int64(stamp),
-	}, nil
-}
-
 // logCheck writes the check file of seg, a segment of key, with the sums of the segment
 // in progress, makes it durable, and then logs the Check of seg. It removes the file
 // when the state refuses the Check as stale. After any other error, the log can hold
 // the Check, so the file stays for the orphan pass of the next open. It returns an
 // error that wraps state.ErrStale when a Drop took key.
 func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
-	name := checkName(key, seg.ID)
+	name := names.Check(key, seg.ID)
 	b := c.sg.com.EncodeChecks(c.sg.from, c.sg.sums)
 	if err := c.writeChecks(key, name, b); err != nil {
 		return err
@@ -833,6 +771,9 @@ func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
 		last = max(last, p.Last)
 	}
 	err := c.e.state.Check(&log.Check{Segment: seg.ID, Key: key, At: int64(last)})
+	if err == nil {
+		c.e.rewrites.change(key, last.SpanRange(1))
+	}
 	if errors.Is(err, state.ErrStale) {
 		if rmErr := c.e.fs.Remove(name); rmErr != nil &&
 			!errors.Is(rmErr, os.ErrNotExist) {
@@ -850,40 +791,16 @@ func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
 // directory of key. It never makes the directory of key. It returns an error that wraps
 // state.ErrStale when a Drop took key.
 func (c *checker) writeChecks(key ChannelKey, name string, b []byte) error {
-	if err := c.createChecks(key, name, b); err != nil {
+	c.files.limit.reserve(newFileCost)
+	if err := c.e.createChecks(key, name, b); err != nil {
 		return err
 	}
-	err := c.e.fs.SyncDir(keyToDirName(key))
+	err := c.e.fs.SyncDir(names.Dir(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.Wrapf(state.ErrStale, "a Drop took key %d during the sync of "+
 			"%s: %v", key, name, err)
 	}
 	return err
-}
-
-// createChecks writes b to the check file name of key, and syncs and closes it, under
-// the lock that a Drop takes to mark key. A Drop then never removes the directory of
-// key while the file is open or not yet made. It writes nothing once a Drop took key.
-func (c *checker) createChecks(key ChannelKey, name string, b []byte) error {
-	c.e.cover.marking.Lock()
-	defer c.e.cover.marking.Unlock()
-	if c.e.dropping(key) {
-		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of %s",
-			key, name)
-	}
-	f, err := c.e.fs.Open(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
-	if errors.Is(err, os.ErrNotExist) {
-		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of "+
-			"%s: %v", key, name, err)
-	}
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	return errors.Join(err, f.Close())
 }
 
 // badSpan is the span of n samples of pointer p of a clock from sample i whose stamps

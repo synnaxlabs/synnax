@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -118,6 +119,14 @@ describe("Trust.use", () => {
     rerender({ ...REACH, host: "other.lan" });
     expect(result.current).toMatchObject({ pending: true });
     expect(result.current.certificate).toBeUndefined();
+  });
+
+  it("should not read after it unmounts", async () => {
+    const reads = answerCertificate(() => ({ state: "trusted" }));
+    const { unmount } = renderHook(() => Trust.use(REACH));
+    unmount();
+    await scheduler.nextTask();
+    expect(reads).toEqual([]);
   });
 
   it("should read nothing while it is not enabled", () => {

@@ -31,6 +31,7 @@ import * as z from "zod";
 import { actions } from "@/actions";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
+import type { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -83,6 +84,9 @@ export interface DriftedParams extends Pick<
   Payload,
   "configHash" | "rack" | "status"
 > {}
+
+/** The fields that every config write sets. */
+const CONFIG_FIELDS = ["config_hash"];
 
 /**
  * Reports whether a task's live instance has drifted from its stored task: the task is
@@ -208,6 +212,7 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
 export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
   readonly rack?: rack.Key;
+  readonly project?: project.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
@@ -228,6 +233,7 @@ export class Task<S extends Schemas = Schemas> {
     {
       key,
       rack,
+      project,
       type,
       name,
       config,
@@ -241,6 +247,7 @@ export class Task<S extends Schemas = Schemas> {
   ) {
     this.key = key;
     this.rack = rack;
+    this.project = project;
     this.name = name;
     this.type = type;
     this.config = config;
@@ -262,6 +269,7 @@ export class Task<S extends Schemas = Schemas> {
     return {
       key: this.key,
       rack: this.rack,
+      project: this.project,
       name: this.name,
       type: this.type,
       config: this.config,
@@ -391,7 +399,11 @@ const retrieveResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   });
 
 const createReqZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({ tasks: payloadZ(schemas).array(), dispatchKey: z.string() });
+  z.object({
+    tasks: payloadZ(schemas).array(),
+    dispatchKey: z.string(),
+    renameIfTaken: z.boolean().optional(),
+  });
 const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -406,6 +418,8 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   statuses: status.Client;
+  /** Receives the keys of tasks whose config changed on the Core. */
+  onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
 
 interface Parsed {
@@ -471,6 +485,20 @@ export class Client extends query.Retriever<
       },
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
+    const { onConfigChange } = cfg;
+    if (onConfigChange != null)
+      cache.listen({
+        channel: ACTION_CHANNEL_NAME,
+        records: store.name,
+        schema: scopedActionZ,
+        onChange: (changes) => {
+          const changed = changes.filter(({ actions: acts }) =>
+            acts.some((action) => actions.changesField(action, CONFIG_FIELDS)),
+          );
+          if (changed.length > 0)
+            onConfigChange(new Set(changed.map(({ key }) => key)));
+        },
+      });
     cache.listen({
       channel: COMMAND_CHANNEL_NAME,
       records: store.name,
@@ -539,15 +567,28 @@ export class Client extends query.Retriever<
     this.dispatcher = dispatcher;
   }
 
-  async create(task: New): Promise<Task>;
-  async create(tasks: New[]): Promise<Task[]>;
+  async create(task: New, schemas?: undefined, opts?: query.NameOptions): Promise<Task>;
+  async create(
+    tasks: New[],
+    schemas?: undefined,
+    opts?: query.NameOptions,
+  ): Promise<Task[]>;
 
-  async create<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
-  async create<S extends Schemas>(tasks: New<S>[], schemas: S): Promise<Task<S>[]>;
+  async create<S extends Schemas>(
+    task: New<S>,
+    schemas: S,
+    opts?: query.NameOptions,
+  ): Promise<Task<S>>;
+  async create<S extends Schemas>(
+    tasks: New<S>[],
+    schemas: S,
+    opts?: query.NameOptions,
+  ): Promise<Task<S>[]>;
 
   async create<S extends Schemas>(
     task: New<S> | New<S>[],
     schemas?: S,
+    { renameIfTaken }: query.NameOptions = {},
   ): Promise<Task<S> | Task<S>[]> {
     const isSingle = !Array.isArray(task);
     const tasks = array.toArray(task);
@@ -559,7 +600,7 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/task/create",
-          { tasks, dispatchKey },
+          { tasks, dispatchKey, renameIfTaken },
           createReq,
           createRes,
         ),

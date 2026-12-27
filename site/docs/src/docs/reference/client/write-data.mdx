@@ -714,8 +714,12 @@ await writer.write({
   channel.
 </Field.Item>
 
-<Field.Item name="channels" id="typescript-channels" type="string[] | number[]">
-  The names or keys of the channels to write to.
+<Field.Item
+  name="channels"
+  id="typescript-channels"
+  type="Channel | string | number | (Channel | string | number)[]"
+>
+  The channels to write to, as channel objects, names, or keys. One list can mix them.
 </Field.Item>
 
 <Field.Item name="mode" id="typescript-mode" type="string" default="persistStream">

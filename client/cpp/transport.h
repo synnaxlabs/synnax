@@ -25,6 +25,7 @@
 #include "client/cpp/http/server/server.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/device/device.h"
+#include "client/cpp/logix/controller/controller.h"
 #include "client/cpp/modbus/server/server.h"
 #include "client/cpp/ni/chassis/chassis.h"
 #include "client/cpp/ni/device/device.h"
@@ -103,6 +104,8 @@ struct Transport {
     std::unique_ptr<opcua::server::RetrieveClient> opcua_server_retrieve;
     std::unique_ptr<opcua::server::DispatchClient> opcua_server_dispatch;
     std::unique_ptr<opcua::server::DeleteClient> opcua_server_delete;
+    std::unique_ptr<logix::controller::CreateClient> logix_controller_create;
+    std::unique_ptr<logix::controller::RetrieveClient> logix_controller_retrieve;
     std::unique_ptr<modbus::server::CreateClient> modbus_server_create;
     std::unique_ptr<modbus::server::RetrieveClient> modbus_server_retrieve;
     std::unique_ptr<tcp::server::CreateClient> tcp_server_create;

@@ -42,11 +42,11 @@ x::errors::Error add_actions(Request &request, const std::vector<Action> &action
     return x::errors::NIL;
 }
 
-/// @brief sets the key of each record to the key of the record the Core created for
-/// it, in order.
+/// @brief sets the key and name of each record to those of the record the Core created
+/// for it, in order.
 /// @param name the name of the record kind, used in the error message.
 template<typename Record, typename Created>
-x::errors::Error set_keys(
+x::errors::Error set_keys_and_names(
     const std::string &name,
     std::vector<Record> &records,
     const Created &created
@@ -54,9 +54,11 @@ x::errors::Error set_keys(
     if (static_cast<std::size_t>(created.size()) != records.size())
         return errors::unexpected_missing_error(name);
     for (std::size_t i = 0; i < records.size(); i++) {
-        auto [key, err] = x::uuid::UUID::parse(created[static_cast<int>(i)].key());
+        const auto &c = created[static_cast<int>(i)];
+        auto [key, err] = x::uuid::UUID::parse(c.key());
         if (err) return err;
         records[i].key = key;
+        records[i].name = c.name();
     }
     return x::errors::NIL;
 }

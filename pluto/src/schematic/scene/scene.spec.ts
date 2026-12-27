@@ -81,7 +81,7 @@ const tank = (input: object = {}): Partial<Scene.CreateParams> => ({
     ["a", Node.createConfig({ variant: "tank", ...input })],
     ["b", valve()],
   ]),
-  starts: new Map([["a", new Map([["2", { x: 46, y: 20 }]])]]),
+  starts: new Map([["a", () => new Map([["2", { x: 46, y: 20 }]])]]),
 });
 
 const DRAFT: Edge.Lines.Draft = {

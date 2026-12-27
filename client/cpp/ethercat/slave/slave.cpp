@@ -31,18 +31,21 @@ Client::Client(
     dispatch_client(std::move(dispatch_client)),
     delete_client(std::move(delete_client)) {}
 
-x::errors::Error Client::create(std::vector<Slave> &slaves) const {
+x::errors::Error
+Client::create(std::vector<Slave> &slaves, const CreateOptions &options) const {
     grpc::ethercat_slave::CreateRequest req;
     if (const auto err = common::add_protos(*req.mutable_slaves(), slaves)) return err;
+    req.set_rename_if_taken(options.rename_if_taken);
     auto [res, err] = this->create_client->send("/ethercat/slave/create", req);
     if (err) return err;
-    return common::set_keys("slave", slaves, res.slaves());
+    return common::set_keys_and_names("slave", slaves, res.slaves());
 }
 
-x::errors::Error Client::create(Slave &slave) const {
+x::errors::Error Client::create(Slave &slave, const CreateOptions &options) const {
     std::vector list{slave};
-    if (const auto err = this->create(list)) return err;
+    if (const auto err = this->create(list, options)) return err;
     slave.key = list[0].key;
+    slave.name = list[0].name;
     return x::errors::NIL;
 }
 

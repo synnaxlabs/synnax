@@ -94,7 +94,10 @@ const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certi
     name: "server certificate",
     verbs: verbs.SAVE,
     update: async ({ client, data: { name, pem } }) =>
-      await client.certificates.create({ name, source: "stored", pem }),
+      await client.certificates.create(
+        { name, source: "stored", pem },
+        { renameIfTaken: true },
+      ),
   },
 );
 
@@ -275,7 +278,7 @@ const AUTH_DEFAULTS: Record<AuthType, opcua.server.Auth> = {
 
 /** Picks how the Driver logs in, with the fields of that login beside it. */
 const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || DEVICE_NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
   return (
     <>

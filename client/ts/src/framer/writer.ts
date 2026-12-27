@@ -24,6 +24,7 @@ import { SynnaxError } from "@/errors";
 import {
   type ChannelRetriever,
   type CrudeSamples,
+  inProject,
   WriteAdapter,
 } from "@/framer/adapter";
 import { WSWriterCodec } from "@/framer/codec";
@@ -125,6 +126,7 @@ export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
 
 // The writer config schema, with channels given as params.
 const intermediateWriterConfigZ = baseWriterConfigZ.extend({
+  ...channel.projectOptionsZ.shape,
   channels: channel.paramsZ,
   /**
    * timeGroups sets the channels that share their times. Each item is one group, and
@@ -292,7 +294,10 @@ export class Writer {
     config: WriterConfig,
   ): Promise<Writer> {
     const cfg = zod.parse(writerConfigZ, config);
-    const adapter = await WriteAdapter.open(retrieveChannels, cfg.channels);
+    const adapter = await WriteAdapter.open(
+      inProject(retrieveChannels, cfg.project),
+      cfg.channels,
+    );
     client = client.withCodec(new WSWriterCodec(adapter.codec));
     const [timeGroups, timeOf] = await Promise.all([
       cfg.timeGroups == null

@@ -31,6 +31,7 @@ export const MEMBER_RULES = {
   labjack_device: { scope: "device", pinned: true },
   lineplot: { scope: "project", pinned: false },
   log: { scope: "project", pinned: false },
+  logix_controller: { scope: "device", pinned: true },
   modbus_server: { scope: "device", pinned: true },
   mqtt_broker: { scope: "device", pinned: true },
   ni_chassis: { scope: "device", pinned: true },

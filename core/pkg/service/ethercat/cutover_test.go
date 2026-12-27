@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -33,9 +33,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 // variant returns v as a T, and fails the spec when v is not one.
@@ -232,12 +230,9 @@ var _ = Describe("Cutover", func() {
 				"position": 1,
 			})
 			setGroups(ctx, first, second)
-			core, logs := observer.New(zapcore.WarnLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				Instrumentation: ins,
 				DB:              cdb,
 				Status:          statuses,
 				Legacy:          devices,
@@ -258,6 +253,28 @@ var _ = Describe("Cutover", func() {
 		Expect(ms).To(ConsistOf(
 			HaveField("Name", "eth0"),
 			HaveField("Name", "igh:0"),
+		))
+	})
+
+	It("Should number the masters of two racks that have one interface", func(
+		ctx SpecContext,
+	) {
+		other := rack.Rack{Name: "Other"}
+		create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		d := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := racks.NewWriter(tx).Create(ctx, &other); err != nil {
+				return err
+			}
+			d.Rack = other.Key
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)
+		})).To(Succeed())
+		Expect(masters(ctx, open(ctx))).To(ConsistOf(
+			SatisfyAll(
+				HaveField("Rack", racks.EmbeddedKey),
+				HaveField("Name", "eth0"),
+			),
+			SatisfyAll(HaveField("Rack", other.Key), HaveField("Name", "eth0 (1)")),
 		))
 	})
 
@@ -491,8 +508,11 @@ var _ = Describe("Cutover", func() {
 			})
 			svc := open(ctx)
 			s := slaveOf(ctx, svc, d)
-			Expect(s.Name).To(Equal(d.Name))
-			Expect(slaveOf(ctx, svc, onNetwork).Master).ToNot(Equal(s.Master))
+			Expect(s.Name).To(Equal(d.Name + " (1)"))
+			Expect(slaveOf(ctx, svc, onNetwork)).To(SatisfyAll(
+				HaveField("Name", onNetwork.Name),
+				HaveField("Master", Not(Equal(s.Master))),
+			))
 			var mst master.Master
 			Expect(svc.Masters.NewRetrieve().
 				Where(master.MatchKeys(s.Master)).
@@ -507,7 +527,7 @@ var _ = Describe("Cutover", func() {
 			Expect(lo.Filter(all, func(s status.Status[any], _ int) bool {
 				return s.Message == "No network interface"
 			})).To(HaveExactElements(And(
-				HaveField("Name", d.Name),
+				HaveField("Name", s.Name),
 				HaveField("Owner", BeNil()),
 				HaveField("Description", ContainSubstring(next)),
 			)))
@@ -696,12 +716,9 @@ var _ = Describe("Cutover", func() {
 						},
 					}},
 				})
-				core, logs := observer.New(zapcore.WarnLevel)
-				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-					ZapLogger: zap.New(core),
-				}))
+				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 				svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					Instrumentation: ins,
 					DB:              cdb,
 					Status:          statuses,
 					Legacy:          devices,

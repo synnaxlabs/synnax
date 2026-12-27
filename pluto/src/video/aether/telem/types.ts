@@ -47,7 +47,7 @@ export interface VideoPlayer extends VideoSource {
   /** Recorded seconds that play in one second. */
   readonly speed: number;
   /** Pauses at the time without a picture, so the view can keep the one it shows. */
-  hold: (time: TimeStamp) => void;
+  pauseAt: (time: TimeStamp) => void;
   /**
    * Moves to the time. From live, the player then plays on from there.
    * @param dragging - Shows the keyframe before the time, and the exact picture once

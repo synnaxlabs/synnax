@@ -1,0 +1,19 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include "x/cpp/telem/time_span.h"
+
+namespace x::telem {
+/// @brief returns the time since the host started. It counts the time that the host
+/// slept, and a change of the wall clock or its rate does not affect it. Only two
+/// values of one host compare, and a later one can be slightly lower.
+[[nodiscard]] TimeSpan uptime();
+}

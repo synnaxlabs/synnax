@@ -10,6 +10,8 @@
 package analyzer_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -535,8 +537,37 @@ var _ = Describe("Filter definitions", func() {
 			Expect(option.Default.BoolValue).To(BeFalse())
 		})
 
-		It("Should refuse an @request expression with no doc string", func() {
-			_, diag := Analyze(`
+		It("Should add an optional option of the type that @request names", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				@go output "out"
+
+				OwnerKey uuid { @key }
+				Thing struct {
+					key uuid { @key }
+				}
+				Where filter Thing {
+					key
+					@request owner OwnerKey "is the owner to read the things of."
+				}
+			`, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			option := MustBeOK(lo.Find(form.Fields, func(f resolution.Field) bool {
+				return f.Name == "owner"
+			}))
+			Expect(option.Type.Name).To(Equal("test.OwnerKey"))
+			Expect(option.Optional).To(BeTrue())
+			Expect(option.Default).To(BeNil())
+			Expect(option.Domains["doc"].Expressions[0].Values[0].StringValue).
+				To(Equal("is the owner to read the things of."))
+		})
+
+		DescribeTable("Should refuse a malformed @request expression",
+			func(request, message string) {
+				_, diag := Analyze(`
 				import "schemas/x/filter"
 
 				@go output "out"
@@ -546,13 +577,32 @@ var _ = Describe("Filter definitions", func() {
 				}
 				Where filter Thing {
 					key
-					@request strict
+					`+request+`
 				}
 			`, "test", loader)
-			Expect(diag.String()).To(ContainSubstring(
-				"filter Where: @request strict takes one doc string",
-			))
-		})
+				Expect(diag.String()).To(ContainSubstring("filter Where: " + message))
+			},
+			Entry(
+				"with no doc string",
+				"@request strict",
+				"@request strict takes an optional type and one doc string",
+			),
+			Entry(
+				"with a type and no doc string",
+				"@request owner uuid",
+				"@request owner takes an optional type and one doc string",
+			),
+			Entry(
+				"with two doc strings",
+				`@request owner "a." "b."`,
+				"@request owner takes an optional type and one doc string",
+			),
+			Entry(
+				"with a type that does not exist",
+				`@request owner Missing "a."`,
+				"@request owner names the unknown type Missing",
+			),
+		)
 
 		It("Should omit an include flag where its field is omitted", func() {
 			table, diag := Analyze(`
@@ -946,6 +996,41 @@ var _ = Describe("Filter definitions", func() {
 				}},
 			}))
 		})
+
+		DescribeTable(
+			"Should hold a generic @response type over any",
+			func(param string) {
+				table, diag := Analyze(fmt.Sprintf(`
+				import "schemas/x/filter"
+
+				Thing struct {
+					key uuid { @key }
+				}
+				Wire struct<%s> {
+					key     uuid
+					details D
+				}
+				Where filter Thing {
+					key
+
+					@response type Wire
+				}
+			`, param), "test", loader)
+				Expect(diag).To(HaveNoDiagnostics())
+				res, ok := table.MustGet("test.RetrieveResponse").
+					Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(fieldTypes(res)["things"]).To(Equal(resolution.TypeRef{
+					Name: "Array",
+					TypeArgs: []resolution.TypeRef{{
+						Name:     "test.Wire",
+						TypeArgs: []resolution.TypeRef{{Name: "any"}},
+					}},
+				}))
+			},
+			Entry("with a required parameter", "D"),
+			Entry("with an optional parameter", "D?"),
+		)
 
 		It("Should take the response type and its outputs from @response", func() {
 			table, diag := Analyze(`

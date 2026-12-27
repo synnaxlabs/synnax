@@ -463,17 +463,18 @@ func (s *Server) getCompletionItems(
 		return []protocol.CompletionItem{}
 	}
 
-	var root *symbol.Symbol
-	if s.cfg.NewRoot != nil {
-		root = s.cfg.NewRoot()
+	// The names that a document can use depend on the record that it edits.
+	root, _, err := s.documentRoot(ctx, doc.URI)
+	if err != nil {
+		s.cfg.L.Error("failed to build the root of a completion", zap.Error(err))
+		return []protocol.CompletionItem{}
+	}
+	if completionCtx == contextImportPath {
+		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
 	}
 
 	if completionCtx == contextAuthorityEntry {
 		return s.getAuthorityEntryCompletions(ctx, doc, prefix, pos, root)
-	}
-
-	if completionCtx == contextImportPath {
-		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
 	}
 
 	// A block document is a func body, so a call in it takes positional arguments.

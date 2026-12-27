@@ -96,25 +96,6 @@ describe("Table Slice", () => {
       expect(doc().selectedCells).toEqual(["a", "b"]);
     });
 
-    it("should set the anchor when provided", () => {
-      act(() => {
-        store.dispatch(Table.create({ key: KEY }));
-        store.dispatch(
-          Table.setSelectedCells({ key: KEY, cells: ["a", "b"], anchor: "a" }),
-        );
-      });
-      expect(doc().lastSelected).toBe("a");
-    });
-
-    it("should leave the anchor untouched when omitted", () => {
-      act(() => {
-        store.dispatch(Table.create({ key: KEY }));
-        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"], anchor: "a" }));
-        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["b"] }));
-      });
-      expect(doc().lastSelected).toBe("a");
-    });
-
     it("should lazily create the entry when the key does not exist", () => {
       act(
         () => void store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] })),
@@ -135,11 +116,10 @@ describe("Table Slice", () => {
     it("should clear the selection when editing is disabled", () => {
       act(() => {
         store.dispatch(Table.create({ key: KEY }));
-        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"], anchor: "a" }));
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
         store.dispatch(Table.setEditable({ key: KEY, editable: false }));
       });
       expect(doc().selectedCells).toEqual([]);
-      expect(doc().lastSelected).toBeNull();
     });
   });
 
@@ -147,14 +127,13 @@ describe("Table Slice", () => {
     it("should leave edit mode and clear the selection when control is acquired", () => {
       act(() => {
         store.dispatch(Table.create({ key: KEY }));
-        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"], anchor: "a" }));
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
         store.dispatch(Table.setControlStatus({ key: KEY, status: "acquired" }));
       });
       expect(doc()).toMatchObject({
         controlStatus: "acquired",
         editable: false,
         selectedCells: [],
-        lastSelected: null,
       });
     });
 
@@ -290,7 +269,6 @@ describe("Table Slice", () => {
       expect(Table.ZERO_STATE).toEqual({
         editable: true,
         selectedCells: [],
-        lastSelected: null,
         indicatorsVisible: false,
         position: "center",
         toolbarTab: "cells",
@@ -353,10 +331,8 @@ describe("persistence", () => {
     const purged = persist({
       ...Table.ZERO_STATE,
       selectedCells: ["a", "b"],
-      lastSelected: "b",
     });
     expect(purged?.selectedCells).toEqual([]);
-    expect(purged?.lastSelected).toBeNull();
   });
 
   it("should not store the copied properties", () => {

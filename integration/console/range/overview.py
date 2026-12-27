@@ -29,8 +29,8 @@ class Overview(Surface):
     ranges."""
 
     SECTION_SELECTOR = ".console-section"
-    FIELD_SELECTOR = ".console-range-overview__field"
-    ADD_LINE_SELECTOR = ".console-range-overview__add"
+    FIELD_SELECTOR = ".console-record-page__field"
+    ADD_LINE_SELECTOR = ".console-record-page__add"
 
     def __init__(self, *, layout: LayoutClient, toolbar: Toolbar, explorer: Explorer):
         super().__init__(layout)

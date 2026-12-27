@@ -467,7 +467,7 @@ var _ = Describe("Name upgrade", func() {
 			prog := MustSucceed(arc.CompileText(
 				ctx,
 				arc.Text{Raw: "pt -> out"},
-				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)),
+				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil)),
 			))
 			deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
 			Expect(deps.Reads.Contains(bound)).To(BeTrue())
@@ -551,11 +551,10 @@ var _ = Describe("Name upgrade", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
 			key := stored[0].Key()
-			planned := MustSucceed(l.Tree.PlanRename(
+			planned := MustSucceed(l.Tree.Plan(
 				ctx,
 				n.DB,
-				key,
-				"cpu",
+				l.Tree.Rename(key, "cpu"),
 				nil,
 				impact.PlanOptions{},
 			))

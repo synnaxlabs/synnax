@@ -36,7 +36,7 @@ export const useImportFile = (): ImportFile => {
   const plan = Impact.useDialog();
   return async ({ data, filename, parent }) => {
     const applied = await plan({
-      change: impact.importFile(data, { filename, parent }),
+      change: impact.importFile(data, { filename, parent, renameIfTaken: true }),
       names: [filename],
     });
     return applied?.records[0];

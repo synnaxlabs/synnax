@@ -93,7 +93,7 @@ func (db *DB) CopyUnusedStamps(
 			ErrPartReadFailed, "failed to find the end of an earlier copy",
 		))
 	}
-	if len(copied.stamps) == 0 && db.engine.known(to) {
+	if len(copied.stamps) == 0 && db.engine.state.HasSegments(to) {
 		return 0, channel.Wrap(to, errors.Wrapf(
 			validate.ErrValidation,
 			"a copy of the stamps of channel %d needs a channel that holds stamps",
@@ -148,15 +148,7 @@ func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 	for _, clock := range clocks {
 		uses[clock] = &stampUse{}
 	}
-	var keys []ChannelKey
-	db.mu.RLock()
-	for key := range db.engine.state.Keys() {
-		if !db.deleteRunning(key) {
-			keys = append(keys, key)
-		}
-	}
-	db.mu.RUnlock()
-	slices.Sort(keys)
+	keys := db.liveKeys()
 	// The registered count keeps the parts that failed for mayUse.
 	count := db.engine.register()
 	defer db.engine.unregister(count)

@@ -222,6 +222,7 @@ import {
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
   PiSwatches,
+  PiTreeStructureBold,
   PiTreeViewBold,
   PiUploadSimple,
   PiWaveformBold,
@@ -258,6 +259,7 @@ import {
   SiPagerduty,
   SiPnpm,
   SiPython,
+  SiRockwellautomation,
   SiTypescript,
   SiYarn,
 } from "react-icons/si";
@@ -536,6 +538,7 @@ export const Logo = {
   OPCUA,
   PagerDuty: wrapSVGIcon(SiPagerduty, "logo-pagerduty"),
   PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
+  Rockwell: wrapSVGIcon(SiRockwellautomation, "logo-rockwell"),
   Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
   Sift,
   Windows: wrapSVGIcon(FaWindows, "logo-windows"),
@@ -587,6 +590,7 @@ export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
+export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
 export const Angle = wrapSVGIcon(TbAngle, "angle");
@@ -826,6 +830,7 @@ const icons = {
   Caret,
   Settings,
   Reference,
+  UsedBy,
   Bolt,
   Download,
   DownloadData,

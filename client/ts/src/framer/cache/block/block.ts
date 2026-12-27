@@ -65,7 +65,8 @@ export const domainOf = (alignment: bigint): bigint => alignment >> 32n;
 /** @returns the index of the alignment's sample in its number. */
 export const offsetOf = (alignment: bigint): number => Number(alignment & OFFSET_MASK);
 
-const derive = (
+/** @returns the samples of the series in the same buffer, at another place or time. */
+export const derive = (
   s: Series,
   {
     alignment = s.alignment,

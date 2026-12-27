@@ -18,11 +18,11 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -32,10 +32,7 @@ var _ = Describe("Delete by keys and names", func() {
 	// whether it still holds data.
 	written := func(ctx SpecContext) (channel.Channel, func() bool) {
 		GinkgoHelper()
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch := createStored(ctx, telem.Float32T)
 		keys := channel.Keys{ch.Key()}
 		w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
 			Start:          telem.SecondTS,
@@ -66,7 +63,7 @@ var _ = Describe("Delete by keys and names", func() {
 	) {
 		byKey, keyHasData := written(ctx)
 		byName, nameHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{byKey.Key()},
 			Names:  []string{byName.Name},
 			Bounds: telem.TimeRangeMax,
@@ -81,7 +78,7 @@ var _ = Describe("Delete by keys and names", func() {
 		both, bothHasData := written(ctx)
 		byName, nameHasData := written(ctx)
 		_, otherHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{both.Key()},
 			Names:  []string{both.Name, byName.Name},
 			Bounds: telem.TimeRangeMax,
@@ -95,7 +92,7 @@ var _ = Describe("Delete by keys and names", func() {
 		ctx SpecContext,
 	) {
 		_, otherHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Bounds: telem.TimeRangeMax,
 		})).Error().ToNot(HaveOccurred())
 		Expect(otherHasData()).To(BeTrue())
@@ -104,21 +101,13 @@ var _ = Describe("Delete by keys and names", func() {
 	It("Should delete by name the data that the subject can delete but not retrieve",
 		func(ctx SpecContext) {
 			ch, hasData := written(ctx)
-			u := MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
-			MustSucceed(rbactestutil.Grant(
+			u := createUserWith(
 				ctx,
-				db,
-				rbacSvc,
-				userSvc,
-				u.Key,
 				[]access.Action{access.ActionDelete},
 				svcframer.ResourceIDs(channel.Keys{ch.Key()})...,
-			))
+			)
 			Expect(apiSvc.Delete(
 				subjectCtx(ctx, u.ResourceID()),
-				db,
 				apiframer.DeleteRequest{
 					Names:  []string{ch.Name},
 					Bounds: telem.TimeRangeMax,
@@ -133,7 +122,7 @@ var _ = Describe("Delete by keys and names", func() {
 		func(ctx SpecContext) {
 			byKey, keyHasData := written(ctx)
 			missing := UniqueChannelName()
-			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 				Keys:   channel.Keys{byKey.Key()},
 				Names:  []string{missing},
 				Bounds: telem.TimeRangeMax,
@@ -141,4 +130,31 @@ var _ = Describe("Delete by keys and names", func() {
 			Expect(keyHasData()).To(BeTrue())
 		},
 	)
+
+	It("Should read each name in the project of the request", func(ctx SpecContext) {
+		ch, hasData := written(ctx)
+		p := project.Project{Key: uuid.New(), Name: UniqueChannelName()}
+		Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
+			To(Succeed())
+		missing := uuid.New()
+		req := apiframer.DeleteRequest{
+			Names:   []string{ch.Name},
+			Project: &missing,
+			Bounds:  telem.TimeRangeMax,
+		}
+		notFound := And(
+			MatchError(query.ErrNotFound),
+			MatchError("project "+missing.String()+" not found"),
+		)
+		Expect(apiSvc.Delete(rootCtx(ctx), req)).Error().To(notFound)
+		Expect(apiSvc.DeleteOutsideRanges(rootCtx(ctx), req)).Error().To(notFound)
+		preview := apiframer.PreviewDeleteRequest{DeleteRequest: req}
+		Expect(apiSvc.PreviewDelete(rootCtx(ctx), preview)).Error().To(notFound)
+		Expect(hasData()).To(BeTrue())
+		preview.Project = &p.Key
+		Expect(MustSucceed(apiSvc.PreviewDelete(rootCtx(ctx), preview)).Size).
+			To(BeNumerically(">", 0))
+		MustSucceed(apiSvc.Delete(rootCtx(ctx), preview.DeleteRequest))
+		Expect(hasData()).To(BeFalse())
+	})
 })

@@ -31,19 +31,22 @@ Client::Client(
     dispatch_client(std::move(dispatch_client)),
     delete_client(std::move(delete_client)) {}
 
-x::errors::Error Client::create(std::vector<Device> &devices) const {
+x::errors::Error
+Client::create(std::vector<Device> &devices, const CreateOptions &options) const {
     grpc::labjack_device::CreateRequest req;
     if (const auto err = common::add_protos(*req.mutable_devices(), devices))
         return err;
+    req.set_rename_if_taken(options.rename_if_taken);
     auto [res, err] = this->create_client->send("/labjack/device/create", req);
     if (err) return err;
-    return common::set_keys("device", devices, res.devices());
+    return common::set_keys_and_names("device", devices, res.devices());
 }
 
-x::errors::Error Client::create(Device &device) const {
+x::errors::Error Client::create(Device &device, const CreateOptions &options) const {
     std::vector devices{device};
-    if (const auto err = this->create(devices)) return err;
+    if (const auto err = this->create(devices, options)) return err;
     device.key = devices[0].key;
+    device.name = devices[0].name;
     return x::errors::NIL;
 }
 

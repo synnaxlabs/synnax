@@ -13,10 +13,9 @@ import { box, dimensions, primitive, xy } from "@synnaxlabs/x";
 import type { InternalNode } from "@xyflow/react";
 
 import { Edge } from "@/schematic/edge";
-import type { ElementConfig } from "@/schematic/element";
+import { type ElementConfig, inheritedColor } from "@/schematic/element";
 import type { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
-import { inheritedColor } from "@/schematic/queries";
 import { Diagram } from "@/vis/diagram";
 
 /** Scene is the symbols and lines of a schematic as the layout of its lines reads
@@ -54,7 +53,7 @@ const wallOf = (
   at: box.Box,
   trace: Node.GroupBox.Trace | undefined,
 ): Edge.Lines.Wall | undefined => {
-  if (config.variant !== Node.GroupBox.VARIANT || config.wall == null) return undefined;
+  if (!Node.GroupBox.isContainer(config)) return undefined;
   const { width, height } = config.wall.dimensions;
   const origin = xy.translate(box.center(at), { x: -width / 2, y: -height / 2 });
   return {
@@ -127,7 +126,7 @@ const fittingOf = (
 ): Pick<Edge.Lines.End, "fitting" | "start" | "face" | "overlap"> => {
   const config = configs.get(node) as Node.Config | undefined;
   if (config?.variant === "tank") {
-    const start = starts.get(node)?.get(port);
+    const start = starts.get(node)?.().get(port);
     if (start == null) return {};
     const point = xy.translate(at, start);
     // A live level reaches the nozzle face. Only overlap enough to seal the seam.
@@ -141,8 +140,7 @@ const fittingOf = (
   if (config?.variant !== "symbol" || Node.routingOf(config) !== "around") return {};
   if (!Node.takesEnds(config, port)) return {};
   const look = config.ends ?? ends;
-  const { spec } = config;
-  const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);
+  const faced = Node.definitionOf(config.spec)?.flangeFaced === true;
   return { fitting: look === "flanged" && faced ? "mate" : look };
 };
 
