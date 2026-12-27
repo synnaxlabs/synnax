@@ -33,34 +33,43 @@ import (
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
-// driverCase is one load of BenchmarkDriverCommit: auto writers that only auto commit,
-// and commit writers that also call Commit with the timing of the Driver.
-type driverCase struct{ auto, commit int }
+// driverCase is one load of BenchmarkDriverFast: writers that share a total of mb MB/s.
+type driverCase struct{ writers, mb int }
 
 const (
-	driverPeriod = 25 * time.Millisecond
-	// commitInterval and maxUnconfirmed are the bounds of confirm_due in the forwarder
-	// of the Driver.
-	commitInterval = time.Second
-	maxUnconfirmed = 1024
+	// commitInterval and the unconfirmed bounds are those of confirm_due in the
+	// forwarder of the Driver.
+	commitInterval      = time.Second
+	maxUnconfirmed      = 1024
+	minUnconfirmed      = 16
+	maxUnconfirmedBytes = 512 << 10
+	// dataChannels is the count of float32 channels of a writer, next to its times.
+	dataChannels = 8
+	sampleBytes  = 8 + 4*dataChannels
+	// maxFrame and maxPeriod make each writer send at 25 Hz, the default of a task, or
+	// faster when a frame would pass 32 KiB. 16 frames then hold at most 512 KiB, so
+	// the byte rule commits as often as it can.
+	maxFrame  = 32 << 10
+	maxPeriod = 40 * time.Millisecond
 )
 
-// BenchmarkDriverCommit is a temporary bench. Each op is one second of writes of each
-// writer. The writers start at even steps over one second. With auto writers, the
-// delays and the missed writes are of them alone.
-func BenchmarkDriverCommit(b *testing.B) {
-	for _, c := range []driverCase{
-		{commit: 1},
-		{commit: 10},
-		{commit: 25},
-		{commit: 50},
-		{commit: 100},
-		{commit: 200},
-		{commit: 400},
-	} {
-		b.Run(fmt.Sprintf("auto=%d,commit=%d", c.auto, c.commit), func(b *testing.B) {
-			benchDriverCommit(b, c)
-		})
+// shape returns the time between two frames of a writer and the samples in each.
+func (c driverCase) shape() (period time.Duration, samples int) {
+	rate := float64(c.mb) * 1e6 / float64(c.writers)
+	period = min(maxPeriod, time.Duration(maxFrame/rate*float64(time.Second)))
+	return period, max(int(rate*period.Seconds()/sampleBytes), 1)
+}
+
+// BenchmarkDriverFast is a temporary bench. Each op is one second of writes of each
+// writer. The writers start at even steps over one second.
+func BenchmarkDriverFast(b *testing.B) {
+	for _, writers := range []int{1, 10, 25} {
+		for _, mb := range []int{1, 5, 20} {
+			c := driverCase{writers: writers, mb: mb}
+			b.Run(fmt.Sprintf("mb=%d,writers=%d", mb, writers), func(b *testing.B) {
+				benchDriverFast(b, c)
+			})
+		}
 	}
 }
 
@@ -88,24 +97,34 @@ func openDiskNode(b *testing.B) testutil.Node {
 	return dist
 }
 
-// relayWriter is one writer of the bench. The value of each sample is its place in due,
-// sent, and received.
+// relayWriter is one writer of the bench. The first sample of the first channel of a
+// frame is the place of the frame in due, sent, and received.
 type relayWriter struct {
 	*writer.Writer
-	key                 channel.Key
-	commits             bool
+	keys                channel.Keys
+	period              time.Duration
+	samples             int
+	values              []float32
 	due, sent, received []time.Time
 	calls, took         []time.Duration
 }
 
 func (w *relayWriter) write(i int, at time.Time) error {
-	fr := frame.NewMulti(
-		channel.Keys{w.Clocks()[w.key], w.key},
-		[]telem.Series{
-			telem.NewSeriesV(telem.NewTimeStamp(at)),
-			telem.NewSeriesV(int64(i)),
-		},
-	)
+	stamps := make([]telem.TimeStamp, w.samples)
+	step := telem.TimeSpan(w.period) / telem.TimeSpan(w.samples)
+	for j := range stamps {
+		stamps[j] = telem.NewTimeStamp(at).Add(telem.TimeSpan(j) * step)
+	}
+	keys := append(channel.Keys{w.Clocks()[w.keys[0]]}, w.keys...)
+	series := make([]telem.Series, 0, len(keys))
+	series = append(series, telem.NewSeriesV(stamps...))
+	first := slices.Clone(w.values)
+	first[0] = float32(i)
+	series = append(series, telem.NewSeriesV(first...))
+	for range w.keys[1:] {
+		series = append(series, telem.NewSeriesV(w.values...))
+	}
+	fr := frame.NewMulti(keys, series)
 	w.sent[i] = time.Now()
 	_, err := w.Write(fr)
 	w.calls = append(w.calls, time.Since(w.sent[i]))
@@ -121,23 +140,24 @@ func (w *relayWriter) commit() error {
 	return nil
 }
 
-// run writes a sample each driverPeriod from begin on. It takes every write that is due
-// as one batch. A writer that commits does so as confirm_due of the Driver: once
-// commitInterval passes since its last commit ended and the batch is empty, also while
-// it waits for a write, or after maxUnconfirmed writes.
+// run writes a frame each period from begin on. It takes every frame that is due as one
+// batch, and commits as confirm_due of the Driver does: once the frames since the last
+// commit reach a bound, or once commitInterval passes and the batch is empty.
 func (w *relayWriter) run(begin time.Time) error {
-	at := func(i int) time.Time {
-		return begin.Add(time.Duration(i) * driverPeriod)
-	}
+	at := func(i int) time.Time { return begin.Add(time.Duration(i) * w.period) }
 	confirmed, unconfirmed := begin, 0
+	commit := func() error {
+		err := w.commit()
+		confirmed, unconfirmed = time.Now(), 0
+		return err
+	}
 	for i := 0; i < len(w.due); {
 		next := confirmed.Add(commitInterval)
-		if w.commits && unconfirmed > 0 && next.Before(at(i)) {
+		if unconfirmed > 0 && next.Before(at(i)) {
 			time.Sleep(time.Until(next))
-			if err := w.commit(); err != nil {
+			if err := commit(); err != nil {
 				return err
 			}
-			confirmed, unconfirmed = time.Now(), 0
 			continue
 		}
 		wait := time.Until(at(i))
@@ -156,29 +176,31 @@ func (w *relayWriter) run(begin time.Time) error {
 				return err
 			}
 			unconfirmed++
-			passed := j == end-1 && time.Since(confirmed) >= commitInterval
-			if !w.commits || (unconfirmed < maxUnconfirmed && !passed) {
+			bytes := unconfirmed * w.samples * sampleBytes
+			full := unconfirmed >= maxUnconfirmed ||
+				(bytes >= maxUnconfirmedBytes && unconfirmed >= minUnconfirmed)
+			if !full && (j < end-1 || time.Since(confirmed) < commitInterval) {
 				continue
 			}
-			if err := w.commit(); err != nil {
+			if err := commit(); err != nil {
 				return err
 			}
-			confirmed, unconfirmed = time.Now(), 0
 		}
 		i = end
 	}
 	return nil
 }
 
-func benchDriverCommit(b *testing.B, c driverCase) {
+func benchDriverFast(b *testing.B, c driverCase) {
 	b.Helper()
 	dist := openDiskNode(b)
-	writers := c.auto + c.commit
-	channels := make([]channel.Channel, writers)
+	writers := c.writers
+	period, samples := c.shape()
+	channels := make([]channel.Channel, writers*dataChannels)
 	for i := range channels {
 		channels[i] = channel.Channel{
 			Name:     fmt.Sprintf("data_%d", i),
-			DataType: telem.Int64T,
+			DataType: telem.Float32T,
 		}
 	}
 	channels = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels))
@@ -193,27 +215,29 @@ func benchDriverCommit(b *testing.B, c driverCase) {
 	closer := signal.NewHardShutdown(sCtx, cancel)
 	<-out.Outlet()
 
-	const perSecond = int(time.Second / driverPeriod)
-	n := b.N * perSecond
+	n := int(time.Duration(b.N) * time.Second / period)
 	ws := make([]*relayWriter, writers)
 	byKey := make(map[channel.Key]*relayWriter, writers)
-	for i, key := range keys {
+	for i := range ws {
+		own := keys[i*dataChannels : (i+1)*dataChannels]
 		ws[i] = &relayWriter{
 			Writer: xtestutil.MustSucceed(dist.Framer.OpenWriter(
 				b.Context(),
 				writer.Config{
-					Keys:           channel.Keys{key},
+					Keys:           own,
 					Start:          telem.Now(),
 					ControlSubject: testSubject,
 				},
 			)),
-			key:      key,
-			commits:  i >= c.auto,
+			keys:     own,
+			period:   period,
+			samples:  samples,
+			values:   make([]float32, samples),
 			due:      make([]time.Time, n),
 			sent:     make([]time.Time, n),
 			received: make([]time.Time, n),
 		}
-		byKey[key] = ws[i]
+		byKey[own[0]] = ws[i]
 	}
 
 	b.ResetTimer()
@@ -227,8 +251,10 @@ func benchDriverCommit(b *testing.B, c driverCase) {
 				if !ok {
 					continue
 				}
-				for _, i := range series.Unmarshal[int64]() {
-					w.received[i] = now
+				// The relay can join frames, so each frame starts a stretch of samples.
+				values := series.Unmarshal[float32]()
+				for k := 0; k < len(values); k += w.samples {
+					w.received[int(values[k])] = now
 					left--
 				}
 			}
@@ -264,23 +290,22 @@ func benchDriverCommit(b *testing.B, c driverCase) {
 	}
 	<-received
 	if !b.Failed() {
-		timed := ws
-		if c.auto > 0 {
-			timed = ws[:c.auto]
-		}
-		reportDriverCommit(b, timed, ws)
+		reportDriverFast(b, ws)
 	}
 }
 
-// reportDriverCommit reports the delays of timed and the commit times of all. The early
-// and late metrics hold the due delays of the second and the last quarter of the
-// writes, so a writer that falls behind has a late far above its early.
-func reportDriverCommit(b *testing.B, timed, all []*relayWriter) {
+// lateAfter is the delay past which a frame counts as late.
+const lateAfter = 50 * time.Millisecond
+
+// reportDriverFast reports the delays and the commit times of ws. The tail metric holds
+// the due delays of the last quarter of the writes, so a writer that falls behind has a
+// tail far above its due.
+func reportDriverFast(b *testing.B, ws []*relayWriter) {
 	b.Helper()
-	var due, early, late, write, call, commits []time.Duration
-	missed := 0
-	for _, w := range timed {
-		n := len(w.received)
+	var due, tail, call, commits []time.Duration
+	missed, late, frames := 0, 0, 0
+	for _, w := range ws {
+		frames += len(w.received)
 		for i, at := range w.received {
 			if at.IsZero() {
 				missed++
@@ -291,24 +316,22 @@ func reportDriverCommit(b *testing.B, timed, all []*relayWriter) {
 			}
 			d := at.Sub(w.due[i])
 			due = append(due, d)
-			write = append(write, at.Sub(w.sent[i]))
-			if i >= n/4 && i < n/2 {
-				early = append(early, d)
-			} else if i >= n*3/4 {
-				late = append(late, d)
+			if d > lateAfter {
+				late++
+			}
+			if i >= len(w.received)*3/4 {
+				tail = append(tail, d)
 			}
 		}
 		call = append(call, w.calls[1:]...)
-	}
-	for _, w := range all {
 		commits = append(commits, w.took...)
 	}
+	b.ReportMetric(float64(frames), "frames")
 	b.ReportMetric(float64(missed), "missed")
-	b.ReportMetric(float64(len(commits)), "commits")
+	b.ReportMetric(float64(late), "late")
+	b.ReportMetric(float64(len(commits))/float64(b.N), "commits/s")
 	reportPercentiles(b, "due", due)
-	reportPercentiles(b, "early", early)
-	reportPercentiles(b, "late", late)
-	reportPercentiles(b, "write", write)
+	reportPercentiles(b, "tail", tail)
 	reportPercentiles(b, "call", call)
 	reportPercentiles(b, "commit", commits)
 }
