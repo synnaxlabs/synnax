@@ -26,7 +26,8 @@ import (
 )
 
 // Scaler scales the inputs of one task, and tells which channels do not hold their
-// scaled values as they are. Its methods are safe for concurrent use.
+// scaled values as they are. The zero Scaler holds no scale. Its methods are safe for
+// concurrent use.
 type Scaler struct {
 	scales map[Key]Scale
 	mu     struct {
@@ -41,7 +42,7 @@ type Scaler struct {
 }
 
 // NewScaler returns a Scaler that holds the scales with keys, read through snap. It
-// skips a scale that does not exist, which Convert reports.
+// skips a scale that does not exist, which Converter reports.
 func (s *Service) NewScaler(
 	ctx context.Context,
 	snap gorp.Snapshot,

@@ -89,6 +89,7 @@ func (r Resolver) NewChecker(
 ) (Checker, error) {
 	c := Checker{
 		icds:    make(map[icd.Key]icd.ICD, len(icds)),
+		scaler:  new(scale.Scaler),
 		written: make(map[channel.Key]string),
 	}
 	maps.Copy(c.icds, icds)
@@ -136,8 +137,11 @@ func (r Resolver) NewChecker(
 			return Checker{}, err
 		}
 	}
-	if c.scaler, err = r.icds.Scales().NewScaler(ctx, snap, scales); err != nil {
-		return Checker{}, err
+	if len(scales) > 0 {
+		c.scaler, err = r.icds.Scales().NewScaler(ctx, snap, scales)
+		if err != nil {
+			return Checker{}, err
+		}
 	}
 	held := slices.Collect(maps.Values(c.icds))
 	found, err := r.icds.Enumerations(ctx, snap, held...)

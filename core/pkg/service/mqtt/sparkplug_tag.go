@@ -95,12 +95,12 @@ func newReadTag(
 	converter *scale.Converter,
 ) (readTag, error) {
 	t := readTag{
-		node:     sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
-		device:   entry.Device,
-		name:     entry.Tag,
-		channel:  entry.Channel,
-		virtual:  ch.Virtual,
-		dataType: ch.DataType,
+		node:      sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
+		device:    entry.Device,
+		name:      entry.Tag,
+		channel:   entry.Channel,
+		virtual:   ch.Virtual,
+		dataType:  ch.DataType,
 		converter: converter,
 	}
 	if err := t.validate(); err != nil {
