@@ -10,9 +10,14 @@
 package session
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -25,33 +30,49 @@ func (w *unitApply) recorded(id resource.ID) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	types, err := w.cfg.Channel.DataTypes(w.ctx, key, telem.TimeRangeMax)
-	return len(types) > 0, err
+	times, err := w.cfg.Channel.TimesWithData(w.ctx, key, telem.TimeRangeMax)
+	return len(times) > 0, err
 }
 
-// placeChannel gives the stored channel of l the name and the folder of its file. Each
-// text that names the channel by its old path follows.
-func (w *unitApply) placeChannel(l *unitLine) error {
-	key, err := channel.ParseKey(l.Record.Key)
-	if err != nil {
-		return err
-	}
-	opts, err := w.options(l.target.fileRecord, l.Record)
-	if err != nil {
-		return err
-	}
-	_, err = w.services.ChannelTree.Dispatch(
-		w.ctx,
-		w.tx,
-		"",
-		key,
-		nil,
-		channel.NewRenameAction(channel.RenamePayload{Name: l.target.env.Name}),
-		channel.NewSetAction(channel.SetPayload{
-			Path: []string{"group"}, Value: opts.Group,
-		}),
+// placeChannels gives each stored channel that a line renames the name and the folder
+// of its file. Each text that names one by its old path follows.
+func (w *unitApply) placeChannels() error {
+	var (
+		places = make(map[channel.Key]tree.Placement)
+		files  = make(map[channel.Key]*unitRecord)
+		wrong  []error
 	)
-	return channel.WithoutPosition(err)
+	for _, l := range w.lines {
+		if l.Type != resource.TypeChannel || l.Change != impact.UnitChangeRename ||
+			!l.applies() {
+			continue
+		}
+		key, err := channel.ParseKey(l.Record.Key)
+		if err != nil {
+			return err
+		}
+		opts, err := w.options(l.target.fileRecord, l.Record)
+		if err != nil && !errors.Is(err, validate.ErrValidation) {
+			return l.target.at(err)
+		}
+		if err != nil {
+			wrong = append(wrong, l.target.at(err))
+			continue
+		}
+		places[key] = tree.Placement{Group: opts.Group, Name: l.target.env.Name}
+		files[key] = l.target
+	}
+	if len(places) == 0 || len(wrong) > 0 {
+		return errors.Join(wrong...)
+	}
+	refused, err := w.services.ChannelTree.Place(w.ctx, w.tx, places)
+	if err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Keys(refused)) {
+		wrong = append(wrong, files[key].at(refused[key]))
+	}
+	return errors.Join(wrong...)
 }
 
 // calculationWrite is the write of the calculation of rec to the stored one, or to a
@@ -123,6 +144,67 @@ func (w *unitApply) writeCalculations(m *matcher) error {
 		}
 	}
 	return w.writeInOrder(writes)
+}
+
+// checkReads returns a validation error for each calculation in the files that reads a
+// channel that a line deletes.
+func (w *unitApply) checkReads(m *matcher) error {
+	var (
+		gone  = make(map[channel.Key]string)
+		wrote = make(map[*match]string)
+	)
+	for _, l := range w.lines {
+		if l.Type != resource.TypeChannel || !l.applies() {
+			continue
+		}
+		if l.target != nil {
+			wrote[l.match] = l.id.Key
+			continue
+		}
+		key, err := channel.ParseKey(l.Record.Key)
+		if err != nil {
+			return err
+		}
+		gone[key] = l.Path
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	var readers []calculation.Calculation
+	if err := w.cfg.Calculation.NewRetrieve().
+		Where(calculation.MatchReads(slices.Collect(maps.Keys(gone))...)).
+		Entries(&readers).
+		Exec(w.ctx, w.tx); err != nil || len(readers) == 0 {
+		return err
+	}
+	reads := lo.SliceToMap(readers, func(
+		c calculation.Calculation,
+	) (string, []channel.Key) {
+		return channel.ResourceID(c.Output).Key, c.Reads
+	})
+	var wrong []error
+	for _, c := range m.matches {
+		if c.target.part == nil {
+			continue
+		}
+		output, ok := wrote[c]
+		if !ok && c.target.same(c.core) {
+			output = c.core.id.Key
+		}
+		for _, key := range reads[output] {
+			if at, ok := gone[key]; ok {
+				wrong = append(
+					wrong,
+					c.target.part.at(validate.PathedError(errors.Wrapf(
+						validate.ErrValidation,
+						"reads the channel of %q, which the files no longer hold",
+						at,
+					), "expression")),
+				)
+			}
+		}
+	}
+	return errors.Join(wrong...)
 }
 
 // writeInOrder makes each of writes after those of the calculations that it reads.

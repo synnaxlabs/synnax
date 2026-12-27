@@ -77,6 +77,7 @@ func (r unitRequest) Named() []resource.ID {
 
 // readUnit reads files, the body of a request with params.
 func (s *Service) readUnit(
+	ctx context.Context,
 	files UnitFiles,
 	params UnitApplyParams,
 ) (unitRequest, error) {
@@ -106,7 +107,7 @@ func (s *Service) readUnit(
 			)
 		}
 	}
-	read, err := s.cfg.Applier.Read(unit)
+	read, err := s.cfg.Applier.Read(ctx, unit)
 	if err != nil {
 		return unitRequest{}, err
 	}
@@ -175,7 +176,7 @@ func (s *Service) UnitPlanHandler(
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
-		req, err := s.readUnit(files, UnitApplyParams{UnitPlanParams: params})
+		req, err := s.readUnit(ctx, files, UnitApplyParams{UnitPlanParams: params})
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
@@ -199,7 +200,7 @@ func (s *Service) UnitApplyHandler(
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
-		req, err := s.readUnit(files, params)
+		req, err := s.readUnit(ctx, files, params)
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
@@ -219,6 +220,9 @@ func (s *Service) UnitApplyHandler(
 				return impact.UnitPlan{}, err
 			}
 			visible = opts.Retrievable
+			if stopped {
+				opts.Stopped = stops
+			}
 			res, err := s.cfg.Applier.Apply(ctx, tx, req.unit, opts)
 			if err != nil {
 				return impact.UnitPlan{}, err

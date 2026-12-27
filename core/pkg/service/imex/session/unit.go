@@ -10,7 +10,6 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"path"
@@ -61,11 +60,12 @@ type unitRecords struct {
 	records []*unitRecord
 }
 
-// Read reads the files of unit for Plan and Apply. Every other write waits for the
-// transaction of those two, so call Read before it opens. Read returns a validation
-// error that names every file that it cannot read. It does not look at the links or
-// the fields of a record.
-func (a *Applier) Read(unit Unit) (ReadUnit, error) {
+// Read reads the files of unit for Plan and Apply, and prepares the edit of the texts
+// that name a channel. Every other write waits for the transaction of those two, so
+// call Read before it opens, with no open snapshot. Read returns a validation error
+// that names every file that it cannot read. It does not look at the links or the
+// fields of a record.
+func (a *Applier) Read(ctx context.Context, unit Unit) (ReadUnit, error) {
 	read := ReadUnit{Unit: unit}
 	units, err := readUnits(a.cfg.ImEx, unit.Files)
 	if err != nil {
@@ -78,7 +78,7 @@ func (a *Applier) Read(unit Unit) (ReadUnit, error) {
 	if err != nil {
 		return ReadUnit{}, errors.Wrap(err, "the files that the unit applied last")
 	}
-	return read, nil
+	return read, a.cfg.ChannelTree.Refresh(ctx)
 }
 
 // typesOf returns the types of the records that the unit at folder can hold.
@@ -175,6 +175,10 @@ type UnitOptions struct {
 	// Token is the token of the plan that the caller saw. Empty skips the check. Plan
 	// ignores it.
 	Token string
+	// Stopped are the tasks of the UnitResult.Stops of an earlier try with the same
+	// token, which the caller stopped since. The plan still shows that they were
+	// running.
+	Stopped []resource.ID
 	// Retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those that the apply makes. Nil means every record.
 	Retrievable func(resource.ID) bool
@@ -329,7 +333,7 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 		// The apply made the project, so the plan shows it as a new one.
 		return nil, nil
 	}
-	return recs, w.refuse(slices.SortedFunc(maps.Keys(shown), compareIDs))
+	return recs, w.refuse(slices.SortedFunc(maps.Keys(shown), resource.ID.Compare))
 }
 
 // refuse returns a resource.DeniedError when the subject cannot read each of ids.
@@ -342,8 +346,4 @@ func (w *unitApply) tree() *Tree {
 	return NewTree(
 		w.ctx, w.cfg.ImEx, w.cfg.Channel, w.cfg.Resource, w.tx, w.readable, w.owner,
 	)
-}
-
-func compareIDs(a, b resource.ID) int {
-	return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
 }

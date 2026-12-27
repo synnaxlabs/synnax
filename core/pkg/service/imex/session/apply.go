@@ -210,6 +210,11 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 	w.recs.gone = set.New(deletes...)
 	byType := lo.GroupBy(w.lines, func(l *unitLine) resource.Type { return l.Type })
 	for _, t := range append([]resource.Type{resource.TypeProject}, w.types...) {
+		if t == resource.TypeChannel {
+			if err := w.placeChannels(); err != nil {
+				return err
+			}
+		}
 		var wrong []error
 		for _, l := range byType[t] {
 			if l.target == nil || !l.applies() {
@@ -236,6 +241,9 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 			return err
 		}
 		if err := w.writeCalculations(m); err != nil {
+			return err
+		}
+		if err := w.checkReads(m); err != nil {
 			return err
 		}
 	}
@@ -266,11 +274,6 @@ func (w *unitApply) writeLine(l *unitLine) error {
 		}
 		return w.cfg.Project.NewWriter(w.tx).
 			Rename(w.ctx, *w.unit.Project, l.target.env.Name)
-	}
-	if l.target.typ == resource.TypeChannel && l.Record != nil {
-		if err := w.placeChannel(l); err != nil {
-			return err
-		}
 	}
 	w.opts.rack = l.rack
 	var err error
@@ -317,8 +320,7 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 }
 
 // checkText returns a validation error when the text of the Arc of c, whose file did
-// not
-// change, followed the new path of a channel.
+// not change, followed the new path of a channel.
 func checkText(now *Tree, c *match) error {
 	file, beside, err := after(now, c.core.typ, c.core.id)
 	if err != nil {
@@ -341,7 +343,7 @@ func (w *unitApply) deletes() []resource.ID {
 			out = append(out, *l.Record)
 		}
 	}
-	slices.SortFunc(out, compareIDs)
+	slices.SortFunc(out, resource.ID.Compare)
 	return out
 }
 
@@ -367,6 +369,11 @@ func (w *unitApply) delete(records []resource.ID) error {
 	); err != nil {
 		return err
 	}
+	// A record that the apply made has a line of its own.
+	w.res.Holders.Entries = slices.DeleteFunc(
+		w.res.Holders.Entries,
+		func(e impact.Entry) bool { return w.made.Contains(e.Record) },
+	)
 	if err = w.refuse(lo.Map(w.res.Holders.Entries, func(
 		e impact.Entry,
 		_ int,
@@ -385,7 +392,10 @@ func (w *unitApply) delete(records []resource.ID) error {
 	if err != nil {
 		return err
 	}
-	if w.res.Stops, err = w.runningOf(stopping); err != nil {
+	if tasks, err = w.tasksOf(stopping); err != nil {
+		return err
+	}
+	if w.res.Stops, err = w.runningOf(tasks); err != nil {
 		return err
 	}
 	_, err = w.services.Impact.Apply(w.ctx, w.tx, records, opts)
@@ -400,7 +410,7 @@ func (w *unitApply) delete(records []resource.ID) error {
 func (w *unitApply) checkHolderPicks() error {
 	var wrong []error
 	for _, id := range slices.SortedFunc(
-		maps.Keys(w.request.HolderPicks), compareIDs,
+		maps.Keys(w.request.HolderPicks), resource.ID.Compare,
 	) {
 		if !slices.ContainsFunc(w.res.Holders.Entries, func(e impact.Entry) bool {
 			return e.Record == id
