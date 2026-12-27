@@ -79,7 +79,10 @@ func (a *Applier) Read(ctx context.Context, unit Unit) (ReadUnit, error) {
 	if err != nil {
 		return ReadUnit{}, errors.Wrap(err, "the files that the unit applied last")
 	}
-	return read, a.cfg.ChannelTree.Refresh(ctx)
+	if err = a.cfg.ChannelTree.Refresh(ctx); err != nil {
+		return ReadUnit{}, err
+	}
+	return read, nil
 }
 
 // typesOf returns the types of the records that the unit at folder can hold.
