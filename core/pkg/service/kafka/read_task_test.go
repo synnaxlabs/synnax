@@ -181,8 +181,8 @@ var _ = Describe("Read task", func() {
 			send(12)
 			setFull(false)
 			send(13)
-			Expect(floats(expectStored(ctx, data.Key(), 2))).
-				To(Equal([]float64{10, 13}))
+			Expect(floats(expectStored(ctx, data.Key(), 4))).
+				To(Equal([]float64{10, 11, 12, 13}))
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})
 
