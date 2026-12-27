@@ -4163,12 +4163,11 @@ func analyzeOutputRoutingEntry(
 		return nil, nil, nil, true
 	}
 	var (
-		nodes            []ir.Node
-		edges            []ir.Edge
-		bodyMembers      []ir.Member
-		edgeKinds        = routingEntryEdgeKinds(ctx.AST)
-		prevOutputHandle = ir.Handle{Node: sourceNode.Key, Param: outputName}
-		prevOutputType   = routed.Type
+		edgeKinds = routingEntryEdgeKinds(ctx.AST)
+		chain     = routeChain{
+			output:     ir.Handle{Node: sourceNode.Key, Param: outputName},
+			outputType: routed.Type,
+		}
 	)
 	for i, flowNode := range flowNodes {
 		isLast := i == len(flowNodes)-1
@@ -4180,52 +4179,62 @@ func analyzeOutputRoutingEntry(
 		}
 
 		if result.bodyScope != nil {
-			bodyMembers = append(bodyMembers, ir.Member{Scope: result.bodyScope})
+			chain.members = append(chain.members, ir.Member{Scope: result.bodyScope})
 		}
 
 		if result.transition != nil {
 			kind := startEdgeKind(ctx.AST, edgeKinds[i])
-			shell.applyTransitionIntent(prevOutputHandle, kind, *result.transition)
+			shell.applyTransitionIntent(chain.output, kind, *result.transition)
 			continue
 		}
 
-		node := result.node
-		if scale, ok := sinkScale(prevOutputType, node, isSink, kg); ok {
-			edges = append(edges, ir.Edge{
-				Source: prevOutputHandle,
-				Target: scale.input,
-				Kind:   edgeKinds[i],
-			})
-			nodes = append(nodes, scale.node)
-			prevOutputHandle = scale.output
-		}
-		target := node.input
-		if isLast && !retargetRoute(ctx, node.node, &target) {
+		if isLast && !retargetRoute(ctx, &result.node) {
 			return nil, nil, nil, false
 		}
-		edges = append(edges, ir.Edge{
-			Source: prevOutputHandle,
-			Target: target,
-			Kind:   edgeKinds[i],
-		})
-		for _, arg := range node.args {
-			edges = append(edges, ir.Edge{
-				Source: prevOutputHandle,
-				Target: ir.Handle{Node: arg.Key, Param: ir.DefaultInputParam},
-				Kind:   edgeKinds[i],
-			})
-			nodes = append(nodes, arg)
-		}
-
-		if len(node.node.Outputs) > 0 {
-			prevOutputHandle = node.output
-			prevOutputType = node.node.Outputs[0].Type
-		}
-		if node.node.Key != "" {
-			nodes = append(nodes, node.node)
-		}
+		chain.add(result.node, isSink, edgeKinds[i], kg)
 	}
-	return nodes, edges, bodyMembers, true
+	return chain.nodes, chain.edges, chain.members, true
+}
+
+// routeChain is the chain that one entry of an output routing table feeds.
+type routeChain struct {
+	nodes   []ir.Node
+	edges   []ir.Edge
+	members []ir.Member
+	// output is the output that feeds the next node, of type outputType.
+	output     ir.Handle
+	outputType types.Type
+}
+
+// add wires the output of c to node over an edge of kind, through a node that converts
+// its value when node is a sink in another unit, and makes node the end of c.
+func (c *routeChain) add(
+	node nodeResult,
+	isSink bool,
+	kind ir.EdgeKind,
+	kg *keyGenerator,
+) {
+	if scale, ok := sinkScale(c.outputType, node, isSink, kg); ok {
+		c.connect(scale.input, kind)
+		c.nodes = append(c.nodes, scale.node)
+		c.output = scale.output
+	}
+	c.connect(node.input, kind)
+	for _, arg := range node.args {
+		c.connect(ir.Handle{Node: arg.Key, Param: ir.DefaultInputParam}, kind)
+		c.nodes = append(c.nodes, arg)
+	}
+	if len(node.node.Outputs) > 0 {
+		c.output, c.outputType = node.output, node.node.Outputs[0].Type
+	}
+	if node.node.Key != "" {
+		c.nodes = append(c.nodes, node.node)
+	}
+}
+
+// connect adds an edge of kind from the output of c to target.
+func (c *routeChain) connect(target ir.Handle, kind ir.EdgeKind) {
+	c.edges = append(c.edges, ir.Edge{Source: c.output, Target: target, Kind: kind})
 }
 
 // startEdgeKind returns the kind of the edge that starts the target of a node of entry,
@@ -4239,27 +4248,26 @@ func startEdgeKind(entry parser.IRoutingEntryContext, op ir.EdgeKind) ir.EdgeKin
 	return op
 }
 
-// retargetRoute sets the param of target, an input of node, to the one that the routing
-// entry of ctx names, if any. It reports false when node has no such input.
+// retargetRoute makes the input of node the one that the routing entry of ctx names, if
+// any. It reports false when node has no such input.
 func retargetRoute(
 	ctx acontext.Context[parser.IRoutingEntryContext],
-	node ir.Node,
-	target *ir.Handle,
+	node *nodeResult,
 ) bool {
 	if ctx.AST.IDENTIFIER() == nil {
 		return true
 	}
 	param := ctx.AST.IDENTIFIER().GetText()
-	if !node.Inputs.Has(param) {
+	if !node.node.Inputs.Has(param) {
 		ctx.Diagnostics.Add(codes.RoutingName.Atf(
 			ctx.AST,
 			"node '%s' does not have input '%s'",
-			node.Key,
+			node.node.Key,
 			param,
 		))
 		return false
 	}
-	target.Param = param
+	node.input.Param = param
 	return true
 }
 
