@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -583,6 +584,133 @@ var _ = Describe("Graph", func() {
 				},
 			)
 
+			// A v0.62 Core could store calculations that read each other.
+			DescribeTable(
+				"Should open, and handle a change, with a stored cycle whose DataTypes "+
+					"need not settle",
+				func(ctx SpecContext, format string, types ...telem.DataType) {
+					s := openServices(ctx)
+					outputs := make([]channel.Channel, len(types))
+					for i, t := range types {
+						outputs[i] = channel.Channel{
+							Name:     fmt.Sprintf("hy_cycle_%d", i),
+							DataType: t,
+							Virtual:  true,
+						}
+					}
+					calcs := make([]*calculation.Calculation, len(types))
+					Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
+						if err := s.channel.NewWriter(tx).
+							CreateMany(ctx, &outputs); err != nil {
+							return err
+						}
+						for i, out := range outputs {
+							next := outputs[(i+1)%len(outputs)].Name
+							calcs[i] = &calculation.Calculation{
+								Key:        uuid.New(),
+								Output:     out.Key(),
+								Expression: fmt.Sprintf(format, next),
+							}
+						}
+						return gorp.NewCreate[calculation.Key, *calculation.Calculation]().
+							Entries(&calcs).
+							Exec(ctx, tx)
+					})).To(Succeed())
+					g := s.openGraph(ctx)
+					var statuses []calculation.Status
+					Expect(s.status.NewRetrieve[struct{}]().
+						Entries(&statuses).
+						Exec(ctx, s.db)).To(Succeed())
+					Expect(statuses).To(BeEmpty())
+					var batches atomic.Int64
+					handled := make(chan struct{}, 1)
+					g.Observe().OnChange(func(_ context.Context, r graph.Changes) {
+						batches.Add(1)
+						if batchWrites(r, "hy_cycle_after") {
+							handled <- struct{}{}
+						}
+					})
+					// The old name makes the reader of the channel valid again.
+					for _, name := range []string{"hy_cycle_new", "hy_cycle_0"} {
+						Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
+							return s.channel.NewWriter(tx).
+								Rename(ctx, outputs[0].Key(), name, false)
+						})).To(Succeed())
+					}
+					Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
+						return s.channel.NewWriter(tx).Create(ctx, &channel.Channel{
+							Name:     "hy_cycle_after",
+							DataType: telem.Int64T,
+							Virtual:  true,
+						})
+					})).To(Succeed())
+					Eventually(handled).Should(Receive())
+					// Each data type that the Graph writes gives it another batch.
+					Consistently(batches.Load, 200*time.Millisecond).
+						Should(BeNumerically("<=", 3))
+				},
+				Entry(
+					"three calculations that pass on three types",
+					SpecTimeout(20*time.Second),
+					"return %s + 1",
+					telem.Int64T, telem.Float32T, telem.Uint16T,
+				),
+				Entry(
+					"a calculation that turns an integer into a time and back",
+					SpecTimeout(20*time.Second),
+					"return 1ns * %s",
+					telem.Int64T,
+				),
+				Entry(
+					"three calculations that pass that time on in a ring",
+					SpecTimeout(20*time.Second),
+					"return 1ns * %s",
+					telem.Int64T, telem.Int64T, telem.Int64T,
+				),
+			)
+
+			It("Should write the DataType of a calculation beside a stored cycle", func(
+				ctx SpecContext,
+			) {
+				s := openServices(ctx)
+				chs := []channel.Channel{
+					{Name: "hy_beside_raw", DataType: telem.Int64T, Virtual: true},
+					{Name: "hy_beside_loop", DataType: telem.Int64T, Virtual: true},
+				}
+				Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := s.channel.NewWriter(tx).
+						CreateMany(ctx, &chs); err != nil {
+						return err
+					}
+					return gorp.NewCreate[calculation.Key, *calculation.Calculation]().
+						Entry(&calculation.Calculation{
+							Key:    uuid.New(),
+							Output: chs[1].Key(),
+							Expression: "if hy_beside_raw > 1 { return 1ns * hy_beside_loop } " +
+								"return 1ns * hy_beside_loop",
+						}).
+						Exec(ctx, tx)
+				})).To(Succeed())
+				beside := MustSucceed(s.calcs.Create(ctx, calctestutil.Calculation{
+					Name:       "hy_beside",
+					Expression: "return hy_beside_raw + 1",
+				}))
+				s.openGraph(ctx)
+				// One pass inspects both calculations, since both read the raw channel.
+				Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return s.channel.NewWriter(tx).
+						ChangeDataType(ctx, chs[0].Key(), telem.Float64T)
+				})).To(Succeed())
+				Eventually(func(g Gomega) {
+					var ch channel.Channel
+					g.Expect(s.channel.NewRetrieve().
+						Where(channel.MatchKeys(beside.Key())).
+						Entry(&ch).
+						Exec(ctx, s.db)).To(Succeed())
+					g.Expect(ch.DataType).To(Equal(telem.Float64T))
+				}).Should(Succeed())
+			})
+
 			It(
 				"Should repair cascaded DataType when a dependent has a lower key than its dependency",
 				func(ctx SpecContext) {
@@ -817,7 +945,7 @@ var _ = Describe("Graph", func() {
 			)
 
 			It(
-				"Should not cascade invalidity through reconcileQueued in a diamond",
+				"Should not cascade invalidity in a diamond",
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
@@ -851,8 +979,8 @@ var _ = Describe("Graph", func() {
 					expectStatus(ctx, calcB.Key())
 					expectStatus(ctx, calcC.Key())
 
-					By("Verifying calc_a does NOT get error status because " +
-						"reconcileQueued continues without enqueueing dependents on error")
+					By("Verifying calc_a does NOT get error status because an " +
+						"invalid calculation does not queue its dependents")
 					eventuallyExpectNoStatus(ctx, calcA.Key())
 				},
 			)
@@ -965,7 +1093,7 @@ var _ = Describe("Graph", func() {
 
 		Context("Cascading Reconciliation", func() {
 			It(
-				"Should not cascade invalidity from reconcileQueued to further dependents",
+				"Should not cascade invalidity to further dependents",
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
@@ -988,8 +1116,8 @@ var _ = Describe("Graph", func() {
 					eventuallyExpectNoStatus(ctx, calc2.Key())
 
 					By("Deleting the base. calc1 becomes invalid. " +
-						"calc2 should NOT get error because reconcileQueued " +
-						"does not enqueue dependents when a node errors")
+						"calc2 should NOT get error because an invalid " +
+						"calculation does not queue its dependents")
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return channelSvc.NewWriter(tx).Delete(ctx, base.Key(), false)
 					})).To(Succeed())
@@ -1036,8 +1164,7 @@ var _ = Describe("Graph", func() {
 				By("c3 depends on c2 which is gone, so it gets error")
 				expectStatus(ctx, c3.Key())
 
-				By("c4 does not get error because reconcileQueued does not " +
-					"cascade invalidity from c3's failure")
+				By("c4 does not get error because c3 does not cascade its failure")
 				eventuallyExpectNoStatus(ctx, c4.Key())
 			})
 
@@ -2407,8 +2534,7 @@ var _ = Describe("Graph", func() {
 				By("mid2 only depends on base1 so it stays valid")
 				eventuallyExpectNoStatus(ctx, mid2.Key())
 
-				By("top is not re-inspected because reconcileQueued " +
-					"does not cascade invalidity from mid1")
+				By("top is not re-inspected because mid1 does not cascade its failure")
 				eventuallyExpectNoStatus(ctx, top.Key())
 			})
 
