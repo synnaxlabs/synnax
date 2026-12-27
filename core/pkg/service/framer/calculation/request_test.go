@@ -501,6 +501,8 @@ var _ = Describe("Request", func() {
 			GinkgoHelper()
 			r := rejecting{base: virtual(ctx, telem.Int64T)}
 			r.calc = calculate(ctx, "return %s * 2", r.base)
+			// A create that reaches svc after a request compiles calc once more.
+			settle(ctx)
 			r.svc = openGated(errCompile)
 			r.w = openSource(ctx, []channel.Channel{r.base})
 			r.out = openStream(r.calc)
