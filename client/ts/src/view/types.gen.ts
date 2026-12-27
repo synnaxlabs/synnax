@@ -45,12 +45,12 @@ export interface RangeLayoutZ extends RangeLayoutZSchema {}
 export const rangeLayoutZ: RangeLayoutZ = rangeLayoutZSchema;
 export type RangeLayout = z.infer<typeof rangeLayoutZ>;
 
-export const CHANNEL_LAYOUTS = ["tree", "list"] as const;
-const channelLayoutZSchema = z.enum(CHANNEL_LAYOUTS);
-type ChannelLayoutZSchema = typeof channelLayoutZSchema;
-export interface ChannelLayoutZ extends ChannelLayoutZSchema {}
-export const channelLayoutZ: ChannelLayoutZ = channelLayoutZSchema;
-export type ChannelLayout = z.infer<typeof channelLayoutZ>;
+export const CHANNEL_GROUPINGS = ["folder", "device", "task", "none"] as const;
+const channelGroupingZSchema = z.enum(CHANNEL_GROUPINGS);
+type ChannelGroupingZSchema = typeof channelGroupingZSchema;
+export interface ChannelGroupingZ extends ChannelGroupingZSchema {}
+export const channelGroupingZ: ChannelGroupingZ = channelGroupingZSchema;
+export type ChannelGrouping = z.infer<typeof channelGroupingZ>;
 
 export const STATUS_SORTS = ["newest", "oldest", "name"] as const;
 const statusSortZSchema = z.enum(STATUS_SORTS);
@@ -150,8 +150,8 @@ const channelViewZSchema = baseZ.extend({
   type: z.literal("channel"),
   /** where selects the channels the view shows. An absent where shows all. */
   where: channel.whereZ.optional(),
-  /** layout is how the view lays out the channels. */
-  layout: channelLayoutZ.default("tree"),
+  /** grouping is how the view groups the channels. */
+  grouping: channelGroupingZ.default("folder"),
 });
 type ChannelViewZSchema = typeof channelViewZSchema;
 export interface ChannelViewZ extends ChannelViewZSchema {}

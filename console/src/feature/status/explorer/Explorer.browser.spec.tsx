@@ -85,6 +85,15 @@ describe("status explorer", () => {
     expect(screen.getByText("Error")).toBeTruthy();
   });
 
+  it("should take a deleted status out of the selection", async () => {
+    const s = await renderSearchedStatus();
+    await screen.findByText(s.name);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select" }));
+    await screen.findByText("1 selected");
+    await client.statuses.delete(s.key);
+    await waitFor(() => expect(screen.queryByText("1 selected")).toBeNull());
+  });
+
   it("should rename a status in place from the context menu", async () => {
     const s = await renderSearchedStatus();
     fireEvent.contextMenu(await screen.findByText(s.name));
