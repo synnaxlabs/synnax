@@ -726,7 +726,7 @@ var _ = Describe("Video files", func() {
 				watch,
 				cesium.WithClock(clock),
 				cesium.WithFileSizeCap(300*telem.Kilobyte),
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.1, Rate: rewriteFast}),
+				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.1, Rate: unpaced}),
 			)
 			awaitSwitchArmed(clock)
 			w := openWriter(ctx, db, 0, idx, video)

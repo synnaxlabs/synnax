@@ -162,23 +162,28 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-			Name:     "sy_schematic_set",
-			Actions:  s.state,
-			Resource: ResourceID,
-			Table:    tableName,
-		}); !ok(err, nil) {
-			return nil, err
-		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Schematic]{
-			Changes:     s.table.Changes,
-			Resource:    ResourceID,
-			SetDisabled: new(true),
-		}); !ok(err, nil) {
+		if err = s.publish(ctx); !ok(err, nil) {
 			return nil, err
 		}
 	}
 	return s, nil
+}
+
+// publish publishes the actions and the deletes of the schematics.
+func (s *Service) publish(ctx context.Context) error {
+	if err := s.cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
+		Name:     "sy_schematic_set",
+		Actions:  s.state,
+		Resource: ResourceID,
+		Table:    tableName,
+	}); err != nil {
+		return err
+	}
+	return s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Schematic]{
+		Changes:     s.table.Changes,
+		Resource:    ResourceID,
+		SetDisabled: new(true),
+	})
 }
 
 // Close closes the schematic service and releases any resources that it may have

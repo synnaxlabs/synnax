@@ -22,8 +22,7 @@ import { type bounds, text, unique } from "@synnaxlabs/x";
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
-import { type KeyParams, useDispatch, useGetCurrent } from "@/table/queries";
-import { Scope } from "@/table/scope";
+import { useGetCurrent, useSingleDispatch } from "@/table/queries";
 import { Options } from "@/vis/options";
 import { value } from "@/vis/value/aether";
 
@@ -179,9 +178,13 @@ const cellsIn = ({ columns, rows }: table.Table, keys: string[]): table.CellConf
     keys.includes(key) ? rows.map(({ cells }) => cells[x].config) : [],
   );
 
-const useFitBase = ({ key }: KeyParams): ((columns: string[]) => void) => {
-  const getCurrent = useGetCurrent({ key });
-  const { dispatch } = useDispatch();
+/**
+ * @returns a function that fits the columns with the given keys to their content. An
+ * empty column keeps its size.
+ */
+export const useFit = (): ((columns: string[]) => void) => {
+  const getCurrent = useGetCurrent();
+  const dispatch = useSingleDispatch();
   const client = Synnax.use();
   const t = Theming.use();
   const handleError = Status.useErrorHandler();
@@ -205,17 +208,11 @@ const useFitBase = ({ key }: KeyParams): ((columns: string[]) => void) => {
         return next === size ? [] : [table.resizeCol({ key, size: next })];
       }),
     );
-    if (actions.length > 0) dispatch({ key, actions });
+    if (actions.length > 0) dispatch(actions);
   };
 
   return (keys) => handleError(async () => await fit(keys), "Failed to fit columns");
 };
-
-/**
- * @returns a function that fits the columns with the given keys to their content. An
- * empty column keeps its size.
- */
-export const useFit = Scope.bindHook(useFitBase);
 
 /** @returns a function that measures the width in px that a column needs for text. */
 export const useTextWidth = (): ((config: Cell.ConfigOf<"text">) => number) => {
