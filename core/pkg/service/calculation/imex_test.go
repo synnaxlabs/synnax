@@ -291,7 +291,7 @@ var _ = Describe("ImEx", func() {
 					"type": "calculation",
 					"name": "double",
 					"data_type": "float32",
-					"expression": "return suply * 2"
+					"expression": "return supple * 2"
 				}`), imex.ImportOptions{Retrievable: allowed})).Error().
 					To(MatchError(hint))
 			},
