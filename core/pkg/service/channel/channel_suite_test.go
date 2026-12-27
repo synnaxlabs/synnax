@@ -332,6 +332,19 @@ func openNodeWithClock(
 	return node, cfg
 }
 
+// createTyped creates a channel of dt with a unique name through svc.
+func createTyped(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *channel.Service,
+	dt telem.DataType,
+) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: channeltestutil.UniqueChannelName(), DataType: dt}
+	channeltestutil.Create(ctx, db, svc, &ch)
+	return ch
+}
+
 // createStored writes channels in their current shape straight to the channel table of
 // db, after the stored channel migrations, so a service that opens later reads them.
 func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel) {

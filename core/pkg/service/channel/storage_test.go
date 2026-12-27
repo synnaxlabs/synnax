@@ -89,17 +89,6 @@ func liveKey(key channel.Key) types.GomegaMatcher {
 var _ = Describe("Storage", func() {
 	var node testutil.Node
 	BeforeEach(func(ctx SpecContext) { node = testutil.NewNode(ctx) })
-	createChannel := func(ctx SpecContext, svc *channel.Service) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
 	keptData := func(ctx context.Context) (status.Status[any], error) {
 		return storedStatus(ctx, node.DB, "channel_kept_data")
 	}
@@ -124,7 +113,7 @@ var _ = Describe("Storage", func() {
 		) {
 			cfg, _ := serviceConfig(ctx, node, node.DB)
 			stopped := MustSucceed(channel.OpenService(ctx, cfg))
-			ch := createChannel(ctx, stopped)
+			ch := createTyped(ctx, node.DB, stopped, telem.Float64T)
 			writeSamples(ctx, node.Storage.TS, ch.Key())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return stopped.NewWriter(tx).Delete(ctx, ch.Key(), false)
@@ -142,7 +131,7 @@ var _ = Describe("Storage", func() {
 		It("Should save a pending drop with the delete's records, and clear it once "+
 			"the storage is gone", func(ctx SpecContext) {
 			svc := openService(ctx, node)
-			ch := createChannel(ctx, svc)
+			ch := createTyped(ctx, node.DB, svc, telem.Float64T)
 			writeSamples(ctx, node.Storage.TS, ch.Key())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
@@ -158,7 +147,7 @@ var _ = Describe("Storage", func() {
 		It("Should save no pending drop when the delete's transaction does not commit",
 			func(ctx SpecContext) {
 				svc := openService(ctx, node)
-				ch := createChannel(ctx, svc)
+				ch := createTyped(ctx, node.DB, svc, telem.Float64T)
 				writeSamples(ctx, node.Storage.TS, ch.Key())
 				aborted := errors.New("aborted")
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -225,7 +214,9 @@ var _ = Describe("Storage", func() {
 				key := distchannel.NewKey(node.Identity.HostKey+2, 900)
 				writeIndex(ctx, node.Storage.TS, key)
 				svc := openService(ctx, node)
-				Expect(createChannel(ctx, svc).Key()).To(Equal(key + 1))
+				Expect(
+					createTyped(ctx, node.DB, svc, telem.Float64T).Key(),
+				).To(Equal(key + 1))
 			})
 
 		DescribeTable("Should start the clock keys of a store with no clock counter "+
@@ -267,7 +258,7 @@ var _ = Describe("Storage", func() {
 				Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
 			}
 			svc := MustSucceed(channel.OpenService(ctx, cfg))
-			recorded := createChannel(ctx, svc)
+			recorded := createTyped(ctx, node.DB, svc, telem.Float64T)
 			Expect(svc.Close()).To(Succeed())
 			key := distchannel.NewKey(node.Identity.HostKey, 900)
 			writeIndex(ctx, node.Storage.TS, key)
@@ -427,5 +418,67 @@ var _ = Describe("Storage", func() {
 		tsFS.SetOptions()
 		Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
 		Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(ch.Key())))
+	})
+})
+
+var _ = Describe("Stored samples", func() {
+	var (
+		node testutil.Node
+		svc  *channel.Service
+		data channel.Channel
+	)
+	// write commits series to data at timestamps, in the type of series.
+	write := func(ctx SpecContext, timestamps, series telem.Series) {
+		GinkgoHelper()
+		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data.Key())}}},
+			Types: map[cesium.ChannelKey]telem.DataType{
+				uint32(data.Key()): series.DataType,
+			},
+			Start: timestamps.ValueAt[telem.TimeStamp](0),
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{w.Clocks()[0], uint32(data.Key())},
+			[]telem.Series{timestamps, series},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+	}
+	BeforeEach(func(ctx SpecContext) {
+		node = testutil.NewNode(ctx)
+		svc = openService(ctx, node)
+		data = createTyped(ctx, node.DB, svc, telem.Float32T)
+	})
+
+	It("Should return the types of the stored samples of a channel in a time range",
+		func(ctx SpecContext) {
+			write(ctx, telem.NewSeriesSecondsTSV(1, 2), telem.NewSeriesV[float32](1, 2))
+			write(ctx, telem.NewSeriesSecondsTSV(3, 4), telem.NewSeriesV("a", "b"))
+			Expect(svc.DataTypes(ctx, data.Key(), telem.TimeRangeMax)).
+				To(Equal([]telem.DataType{telem.Float32T, telem.StringT}))
+			Expect(svc.DataTypes(
+				ctx,
+				data.Key(),
+				(3 * telem.SecondTS).Range(5*telem.SecondTS),
+			)).To(Equal([]telem.DataType{telem.StringT}))
+		},
+	)
+
+	It("Should return the time ranges of the stored samples of a channel", func(
+		ctx SpecContext,
+	) {
+		const s = telem.SecondTS
+		Expect(svc.TimesWithData(ctx, data.Key(), telem.TimeRangeMax)).To(BeEmpty())
+		write(ctx, telem.NewSeriesSecondsTSV(1, 2), telem.NewSeriesV[float32](1, 2))
+		write(ctx, telem.NewSeriesSecondsTSV(5, 6), telem.NewSeriesV[float32](3, 4))
+		Expect(svc.TimesWithData(ctx, data.Key(), (2 * s).Range(10*s))).To(
+			Equal([]telem.TimeRange{(2 * s).Range(2*s + 1), (5 * s).Range(6*s + 1)}),
+		)
+	})
+
+	It("Should return no types for a channel with no stored samples", func(
+		ctx SpecContext,
+	) {
+		Expect(svc.DataTypes(ctx, data.Key(), telem.TimeRangeMax)).To(BeEmpty())
 	})
 })
