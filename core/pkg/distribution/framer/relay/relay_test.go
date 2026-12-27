@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -375,19 +374,23 @@ var _ = Describe("Relay", func() {
 		})
 
 		It("Should drop the streamers at a panic, and then go on", func() {
-			writes := &panicStream{Stream: confluence.NewStream[relay.Response](1)}
+			writes := confluence.NewStream[relay.Response](1)
 			r := MustSucceed(relay.Open(relay.Config{
 				Writes:          writes,
 				RestartInterval: telem.Millisecond,
 			}))
 			StartRun(r.Run)
 			_, _, sCtx := open(r, first)
-			writes.panics.Store(true)
-			write(writes.Stream, second)
+			// The relay panics in the middle of the frame, since a series with no data
+			// type has no length.
+			writes.Inlet() <- relay.Response{Frame: frame.NewUnary(
+				first,
+				telem.Series{Data: []byte{1}, Clock: uint32(first)},
+			)}
 			Expect(sCtx.Wait()).
 				To(MatchError(ContainSubstring("relay dropped the streamer")))
 			_, res, _ := open(r, first)
-			write(writes.Stream, first)
+			write(writes, first)
 			expect(res, first)
 		})
 	})
@@ -1814,17 +1817,4 @@ func freeScenario(ctx context.Context) scenario {
 		dist:     dist,
 		close:    dist,
 	}
-}
-
-// panicStream is a stream whose outlet panics once after panics is set.
-type panicStream struct {
-	*confluence.Stream[relay.Response]
-	panics atomic.Bool
-}
-
-func (s *panicStream) Outlet() <-chan relay.Response {
-	if s.panics.CompareAndSwap(true, false) {
-		panic("outlet")
-	}
-	return s.Stream.Outlet()
 }

@@ -106,9 +106,10 @@ type Relay struct {
 	// demanded holds the channels of every streamer. It is nil after a change, until
 	// the next frame needs it.
 	demanded set.Set[channel.Key]
-	// owed and ends are scratch space for each frame.
-	owed channel.Keys
-	ends []stampEnd
+	// settled and ends are scratch space for each frame. settled holds the owed clocks
+	// that the frame brings to any streamer.
+	settled channel.Keys
+	ends    []stampEnd
 }
 
 // Open opens a Relay. It starts no goroutines: streamers wait for Run to start.
@@ -208,14 +209,14 @@ func (r *Relay) send(res Response) {
 		}
 	}
 	// Each streamer settles its owed clocks before the filter, which keeps them.
-	r.owed = r.owed[:0]
+	r.settled = r.settled[:0]
 	for _, s := range r.streamers {
 		if !s.excludes(res.Group) {
 			s.settled = s.owed.settle(res.Frame, nil)
-			r.owed = append(r.owed, s.settled...)
+			r.settled = append(r.settled, s.settled...)
 		}
 	}
-	res.Frame = res.Frame.KeepTimed(r.demanded, nil, r.owed)
+	res.Frame = res.Frame.KeepTimed(r.demanded, nil, r.settled)
 	if res.Frame.Empty() {
 		return
 	}
