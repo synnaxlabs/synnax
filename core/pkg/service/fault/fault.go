@@ -263,8 +263,8 @@ func (r *Reporter) Run(ctx context.Context) error {
 	}
 }
 
-// raise writes the statuses in pending through w. When fullShown is true, a status
-// of the full disk shows already, so raise leaves it out.
+// raise writes the statuses in pending through w. When fullShown is true, a status of
+// the full disk shows already, so raise leaves it out.
 func raise(
 	ctx context.Context,
 	w status.Writer,
