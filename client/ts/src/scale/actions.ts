@@ -20,9 +20,9 @@ import {
 } from "@/scale/actions.gen";
 import { type Scale, scaleZ } from "@/scale/types.gen";
 
-// The part of a scale that path actions edit. It checks the shape of a curve but not its
-// points: the Core validates them, and a form holds an unfinished curve unsent while the
-// cache shows it.
+// The part of a scale that path actions edit. It checks the shape of a curve but not
+// its points: the Core validates them, and a form holds an unfinished curve unsent
+// while the cache shows it.
 const documentZ = scaleZ
   .pick({
     name: true,
