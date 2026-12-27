@@ -214,6 +214,13 @@ describe("Channel.ContextMenu", () => {
   });
 
   describe("Plot", () => {
+    const createStored = async (projectKey: project.Key): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: uniqueName("stored"),
+        dataType: DataType.FLOAT64,
+        project: projectKey,
+      });
+
     const resolvePlot = async (
       store: Awaited<ReturnType<typeof renderResourceMenu>>["store"],
     ): Promise<lineplot.LinePlot> => {
@@ -274,6 +281,63 @@ describe("Channel.ContextMenu", () => {
         expect(channels.y1).toEqual([shown.key, added.key]);
       });
       await waitFor(() => expect(isPlutoDisabled(item)).toBe(true));
+    });
+
+    it("should plot global channels and those of one project in that project", async () => {
+      const projectKey = await createPanelProject(client);
+      const channels = await Promise.all([
+        newStoredChannel(client),
+        createStored(projectKey),
+      ]);
+      const keys = channels.map(({ key }) => key);
+      const { store } = await renderResourceMenu(<Channel.ContextMenu keys={keys} />, {
+        client,
+      });
+      await selectTestProject(store, client);
+      fireEvent.click(await screen.findByText("Plot"));
+      await waitFor(async () => {
+        const [plot] = await client.linePlots.retrieve({
+          where: { projects: [projectKey] },
+        });
+        assertDefined(plot);
+        expect(plot.channels.y1).toEqual(keys);
+      });
+    });
+
+    it("should disable Plot for channels of several projects", async () => {
+      const channels = await Promise.all([
+        createStored(await createPanelProject(client)),
+        createStored(await createPanelProject(client)),
+      ]);
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={channels.map(({ key }) => key)} />,
+        { client },
+      );
+      const item = await screen.findByRole("menuitem", { name: "Plot" });
+      expect(isPlutoDisabled(item)).toBe(true);
+    });
+
+    it("should not add a channel of another project to a plot in the panel", async () => {
+      const [shown, other] = await Promise.all([
+        newStoredChannel(client),
+        createStored(await createPanelProject(client)),
+      ]);
+      const { store } = await renderResourceMenu(
+        <>
+          <Channel.ContextMenu keys={[shown.key]} />
+          <Channel.ContextMenu keys={[other.key]} />
+        </>,
+        { client },
+      );
+      await selectTestProject(store, client);
+      const [plot] = await waitFor(() => {
+        const items = screen.getAllByText("Plot");
+        expect(items).toHaveLength(2);
+        return items;
+      });
+      fireEvent.click(plot);
+      await resolvePlot(store);
+      expect(await screen.findAllByText("Add to plot")).toHaveLength(1);
     });
 
     it("should disable Plot for more channels than one plot can show", async () => {
@@ -340,6 +404,21 @@ describe("Channel.ContextMenu", () => {
           `const ch = await client.channels.retrieve("${ch.name}", { project: "${holder}" });`,
         ),
       );
+    });
+
+    it("should leave the code out for channels of several projects", async () => {
+      const [a, b] = await Promise.all([
+        createVirtualChannel(client),
+        createVirtualChannel(client, await createPanelProject(client)),
+      ]);
+      await renderResourceMenu(<Channel.ContextMenu keys={[a.key, b.key]} />, {
+        client,
+      });
+      await screen.findByText("Copy");
+      const copy = await openSubmenu("Copy");
+      expect(await within(copy).findByText("Paths")).toBeTruthy();
+      expect(within(copy).queryByText("Python code")).toBeNull();
+      expect(within(copy).queryByText("TypeScript code")).toBeNull();
     });
   });
 

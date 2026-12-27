@@ -9,7 +9,14 @@
 
 import "@/feature/channel/tree.css";
 
-import { channel, impact, query, status, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  DisconnectedError,
+  impact,
+  query,
+  status,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -197,7 +204,7 @@ const useOpenCalculation = () => {
   const openCalculated = Channel.useCalculatedModal();
   return ({ id: { key }, name }: Tree.Resource) =>
     handleError(async () => {
-      if (client == null) return;
+      if (client == null) throw new DisconnectedError();
       const { output } = await client.calculations.retrieve({ key });
       openCalculated({ channelKey: output });
     }, `Failed to open ${name}`);

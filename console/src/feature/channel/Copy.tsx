@@ -25,7 +25,10 @@ export interface CopyProps {
   channels: channel.Channel[];
 }
 
-/** Copies the link, names, paths, code, or JSON of the channels. */
+/**
+ * Copies the link, names, paths, code, or JSON of the channels. One call in the code
+ * reads from one project, so channels of several projects have no code to copy.
+ */
 export const Copy = ({ channels }: CopyProps): ReactElement => {
   const client = Synnax.use();
   const copyLink = Core.useCopyLinkToClipboard();
@@ -33,13 +36,14 @@ export const Copy = ({ channels }: CopyProps): ReactElement => {
   const { copy: shortcut } = Tree.useMenuCommands();
   const [first] = channels;
   const shared = channels.every((ch) => ch.project === first.project);
-  const holder = Project.useResult(
+  const project = Project.useResult(
     shared && first.project != null ? { key: first.project } : null,
   ).data?.name;
+  // Code with no project reads global channels, so it waits for the name.
+  const hasCode = shared && (first.project == null || project != null);
   const single = channels.length === 1 ? first : null;
   const name = single?.name ?? "";
   const paths = channels.map((ch) => ch.path ?? ch.name);
-  const one = single != null;
   return (
     <Menu.Sub itemKey="copy" textValue="Copy">
       <Menu.SubTrigger>
@@ -65,37 +69,45 @@ export const Copy = ({ channels }: CopyProps): ReactElement => {
             onClick={() => copyNames.toClipboard(channels.map(toResource))}
           >
             <Icon.Rename />
-            {one ? "Name" : "Names"}
+            {single != null ? "Name" : "Names"}
           </Menu.Item>
           <Menu.CopyItem
             itemKey="path"
             text={paths.join("\n")}
             successMessage={{
-              message: one
-                ? "Copied path to clipboard"
-                : `Copied ${paths.length} paths to clipboard`,
+              message:
+                single != null
+                  ? "Copied path to clipboard"
+                  : `Copied ${paths.length} paths to clipboard`,
               name,
             }}
           >
             <Icon.Group />
-            {one ? "Path" : "Paths"}
+            {single != null ? "Path" : "Paths"}
           </Menu.CopyItem>
-          <Menu.CopyItem
-            itemKey="python"
-            text={pythonCode(paths, { project: holder })}
-            successMessage={{ message: "Copied Python code to clipboard", name }}
-          >
-            <Icon.Python />
-            Python code
-          </Menu.CopyItem>
-          <Menu.CopyItem
-            itemKey="typescript"
-            text={typescriptCode(paths, { project: holder })}
-            successMessage={{ message: "Copied TypeScript code to clipboard", name }}
-          >
-            <Icon.TypeScript />
-            TypeScript code
-          </Menu.CopyItem>
+          {hasCode && (
+            <>
+              <Menu.CopyItem
+                itemKey="python"
+                text={pythonCode(paths, { project })}
+                successMessage={{ message: "Copied Python code to clipboard", name }}
+              >
+                <Icon.Python />
+                Python code
+              </Menu.CopyItem>
+              <Menu.CopyItem
+                itemKey="typescript"
+                text={typescriptCode(paths, { project })}
+                successMessage={{
+                  message: "Copied TypeScript code to clipboard",
+                  name,
+                }}
+              >
+                <Icon.TypeScript />
+                TypeScript code
+              </Menu.CopyItem>
+            </>
+          )}
           {single != null && client != null && (
             <Menu.CopyItem
               itemKey="json"

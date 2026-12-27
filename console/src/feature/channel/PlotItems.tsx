@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, lineplot } from "@synnaxlabs/client";
+import { type channel, DisconnectedError, lineplot } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax } from "@synnaxlabs/pluto";
+import { unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Open } from "@/feature/channel/open";
@@ -19,6 +20,7 @@ import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
 import { Panel } from "@/platform/panel";
 import { Video } from "@/platform/video";
+import { Session } from "@/session";
 
 /** One plot with more lines than this is slow to read and to draw. */
 const MAX_LINES = 100;
@@ -44,23 +46,29 @@ export const PlotItems = ({
   const createVideo = Video.useCreate();
   const openResource = Panel.useOpenResourceAsync();
   const handleError = Status.useErrorHandler();
+  const openProject = Session.Project.useSelectOptionalSelected();
   if (!canPlot) return null;
   const [first] = channels;
-  const project = channels.every((ch) => ch.project === first.project)
-    ? first.project
-    : undefined;
+  // The Core refuses a view that shows channels of a project other than its own.
+  const projects = unique.unique(channels.flatMap((ch) => ch.project ?? []));
+  const [project] = projects;
+  const canAdd = projects.every((key) => key === openProject);
+  const refusal =
+    projects.length > 1 ? "Select channels of one project to show them" : undefined;
   const keysIn = (view: Open.View): channel.Key[] =>
     channels.filter((ch) => Open.viewOf(ch.payload) === view).map(({ key }) => key);
   const plotted = keysIn("plot");
   if (plotted.length > 0) {
     const tooMany = plotted.length > MAX_LINES;
+    const reason =
+      refusal ?? (tooMany ? `One plot shows up to ${MAX_LINES} channels` : undefined);
     return (
       <>
         {!newHidden && (
           <Menu.Item
             itemKey="plot"
-            disabled={tooMany}
-            tooltip={tooMany ? `One plot shows up to ${MAX_LINES} channels` : undefined}
+            disabled={reason != null}
+            tooltip={reason}
             tooltipLocation="right"
             onClick={() => createPlot({ project, channels: { y1: plotted } })}
           >
@@ -68,12 +76,12 @@ export const PlotItems = ({
             Plot
           </Menu.Item>
         )}
-        {!tooMany && (
+        {!tooMany && canAdd && (
           <LinePlot.AddToPlot
             isAdded={({ channels: { y1 } }) => plotted.every((key) => y1.includes(key))}
             onAdd={(plot) =>
               handleError(async () => {
-                if (client == null) return;
+                if (client == null) throw new DisconnectedError();
                 await LinePlot.addChannelsToActivePlot(client, plot, plotted);
                 await openResource(lineplot.resourceID(plot));
               }, "Failed to add channels to plot")
@@ -89,6 +97,9 @@ export const PlotItems = ({
     return (
       <Menu.Item
         itemKey="log"
+        disabled={refusal != null}
+        tooltip={refusal}
+        tooltipLocation="right"
         onClick={() =>
           createLog({ project, channels: logged.map((key) => ({ channel: key })) })
         }
