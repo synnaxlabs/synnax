@@ -221,30 +221,30 @@ func (p *Pack) External() (set.Set[plumbing.Hash], error) {
 	return external, nil
 }
 
+// references returns the hashes that o points at.
 func references(o plumbing.EncodedObject) ([]plumbing.Hash, error) {
-	switch o.Type() {
-	case plumbing.CommitObject:
+	if o.Type() == plumbing.CommitObject {
 		var c object.Commit
 		if err := c.Decode(o); err != nil {
 			return nil, err
 		}
 		return append(c.ParentHashes, c.TreeHash), nil
-	case plumbing.TreeObject:
-		var t object.Tree
-		if err := t.Decode(o); err != nil {
-			return nil, err
-		}
-		targets := make([]plumbing.Hash, 0, len(t.Entries))
-		for _, e := range t.Entries {
-			// A submodule names a commit of another repository.
-			if e.Mode != filemode.Submodule {
-				targets = append(targets, e.Hash)
-			}
-		}
-		return targets, nil
-	default:
+	}
+	if o.Type() != plumbing.TreeObject {
 		return nil, nil
 	}
+	var t object.Tree
+	if err := t.Decode(o); err != nil {
+		return nil, err
+	}
+	targets := make([]plumbing.Hash, 0, len(t.Entries))
+	for _, e := range t.Entries {
+		// A submodule names a commit of another repository.
+		if e.Mode != filemode.Submodule {
+			targets = append(targets, e.Hash)
+		}
+	}
+	return targets, nil
 }
 
 // Close removes the temporary file.
