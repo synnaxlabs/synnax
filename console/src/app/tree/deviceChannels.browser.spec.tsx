@@ -14,10 +14,15 @@ import {
   type opcua,
   rack,
   type resource,
+  type Synnax as Client,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
@@ -32,6 +37,7 @@ import { createHTTPServer } from "@/feature/http/testutil";
 import { createKafkaCluster } from "@/feature/kafka/testutil";
 import { createController } from "@/feature/logix/testutil";
 import { createBroker } from "@/feature/mqtt/testutil";
+import { createTypedNIDevice } from "@/feature/ni/task/testutil";
 import { createCamera, createRack as createCameraRack } from "@/feature/rtsp/testutil";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { createServer as createTCPServer } from "@/feature/tcp/testutil";
@@ -40,7 +46,11 @@ import { createServer as createWebSocketServer } from "@/feature/websocket/testu
 import { Channel } from "@/platform/channel";
 import { Tree } from "@/platform/tree";
 import { findTreeRow } from "@/platform/tree/testutil";
-import { awaitTextEditingElement, createConsoleWrapper } from "@/testutil";
+import {
+  awaitGranted,
+  awaitTextEditingElement,
+  createConsoleWrapper,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -62,10 +72,10 @@ const Target = ({ onDrop }: { onDrop: (items: Haul.Item[]) => void }): ReactElem
 };
 
 /**
- * Renders records on their own, as the Devices toolbar shows them, beside a target that
- * accepts any drop. Resize sets the width of the toolbar in pixels.
+ * Renders records on their own for a user, as the Devices toolbar shows them, beside a
+ * target that accepts any drop. Resize sets the width of the toolbar in pixels.
  */
-const renderRecords = async (...records: Tree.Resource[]) => {
+const renderRecordsFor = async (client: Client, ...records: Tree.Resource[]) => {
   const onDrop = vi.fn<(items: Haul.Item[]) => void>();
   const source: Tree.Source = {
     retrieve: async () => ({ resources: records, more: false }),
@@ -95,6 +105,9 @@ const renderRecords = async (...records: Tree.Resource[]) => {
   };
   return { onDrop, resize };
 };
+
+const renderRecords = async (...records: Tree.Resource[]) =>
+  await renderRecordsFor(client, ...records);
 
 const open = async (name: string): Promise<void> => {
   fireEvent.click(await findTreeRow(name));
@@ -468,5 +481,138 @@ describe("channels of a device", () => {
       () => expect(read).not.toHaveBeenCalled(),
       TimeSpan.milliseconds(1500),
     );
+  });
+
+  describe("ports", () => {
+    const COUNT = /^\d+ of \d+ ports used$/;
+
+    const findCount = async (used: number, total: number): Promise<HTMLElement> =>
+      await screen.findByRole("button", { name: `${used} of ${total} ports used` });
+
+    it("should count the ports that every task on an open device uses", async () => {
+      const on = await createRack();
+      const device = await createLabJack(on);
+      const [first, second] = [
+        await newStoredChannel(client),
+        await newStoredChannel(client),
+      ];
+      await createReadTask(on, device, [{ port: "AIN0", channel: first }]);
+      await createReadTask(on, device, [
+        { port: "AIN2", channel: second, disabled: true },
+      ]);
+      await renderRecords(toResource(device));
+      await findTreeRow(device.name);
+      expect(screen.queryByRole("button", { name: COUNT })).toBeNull();
+      await open(device.name);
+      expect(await findCount(2, 39)).toHaveTextContent("2/39");
+      await open(device.name);
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: COUNT })).toBeNull(),
+      );
+    });
+
+    it("should follow a change to a task", async () => {
+      const on = await createRack();
+      const device = await createLabJack(on);
+      const ch = await newStoredChannel(client);
+      const configure = await createReadTask(on, device, [
+        { port: "AIN0", channel: ch },
+      ]);
+      await renderRecords(toResource(device));
+      await open(device.name);
+      await findCount(1, 39);
+      await configure([
+        { port: "AIN0", channel: ch },
+        { port: "AIN1", channel: await newStoredChannel(client) },
+      ]);
+      await findCount(2, 39);
+    });
+
+    it("should list the free ports without closing the device", async () => {
+      const on = await createRack();
+      const device = await createLabJack(on);
+      const ch = await newStoredChannel(client);
+      await createReadTask(on, device, [{ port: "AIN3", channel: ch }]);
+      await renderRecords(toResource(device));
+      await open(device.name);
+      fireEvent.click(await findCount(1, 39));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Free ports")).toBeVisible();
+      expect(within(dialog).getByText("AIN0–2, 4–13")).toBeVisible();
+      expect(within(dialog).getByText("FIO0–7")).toBeVisible();
+      expect(linesOf(ch)).toHaveLength(1);
+    });
+
+    it("should keep the name of the device whole beside its count", async () => {
+      const on = await createRack();
+      const device = await client.labjack.devices.create({
+        rack: on.key,
+        name: "LabJack 1",
+        serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+        connection: "LJM_ctUSB",
+        model: "t7",
+        ports: { model: "t7" },
+      });
+      await renderRecords(toResource(device));
+      await open(device.name);
+      await findCount(0, 39);
+      const name = screen.getByText(device.name);
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      const { width } = text.getBoundingClientRect();
+      expect(width).toBeGreaterThan(0);
+      expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(width - 1);
+    });
+
+    it("should count the ports of an NI device", async () => {
+      const on = await createRack();
+      const device = await createTypedNIDevice(client, on.key);
+      const ch = await newStoredChannel(client);
+      await on.createTask({
+        name: uniqueName("read"),
+        type: "ni_analog_read",
+        config: {
+          channels: [
+            {
+              type: "ai_voltage",
+              key: "a",
+              device: device.key,
+              channel: ch.key,
+              port: 1,
+              terminalConfig: "Diff",
+            },
+          ],
+        },
+      });
+      await renderRecords(Tree.toResource("ni_device")(device));
+      await open(device.name);
+      fireEvent.click(await findCount(2, 38));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("ai0, 2–8, 10–15")).toBeVisible();
+      expect(within(dialog).getByText("port1/line0–7")).toBeVisible();
+    });
+
+    it("should show no count when a task on the device is hidden", async () => {
+      const on = await createRack();
+      const device = await createLabJack(on);
+      const ch = await newStoredChannel(client);
+      await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
+      const limited = await createTestClientWithPolicy(client, {
+        name: uniqueName("policy"),
+        objects: [
+          { type: "channel", key: "" },
+          { type: "labjack_device", key: "" },
+        ],
+        actions: ["retrieve"],
+      });
+      await awaitGranted(limited, { type: "channel", key: "" }, "retrieve");
+      await renderRecordsFor(limited, toResource(device));
+      await open(device.name);
+      await waitFor(() => expect(linesOf(ch)).toHaveLength(1));
+      await expectAlways(
+        () => expect(screen.queryByRole("button", { name: COUNT })).toBeNull(),
+        TimeSpan.milliseconds(1000),
+      );
+    });
   });
 });

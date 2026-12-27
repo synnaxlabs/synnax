@@ -198,7 +198,28 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = Tree.createStatusContent(Device.useRetrieve);
+const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
+  const { data: device } = Device.useRetrieve({ key: resource.id.key });
+  return (
+    <PlatformDevice.TreeItemContent
+      {...rest}
+      resource={resource}
+      logo={Device.HARDWARE.icon}
+      deviceStatus={device?.status}
+      location={device?.alias ?? ""}
+      locationFormat={Device.HARDWARE.location}
+      ports={
+        device && (
+          <PlatformDevice.FreePorts
+            device={resource.id}
+            portsOf={(tasks) => Task.devicePorts(device, tasks)}
+          />
+        )
+      }
+      renamable
+    />
+  );
+};
 
 const TreeItem = Tree.createItem({
   useRename: useRenameDevice,

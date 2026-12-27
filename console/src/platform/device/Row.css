@@ -39,4 +39,9 @@
             padding-left: 2rem;
         }
     }
+
+    /* The count of an open device takes its width from the location, never the name. */
+    &:has(.console-free-ports) .console-device-location {
+        min-width: 0;
+    }
 }
