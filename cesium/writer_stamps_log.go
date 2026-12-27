@@ -21,13 +21,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// holds reports whether p holds the stamp of the sample at alignment a.
-func holds(p state.Pointer, a telem.Alignment) bool {
-	return a.DomainIndex() == p.Alignment.DomainIndex() &&
-		a.SampleIndex() >= p.Alignment.SampleIndex() &&
-		a.SampleIndex()-p.Alignment.SampleIndex() < p.Samples
-}
-
 // placer finds the stored stamp of each sample of a writer that does not write its
 // clock. A writer with a source brings the time of each sample, which must be the stamp
 // of a stored sample of the source. The samples of a writer with no source lie on the
@@ -72,7 +65,7 @@ func (p *placer) count(pieces []piece, n uint32) ([]piece, error) {
 	}
 	for first := true; n > 0; first = false {
 		r, ok, err := p.e.nextPointer(p.clock, max(p.last, p.start))
-		if err == nil && ok && !holds(r.Pointer, p.next) {
+		if err == nil && ok && !r.Pointer.Holds(p.next) {
 			r, ok, err = p.e.nextPointer(p.clock, p.last+1)
 		}
 		if err != nil {
@@ -80,7 +73,7 @@ func (p *placer) count(pieces []piece, n uint32) ([]piece, error) {
 		}
 		// The read stays in one pointer, so it reads no part that holds none of the
 		// samples.
-		follows := ok && holds(r.Pointer, p.next)
+		follows := ok && r.Pointer.Holds(p.next)
 		if ok && !follows {
 			p.next = r.Pointer.Alignment
 		}
@@ -202,7 +195,7 @@ func (p *placer) match(
 	// it. Its stamp lies at or after from.
 	var next telem.Alignment
 	from := p.last
-	if p.next != 0 && clock == p.clock && holds(ptr, p.next) {
+	if p.next != 0 && clock == p.clock && ptr.Holds(p.next) {
 		next = p.next
 	}
 	size := max(n-i, minLookup)
@@ -216,7 +209,7 @@ func (p *placer) match(
 			if next, found, err = stampAt(p.e, clock, at); err != nil {
 				return pieces, i, err
 			}
-			if !found || !holds(ptr, next) {
+			if !found || !ptr.Holds(next) {
 				return pieces, i, p.noSample(times, i)
 			}
 			from = at
@@ -367,7 +360,7 @@ func clockOfSample(
 		return 0, false, err
 	}
 	a, found, err := stampAt(e, r.Segment.Clock, at)
-	return r.Segment.Clock, found && holds(r.Pointer, a), err
+	return r.Segment.Clock, found && r.Pointer.Holds(a), err
 }
 
 // searchStamps returns the index in ref's pointer of the first stamp of clock at or

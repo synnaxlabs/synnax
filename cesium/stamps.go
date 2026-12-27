@@ -253,7 +253,7 @@ func stampEdge(
 			p.Alignment.AddSamples(p.Samples) <= need {
 			continue
 		}
-		if !holds(p, need) {
+		if !p.Holds(need) {
 			break
 		}
 		edge.Stamps = append(edge.Stamps, ref)

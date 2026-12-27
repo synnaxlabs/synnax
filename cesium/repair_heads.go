@@ -322,7 +322,7 @@ func covered(a, b state.Segment) bool {
 		for at := p.Alignment; at < end; {
 			found := false
 			for _, q := range b.Pointers.All() {
-				if holds(q, at) {
+				if q.Holds(at) {
 					at, found = q.Alignment.AddSamples(q.Samples), true
 					break
 				}
