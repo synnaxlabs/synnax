@@ -21,9 +21,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/http/httputil"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -189,6 +191,7 @@ func startCore(name string, onAct func(act)) (*core, error) {
 		upgraded: make(chan net.Conn, 1),
 	}
 	c.mux.HandleFunc("/connect", c.upgrade)
+	c.mux.HandleFunc("/history", history)
 	runCtx, cancel := context.WithCancel(context.Background())
 	go func() { _ = router.Run(runCtx) }()
 	branch := &server.SecureHTTPBranch{
@@ -277,6 +280,18 @@ func mustStartCore(name string, onAct func(act)) *core {
 
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
+// sending tells whether a call got as far as a connection of the link.
+type sending struct{ began atomic.Bool }
+
+type sendingKey struct{}
+
+const (
+	// statusNeverSent answers a call of which no byte went to the link.
+	statusNeverSent = http.StatusBadGateway
+	// statusUnknown answers a call that the home may have acted on.
+	statusUnknown = http.StatusGatewayTimeout
+)
+
 // forward serves the neighbor behind prefix through dial.
 func (c *core) forward(prefix string, dial dialFunc) {
 	tr := &http.Transport{
@@ -286,18 +301,55 @@ func (c *core) forward(prefix string, dial dialFunc) {
 	c.mux.Handle(prefix+"/", http.StripPrefix(prefix, &httputil.ReverseProxy{
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Scheme, p.Out.URL.Host = "http", "link"
+			st := &sending{}
+			ctx := context.WithValue(p.Out.Context(), sendingKey{}, st)
+			p.Out = p.Out.WithContext(httptrace.WithClientTrace(ctx,
+				&httptrace.ClientTrace{
+					GotConn: func(httptrace.GotConnInfo) { st.began.Store(true) },
+				},
+			))
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
+			st, ok := r.Context().Value(sendingKey{}).(*sending)
+			if ok && !st.began.Load() {
+				w.WriteHeader(statusNeverSent)
+				return
+			}
+			w.WriteHeader(statusUnknown)
 		},
 		Transport:     tr,
 		FlushInterval: -1,
 	}))
 }
 
-// pings returns the ping settings that end a connection after 2 s of silence.
-func (c check) pings() *http.HTTP2Config {
-	if c != checkPings {
-		return nil
+// history streams n bytes, as a read of stored samples does.
+func history(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.ParseInt(r.URL.Query().Get("n"), 10, 64)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
-	return &http.HTTP2Config{SendPingTimeout: bar / 2, PingTimeout: bar / 2}
+	chunk := make([]byte, 64<<10)
+	for n > 0 {
+		k, err := w.Write(chunk[:min(n, int64(len(chunk)))])
+		if err != nil {
+			return
+		}
+		n -= int64(k)
+	}
+}
+
+// http2 returns the HTTP/2 settings of one side. A window above 0 is the most bytes
+// that
+// the side takes before it has read them, for the connection and for each stream.
+func (c check) http2(window int) *http.HTTP2Config {
+	cfg := &http.HTTP2Config{
+		MaxReceiveBufferPerConnection: window, MaxReceiveBufferPerStream: window,
+	}
+	if c == checkPings {
+		cfg.SendPingTimeout, cfg.PingTimeout = bar/2, bar/2
+	}
+	return cfg
 }
 
 func (c check) wrap(conn net.Conn) net.Conn {
@@ -318,20 +370,22 @@ func onlyHTTP2() *http.Protocols {
 }
 
 // serveLink answers on conn as the home of a link. It returns at once.
-func (c *core) serveLink(conn net.Conn, chk check) {
+func (c *core) serveLink(conn net.Conn, chk check, window int) {
 	one := newLinkListener()
-	srv := &http.Server{Handler: c.link, Protocols: onlyHTTP2(), HTTP2: chk.pings()}
+	srv := &http.Server{
+		Handler: c.link, Protocols: onlyHTTP2(), HTTP2: chk.http2(window),
+	}
 	go func() { _ = srv.Serve(one) }()
-	go func() { one.conns <- chk.wrap(conn) }()
+	go func() { one.conns <- conn }()
 }
 
 // callLink opens streams on conn as the caller of a link.
-func callLink(conn net.Conn, chk check) (dialFunc, error) {
+func callLink(conn net.Conn, chk check, window int) (dialFunc, error) {
 	tr := &http.Transport{
 		Protocols: onlyHTTP2(),
-		HTTP2:     chk.pings(),
+		HTTP2:     chk.http2(window),
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
-			return chk.wrap(conn), nil
+			return conn, nil
 		},
 	}
 	cc, err := tr.NewClientConn(context.Background(), "http", "link:80")
@@ -362,10 +416,11 @@ func callLink(conn net.Conn, chk check) (dialFunc, error) {
 	}, nil
 }
 
-// freshConn is a net.Conn that proves the age of the bytes it reads. Each side sends a
-// beat with its own time, and the other returns it in line with its data. Data that
-// follows a returned beat was sent after that beat, so it is no older than the beat. A
-// read of data that could be older than limit ends the connection.
+// freshConn is a net.Conn that hands over no byte that left the other side more than
+// limit ago. Each side sends a beat with its own time, and the other returns it in line
+// with its data. Data that follows a returned beat was sent after that beat, so it is
+// no
+// older than the beat.
 type freshConn struct {
 	net.Conn
 	r     *bufio.Reader
@@ -374,6 +429,10 @@ type freshConn struct {
 	wmu   sync.Mutex
 	// proven is the time since base of the last beat that came back, or -1.
 	proven atomic.Int64
+	// owed is the last beat of the other side that this side has not returned, or -1.
+	owed atomic.Int64
+	// wake asks control to return owed.
+	wake chan struct{}
 	// ready closes when this side has returned a first beat, so that its data has a
 	// proof in front of it.
 	ready     chan struct{}
@@ -394,6 +453,12 @@ const (
 	frameData = iota
 	frameBeat
 	frameEcho
+	// maxFrame is the most data in one frame. A longer announced frame ends the
+	// connection.
+	maxFrame = 64 << 10
+	// beatEvery is the time between two beats. It is part of the age that a reader
+	// must assume.
+	beatEvery = 50 * time.Millisecond
 )
 
 var errStale = errors.New("the link is cut: no fresh bytes")
@@ -401,39 +466,68 @@ var errStale = errors.New("the link is cut: no fresh bytes")
 func newFreshConn(conn net.Conn, limit time.Duration) *freshConn {
 	c := &freshConn{
 		Conn: conn, r: bufio.NewReader(conn), limit: limit, base: time.Now(),
+		wake:  make(chan struct{}, 1),
 		ready: make(chan struct{}), done: make(chan struct{}),
 		data: make(chan piece, 256),
 	}
 	c.proven.Store(-1)
-	go c.beat()
+	c.owed.Store(-1)
+	go c.control()
+	go c.watch()
 	go c.receive()
 	return c
 }
 
-func (c *freshConn) beat() {
-	t := time.NewTicker(c.limit / 8)
+// control sends every beat and returns the beats of the other side.
+func (c *freshConn) control() {
+	defer func() { _ = c.Close() }()
+	t := time.NewTicker(beatEvery)
+	defer t.Stop()
+	isBeat := true
+	for {
+		if owed := c.owed.Swap(-1); owed >= 0 {
+			if err := c.stamp(frameEcho, owed); err != nil {
+				return
+			}
+			c.readyOnce.Do(func() { close(c.ready) })
+		}
+		if isBeat {
+			if err := c.stamp(frameBeat, int64(time.Since(c.base))); err != nil {
+				return
+			}
+		}
+		select {
+		case <-t.C:
+			isBeat = true
+		case <-c.wake:
+			isBeat = false
+		case <-c.done:
+			return
+		}
+	}
+}
+
+// watch ends the connection when nothing proves it fresh. A blocked write does not stop
+// it.
+func (c *freshConn) watch() {
+	t := time.NewTicker(beatEvery)
 	defer t.Stop()
 	for {
-		since := time.Since(c.base)
 		// Before the first proof, the age of the connection is the limit.
-		if since-time.Duration(max(c.proven.Load(), 0)) > c.limit {
+		if time.Since(c.base)-time.Duration(max(c.proven.Load(), 0)) > c.limit {
 			_ = c.Close()
 			return
 		}
-		// A beat must not wait behind a blocked write, or the cut is never seen.
-		go func() {
-			if err := c.write(
-				frameBeat, binary.BigEndian.AppendUint64(nil, uint64(since)),
-			); err != nil {
-				_ = c.Close()
-			}
-		}()
 		select {
 		case <-t.C:
 		case <-c.done:
 			return
 		}
 	}
+}
+
+func (c *freshConn) stamp(kind byte, at int64) error {
+	return c.write(kind, binary.BigEndian.AppendUint64(nil, uint64(at)))
 }
 
 func (c *freshConn) write(kind byte, p []byte) error {
@@ -444,20 +538,24 @@ func (c *freshConn) write(kind byte, p []byte) error {
 	return err
 }
 
-func (c *freshConn) Write(p []byte) (int, error) {
+func (c *freshConn) Write(p []byte) (n int, err error) {
 	select {
 	case <-c.ready:
 	case <-c.done:
 		return 0, errStale
 	}
-	if err := c.write(frameData, p); err != nil {
-		return 0, err
+	for b := range slices.Chunk(p, maxFrame) {
+		if err := c.write(frameData, b); err != nil {
+			return n, err
+		}
+		n += len(b)
 	}
-	return len(p), nil
+	return n, nil
 }
 
-// receive answers beats and keeps data for Read. It goes on while nobody reads,
-// because HTTP/2 writes before it reads.
+// receive takes frames until the connection ends. It goes on while nobody reads,
+// because
+// HTTP/2 writes before it reads.
 func (c *freshConn) receive() {
 	defer close(c.data)
 	for {
@@ -465,16 +563,22 @@ func (c *freshConn) receive() {
 		if _, err := io.ReadFull(c.r, head[:]); err != nil {
 			return
 		}
-		body := make([]byte, binary.BigEndian.Uint32(head[1:]))
+		size := binary.BigEndian.Uint32(head[1:])
+		if size > maxFrame || head[0] != frameData && size != 8 {
+			_ = c.Close()
+			return
+		}
+		body := make([]byte, size)
 		if _, err := io.ReadFull(c.r, body); err != nil {
 			return
 		}
 		switch head[0] {
 		case frameBeat:
-			if err := c.write(frameEcho, body); err != nil {
-				return
+			c.owed.Store(int64(binary.BigEndian.Uint64(body)))
+			select {
+			case c.wake <- struct{}{}:
+			default:
 			}
-			c.readyOnce.Do(func() { close(c.ready) })
 		case frameEcho:
 			c.proven.Store(int64(binary.BigEndian.Uint64(body)))
 		case frameData:
@@ -516,6 +620,8 @@ type network struct {
 	heldUntil atomic.Int64
 	// delay is the one way delay in nanoseconds.
 	delay atomic.Int64
+	// rate is the most bytes per second in each direction, or 0 for no limit.
+	rate atomic.Int64
 }
 
 func (n *network) hold(d time.Duration) {
@@ -545,9 +651,21 @@ func (n *network) pump(dst, src net.Conn) {
 		_ = dst.Close()
 	}()
 	defer close(q)
+	var free time.Time
 	for {
 		b := make([]byte, 16<<10)
 		k, err := src.Read(b)
+		if rate := n.rate.Load(); rate > 0 {
+			// The line takes the next bytes only when these are on it, so what waits
+			// stays in the buffers of the sender.
+			if now := time.Now(); free.Before(now) {
+				free = now
+			}
+			free = free.Add(
+				time.Duration(float64(k) / float64(rate) * float64(time.Second)),
+			)
+			time.Sleep(time.Until(free))
+		}
 		q <- held{read: time.Now().UnixNano(), b: b[:k]}
 		if err != nil {
 			return
@@ -583,24 +701,130 @@ func startNetwork(target string) *network {
 // caller uses. homeDials tells which of them dials the HTTP port of the other.
 func linkUp(caller, home *core, homeDials bool, chk check) (dialFunc, *network) {
 	GinkgoHelper()
-	answers := home
+	n := startNetwork(answering(caller, home, homeDials).addr)
+	l := MustSucceed(link(n, caller, home, homeDials, chk, 0))
+	DeferCleanup(l.close)
+	return l.dial, n
+}
+
+func answering(caller, home *core, homeDials bool) *core {
 	if homeDials {
-		answers = caller
+		return caller
 	}
-	n := startNetwork(answers.addr)
-	dialed := MustSucceed(dialLink(n.addr))
+	return home
+}
+
+// openLink is one connection of a link.
+type openLink struct {
+	dial dialFunc
+	// cut closes when the check of the caller ends the connection.
+	cut   <-chan struct{}
+	close func()
+}
+
+func link(
+	n *network,
+	caller, home *core,
+	homeDials bool,
+	chk check,
+	window int,
+) (l openLink, err error) {
+	dialed, err := dialLink(n.addr)
+	if err != nil {
+		return l, err
+	}
 	var accepted net.Conn
-	Eventually(answers.upgraded).WithTimeout(5 * time.Second).Should(Receive(&accepted))
-	DeferCleanup(func() {
-		_ = dialed.Close()
-		_ = accepted.Close()
-	})
+	select {
+	case accepted = <-answering(caller, home, homeDials).upgraded:
+	case <-time.After(5 * time.Second):
+		return l, errors.New("the other Core took no connection")
+	}
 	atHome, atCaller := accepted, dialed
 	if homeDials {
 		atHome, atCaller = dialed, accepted
 	}
-	home.serveLink(atHome, chk)
-	return MustSucceed(callLink(atCaller, chk)), n
+	atHome, atCaller = chk.wrap(atHome), chk.wrap(atCaller)
+	l.close = func() {
+		_ = atHome.Close()
+		_ = atCaller.Close()
+	}
+	if fresh, ok := atCaller.(*freshConn); ok {
+		l.cut = fresh.done
+	}
+	home.serveLink(atHome, chk, window)
+	l.dial, err = callLink(atCaller, chk, window)
+	return l, err
+}
+
+// keeper holds a link open and opens it again after each cut.
+type keeper struct {
+	mu   sync.Mutex
+	link openLink
+	cuts int
+}
+
+func keepLinked(
+	n *network,
+	caller, home *core,
+	homeDials bool,
+	chk check,
+	window int,
+) *keeper {
+	GinkgoHelper()
+	k := &keeper{link: MustSucceed(link(n, caller, home, homeDials, chk, window))}
+	stop, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			select {
+			case <-k.current().cut:
+			case <-stop:
+				return
+			}
+			k.mu.Lock()
+			k.cuts++
+			k.mu.Unlock()
+			for {
+				l, err := link(n, caller, home, homeDials, chk, window)
+				if err == nil {
+					k.mu.Lock()
+					k.link = l
+					k.mu.Unlock()
+					break
+				}
+				if l.close != nil {
+					l.close()
+				}
+				select {
+				case <-stop:
+					return
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
+		}
+	}()
+	DeferCleanup(func() {
+		close(stop)
+		Eventually(ended).WithTimeout(10 * time.Second).Should(BeClosed())
+		k.current().close()
+	})
+	return k
+}
+
+func (k *keeper) current() openLink {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.link
+}
+
+func (k *keeper) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	return k.current().dial(ctx, network, addr)
+}
+
+// failure is a call that got no answer from the home.
+type failure struct {
+	after     time.Duration
+	neverSent bool
 }
 
 // caller sends commands to base and keeps what became of each.
@@ -609,7 +833,8 @@ type caller struct {
 	wg     sync.WaitGroup
 	mu     sync.Mutex
 	sent   map[int]time.Time
-	failed map[int]time.Duration
+	failed map[int]failure
+	took   []time.Duration
 	stream string
 	next   int
 }
@@ -623,13 +848,19 @@ func (c *caller) post() {
 	c.mu.Unlock()
 	c.wg.Go(func() {
 		err := postAct(c.base, id, now)
+		c.mu.Lock()
+		defer c.mu.Unlock()
 		if err != nil {
-			c.mu.Lock()
-			c.failed[id] = time.Since(now)
-			c.mu.Unlock()
+			c.failed[id] = failure{
+				after: time.Since(now), neverSent: errors.Is(err, errNeverSent),
+			}
+			return
 		}
+		c.took = append(c.took, time.Since(now))
 	})
 }
+
+var errNeverSent = errors.New("the call was never sent")
 
 func postAct(base string, id int, now time.Time) error {
 	res, err := http.Post(base+"/api/v1/act", "application/json", bytes.NewBufferString(
@@ -639,6 +870,9 @@ func postAct(base string, id int, now time.Time) error {
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == statusNeverSent {
+		return errNeverSent
+	}
 	if res.StatusCode != http.StatusOK {
 		return errors.Newf("status %d", res.StatusCode)
 	}
@@ -680,7 +914,7 @@ const streamIDs = 1_000_000
 // goes on for 2 s after that returns.
 func drive(base string, during func()) *caller {
 	GinkgoHelper()
-	c := &caller{base: base, sent: map[int]time.Time{}, failed: map[int]time.Duration{}}
+	c := &caller{base: base, sent: map[int]time.Time{}, failed: map[int]failure{}}
 	conn := openStream(base)
 	stop, broke := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -766,8 +1000,13 @@ func (c *caller) report(title string, acts []act) (tooLate int) {
 			told++
 		}
 	}
-	for _, d := range c.failed {
-		slowestFail = max(slowestFail, d)
+	var neverSent, neverSentActed int
+	for id, f := range c.failed {
+		slowestFail = max(slowestFail, f.after)
+		if f.neverSent {
+			neverSent++
+			neverSentActed += times[id]
+		}
 	}
 	unary := 0
 	for id := range c.sent {
@@ -778,14 +1017,16 @@ func (c *caller) report(title string, acts []act) (tooLate int) {
 	GinkgoWriter.Printf(
 		"RESULT %s\n  unary : %d sent, %d acted on, latest %.2f s late, %d past 2 s\n"+
 			"  stream: %d sent, %d acted on, latest %.2f s late, %d past 2 s, %s\n"+
-			"  %d calls failed (slowest after %.2f s), of which the home had acted on %d; "+
-			"acted on twice: %d\n",
+			"  %d calls failed (slowest after %.2f s): %d never sent (home acted on %d), "+
+			"%d outcome unknown (home acted on %d); acted on twice: %d\n",
 		title,
 		unary, count["unary"], worst["unary"].Seconds(), late["unary"],
 		len(c.sent)-unary, count["stream"], worst["stream"].Seconds(), late["stream"],
-		c.stream, len(c.failed), slowestFail.Seconds(), told, twice,
+		c.stream, len(c.failed), slowestFail.Seconds(), neverSent, neverSentActed,
+		len(c.failed)-neverSent, told-neverSentActed, twice,
 	)
 	Expect(twice).To(BeZero())
+	Expect(neverSentActed).To(BeZero())
 	return tooLate
 }
 
@@ -952,6 +1193,173 @@ var _ = Describe("Proof 2: the connection", func() {
 		Entry("own check, 1 s a hop, 0.7 s", checkHalf, 700*time.Millisecond),
 	)
 
+	// pace returns the middle and the worst of all.
+	pace := func(all []time.Duration) string {
+		if len(all) == 0 {
+			return "none"
+		}
+		slices.Sort(all)
+		return fmt.Sprintf(
+			"p50 %.2f s, p99 %.2f s, max %.2f s", all[len(all)/2].Seconds(),
+			all[len(all)*99/100].Seconds(), all[len(all)-1].Seconds(),
+		)
+	}
+	delays := func(acts []act) string {
+		all := make([]time.Duration, len(acts))
+		for i, a := range acts {
+			all[i] = a.late()
+		}
+		return pace(all)
+	}
+	// command sends a unary command every 50 ms until stop closes.
+	command := func(base string, stop <-chan struct{}) *caller {
+		c := &caller{base: base, sent: map[int]time.Time{}, failed: map[int]failure{}}
+		c.stream = "not used"
+		for {
+			select {
+			case <-stop:
+				c.wg.Wait()
+				return c
+			case <-time.After(50 * time.Millisecond):
+				c.post()
+			}
+		}
+	}
+
+	DescribeTable("delay spikes on a healthy link for 60 s, 1 s for the connection",
+		func(delay, spike time.Duration) {
+			var acts recorder
+			a, m := mustStartCore("a", acts.add), mustStartCore("m", nil)
+			n := startNetwork(m.addr)
+			n.delay.Store(int64(delay))
+			k := keepLinked(n, m, a, true, checkHalf, 0)
+			m.forward("/link/a", k.dial)
+			stop := make(chan struct{})
+			go func() {
+				defer close(stop)
+				for start := time.Now(); time.Since(start) < time.Minute; {
+					time.Sleep(3 * time.Second)
+					n.hold(spike)
+				}
+				time.Sleep(time.Second)
+			}()
+			c := command("http://"+m.addr+"/link/a", stop)
+			title := fmt.Sprintf("spikes of %v, %v each way", spike, delay)
+			c.report(title, acts.all())
+			GinkgoWriter.Printf(
+				"  CUTS %d; delay of a command: %s\n", k.cuts, delays(acts.all()),
+			)
+		},
+		Entry("0.3 s, no delay", time.Duration(0), 300*time.Millisecond),
+		Entry("0.5 s, no delay", time.Duration(0), 500*time.Millisecond),
+		Entry("0.8 s, no delay", time.Duration(0), 800*time.Millisecond),
+		Entry("0.3 s, 50 ms", 50*time.Millisecond, 300*time.Millisecond),
+		Entry("0.5 s, 50 ms", 50*time.Millisecond, 500*time.Millisecond),
+		Entry("0.8 s, 50 ms", 50*time.Millisecond, 800*time.Millisecond),
+	)
+
+	const mbit = 1_000_000 / 8
+	// read reads n bytes of history and goes on where it was after each cut.
+	read := func(base string, n int64, limit time.Duration) (got int64, breaks int) {
+		start := time.Now()
+		for got < n && time.Since(start) < limit {
+			res, err := http.Get(fmt.Sprintf("%s/history?n=%d", base, n-got))
+			if err == nil {
+				if res.StatusCode == http.StatusOK {
+					var k int64
+					k, err = io.Copy(io.Discard, res.Body)
+					got += k
+				}
+				_ = res.Body.Close()
+			}
+			if got < n {
+				breaks++
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		return got, breaks
+	}
+	DescribeTable("a slow line full of history on the connection of the commands",
+		func(chk check, rate int64, window int, bytes int64) {
+			var acts recorder
+			a, m := mustStartCore("a", acts.add), mustStartCore("m", nil)
+			n := startNetwork(m.addr)
+			n.delay.Store(int64(50 * time.Millisecond))
+			n.rate.Store(rate * mbit)
+			k := keepLinked(n, m, a, true, chk, window)
+			m.forward("/link/a", k.dial)
+			base := "http://" + m.addr + "/link/a"
+			stop := make(chan struct{})
+			var (
+				got    int64
+				breaks int
+				took   time.Duration
+			)
+			go func() {
+				defer close(stop)
+				time.Sleep(time.Second)
+				start := time.Now()
+				got, breaks = read(base, bytes, 5*time.Minute)
+				took = time.Since(start)
+			}()
+			c := command(base, stop)
+			c.report(fmt.Sprintf(
+				"%s, %d Mbit/s, 50 ms each way, window %d KiB", chk, rate, window>>10,
+			), acts.all())
+			GinkgoWriter.Printf(
+				"  CUTS %d; history: %d of %d MB in %.0f s, %.2f MB/s, broken %d times\n"+
+					"  delay of a command: %s\n  round trip of a call: %s\n",
+				k.cuts,
+				got/1e6,
+				bytes/1e6,
+				took.Seconds(),
+				float64(
+					got,
+				)/1e6/took.Seconds(),
+				breaks,
+				delays(acts.all()),
+				pace(c.took),
+			)
+		},
+		func(chk check, rate int64, window int, bytes int64) string {
+			return fmt.Sprintf(
+				"%s, %d Mbit/s, window %d KiB, %d MB", chk, rate, window>>10, bytes/1e6,
+			)
+		},
+		Entry(nil, checkNone, int64(10), 0, int64(50e6)),
+		Entry(nil, checkNone, int64(2), 0, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), 0, int64(50e6)),
+		Entry(nil, checkHalf, int64(2), 0, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), 64<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(2), 64<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), 128<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(2), 128<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), 256<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(2), 256<<10, int64(50e6)),
+		Entry(nil, checkHalf, int64(10), 512<<10, int64(50e6)),
+	)
+
+	DescribeTable("the speed that a window costs at 100 ms round trip",
+		func(window int) {
+			a, m := mustStartCore("a", nil), mustStartCore("m", nil)
+			n := startNetwork(m.addr)
+			n.delay.Store(int64(50 * time.Millisecond))
+			k := keepLinked(n, m, a, true, checkHalf, window)
+			m.forward("/link/a", k.dial)
+			start := time.Now()
+			got, breaks := read("http://"+m.addr+"/link/a", 20e6, time.Minute)
+			took := time.Since(start).Seconds()
+			GinkgoWriter.Printf(
+				"RESULT window %d KiB, 100 ms round trip, no rate limit: %.2f MB/s "+
+					"(%d MB in %.1f s), cuts %d, broken %d times\n",
+				window>>10, float64(got)/1e6/took, got/1e6, took, k.cuts, breaks,
+			)
+		},
+		func(window int) string { return fmt.Sprintf("%d KiB", window>>10) },
+		Entry(nil, 0), Entry(nil, 64<<10), Entry(nil, 128<<10), Entry(nil, 256<<10),
+		Entry(nil, 512<<10), Entry(nil, 1<<20), Entry(nil, 2<<20),
+	)
+
 	DescribeTable("a home whose process stops for 5 s",
 		func(chk check, homeDials bool) {
 			m := mustStartCore("m", nil)
@@ -997,7 +1405,7 @@ var _ = Describe("Proof 2: the connection", func() {
 				conn = MustSucceed(dialLink(at))
 			}
 			DeferCleanup(func() { _ = conn.Close() })
-			m.forward("/link/a", MustSucceed(callLink(conn, chk)))
+			m.forward("/link/a", MustSucceed(callLink(chk.wrap(conn), chk, 0)))
 			c := drive("http://"+m.addr+"/link/a", func() {
 				Expect(home.Process.Signal(syscall.SIGSTOP)).To(Succeed())
 				time.Sleep(5 * time.Second)
@@ -1048,7 +1456,8 @@ func runHomeProcess() {
 	if err != nil {
 		panic(err)
 	}
-	c.serveLink(conn, check(os.Getenv("LINK_CHECK")))
+	chk := check(os.Getenv("LINK_CHECK"))
+	c.serveLink(chk.wrap(conn), chk, 0)
 	// The spec kills this process. The limit covers a spec that died.
 	time.Sleep(2 * time.Minute)
 }
