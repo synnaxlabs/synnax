@@ -40,6 +40,26 @@ describe("LinePlot.TABS restore", () => {
     expect(restored.project).toEqual(project);
   });
 
+  it("should refuse to restore a line plot whose project is gone", async () => {
+    const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
+    const { key } = await client.linePlots.create({
+      project,
+      name: uniqueName("line plot"),
+    });
+    await client.linePlots.retrieve(key);
+    await client.projects.delete(project);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.linePlots.watch(key).getCached())).toBe(true),
+    );
+    await expect(
+      restore({ client, resource: lineplot.resourceID(key) }),
+    ).rejects.toThrow("does not exist");
+  });
+
   it("should number a restored line plot whose name another one took", async () => {
     const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
     assert(restore != null);
