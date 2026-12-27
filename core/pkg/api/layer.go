@@ -19,6 +19,7 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	xalamos "github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/alamos"
 	"github.com/synnaxlabs/freighter/recovery"
@@ -657,7 +658,7 @@ type Layer struct {
 func (l *Layer) Errors() *errors.Codec { return l.config.Errors }
 
 // Instrumentation returns the instrumentation of the API layer.
-func (l *Layer) Instrumentation() alamos.Instrumentation {
+func (l *Layer) Instrumentation() xalamos.Instrumentation {
 	return l.config.Instrumentation
 }
 
