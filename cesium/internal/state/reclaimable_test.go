@@ -137,11 +137,9 @@ var _ = Describe("The Seals of SealReclaimable", func() {
 		const count = 32
 		a := &appended{}
 		h := head(100, 10)
-		keys := []uint32{5}
-		var (
-			cuts []log.Record
-			want []uint64
-		)
+		keys := append(make([]uint32, 0, count+1), 5)
+		cuts := make([]log.Record, 0, count)
+		want := make([]uint64, 0, count)
 		for i := range uint32(count) {
 			// Segments and keys rise in opposite directions.
 			key, id := 10+i, uint64(50-i)

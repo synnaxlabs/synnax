@@ -107,7 +107,7 @@ var _ = Describe("Check: calls that wait for a delete", func() {
 			).Close()).To(Succeed())
 		}
 		close(quit)
-		Eventually(ended, "10s").Should(BeClosed())
+		Eventually(ended, 10*time.Second).Should(BeClosed())
 		Expect(failed).To(BeNumerically(">", 0))
 		Expect(passed).To(BeNumerically(">", 0))
 	})
@@ -165,14 +165,14 @@ var _ = Describe("Check: calls that wait for a delete", func() {
 			turns(i % 11)
 			stop()
 			var err error
-			Eventually(committed, "10s").Should(Receive(&err))
+			Eventually(committed, 10*time.Second).Should(Receive(&err))
 			if err != nil {
 				closedFirst++
 				Expect(err).To(MatchError(ContainSubstring("state is closed")))
 			} else {
 				Expect(i%2).To(BeZero(), "the delete that it waits for never ended")
 			}
-			Eventually(released, "10s").Should(BeClosed())
+			Eventually(released, 10*time.Second).Should(BeClosed())
 		}
 		Expect(closedFirst).To(BeNumerically(">=", 150))
 	})
@@ -244,6 +244,7 @@ var _ = Describe("Check: a load, then a delete claim, then a load", func() {
 		}))
 		begun := make(chan *state.Delete, 1)
 		claim := func() {
+			GinkgoHelper()
 			begun <- MustSucceed(s.BeginCuts([]uint32{6}, s.Drops(), 4, 9))
 		}
 		loads, between = 0, claim
