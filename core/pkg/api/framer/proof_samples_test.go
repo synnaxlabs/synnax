@@ -524,20 +524,18 @@ var _ = Describe("Proof 3: samples", func() {
 	DescribeTable(
 		"a calculated channel, live and later",
 		func(ctx SpecContext, title, expression string, ops []calculation.Operation) {
-			a := createStored(ctx, telem.Float64T)
-			b := createStored(ctx, telem.Float64T)
-			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: UniqueChannelName(),
-				Expression: strings.NewReplacer("$a", a.Name, "$b", b.Name).
-					Replace(expression),
-				Operations: ops,
-			})).Key()
+			// A calculation keeps its last time, so each factor gets channels of its
+			// own.
 			for _, factor := range []uint32{1, 3} {
+				a := createStored(ctx, telem.Float64T)
+				b := createStored(ctx, telem.Float64T)
+				out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: UniqueChannelName(),
+					Expression: strings.NewReplacer("$a", a.Name, "$b", b.Name).
+						Replace(expression),
+					Operations: ops,
+				})).Key()
 				compare(ctx, apiSvc, title, out, factor, true, a.Key(), b.Key())
-				MustSucceed(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
-					Keys:   []channel.Key{a.Key(), b.Key()},
-					Bounds: telem.TimeRangeMax,
-				}))
 			}
 		},
 		Entry("of one input", "one input", "return $a * 2", nil),
@@ -608,10 +606,13 @@ var _ = Describe("Proof 3: samples", func() {
 
 				fill := attempt(ctx, ch, withStart, span(450, 455), span(455, 460))
 				Expect(fill).To(HavePrefix("STORED"))
-				before := storedSeconds(ctx, apiSvc, ch, telem.TimeRangeMax, 1)
-				Expect(before).To(Equal(slices.Concat(
+				// The live writer commits in the background.
+				before := slices.Concat(
 					span(400, 410), span(450, 460), span(1000, 1010),
-				)))
+				)
+				Eventually(func() []float64 {
+					return storedSeconds(ctx, apiSvc, ch, telem.TimeRangeMax, 1)
+				}).Should(Equal(before))
 
 				what := attempt(ctx, ch, withStart, frames...)
 				after := storedSeconds(ctx, apiSvc, ch, telem.TimeRangeMax, 1)
