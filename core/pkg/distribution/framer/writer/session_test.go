@@ -163,27 +163,45 @@ func (s *storeSpec) visible(ctx context.Context) []string {
 	return samples(ctx, s.db.DB)
 }
 
-// durable returns the samples that a restart after a crash at this point reads.
+// durable returns the samples that a restart after a crash at this point reads, when
+// the disk keeps the synced bytes alone.
 func (s *storeSpec) durable(ctx context.Context) (held []string) {
 	GinkgoHelper()
-	s.afterCrash(ctx, func(ts *cesium.DB) { held = samples(ctx, ts) })
+	s.restart(ctx, 0, func(ts *cesium.DB) { held = samples(ctx, ts) })
 	return held
 }
 
-// afterCrash calls read with a DB that starts from what a crash at this point keeps.
-func (s *storeSpec) afterCrash(ctx context.Context, read func(*cesium.DB)) {
+// afterCrash calls check with a DB that restarts after a crash at this point, when the
+// disk keeps the synced bytes alone, and when it keeps every written byte. The second
+// one still holds the samples that a failed sync lost, which must not come back.
+func (s *storeSpec) afterCrash(ctx context.Context, check func(*cesium.DB)) {
 	GinkgoHelper()
+	s.restart(ctx, 0, check)
+	s.restart(ctx, 1, check)
+}
+
+// restart calls use with a DB on what a crash at this point leaves, with the share kept
+// of the changes that no sync covers.
+func (s *storeSpec) restart(
+	ctx context.Context,
+	kept float64,
+	use func(*cesium.DB),
+) {
+	GinkgoHelper()
+	By(fmt.Sprintf("Restarting with %v of the changes that no sync covers", kept))
 	probe := MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(MustSucceed(s.disk.Crash(fault.CrashConfig{}))),
+		cesium.WithFS(MustSucceed(s.disk.Crash(
+			fault.CrashConfig{DataSurvivalRate: kept, EntrySurvivalRate: kept},
+		))),
 		cesium.WithIdentity(s.db.Identity().DB),
 		cesium.WithLogFileSize(logFileSize),
 	))
 	defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 	stop := StartRun(probe.Run)
 	defer stop()
-	read(probe)
+	use(probe)
 }
 
 // storeStep is a call that a named writer makes, and what the store holds after it.
@@ -225,7 +243,10 @@ func (s *storeSpec) play(
 		}
 		Expect(read(ctx)).To(Equal(held))
 		if step.synced != nil {
-			Expect(s.durable(ctx)).To(Equal(step.synced), "after a crash")
+			s.afterCrash(ctx, func(ts *cesium.DB) {
+				GinkgoHelper()
+				Expect(samples(ctx, ts)).To(Equal(step.synced), "after a crash")
+			})
 		}
 		Expect(s.db.writes.Outlet()).ToNot(Receive(), "a frame that no write sent")
 	}
