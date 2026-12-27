@@ -135,13 +135,18 @@ protected:
     }
 
     /// @brief returns the base config with one input channel that reads the int16 at
-    /// 0x6000:1 into a new data channel.
-    x::json::json create_int16_config() {
+    /// 0x6000:1 into a new data channel. A non-null parameters becomes the startup
+    /// parameters of the channel's device.
+    x::json::json create_int16_config(const x::json::json &parameters = nullptr) {
         const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
         auto cfg = this->create_base_config();
-        cfg["channels"].push_back(
-            this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-        );
+        const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
+        cfg["channels"].push_back(ch);
+        if (!parameters.is_null())
+            cfg["startup_parameters"] = {{
+                {"device", ch["device"]},
+                {"parameters", parameters},
+            }};
         return cfg;
     }
 
@@ -238,12 +243,7 @@ protected:
     /// @brief configures a read task of one int16 input channel through a factory over
     /// the mock master, starts it, runs check while it runs, and stops it.
     void run_int16_read(const std::function<void()> &check) {
-        const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-        auto cfg = this->create_base_config();
-        cfg["channels"].push_back(
-            this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-        );
-        auto read_task = this->configure_read(cfg);
+        auto read_task = this->configure_read(this->create_int16_config());
         ASSERT_NE(read_task, nullptr);
         synnax::task::Command start{.type = "start"};
         read_task->exec(start, this->cancel);
@@ -795,18 +795,9 @@ TEST_F(EtherCATReadTest, SourceWarnsOfSkippedStartupSettings) {
         1,
         {{"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}}
     );
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", 6}}}},
-    }};
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}}}
+    );
     auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
 
@@ -1313,24 +1304,13 @@ TEST_F(EtherCATReadTest, StartAppliesSavedSlaveSettingsOnTheNetwork) {
 /// @brief it should write the startup parameters of each slave to it, in order, when
 /// the task starts the bus.
 TEST_F(EtherCATReadTest, StartWritesTheStartupParameters) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {
-             {{"index", 0x8040},
-              {"sub_index", 0x1C},
-              {"data_type", "float32"},
-              {"value", 5}},
-             {{"index", 0x8040},
-              {"sub_index", 1},
-              {"data_type", "uint16"},
-              {"value", 6}},
-         }},
-    }};
+    auto cfg = this->create_int16_config({
+        {{"index", 0x8040},
+         {"sub_index", 0x1C},
+         {"data_type", "float32"},
+         {"value", 5}},
+        {{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}},
+    });
     auto read_task = this->configure_read(cfg);
     ASSERT_NE(read_task, nullptr);
     synnax::task::Command start{.type = "start"};
@@ -1349,18 +1329,9 @@ TEST_F(EtherCATReadTest, StartWritesTheStartupParameters) {
 
 /// @brief it should reject a startup parameter whose value does not fit its data type.
 TEST_F(EtherCATReadTest, ParseConfigRejectsAParameterThatDoesNotFitItsType) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", -1}}}},
-    }};
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", -1}}}
+    );
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "startup_parameters.0.parameters.0.value");
@@ -1515,18 +1486,9 @@ TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
 TEST_F(EtherCATReadTest, StartWritesTheStartupParametersOfASlaveThatMoved) {
     this->mock_master->replace_slave(1, slave_properties(1, 999));
     this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", 6}}}},
-    }};
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}}}
+    );
     auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     EXPECT_TRUE(this->mock_master->config(1).startup_parameters.empty());
