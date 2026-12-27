@@ -11,8 +11,6 @@ package git
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -117,21 +115,13 @@ func (r Reader) Files(
 	if err != nil {
 		return nil, err
 	}
-	s, files, at := r.store(ctx), make(map[string]string), c.TreeHash
-	if folder != "" {
-		for name := range strings.SplitSeq(folder, "/") {
-			tree, err := s.tree(at)
-			if err != nil {
-				return nil, err
-			}
-			i := slices.IndexFunc(tree.Entries, func(e object.TreeEntry) bool {
-				return e.Name == name && e.Mode == filemode.Dir
-			})
-			if i < 0 {
-				return files, nil
-			}
-			at = tree.Entries[i].Hash
-		}
+	s, files := r.store(ctx), make(map[string]string)
+	at, err := findFolder(s.tree, c.TreeHash, folder)
+	if err != nil {
+		return nil, err
+	}
+	if at.IsZero() {
+		return files, nil
 	}
 	if err = s.readFolder(files, at, folder); err != nil {
 		return nil, err
