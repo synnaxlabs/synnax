@@ -152,7 +152,9 @@ func (s *Service) BuiltinDeleteMigration() gorp.Migration {
 // ProjectFolderDeleteMigration returns a migration that deletes every project folder: a
 // project group whose chain has no project at its top, such as a group that held
 // projects, a group under one, or a group in a cycle. It logs a warning for each one.
-// The service layer runs it after the project chain drops the group of each project.
+// It runs once, on the first start after v0.62, which had no global folder of views.
+// The
+// service layer runs it after the project chain drops the group of each project.
 func (s *Service) ProjectFolderDeleteMigration() gorp.Migration {
 	return migrate.New(
 		"v63_delete_project_folders",
