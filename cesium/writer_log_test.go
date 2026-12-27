@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
@@ -1290,7 +1291,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Expect(w.Sync(ctx)).To(Succeed())
 		// The open writer claims clock, so Run logs no Drop before the gate arms.
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		gate = disk.Hold(logSync)
+		gate = disk.Hold(syncOf(log.Name(1)))
 		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(gate.Held).WithTimeout(10 * time.Second).Should(BeClosed())
 	})
@@ -1353,11 +1354,12 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
 		))
-		// The Drop is the first sync, and the mark that covers it is the second.
-		drop := disk.Hold(logSync)
+		// The Drop is the first sync of log 1, and the mark that covers it is the
+		// second. Run also syncs log 2, at any time.
+		drop := disk.Hold(syncOf(log.Name(1)))
 		stop = GoRun(ctx, db.Run)
 		Eventually(drop.Held).Should(BeClosed())
-		mark := disk.Hold(logSync)
+		mark := disk.Hold(syncOf(log.Name(1)))
 		drop.Release()
 		Eventually(mark.Held).Should(BeClosed())
 		stopped := make(chan error, 1)

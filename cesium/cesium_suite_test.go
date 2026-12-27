@@ -274,6 +274,13 @@ func removeOf(name string) fstestutil.Match {
 	}
 }
 
+// syncOf returns a Match for a sync of the file at name.
+func syncOf(name string) fstestutil.Match {
+	return func(c *fstestutil.Call) bool {
+		return c.Op == fstestutil.OpSync && c.Path == name
+	}
+}
+
 // rootSync matches a sync of the root of a database.
 func rootSync(c *fstestutil.Call) bool {
 	return c.Op == fstestutil.OpSyncDir && c.Path == "."

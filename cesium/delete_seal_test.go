@@ -304,6 +304,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		},
 		Entry("after a write that a full log refuses", true, true),
 		Entry("at a close with no write, with a full log", true, false),
+		Entry("at a close with no write, with room in the log", false, false),
 		// With room, the log takes the Seals of the take back itself.
 		Entry(
 			"when the sync of samples with no commit fails at the close",

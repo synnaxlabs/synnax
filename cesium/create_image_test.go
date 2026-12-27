@@ -99,6 +99,7 @@ func (m *createImager) take(step string) {
 // afterSteps returns disk with a rule that calls take after each change, with the name
 // of the change.
 func afterSteps(disk xfs.FS, take func(step string)) *fstestutil.Interceptor {
+	GinkgoHelper()
 	steps := fstestutil.Intercept(disk)
 	steps.Add(fstestutil.Changes, func(c *fstestutil.Call, next func() error) error {
 		err := next()
