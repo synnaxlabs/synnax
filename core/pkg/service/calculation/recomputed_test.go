@@ -482,6 +482,12 @@ var _ = Describe("Recomputed", func() {
 				Expect(rangeOf(ctx, calc)).To(Equal(from(70 * telem.SecondTS)))
 			})
 
+			It("Should have no end for a change with no end", func(ctx SpecContext) {
+				calc := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
+				Expect(dependents(ctx, from(tr.Start), a.Key())[calc.Key()]).
+					To(Equal(from(tr.Start)))
+			})
+
 			It("Should look up each sample once", func(ctx SpecContext) {
 				sum := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
 				product := timedBy(ctx, b, "return "+a.Name+" * "+b.Name)
