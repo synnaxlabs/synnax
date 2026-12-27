@@ -18,6 +18,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -265,6 +266,9 @@ func module(modules []string, file string) (string, error) {
 //     holds a value of, or reaches through the API it uses;
 //   - a method that template data can reach;
 //   - a type that the API of a kept identifier carries;
+//   - an alias of such a type in the package of that identifier, when its users have
+//     no other name for the type: it is unexported or an internal folder hides it, and
+//     no other alias of it in that package is in use;
 //   - every constant of a const block when one of them is kept.
 //
 // Check skips generated files, test files, main packages, versions/vN packages, and
@@ -816,7 +820,8 @@ func origin(obj types.Object) types.Object {
 }
 
 // keepRest keeps the identifiers that markUses did not see a use of but that must stay
-// exported: interface methods, const block siblings, and types that kept API carries.
+// exported: interface methods, const block siblings, and types that kept API carries,
+// with the aliases that users need to name them.
 func keepRest(fset *token.FileSet, pkgs []*packages.Package, syms map[string]*symbol) {
 	ifaces := collectInterfaces(fset, pkgs)
 	templated := templateTypes(pkgs)
@@ -841,15 +846,74 @@ func keepRest(fset *token.FileSet, pkgs []*packages.Package, syms map[string]*sy
 			pending = append(pending, s)
 		}
 	}
+	aliases := collectAliases(fset, syms)
 	for len(pending) > 0 {
 		s := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		reach(s.obj.Type(), set.Set[types.Type]{}, func(tn *types.TypeName) {
-			t, ok := syms[key(fset.Position(tn.Pos()), tn)]
-			if ok && !t.kept {
-				t.kept = true
-				pending = append(pending, t)
+			k := key(fset.Position(tn.Pos()), tn)
+			names := aliases[aliased{pkg: s.pkg, target: k}]
+			if t, ok := syms[k]; ok {
+				names = append(slices.Clip(names), t)
+			}
+			for _, t := range names {
+				if !t.kept {
+					t.kept = true
+					pending = append(pending, t)
+				}
 			}
 		})
 	}
+}
+
+// aliased is a type, by its key, that the package pkg declares an alias of.
+type aliased struct{ pkg, target string }
+
+// collectAliases returns the aliases that users need to name a type: they cannot name
+// the right side of the alias, and no alias of the type in its package is in use.
+func collectAliases(
+	fset *token.FileSet,
+	syms map[string]*symbol,
+) map[aliased][]*symbol {
+	aliases := map[aliased][]*symbol{}
+	for _, s := range syms {
+		alias, ok := s.obj.Type().(*types.Alias)
+		if !ok || alias.Obj() != s.obj {
+			continue
+		}
+		source, target := typeName(alias.Rhs()), typeName(types.Unalias(alias))
+		if target == nil || nameable(source, s.pkg) {
+			continue
+		}
+		a := aliased{pkg: s.pkg, target: key(fset.Position(target.Pos()), target)}
+		aliases[a] = append(aliases[a], s)
+	}
+	maps.DeleteFunc(aliases, func(_ aliased, names []*symbol) bool {
+		return slices.ContainsFunc(names, func(s *symbol) bool { return s.kept })
+	})
+	return aliases
+}
+
+// typeName returns the name of t, or nil for a type literal.
+func typeName(t types.Type) *types.TypeName {
+	switch t := t.(type) {
+	case *types.Alias:
+		return t.Origin().Obj()
+	case *types.Named:
+		return t.Origin().Obj()
+	}
+	return nil
+}
+
+// nameable reports whether every user of the package pkg, which uses tn, can name tn.
+func nameable(tn *types.TypeName, pkg string) bool {
+	return tn.Pkg() == nil ||
+		tn.Exported() && internalAt(tn.Pkg().Path()) <= internalAt(pkg)
+}
+
+// internalAt returns where the last internal element of path starts, or -1. Only
+// packages under the folder before it can import path. When one path imports another,
+// the later start is the folder with fewer users.
+func internalAt(path string) int {
+	return strings.LastIndex("/"+path+"/", "/internal/")
 }

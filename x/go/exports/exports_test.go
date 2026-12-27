@@ -241,7 +241,9 @@ func copyModules(edits ...edit) string {
 }
 
 const (
+	fakeGo     = "testdata/a/fake/fake.go"
 	libGo      = "testdata/a/lib/lib.go"
+	partGo     = "testdata/a/internal/part/part.go"
 	libTestGo  = "testdata/a/lib/lib_test.go"
 	userGo     = "testdata/b/user/user.go"
 	userTestGo = "testdata/b/user/user_test.go"
@@ -338,6 +340,120 @@ var _ = Describe("Check through interfaces", func() {
 				},
 			},
 			"Close", false,
+		),
+	)
+})
+
+var _ = Describe("Check through aliases", func() {
+	DescribeTable("Should judge an alias by the API that carries its target",
+		func(ctx SpecContext, edits []edit, alias finding, kept bool) {
+			dir := copyModules(edits...)
+			findings := summarize(MustSucceed(exports.Check(ctx, exports.Config{
+				Modules: []string{
+					filepath.Join(dir, "testdata/a"),
+					filepath.Join(dir, "testdata/b"),
+				},
+				GOOS: []string{"linux"},
+			})))
+			if kept {
+				Expect(findings).ToNot(ContainElement(alias))
+			} else {
+				Expect(findings).To(ContainElement(alias))
+			}
+		},
+		Entry(
+			"keep one of an internal type that a used API of its package carries",
+			[]edit{{libGo, "type Mode int", "type Mode int\n\ntype Part = part.Part"}},
+			finding{File: "lib.go", Kind: "type", Name: "Part"}, true,
+		),
+		Entry(
+			"keep one of an unexported type that a used API of its package carries",
+			[]edit{
+				{libGo, "Mode Mode\n", "Mode Mode\n\tSize size\n"},
+				{
+					libGo,
+					"type Mode int",
+					"type Mode int\n\ntype size int\n\ntype Size = size",
+				},
+			},
+			finding{File: "lib.go", Kind: "type", Name: "Size"}, true,
+		),
+		Entry(
+			"report one of an unexported type that no used API carries",
+			[]edit{{
+				libGo,
+				"type Mode int",
+				"type Mode int\n\ntype size int\n\ntype Size = size",
+			}},
+			finding{File: "lib.go", Kind: "type", Name: "Size"}, false,
+		),
+		Entry(
+			"report one of an exported type of its own package",
+			[]edit{{libGo, "type Mode int", "type Mode int\n\ntype Old = Config"}},
+			finding{File: "lib.go", Kind: "type", Name: "Old"}, false,
+		),
+		Entry(
+			"report one of an exported type of its own internal package",
+			[]edit{{partGo, "type Part", "type Old = Part\n\ntype Part"}},
+			finding{File: "part.go", Kind: "type", Name: "Old"}, false,
+		),
+		Entry(
+			"report one of an exported type that users can import",
+			[]edit{
+				{
+					libGo,
+					"import \"example.com/a/internal/part\"",
+					"import (\n\t\"time\"\n\n\t\"example.com/a/internal/part\"\n)",
+				},
+				{libGo, "Mode Mode\n", "Mode Mode\n\tAt   time.Time\n"},
+				{libGo, "type Mode int", "type Mode int\n\ntype Clock = time.Time"},
+			},
+			finding{File: "lib.go", Kind: "type", Name: "Clock"}, false,
+		),
+		Entry(
+			"report one of an internal type that its users can import",
+			[]edit{{partGo, "type Part", "type Bit = bit.Bit\n\ntype Part"}},
+			finding{File: "part.go", Kind: "type", Name: "Bit"}, false,
+		),
+		Entry(
+			"report one of a predeclared type",
+			[]edit{{
+				libGo,
+				"func Used() {}",
+				"func Used() error { return nil }\n\ntype Fault = error",
+			}},
+			finding{File: "lib.go", Kind: "type", Name: "Fault"}, false,
+		),
+		Entry(
+			"report one of an alias that users can name",
+			[]edit{{
+				libGo,
+				"type Mode int",
+				"type Mode int\n\ntype Part = part.Part\n\ntype Old = Part",
+			}},
+			finding{File: "lib.go", Kind: "type", Name: "Old"}, false,
+		),
+		Entry(
+			"report one of an internal type that has another alias in use",
+			[]edit{
+				{
+					libGo,
+					"type Mode int",
+					"type Mode int\n\ntype Part = part.Part\n\ntype Old = part.Part",
+				},
+				{userGo, "lib.Used()", "lib.Used()\n\t_ = lib.Part{}"},
+			},
+			finding{File: "lib.go", Kind: "type", Name: "Old"}, false,
+		),
+		Entry(
+			"report one of an internal type that only another package's API carries",
+			[]edit{{
+				fakeGo,
+				"func Server() {}",
+				"import \"example.com/a/internal/part\"\n\nfunc Server() {}\n\n" +
+					"type Part = part.Part",
+			}},
+			finding{File: "fake.go", Kind: "type", Name: "Part"}, false,
 		),
 	)
 })
