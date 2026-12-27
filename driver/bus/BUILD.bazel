@@ -43,6 +43,7 @@ cc_library(
         ":tasks",
         "//client/cpp/bus",
         "//client/cpp/icd",
+        "//client/cpp/rack",
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
@@ -78,6 +79,8 @@ cc_test(
     deps = [
         ":factory",
         "//client/cpp/bus",
+        "//client/cpp/rack",
+        "//client/cpp/task",
         "//client/cpp/testutil",
         "//client/cpp/udp",
         "//driver/task",
