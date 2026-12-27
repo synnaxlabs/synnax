@@ -445,16 +445,22 @@ func (s *Service) retrieve(
 	if err != nil {
 		return nil, err
 	}
-	// Clients name channels by name or path as they do by key, so each match of a
-	// lookup needs retrieve. Named holds the keys of the top level.
+	// Clients name channels by name or path as they do by key, so a lookup needs
+	// retrieve on its channel. Named holds the keys of the top level.
 	unkeyed := lo.FromPtr(req.Where)
 	unkeyed.Key = nil
-	lookups, _ := lookupsOf(unkeyed)
-	if len(lookups) > 0 {
-		if err = s.enforceLookups(ctx, snap, req.Project, lookups); err != nil {
+	hides := true
+	if lookups, _ := lookupsOf(unkeyed); len(lookups) > 0 {
+		if hides, err = s.enforceLookups(
+			ctx,
+			snap,
+			req.Project,
+			lookups,
+		); err != nil {
 			return nil, err
 		}
-	} else {
+	}
+	if hides {
 		q = q.Where(bind.Filter(snap, channel.Match))
 	}
 	if err = q.Exec(ctx, snap.Snapshot); err != nil {
@@ -474,18 +480,21 @@ func (s *Service) visible(snap bind.Snapshot, unit *project.Key) channel.Retriev
 	return r
 }
 
-// enforceLookups returns access denied when the subject of snap cannot retrieve a
-// channel that one of lookups finds. Each lookup finds its channels alone, so the
-// denial does not depend on the other matches of the where that holds them.
+// enforceLookups returns access denied when the subject of snap can retrieve no channel
+// that a key, name, or path of lookups finds. A name or a path can find a channel in
+// each of several projects, and one that the subject can retrieve answers it. Each
+// lookup finds its channels alone, so the denial does not depend on the other matches
+// of the where that holds them. It reports whether the lookups find a channel that the
+// subject cannot retrieve.
 func (s *Service) enforceLookups(
 	ctx context.Context,
 	snap bind.Snapshot,
 	unit *project.Key,
 	lookups []channel.Where,
-) error {
+) (hides bool, err error) {
 	f, err := channel.MatchWhere(channel.Where{Or: lookups})
 	if err != nil {
-		return validate.PathedError(err, "where")
+		return false, validate.PathedError(err, "where")
 	}
 	var found []channel.Channel
 	if err = s.visible(snap, unit).
@@ -493,9 +502,37 @@ func (s *Service) enforceLookups(
 		Where(f).
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
-		return err
+		return false, err
 	}
-	return snap.Enforce(channel.ResourceIDsFromChannels(found)...)
+	isHidden := func(ch channel.Channel) bool {
+		return !snap.Allowed(channel.ResourceID(ch.Key()))
+	}
+	if !slices.ContainsFunc(found, isHidden) {
+		return false, nil
+	}
+	paths, err := channel.Paths(ctx, snap, found)
+	if err != nil {
+		return false, err
+	}
+	texts := channel.PathTexts(paths)
+	answered, keyed := make(set.Set[string]), make(set.Set[channel.Key])
+	for i, ch := range found {
+		if !isHidden(ch) {
+			answered.Add(texts[i])
+		}
+	}
+	for _, l := range lookups {
+		if l.Key != nil {
+			keyed.Add(valuesOf(l.Key.Eq, l.Key.In)...)
+		}
+	}
+	var refused []resource.ID
+	for i, ch := range found {
+		if isHidden(ch) && (keyed.Contains(ch.Key()) || !answered.Contains(texts[i])) {
+			refused = append(refused, channel.ResourceID(ch.Key()))
+		}
+	}
+	return true, snap.Enforce(refused...)
 }
 
 // refuseNamed returns the error of the strict lookups that missed with notFound. The
@@ -736,7 +773,7 @@ func matchesOther(w channel.Where) bool {
 	return len(w.And) > 0 || w.Not != nil || w.Leaseholder != nil ||
 		w.DataType != nil || w.Builtin != nil || w.Virtual != nil ||
 		w.Calculated != nil || len(w.Groups) > 0 || len(w.Within) > 0 ||
-		w.Grouped != nil || w.Used != nil
+		w.Grouped != nil || w.Used != nil || len(w.Projects) > 0
 }
 
 // translateForward returns the API form of channels. Each channel that a calculation in
@@ -808,6 +845,7 @@ func translateChannelsForward(
 			Builtin:     svc.IsBuiltin(ch.Key()),
 			Group:       ch.Group,
 			Description: ch.Description,
+			Project:     ch.Project,
 		}
 	}
 	return translated
@@ -833,6 +871,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Virtual:     ch.Virtual,
 			Group:       ch.Group,
 			Description: ch.Description,
+			Project:     ch.Project,
 		}
 	}
 	return translated, nil

@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -237,7 +238,7 @@ var _ = Describe("Links", Ordered, func() {
 		}
 		reader := func(ctx SpecContext) *channel.LinkReader {
 			GinkgoHelper()
-			return svc.NewLinkReader(ctx, db, readable)
+			return svc.NewLinkReader(ctx, db, uuid.Nil(), readable)
 		}
 
 		It(
@@ -270,7 +271,7 @@ var _ = Describe("Links", Ordered, func() {
 			"Should keep the raw key of no live channel that the subject cannot "+
 				"retrieve",
 			func(ctx SpecContext) {
-				r := svc.NewLinkReader(ctx, db, func(id resource.ID) bool {
+				r := svc.NewLinkReader(ctx, db, uuid.Nil(), func(id resource.ID) bool {
 					return id != channel.ResourceID(deleted) &&
 						id != channel.ResourceID(4_000_000)
 				})
@@ -442,7 +443,7 @@ var _ = Describe("Links", Ordered, func() {
 		It("Should read each folder once for all the paths through it",
 			func(ctx SpecContext) {
 				snap := &countingSnapshot{Snapshot: db}
-				r := svc.NewLinkReader(ctx, snap, readable)
+				r := svc.NewLinkReader(ctx, snap, uuid.Nil(), readable)
 				inSensors := stand + "." + sensors + "."
 				read(r, `{"channel": "`+inSensors+nested.Name+`"}`)
 				snap.reads = 0
@@ -497,7 +498,7 @@ var _ = Describe("Links", Ordered, func() {
 		})
 
 		It("Should read every channel when readable is nil", func(ctx SpecContext) {
-			r := svc.NewLinkReader(ctx, db, nil)
+			r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
 			Expect(read(r, `{"channel": "`+hidden.Name+`"}`).Channel).
 				To(Equal(hidden.Key()))
 			Expect(r.Err()).To(Succeed())
@@ -570,7 +571,7 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 			svc.LinkWriter(ctx, db, nil),
 		))
 		Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
-		r := svc.NewLinkReader(ctx, db, nil)
+		r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
 		var v linkHolder
 		Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
 		Expect(v.Channel).To(Equal(ch.Key()))
