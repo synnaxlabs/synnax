@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -18,7 +18,7 @@ from x.testutil import untyped
 
 
 def _midnight_utc(year: int, month: int, day: int) -> sy.Timestamp:
-    return sy.Timestamp(datetime(year, month, day, tzinfo=timezone.utc))
+    return sy.Timestamp(datetime(year, month, day, tzinfo=UTC))
 
 
 def _create(client: sy.Synnax) -> scale.Scale:
@@ -53,9 +53,9 @@ class TestScaleClient:
         "day",
         [
             date(2027, 3, 3),
-            datetime(2027, 3, 3, 23, 30),
+            datetime(2027, 3, 3, 23, 30),  # noqa: DTZ001
             datetime(2027, 3, 3, 23, 30, tzinfo=timezone(timedelta(hours=-7))),
-            sy.Timestamp(datetime(2027, 3, 3, 23, 30, tzinfo=timezone.utc)),
+            sy.Timestamp(datetime(2027, 3, 3, 23, 30, tzinfo=UTC)),
         ],
         ids=["date", "naive datetime", "aware datetime", "timestamp"],
     )

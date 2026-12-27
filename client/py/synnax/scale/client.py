@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel
@@ -32,15 +32,14 @@ from x.lists import normalize
 
 
 def _utc_day(value: date | telem.CrudeTimestamp | None) -> telem.Timestamp | None:
-    """:returns: midnight UTC of a day on record. A date and a datetime give the day that
-    they name, and any other timestamp gives its day in UTC."""
+    """:returns: midnight UTC of a day on record. A date and a datetime give the day
+    that they name, and any other timestamp gives its day in UTC.
+    """
     if value is None:
         return None
     if not isinstance(value, date):
-        value = telem.Timestamp(value).datetime(timezone.utc)
-    return telem.Timestamp(
-        datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
-    )
+        value = telem.Timestamp(value).datetime(UTC)
+    return telem.Timestamp(datetime(value.year, value.month, value.day, tzinfo=UTC))
 
 
 class _CreateRequest(BaseModel):
