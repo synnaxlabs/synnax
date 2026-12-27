@@ -366,6 +366,25 @@ describe("channels of a device", () => {
     expect(await left(one)).toBeCloseTo(await left(zero), 1);
   });
 
+  it("should give the room of a value to a name that has none", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const live = await newStoredChannel(client);
+    const command = await newStoredChannel(client);
+    await createReadTask(on, device, [
+      { port: "AIN0", channel: live },
+      { port: "AIN1", channel: command },
+    ]);
+    const time = TimeStamp.now().sub(TimeSpan.minutes(5));
+    await client.write(time, live.key, 42.25, { time });
+    await renderRecords(toResource(device));
+    await open(device.name);
+    await screen.findByText("42.3");
+    const width = ({ name }: channel.Channel): number =>
+      screen.getByText(name).getBoundingClientRect().width;
+    expect(width(command)).toBeGreaterThan(width(live));
+  });
+
   it("should give no tooltip to a port that the line shows in full", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
