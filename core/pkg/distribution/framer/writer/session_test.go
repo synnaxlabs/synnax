@@ -164,7 +164,14 @@ func (s *storeSpec) visible(ctx context.Context) []string {
 }
 
 // durable returns the samples that a restart after a crash at this point reads.
-func (s *storeSpec) durable(ctx context.Context) []string {
+func (s *storeSpec) durable(ctx context.Context) (held []string) {
+	GinkgoHelper()
+	s.afterCrash(ctx, func(ts *cesium.DB) { held = samples(ctx, ts) })
+	return held
+}
+
+// afterCrash calls read with a DB that starts from what a crash at this point keeps.
+func (s *storeSpec) afterCrash(ctx context.Context, read func(*cesium.DB)) {
 	GinkgoHelper()
 	probe := MustSucceed(cesium.Open(
 		ctx,
@@ -176,7 +183,7 @@ func (s *storeSpec) durable(ctx context.Context) []string {
 	defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 	stop := StartRun(probe.Run)
 	defer stop()
-	return samples(ctx, probe)
+	read(probe)
 }
 
 // storeStep is a call that a named writer makes, and what the store holds after it.
