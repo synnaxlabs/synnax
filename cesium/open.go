@@ -13,10 +13,8 @@ import (
 	"context"
 	"sync/atomic"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/set"
 )
 
 // Open opens a Cesium database on the specified directory. If the directory is not
@@ -45,23 +43,32 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 // openLog opens the database of o on its pointer log layout.
 func openLog(ctx context.Context, o *options) (*DB, error) {
 	changes := observe.New[HistoryChange]()
-	e, recovered, err := openEngine(o, changes.Notify)
+	e, recovered, err := openEngine(o)
 	if err != nil {
 		return nil, err
 	}
+	reads := newLimiter(o.clock, o.gcCfg.Rate)
+	files := newLimiter(o.clock, o.gcCfg.Rate)
 	db := &DB{
 		options:        o,
 		closed:         &atomic.Bool{},
 		historyChanges: changes,
 		engine:         e,
+		compact:        newCompactor(e, reads, files, o),
+		check: newChecker(
+			e,
+			o.L,
+			reads,
+			files,
+			o.gcCfg.TryInterval,
+			changes.Notify,
+		),
+		scan: make(chan struct{}, 1),
 	}
-	db.mu.skippedDirs = set.New[channel.Key]()
-	db.mu.removeFailed = make(map[channel.Key]error)
-	db.mu.removed = make(chan struct{})
 	if err = db.loadChannels(recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
 	}
-	if len(db.mu.deleting) > 0 {
+	if len(db.engine.keys.deleting) > 0 {
 		e.askDelete()
 	}
 	return db, nil

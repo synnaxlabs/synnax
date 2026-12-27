@@ -369,6 +369,7 @@ func (m *move) credentials(
 			Base: secret.Base{Name: d.Name + " password"},
 		}}
 		if err := m.cfg.Secret.NewWriter(m.tx).
+			WithRenameIfTaken(true).
 			Create(ctx, &s, []byte(c.Password)); err != nil {
 			return errors.Wrapf(err, "password of device %s", d.Key)
 		}
@@ -408,7 +409,7 @@ func (m *move) certificates(
 	c legacyConnection,
 	channel *server.SecuredChannel,
 ) error {
-	w := m.cfg.Certificate.NewWriter(m.tx)
+	w := m.cfg.Certificate.NewWriter(m.tx).WithRenameIfTaken(true)
 	if _, ok := channel.ServerTrust.Variant.(server.PinnedTrust); ok {
 		key, err := migrateServerCertificate(ctx, w, m.ins, d, c.ServerCertificate)
 		if err != nil {

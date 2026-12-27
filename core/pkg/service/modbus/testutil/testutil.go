@@ -39,11 +39,11 @@ func NewServer(rk rack.Key) server.Server {
 	return s
 }
 
-// NewReadTask returns a Modbus read task that reads one coil of the server device into
-// ch. The task is not stored.
+// NewReadTask returns a Modbus read task with a unique name that reads one coil of the
+// server device into ch. The task is not stored.
 func NewReadTask(device server.Key, ch channel.Key) task.Task {
 	return task.Task{
-		Name: "modbus_read",
+		Name: "modbus_read_" + uuid.New().String(),
 		Type: "modbus_read",
 		Config: msgpack.EncodedJSON{
 			"device": device,

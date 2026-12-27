@@ -95,7 +95,11 @@ func (t peerTransport) Check(
 	ctx context.Context,
 	_ *healthpb.HealthCheckRequest,
 ) (*healthpb.HealthCheckResponse, error) {
-	_, secure := MustBeOK(peer.FromContext(ctx)).AuthInfo.(credentials.TLSInfo)
+	p, ok := peer.FromContext(ctx)
+	if !ok {
+		return nil, errors.New("the call has no peer")
+	}
+	_, secure := p.AuthInfo.(credentials.TLSInfo)
 	t.secure <- secure
 	return &healthpb.HealthCheckResponse{
 		Status: healthpb.HealthCheckResponse_SERVING,

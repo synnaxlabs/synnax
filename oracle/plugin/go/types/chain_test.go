@@ -1191,6 +1191,39 @@ Shape enum {
 			"type Doc[T sizekind.Size, U shapekind.Shape] = v0.Doc[T, U]"),
 	)
 
+	It("Should refuse two packages that share a name and a parent's name", func() {
+		const imports = `
+import "schemas/synnax/size"
+import "schemas/synnax/shape"
+`
+		const doc = `
+Doc struct<T extends size.Size, U extends shape.Shape> {
+	key uuid @key
+}
+`
+		req := chainRequest(map[string]string{
+			"schemas/synnax/size.oracle": `
+@go output "core/size/part/kind"
+
+Size enum {
+	small = "small"
+}
+`,
+			"schemas/synnax/shape.oracle": `
+@go output "core/shape/part/kind"
+
+Shape enum {
+	round = "round"
+}
+`,
+			"schemas/synnax/versions/doc/v0.oracle": imports + doc,
+			livePath:                                imports + "\n@go output \"core/doc\"\n" + doc,
+		}, livePath, "doc")
+		Expect(gotypes.New(gotypes.DefaultOptions()).Generate(req)).Error().To(
+			MatchError(ContainSubstring("unresolvable import alias conflicts")),
+		)
+	})
+
 	It("Should rename the package that shares the version package's name", func() {
 		content := generatedFile(generate(
 			`

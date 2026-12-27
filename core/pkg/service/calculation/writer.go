@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
@@ -114,12 +115,13 @@ func (w Writer) attach(c Calculation, acts ...Action) {
 	})
 }
 
-// CreateOutput creates c with a new output: a virtual channel with the name, group, and
-// description of output, at the root when output has no group, and typed by the
-// expression of c. The output has no index: Service.Clocks returns its clock. It sets
-// every other field of output, and returns the output alone. It returns an error
-// wrapping validate.ErrValidation when c names an output or the output is not valid,
-// with the path of the field at fault, and fails as Create does.
+// CreateOutput creates c with a new output: a virtual channel with the name, group,
+// description, and project of output, at the top of the project when output has no
+// group, and typed by the expression of c, which reads paths in that project. The
+// output has no index: Service.Clocks returns its clock. It sets every other field of
+// output, and returns the output alone. It returns an error wrapping
+// validate.ErrValidation when c names an output or the output is not valid, with the
+// path of the field at fault, and fails as Create does.
 func (w Writer) CreateOutput(
 	ctx context.Context,
 	c *Calculation,
@@ -140,10 +142,21 @@ func (w Writer) CreateOutput(
 		Group:       output.Group,
 		Description: output.Description,
 		Virtual:     true,
+		Project:     output.Project,
+	}
+	placed := output
+	if output.Group != nil {
+		p, err := project.GroupProject(
+			ctx, w.tx, output.Group, resource.TypeChannel,
+		)
+		if err != nil {
+			return nil, err
+		}
+		placed.Project = p
 	}
 	result, err := w.newAnalyzer().AnalyzeExpression(
 		ctx,
-		output,
+		placed,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
 	)
@@ -398,11 +411,8 @@ func (w Writer) compileAnalyzed(
 // with an error that names no channel, since the subject of the request may not see the
 // channels of c.
 func (w Writer) rewrite(ctx context.Context, c Calculation) (Calculation, error) {
-	var output channel.Channel
-	if err := w.channels.NewRetrieve().
-		Where(channel.MatchKeys(c.Output)).
-		Entry(&output).
-		Exec(ctx, w.tx); err != nil {
+	output, err := w.svc.output(ctx, w.tx, c)
+	if err != nil {
 		return Calculation{}, err
 	}
 	if err := w.recompile(ctx, output, &c); err != nil {
@@ -505,7 +515,7 @@ func (w Writer) checkCycle(
 			return err
 		}
 		for _, c := range calcs {
-			reads, err := calculationReads(ctx, analyzer, c)
+			reads, err := w.svc.calculationReads(ctx, w.tx, analyzer, c)
 			if err != nil {
 				return err
 			}
@@ -560,19 +570,21 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 // allowed, the analyzer names only a channel that a subject with allowed sees, and
 // otherwise none that the expression does not.
 func (w Writer) newAnalyzer() *compiler.Analyzer {
-	symbols := resolver.New(w.channels, w.tx)
+	symbols := resolver.ByReader(w.channels, w.tx)
 	if w.allowed == nil {
 		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
-	symbols = suggesting{
-		SymbolResolver: symbols,
-		search: resolver.NewSubject(w.channels, w.tx, func(
-			context.Context,
-		) (func(resource.ID) bool, error) {
-			return w.allowed, nil
-		}),
+	suggest := func(reader *project.Key) arc.SymbolResolver {
+		return suggesting{
+			SymbolResolver: symbols(reader),
+			search: resolver.NewSubject(w.channels, w.tx, reader, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return w.allowed, nil
+			}),
+		}
 	}
-	return w.svc.newAnalyzer(w.tx, symbols, nil).WithAllowed(w.allowed)
+	return w.svc.newAnalyzer(w.tx, suggest, nil).WithAllowed(w.allowed)
 }
 
 // suggesting resolves as its SymbolResolver does and searches as search does, so a "did

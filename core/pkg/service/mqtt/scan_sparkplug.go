@@ -250,21 +250,7 @@ func browseTags(
 	defer disconnect()
 	// A handler that waits on births must end before the client disconnects.
 	defer close(collected)
-	filters := make(map[string]byte)
-	for _, filter := range node.Filters() {
-		filters[filter] = 0
-	}
-	token := client.SubscribeMultiple(filters, nil)
-	if err := waitSubscribe(ctx, token, operationTimeout); err != nil {
-		return nil, err
-	}
-	rebirth, err := sparkplug.EncodeRebirth(node, telem.Now())
-	if err != nil {
-		return nil, err
-	}
-	if err := wait(ctx, client.Publish(
-		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
-	), operationTimeout); err != nil {
+	if err := requestRebirth(ctx, client, node, operationTimeout); err != nil {
 		return nil, err
 	}
 	tags, born, err := collectBirths(ctx, births, node, duration)
@@ -277,6 +263,30 @@ func browseTags(
 		)
 	}
 	return sortedTags(tags), nil
+}
+
+// requestRebirth subscribes client to the messages of node and asks node for a rebirth.
+func requestRebirth(
+	ctx context.Context,
+	client paho.Client,
+	node sparkplug.NodeID,
+	operationTimeout time.Duration,
+) error {
+	filters := make(map[string]byte)
+	for _, filter := range node.Filters() {
+		filters[filter] = 0
+	}
+	token := client.SubscribeMultiple(filters, nil)
+	if err := waitSubscribe(ctx, token, operationTimeout); err != nil {
+		return err
+	}
+	rebirth, err := sparkplug.EncodeRebirth(node, telem.Now())
+	if err != nil {
+		return err
+	}
+	return wait(ctx, client.Publish(
+		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
+	), operationTimeout)
 }
 
 // collectBirths returns the tags of the births of node, until duration passes with no

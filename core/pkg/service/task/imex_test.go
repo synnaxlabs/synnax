@@ -269,7 +269,9 @@ var _ = Describe("ImEx", Ordered, func() {
 			Expect(json.Unmarshal(raw, &env)).To(Succeed())
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
+				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					RenameIfTaken: true,
+				})
 				return err
 			})).To(Succeed())
 			var imported task.Task
@@ -304,7 +306,7 @@ var _ = Describe("ImEx", Ordered, func() {
 
 				Expect(imported.Key).ToNot(Equal(t.Key))
 				Expect(imported.Rack).To(BeNil())
-				Expect(imported.Name).To(Equal("Round Trip Task"))
+				Expect(imported.Name).To(Equal("Round Trip Task (1)"))
 				Expect(imported.Type).To(Equal(pagerduty.AlertTaskType))
 				Expect(imported.Config).To(HaveKeyWithValue("routing_key", routingKey1))
 				Expect(imported.Config).To(HaveKeyWithValue("auto_start", true))

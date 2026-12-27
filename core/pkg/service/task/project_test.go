@@ -47,9 +47,9 @@ var _ = Describe("Projects", Ordered, func() {
 			Configs: MustSucceed(config.NewRegistry(lj.Stores()...)),
 		}))
 	})
-	createProject := func(ctx SpecContext, name string) *project.Key {
+	createProject := func(ctx SpecContext) *project.Key {
 		GinkgoHelper()
-		p := project.Project{Name: name}
+		p := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projects.NewWriter(tx).Create(ctx, &p)
 		})).To(Succeed())
@@ -75,7 +75,7 @@ var _ = Describe("Projects", Ordered, func() {
 	}
 
 	It("Should store the project of a task", func(ctx SpecContext) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		t := newDraft("read_pressures", stand3)
 		Expect(create(ctx, &t)).To(Succeed())
 		Expect(stored(ctx, t.Key).Project).To(Equal(stand3))
@@ -89,8 +89,8 @@ var _ = Describe("Projects", Ordered, func() {
 	})
 
 	It("Should move a task into a project and back", func(ctx SpecContext) {
-		stand3 := createProject(ctx, "stand_3")
-		t := newDraft("read_pressures", nil)
+		stand3 := createProject(ctx)
+		t := newDraft("read_flows", nil)
 		Expect(create(ctx, &t)).To(Succeed())
 		apply := func(a task.Action) {
 			GinkgoHelper()
@@ -111,8 +111,8 @@ var _ = Describe("Projects", Ordered, func() {
 		It("Should return only the tasks in the given projects", func(
 			ctx SpecContext,
 		) {
-			stand3 := createProject(ctx, "stand_3")
-			stand4 := createProject(ctx, "stand_4")
+			stand3 := createProject(ctx)
+			stand4 := createProject(ctx)
 			own, other := newDraft("own", stand3), newDraft("other", stand4)
 			wide := newDraft("wide", nil)
 			for _, t := range []*task.Task{&own, &other, &wide} {

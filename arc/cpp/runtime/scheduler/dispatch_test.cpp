@@ -188,10 +188,11 @@ TEST_F(SchedulerTest, ReFiresAnEntryNodeWhenItsScopeReActivates) {
     EXPECT_EQ(entry_node.next_called, 2);
 }
 
-/// @brief it should not re-fire a once entry node when its scope re-activates.
+/// @brief it should not re-fire a once entry node when its scope re-activates, and
+/// should fire it again after a reset.
 TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
     auto &trigger = mock("trigger", {true});
-    fire_on_cycles(trigger, {1, 3});
+    fire_on_cycles(trigger, {1, 3, 4});
     auto &once = mock("once_node", {true});
     auto first = node_scope("first", "once_node");
     const auto t = output_transition("once_node", exit_target());
@@ -214,6 +215,9 @@ TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
         s->next(tick(i * x::telem::MICROSECOND));
     EXPECT_EQ(once.reset_called, 2) << "main activated twice";
     EXPECT_EQ(once.next_called, 1) << "a once node never re-fires";
+    (*s).reset();
+    s->next(tick(4 * x::telem::MICROSECOND));
+    EXPECT_EQ(once.next_called, 2);
 }
 
 TEST_F(SchedulerTest, RunsAnEntrySequentialFlowStepOnceWhileTheStepStaysActive) {

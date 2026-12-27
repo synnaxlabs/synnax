@@ -150,7 +150,7 @@ var _ = Describe("DeviceMigration", func() {
 			Where(certificate.MatchKeys(ca.Certificate)).
 			Entry(&cert).
 			Exec(ctx, db)).To(Succeed())
-		Expect(cert.Base().Name).To(Equal("Plant CA"))
+		Expect(cert.Base().Name).To(HavePrefix("Plant CA"))
 	})
 
 	It("Should keep only the certificates of a CA that holds more", func(

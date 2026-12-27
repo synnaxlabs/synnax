@@ -153,8 +153,7 @@ const chassisZSchema = z.object({
   /** group is the group the chassis sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
   /**
-   * project is the project that holds the chassis. Absent when the chassis is
-   * Core-wide.
+   * project is the project that holds the chassis. Absent when the chassis is global.
    */
   project: zod.nullToUndefined(project.keyZ),
 });

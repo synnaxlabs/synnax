@@ -14,8 +14,6 @@ from console.schematic.symbol import Symbol
 class OffPageReference(Symbol):
     """Schematic off-page reference symbol for cross-schematic navigation."""
 
-    _symbol_group: str | None = "General"
-
     def __init__(
         self,
         *,
@@ -27,18 +25,11 @@ class OffPageReference(Symbol):
         :param label: Display label for the symbol
         :param page_name: Name of the target schematic page to navigate to
         """
-        super().__init__(label=label, symbol_type="Off page", rotatable=False)
+        super().__init__(label=label, symbol_type="Off page")
         self._page_name = page_name
 
-    def set_label(self, label: str) -> None:
-        """Name the symbol, which its label draws. Its form has no tabs."""
-        self.click()
-        selected_node = self.page.locator(".react-flow__node.selected")
-        selected_node.wait_for(state="visible", timeout=5000)
-        self.layout.show_visualization_toolbar()
-        self.open_properties_tab()
-        self.layout.form_item("Label", "Name").locator("input").fill(label)
-        self.label = label
+    def _open_label_tab(self) -> None:
+        """Does nothing, since the form has no tabs."""
 
     def _apply_properties(self) -> None:
         self.set_properties(page_name=self._page_name)
@@ -65,11 +56,3 @@ class OffPageReference(Symbol):
             page_trigger.wait_for(state="visible", timeout=5000)
             page_trigger.click()
             self.layout.select_from_dropdown(page_name)
-
-    def double_click(self) -> None:
-        """Double-click the off-page reference to navigate to the linked page.
-
-        Navigation only works when edit mode is disabled.
-        """
-        self._disable_edit_mode()
-        self.locator.dblclick()
