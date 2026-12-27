@@ -23,6 +23,8 @@ import {
   type Key,
   keyZ,
   type New,
+  type Preview,
+  previewZ,
   type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
@@ -47,6 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_cleanup_rule_delete";
 
 const createReqZ = z.object({ rules: ruleZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ rules: ruleZ.array() });
+const previewReqZ = z.object({ rule: ruleZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -67,6 +70,14 @@ export interface CreateInput extends Omit<New, "target" | "starts"> {
    */
   target: resource.ID | null;
 }
+
+// A rule that sets no keepLonger keeps the data inside ranges forever.
+const parseInput = ({ target, keepLonger = [{}], ...rest }: CreateInput): Rule =>
+  zod.parse(
+    ruleZ,
+    { ...rest, target: target ?? undefined, keepLonger },
+    { label: "cleanup rule" },
+  );
 
 /** Config for {@link Client}. */
 export interface ClientConfig {
@@ -134,15 +145,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ru
   async create(rules: CreateInput[]): Promise<Rule[]>;
   async create(rules: CreateInput | CreateInput[]): Promise<Rule | Rule[]> {
     const isMany = Array.isArray(rules);
-    const parsed = array
-      .toArray(rules)
-      .map(({ target, keepLonger = [{}], ...rest }) =>
-        zod.parse(
-          ruleZ,
-          { ...rest, target: target ?? undefined, keepLonger },
-          { label: "cleanup rule" },
-        ),
-      );
+    const parsed = array.toArray(rules).map(parseInput);
     const res = await this.dispatcher.create(
       parsed.map(({ key }) => key),
       async (dispatchKey) =>
@@ -155,6 +158,24 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ru
     );
     this.store.set(res.rules);
     return isMany ? res.rules : res.rules[0];
+  }
+
+  /**
+   * Returns what a cleanup rule would delete and keep when it starts, or now when it
+   * has started. The rule need not be saved: it takes the place of the rule that its
+   * target has, if any. Saves and deletes nothing.
+   * @throws {PathError} if a time is under one hour.
+   * @throws {NotFoundError} if the target does not exist.
+   * @throws {AccessDeniedError} if the caller may not delete the samples that the rule
+   * deletes.
+   */
+  async preview(rule: CreateInput): Promise<Preview> {
+    return await this.cfg.unary.send(
+      "/cleanup/rule/preview",
+      { rule: parseInput(rule) },
+      previewReqZ,
+      previewZ,
+    );
   }
 
   /**

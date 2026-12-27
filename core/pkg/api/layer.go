@@ -88,6 +88,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -301,6 +302,8 @@ type Transport struct {
 	CleanupRuleDelete   freighter.UnaryServer[cleanup.DeleteRequest, struct{}]
 	// CleanupRuleDispatch applies path actions to a cleanup rule.
 	CleanupRuleDispatch freighter.UnaryServer[cleanup.DispatchRequest, cleanup.DispatchResponse]
+	// CleanupRulePreview returns what a cleanup rule would delete.
+	CleanupRulePreview freighter.UnaryServer[cleanup.PreviewRequest, svccleanup.Preview]
 	// CALCULATION
 	CalculationCreate freighter.UnaryServer[
 		calculation.CreateRequest,
@@ -884,6 +887,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.CleanupRuleRetrieve,
 		t.CleanupRuleDelete,
 		t.CleanupRuleDispatch,
+		t.CleanupRulePreview,
 
 		// CALCULATION
 		t.CalculationCreate,
@@ -1340,6 +1344,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.CleanupRuleRetrieve, l.Cleanup.Retrieve)
 	t.CleanupRuleDelete.BindHandler(bind.Write(l.binder, l.Cleanup.Delete))
 	t.CleanupRuleDispatch.BindHandler(bind.Write(l.binder, l.Cleanup.Dispatch))
+	t.CleanupRulePreview.BindHandler(l.Cleanup.Preview)
 
 	// CALCULATION
 	t.CalculationCreate.BindHandler(
@@ -1876,6 +1881,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Cleanup, err = cleanup.NewService(cleanup.ServiceConfig{
 		Cleanup: cfg.Service.Cleanup,
+		Runtime: cfg.Service.CleanupRuntime,
+		DB:      cfg.Distribution.DB,
 		RBAC:    cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err

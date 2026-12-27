@@ -76,6 +76,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
@@ -677,6 +678,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		CleanupRuleDispatch: unary[cleanup.DispatchRequest, cleanup.DispatchResponse](
 			router,
 			"/api/v1"+api.PathCleanupRuleDispatch,
+		),
+		CleanupRulePreview: unary[cleanup.PreviewRequest, svccleanup.Preview](
+			router,
+			"/api/v1/cleanup/rule/preview",
 		),
 
 		// CALCULATION

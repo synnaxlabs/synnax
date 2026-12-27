@@ -58,6 +58,7 @@ import (
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	cleanupruntime "github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
@@ -343,6 +344,8 @@ type Layer struct {
 	Commit *commit.Service
 	// Cleanup is for working with the rules that say how long to keep telemetry.
 	Cleanup *cleanup.Service
+	// CleanupRuntime works out what the cleanup rules delete.
+	CleanupRuntime *cleanupruntime.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -1268,6 +1271,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("cleanup"),
 		DB:              cfg.Distribution.DB,
 	}); !ok(err, l.Cleanup) {
+		return nil, err
+	}
+	if l.CleanupRuntime, err = cleanupruntime.NewService(cleanupruntime.ServiceConfig{
+		Instrumentation: cfg.Child("cleanup_runtime"),
+		DB:              cfg.Distribution.DB,
+		Cleanup:         l.Cleanup,
+		Channel:         l.Channel,
+		Ranger:          l.Ranger,
+		Framer:          l.Framer,
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	if err = l.Signals.PublishTable(

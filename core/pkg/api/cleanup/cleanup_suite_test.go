@@ -38,6 +38,8 @@ var (
 	db    *gorp.DB
 	svc   *service.Layer
 	grant apitestutil.GrantFunc
+	// apiSvc serves the routes that the API layer binds with no wrapper.
+	apiSvc *apicleanup.Service
 	// create, del, dispatch, and retrieve run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apicleanup.CreateRequest, apicleanup.CreateResponse]
 	del      freighter.UnaryHandler[apicleanup.DeleteRequest, struct{}]
@@ -57,8 +59,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(layer.Open(ctx, node))
 	grant = apitestutil.NewGrant(db, svc)
-	apiSvc := MustSucceed(apicleanup.NewService(apicleanup.ServiceConfig{
+	apiSvc = MustSucceed(apicleanup.NewService(apicleanup.ServiceConfig{
 		Cleanup: svc.Cleanup,
+		Runtime: svc.CleanupRuntime,
+		DB:      db,
 		RBAC:    svc.RBAC,
 	}))
 	binder := apitestutil.NewBinder(node.DB, svc)

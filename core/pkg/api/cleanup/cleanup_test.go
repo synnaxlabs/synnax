@@ -288,3 +288,45 @@ var _ = Describe("Delete", func() {
 		Expect(rulesOf(ctx, *r.Target)).To(HaveLen(1))
 	})
 })
+
+var _ = Describe("Preview", func() {
+	var u user.User
+	BeforeEach(func(ctx SpecContext) { u = CreateUser(ctx, db, svc) })
+	previewAs := func(
+		ctx context.Context,
+		target *resource.ID,
+	) (cleanup.Preview, error) {
+		return apiSvc.Preview(ctx, apicleanup.PreviewRequest{
+			Rule: cleanup.Rule{Target: target, Keep: new(30 * day)},
+		})
+	}
+
+	It("Should preview a rule and store nothing", func(ctx SpecContext) {
+		folder := createFolder(ctx)
+		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
+		before := telem.Now()
+		preview := MustSucceed(previewAs(AuthedCtx(ctx, u), &folder))
+		Expect(preview.Starts).To(BeNumerically("~", before.Add(day), telem.Minute))
+		Expect(preview.Size).To(BeZero())
+		Expect(rulesOf(ctx, folder)).To(BeEmpty())
+	})
+
+	It("Should need access to delete the samples of the target", func(ctx SpecContext) {
+		var (
+			ch     = channel.ResourceID(createChannel(ctx))
+			folder = createFolder(ctx)
+		)
+		Expect(
+			previewAs(AuthedCtx(ctx, u), &ch),
+		).Error().
+			To(MatchError(access.ErrDenied))
+		grant(ctx, access.ActionDelete, u.ResourceID(), resource.ID{
+			Type: resource.TypeFramer, Key: ch.Key,
+		})
+		MustSucceed(previewAs(AuthedCtx(ctx, u), &ch))
+		for _, target := range []*resource.ID{&folder, nil} {
+			Expect(previewAs(AuthedCtx(ctx, u), target)).Error().
+				To(MatchError(access.ErrDenied))
+		}
+	})
+})

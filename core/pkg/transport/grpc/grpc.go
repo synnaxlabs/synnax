@@ -65,6 +65,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
@@ -460,6 +461,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.CleanupRuleDispatch = noop.UnaryServer[
 		cleanup.DispatchRequest,
 		cleanup.DispatchResponse,
+	]{}
+	t.CleanupRulePreview = noop.UnaryServer[
+		cleanup.PreviewRequest,
+		svccleanup.Preview,
 	]{}
 
 	// CALCULATION

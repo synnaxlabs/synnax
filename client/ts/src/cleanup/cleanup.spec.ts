@@ -96,6 +96,57 @@ describe("cleanup", () => {
     });
   });
 
+  describe("preview", () => {
+    it("should return what a rule would delete and keep", async () => {
+      const now = TimeStamp.now();
+      const old = now.sub(TimeSpan.days(90));
+      const ch = await client.channels.create({
+        name: `cleanup_${id.create()}`,
+        dataType: "float64",
+      });
+      const values = Array.from({ length: 100 }, (_, i) => i);
+      const times = values.map((i) => old.add(TimeSpan.seconds(i)));
+      await client.write(old, { time: times, [ch.key]: values });
+      // Only this range has the label: ranges of other specs can hold the same time.
+      const label = await client.labels.create({
+        name: `cleanup-${id.create()}`,
+        color: { type: "fixed", value: "#FF0000" },
+      });
+      await client.ranges.create({
+        name: `cleanup-${id.create()}`,
+        timeRange: times[50].range(times[99].add(1)),
+        labels: [label.key],
+      });
+      const target = channel.resourceID(ch.key);
+      const keep = TimeSpan.days(30);
+      const every = await client.cleanupRules.preview({ target, keep, keepLonger: [] });
+      expect(every.starts.after(now.add(TimeSpan.hours(23)))).toBe(true);
+      expect(every.size.valueOf()).toBeGreaterThan(0);
+      expect(every.keptRanges).toEqual(0);
+      const kept = await client.cleanupRules.preview({
+        target,
+        keep,
+        keepLonger: [{ label: label.key }],
+      });
+      expect(kept.size.valueOf()).toBeGreaterThan(0);
+      expect(kept.size.valueOf()).toBeLessThan(every.size.valueOf());
+      expect(kept.keptSize.valueOf()).toBeGreaterThan(0);
+      expect(kept.keptRanges).toEqual(1);
+      const byDefault = await client.cleanupRules.preview({ target, keep });
+      expect(byDefault.keptRanges).toBeGreaterThanOrEqual(1);
+      expect(await client.cleanupRules.retrieve({ targets: target })).toEqual([]);
+    });
+
+    it("should refuse a target that does not exist", async () => {
+      await expect(
+        client.cleanupRules.preview({
+          target: group.resourceID(uuid.create()),
+          keep: TimeSpan.days(1),
+        }),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
   describe("retrieve", () => {
     it("should retrieve the rule of a target", async () => {
       const rule = await createRule();

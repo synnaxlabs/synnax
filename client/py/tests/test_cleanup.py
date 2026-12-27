@@ -110,6 +110,45 @@ class TestCleanupRules:
         with pytest.raises(sy.ValidationError):
             client.cleanup_rules.create(target=rule.target, keep=DAY)
 
+    def test_preview(self, client: sy.Synnax) -> None:
+        """Should return what a rule would delete and keep, and change nothing."""
+        now = sy.Timestamp.now()
+        old = now - 90 * DAY
+        ch = client.channels.create(name=random_name(), data_type="int64")
+        times = [old + i * sy.TimeSpan.SECOND for i in range(100)]
+        ch.write(old, list(range(100)), time=times)
+        # Only this range has the label: ranges of other tests can hold the same time.
+        label = client.labels.create(name=random_name(), color="#FF0000")
+        client.ranges.create(
+            name=random_name(),
+            time_range=sy.TimeRange(times[50], times[99] + sy.TimeSpan.SECOND),
+            labels=[label.key],
+        )
+        every = client.cleanup_rules.preview(target=ch, keep=30 * DAY, keep_longer=[])
+        assert every.starts > now + 23 * sy.TimeSpan.HOUR
+        assert every.size > 0
+        assert (every.kept_size, every.kept_ranges) == (0, 0)
+        rule = cleanup.Rule(
+            target=ch.resource_id,
+            keep=30 * DAY,
+            keep_longer=[cleanup.Protection(label=label.key)],
+        )
+        kept = client.cleanup_rules.preview(rule)
+        assert 0 < kept.size < every.size
+        assert kept.kept_size > 0
+        assert kept.kept_ranges == 1
+        by_default = client.cleanup_rules.preview(target=ch, keep=30 * DAY)
+        assert by_default.kept_ranges >= 1
+        assert client.cleanup_rules.retrieve(targets=ch.resource_id) == []
+        assert len(ch.read(sy.TimeRange(old, now))) == 100
+
+    def test_preview_errors(self, client: sy.Synnax) -> None:
+        """Should refuse a preview with no target and one of a missing target."""
+        with pytest.raises(sy.ValidationError, match="needs a target"):
+            untyped(client.cleanup_rules.preview)(keep=DAY)
+        with pytest.raises(sy.NotFoundError):
+            client.cleanup_rules.preview(target=group.resource_id(uuid4()), keep=DAY)
+
     def test_retrieve_by_target(
         self, client: sy.Synnax, folder: group.Group, rule: cleanup.Rule
     ) -> None:

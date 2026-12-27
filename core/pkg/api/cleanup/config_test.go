@@ -12,20 +12,26 @@ package cleanup_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apicleanup "github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := apicleanup.ServiceConfig{
 		Cleanup: &cleanup.Service{},
+		Runtime: &runtime.Service{},
+		DB:      &gorp.DB{},
 		RBAC:    &rbac.Service{},
 	}
 
 	DescribeTable("Should refuse to open a service without",
-		func(cfg apicleanup.ServiceConfig, message string) {
+		func(clear func(cfg *apicleanup.ServiceConfig), message string) {
+			cfg := full
+			clear(&cfg)
 			Expect(apicleanup.NewService(cfg)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(message)),
@@ -33,12 +39,22 @@ var _ = Describe("ServiceConfig", func() {
 		},
 		Entry(
 			"a cleanup service",
-			apicleanup.ServiceConfig{RBAC: full.RBAC},
+			func(cfg *apicleanup.ServiceConfig) { cfg.Cleanup = nil },
 			"cleanup: must be non-nil",
 		),
 		Entry(
+			"a runtime service",
+			func(cfg *apicleanup.ServiceConfig) { cfg.Runtime = nil },
+			"runtime: must be non-nil",
+		),
+		Entry(
+			"a database",
+			func(cfg *apicleanup.ServiceConfig) { cfg.DB = nil },
+			"db: must be non-nil",
+		),
+		Entry(
 			"an access service",
-			apicleanup.ServiceConfig{Cleanup: full.Cleanup},
+			func(cfg *apicleanup.ServiceConfig) { cfg.RBAC = nil },
 			"rbac: must be non-nil",
 		),
 	)

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -33,6 +34,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Cleanup *cleanup.Service
+	// Runtime works out what a rule deletes.
+	//
+	// [REQUIRED]
+	Runtime *runtime.Service
+	// DB holds the policies that a preview checks.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 	// RBAC checks that a subject can delete the samples that a rule deletes.
 	//
 	// [REQUIRED]
@@ -44,6 +53,8 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Cleanup = override.Nil(c.Cleanup, other.Cleanup)
+	c.Runtime = override.Nil(c.Runtime, other.Runtime)
+	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	return c
 }
@@ -52,6 +63,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("cleanup", c.Cleanup)
+	v.NotNil("runtime", c.Runtime)
+	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }
@@ -59,6 +72,8 @@ func (c ServiceConfig) Validate() error {
 // Service creates, changes, retrieves, and deletes cleanup rules for clients.
 type Service struct {
 	internal *cleanup.Service
+	runtime  *runtime.Service
+	db       *gorp.DB
 	access   *rbac.Service
 }
 
@@ -68,7 +83,12 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{internal: cfg.Cleanup, access: cfg.RBAC}, nil
+	return &Service{
+		internal: cfg.Cleanup,
+		runtime:  cfg.Runtime,
+		db:       cfg.DB,
+		access:   cfg.RBAC,
+	}, nil
 }
 
 // CreateRequest is a request to create cleanup rules.
@@ -191,6 +211,27 @@ func (s *Service) enforceDelete(
 			return id
 		}),
 	})
+}
+
+// PreviewRequest is a request to preview a cleanup rule.
+type PreviewRequest struct {
+	// Rule is the rule to preview, which need not be saved. It takes the place of the
+	// rule that its target has.
+	Rule cleanup.Rule `json:"rule"`
+}
+
+// Preview returns what the rule of req would delete and keep. It changes nothing. The
+// subject needs the same access to samples as for Create.
+func (s *Service) Preview(
+	ctx context.Context,
+	req PreviewRequest,
+) (cleanup.Preview, error) {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.enforceDelete(ctx, snap, req.Rule)
+	}); err != nil {
+		return cleanup.Preview{}, err
+	}
+	return s.runtime.Preview(ctx, req.Rule)
 }
 
 var _ bind.Named = RetrieveRequest{}

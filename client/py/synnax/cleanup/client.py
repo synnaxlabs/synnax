@@ -18,6 +18,7 @@ from synnax.cleanup import actions_gen
 from synnax.cleanup.types_gen import (
     Cursor,
     Key,
+    Preview,
     Protection,
     RetrieveRequest,
     RetrieveResponse,
@@ -44,6 +45,10 @@ class _CreateResponse(BaseModel):
     rules: list[Rule]
 
 
+class _PreviewRequest(BaseModel):
+    rule: Rule
+
+
 def _target_id(target: Target) -> ID:
     if isinstance(target, project.Project):
         return project.resource_id(target.key)
@@ -52,6 +57,20 @@ def _target_id(target: Target) -> ID:
     if isinstance(target, channel.Channel):
         return target.resource_id
     return ID(target)
+
+
+def _create_rule(
+    target: Target | EllipsisType | None,
+    keep: CrudeTimeSpan | None,
+    keep_longer: list[Protection] | None,
+) -> Rule:
+    if isinstance(target, EllipsisType):
+        raise ValidationError("A cleanup rule needs a target. None is the whole Core.")
+    return Rule(
+        target=None if target is None else _target_id(target),
+        keep=None if keep is None else TimeSpan(keep),
+        keep_longer=[Protection()] if keep_longer is None else keep_longer,
+    )
 
 
 def _with_ranges_kept(rule: Rule) -> Rule:
@@ -118,18 +137,55 @@ class Client:
         """
         is_single = not isinstance(rules, list)
         if rules is None:
-            if isinstance(target, EllipsisType):
-                raise ValidationError(
-                    "A cleanup rule needs a target. None is the whole Core."
-                )
-            rules = Rule(
-                target=None if target is None else _target_id(target),
-                keep=None if keep is None else TimeSpan(keep),
-                keep_longer=[Protection()] if keep_longer is None else keep_longer,
-            )
+            rules = _create_rule(target, keep, keep_longer)
         req = _CreateRequest(rules=[_with_ranges_kept(r) for r in normalize(rules)])
         res = self._client.send("/cleanup/rule/create", req, _CreateResponse)
         return res.rules[0] if is_single else res.rules
+
+    @overload
+    def preview(self, rule: Rule) -> Preview: ...
+
+    @overload
+    def preview(
+        self,
+        *,
+        target: Target | None,
+        keep: CrudeTimeSpan | None = None,
+        keep_longer: list[Protection] | None = None,
+    ) -> Preview: ...
+
+    def preview(
+        self,
+        rule: Rule | None = None,
+        *,
+        target: Target | EllipsisType | None = ...,
+        keep: CrudeTimeSpan | None = None,
+        keep_longer: list[Protection] | None = None,
+    ) -> Preview:
+        """Returns what a cleanup rule would delete and keep. It saves and deletes
+        nothing. Takes the same arguments as ``create``, for one rule.
+
+        :param rule: The rule to preview, saved or not. It takes the place of the rule
+            that its target has, if any. When omitted, a rule is made from the
+            ``target``, ``keep``, and ``keep_longer`` keyword arguments.
+        :param target: The project, channel folder, or channel whose data the rule
+            cleans up when ``rule`` is omitted. None is the whole Core.
+        :param keep: How long the rule keeps data when ``rule`` is omitted, at least one
+            hour. None keeps it forever.
+        :param keep_longer: The data inside ranges that the rule keeps longer when
+            ``rule`` is omitted. An empty list keeps no range longer.
+        :returns: The space that the rule deletes and gives back when it starts, or now
+            when it has started, and what its ``keep_longer`` keeps.
+        :raises ValidationError: If ``rule`` and ``target`` are both omitted, or if a
+            time is under one hour.
+        :raises NotFoundError: If the target does not exist.
+        :raises AccessDeniedError: If the caller may not delete the samples that the
+            rule deletes.
+        """
+        if rule is None:
+            rule = _create_rule(target, keep, keep_longer)
+        req = _PreviewRequest(rule=_with_ranges_kept(rule))
+        return self._client.send("/cleanup/rule/preview", req, Preview)
 
     @overload
     def retrieve(
