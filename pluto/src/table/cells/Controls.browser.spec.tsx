@@ -224,6 +224,14 @@ describe("Cell.Switch", () => {
     expect(choices(s)).toEqual(["Off", "On"]);
   });
 
+  it("should not render for a sent command", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    s.resetRenders();
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(s.renders()).toBe(0);
+  });
+
   it("should send the other value once the device follows the command", async () => {
     const s = await setup(SWITCH, { values: { [STATE]: 0 } });
     await click(s.getByRole("checkbox"));
