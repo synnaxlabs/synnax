@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -97,9 +96,7 @@ var _ = Describe("Fixture", func() {
 			Certificate: e.certs,
 			Legacy:      e.devices,
 			Channel:     e.channels,
-			Scale: MustOpen(
-				scale.OpenService(ctx, scale.ServiceConfig{DB: e.db}),
-			),
+			Scale:       e.scales,
 		}))
 		got := MustSucceed(svc.Read.Read(ctx, e.db, old.Key))
 		Expect(got["device"]).To(Equal(device.TypedKey(dev.Key).String()))

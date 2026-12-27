@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
-	"github.com/synnaxlabs/x/errors"
 )
 
 // ScaleMigration returns the migration that moves the scales that a read config held
@@ -140,7 +139,8 @@ func (s *Service) checkReadStart(
 // analogUnit is the unit that an analog channel reads in.
 const analogUnit = "V"
 
-// temperatureUnit returns the name of the unit that a thermocouple reads in.
+// temperatureUnit returns the name of the unit that a thermocouple reads in, or an
+// empty name for units that the validation of the config refuses.
 func temperatureUnit(u TemperatureUnits) string {
 	switch u {
 	case TemperatureUnitsCelsius:
@@ -150,6 +150,6 @@ func temperatureUnit(u TemperatureUnits) string {
 	case TemperatureUnitsKelvin:
 		return "K"
 	default:
-		panic(errors.Newf("labjack: unknown temperature units %q", u))
+		return ""
 	}
 }

@@ -34,9 +34,6 @@
       "name": "fixture_lj_tc",
       "neg_chan": 5,
       "port": "AIN4",
-      "scale": {
-        "type": "none"
-      },
       "thermocouple_type": "E",
       "type": "thermocouple",
       "units": "F"

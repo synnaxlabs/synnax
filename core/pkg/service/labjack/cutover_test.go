@@ -72,6 +72,7 @@ var _ = Describe("Cutover", func() {
 		channels *channel.Service
 		devices  *legacy.Service
 		groups   *group.Service
+		scales   *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
@@ -81,6 +82,7 @@ var _ = Describe("Cutover", func() {
 		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}))
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
@@ -134,7 +136,7 @@ var _ = Describe("Cutover", func() {
 			Status:  stat,
 			Legacy:  devices,
 			Channel: channels,
-			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
+			Scale:   scales,
 		}))
 	}
 
@@ -387,9 +389,7 @@ var _ = Describe("Cutover", func() {
 			Legacy:          devices,
 			Channel:         channels,
 			Instrumentation: ins,
-			Scale: MustOpen(
-				scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}),
-			),
+			Scale:           scales,
 		}))
 	}
 
@@ -846,7 +846,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
-			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
+			Scale:  scales,
 		}))
 		existing := device.Device{
 			Rack:       rackKey,
@@ -874,7 +874,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
-			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
+			Scale:  scales,
 		}))
 		existing := device.Device{
 			Rack:       rackKey,

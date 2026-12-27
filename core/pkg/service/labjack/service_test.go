@@ -37,7 +37,6 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -136,6 +135,7 @@ var _ = Describe("Service", func() {
 				"status",
 				func(c *labjack.ServiceConfig) { c.Status = nil },
 			),
+			Entry("scale", "scale", func(c *labjack.ServiceConfig) { c.Scale = nil }),
 		)
 
 		It("Should reject a legacy service without a channel service", func(
@@ -145,7 +145,6 @@ var _ = Describe("Service", func() {
 				DB:     db,
 				Status: statusSvc,
 				Legacy: devices,
-				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}
 			Expect(labjack.OpenService(ctx, cfg)).Error().
 				To(MatchError(ContainSubstring("channel: must be set with legacy")))
@@ -184,7 +183,6 @@ var _ = Describe("Service", func() {
 					"key":     "chan-1",
 					"port":    "AIN0",
 					"channel": ch,
-					"scale":   map[string]any{"type": "none"},
 				}},
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
@@ -293,11 +291,9 @@ var _ = Describe("Service", func() {
 				"channels": []any{
 					map[string]any{
 						"type": "analog", "key": "a", "port": "AIN0",
-						"scale": map[string]any{"type": "none"},
 					},
 					map[string]any{
 						"type": "analog", "key": "b", "port": "AIN1", "disabled": true,
-						"scale": map[string]any{"type": "none"},
 					},
 				},
 			}
@@ -339,7 +335,6 @@ var _ = Describe("Service", func() {
 					"device": legacyKeys["T7"],
 					"channels": []any{map[string]any{
 						"type": "analog", "key": "ai", "port": "AIN0", "range": 20,
-						"scale": map[string]any{"type": "none"},
 					}},
 				},
 			)).Normalize(ctx, db))
@@ -361,7 +356,6 @@ var _ = Describe("Service", func() {
 						"channels": []any{map[string]any{
 							"type": "analog", "key": "ai", "port": "AIN0",
 							"range": 10, "neg_chan": 1,
-							"scale": map[string]any{"type": "none"},
 						}},
 					},
 				)).Normalize(ctx, db))
@@ -387,7 +381,6 @@ var _ = Describe("Service", func() {
 						"channels": []any{
 							map[string]any{
 								"type": "thermocouple", "key": "tc", "port": "AIN0",
-								"scale": map[string]any{"type": "none"},
 							},
 							map[string]any{
 								"type": "digital", "key": "di", "port": "DIO4",
@@ -426,7 +419,6 @@ var _ = Describe("Service", func() {
 						"channels": []any{map[string]any{
 							"type": "analog", "key": "ai", "port": "AIN0",
 							"range": rng,
-							"scale": map[string]any{"type": "none"},
 						}},
 					},
 				)).Normalize(ctx, db))
@@ -699,9 +691,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should lift a v2 negative channel",
 			func(ctx SpecContext, ch map[string]any, expected types.GomegaMatcher) {
-				ch["type"], ch["key"], ch["scale"] = "analog", "ai", map[string]any{
-					"type": "none",
-				}
+				ch["type"], ch["key"] = "analog", "ai"
 				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 					msgpack.EncodedJSON{"channels": []any{ch}},
 				)).Normalize(ctx, db))
@@ -719,9 +709,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should reconcile a stored channel that breaks the channel rules",
 			func(ctx SpecContext, ch map[string]any, expected types.GomegaMatcher) {
-				ch["type"], ch["key"], ch["scale"] = "analog", "ai", map[string]any{
-					"type": "none",
-				}
+				ch["type"], ch["key"] = "analog", "ai"
 				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 					msgpack.EncodedJSON{"channels": []any{ch}},
 				)).Normalize(ctx, db))
@@ -769,68 +757,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 	Describe("Explicit zeros", func() {
-		analog := func(scale map[string]any) msgpack.EncodedJSON {
-			return msgpack.EncodedJSON{
-				"device": dev.Key.String(),
-				"channels": []any{map[string]any{
-					"type":  "analog",
-					"key":   "ai",
-					"port":  "AIN0",
-					"scale": scale,
-				}},
-			}
-		}
-		linear := func(slope float64) map[string]any {
-			return map[string]any{"type": "linear", "slope": slope, "offset": 5}
-		}
-		scaleOf := func(data msgpack.EncodedJSON) map[string]any {
-			GinkgoHelper()
-			channels, ok := data["channels"].([]any)
-			Expect(ok).To(BeTrue())
-			Expect(channels).To(HaveLen(1))
-			channel, ok := channels[0].(map[string]any)
-			Expect(ok).To(BeTrue())
-			scale, ok := channel["scale"].(map[string]any)
-			Expect(ok).To(BeTrue())
-			return scale
-		}
-		edit := func(ctx SpecContext, key uuid.UUID, a patch.Action) {
-			GinkgoHelper()
-			c := MustSucceed(patch.Begin(a)).Next()
-			rec, _ := MustSucceed2(svc.Read.Edit(ctx, db, key, "", []patch.Cursor{c}))
-			Expect(rec.Write(ctx, db)).To(Succeed())
-		}
-		slopePath := []string{"config", "channels", "ai", "scale", "slope"}
-
-		It("Should keep a linear scale slope of 0 on create", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, analog(linear(0))))
-			data := MustSucceed(svc.Read.Read(ctx, db, key))
-			Expect(scaleOf(data)).To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
-		})
-
-		It("Should keep a linear scale slope of 0 on edit", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, analog(linear(2))))
-			edit(ctx, key, patch.Set{Path: slopePath, Value: 0.0})
-			data := MustSucceed(svc.Read.Read(ctx, db, key))
-			Expect(scaleOf(data)).To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
-		})
-
-		It("Should give a removed linear scale slope its default", func(
-			ctx SpecContext,
-		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, analog(linear(2))))
-			edit(ctx, key, patch.Remove{Path: slopePath[:4], Key: "slope"})
-			data := MustSucceed(svc.Read.Read(ctx, db, key))
-			Expect(scaleOf(data)).To(HaveKeyWithValue("slope", BeNumerically("==", 1)))
-		})
-
-		It("Should keep a linear scale slope of 0 on import", func(ctx SpecContext) {
-			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(),
-				analog(linear(0)),
-			)).Normalize(ctx, db))
-			Expect(scaleOf(out)).To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
-		})
-
 		It("Should keep a thermocouple CJC slope of 0", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"device": dev.Key.String(),
@@ -839,7 +765,6 @@ var _ = Describe("Service", func() {
 					"key":       "tc",
 					"port":      "AIN0",
 					"cjc_slope": 0,
-					"scale":     map[string]any{"type": "none"},
 				}},
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
@@ -944,7 +869,6 @@ var _ = Describe("Service", func() {
 		It("Should return the port that a read task reads each channel from", func(
 			ctx SpecContext,
 		) {
-			none := map[string]any{"type": "none"}
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"device": dev.Key,
 				"channels": []any{
@@ -952,13 +876,11 @@ var _ = Describe("Service", func() {
 						"type":    "analog",
 						"port":    "AIN0",
 						"channel": channels[0],
-						"scale":   none,
 					},
 					map[string]any{
 						"type":    "thermocouple",
 						"port":    "AIN2",
 						"channel": channels[1],
-						"scale":   none,
 					},
 					map[string]any{
 						"type":     "digital",

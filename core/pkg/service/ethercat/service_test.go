@@ -189,8 +189,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			Expect(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				DB:    db,
-				Scale: MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+				DB: db,
 			})).Error().To(MatchError(ContainSubstring("status: must be non-nil")))
 		})
 
@@ -224,11 +223,16 @@ var _ = Describe("Service", func() {
 			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				DB:      db,
-				Legacy:  devices,
-				Channel: openChannels(ctx, db, cfg.Status),
-				Status:  cfg.Status,
-				Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+				DB:     db,
+				Legacy: devices,
+				Channel: openChannels(
+					ctx,
+					db,
+					cfg.Status,
+					channeltestutil.OpenGroups(ctx, db),
+				),
+				Status: cfg.Status,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}))
 			readData := MustSucceed(svc.Read.Read(ctx, db, read.Key))
 			Expect(readData["channels"]).To(Equal([]any{
@@ -243,7 +247,6 @@ var _ = Describe("Service", func() {
 					"sub_index":  float64(1),
 					"data_type":  "int16",
 					"calibrated": false,
-					"scale":      map[string]any{"type": "none"},
 				},
 				map[string]any{
 					"type":     "unresolved",
@@ -278,11 +281,16 @@ var _ = Describe("Service", func() {
 			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				DB:      db,
-				Legacy:  devices,
-				Channel: openChannels(ctx, db, cfg.Status),
-				Status:  cfg.Status,
-				Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+				DB:     db,
+				Legacy: devices,
+				Channel: openChannels(
+					ctx,
+					db,
+					cfg.Status,
+					channeltestutil.OpenGroups(ctx, db),
+				),
+				Status: cfg.Status,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}))
 			writeData := MustSucceed(svc.Write.Read(ctx, db, write.Key))
 			channels, ok := writeData["channels"].([]any)
@@ -334,11 +342,16 @@ var _ = Describe("Service", func() {
 			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &read)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				DB:      db,
-				Legacy:  devices,
-				Channel: openChannels(ctx, db, cfg.Status),
-				Status:  cfg.Status,
-				Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+				DB:     db,
+				Legacy: devices,
+				Channel: openChannels(
+					ctx,
+					db,
+					cfg.Status,
+					channeltestutil.OpenGroups(ctx, db),
+				),
+				Status: cfg.Status,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}))
 			readData := MustSucceed(svc.Read.Read(ctx, db, read.Key))
 			channels, ok := readData["channels"].([]any)

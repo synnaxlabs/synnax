@@ -66,7 +66,7 @@ var _ = It("Check: the move keeps a slave that maps an entry of 0 bits", func(
 		DB:      cdb,
 		Status:  env.Status,
 		Legacy:  devices,
-		Channel: openChannels(ctx, cdb, env.Status),
+		Channel: openChannels(ctx, cdb, env.Status, env.Group),
 		Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb})),
 	}))
 	var moved []slave.Slave

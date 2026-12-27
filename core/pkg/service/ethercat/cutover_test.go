@@ -53,6 +53,7 @@ var _ = Describe("Cutover", func() {
 		devices  *device.Service
 		channels *channel.Service
 		groups   *group.Service
+		scales   *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cdb = DeferClose(gorp.Wrap(memkv.New()))
@@ -68,15 +69,8 @@ var _ = Describe("Cutover", func() {
 			HealthCheckInterval: telem.Hour,
 		}))
 		groups = channeltestutil.OpenGroups(ctx, cdb)
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      cdb,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		channels = openChannels(ctx, cdb, statuses, groups)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
@@ -90,7 +84,7 @@ var _ = Describe("Cutover", func() {
 			Status:  statuses,
 			Legacy:  devices,
 			Channel: channels,
-			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb})),
+			Scale:   scales,
 		}))
 	}
 
@@ -240,9 +234,7 @@ var _ = Describe("Cutover", func() {
 				Status:          statuses,
 				Legacy:          devices,
 				Channel:         channels,
-				Scale: MustOpen(
-					scale.OpenService(ctx, scale.ServiceConfig{DB: cdb}),
-				),
+				Scale:           scales,
 			}))
 			Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", BeNil())))
 			left := logs.FilterMessage("an EtherCAT slave left its group because the " +
@@ -730,9 +722,7 @@ var _ = Describe("Cutover", func() {
 					Status:          statuses,
 					Legacy:          devices,
 					Channel:         channels,
-					Scale: MustOpen(
-						scale.OpenService(ctx, scale.ServiceConfig{DB: cdb}),
-					),
+					Scale:           scales,
 				}))
 				s := slaveOf(ctx, svc, d)
 				Expect(s.ReadBindings).To(HaveLen(1))
