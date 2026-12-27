@@ -914,8 +914,7 @@ var _ = Describe("Filter definitions", func() {
 			field, ok := table.MustGet("test.OrderField").Form.(resolution.EnumForm)
 			Expect(ok).To(BeTrue())
 			Expect(field.Values).To(HaveLen(2))
-			doc, ok := field.Values[0].Domains["doc"].Expressions.Find("value")
-			Expect(ok).To(BeTrue())
+			doc := MustBeOK(field.Values[0].Domains["doc"].Expressions.Find("value"))
 			Expect(doc.Values[0].StringValue).
 				To(Equal("sorts the things by level (high, low), then by name."))
 		})
