@@ -281,7 +281,7 @@ var _ = Describe("Paths", Ordered, func() {
 			Error().To(MatchError(ContainSubstring("path")))
 	})
 
-	It("Should match no channel through a folder that AllowFolders refuses", func(
+	It("Should match no channel through a folder that Allow refuses", func(
 		ctx SpecContext,
 	) {
 		hidden := func(id resource.ID) bool { return id != group.ResourceID(standKey) }
@@ -289,7 +289,7 @@ var _ = Describe("Paths", Ordered, func() {
 			GinkgoHelper()
 			var chs []channel.Channel
 			Expect(svc.NewRetrieve().
-				AllowFolders(allowed).
+				Allow(allowed).
 				Where(channel.MatchPaths(path)).
 				Entries(&chs).
 				Exec(ctx, db)).To(Succeed())
@@ -303,14 +303,14 @@ var _ = Describe("Paths", Ordered, func() {
 		Expect(at(all, topPath)).To(ConsistOf(top))
 	})
 
-	It("Should refuse a folder that AllowFolders refuses after Where", func(
+	It("Should refuse a folder that Allow refuses after Where", func(
 		ctx SpecContext,
 	) {
 		hidden := func(id resource.ID) bool { return id != group.ResourceID(standKey) }
 		var chs []channel.Channel
 		Expect(svc.NewRetrieve().
 			Where(channel.MatchPaths(stand+"."+nameOf(ctx, top))).
-			AllowFolders(hidden).
+			Allow(hidden).
 			Entries(&chs).
 			Exec(ctx, db)).To(Succeed())
 		Expect(chs).To(BeEmpty())

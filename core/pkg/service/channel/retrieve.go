@@ -25,13 +25,15 @@ type Retrieve struct {
 	gorp    gorp.Retrieve[Key, *Channel]
 	indexes indexes
 	// paths is shared by each copy of the Retrieve, so a filter that Where added reads
-	// what AllowFolders and InUnit set when the query runs.
+	// what Allow and InUnit set when the query runs.
 	paths *pathAccess
 	// builtin holds the filters of MatchBuiltin.
 	builtin *builtinFilters
 	filters *queryFilters
 	// groups walks the groups under the groups of MatchWithin.
 	groups *group.Service
+	// devices finds the channels of MatchDevices. It is nil when the Service has none.
+	devices DeviceChannelsFunc
 	// host is the node that leases each channel that is not free.
 	host node.Key
 }
@@ -41,19 +43,20 @@ type queryFilters struct {
 	used       usedFilters
 }
 
-// pathAccess holds where a path starts and the folders that it can pass.
+// pathAccess holds where a path starts and the records that a filter can read.
 type pathAccess struct {
-	// allowed reports whether a path can pass the folder with an ID, or is nil when a
-	// path can pass any folder.
+	// allowed reports whether a filter can read the folder or the device with an ID, or
+	// is nil when it can read any.
 	allowed func(resource.ID) bool
 	// unit is the project of InUnit, or nil when a path starts in every unit.
 	unit *uuid.UUID
 }
 
-// AllowFolders makes a path that MatchPaths matches pass only folders that allowed
-// accepts, and MatchWithin walk only those folders, whether it comes before or after
-// Where.
-func (r Retrieve) AllowFolders(allowed func(resource.ID) bool) Retrieve {
+// Allow limits what the filters read to the records that allowed accepts: a path that
+// MatchPaths matches passes only those folders, MatchWithin walks only those folders,
+// and MatchDevices matches the channels of only those devices. It applies whether it
+// comes before or after Where.
+func (r Retrieve) Allow(allowed func(resource.ID) bool) Retrieve {
 	r.paths.allowed = allowed
 	return r
 }
