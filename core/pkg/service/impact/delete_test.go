@@ -17,11 +17,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -29,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
@@ -45,13 +48,46 @@ var _ = Describe("Delete", Ordered, func() {
 		proj  project.Project
 	)
 	BeforeAll(func(ctx SpecContext) {
-		layer, db = openLayer(ctx)
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Impact"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
 	})
 
+	createChannel := func(ctx SpecContext) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	exists := func(ctx SpecContext, k channel.Key) bool {
+		GinkgoHelper()
+		return MustSucceed(layer.Channel.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Exists(ctx, db))
+	}
+	createTask := func(ctx SpecContext, ch channel.Key) task.Task {
+		GinkgoHelper()
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		tsk := modbustestutil.NewReadTask(dev.Key, ch)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
+				return err
+			}
+			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		return tsk
+	}
 	createPlot := func(ctx SpecContext, chs ...channel.Key) lineplot.LinePlot {
 		GinkgoHelper()
 		plot := defaults.Fill(lineplot.LinePlot{
@@ -120,8 +156,8 @@ var _ = Describe("Delete", Ordered, func() {
 		func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, db, layer)
-			tsk := createReadTask(ctx, db, layer, ch.Key())
+			ch := createChannel(ctx)
+			tsk := createTask(ctx, ch.Key())
 			sock := createSocket(ctx, layer, db, ch.Key())
 			plot := createPlot(ctx, ch.Key())
 			createSchematic(ctx, ch.Key())
@@ -152,7 +188,7 @@ var _ = Describe("Delete", Ordered, func() {
 			))
 			Expect(p.Kept).To(Equal(uint32(2)))
 			Expect(p.Records).To(Equal(deleteOf(ch.Key())))
-			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(exists(ctx, ch.Key())).To(BeFalse())
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(tsk.Key)).
 				Exists(ctx, db)).To(BeFalse())
@@ -171,15 +207,15 @@ var _ = Describe("Delete", Ordered, func() {
 		func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, db, layer)
-			tsk := createReadTask(ctx, db, layer, ch.Key())
+			ch := createChannel(ctx)
+			tsk := createTask(ctx, ch.Key())
 			Expect(apply(ctx, impact.ApplyOptions{}, ch.Key())).Error().
 				To(MatchError(gorp.RestrictError{
 					Target:    gorp.NewTarget("channel", ch.Key()),
 					Holder:    gorp.NewTarget("modbus_read_config", tsk.Key),
 					Reference: "channels.channel",
 				}))
-			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+			Expect(exists(ctx, ch.Key())).To(BeTrue())
 		},
 	)
 
@@ -188,13 +224,13 @@ var _ = Describe("Delete", Ordered, func() {
 		func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, db, layer)
+			ch := createChannel(ctx)
 			sock := createSocket(ctx, layer, db, ch.Key())
 			plot := createPlot(ctx, ch.Key())
 			sch := createSchematic(ctx, ch.Key())
 			applied := MustSucceed(apply(ctx, impact.ApplyOptions{}, ch.Key()))
 			Expect(applied).To(Equal(impact.Plan{Records: deleteOf(ch.Key())}))
-			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(exists(ctx, ch.Key())).To(BeFalse())
 			var stored lineplot.LinePlot
 			Expect(layer.LinePlot.NewRetrieve().
 				Where(lineplot.MatchKeys(plot.Key)).
@@ -218,13 +254,13 @@ var _ = Describe("Delete", Ordered, func() {
 		func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, db, layer)
-			tsk := createReadTask(ctx, db, layer, ch.Key())
+			ch := createChannel(ctx)
+			tsk := createTask(ctx, ch.Key())
 			id := task.ResourceID(tsk.Key).String()
 			Expect(apply(ctx, impact.ApplyOptions{
 				Picks: picksOf(map[string]impact.Effect{id: impact.EffectDelete}),
 			}, ch.Key())).Error().ToNot(HaveOccurred())
-			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(exists(ctx, ch.Key())).To(BeFalse())
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(tsk.Key)).
 				Exists(ctx, db)).To(BeFalse())
@@ -232,17 +268,17 @@ var _ = Describe("Delete", Ordered, func() {
 	)
 
 	It("Should ignore a pick for no entry", func(ctx SpecContext) {
-		ch := createChannel(ctx, db, layer)
+		ch := createChannel(ctx)
 		applied := MustSucceed(apply(ctx, impact.ApplyOptions{
 			Picks: picksOf(map[string]impact.Effect{"task:none": impact.EffectDelete}),
 		}, ch.Key()))
 		Expect(applied.Entries).To(BeEmpty())
-		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+		Expect(exists(ctx, ch.Key())).To(BeFalse())
 	})
 
 	DescribeTable("Should refuse a pick of a word that is only an effect",
 		func(ctx SpecContext, word impact.Effect) {
-			ch := createChannel(ctx, db, layer)
+			ch := createChannel(ctx)
 			Expect(layer.Impact.Plan(ctx, db, deleteOf(ch.Key()), impact.PlanOptions{
 				Picks: picksOf(map[string]impact.Effect{"task:none": word}),
 			})).Error().To(And(
@@ -258,7 +294,7 @@ var _ = Describe("Delete", Ordered, func() {
 	)
 
 	It("Should refuse a pick that its entry does not allow", func(ctx SpecContext) {
-		ch := createChannel(ctx, db, layer)
+		ch := createChannel(ctx)
 		id := socket.ResourceID(createSocket(ctx, layer, db, ch.Key()).Key).String()
 		Expect(apply(ctx, impact.ApplyOptions{
 			Picks: picksOf(map[string]impact.Effect{id: impact.EffectDelete}),
@@ -266,13 +302,13 @@ var _ = Describe("Delete", Ordered, func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("entry "+id+" cannot take delete")),
 		))
-		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+		Expect(exists(ctx, ch.Key())).To(BeTrue())
 	})
 
 	DescribeTable("Should delete a task and the channel it uses that a change names",
 		func(ctx SpecContext, taskFirst bool) {
-			ch := createChannel(ctx, db, layer)
-			tsk := createReadTask(ctx, db, layer, ch.Key())
+			ch := createChannel(ctx)
+			tsk := createTask(ctx, ch.Key())
 			records := []resource.ID{
 				channel.ResourceID(ch.Key()),
 				task.ResourceID(tsk.Key),
@@ -284,7 +320,7 @@ var _ = Describe("Delete", Ordered, func() {
 			Expect(p.Entries).To(BeEmpty())
 			Expect(applyTo(ctx, records, impact.ApplyOptions{})).
 				To(Equal(impact.Plan{Records: records}))
-			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(exists(ctx, ch.Key())).To(BeFalse())
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(tsk.Key)).
 				Exists(ctx, db)).To(BeFalse())
@@ -296,7 +332,7 @@ var _ = Describe("Delete", Ordered, func() {
 	It("Should offer only cancel on an RTSP camera that uses the channel", func(
 		ctx SpecContext,
 	) {
-		live := createChannel(ctx, db, layer)
+		live := createChannel(ctx)
 		host := rack.Rack{Name: "Cameras", Integrations: []rack.Integration{"rtsp"}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Rack.NewWriter(tx).Create(ctx, &host)
@@ -331,7 +367,7 @@ var _ = Describe("Delete", Ordered, func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("entry "+id.String()+" cannot take delete")),
 		))
-		Expect(channelsExist(ctx, db, layer, live.Key())).To(BeTrue())
+		Expect(exists(ctx, live.Key())).To(BeTrue())
 		Expect(layer.RTSP.Cameras.NewRetrieve().
 			Where(camera.MatchKeys(cam.Key)).
 			Exists(ctx, db)).To(BeTrue())
@@ -353,7 +389,7 @@ var _ = Describe("Delete", Ordered, func() {
 	It("Should name the pick with the smallest record among the picks it refuses", func(
 		ctx SpecContext,
 	) {
-		ch := createChannel(ctx, db, layer)
+		ch := createChannel(ctx)
 		invalid := make(map[resource.ID]impact.Effect, 8)
 		for c := 'a'; c <= 'h'; c++ {
 			id := resource.ID{Type: resource.TypeTask, Key: string(c)}
@@ -371,7 +407,7 @@ var _ = Describe("Delete", Ordered, func() {
 			Expect(apply(ctx, impact.ApplyOptions{Picks: invalid}, ch.Key())).
 				Error().To(MatchError(ContainSubstring("keep_a is not a choice")))
 		}
-		Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+		Expect(exists(ctx, ch.Key())).To(BeTrue())
 	})
 
 	Describe("Kept", func() {
@@ -383,7 +419,7 @@ var _ = Describe("Delete", Ordered, func() {
 		It("Should count only the weak holders that Allowed accepts", func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, db, layer)
+			ch := createChannel(ctx)
 			createSchematic(ctx, ch.Key())
 			Expect(layer.Impact.Plan(
 				ctx,
@@ -407,7 +443,7 @@ var _ = Describe("Delete", Ordered, func() {
 		})
 
 		It("Should fail with the error of Allowed", func(ctx SpecContext) {
-			ch := createChannel(ctx, db, layer)
+			ch := createChannel(ctx)
 			createSchematic(ctx, ch.Key())
 			failed := errors.New("cannot check")
 			Expect(layer.Impact.Plan(
@@ -435,7 +471,7 @@ var _ = Describe("Delete", Ordered, func() {
 		It("Should give one state one token and a new holder a new token", func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, db, layer)
+			ch := createChannel(ctx)
 			first := plan(ctx, ch.Key())
 			Expect(first.Token).To(HaveLen(16))
 			Expect(plan(ctx, ch.Key()).Token).To(Equal(first.Token))
@@ -446,8 +482,8 @@ var _ = Describe("Delete", Ordered, func() {
 		It("Should give two records in either order one token", func(
 			ctx SpecContext,
 		) {
-			a := createChannel(ctx, db, layer)
-			b := createChannel(ctx, db, layer)
+			a := createChannel(ctx)
+			b := createChannel(ctx)
 			Expect(plan(ctx, b.Key(), a.Key()).Token).
 				To(Equal(plan(ctx, a.Key(), b.Key()).Token))
 		})
@@ -455,7 +491,7 @@ var _ = Describe("Delete", Ordered, func() {
 		It("Should refuse a stale token with the new plan and write nothing", func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, db, layer)
+			ch := createChannel(ctx)
 			stale := plan(ctx, ch.Key())
 			sock := createSocket(ctx, layer, db, ch.Key())
 			applied, err := apply(
@@ -470,13 +506,13 @@ var _ = Describe("Delete", Ordered, func() {
 				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
 			}))
 			Expect(changed.Plan.Token).To(Equal(plan(ctx, ch.Key()).Token))
-			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+			Expect(exists(ctx, ch.Key())).To(BeTrue())
 		})
 
 		It("Should refuse a stale token with the new plan when a picked entry is gone",
 			func(ctx SpecContext) {
-				ch := createChannel(ctx, db, layer)
-				tsk := createReadTask(ctx, db, layer, ch.Key())
+				ch := createChannel(ctx)
+				tsk := createTask(ctx, ch.Key())
 				picks := picksOf(map[string]impact.Effect{
 					task.ResourceID(tsk.Key).String(): impact.EffectDelete,
 				})
@@ -497,14 +533,14 @@ var _ = Describe("Delete", Ordered, func() {
 				changed, ok := errors.AsType[impact.PlanChangedError](err)
 				Expect(ok).To(BeTrue(), "%v", err)
 				Expect(changed.Plan.Entries).To(BeEmpty())
-				Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+				Expect(exists(ctx, ch.Key())).To(BeTrue())
 			},
 		)
 
 		It("Should refuse a stale token when a picked entry takes a new name, and "+
 			"write nothing", func(ctx SpecContext) {
-			ch := createChannel(ctx, db, layer)
-			tsk := createReadTask(ctx, db, layer, ch.Key())
+			ch := createChannel(ctx)
+			tsk := createTask(ctx, ch.Key())
 			picks := picksOf(map[string]impact.Effect{
 				task.ResourceID(tsk.Key).String(): impact.EffectDelete,
 			})
@@ -534,7 +570,7 @@ var _ = Describe("Delete", Ordered, func() {
 			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(Equal(picked.Entries))
 			Expect(changed.Plan.Token).ToNot(Equal(picked.Token))
-			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeTrue())
+			Expect(exists(ctx, ch.Key())).To(BeTrue())
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(tsk.Key)).
 				Exists(ctx, db)).To(BeTrue())
@@ -542,9 +578,9 @@ var _ = Describe("Delete", Ordered, func() {
 
 		It("Should leave a pick that the plan does not reach out of the plan and its "+
 			"token", func(ctx SpecContext) {
-			ch := createChannel(ctx, db, layer)
+			ch := createChannel(ctx)
 			createSocket(ctx, layer, db, ch.Key())
-			tsk := createReadTask(ctx, db, layer, createChannel(ctx, db, layer).Key())
+			tsk := createTask(ctx, createChannel(ctx).Key())
 			picked := MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
@@ -559,7 +595,7 @@ var _ = Describe("Delete", Ordered, func() {
 		It("Should plan and apply a current token with no picks", func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, db, layer)
+			ch := createChannel(ctx)
 			sock := createSocket(ctx, layer, db, ch.Key())
 			current := plan(ctx, ch.Key())
 			applied := MustSucceed(apply(
@@ -570,7 +606,7 @@ var _ = Describe("Delete", Ordered, func() {
 			Expect(applied.Entries).To(Equal([]impact.Entry{
 				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
 			}))
-			Expect(channelsExist(ctx, db, layer, ch.Key())).To(BeFalse())
+			Expect(exists(ctx, ch.Key())).To(BeFalse())
 		})
 
 		planOf := func(ctx SpecContext, id resource.ID) impact.Plan {
@@ -616,7 +652,7 @@ var _ = Describe("Delete", Ordered, func() {
 			Entry("when another viewer renames a channel",
 				func(ctx SpecContext) resource.ID {
 					return channel.ResourceID(
-						createChannel(ctx, db, layer).Key(),
+						createChannel(ctx).Key(),
 					)
 				},
 				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
@@ -628,8 +664,8 @@ var _ = Describe("Delete", Ordered, func() {
 			),
 			Entry("when another viewer renames a task",
 				func(ctx SpecContext) resource.ID {
-					ch := createChannel(ctx, db, layer)
-					return task.ResourceID(createReadTask(ctx, db, layer, ch.Key()).Key)
+					ch := createChannel(ctx)
+					return task.ResourceID(createTask(ctx, ch.Key()).Key)
 				},
 				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
 					name := uuid.New().String()
@@ -646,8 +682,8 @@ var _ = Describe("Delete", Ordered, func() {
 			),
 			Entry("when another viewer deletes a task",
 				func(ctx SpecContext) resource.ID {
-					ch := createChannel(ctx, db, layer)
-					return task.ResourceID(createReadTask(ctx, db, layer, ch.Key()).Key)
+					ch := createChannel(ctx)
+					return task.ResourceID(createTask(ctx, ch.Key()).Key)
 				},
 				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
 					return "", layer.Task.NewWriter(tx).Delete(ctx, taskKey(id), false)

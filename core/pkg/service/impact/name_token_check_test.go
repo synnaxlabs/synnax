@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -20,7 +21,9 @@ import (
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -30,16 +33,27 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		db    *gorp.DB
 	)
 	BeforeAll(func(ctx SpecContext) {
-		layer, db = openLayer(ctx)
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
-	createChannelID := func(ctx SpecContext) resource.ID {
+	createChannel := func(ctx SpecContext) resource.ID {
 		GinkgoHelper()
-		return channel.ResourceID(createChannel(ctx, db, layer).Key())
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return channel.ResourceID(ch.Key())
 	}
 	createTask := func(ctx SpecContext) resource.ID {
 		GinkgoHelper()
-		ch := createChannel(ctx, db, layer).Key()
+		ch := MustSucceed(channel.ParseKey(createChannel(ctx).Key))
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		tsk := modbustestutil.NewReadTask(dev.Key, ch)
 		tsk.Name = UniqueChannelName()
@@ -117,7 +131,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 			Expect(apply(ctx, ids, planned.Token)).To(Succeed())
 			Expect(nameOf(ctx, id)).To(BeEmpty())
 		},
-		Entry("a channel", createChannelID),
+		Entry("a channel", createChannel),
 		Entry("a task", createTask),
 	)
 
@@ -133,13 +147,13 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 			rename(ctx, a, bName)
 			expectStale(ctx, ids, planned)
 		},
-		Entry("two channels", createChannelID),
+		Entry("two channels", createChannel),
 		Entry("two tasks", createTask),
 	)
 
 	It("Should refuse a stale token when another viewer renames the task of a "+
 		"channel and task delete", func(ctx SpecContext) {
-		ids := []resource.ID{createChannelID(ctx), createTask(ctx)}
+		ids := []resource.ID{createChannel(ctx), createTask(ctx)}
 		planned := plan(ctx, ids)
 		rename(ctx, ids[1], UniqueChannelName())
 		expectStale(ctx, ids, planned)
@@ -184,7 +198,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 	It("Should refuse the old token of a channel that another viewer deletes", func(
 		ctx SpecContext,
 	) {
-		id := createChannelID(ctx)
+		id := createChannel(ctx)
 		ids := []resource.ID{id}
 		planned := plan(ctx, ids)
 		key := MustSucceed(channel.ParseKey(id.Key))
