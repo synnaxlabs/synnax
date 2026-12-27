@@ -345,6 +345,11 @@ var _ = Describe("Check through interfaces", func() {
 })
 
 var _ = Describe("Check through aliases", func() {
+	twoAliases := []edit{{
+		libGo,
+		"type Mode int",
+		"type Mode int\n\ntype Part = part.Part\n\ntype Old = part.Part",
+	}}
 	DescribeTable("Should judge an alias by the API that carries its target",
 		func(ctx SpecContext, edits []edit, alias finding, kept bool) {
 			dir := copyModules(edits...)
@@ -416,7 +421,7 @@ var _ = Describe("Check through aliases", func() {
 			finding{File: "part.go", Kind: "type", Name: "Bit"}, false,
 		),
 		Entry(
-			"report one of a predeclared type",
+			"report one of a built-in type",
 			[]edit{{
 				libGo,
 				"func Used() {}",
@@ -429,7 +434,7 @@ var _ = Describe("Check through aliases", func() {
 			[]edit{{
 				libGo,
 				"type Mode int",
-				"type Mode int\n\ntype Part = part.Part\n\ntype Old = Part",
+				"type Mode int\n\ntype Old = Part\n\ntype Part = part.Part",
 			}},
 			finding{File: "lib.go", Kind: "type", Name: "Old"}, false,
 		),
@@ -445,6 +450,22 @@ var _ = Describe("Check through aliases", func() {
 			},
 			finding{File: "lib.go", Kind: "type", Name: "Old"}, false,
 		),
+		Entry(
+			"report one of an internal type that has an alias of it in use",
+			[]edit{
+				{
+					libGo,
+					"type Mode int",
+					"type Mode int\n\ntype Part = part.Part\n\ntype Other = Part",
+				},
+				{userGo, "lib.Used()", "lib.Used()\n\t_ = lib.Other{}"},
+			},
+			finding{File: "lib.go", Kind: "type", Name: "Part"}, false,
+		),
+		Entry("keep the first of two of an internal type", twoAliases,
+			finding{File: "lib.go", Kind: "type", Name: "Part"}, true),
+		Entry("report the second of two of an internal type", twoAliases,
+			finding{File: "lib.go", Kind: "type", Name: "Old"}, false),
 		Entry(
 			"report one of an internal type that only another package's API carries",
 			[]edit{{
