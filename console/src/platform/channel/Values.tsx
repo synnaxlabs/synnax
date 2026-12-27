@@ -27,6 +27,8 @@ import { type PropsWithChildren, type ReactElement, useEffect, useState } from "
 
 import { CSS } from "@/platform/css";
 
+const B = "channel-value";
+
 const INTERVAL = TimeSpan.SECOND;
 
 // Lines that scroll past are never read.
@@ -40,9 +42,10 @@ interface Sample {
   at?: TimeStamp;
 }
 
-const { Context, useEntry } = Store.createEntries<Sample, channel.Key>(
+// Null for a channel that has no samples. A channel with no entry has no answer yet.
+const { Context, useEntry } = Store.createEntries<Sample | null, channel.Key>(
   "Channel.Values",
-  (a, b) => a.text === b.text && a.at?.valueOf() === b.at?.valueOf(),
+  (a, b) => a?.text === b?.text && a?.at?.valueOf() === b?.at?.valueOf(),
 );
 
 interface Line {
@@ -136,7 +139,7 @@ export const Values = ({ visible, children }: ValuesProps): ReactElement => {
   const { variant, details } = Synnax.useConnectionStatus();
   const { clockSkew } = details;
   const [lines] = useState(() => new Lines());
-  const [samples, setSamples] = useState<ReadonlyMap<channel.Key, Sample>>(
+  const [samples, setSamples] = useState<ReadonlyMap<channel.Key, Sample | null>>(
     () => new Map(),
   );
   const live = visible && variant === "success";
@@ -152,7 +155,7 @@ export const Values = ({ visible, children }: ValuesProps): ReactElement => {
         reads.map(async ({ keys }) => await client.readLatest(keys, 1)),
       );
       if (own !== turn) return;
-      const next = new Map<channel.Key, Sample>();
+      const next = new Map<channel.Key, Sample | null>();
       const now = TimeStamp.now();
       answers.forEach((answer, i) => {
         if (answer.status === "rejected") {
@@ -160,6 +163,7 @@ export const Values = ({ visible, children }: ValuesProps): ReactElement => {
           if (!reads[i].calculated) console.error(errors.fromUnknown(answer.reason));
           return;
         }
+        reads[i].keys.forEach((key) => next.set(key, null));
         answer.value.forEachUnique((key, series) => {
           const value = series.at(-1);
           const { dataType } = series;
@@ -215,12 +219,13 @@ export const Value = ({ channel: ch, className }: ValueProps): ReactElement => {
   );
   const sample = useEntry(key);
   const at = sample?.at;
+  const isEmpty = sample === null || !hasValue(ch);
   const text = (
     <Text.Text
       level="small"
       color={at == null ? 11 : 8}
       overflow="fade"
-      className={CSS.cls(CSS.B("channel-value"), className)}
+      className={CSS.cls(CSS.B(B), isEmpty && CSS.BM(B, "empty"), className)}
     >
       {sample?.text}
     </Text.Text>

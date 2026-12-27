@@ -16,7 +16,7 @@ import { CSS } from "@/platform/css";
 
 const B = "channel-address";
 
-const SHORT = 14;
+const SHORT = 12;
 
 /**
  * @returns whether an address is longer than a port, such as "port0/line31". A node ID
@@ -34,7 +34,13 @@ export interface AddressProps extends Pick<
 /** Where a channel sits on its device. A long address gives up its start first. */
 export const Address = ({ address, ...rest }: AddressProps): ReactElement => (
   <span className={CSS.cls(CSS.B(B), isLong(address) && CSS.BM(B, "long"))}>
-    <Text.Text el="bdi" level="small" variant="numeric" overflow="nowrap" {...rest}>
+    <Text.Text
+      el="bdi"
+      level="small"
+      variant={isLong(address) ? "prose" : "numeric"}
+      overflow="nowrap"
+      {...rest}
+    >
       {address}
     </Text.Text>
   </span>
