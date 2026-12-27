@@ -220,6 +220,9 @@ func (s *Service) UnitApplyHandler(
 				return impact.UnitPlan{}, err
 			}
 			visible = opts.Retrievable
+			if stopped {
+				opts.Stopped = stops
+			}
 			res, err := s.cfg.Applier.Apply(ctx, tx, req.unit, opts)
 			if err != nil {
 				return impact.UnitPlan{}, err

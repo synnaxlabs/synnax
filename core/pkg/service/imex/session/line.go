@@ -352,8 +352,7 @@ func (w *unitApply) show(m *matcher) error {
 }
 
 // after returns the file of the record id of type t in now, with the part of the
-// record,
-// and the text beside the file.
+// record, and the text beside the file.
 func after(
 	now *Tree,
 	t resource.Type,
@@ -390,27 +389,33 @@ func after(
 	return &text, beside, err
 }
 
-// markRunning marks each line that changes or deletes a running task. Call it before
-// the writes, since a delete takes the task.
+// markRunning marks each line that changes or deletes a running task, or one that the
+// caller stopped for this apply. Call it before the writes, since a delete takes the
+// task.
 func (w *unitApply) markRunning() error {
 	for _, l := range w.lines {
 		if l.match == nil || l.Record == nil || !l.applies() {
 			continue
 		}
-		running, err := w.runningOf([]resource.ID{*l.Record})
+		tasks, err := w.tasksOf([]resource.ID{*l.Record})
 		if err != nil {
 			return err
 		}
-		l.Running = len(running) > 0
+		running, err := w.runningOf(tasks)
+		if err != nil {
+			return err
+		}
+		l.Running = len(running) > 0 || lo.Some(
+			w.request.Stopped, idsOf(tasks, task.ResourceID),
+		)
 	}
 	return nil
 }
 
-// runningOf returns the running tasks of ids: each task, and the task of each Arc.
-func (w *unitApply) runningOf(ids []resource.ID) ([]resource.ID, error) {
-	tasks, err := w.tasksOf(ids)
-	if err != nil || len(tasks) == 0 {
-		return nil, err
+// runningOf returns the running ones of tasks.
+func (w *unitApply) runningOf(tasks []task.Key) ([]resource.ID, error) {
+	if len(tasks) == 0 {
+		return nil, nil
 	}
 	running, err := w.services.Stopper.Running(w.ctx, w.tx, tasks)
 	return idsOf(running, task.ResourceID), err
@@ -433,11 +438,14 @@ func (w *unitApply) finish() (UnitResult, error) {
 }
 
 // token returns the token of the plan of w: a hash of the files, the picks, and what
-// the plan shows, but not of what the Core makes at each write, such as a new key.
+// the plan shows, but not of what the Core makes at each write, such as a new key. It
+// covers Running only for a delete, which stops the task.
 func (w *unitApply) token() (string, error) {
 	lines := slices.Clone(w.res.Lines)
 	for i := range lines {
-		lines[i].After, lines[i].AfterText, lines[i].Running = nil, nil, false
+		lines[i].After, lines[i].AfterText = nil, nil
+		lines[i].Running = lines[i].Running &&
+			lines[i].Change == impact.UnitChangeDelete
 	}
 	picks := slices.Clone(w.request.Picks)
 	slices.SortStableFunc(picks, func(a, b impact.UnitPick) int {
@@ -453,6 +461,7 @@ func (w *unitApply) token() (string, error) {
 		Lines   []impact.UnitLine
 		Picks   []impact.UnitPick
 		Holders string
+		Kept    uint32
 	}{
 		Path:    w.unit.Path,
 		Project: w.unit.Project,
@@ -462,7 +471,8 @@ func (w *unitApply) token() (string, error) {
 		Files:   w.unit.Files,
 		Lines:   lines,
 		Picks:   picks,
-		Holders: w.res.Holders.Token,
+		Holders: impact.Token("unit", w.res.Holders.Records, w.res.Holders),
+		Kept:    w.res.Holders.Kept,
 	}, json.Deterministic(true))
 	if err != nil {
 		return "", err

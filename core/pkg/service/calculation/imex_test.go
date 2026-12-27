@@ -402,7 +402,10 @@ var _ = Describe("ImEx", func() {
 				{Envelope: read(
 					`{"version":0,"type":"calculation","name":"double"}`,
 				)},
-			})).To(ConsistOf(0, 1))
+				{Envelope: read(
+					`{"version":0,"type":"calculation","name":"double","expression":5}`,
+				)},
+			})).To(ConsistOf(0, 1, 2))
 		})
 	})
 

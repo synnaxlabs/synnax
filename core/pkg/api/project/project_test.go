@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -117,6 +118,52 @@ var _ = Describe("Export", func() {
 			AuthedCtx(ctx, author),
 			apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
 		)).Error().To(MatchError(access.ErrDenied))
+	})
+	It("Should reject a calculation that reads a channel the subject cannot retrieve, "+
+		"without its name", func(ctx SpecContext) {
+		var (
+			proj   = createProject(ctx, "calculated")
+			secret = channel.Channel{
+				Name:     "secret_" + uuid.New().String()[:8],
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			output = channel.Channel{
+				Name:     "double",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Project:  &proj.Key,
+			}
+			calc = calculation.Calculation{
+				Expression: "return " + secret.Name + " * 2",
+			}
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := channelSvc.NewWriter(tx)
+			if err := w.Create(ctx, &secret); err != nil {
+				return err
+			}
+			if err := w.Create(ctx, &output); err != nil {
+				return err
+			}
+			calc.Output = output.Key()
+			return calculationSvc.NewWriter(tx).Create(ctx, &calc)
+		})).To(Succeed())
+		u := createUser(ctx)
+		grantRetrieveOn(
+			ctx,
+			u.ResourceID(),
+			project.ResourceID(proj.Key),
+			output.ResourceID(),
+			calculation.ResourceID(calc.Key),
+		)
+		Expect(export(
+			AuthedCtx(ctx, u),
+			apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
+		)).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			Not(MatchError(ContainSubstring(secret.ResourceID().String()))),
+		))
 	})
 })
 

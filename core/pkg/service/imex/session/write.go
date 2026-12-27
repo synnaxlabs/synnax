@@ -11,7 +11,6 @@ package session
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
 
@@ -358,7 +357,7 @@ func (w *writer) withoutTask(
 	env imex.Envelope,
 ) (imex.Envelope, error) {
 	var body struct {
-		Task jsontext.Value `json:"task"`
+		Task *struct{} `json:"task"`
 	}
 	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
 		return imex.Envelope{}, err
