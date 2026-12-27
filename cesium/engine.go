@@ -1191,3 +1191,63 @@ func nextHeld(ch *state.Channel, from telem.TimeStamp) (state.Ref, bool) {
 	}
 	return state.Ref{Segment: *r.Segment, Pointer: r.Pointer}, true
 }
+
+// cutAt returns the cut of pointer p of seg, a segment of key, at the sample at
+// alignment at. stamp is the last kept stamp before a left cut, or the stamp of the
+// sample at a right cut. buf is scratch space for a segment of a variable data type:
+// cutAt gives it a block at the first one.
+func (e *engine) cutAt(
+	rd *segment.Reader,
+	buf *[]byte,
+	key ChannelKey,
+	seg state.Segment,
+	p state.Pointer,
+	at telem.Alignment,
+	stamp telem.TimeStamp,
+) (*log.Cut, error) {
+	k := at.SampleIndex() - p.Alignment.SampleIndex()
+	dt := telem.DataTypeCode(seg.DataType).DataType()
+	var offset uint32
+	if dt.IsVariable() {
+		if *buf == nil {
+			*buf = make([]byte, segment.BlockSize)
+		}
+		edge := &state.Edge{Segment: seg, Pointer: p}
+		var err error
+		if offset, err = e.variableOffset(rd, *buf, key, edge, int(k)); err != nil {
+			return nil, err
+		}
+	} else {
+		offset = p.Offset + uint32(dt.Density().Size(int64(k)))
+	}
+	return &log.Cut{
+		Segment:   seg.ID,
+		Offset:    offset,
+		Alignment: uint64(at),
+		Stamp:     int64(stamp),
+	}, nil
+}
+
+// variableOffset returns the stream offset of sample k of the pointer of edge, whose
+// samples each hold a uint32 length and then that many bytes, through rd, with buf as
+// scratch space. It reads the trailers of a few blocks, and in a version 0 segment,
+// which has none, the pointer from its start to the sample.
+func (e *engine) variableOffset(
+	rd *segment.Reader,
+	buf []byte,
+	key ChannelKey,
+	edge *state.Edge,
+	k int,
+) (uint32, error) {
+	p := edge.Pointer
+	com, err := e.files.readCommitted(key, edge.Segment)
+	if err != nil {
+		return 0, err
+	}
+	h := e.files.open(key, edge.Segment)
+	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
+	if err = errors.Join(err, h.Close()); err != nil {
+		return 0, err
+	}
+	return uint32(at), nil
+}

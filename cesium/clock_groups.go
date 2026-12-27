@@ -22,58 +22,43 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// ClockGroups returns keys in groups that a read can step together: the keys of a
-// group use the same clocks in their segments that can reach tr, or in all of their
-// segments when tr is zero. An index is its own clock, so it is in the group of its
-// data. The keys with no such segment, and those with no channel, form one group. The
-// groups are in the order of their first key in keys, and the keys of a group in the
-// order of keys. A key that comes twice counts once. The answer can be old once it
-// returns. With a zero tr, it can also group keys by the clocks of other keys that
-// share a part with them. A part that it cannot read goes to the error handler, and the
-// clocks in that part stay out. It returns ErrDBClosed after Close, and the error of
-// ctx when ctx ends first.
-func (db *DB) ClockGroups(
+// clockGroups groups keys by their clocks in tr, as DB.ClockGroups does.
+func clockGroups(
 	ctx context.Context,
+	e *engine,
 	keys []ChannelKey,
 	tr telem.TimeRange,
 ) ([][]ChannelKey, error) {
-	db.guard.check()
-	if err := db.engine.checkRange(ctx, tr); err != nil {
+	if err := e.checkRange(ctx, tr); err != nil {
 		return nil, err
 	}
 	// The registered count keeps each part that the reads of parts use.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := e.register()
+	defer e.unregister(count)
 	return groupKeys(keys, func(key ChannelKey) string {
 		var id []byte
-		for _, clock := range clocksIn(db.engine, key, tr) {
+		for _, clock := range clocksIn(e, key, tr) {
 			id = binary.LittleEndian.AppendUint32(id, clock)
 		}
 		return string(id)
 	}), nil
 }
 
-// LatestClockGroups returns keys in groups by the clock of the newest visible sample of
-// each key. The keys with no sample, and those with no channel, form the last group.
-// The other groups are in the order of their first key in keys, and the keys of a group
-// in the order of keys. A key that comes twice counts once. The answer can be old once
-// it returns. A part that it cannot read goes to the error handler, and a key whose
-// newest sample can lie in that part is in the last group. It returns ErrDBClosed after
-// Close, and the error of ctx when ctx ends first.
-func (db *DB) LatestClockGroups(
+// latestClockGroups groups keys by their newest clock, as DB.LatestClockGroups does.
+func latestClockGroups(
 	ctx context.Context,
+	e *engine,
 	keys []ChannelKey,
 ) ([][]ChannelKey, error) {
-	db.guard.check()
-	if err := db.engine.checkRange(ctx, telem.TimeRange{}); err != nil {
+	if err := e.checkRange(ctx, telem.TimeRange{}); err != nil {
 		return nil, err
 	}
 	// The registered count keeps each part that the reads of parts use.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := e.register()
+	defer e.unregister(count)
 	clocks := make(map[ChannelKey]ChannelKey, len(keys))
 	stored, empty := lo.FilterReject(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
-		clock, ok := latestClock(db.engine, key)
+		clock, ok := latestClock(e, key)
 		clocks[key] = clock
 		return ok
 	})

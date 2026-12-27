@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -308,4 +309,45 @@ func (k *keys) anyRecorded(keys ...ChannelKey) bool {
 	k.RLock()
 	defer k.RUnlock()
 	return slices.ContainsFunc(keys, k.recorded.Contains)
+}
+
+// usedInParts reports whether a part holds a live record on clock of a key that is not
+// clock and not in gone. kills are those of each key in a snapshot of the state. A
+// clock can gain a user after it returns, unless the snapshot holds its delete intent.
+func (e *engine) usedInParts(
+	clock ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+	gone set.Set[ChannelKey],
+) (bool, error) {
+	count := e.register()
+	defer e.unregister(count)
+	// Load waits out a request of the state that drops parts.
+	e.state.Load(nil, nil)
+	return e.ckpt.Cache().Used(
+		clock,
+		e.state.Parts(),
+		func(key ChannelKey) ([]state.Kill, bool) {
+			return kills[key], !gone.Contains(key) && e.state.Channel(key) != nil
+		},
+	)
+}
+
+// clockUsers returns, for each clock, the other keys with samples on it. It reads the
+// records of all keys in one pass. A part that it cannot read goes to the error
+// handler, and the users that only that part names can stay out.
+func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
+	users := make(map[ChannelKey]set.Set[ChannelKey])
+	return users, e.scanSegments(
+		slices.Sorted(e.state.Keys()),
+		func(key ChannelKey, seg state.Segment) {
+			if seg.Clock == key || seg.Pointers.Len() == 0 {
+				return
+			}
+			if users[seg.Clock] == nil {
+				users[seg.Clock] = set.New[ChannelKey]()
+			}
+			users[seg.Clock].Add(key)
+		},
+		func(state.Part, []*state.Channel) {},
+	)
 }

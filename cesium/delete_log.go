@@ -280,47 +280,6 @@ func removeKey(ctx context.Context, e *engine, key ChannelKey) (dropped bool) {
 	return dropped
 }
 
-// usedInParts reports whether a part holds a live record on clock of a key that is not
-// clock and not in gone. kills are those of each key in a snapshot of the state. A
-// clock can gain a user after it returns, unless the snapshot holds its delete intent.
-func (e *engine) usedInParts(
-	clock ChannelKey,
-	kills map[ChannelKey][]state.Kill,
-	gone set.Set[ChannelKey],
-) (bool, error) {
-	count := e.register()
-	defer e.unregister(count)
-	// Load waits out a request of the state that drops parts.
-	e.state.Load(nil, nil)
-	return e.ckpt.Cache().Used(
-		clock,
-		e.state.Parts(),
-		func(key ChannelKey) ([]state.Kill, bool) {
-			return kills[key], !gone.Contains(key) && e.state.Channel(key) != nil
-		},
-	)
-}
-
-// clockUsers returns, for each clock, the other keys with samples on it. It reads the
-// records of all keys in one pass. A part that it cannot read goes to the error
-// handler, and the users that only that part names can stay out.
-func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
-	users := make(map[ChannelKey]set.Set[ChannelKey])
-	return users, e.scanSegments(
-		slices.Sorted(e.state.Keys()),
-		func(key ChannelKey, seg state.Segment) {
-			if seg.Clock == key || seg.Pointers.Len() == 0 {
-				return
-			}
-			if users[seg.Clock] == nil {
-				users[seg.Clock] = set.New[ChannelKey]()
-			}
-			users[seg.Clock].Add(key)
-		},
-		func(state.Part, []*state.Channel) {},
-	)
-}
-
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.
 func clockUsers(s *state.Snapshot) map[ChannelKey]set.Set[ChannelKey] {
 	users := make(map[ChannelKey]set.Set[ChannelKey])
@@ -1088,42 +1047,6 @@ func (c *cutter) cut(
 	return c.e.cutAt(c.rd, &c.buf, key, edge.Segment, p, cut, found.stamp)
 }
 
-// cutAt returns the cut of pointer p of seg, a segment of key, at the sample at
-// alignment at. stamp is the last kept stamp before a left cut, or the stamp of the
-// sample at a right cut. buf is scratch space for a segment of a variable data type:
-// cutAt gives it a block at the first one.
-func (e *engine) cutAt(
-	rd *segment.Reader,
-	buf *[]byte,
-	key ChannelKey,
-	seg state.Segment,
-	p state.Pointer,
-	at telem.Alignment,
-	stamp telem.TimeStamp,
-) (*log.Cut, error) {
-	k := at.SampleIndex() - p.Alignment.SampleIndex()
-	dt := telem.DataTypeCode(seg.DataType).DataType()
-	var offset uint32
-	if dt.IsVariable() {
-		if *buf == nil {
-			*buf = make([]byte, segment.BlockSize)
-		}
-		edge := &state.Edge{Segment: seg, Pointer: p}
-		var err error
-		if offset, err = e.variableOffset(rd, *buf, key, edge, int(k)); err != nil {
-			return nil, err
-		}
-	} else {
-		offset = p.Offset + uint32(dt.Density().Size(int64(k)))
-	}
-	return &log.Cut{
-		Segment:   seg.ID,
-		Offset:    offset,
-		Alignment: uint64(at),
-		Stamp:     int64(stamp),
-	}, nil
-}
-
 // search does the search of a stampReader in the stamps of the pointer of edge, or
 // returns what it found for another pointer of the same samples.
 func (c *cutter) search(
@@ -1321,28 +1244,4 @@ func (r *stampReader) closeHandle() error {
 	h := r.h
 	r.h = nil
 	return h.Close()
-}
-
-// variableOffset returns the stream offset of sample k of the pointer of edge, whose
-// samples each hold a uint32 length and then that many bytes, through rd, with buf as
-// scratch space. It reads the trailers of a few blocks, and in a version 0 segment,
-// which has none, the pointer from its start to the sample.
-func (e *engine) variableOffset(
-	rd *segment.Reader,
-	buf []byte,
-	key ChannelKey,
-	edge *state.Edge,
-	k int,
-) (uint32, error) {
-	p := edge.Pointer
-	com, err := e.files.readCommitted(key, edge.Segment)
-	if err != nil {
-		return 0, err
-	}
-	h := e.files.open(key, edge.Segment)
-	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
-	if err = errors.Join(err, h.Close()); err != nil {
-		return 0, err
-	}
-	return uint32(at), nil
 }

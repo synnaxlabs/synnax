@@ -17,28 +17,24 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// TimesWithData returns the parts of tr that key holds samples for, in time order, with
-// none that overlap or touch. A new domain, a delete, or a commit that skipped key
-// starts a new time range. Time that passes inside a domain does not. It reads the
-// pointers of the segments and no samples or stamps. A key with no samples in tr has no
-// time ranges. It returns the error of a part that it cannot read, ErrDBClosed after
-// Close, and the error of ctx when ctx ends first.
-func (db *DB) TimesWithData(
+// timesWithData returns the time ranges of the samples of key, as DB.TimesWithData
+// does.
+func timesWithData(
 	ctx context.Context,
+	e *engine,
 	key ChannelKey,
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {
-	db.guard.check()
-	if err := db.engine.checkRange(ctx, tr); err != nil {
+	if err := e.checkRange(ctx, tr); err != nil {
 		return nil, err
 	}
 	if tr.Start == tr.End {
 		return nil, nil
 	}
 	// The registered count keeps each part that the read of parts uses.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
-	return timesWithDataOf(db.engine, key, tr)
+	count := e.register()
+	defer e.unregister(count)
+	return timesWithDataOf(e, key, tr)
 }
 
 func timesWithDataOf(
