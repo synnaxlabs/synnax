@@ -331,6 +331,14 @@ var _ = Describe("Head checks", func() {
 		))
 	})
 
+	It("Should refuse pointer records in a head with no segment record", func() {
+		empty := MustSucceed(encode(db, generation, &state.Snapshot{}))
+		Expect(decode(withRecord(empty, 6, make([]byte, 36)))).Error().To(And(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("1 pointer records, but no segment record")),
+		))
+	})
+
 	// kill returns a kill record of key with flags, segment, and generation.
 	kill := func(key, flags uint32, segment, generation uint64) []byte {
 		return binary.LittleEndian.AppendUint64(

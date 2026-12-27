@@ -384,6 +384,18 @@ var _ = Describe("Salvage", func() {
 		},
 	)
 
+	It("Should leave out a dead marked record after records that do not read", func() {
+		s := wide(300, 10)
+		hp, name := parted(s)
+		flip(fs, name, bodyStart+chunkSize+100)
+		read := salvage(hp, keysOf(s))
+		last := read[len(read)-1]
+		Expect(last.id).To(BeNumerically(">", len(read)))
+		hp.Dead = make([]byte, 3000/8)
+		hp.Dead[(last.id-1)/8] = 1 << ((last.id - 1) % 8)
+		Expect(salvage(hp, keysOf(s))).To(Equal(read[:len(read)-1]))
+	})
+
 	It("Should not count a lost record that is dead marked or whose key kills refuses",
 		func() {
 			s := wide(300, 10)

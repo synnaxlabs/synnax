@@ -95,6 +95,10 @@ var headRefusals = []headRefusal{
 		put32(b, at(b, 4, 0, 4), 1)
 		return b
 	}, place.ErrCorrupt, "channel record 0 of head 3 is out of order"},
+	{"segment index past the last segment record", func(b []byte) []byte {
+		put32(b, at(b, 4, 2, 4), 99)
+		return b
+	}, place.ErrCorrupt, "channel record 2 of head 3 is out of order"},
 	{"a newest part below the oldest", func(b []byte) []byte {
 		put32(b, at(b, 4, 2, 12), 0)
 		return b

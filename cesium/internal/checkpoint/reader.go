@@ -103,15 +103,6 @@ func (r *reader) read(lo, hi uint64) ([]byte, error) {
 	if lo >= hi {
 		return nil, nil
 	}
-	if lo < bodyStart || hi > r.h.chunks {
-		return nil, r.f.corrupt(
-			"records at %d to %d are outside the body of %s %d",
-			lo,
-			hi,
-			r.f.name,
-			r.h.Generation,
-		)
-	}
 	first, last := (lo-bodyStart)/chunkSize, (hi-1-bodyStart)/chunkSize
 	start, _ := chunkRange(r.h, first)
 	_, stop := chunkRange(r.h, last)

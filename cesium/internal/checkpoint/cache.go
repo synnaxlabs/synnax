@@ -1070,9 +1070,6 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 	}
 	b := buf.data[:got]
 	h, err := partFormat.check(f, b, p.ID)
-	if err == nil && got != size-1 {
-		err = p.mismatch()
-	}
 	if err != nil {
 		return nil, err
 	}
