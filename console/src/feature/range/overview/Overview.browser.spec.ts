@@ -491,7 +491,8 @@ describe("range/overview", () => {
 
     it("should show the name as text to a subject who cannot update the range", async () => {
       const rng = await renderAs({});
-      await screen.findByText(rng.name);
+      // The tab shows the name too.
+      expect(await screen.findAllByText(rng.name)).toHaveLength(2);
       expect(screen.queryByDisplayValue(rng.name)).toBeNull();
     });
 

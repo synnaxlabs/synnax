@@ -54,7 +54,7 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 		closed:         &atomic.Bool{},
 		historyChanges: changes,
 		engine:         e,
-		compact:        newCompactor(e, reads, files),
+		compact:        newCompactor(e, reads, files, o),
 		check: newChecker(
 			e,
 			o.L,

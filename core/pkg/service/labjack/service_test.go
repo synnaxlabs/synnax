@@ -924,4 +924,79 @@ var _ = Describe("Service", func() {
 			"state_rate",
 		),
 	)
+
+	Describe("Points", func() {
+		var channels channel.Keys
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 4),
+			)
+		})
+
+		It("Should return the port that a read task reads each channel from", func(
+			ctx SpecContext,
+		) {
+			none := map[string]any{"type": "none"}
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": dev.Key,
+				"channels": []any{
+					map[string]any{
+						"type":    "analog",
+						"port":    "AIN0",
+						"channel": channels[0],
+						"scale":   none,
+					},
+					map[string]any{
+						"type":    "thermocouple",
+						"port":    "AIN2",
+						"channel": channels[1],
+						"scale":   none,
+					},
+					map[string]any{
+						"type":     "digital",
+						"port":     "DIO4",
+						"channel":  channels[2],
+						"disabled": true,
+					},
+					map[string]any{"type": "digital", "port": "DIO5"},
+				},
+			}))
+			id := device.ResourceID(dev.Key)
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "AIN0"},
+				{Channel: channels[1], Device: id, Address: "AIN2"},
+				{Channel: channels[2], Device: id, Address: "DIO4", Disabled: true},
+				{Device: id, Address: "DIO5"},
+			}))
+		})
+
+		It("Should return the port that a write task drives for the command channel "+
+			"and the state channel", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": dev.Key,
+				"channels": []any{
+					map[string]any{
+						"type":          "analog",
+						"port":          "DAC0",
+						"cmd_channel":   channels[0],
+						"state_channel": channels[1],
+					},
+					map[string]any{
+						"type":          "digital",
+						"port":          "DIO4",
+						"cmd_channel":   channels[2],
+						"state_channel": channels[3],
+						"disabled":      true,
+					},
+				},
+			}))
+			id := device.ResourceID(dev.Key)
+			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "DAC0"},
+				{Channel: channels[1], Device: id, Address: "DAC0"},
+				{Channel: channels[2], Device: id, Address: "DIO4", Disabled: true},
+				{Channel: channels[3], Device: id, Address: "DIO4", Disabled: true},
+			}))
+		})
+	})
 })

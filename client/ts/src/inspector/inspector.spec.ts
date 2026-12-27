@@ -22,7 +22,11 @@ import { query } from "@/query";
 import { resource } from "@/resource";
 import { PushStreamer } from "@/testutil";
 
-const task: channel.Use = { id: { type: "task", key: "8" }, direction: "read" };
+const task: channel.Use = {
+  id: { type: "task", key: "8" },
+  direction: "read",
+  points: [],
+};
 const holder = resource.resourceZ.parse({ id: task.id, name: "Pump" });
 const createVisit = () => {
   const links = new observe.Observer<void>();
@@ -197,7 +201,7 @@ describe("Channel inspection", () => {
       uses: [
         task,
         { ...task, direction: "write" },
-        { id: other.id, direction: "read" },
+        { id: other.id, direction: "read", points: [] },
       ],
     });
     const h = visit();
@@ -285,7 +289,11 @@ describe("Channel inspection", () => {
   it("rechecks the calculation UUID, output and direction", async () => {
     const { config, visit, read, names, changes } = createVisit();
     const key = "c04366eb-53fd-408f-91d1-1fb2d445197c";
-    const use: channel.Use = { id: { key, type: "calculation" }, direction: "read" };
+    const use: channel.Use = {
+      id: { key, type: "calculation" },
+      direction: "read",
+      points: [],
+    };
     const item = resource.resourceZ.parse({ id: use.id, name: "Flow" });
     read.mockResolvedValue({ key: 1, uses: [use] });
     names.mockResolvedValue([item]);
@@ -323,7 +331,11 @@ describe("Channel inspection", () => {
   it("revokes before an output read finishes and follows writes on this key only", async () => {
     const { visit, read, config, names, links } = createVisit();
     const key = "6b65eb62-65b6-4301-85b0-74d466fe6266";
-    const use: channel.Use = { id: { type: "calculation", key }, direction: "write" };
+    const use: channel.Use = {
+      id: { type: "calculation", key },
+      direction: "write",
+      points: [],
+    };
     names.mockResolvedValue([resource.resourceZ.parse({ id: use.id, name: "Writer" })]);
     read.mockResolvedValue({ key: 1, uses: [use] });
     const owner = vi.fn(async () => ({ key, output: 1 }));
@@ -455,7 +467,11 @@ describe("Pluto tools", () => {
   it("proves a reader's output with two fresh typed lookups on activation", async () => {
     const { config, read, names, notify } = createVisit();
     const key = "2172c427-fbd2-4d8a-b3a5-a5b290260845";
-    const target: channel.Use = { id: { type: "calculation", key }, direction: "read" };
+    const target: channel.Use = {
+      id: { type: "calculation", key },
+      direction: "read",
+      points: [],
+    };
     read.mockResolvedValue({ key: 1, uses: [target] });
     names.mockResolvedValue([
       resource.resourceZ.parse({ id: target.id, name: "Result" }),
