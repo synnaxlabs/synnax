@@ -938,7 +938,7 @@ var _ = Describe("Service", func() {
 				u := createUser(ctx)
 				allowGrants(ctx, u)
 				uCtx := SubjectCtx(ctx, u.ResourceID())
-				req := grantReq(createSecret(ctx, "A", "v").Base().Key)
+				req := grantReq(createSecret(ctx, "v").Base().Key)
 				Expect(createGrant(uCtx, req)).Error().
 					To(MatchError(access.ErrDenied))
 				allow(
