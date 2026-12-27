@@ -68,7 +68,7 @@ type storeSpec struct {
 // place is where the samples of a write of a writer lie on a clock.
 type place struct {
 	writer string
-	clock  uint32
+	clock  channel.Key
 	bounds telem.AlignmentBounds
 }
 
@@ -321,8 +321,9 @@ func (s *storeSpec) expectPlaced(
 	Expect(series).To(MatchSeriesData(telem.NewSeries(
 		lo.Map(seconds, func(t telem.TimeStamp, _ int) int64 { return int64(t) }),
 	)))
-	p := place{writer: name, clock: series.Clock, bounds: series.AlignmentBounds()}
-	times := fr.Get(channel.Key(p.clock)).Series
+	clock := s.opened[name].Clocks()[key]
+	p := place{writer: name, clock: clock, bounds: series.AlignmentBounds()}
+	times := fr.Get(clock).Series
 	Expect(times).To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(seconds...))))
 	Expect(times[0].AlignmentBounds()).To(Equal(p.bounds))
 	for _, q := range s.streamed[key] {

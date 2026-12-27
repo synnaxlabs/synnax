@@ -72,6 +72,32 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 		return w
 	}
+	// openBeside opens a writer in a goroutine beside the write that release frees.
+	openBeside := func(
+		ctx context.Context,
+		cfg writer.Config,
+		release func(),
+	) <-chan *writer.Writer {
+		var (
+			w      *writer.Writer
+			done   = make(chan struct{})
+			opened = make(chan *writer.Writer, 1)
+		)
+		DeferCleanup(func() {
+			release()
+			Eventually(done).Should(BeClosed())
+			if w != nil {
+				Expect(w.Close()).To(Succeed())
+			}
+		})
+		go func() {
+			defer GinkgoRecover()
+			defer close(done)
+			w = MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			opened <- w
+		}()
+		return opened
+	}
 	// write writes fr through w in a goroutine, and returns the channel that gets
 	// whether w had control.
 	write := func(w *writer.Writer, fr frame.Frame) <-chan bool {
@@ -122,6 +148,10 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 		create func(channel.Key) cesiumtestutil.Channel
 		// hold holds the write of the old holder.
 		hold func(channel.Key) (held <-chan struct{}, release func())
+		// takeWaits is true when the take waits for the held write. Storage writes
+		// under
+		// the lock of the channel, and the relay sends outside it.
+		takeWaits bool
 		// raises is true when the new holder is open from the start, and raises its
 		// authority. It opens above the old holder when false.
 		raises bool
@@ -150,24 +180,28 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			held, release := t.hold(key)
 			lowWrote := write(low, samplesAt(low, 11, key))
 			Eventually(ctx, held).Should(BeClosed())
-			taken := make(chan struct{})
-			go func() {
-				defer GinkgoRecover()
-				defer close(taken)
-				if !t.raises {
-					high = open(ctx, config("high", 200))
-					return
-				}
+			if t.raises {
 				Expect(high.SetAuthority(writer.Config{
 					Keys:        channel.Keys{key},
 					Authorities: []control.Authority{200},
 				})).To(Succeed())
-			}()
-			Eventually(ctx, taken).Should(BeClosed(), "the take waits for the write")
+			} else {
+				opened := openBeside(ctx, config("high", 200), release)
+				if t.takeWaits {
+					Consistently(opened, 200*time.Millisecond).ShouldNot(Receive())
+					Expect(
+						lowWrote,
+					).ToNot(Receive(), "the hold did not catch the write")
+					release()
+				}
+				Eventually(ctx, opened).Should(Receive(&high))
+			}
 			highWrote := write(high, samplesAt(high, 12, key))
-			Consistently(highWrote, 200*time.Millisecond).ShouldNot(Receive())
-			Expect(lowWrote).ToNot(Receive(), "the hold did not catch the write")
-			release()
+			if !t.takeWaits {
+				Consistently(highWrote, 200*time.Millisecond).ShouldNot(Receive())
+				Expect(lowWrote).ToNot(Receive(), "the hold did not catch the write")
+				release()
+			}
 			Eventually(ctx, lowWrote).Should(Receive(BeTrue()))
 			Eventually(ctx, highWrote).Should(Receive(BeTrue()))
 			Expect(low.Close()).To(Succeed())
@@ -185,7 +219,8 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			Consistently(faults, 250*time.Millisecond).ShouldNot(Receive())
 		},
 		Entry("a stored channel, by an open, while storage holds the write", takeover{
-			create: storedChannel, hold: inStorage, stored: []int64{10, 11, 12},
+			create: storedChannel, hold: inStorage, takeWaits: true,
+			stored: []int64{10, 11, 12},
 		}, SpecTimeout(30*time.Second)),
 		Entry("a stored channel, by an open, while the relay holds the write", takeover{
 			create: storedChannel, hold: atRelay, autoCommits: true,
@@ -203,55 +238,63 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 		}, SpecTimeout(30*time.Second)),
 	)
 
-	It("Should relay each sample that storage holds of a channel that its writer lost "+
-		"while it waited for an older write of another channel", func(ctx SpecContext) {
-		x, y := channel.NewKey(1, 1), channel.NewKey(1, 2)
-		Expect(db.CreateChannel(ctx, storedChannel(x), storedChannel(y))).To(Succeed())
-		config := func(
-			name string,
-			auth control.Authority,
-			start telem.TimeStamp,
-			keys ...channel.Key,
-		) writer.Config {
-			cfg := controlConfig(name, auth, keys...)
-			cfg.Start, cfg.EnableAutoCommit = start, new(true)
-			for _, key := range keys {
-				cfg.TimeGroups = append(cfg.TimeGroups, channel.Keys{key})
+	It(
+		"Should relay the write of a writer that lost one of its channels, while it waits "+
+			"for an older write of the other, before the next write of that channel",
+		func(
+			ctx SpecContext,
+		) {
+			x, y := channel.NewKey(1, 1), channel.NewKey(1, 2)
+			Expect(
+				db.CreateChannel(ctx, storedChannel(x), storedChannel(y)),
+			).To(Succeed())
+			config := func(
+				name string,
+				auth control.Authority,
+				start telem.TimeStamp,
+				keys ...channel.Key,
+			) writer.Config {
+				cfg := controlConfig(name, auth, keys...)
+				cfg.Start, cfg.EnableAutoCommit = start, new(true)
+				for _, key := range keys {
+					cfg.TimeGroups = append(cfg.TimeGroups, channel.Keys{key})
+				}
+				return cfg
 			}
-			return cfg
-		}
-		stored := func() []int64 {
-			GinkgoHelper()
-			return db.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(x))
-		}
-		first := open(ctx, config("first", 100, 10*telem.SecondTS, y))
-		held, release := inStorage(y)
-		firstWrote := write(first, samplesAt(first, 10, y))
-		Eventually(ctx, held).Should(BeClosed())
-		opened := make(chan *writer.Writer, 1)
-		go func() {
-			defer GinkgoRecover()
-			opened <- open(ctx, config("second", 150, 11*telem.SecondTS, x, y))
-		}()
-		var second *writer.Writer
-		Eventually(ctx, opened).Should(Receive(&second), "the open waits for the write")
-		// second stores x, and waits for the write of first before it writes y.
-		secondWrote := write(second, samplesAt(second, 11, x, y))
-		Eventually(ctx, stored).Should(Equal([]int64{11}))
-		third := open(ctx, config("third", 250, 12*telem.SecondTS, x))
-		thirdWrote := write(third, samplesAt(third, 12, x))
-		Consistently(secondWrote, 200*time.Millisecond).ShouldNot(Receive())
-		release()
-		// second had x when it stored its sample, so its write is authorized.
-		for _, wrote := range []<-chan bool{firstWrote, secondWrote, thirdWrote} {
-			Eventually(ctx, wrote).Should(Receive(BeTrue()))
-		}
-		for _, w := range []*writer.Writer{first, second, third} {
-			Expect(w.Close()).To(Succeed())
-		}
-		Expect(stored()).To(Equal([]int64{11, 12}))
-		Expect(valuesOf(relayed(x))).To(Equal([]int64{11, 12}))
-	}, SpecTimeout(30*time.Second))
+			stored := func() []int64 {
+				GinkgoHelper()
+				return db.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(x))
+			}
+			first := open(ctx, config("first", 100, 10*telem.SecondTS, y))
+			held, release := atRelay(y)
+			firstWrote := write(first, samplesAt(first, 10, y))
+			Eventually(ctx, held).Should(BeClosed())
+			var second, third *writer.Writer
+			Eventually(ctx, openBeside(
+				ctx, config("second", 150, 11*telem.SecondTS, x, y), release,
+			)).Should(Receive(&second))
+			// second writes x, and waits for the relay of first before it writes y.
+			secondWrote := write(second, samplesAt(second, 11, x, y))
+			Consistently(secondWrote, 200*time.Millisecond).ShouldNot(Receive())
+			Eventually(ctx, openBeside(
+				ctx, config("third", 250, 12*telem.SecondTS, x), release,
+			)).Should(Receive(&third))
+			thirdWrote := write(third, samplesAt(third, 12, x))
+			Consistently(thirdWrote, 200*time.Millisecond).ShouldNot(Receive())
+			Expect(secondWrote).ToNot(Receive())
+			release()
+			// second had x when it stored its sample, so its write is authorized.
+			for _, wrote := range []<-chan bool{firstWrote, secondWrote, thirdWrote} {
+				Eventually(ctx, wrote).Should(Receive(BeTrue()))
+			}
+			for _, w := range []*writer.Writer{first, second, third} {
+				Expect(w.Close()).To(Succeed())
+			}
+			Expect(stored()).To(Equal([]int64{11, 12}))
+			Expect(valuesOf(relayed(x))).To(Equal([]int64{11, 12}))
+		},
+		SpecTimeout(30*time.Second),
+	)
 
 	It("Should not block the writes of a stored channel once the relay stops", func(
 		ctx SpecContext,
