@@ -265,7 +265,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				closeStep("first"),
 				openStep(data("d", 5, keyB)),
 				spanStep("d", nil, groupB, 10, 11),
-				// A write at the stamps of another writer commits the samples before it.
+				// A write at the stamps of another writer commits those before it.
 				writeStep("d", 20, keyB).holds("A 10 11 | 20 | 30", "B 10 11"),
 				writeStep("d", 30, keyB).holds("A 10 11 | 20 | 30", "B 10 11 | 20"),
 				commitStep("d", after(30), true).
