@@ -10,7 +10,7 @@
 package storage_test
 
 import (
-	"path/filepath"
+	"path"
 	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
@@ -79,7 +79,7 @@ var _ = Describe("Size of the telemetry", func() {
 	// addFile adds a file with a name that the engine does not know, so it stays.
 	addFile := func(name string, size int) {
 		GinkgoHelper()
-		dir := MustSucceed(faulty.Sub(filepath.Join("data", "cesium", "7")))
+		dir := MustSucceed(faulty.Sub(path.Join("data", "cesium", "7")))
 		Expect(xfs.WriteFile(dir, name, make([]byte, size))).To(Succeed())
 	}
 	// expectNext waits until the next measure is due in a minute.
