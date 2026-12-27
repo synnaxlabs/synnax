@@ -22,10 +22,10 @@ interface WindowWithShowSaveFilePicker extends Window {
 
 export interface DownloadParams {
   /**
-   * Opens the stream to download. It is called once the user has picked a place, because
-   * the Core cuts off a reader that waits.
+   * Opens the stream to download, after the user picks a place. A stream that waits for
+   * a save dialog can be cut off.
    */
-  stream: () => ReadableStream<Uint8Array> | Promise<ReadableStream<Uint8Array>>;
+  open: () => Promise<ReadableStream<Uint8Array>>;
   /**
    * The resource name. It titles the save dialog and names the statuses; its sanitized
    * form names the file.
@@ -64,7 +64,7 @@ export const canStreamDownload = (): boolean => getMethod() !== "memory";
 export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
   const addStatus = Status.useAdder();
   return async ({
-    stream,
+    open,
     name,
     extension,
     onDownloadStart,
@@ -97,19 +97,21 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         throw errors.fromUnknown(error);
       }
-      const source = await stream();
+      const location = Status.inlineCode(fileHandle.name);
+      let writable: FileSystemWritableFileStream | undefined;
       try {
-        const writable = await fileHandle.createWritable();
-        addStartStatus(Status.inlineCode(fileHandle.name));
-        await source.pipeTo(writable);
+        writable = await fileHandle.createWritable();
+        const stream = await open();
+        addStartStatus(location);
+        await stream.pipeTo(writable);
       } catch (error) {
-        // A rejection before pipeTo starts leaves the response stream open, so cancel
-        // it. After a pipeTo failure, pipeTo has canceled the source and this cancel
-        // rejects.
-        await source.cancel().catch(console.error);
-        throw errors.fromUnknown(error);
+        if (writable != null) await writable.abort().catch(console.error);
+        // The picker made the file, or cleared it, and only a whole download fills it.
+        throw new Error(`${location} is empty, because the download failed`, {
+          cause: errors.fromUnknown(error),
+        });
       }
-      addFinishStatus(Status.inlineCode(fileHandle.name));
+      addFinishStatus(location);
       return;
     }
     if (method === "tauri") {
@@ -119,16 +121,25 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
       });
       if (savePath == null) return;
-      const source = await stream();
-      addStartStatus(Status.inlineCode(savePath));
-      await writeFile(savePath, source);
-      addFinishStatus(Status.inlineCode(savePath));
+      const location = Status.inlineCode(savePath);
+      const stream = await open();
+      addStartStatus(location);
+      try {
+        await writeFile(savePath, stream);
+      } catch (error) {
+        // The cancel of a stream that failed rejects with the error that ended it.
+        await stream.cancel().catch(() => {});
+        throw new Error(`${location} may be incomplete, because the download failed`, {
+          cause: errors.fromUnknown(error),
+        });
+      }
+      addFinishStatus(location);
       return;
     }
     // The fallback loads the file into memory.
-    const source = await stream();
+    const stream = await open();
     addStartStatus("Downloads");
-    const blob = await new Response(source).blob();
+    const blob = await new Response(stream).blob();
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = nameWithExtension;

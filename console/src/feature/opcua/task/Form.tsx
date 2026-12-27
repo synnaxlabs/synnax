@@ -144,7 +144,7 @@ const Header = <C extends Channel>({
     handleError(
       async () =>
         await download({
-          stream: () =>
+          open: async () =>
             Runtime.toStream(
               new TextEncoder().encode(
                 CSV.encode(getChannels(), { timed, time: getTime() }),

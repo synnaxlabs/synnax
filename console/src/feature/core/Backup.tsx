@@ -31,7 +31,7 @@ export const Backup = (): ReactElement | null => {
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       await download({
-        stream: async () => await client.core.retrieveBackup(),
+        open: async () => await client.core.retrieveBackup(),
         name: `synnax-backup-${TimeStamp.now().toString("ISODate", "local")}`,
         extension: "tar",
       });

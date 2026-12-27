@@ -40,7 +40,7 @@ export const use = (): ((params: Params) => void) => {
       async () => {
         if (client == null) throw new DisconnectedError();
         await download({
-          stream: async () => await stream(client),
+          open: async () => await stream(client),
           name,
           extension,
         });
