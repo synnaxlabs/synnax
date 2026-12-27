@@ -1,0 +1,87 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Temporary, on a branch that never merges. A later commit deletes it.
+name: SY-7436 forwarder variants bench
+on:
+  push:
+    branches: [sy-7436-fewer-commits-bench]
+permissions:
+  contents: read
+env:
+  BAZEL_REMOTE_CACHE_FLAGS:
+    --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
+    --remote_cache_compression=true
+  VARIANTS: main pr pr_spent1 pr_swap fast fast_swap
+jobs:
+  bench:
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: .github/scripts/update_submodules.sh
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          repository-cache: false
+      - run: .github/scripts/apt_install.sh lld
+      - name: Build five links of each variant
+        run: |
+          read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
+          flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64
+            --copt=-ffunction-sections --copt=-fdata-sections --linkopt=-fuse-ld=lld)
+          p=driver/bypass/pipeline
+          for v in $VARIANTS; do
+            cp "variants/$v.h" $p/forwarder.h
+            for layout in 1 2 3 4 5; do
+              shuffle=()
+              for section in '.text*' '.rodata*' '.data*' '.bss*'; do
+                shuffle+=("--linkopt=-Wl,--shuffle-sections=$section=$layout")
+              done
+              bazel build --jobs=4 "${flags[@]}" "${shuffle[@]}" \
+                //$p:writer_bench //$p:end_to_end_bench 2>&1 | grep -E "Elapsed|error" || true
+              mkdir -p "$RUNNER_TEMP/v/$v/$layout"
+              cp -L bazel-bin/$p/{writer_bench,end_to_end_bench} "$RUNNER_TEMP/v/$v/$layout/"
+            done
+          done
+          bazel shutdown
+      - name: Run each variant in turn
+        run: |
+          lscpu | grep -E "Model name|L2|L3|^CPU\(s\)"
+          c++ -O2 -shared -fPIC -Wl,--as-needed -o "$RUNNER_TEMP/pad.so" \
+            .github/scripts/heap_pad.cpp
+          read -ra vs <<< "$VARIANTS"
+          n=${#vs[@]}
+          for round in 1 2 3 4 5; do
+            uptime
+            for ((i = 0; i < n; i++)); do
+              v=${vs[$(((i + round) % n))]}
+              cd "$RUNNER_TEMP/v/$v/$round"
+              LD_PRELOAD="$RUNNER_TEMP/pad.so" ./writer_bench \
+                --benchmark_filter='/(100|1000)/.*threads:16' \
+                --benchmark_min_time=0.1s --benchmark_repetitions=3 \
+                --benchmark_enable_random_interleaving=true --benchmark_format=csv \
+                2> /dev/null | grep _median | sed "s/^/ROW $v $round /"
+              LD_PRELOAD="$RUNNER_TEMP/pad.so" ./end_to_end_bench \
+                --benchmark_filter='/[01]$' \
+                --benchmark_min_time=0.1s --benchmark_repetitions=3 \
+                --benchmark_enable_random_interleaving=true --benchmark_format=json \
+                2> /dev/null | jq -r --arg v "$v" --arg r "$round" '.benchmarks[] |
+                select(.aggregate_name == "median") |
+                "LAT \($v) \($r) \(.run_name) \(.real_time) \(.p50_ns) \(.p99_ns) \(.p100_ns)"'
+            done
+          done
+      - name: Clean up
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/v" "$RUNNER_TEMP/pad.so"
+          integration/scripts/clean_build_caches.sh 25
