@@ -371,7 +371,8 @@ var _ = Describe("Copier", func() {
 			Expect(projects).ToNot(ContainElement(HaveField("Name", "Stand 3")))
 		})
 
-		It("Should leave out a tab with a record of another project, and tell it",
+		It("Should leave out a tab with a record of another project, which the export "+
+			"lists",
 			func(ctx SpecContext) {
 				lab := c.createProject(ctx, "Lab")
 				p := c.createProject(ctx, "Stand 3")
@@ -390,15 +391,18 @@ var _ = Describe("Copier", func() {
 						}}},
 					})
 				})
+				files, _ := MustSucceed2(copierOf(c).Export(ctx, c.db, p.Key, nil))
+				Expect(files).To(ContainElement(SatisfyAll(
+					HaveField("Path", "projects/stand 3/panels/operations.json"),
+					HaveField("Unnamed", ConsistOf(
+						HaveField("Target", bench.ResourceID()),
+					)),
+				)))
 				next := openCore(ctx)
 				made := MustSucceed(create(
-					ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+					ctx, next, contents(files), session.CopyOptions{},
 				))
-				Expect(made.Unmatched).To(ConsistOf(SatisfyAll(
-					HaveField("File", "projects/stand 3/panels/operations.json"),
-					HaveField("Type", resource.TypeLineplot),
-					HaveField("Name", "Bench"),
-				)))
+				Expect(made.Unmatched).To(BeEmpty())
 				Expect(export(ctx, next, made.Project.Key)).To(HaveKeyWithValue(
 					"projects/stand 3/panels/operations.json",
 					SatisfyAll(
