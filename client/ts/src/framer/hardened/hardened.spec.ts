@@ -440,12 +440,29 @@ describe("HardenedStreamer", () => {
           new FakeStreamer([NEVER]),
         );
         const hardened = await open(opener, { breaker: { baseInterval: BASE } });
+        await hardened.update([1, 3]);
         const read = expect(hardened.read()).rejects.toThrow(EOF);
         await sleep.sleep(TimeSpan.milliseconds(20));
         expect(opener).toHaveBeenCalledTimes(1);
         hardened.close();
         await read;
       });
+    });
+
+    it("should back off when each stream drops at an update", async () => {
+      const stream = new FakeStreamer();
+      stream.update.mockImplementation(async () => {
+        await sleep.sleep(TimeSpan.milliseconds(1));
+        throw DOWN;
+      });
+      const opener = createOpener(stream);
+      const breaker = { baseInterval: TimeSpan.milliseconds(30), jitter: 0 };
+      const hardened = await open(opener, { breaker });
+      const update = expect(hardened.update([1, 2])).rejects.toThrow(EOF);
+      await sleep.sleep(TimeSpan.milliseconds(150));
+      expect(opener.mock.calls.length).toBeLessThan(6);
+      hardened.close();
+      await update;
     });
 
     it("should send an update again when its stream drops right after the ack", async () => {
