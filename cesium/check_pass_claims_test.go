@@ -407,7 +407,8 @@ var _ = Describe("Check pass that cuts a clock beside other changes", func() {
 		pointers ...[2]int,
 	) (heldPass, xfs.FS) {
 		GinkgoHelper()
-		keys := []oldlayout.Key{fallenKey(1, 1, stamps, [2]int{0, len(stamps)})}
+		keys := make([]oldlayout.Key, 0, 1+len(pointers))
+		keys = append(keys, fallenKey(1, 1, stamps, [2]int{0, len(stamps)}))
 		for i, pointer := range pointers {
 			keys = append(keys, fallenKey(cesium.ChannelKey(i+2), 1, stamps, pointer))
 		}

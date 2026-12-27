@@ -535,16 +535,15 @@ var _ = Describe("Check pass cuts after a clock fell back, on the pointer log", 
 			}
 			disk := xfs.NewMem()
 			r.write(disk)
-			var cuts []map[string]any
-			for range 2 {
+			// The first pass makes the one cut, and the second one finds none.
+			for _, cuts := range [][]any{{HaveKeyWithValue("samples", int64(falls+3))}, {}} {
 				p := openPass(ctx, disk, nil, smallEntries)
 				p.rounds(1)
 				Expect(dataOf(ctx, p.DB, []cesium.ChannelKey{r.index, r.data})).
 					To(Equal(kept))
-				cuts = append(cuts, p.cuts()...)
+				Expect(p.cuts()).To(ConsistOf(cuts...))
 				p.close()
 			}
-			Expect(cuts).To(ConsistOf(HaveKeyWithValue("samples", int64(falls+3))))
 		},
 	)
 

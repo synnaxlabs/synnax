@@ -445,9 +445,10 @@ func (p pass) rounds(n int) {
 
 // cuts returns the fields of each warning of a cut.
 func (p pass) cuts() []map[string]any {
-	var out []map[string]any
-	for _, l := range p.logs.FilterMessage(riseCut).AllUntimed() {
-		out = append(out, l.ContextMap())
+	logs := p.logs.FilterMessage(riseCut).AllUntimed()
+	out := make([]map[string]any, len(logs))
+	for i, l := range logs {
+		out[i] = l.ContextMap()
 	}
 	return out
 }
