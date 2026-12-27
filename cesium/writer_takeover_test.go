@@ -386,6 +386,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	It("Should roll a segment at the commit that reaches 7 days from its first stamp",
 		func(ctx SpecContext) {
 			start := 10 * telem.SecondTS
+			before := opens.open.Load()
 			w := openWriter(ctx, start)
 			counts := make([]int, 0, 4)
 			for _, at := range []telem.TimeStamp{
@@ -398,6 +399,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				counts = append(counts, len(segments(fixed)))
 			}
 			Expect(w.Close(ctx)).To(Succeed())
+			Expect(opens.open.Load()).To(Equal(before))
 			Expect(counts).To(Equal([]int{1, 1, 1, 2}))
 			expectWritten(ctx, 0)
 		})

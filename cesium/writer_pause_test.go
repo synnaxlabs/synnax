@@ -1019,6 +1019,21 @@ var _ = Describe("Pause moves", func() {
 			},
 		)
 
+		It("Should ask skip again at the commit of a Write that commits", func(
+			ctx SpecContext,
+		) {
+			w := open(ctx, cesium.WriterConfig{EnableAutoCommit: new(true)}, d1, d2)
+			declared := w.Clocks()[0]
+			var asked []cesium.ChannelKey
+			_, cut := writeSkip(ctx, w, func(k cesium.ChannelKey) bool {
+				asked = append(asked, k)
+				return false
+			}, d1, d2)
+			Expect(cut).To(BeFalse())
+			Expect(asked).To(ConsistOf(declared, d1, d2, declared, d1, d2))
+			Expect(w.Close(ctx)).To(Succeed())
+		})
+
 		It("Should end the domain of the declared clock and of the clock of a move at "+
 			"once, by the skip of the declared clock", func(ctx SpecContext) {
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)
