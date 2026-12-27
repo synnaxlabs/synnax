@@ -164,7 +164,8 @@ class OutageManyChannels(ModbusOutageCase):
             )
         )
         start = sy.Timestamp.now()
-        task.start()
+        # The Driver can still be starting, and holds the command until it is done.
+        task.start(timeout=STATUS_TIMEOUT)
         wait.samples(self.core, names[-1], 100, since=start, timeout=STATUS_TIMEOUT)
         assert self._proxy is not None
         outage = hold_outage(
