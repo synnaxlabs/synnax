@@ -3357,16 +3357,13 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		// write order.
 		streamed []telem.AlignmentBounds
 	)
-	BeforeEach(func() {
+	BeforeEach(func(ctx SpecContext) {
 		DeferCleanup(func() { db = nil })
-	})
-	setup := func(ctx context.Context, opts ...cesium.Option) {
-		GinkgoHelper()
-		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		index, data = GenerateChannelKey(), GenerateChannelKey()
 		chs = withIndex(index, data, telem.Int64T)
 		streamed = nil
-	}
+	})
 	open := func(
 		ctx context.Context,
 		unstored bool,
@@ -3453,7 +3450,6 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		"Should stream each sample of a clock at its own alignment when a stream-only "+
 			"writer and a writer that stores take turns",
 		func(ctx SpecContext, t turns) {
-			setup(ctx)
 			t(
 				ctx,
 				func() *cesium.Writer { return open(ctx, false, index, data) },
@@ -3471,7 +3467,6 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		"Should commit the samples of a writer that stores behind the end of a commit "+
 			"of a stream-only writer",
 		func(ctx SpecContext) {
-			setup(ctx)
 			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
 			write(ctx, s, 10)
 			write(ctx, u, 12)
@@ -3488,7 +3483,6 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		"Should write the data of a writer past a gap that a skip left, behind the "+
 			"end of a commit of a stream-only writer",
 		func(ctx SpecContext, stamp telem.TimeStamp) {
-			setup(ctx)
 			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
 			write(ctx, s, 10)
 			MustSucceed2(u.Write(ctx, telem.MultiFrame(
@@ -3524,7 +3518,6 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		"Should leave the end of the stored samples at a commit of a stream-only "+
 			"writer that holds none of them, and return the end of its own stamps",
 		func(ctx SpecContext) {
-			setup(ctx)
 			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
 			write(ctx, s, 10)
 			Expect(mustCommit(ctx, s)).To(Equal(10*telem.SecondTS + 1))
@@ -3545,7 +3538,6 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		"Should read back the samples that a writer stored before a commit of a "+
 			"stream-only writer, after its own commit",
 		func(ctx SpecContext) {
-			setup(ctx)
 			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
 			write(ctx, s, 10, 11)
 			write(ctx, u, 12)
@@ -3563,7 +3555,6 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		"Should store the data samples behind each stamp that a commit of a "+
 			"stream-only writer stores, after the writer that wrote them closes",
 		func(ctx SpecContext) {
-			setup(ctx)
 			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
 			write(ctx, s, 10)
 			write(ctx, u, 12)
