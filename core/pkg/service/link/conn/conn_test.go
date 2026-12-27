@@ -44,6 +44,8 @@ type line struct {
 	isHeld atomic.Bool
 	// rate is the bytes that pass each second, or 0 for no limit.
 	rate atomic.Int64
+	// delay is the time that a byte takes to cross, in nanoseconds.
+	delay atomic.Int64
 	// waiting is the bytes in the line, and most the highest that it was.
 	waiting, most atomic.Int64
 	pumps         sync.WaitGroup
@@ -83,23 +85,27 @@ func (l *line) accept() {
 
 // pump copies from src to dst. Up to 4 MB wait in it, as in the buffers of a network.
 func (l *line) pump(dst, src net.Conn) {
-	waiting := make(chan []byte, 4<<20/4096)
+	type part struct {
+		due  time.Time
+		data []byte
+	}
+	waiting := make(chan part, 4<<20/4096)
 	l.pumps.Go(func() {
 		defer func() { _ = dst.Close() }()
-		for b := range waiting {
+		for p := range waiting {
+			time.Sleep(time.Until(p.due))
 			for l.isHeld.Load() {
 				time.Sleep(time.Millisecond)
 			}
-			if rate := l.rate.Load(); rate > 0 {
-				time.Sleep(time.Duration(len(b)) * time.Second / time.Duration(rate))
-			}
-			if _, err := dst.Write(b); err != nil {
+			if _, err := dst.Write(p.data); err != nil {
 				_ = src.Close()
 			}
-			l.waiting.Add(-int64(len(b)))
+			l.waiting.Add(-int64(len(p.data)))
 		}
 	})
 	defer close(waiting)
+	// free is when the last byte that came in has left.
+	var free time.Time
 	for {
 		b := make([]byte, 4096)
 		n, err := src.Read(b)
@@ -110,7 +116,16 @@ func (l *line) pump(dst, src net.Conn) {
 					break
 				}
 			}
-			waiting <- b[:n]
+			if start := time.Now(); free.Before(start) {
+				free = start
+			}
+			if rate := l.rate.Load(); rate > 0 {
+				free = free.Add(time.Duration(n) * time.Second / time.Duration(rate))
+			}
+			waiting <- part{
+				due:  free.Add(time.Duration(l.delay.Load())),
+				data: b[:n],
+			}
 		}
 		if err != nil {
 			return
@@ -270,6 +285,44 @@ var _ = Describe("Conn", func() {
 		Expect(io.ReadFull(dialed, got)).To(Equal(len(got)))
 		Expect(got).To(Equal(bytes.Repeat([]byte("open"), count)))
 	})
+
+	DescribeTable("Should live on a slow line that is full",
+		func(ctx SpecContext, megabits int64, isFullBothWays bool) {
+			dialed, accepted, l := open(ctx, conn.DialConfig{})
+			l.rate.Store(megabits * 1e6 / 8)
+			l.delay.Store(int64(50 * time.Millisecond))
+			const size = 4096
+			oldest := make(chan time.Duration, 2)
+			var senders sync.WaitGroup
+			carry := func(from, to *conn.Conn) {
+				senders.Go(func() { sendTimes(from, size, 0) })
+				senders.Go(func() {
+					// The error is the end of the Conn, which the spec asserts.
+					ages, _ := receiveAges(to, size)
+					oldest <- slices.Max(append(ages, 0))
+				})
+			}
+			carry(dialed, accepted)
+			if isFullBothWays {
+				carry(accepted, dialed)
+			}
+			ended := make(chan error, 2)
+			senders.Go(func() { ended <- dialed.Wait() })
+			senders.Go(func() { ended <- accepted.Wait() })
+			Consistently(ended).WithTimeout(6 * time.Second).ShouldNot(Receive())
+			Expect(dialed.Close()).To(Succeed())
+			senders.Wait()
+			var age time.Duration
+			Expect(oldest).To(Receive(&age))
+			GinkgoWriter.Printf(
+				"RESULT %d Mbit/s, full both ways: %v: oldest byte %v\n",
+				megabits, isFullBothWays, age,
+			)
+		},
+		Entry("2 Mbit/s, full one way", int64(2), false),
+		Entry("2 Mbit/s, full both ways", int64(2), true),
+		Entry("10 Mbit/s, full both ways", int64(10), true),
+	)
 
 	It("Should keep little data on a slow line", func(ctx SpecContext) {
 		dialed, accepted, l := open(ctx, conn.DialConfig{})
