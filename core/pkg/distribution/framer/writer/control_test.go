@@ -599,6 +599,7 @@ var _ = Describe("Control", func() {
 				ctx,
 				controlConfig("a", 1, s1, v1),
 			)
+			next := openWriter(ctx, controlConfig("b", 0, s1))
 			keys := channel.Keys{clocks[s1], s1}
 			writeRequest := func(second int, value telem.Series) writer.Request {
 				return writer.Request{
@@ -639,6 +640,8 @@ var _ = Describe("Control", func() {
 			Expect(states()).To(Equal(map[string]string{"s1": "a@1", "v1": "a@1"}))
 			Expect(db.writes.Outlet()).ToNot(Receive())
 			Expect(wait()).To(MatchError(validate.ErrValidation))
+			Expect(states()).To(Equal(map[string]string{"s1": "b@0"}))
+			Expect(next.Write(clockedFrame(next, channel.Keys{s1}, 20))).To(BeTrue())
 		})
 	})
 

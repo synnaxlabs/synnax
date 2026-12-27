@@ -11,9 +11,7 @@ package writer_test
 
 import (
 	"context"
-	"path"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,16 +36,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// segmentWrite matches a write to a data file of key.
-func segmentWrite(key channel.Key) Match {
-	return func(c *Call) bool {
-		dir, file := path.Split(c.Path)
-		return (c.Op == OpWrite || c.Op == OpWriteAt) &&
-			domainDataFile.MatchString(file) &&
-			path.Base(dir) == strconv.FormatUint(uint64(key), 10)
-	}
-}
 
 // samplesAt returns a frame for w that holds a sample of each of keys at second, whose
 // value is second. A virtual channel has no clock.
@@ -115,7 +103,7 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 	// inStorage holds the next write of key to its data file.
 	inStorage := func(key channel.Key) (held <-chan struct{}, release func()) {
 		GinkgoHelper()
-		gate := disk.Hold(segmentWrite(key))
+		gate := disk.Hold(dataCalls(key, OpWrite, OpWriteAt))
 		return gate.Held, gate.Release
 	}
 	// atRelay holds the next frame that a writer sends to the relay.

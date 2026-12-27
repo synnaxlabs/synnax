@@ -723,10 +723,13 @@ func controlConfig(
 var domainDataFile = regexp.MustCompile(`^[0-9a-f]{16}\.seg$`)
 
 // dataSync matches the sync of a data file of key.
-func dataSync(key channel.Key) Match {
+func dataSync(key channel.Key) Match { return dataCalls(key, OpSync) }
+
+// dataCalls matches each of ops on a data file of key.
+func dataCalls(key channel.Key, ops ...Op) Match {
 	return func(c *Call) bool {
 		dir, file := path.Split(c.Path)
-		return c.Op == OpSync && domainDataFile.MatchString(file) &&
+		return slices.Contains(ops, c.Op) && domainDataFile.MatchString(file) &&
 			path.Base(dir) == strconv.FormatUint(uint64(key), 10)
 	}
 }
