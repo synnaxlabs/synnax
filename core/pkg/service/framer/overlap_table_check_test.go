@@ -22,13 +22,13 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Overlap table check", func() {
+var _ = Describe("Check: a command channel that changes hands", func() {
 	// The Core stamps the values of the schematic. The Arc task stamps its own on a
 	// Driver host whose clock is behind the clock of the Core. When it is behind by
 	// less than the schematic has written, its stamps lie among those of the schematic.
 	DescribeTable(
-		"Should keep each value of a schematic that hands a command channel "+
-			"to an Arc task whose clock is behind, or gets it from one",
+		"Should keep the values stamped before the stored data, and refuse those "+
+			"stamped among it",
 		func(ctx SpecContext, schematicFirst, among bool) {
 			var (
 				c   = openUseCore(ctx)
@@ -63,7 +63,7 @@ var _ = Describe("Overlap table check", func() {
 					Expect(fr.Get(cmd[0]).Series).To(HaveLen(1))
 					Expect(fr.Get(cmd[0]).Series[0]).To(MatchSeriesDataV(value))
 				}
-				// at is the next stamp of the Arc task.
+				// at is the last stamp of the Arc task. Its next one is 1 ns later.
 				at             = telem.Now() - 2*telem.SecondTS
 				schematic, arc *framer.Writer
 				stamped        = func(value telem.Series) frame.Frame {
@@ -79,6 +79,8 @@ var _ = Describe("Overlap table check", func() {
 				writeSchematic = func() {
 					GinkgoHelper()
 					for i := range 5 {
+						// The next stamps of the Arc task lie among those of the
+						// schematic.
 						if i == 2 && among {
 							at = telem.Now()
 						}

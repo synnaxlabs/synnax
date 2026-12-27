@@ -145,6 +145,8 @@ var _ = Describe("Calculations while others change", func() {
 				"two_mean":   func(k float64) float64 { return 5 * (k + 1) },
 				"two_nested": func(k float64) float64 { return 20*k + 1 },
 			}
+			// The group of slow is open the whole time, so that one_slow_other joins
+			// two open groups.
 			open(ctx, e, "slow_other")
 			for _, s := range []useStream{
 				open(ctx, e, "one_double", "one_mean", "one_rate", "one_nested"),
@@ -224,10 +226,13 @@ var _ = Describe("Calculations while others change", func() {
 				}
 			}()
 			func() {
-				defer close(changed)
+				// A change that fails must stop the writer before the Core closes.
+				defer func() {
+					close(changed)
+					Eventually(stopped).WithTimeout(timeout).Should(BeClosed())
+				}()
 				change(ctx, e)
 			}()
-			Eventually(stopped).WithTimeout(timeout).Should(BeClosed())
 			for range after {
 				write()
 			}
@@ -278,15 +283,8 @@ var _ = Describe("Calculations while others change", func() {
 			"renamed", SpecTimeout(time.Minute), func(ctx SpecContext, e env) {
 			one := e.named(ctx, channel.MatchNames("one")).Key()
 			for range 5 {
-				closeSlow, closeIdle := read(
-					ctx,
-					e,
-					"one_slow",
-				), read(
-					ctx,
-					e,
-					"one_idle",
-				)
+				closeSlow := read(ctx, e, "one_slow")
+				closeIdle := read(ctx, e, "one_idle")
 				for _, suffix := range []string{"_renamed", ""} {
 					rename(ctx, e, one, "one"+suffix)
 					rename(
