@@ -81,7 +81,7 @@ const Connect = ({
       close(get(formPath.key).value);
     },
   });
-  const name = Form.useFieldValue(formPath.name, { ctx: form });
+  const name = Form.useFieldValue(formPath.name, { ctx: form }) || NETWORK_TITLE;
   const rack = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
     integration: Device.INTEGRATION_KEY,
@@ -122,11 +122,7 @@ const Connect = ({
               <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Authentication">
-              <PlatformHTTP.AuthField
-                path={formPath.auth}
-                rack={rack}
-                name={name || INITIAL_VALUES.name}
-              />
+              <PlatformHTTP.AuthField path={formPath.auth} rack={rack} name={name} />
             </Form.Section>
             <HealthCheckSection />
             <Form.Section title="Requests">
@@ -169,10 +165,14 @@ const Connect = ({
   );
 };
 
+const NETWORK_TITLE = "HTTP server";
+
+const HEADER = ["Device", "Connect", NETWORK_TITLE];
+
 export const NETWORK: PlatformDevice.Network = {
   key: Device.INTEGRATION_KEY,
   name: "HTTP",
-  title: "HTTP server",
+  title: NETWORK_TITLE,
   description: "Poll and send messages to an HTTP API.",
   icon: <Icon.Logo.HTTP />,
   make: Device.MAKE,
@@ -185,8 +185,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
   Device.INTEGRATION_KEY,
 );
-
-const HEADER = ["Device", "Connect", "HTTP server"];
 
 const NAME_INPUT_PROPS = {
   level: "h2",

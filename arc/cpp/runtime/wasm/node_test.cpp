@@ -127,6 +127,37 @@ wasm::Node open_node(
     );
 }
 
+/// @brief a program compiled from source, with its WASM module and state.
+struct Compiled {
+    program::Program mod;
+    std::shared_ptr<wasm::Module> wasm_mod;
+    std::shared_ptr<state::State> state;
+
+    Compiled(const synnax::Synnax &client, const std::string &source):
+        mod(testutil::compile_text(client, source)),
+        wasm_mod(ASSERT_NIL_P(wasm::Module::open({.program = mod}))),
+        state(stl::testutil::open_state(mod)) {}
+
+    /// @brief returns the node of the given type, and throws when the program has none.
+    [[nodiscard]] const ir::Node &node(const std::string &type) const {
+        const auto *n = find_node_by_type(this->mod, type);
+        if (n == nullptr) throw std::runtime_error("no node of type " + type);
+        return *n;
+    }
+
+    /// @brief returns the state of the node of the given type.
+    [[nodiscard]] state::Node node_state(const std::string &type) const {
+        return ASSERT_NIL_P(this->state->node(this->node(type).key));
+    }
+
+    /// @brief opens the node of ir, with the function named ir.type for the given
+    /// config inputs.
+    [[nodiscard]] wasm::Node
+    open(const ir::Node &ir, const types::Params &inputs = {}) const {
+        return open_node(this->mod, *this->wasm_mod, *this->state, ir, inputs);
+    }
+};
+
 /// @brief makes a context that records in changed the name of each output of ir that
 /// a node marks changed.
 node::Context
@@ -326,17 +357,11 @@ func double() {val f32} f32 {
 }
 )" + input_name + " -> double()";
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "double");
-    ASSERT_NE(func_node, nullptr);
-
-    const auto state = stl::testutil::open_state(mod);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("double");
 
     // Feed the upstream 'on' node so 'double' has an unconsumed input.
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state = p.node_state("on");
     write_output(
         on_node_state,
         x::telem::Series(std::vector{5.0f, 10.0f, 15.0f}),
@@ -345,7 +370,7 @@ func double() {val f32} f32 {
          3 * x::telem::MICROSECOND}
     );
 
-    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    auto node = p.open(func_node);
 
     auto ctx = make_context();
     int changes = 0;
@@ -393,20 +418,12 @@ func double() {val f32} f32 {
 )" + input_name + " -> double() -> " +
                                output_name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "double");
-    ASSERT_NE(func_node, nullptr);
-
-    const auto state = stl::testutil::open_state(mod);
-
-    // Find the 'on' node that reads from the input channel
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("double");
 
     // Get the 'on' node's state and set its outputs directly
     // This simulates what on.next() would do after reading from channels
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state = p.node_state("on");
 
     auto on_data = x::telem::Series(std::vector{5.0f, 10.0f, 15.0f});
     on_data.alignment = x::telem::Alignment(1, 0);
@@ -428,13 +445,13 @@ func double() {val f32} f32 {
     on_node_state.mark_fresh(0);
 
     // Now set up the double node
-    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("double"));
+    auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
+    auto func = ASSERT_NIL_P(p.wasm_mod->func("double"));
 
-    wasm::Node node(mod, *func_node, std::move(node_state), func, *wasm_mod);
+    wasm::Node node(p.mod, func_node, std::move(node_state), func, *p.wasm_mod);
 
     std::vector<std::string> changed_outputs;
-    auto ctx = recording_context(*func_node, changed_outputs);
+    auto ctx = recording_context(func_node, changed_outputs);
 
     bool done = false;
     ctx.mark_done = [&] { done = true; };
@@ -444,7 +461,7 @@ func double() {val f32} f32 {
     EXPECT_TRUE(done);
 
     // Verify the double node's output
-    auto double_node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto double_node_state = ASSERT_NIL_P(p.state->node(func_node.key));
     const auto &output = double_node_state.output(0);
     ASSERT_EQ(output->size(), 3);
     EXPECT_FLOAT_EQ(output->at<float>(0), 10.0f);
@@ -667,25 +684,17 @@ func divide_by_zero() {val i32} i32 {
 )" + input_name + " -> divide_by_zero() -> " +
                                output_name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "divide_by_zero");
-    ASSERT_NE(func_node, nullptr);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("divide_by_zero");
 
-    const auto state = stl::testutil::open_state(mod);
-
-    // Find the 'on' node and set its outputs
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state = p.node_state("on");
     write_output(
         on_node_state,
         x::telem::Series(static_cast<int32_t>(42)),
         {1 * x::telem::MICROSECOND}
     );
 
-    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    auto node = p.open(func_node);
 
     auto ctx = make_context();
     std::vector<x::errors::Error> reported_errors;
@@ -723,17 +732,10 @@ func reciprocal() {val i32} i32 {
 )" + input_ch.name + " -> reciprocal() -> " +
                                output_ch.name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "reciprocal");
-    ASSERT_NE(func_node, nullptr);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("reciprocal");
 
-    const auto state = stl::testutil::open_state(mod);
-
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state = p.node_state("on");
     write_output(
         on_node_state,
         x::telem::Series(std::vector<int32_t>{5, 0, 2}),
@@ -742,7 +744,7 @@ func reciprocal() {val i32} i32 {
          3 * x::telem::MICROSECOND}
     );
 
-    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    auto node = p.open(func_node);
 
     auto ctx = make_context();
     std::vector<x::errors::Error> reported_errors;
@@ -759,13 +761,13 @@ func reciprocal() {val i32} i32 {
     EXPECT_TRUE(reported_errors[0].matches(arc::runtime::errors::WASM_TRAP));
     EXPECT_EQ(
         reported_errors[0].data(),
-        "WASM execution failed in node " + func_node->key +
+        "WASM execution failed in node " + func_node.key +
             " over 3 samples: integer divide by zero"
     );
     EXPECT_EQ(changes, 0);
     EXPECT_FALSE(done);
 
-    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto result_state = ASSERT_NIL_P(p.state->node(func_node.key));
     EXPECT_EQ(result_state.output(0)->size(), 0);
 }
 
@@ -807,21 +809,13 @@ func passthrough() {val f32} f32 {
 )" + input_name + " -> passthrough() -> " +
                                output_name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "passthrough");
-    ASSERT_NE(func_node, nullptr);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("passthrough");
 
-    const auto state = stl::testutil::open_state(mod);
-
-    // Find the 'on' node and set its outputs
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state = p.node_state("on");
     write_output(on_node_state, x::telem::Series(42.0f), {1 * x::telem::MICROSECOND});
 
-    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    auto node = p.open(func_node);
 
     auto ctx = make_context();
     ASSERT_NIL(node.next(ctx));
@@ -842,20 +836,17 @@ func constant() i64 {
 }
 constant() -> )" + output_name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "constant");
-    ASSERT_NE(func_node, nullptr);
-    const auto state = stl::testutil::open_state(mod);
-    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("constant");
+    auto node = p.open(func_node);
 
     std::vector<std::string> changed_outputs;
-    auto ctx = recording_context(*func_node, changed_outputs);
+    auto ctx = recording_context(func_node, changed_outputs);
 
     ASSERT_NIL(node.next(ctx));
     EXPECT_EQ(changed_outputs.size(), 1);
 
-    auto output_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto output_state = ASSERT_NIL_P(p.state->node(func_node.key));
     const auto &output = output_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<int64_t>(0), 42);
@@ -959,35 +950,30 @@ func double() {val i64} i64 {
 )" + input_name + " -> double() -> " +
                                output_name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "double");
-    ASSERT_NE(func_node, nullptr);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("double");
 
-    const auto state = stl::testutil::open_state(mod);
+    const auto &on_node = p.node("on");
 
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(p.state->node(on_node.key));
     write_output(
         on_node_state,
         x::telem::Series(static_cast<int64_t>(5)),
         {1 * x::telem::MICROSECOND}
     );
 
-    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("double"));
+    auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
+    auto func = ASSERT_NIL_P(p.wasm_mod->func("double"));
 
-    wasm::Node node(mod, *func_node, std::move(node_state), func, *wasm_mod);
+    wasm::Node node(p.mod, func_node, std::move(node_state), func, *p.wasm_mod);
 
     std::vector<std::string> changed_outputs;
-    auto ctx = recording_context(*func_node, changed_outputs);
+    auto ctx = recording_context(func_node, changed_outputs);
 
     ASSERT_NIL(node.next(ctx));
     EXPECT_EQ(changed_outputs.size(), 1);
 
-    auto on_node_state2 = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state2 = ASSERT_NIL_P(p.state->node(on_node.key));
     write_output(
         on_node_state2,
         x::telem::Series(static_cast<int64_t>(10)),
@@ -1069,29 +1055,25 @@ func counter() i64 {
 }
 counter() -> )" + output_name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "counter");
-    ASSERT_NE(func_node, nullptr);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("counter");
 
-    const auto state = stl::testutil::open_state(mod);
+    auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
+    auto func = ASSERT_NIL_P(p.wasm_mod->func("counter"));
 
-    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("counter"));
-
-    arc::ir::Node non_expr_node = *func_node;
+    arc::ir::Node non_expr_node = func_node;
     non_expr_node.key = "expr_0";
 
-    wasm::Node node(mod, non_expr_node, std::move(node_state), func, *wasm_mod);
+    wasm::Node node(p.mod, non_expr_node, std::move(node_state), func, *p.wasm_mod);
 
     auto ctx = make_context();
 
     ASSERT_NIL(node.next(ctx));
-    auto s1 = ASSERT_NIL_P(state->node(func_node->key));
+    auto s1 = ASSERT_NIL_P(p.state->node(func_node.key));
     EXPECT_EQ(s1.output(0)->at<int64_t>(0), 42);
 
     ASSERT_NIL(node.next(ctx));
-    auto s2 = ASSERT_NIL_P(state->node(func_node->key));
+    auto s2 = ASSERT_NIL_P(p.state->node(func_node.key));
     EXPECT_EQ(s2.output(0)->at<int64_t>(0), 42);
 }
 
@@ -1113,31 +1095,23 @@ func add_config(x i32){y i32} i32 {
 )" + input_name + " -> add_config(x=10) -> " +
                                output_name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "add_config");
-    ASSERT_NE(func_node, nullptr);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("add_config");
 
-    const auto state = stl::testutil::open_state(mod);
-
-    // Find and set up the 'on' node that reads from the input channel
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state = p.node_state("on");
     write_output(
         on_node_state,
         x::telem::Series(std::vector<int32_t>{5}),
         {1 * x::telem::MICROSECOND}
     );
 
-    auto node = open_node(mod, *wasm_mod, *state, *func_node, func_node->inputs);
+    auto node = p.open(func_node, func_node.inputs);
 
     auto ctx = make_context();
     ASSERT_NIL(node.next(ctx));
 
     // Verify the output: config x=10 + input y=5 = 15
-    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto result_state = ASSERT_NIL_P(p.state->node(func_node.key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<int32_t>(0), 15);
@@ -1160,30 +1134,23 @@ func multi_config(a i32, b i32){c i32} i32 {
 )" + input_name + " -> multi_config(a=5, b=10) -> " +
                                output_name;
 
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "multi_config");
-    ASSERT_NE(func_node, nullptr);
+    const Compiled p(client, source);
+    const auto &func_node = p.node("multi_config");
 
-    const auto state = stl::testutil::open_state(mod);
-
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_node_state = p.node_state("on");
     write_output(
         on_node_state,
         x::telem::Series(std::vector<int32_t>{3}),
         {1 * x::telem::MICROSECOND}
     );
 
-    auto node = open_node(mod, *wasm_mod, *state, *func_node, func_node->inputs);
+    auto node = p.open(func_node, func_node.inputs);
 
     auto ctx = make_context();
     ASSERT_NIL(node.next(ctx));
 
     // Verify the output: a=5 + b=10 + c=3 = 18
-    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto result_state = ASSERT_NIL_P(p.state->node(func_node.key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<int32_t>(0), 18);
@@ -2897,26 +2864,21 @@ func split() {x i64} (high i64, low i64) {
 )" + input_ch.name +
                                " -> split() -> {high: " + high_ch.name +
                                ", low: " + low_ch.name + "}";
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "split");
-    ASSERT_NE(func_node, nullptr);
-    const auto state = stl::testutil::open_state(mod);
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("split", func_node->inputs));
+    const Compiled p(client, source);
+    const auto &func_node = p.node("split");
+    const auto on_state = p.node_state("on");
+    auto func = ASSERT_NIL_P(p.wasm_mod->func("split", func_node.inputs));
     wasm::Node node(
-        mod,
-        *func_node,
-        ASSERT_NIL_P(state->node(func_node->key)),
+        p.mod,
+        func_node,
+        ASSERT_NIL_P(p.state->node(func_node.key)),
         func,
-        *wasm_mod
+        *p.wasm_mod
     );
     size_t high = 0;
-    for (size_t i = 0; i < func_node->outputs.size(); i++)
-        if (func_node->outputs[i].name == "high") high = i;
-    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    for (size_t i = 0; i < func_node.outputs.size(); i++)
+        if (func_node.outputs[i].name == "high") high = i;
+    const auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
     auto ctx = make_context();
 
     write_output(on_state, x::telem::Series(int64_t{7}), {x::telem::SECOND});
@@ -2951,23 +2913,18 @@ func reciprocal() {x i64} i64 {
 }
 )" + input_ch.name + " -> reciprocal() -> " +
                                out_ch.name;
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "reciprocal");
-    ASSERT_NE(func_node, nullptr);
-    const auto state = stl::testutil::open_state(mod);
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("reciprocal"));
+    const Compiled p(client, source);
+    const auto &func_node = p.node("reciprocal");
+    const auto on_state = p.node_state("on");
+    auto func = ASSERT_NIL_P(p.wasm_mod->func("reciprocal"));
     wasm::Node node(
-        mod,
-        *func_node,
-        ASSERT_NIL_P(state->node(func_node->key)),
+        p.mod,
+        func_node,
+        ASSERT_NIL_P(p.state->node(func_node.key)),
         func,
-        *wasm_mod
+        *p.wasm_mod
     );
-    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    const auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
     auto ctx = make_context();
     std::vector<x::errors::Error> errors;
     ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
@@ -3004,24 +2961,19 @@ func reciprocal() {x i64} i64 {
 }
 )" + input_ch.name + " -> reciprocal() -> " +
                                out_ch.name;
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "reciprocal");
-    ASSERT_NE(func_node, nullptr);
-    const auto state = ASSERT_NIL_P(state::State::open(mod));
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("reciprocal"));
+    const Compiled p(client, source);
+    const auto &func_node = p.node("reciprocal");
+    const auto on_state = p.node_state("on");
+    auto func = ASSERT_NIL_P(p.wasm_mod->func("reciprocal"));
     ASSERT_NE(func.batch(), nullptr);
     wasm::Node node(
-        mod,
-        *func_node,
-        ASSERT_NIL_P(state->node(func_node->key)),
+        p.mod,
+        func_node,
+        ASSERT_NIL_P(p.state->node(func_node.key)),
         func,
-        *wasm_mod
+        *p.wasm_mod
     );
-    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    const auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
     auto ctx = make_context();
     std::vector<x::errors::Error> errors;
     ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
@@ -3128,29 +3080,24 @@ func split() {x i64} (high i64, low i64) {
 )" + input_ch.name +
                                " -> split() -> {high: " + high_ch.name +
                                ", low: " + low_ch.name + "}";
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "split");
-    ASSERT_NE(func_node, nullptr);
-    const auto state = ASSERT_NIL_P(state::State::open(mod));
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("split", func_node->inputs));
+    const Compiled p(client, source);
+    const auto &func_node = p.node("split");
+    const auto on_state = p.node_state("on");
+    auto func = ASSERT_NIL_P(p.wasm_mod->func("split", func_node.inputs));
     wasm::Node node(
-        mod,
-        *func_node,
-        ASSERT_NIL_P(state->node(func_node->key)),
+        p.mod,
+        func_node,
+        ASSERT_NIL_P(p.state->node(func_node.key)),
         func,
-        *wasm_mod
+        *p.wasm_mod
     );
     size_t high = 0;
     size_t low = 0;
-    for (size_t i = 0; i < func_node->outputs.size(); i++) {
-        if (func_node->outputs[i].name == "high") high = i;
-        if (func_node->outputs[i].name == "low") low = i;
+    for (size_t i = 0; i < func_node.outputs.size(); i++) {
+        if (func_node.outputs[i].name == "high") high = i;
+        if (func_node.outputs[i].name == "low") low = i;
     }
-    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    const auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
     auto ctx = make_context();
     std::vector<x::errors::Error> errors;
     ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };

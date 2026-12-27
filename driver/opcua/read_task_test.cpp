@@ -542,6 +542,15 @@ protected:
         auto p = x::json::Parser(task_cfg_json);
         return this->create_task<UnaryReadTaskSource>(ReadTaskConfig(ctx->client, p));
     }
+
+    /// @brief runs a task until it writes a frame, then stops it.
+    void run_until_write() {
+        const auto rt = create_task();
+        rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+        ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
+        rt->stop("stop_cmd", true);
+    }
 };
 
 /// @brief it should read multiple data types from OPC UA server.
@@ -1801,14 +1810,7 @@ TEST_F(TestReadTask, testEmptyFramesNotWrittenInUnaryMode) {
 TEST_F(TestReadTask, testMultipleChannelsWithMixedData) {
     // Test that the read task handles multiple channels with different data types
     // This exercises the loop in UnaryReadTaskSource::read that processes all channels
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Verify that we received data for multiple channels
     if (!mock_factory->writes->empty()) {
         const auto &fr = mock_factory->writes->at(0);
@@ -1819,14 +1821,7 @@ TEST_F(TestReadTask, testMultipleChannelsWithMixedData) {
 /// @brief it should read boolean channel data as UINT8.
 TEST_F(TestReadTask, testBooleanChannelDataHandling) {
     // Test that boolean channels are properly read and converted to UINT8
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->bool_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1835,14 +1830,7 @@ TEST_F(TestReadTask, testBooleanChannelDataHandling) {
 /// @brief it should read float channel data correctly.
 TEST_F(TestReadTask, testFloatChannelDataHandling) {
     // Test that float channels are properly read and written
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->float_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1851,14 +1839,7 @@ TEST_F(TestReadTask, testFloatChannelDataHandling) {
 /// @brief it should read double channel data correctly.
 TEST_F(TestReadTask, testDoubleChannelDataHandling) {
     // Test that double channels are properly read and written
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->double_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1867,14 +1848,7 @@ TEST_F(TestReadTask, testDoubleChannelDataHandling) {
 /// @brief it should read integer channel data with correct values.
 TEST_F(TestReadTask, testIntegerChannelDataHandling) {
     // Test that integer channels (int8, int16, int32, int64) are properly read
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Check all integer channel data and verify values
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->int8_channel.key));
@@ -1892,14 +1866,7 @@ TEST_F(TestReadTask, testIntegerChannelDataHandling) {
 /// @brief it should read unsigned integer channel data correctly.
 TEST_F(TestReadTask, testUnsignedIntegerChannelDataHandling) {
     // Test that unsigned integer channels (uint16, uint32, uint64) are properly read
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Check all unsigned integer channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->uint16_channel.key));

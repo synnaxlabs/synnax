@@ -1572,7 +1572,7 @@ var _ = Describe("Repair", func() {
 			fs = disk
 			damage()
 			m := &createImager{disk: disk}
-			fs = stepFS{FS: disk, m: m}
+			fs = afterSteps(disk, m.take)
 			m.armed.Store(true)
 			want := MustSucceed(repair(ctx, yes))
 			m.armed.Store(false)
@@ -4708,7 +4708,7 @@ var _ = Describe("Repair", func() {
 					fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
 				))
 				m := &createImager{disk: disk, crashes: crashes}
-				fs = stepFS{FS: disk, m: m}
+				fs = afterSteps(disk, m.take)
 				m.armed.Store(true)
 				want := MustSucceed(repair(ctx, yes))
 				m.armed.Store(false)

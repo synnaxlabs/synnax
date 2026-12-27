@@ -119,14 +119,25 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
+				m := move{
+					svc:      s,
+					tx:       tx,
+					ins:      ins,
+					d:        d,
+					bindings: bindings,
+					renames:  &renames,
+				}
 				if err = m.run(ctx); err != nil {
 					return err
 				}
 				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err = renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			if err = clearMissingServers(
 				ctx, tx, s.Servers, ins, func(c *ReadConfig) **server.Key {
@@ -151,6 +162,7 @@ type move struct {
 	d        device.Device
 	bindings map[server.Key][]binding
 	secrets  []secret.Key
+	renames  *device.Renames
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -245,8 +257,9 @@ func (m *move) moveUses(
 	return m.bind(ctx, next.Key)
 }
 
-// create creates next with auth. When next is not valid, it drops the device and the
-// secrets of the move, and returns false.
+// create creates next with auth, and gives the device the name that next gets. When
+// next is not valid, it drops the device and the secrets of the move, and returns
+// false.
 func (m *move) create(
 	ctx context.Context,
 	next *server.Server,
@@ -254,9 +267,11 @@ func (m *move) create(
 ) (bool, error) {
 	var err error
 	if next.Auth, err = m.auth(ctx, auth); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, next)
+		err = m.svc.Servers.NewWriter(m.tx).WithRenameIfTaken(true).Create(ctx, next)
 	}
 	if err == nil {
+		m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+		m.d.Name = next.Name
 		return true, nil
 	}
 	if !errors.Is(err, validate.ErrValidation) {
@@ -292,9 +307,12 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 	var notes []string
 	next.Timeout = defaultLegacyTimeout
 	if p.TimeoutMs != nil {
-		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
-		next.Timeout = min(max(ms, minTimeout), maxTimeout)
-		if next.Timeout != ms {
+		ms := min(
+			max(*p.TimeoutMs, float64(minTimeout/telem.Millisecond)),
+			float64(maxTimeout/telem.Millisecond),
+		)
+		next.Timeout = telem.TimeSpan(ms * float64(telem.Millisecond))
+		if ms != *p.TimeoutMs {
 			notes = append(notes, fmt.Sprintf(
 				"`timeout_ms` %s was out of range and is now %d.",
 				strconv.FormatFloat(*p.TimeoutMs, 'f', -1, 64),
