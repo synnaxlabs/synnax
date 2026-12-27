@@ -394,7 +394,7 @@ func (r *routine) goRun(f func(context.Context) error) {
 			// during the breaker wait or during a re-execution of f. An error that f
 			// returns is a failure, and stays.
 			if r.useBreaker && r.ctx.Err() != nil &&
-				(recovered || err == nil || isContextError(err)) {
+				(recovered || withoutContextErrors(err) == nil) {
 				err = r.ctx.Err()
 			}
 			err = r.runPostlude(err)

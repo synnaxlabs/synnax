@@ -366,6 +366,16 @@ var _ = Describe("Signal", func() {
 			Expect(closer.Close()).To(MatchError(errRoutineFailed))
 		})
 
+		It("Should keep a failure joined with the context error", func() {
+			ctx, cancel := signal.Isolated()
+			ctx.Go(func(ctx context.Context) error {
+				<-ctx.Done()
+				return errors.Join(ctx.Err(), errRoutineFailed)
+			}, signal.WithRetryOnPanic())
+			cancel()
+			Expect(ctx.Wait()).To(MatchError(errRoutineFailed))
+		})
+
 		It("Should report a restarted routine as running", func() {
 			var (
 				attempts atomic.Int32
