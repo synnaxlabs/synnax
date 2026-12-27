@@ -39,7 +39,7 @@ func (s *Service) readTree(files zip.Files) (Bundle, error) {
 }
 
 // importTree makes a new project from the tree of b, and stores a status that lists
-// each link that it left empty, and one that lists each shared item that this Core
+// each link that it left empty, and one that lists each global item that this Core
 // has with other contents.
 func (s *Service) importTree(
 	ctx context.Context,
@@ -105,25 +105,29 @@ func (s *Service) arcRack(
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
 	if len(made.Unmatched) > 0 {
-		description := "This Core has no match for the records below, so the links to " +
-			"them are empty. Set each one before you use it."
+		lines := make([]string, 0, len(made.Unmatched)+1)
+		lines = append(
+			lines,
+			"This Core has no match for the records below, so the links to them are "+
+				"empty. Set each one before you use it.",
+		)
 		for _, u := range made.Unmatched {
-			description += "\n" + unmatchedLine(u)
+			lines = append(lines, unmatchedLine(u))
 		}
 		out = append(out, status.Status[any]{
 			Name:        made.Project.Name,
 			Variant:     status.VariantError,
 			Message:     "Imported with empty links",
-			Description: description,
+			Description: strings.Join(lines, "\n"),
 		})
 	}
 	if len(made.Kept) > 0 {
 		out = append(out, status.Status[any]{
 			Name:    made.Project.Name,
 			Variant: status.VariantWarning,
-			Message: "Imported with the shared items of this Core",
+			Message: "Imported with the global items of this Core",
 			Description: "This Core has other contents for the files below. The " +
-				"project uses the items of this Core.\n- `" +
+				"project uses the global items of this Core.\n- `" +
 				strings.Join(made.Kept, "`\n- `") + "`",
 		})
 	}
