@@ -28,7 +28,7 @@ import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { join } from "@/framer/cache/join";
 import { points as cachePoints } from "@/framer/cache/points";
-import type { reader as cacheReader } from "@/framer/cache/reader";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { AccessDeniedError, UnsupportedError } from "@/index";
@@ -143,7 +143,7 @@ const createHarness = (core: SyntheticCore, { onRead }: HarnessProps = {}) => {
     const changed = await onRead?.(read, reads.length);
     return await readExact(core, changed ?? tr, keys, reduction);
   };
-  const ranges = new cachePoints.Reader({ readRemote, batchDebounce: DEBOUNCE });
+  const reduced = cacheReader.createReduced({ readRemote, batchDebounce: DEBOUNCE });
   const streamer = new cacheStreamer.Multiplexed({
     store,
     joins,
@@ -183,7 +183,7 @@ const createHarness = (core: SyntheticCore, { onRead }: HarnessProps = {}) => {
   const props: cachePoints.Props = {
     store,
     streamer,
-    ranges,
+    reduced,
     readLatest: async (keys, count, tr) => {
       latestReads++;
       return await core.readLatestTimed(keys, count, tr);
@@ -211,7 +211,7 @@ const createHarness = (core: SyntheticCore, { onRead }: HarnessProps = {}) => {
       open.forEach((p) => p.close());
       signals.close();
       await streamer.close();
-      ranges.close();
+      reduced.close();
       joins.close();
       store.close();
     },

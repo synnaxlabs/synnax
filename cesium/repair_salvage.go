@@ -10,9 +10,7 @@
 package cesium
 
 import (
-	"strconv"
-	"strings"
-
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -38,21 +36,20 @@ func (f *segmentFiles) keyOf(segment uint64) (ChannelKey, bool) {
 }
 
 func (f *segmentFiles) list() (map[uint64]ChannelKey, error) {
-	dirs, err := f.rp.keyDirs()
+	dirs, err := names.ListDirs(f.rp.fs)
 	if err != nil {
 		return nil, err
 	}
 	keys := make(map[uint64]ChannelKey)
 	twice := set.New[uint64]()
 	for _, key := range dirs {
-		infos, err := f.rp.fs.List(keyToDirName(key))
+		infos, err := f.rp.fs.List(names.Dir(key))
 		if err != nil {
 			return nil, err
 		}
 		for _, info := range infos {
-			hex, ok := strings.CutSuffix(info.Name(), ".seg")
-			id, err := strconv.ParseUint(hex, 16, 64)
-			if !ok || err != nil {
+			id, ok := names.ParseNumber(info.Name(), ".seg")
+			if !ok {
 				continue
 			}
 			if _, found := keys[id]; found {

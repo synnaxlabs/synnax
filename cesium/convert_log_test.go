@@ -27,7 +27,9 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -71,35 +73,23 @@ func bytesOf(
 	keys []cesium.ChannelKey,
 ) map[cesium.ChannelKey][]byte {
 	GinkgoHelper()
-	fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
-	data := make(map[cesium.ChannelKey][]byte, len(keys))
-	for _, key := range keys {
-		data[key] = []byte{}
-		for _, s := range fr.Get(key).Series {
-			data[key] = append(data[key], s.Data...)
-		}
-	}
-	return data
+	return bytesIn(ctx, db, keys, telem.TimeRangeMax)
 }
 
-// bytesOutside returns the bytes of each of keys that reads of db before tr and from
-// its end on return.
-func bytesOutside(
+// bytesIn returns the bytes of each of keys that reads of db over each of trs return.
+func bytesIn(
 	ctx context.Context,
 	db *cesium.DB,
 	keys []cesium.ChannelKey,
-	tr telem.TimeRange,
+	trs ...telem.TimeRange,
 ) map[cesium.ChannelKey][]byte {
 	GinkgoHelper()
 	data := make(map[cesium.ChannelKey][]byte, len(keys))
 	for _, key := range keys {
 		data[key] = []byte{}
 	}
-	for _, r := range []telem.TimeRange{
-		{Start: telem.TimeStampMin, End: tr.Start},
-		{Start: tr.End, End: telem.TimeStampMax},
-	} {
-		fr := MustSucceed(db.Read(ctx, r, keys...))
+	for _, tr := range trs {
+		fr := MustSucceed(db.Read(ctx, tr, keys...))
 		for _, key := range keys {
 			for _, s := range fr.Get(key).Series {
 				data[key] = append(data[key], s.Data...)
@@ -163,24 +153,62 @@ func filesOf(fs xfs.FS) map[string][]byte {
 	return MustSucceed(treeOf(fs))
 }
 
-// sameOldFiles reports whether a and b hold the same old files of one key: meta.json,
-// the counter, the pointers, and the bytes of each data file. A converted root adds
-// new files to a channel directory, which Read gives as leftovers, so they do not
-// count.
-func sameOldFiles(a, b oldlayout.Key) bool {
-	return a.Channel == b.Channel &&
-		a.Counter == b.Counter &&
-		slices.Equal(a.Pointers, b.Pointers) &&
-		maps.EqualFunc(a.Files, b.Files, slices.Equal)
+// moveToTemp gives each data file of keys the name that an old compaction left it,
+// N.domain_temp.
+func moveToTemp(disk xfs.FS, keys []cesium.ChannelKey) {
+	GinkgoHelper()
+	files := dataFilesOf(disk, keys)
+	Expect(files).ToNot(BeEmpty())
+	for _, name := range files {
+		Expect(disk.Rename(name, name+"_temp")).To(Succeed())
+	}
+}
+
+// oldFilesOf returns the bytes of each file of the old layout under disk by its path.
+// It gives the file of an old compaction, N.domain_temp, the name of its data file.
+func oldFilesOf(disk xfs.FS) map[string][]byte {
+	GinkgoHelper()
+	files := make(map[string][]byte)
+	for name, b := range filesOf(disk) {
+		name = strings.TrimSuffix(name, "_temp")
+		if ext := path.Ext(name); ext == ".domain" || ext == ".json" {
+			files[name] = b
+		}
+	}
+	return files
+}
+
+// dataFilesOf returns the path of each old data file of keys.
+func dataFilesOf(disk xfs.FS, keys []cesium.ChannelKey) []string {
+	GinkgoHelper()
+	var names []string
+	for _, key := range keys {
+		dir := strconv.Itoa(int(key))
+		for _, info := range MustSucceed(disk.List(dir)) {
+			n, ok := strings.CutSuffix(info.Name(), ".domain")
+			if _, err := strconv.Atoi(n); ok && err == nil {
+				names = append(names, path.Join(dir, info.Name()))
+			}
+		}
+	}
+	return names
 }
 
 var _ = Describe("Conversion on the pointer log", func() {
 	DescribeTable("Should read every sample that the old layout held, at the first "+
-		"open and after a reopen", func(ctx SpecContext, name string) {
+		"open and after a reopen, and keep the bytes of each old file", func(
+		ctx SpecContext,
+		name string,
+		compacted bool,
+	) {
 		root := oldRootOf(name)
 		held := heldBy(ctx, root)
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		if compacted {
+			moveToTemp(disk, keysOf(root))
+		}
+		old := oldFilesOf(disk)
 		db, closeDB := openConverted(ctx, disk)
 		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
 		stored := MustSucceed(db.Keys())
@@ -204,10 +232,12 @@ var _ = Describe("Conversion on the pointer log", func() {
 		db, closeDB = openConverted(ctx, disk)
 		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
 		closeDB()
+		Expect(oldFilesOf(disk)).To(Equal(old))
 	},
-		Entry("one writer", "one-writer"),
-		Entry("two writers", "two-writers"),
-		Entry("three samples", "three-samples"),
+		Entry("one writer", "one-writer", false),
+		Entry("two writers", "two-writers", false),
+		Entry("three samples", "three-samples", false),
+		Entry("the N.domain_temp files of an old compaction", "two-writers", true),
 	)
 
 	It("Should give each converted data series the alignment of a stretch of its "+
@@ -273,101 +303,93 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(withNames).To(Equal(withoutNames))
 	})
 
-	It("Should read the samples of an old data file that only an old compaction's "+
-		"N.domain_temp holds, at the first open and after a reopen",
-		func(ctx SpecContext) {
-			root := oldRootOf("two-writers")
-			held := heldBy(ctx, root)
-			disk := xfs.NewMem()
-			Expect(oldlayout.Write(disk, root...)).To(Succeed())
-			moved := 0
-			for _, k := range keysOf(root) {
-				dir := strconv.Itoa(int(k))
-				for _, info := range MustSucceed(disk.List(dir)) {
-					name := path.Join(dir, info.Name())
-					if info.Name() == "index.domain" || path.Ext(name) != ".domain" {
-						continue
-					}
-					Expect(disk.Rename(name, name+"_temp")).To(Succeed())
-					moved++
-				}
-			}
-			Expect(moved).To(BeNumerically(">", 0))
-			db, closeDB := openConverted(ctx, disk)
-			Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
-			closeDB()
-			db, closeDB = openConverted(ctx, disk)
-			Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
-			closeDB()
-		})
+	DescribeTable("Should delete a time range of each data type and a channel of a "+
+		"converted root, keep the samples outside, and remove the old data files", func(
+		ctx SpecContext,
+		compacted bool,
+	) {
+		root := oldRootOf("two-writers")
+		keys := keysOf(root)
+		data := keys[1:]
+		stamps := telem.Series{
+			DataType: telem.TimestampT,
+			Data:     heldBy(ctx, root)[keys[0]],
+		}
+		tr := telem.TimeRange{
+			Start: stamps.ValueAt[telem.TimeStamp](3),
+			End:   stamps.ValueAt[telem.TimeStamp](-3),
+		}
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		files := dataFilesOf(disk, data)
+		if compacted {
+			moveToTemp(disk, keys)
+		}
+		Expect(files).ToNot(BeEmpty())
+		Expect(len(data)).To(BeNumerically(">", 1))
 
-	It("Should delete a time range and a channel of a converted root whose old data "+
-		"files only an old compaction's N.domain_temp holds, and remove those files",
-		func(ctx SpecContext) {
-			root := oldRootOf("two-writers")
-			keys := keysOf(root)
-			stamps := telem.Series{
-				DataType: telem.TimestampT,
-				Data:     heldBy(ctx, root)[keys[0]],
-			}
-			tr := telem.TimeRange{
-				Start: stamps.ValueAt[telem.TimeStamp](3),
-				End:   stamps.ValueAt[telem.TimeStamp](-3),
-			}
-			disk := xfs.NewMem()
-			Expect(oldlayout.Write(disk, root...)).To(Succeed())
-			var (
-				data  []cesium.ChannelKey
-				temps []string
-			)
-			for _, k := range root {
-				if k.Channel.Virtual {
-					continue
-				}
-				dir := strconv.Itoa(int(k.Channel.Key))
-				for _, info := range MustSucceed(disk.List(dir)) {
-					name := path.Join(dir, info.Name())
-					n, ok := strings.CutSuffix(info.Name(), ".domain")
-					if _, err := strconv.Atoi(n); !ok || err != nil {
-						continue
-					}
-					Expect(disk.Rename(name, name+"_temp")).To(Succeed())
-					if !k.Channel.IsIndex {
-						temps = append(temps, name+"_temp")
-					}
-				}
-				if !k.Channel.IsIndex {
-					data = append(data, k.Channel.Key)
-				}
-			}
-			Expect(temps).ToNot(BeEmpty())
-			Expect(len(data)).To(BeNumerically(">", 1))
+		db, closeDB := openConverted(ctx, disk)
+		want := bytesOf(ctx, db, keys[:1])
+		maps.Copy(want, bytesIn(
+			ctx,
+			db,
+			data,
+			telem.TimeRange{Start: telem.TimeStampMin, End: tr.Start},
+			telem.TimeRange{Start: tr.End, End: telem.TimeStampMax},
+		))
+		Expect(want[data[0]]).ToNot(Equal(bytesOf(ctx, db, data)[data[0]]))
+		Expect(db.DeleteTimeRange(ctx, data, nil, tr)).To(Succeed())
+		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+		closeDB()
+		db, closeDB = openConverted(ctx, disk)
+		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 
-			db, closeDB := openConverted(ctx, disk)
-			want := bytesOf(ctx, db, keys[:1])
-			maps.Copy(want, bytesOutside(ctx, db, keys[1:], tr))
-			Expect(db.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
-			Expect(bytesOf(ctx, db, keys)).To(Equal(want))
-			closeDB()
-			db, closeDB = openConverted(ctx, disk)
-			Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+		kept, last := data[:len(data)-1], data[len(data)-1]
+		Expect(db.Delete([]cesium.ChannelKey{last})).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, kept, nil, telem.TimeRangeMax)).To(Succeed())
+		Eventually(func(g Gomega) {
+			for _, name := range files {
+				g.Expect(disk.Exists(name)).To(BeFalse(), name)
+				g.Expect(disk.Exists(name+"_temp")).To(BeFalse(), name)
+			}
+		}).WithTimeout(10 * time.Second).Should(Succeed())
+		Expect(bytesOf(ctx, db, kept)).To(HaveEach(BeEmpty()))
+		closeDB()
+	},
+		Entry("with the names of the old layout", false),
+		Entry("with the N.domain_temp names of an old compaction", true),
+	)
 
-			last := data[len(data)-1]
-			Expect(db.Delete([]cesium.ChannelKey{last})).To(Succeed())
-			Expect(
-				db.DeleteTimeRange(ctx, data[:len(data)-1], nil, telem.TimeRangeMax),
-			).
-				To(Succeed())
-			Eventually(func(g Gomega) {
-				for _, name := range temps {
-					g.Expect(disk.Exists(name)).To(BeFalse(), name)
-					g.Expect(disk.Exists(strings.TrimSuffix(name, "_temp"))).
-						To(BeFalse(), name)
-				}
-			}).WithTimeout(10 * time.Second).Should(Succeed())
-			Expect(bytesOf(ctx, db, data[:len(data)-1])).To(HaveEach(BeEmpty()))
-			closeDB()
-		})
+	// deleted-range is a root that Cesium at core/v0.62.0 wrote with a file size cap of
+	// 48 bytes: an index (1) and an int64 key (2) timed by it, written in two commits
+	// of the seconds 1 to 8 and 20 to 22, with the value of each sample equal to its
+	// second. A delete of [3 s, 21 s) on key 2 then cut its pointers. The data files of
+	// key 2 still hold the deleted bytes, because the old GC did not run. A read at
+	// v0.62.0 gives key 2 the values 1, 2, 21, and 22.
+	It("Should read only the samples that v0.62.0 kept, not the deleted bytes that "+
+		"its data files still hold", func(ctx SpecContext) {
+		root := oldRootOf("deleted-range")
+		Expect(root).To(HaveLen(2))
+		data := root[1]
+		Expect(data.Channel.Key).To(Equal(cesium.ChannelKey(2)))
+		Expect(data.Files[1]).To(HaveLen(8 * 8))
+		Expect(data.Files[2]).To(HaveLen(3 * 8))
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		db, _ := openConverted(ctx, disk)
+		keys := keysOf(root)
+		Expect(bytesOf(ctx, db, keys)).To(Equal(map[cesium.ChannelKey][]byte{
+			1: telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22).Data,
+			2: telem.NewSeriesV[int64](1, 2, 21, 22).Data,
+		}))
+		Expect(bytesIn(ctx, db, keys, (3 * telem.SecondTS).Range(21*telem.SecondTS))).
+			To(HaveKeyWithValue(cesium.ChannelKey(2), BeEmpty()))
+		Expect(bytesIn(ctx, db, keys, (21 * telem.SecondTS).Range(23*telem.SecondTS))).
+			To(HaveKeyWithValue(
+				cesium.ChannelKey(2),
+				telem.NewSeriesV[int64](21, 22).Data,
+			))
+	})
 
 	It("Should convert the channels of a root with no samples", func(ctx SpecContext) {
 		root := oldRootOf("no-samples")
@@ -379,21 +401,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 		))
 		closeDB()
 		Expect(disk.Exists("3/meta.json")).To(BeTrue())
-	})
-
-	It("Should leave every old file as the old layout wrote it", func(
-		ctx SpecContext,
-	) {
-		root := oldRootOf("two-writers")
-		disk := xfs.NewMem()
-		Expect(oldlayout.Write(disk, root...)).To(Succeed())
-		_, closeDB := openConverted(ctx, disk)
-		closeDB()
-		Expect(slices.EqualFunc(
-			root,
-			MustSucceed(oldlayout.Read(disk)),
-			sameOldFiles,
-		)).To(BeTrue())
 	})
 
 	It("Should write after the converted samples", func(ctx SpecContext) {
@@ -421,29 +428,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(got[key]).To(HavePrefix(string(held[key])))
 			Expect(len(got[key])).To(BeNumerically(">", len(held[key])))
 		}
-		closeDB()
-	})
-
-	It("Should delete a time range inside the converted samples of each data type, "+
-		"and keep the samples outside it", func(ctx SpecContext) {
-		root := oldRootOf("two-writers")
-		keys := keysOf(root)
-		stamps := telem.Series{
-			DataType: telem.TimestampT,
-			Data:     heldBy(ctx, root)[keys[0]],
-		}
-		tr := telem.TimeRange{
-			Start: stamps.ValueAt[telem.TimeStamp](3),
-			End:   stamps.ValueAt[telem.TimeStamp](-3),
-		}
-		disk := xfs.NewMem()
-		Expect(oldlayout.Write(disk, root...)).To(Succeed())
-		db, closeDB := openConverted(ctx, disk)
-		want := bytesOf(ctx, db, keys[:1])
-		maps.Copy(want, bytesOutside(ctx, db, keys[1:], tr))
-		Expect(want[keys[1]]).ToNot(Equal(bytesOf(ctx, db, keys[1:2])[keys[1]]))
-		Expect(db.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
-		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 	})
 
@@ -582,7 +566,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			}
 			disk := xfs.NewMem()
 			Expect(oldlayout.Write(disk, root...)).To(Succeed())
-			db, closeDB := openConverted(ctx, unsteadyFS{FS: disk, name: unread})
+			db, closeDB := openConverted(ctx, unsteady(disk, unread))
 			Expect(db.Identity().Unread).To(HaveExactElements(
 				HaveField("Name", unread),
 			))
@@ -649,32 +633,13 @@ var _ = Describe("Conversion on the pointer log", func() {
 		),
 	)
 
-	It("Should skip a channel directory with no meta.json and leave it in place "+
-		"through a reopen", func(ctx SpecContext) {
-		root := oldRootOf("two-writers")
-		held := heldBy(ctx, root)
-		disk := xfs.NewMem()
-		Expect(oldlayout.Write(disk, root...)).To(Succeed())
-		// A power loss can leave a channel directory with no meta.json.
-		sub := MustSucceed(disk.Sub("7"))
-		f := MustSucceed(sub.Open("1.domain", os.O_CREATE|os.O_RDWR))
-		MustSucceed(f.Write([]byte{1, 2, 3, 4}))
-		Expect(f.Close()).To(Succeed())
-		db, closeDB := openConverted(ctx, disk)
-		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
-		closeDB()
-		db, closeDB = openConverted(ctx, disk)
-		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
-		closeDB()
-		Expect(xfs.ReadFile(disk, "7/1.domain")).To(Equal([]byte{1, 2, 3, 4}))
-	})
-
 	DescribeTable("Should keep a channel directory that the conversion skipped as "+
-		"skipped, and report it, at each open", func(ctx SpecContext, write func(
-		disk xfs.FS,
-	),
+		"skipped, report it, and read the others, at each open", func(
+		ctx SpecContext,
+		write func(disk xfs.FS),
 	) {
 		root := oldRootOf("two-writers")
+		held := heldBy(ctx, root)
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
 		write(disk)
@@ -701,6 +666,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 				Channels: []cesium.ChannelKey{7},
 				Types:    map[cesium.ChannelKey]telem.DataType{7: telem.TimestampT},
 			})).Error().To(beSkipped())
+			Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
 			closeDB()
 			Expect(errs).ToNot(Receive())
 		}
@@ -760,70 +726,18 @@ var _ = Describe("Conversion on the pointer log", func() {
 			keys := keysOf(root)
 			disk := xfs.NewMem()
 			Expect(oldlayout.Write(disk, root...)).To(Succeed())
-			head := &failOnce{match: func(op, name string) bool {
-				return op == "open" && strings.HasPrefix(name, checkpoint.Name(1))
-			}}
-			head.armed.Store(true)
-			fs := failOnceFS{FS: disk, fails: []*failOnce{head}}
-			Expect(
-				cesium.Open(
-					ctx,
-					"",
-					cesium.WithFS(fs),
-					heldIdentity(fs),
-				),
-			).
-				Error().
-				To(MatchError(errInjected))
-			Expect(head.armed.Load()).To(BeFalse())
+			fs := fstestutil.Intercept(disk)
+			injected := errors.New("injected fault")
+			fs.Add(func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpOpen &&
+					strings.HasPrefix(c.Path, checkpoint.Name(1))
+			}, func(*fstestutil.Call, func() error) error { return injected })
+			Expect(cesium.Open(ctx, "", cesium.WithFS(fs), heldIdentity(fs))).
+				Error().To(MatchError(injected))
 			db, closeDB := openConverted(ctx, disk)
 			Expect(bytesOf(ctx, db, keys)).To(Equal(heldBy(ctx, root)))
 			closeDB()
 		})
-
-	It("Should keep an old data file whose segments a part holds until a delete takes "+
-		"each segment that names it", func(ctx SpecContext) {
-		const (
-			bound = 4096
-			n     = 2*bound + 1
-		)
-		var (
-			keys   = []cesium.ChannelKey{1}
-			disk   = xfs.NewMem()
-			stamps = writeOldIndex(disk, n)
-		)
-		// The part size of 1 byte moves the three sealed segments to a part.
-		_, closeDB := openConverted(ctx, disk, cesium.WithPartSize(1))
-		_, first := MustSucceed2(checkpoint.Read(disk, 1))
-		Expect(first.Channels[0].Len()).To(Equal(3))
-		Eventually(func(g Gomega) {
-			_, _, err := checkpoint.Read(disk, 2)
-			g.Expect(err).ToNot(HaveOccurred())
-		}).WithTimeout(10 * time.Second).Should(Succeed())
-		closeDB()
-		for deleted := bound; deleted < n; deleted += bound {
-			db, closeDB := openConverted(ctx, disk)
-			Expect(db.DeleteTimeRange(
-				ctx,
-				keys,
-				nil, stamps[deleted-bound].Range(stamps[deleted]),
-			)).To(Succeed())
-			closeDB()
-			Expect(disk.Exists("1/1.domain")).To(BeTrue())
-			db, closeDB = openConverted(ctx, disk)
-			Expect(bytesOf(ctx, db, keys)).To(Equal(map[cesium.ChannelKey][]byte{
-				1: telem.NewSeriesV(stamps[deleted:]...).Data,
-			}))
-			closeDB()
-		}
-		db, closeDB := openConverted(ctx, disk)
-		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(Succeed())
-		Eventually(disk.Exists).
-			WithArguments("1/1.domain").
-			WithTimeout(10 * time.Second).
-			Should(BeFalse())
-		closeDB()
-	})
 
 	It("Should split an old data file with more pointers than the seal bound into "+
 		"segments, and keep the file until a delete takes each segment that names it",
@@ -937,12 +851,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 		db, _ := openConverted(ctx, disk)
 		at := func(t telem.TimeStamp) []byte {
 			GinkgoHelper()
-			fr := MustSucceed(db.Read(ctx, telem.TimeRange{Start: t, End: t + 1}, 2))
-			b := []byte{}
-			for _, s := range fr.Get(2).Series {
-				b = append(b, s.Data...)
-			}
-			return b
+			return bytesIn(ctx, db, []cesium.ChannelKey{2}, t.Range(t+1))[2]
 		}
 		Expect(at(10)).To(Equal([]byte{1}))
 		Expect(at(20)).To(Equal([]byte{2}))

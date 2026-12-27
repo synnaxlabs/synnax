@@ -340,27 +340,13 @@ func (c cutover) moveDevice(
 	if err = next.Validate(); err != nil {
 		return c.drop(ctx, d, err.Error())
 	}
-	var found []device.Device
-	if err := c.svc.Devices.NewRetrieve().
-		Where(sameHardware(next)).
-		Entries(&found).
-		Exec(ctx, c.tx); err != nil {
+	w := c.svc.Devices.NewWriter(c.tx)
+	taken, err := c.replaceFound(ctx, w, &next)
+	if err != nil {
 		return err
 	}
-	w := c.svc.Devices.NewWriter(c.tx)
-	if len(found) > 0 {
-		if c.moved.Contains(found[0].Key) {
-			return c.drop(ctx, d, sharedResourceName)
-		}
-		if found[0].Hardware != nil {
-			next.Hardware = found[0].Hardware
-		}
-		if found[0].Alias != "" {
-			next.Alias = found[0].Alias
-		}
-		if err := w.Delete(ctx, found[0].Key); err != nil {
-			return err
-		}
+	if taken {
+		return c.drop(ctx, d, sharedResourceName)
 	}
 	holder := next.Rack.ResourceID()
 	if next.Chassis != nil {
@@ -382,6 +368,35 @@ func (c cutover) moveDevice(
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
+}
+
+// replaceFound deletes the stored device with the hardware of next, if there is one,
+// and gives next its hardware and alias.
+func (c cutover) replaceFound(
+	ctx context.Context,
+	w device.Writer,
+	next *device.Device,
+) (taken bool, err error) {
+	var found []device.Device
+	if err = c.svc.Devices.NewRetrieve().
+		Where(sameHardware(*next)).
+		Entries(&found).
+		Exec(ctx, c.tx); err != nil {
+		return false, err
+	}
+	if len(found) == 0 {
+		return false, nil
+	}
+	if c.moved.Contains(found[0].Key) {
+		return true, nil
+	}
+	if found[0].Hardware != nil {
+		next.Hardware = found[0].Hardware
+	}
+	if found[0].Alias != "" {
+		next.Alias = found[0].Alias
+	}
+	return false, w.Delete(ctx, found[0].Key)
 }
 
 // sameHardware matches typed devices with the serial of d. Simulated hardware has no

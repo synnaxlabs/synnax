@@ -119,7 +119,7 @@ const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
 
 /** The shape dimensions shared by one or more selected symbols. */
 export const DimensionFields = ({ configs, onChange, reach }: Props): ReactElement => {
-  const tubesOf = Handle.useTubes();
+  const tubesOf = Handle.useAllTubes();
   const sections = Map.groupBy(measurementsOf(configs, tubesOf), (t) => t.section);
   return (
     <>

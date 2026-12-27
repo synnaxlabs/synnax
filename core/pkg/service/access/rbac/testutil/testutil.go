@@ -132,7 +132,9 @@ func Grant(
 			Objects: objects,
 			Actions: actions,
 		}
-		return rbacSvc.Policy.NewWriter(tx, false).Create(ctx, &p)
+		return rbacSvc.Policy.NewWriter(tx, false).
+			WithRenameIfTaken(true).
+			Create(ctx, &p)
 	})
 	if err != nil {
 		return policy.Policy{}, err

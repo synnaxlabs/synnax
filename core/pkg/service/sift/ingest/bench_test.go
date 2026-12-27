@@ -155,7 +155,7 @@ func (e benchEnv) writeClocks(
 		ControlSubject: testSubject,
 	}))
 	for i, key := range keys {
-		clock := w.Clocks[key]
+		clock := w.Clocks()[key]
 		first := start + telem.TimeStamp(i)*telem.NanosecondTS
 		fr := benchFrame(channel.Keys{clock, key}, first, count)
 		for j, s := range fr.RawSeries() {

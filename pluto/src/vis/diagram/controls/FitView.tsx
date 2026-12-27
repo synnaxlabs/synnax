@@ -21,16 +21,13 @@ const FIT_VIEW_BINDING = BaseViewport.bindingOf(
   BaseViewport.ZOOM_GESTURES.zoomReset[0],
 );
 
-export interface FitViewProps extends Omit<
-  Button.ToggleProps,
-  "children" | "onChange" | "value"
-> {}
+export interface FitViewProps extends Omit<Button.ButtonProps, "children"> {}
 
 export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
   const fitView = View.useFit();
-  const { fitViewOnResize, setFitViewOnResize, fitViewOptions } = useContext();
+  const { fitViewOptions } = useContext();
   return (
-    <Button.Toggle
+    <Button.Button
       onClick={(e) => {
         fitView(fitViewOptions);
         onClick?.(e);
@@ -40,11 +37,9 @@ export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
       tooltipLocation={location.BOTTOM_LEFT}
       size="small"
       {...rest}
-      value={fitViewOnResize}
-      onChange={setFitViewOnResize}
     >
       <Icon.Expand />
-    </Button.Toggle>
+    </Button.Button>
   );
 };
 

@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import { useEffect, useSyncExternalStore } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
@@ -31,20 +29,11 @@ export interface UseReturn {
  * use draws the latest value of a string source into a box on the canvas. The worker
  * draws each sample, so a sample never re-renders the calling component.
  */
-export const use = ({ aetherKey, ...rest }: UseProps): UseReturn => {
-  const memoProps = useMemoDeepEqual(rest);
-  const { setState, subscribe, getSnapshot } = Aether.useLifecycle({
+export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
+  Aether.useControlled({
     aetherKey,
     type: stringValue.StringValue.TYPE,
     schema: stringValue.stateZ,
-    initialState: memoProps,
-  });
-  useEffect(
-    () => setState((state) => ({ ...state, ...memoProps })),
-    [memoProps, setState],
-  );
-  // Selects only the two booleans, so a state push re-renders only on a transition.
-  const stale = useSyncExternalStore(subscribe, () => getSnapshot().stale);
-  const received = useSyncExternalStore(subscribe, () => getSnapshot().received);
-  return { stale, received };
-};
+    props,
+    select: ({ stale, received }) => ({ stale, received }),
+  }).reported;

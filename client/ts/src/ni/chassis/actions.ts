@@ -28,6 +28,7 @@ const documentZ = z.object({
   resourceName: z.string(),
   model: z.string(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Chassis>, action: patch.Action): HandlerResult =>

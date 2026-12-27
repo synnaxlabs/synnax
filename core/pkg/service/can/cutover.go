@@ -10,6 +10,7 @@
 package can
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"uuid"
@@ -159,10 +160,7 @@ func newBus(key canbus.Key, d device.Device, p legacyProperties) canbus.Bus {
 		ListenOnly: p.ListenOnly,
 	}
 	if p.FD != nil {
-		next.Fd = &canbus.FD{DataBitrate: p.FD.DataBitrate}
-		if next.Fd.DataBitrate == 0 {
-			next.Fd.DataBitrate = defaultDataBitrate
-		}
+		next.Fd = &canbus.FD{DataBitrate: cmp.Or(p.FD.DataBitrate, defaultDataBitrate)}
 	}
 	if len(p.Read) > 0 {
 		next.Reads = make(map[string]canbus.ReadChannels, len(p.Read))

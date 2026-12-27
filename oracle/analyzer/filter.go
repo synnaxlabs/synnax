@@ -633,17 +633,21 @@ func includeFields(records []resolution.Field) []resolution.Field {
 	return fields
 }
 
-// addRequestOptions appends to request a bool option, false by default, for the name
-// and doc of each @request of where. It reports false when an option is malformed or
-// takes the name of another retrieve option.
+// addRequestOptions appends to request an option for each @request of where: an
+// optional field of the type that the expression names, or a bool that is false by
+// default when it names none. It reports false when an option is malformed, names an
+// unknown type, or takes the name of another retrieve option.
 func addRequestOptions(
 	c *analysisCtx, where resolution.Type, request []resolution.Field,
 ) ([]resolution.Field, bool) {
 	for _, expr := range where.Domains["request"].Expressions {
-		if len(expr.Values) != 1 || expr.Values[0].Kind != resolution.ValueKindString {
+		typed := len(expr.Values) == 2 &&
+			expr.Values[0].Kind == resolution.ValueKindIdent
+		doc := lo.LastOrEmpty(expr.Values)
+		if doc.Kind != resolution.ValueKindString || (len(expr.Values) != 1 && !typed) {
 			c.report(diagnostics.Errorf(
 				filterDef(where),
-				"filter %s: @request %s takes one doc string",
+				"filter %s: @request %s takes an optional type and one doc string",
 				where.Name,
 				expr.Name,
 			))
@@ -661,12 +665,28 @@ func addRequestOptions(
 			))
 			return nil, false
 		}
-		request = append(request, defaultField(
-			name,
-			resolution.TypeRef{Name: "bool"},
-			expr.Values[0].StringValue,
-			resolution.ExpressionValue{Kind: resolution.ValueKindBool},
-		))
+		if !typed {
+			request = append(request, defaultField(
+				name,
+				resolution.TypeRef{Name: "bool"},
+				doc.StringValue,
+				resolution.ExpressionValue{Kind: resolution.ValueKindBool},
+			))
+			continue
+		}
+		ref := resolution.TypeRef{Name: expr.Values[0].IdentValue}
+		resolveTypeRef(c, &where, &ref)
+		if _, ok := c.table.Get(ref.Name); !ok {
+			c.report(diagnostics.Errorf(
+				filterDef(where),
+				"filter %s: @request %s names the unknown type %s",
+				where.Name,
+				expr.Name,
+				expr.Values[0].IdentValue,
+			))
+			return nil, false
+		}
+		request = append(request, optionalField(name, ref, doc.StringValue))
 	}
 	return request, true
 }

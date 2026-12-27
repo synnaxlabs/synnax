@@ -83,8 +83,7 @@ var _ = Describe("Backlog writer", func() {
 	// storageCause returns the refusal of a channel with its secondary causes.
 	storageCause := func(err error) string {
 		GinkgoHelper()
-		chErr, ok := errors.AsType[channel.Error](err)
-		Expect(ok).To(BeTrue())
+		chErr := MustBeOK(errors.AsType[channel.Error](err))
 		return fmt.Sprintf("%+v", chErr.Err)
 	}
 
@@ -135,6 +134,39 @@ var _ = Describe("Backlog writer", func() {
 			}
 		}
 		Expect(streamed).To(Equal([]int64{20, 21, 22}))
+	})
+
+	It("Should let a persist only writer of a task write its outage between two live "+
+		"writers of the task with no start", func(ctx SpecContext) {
+		// A writer with no start opens at the time of the clock.
+		base := telem.Now()/telem.SecondTS - 100
+		store := func(cfg writer.Config, seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			w := MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(w.Write(samples(w, seconds...))).To(BeTrue())
+			commit(w)
+			Expect(w.Close()).To(Succeed())
+		}
+		store(config(0, writer.ModePersistStream), base+10, base+40)
+		store(config(0, writer.ModePersistStream), base+70)
+		store(
+			config((base+50)*telem.SecondTS, writer.ModePersistOnly),
+			base+50,
+			base+60,
+		)
+		fr := MustSucceed(db.Read(
+			ctx,
+			telem.TimeRangeMax,
+			cesium.ChannelKey(data),
+		))
+		var stored []int64
+		for s := range fr.Series() {
+			stored = append(stored, s.Unmarshal[int64]()...)
+		}
+		first := int64(base)
+		Expect(stored).To(Equal(
+			[]int64{first + 10, first + 40, first + 50, first + 60, first + 70},
+		))
 	})
 
 	It("Should refuse a backlog commit that reaches the live writer's time range as "+

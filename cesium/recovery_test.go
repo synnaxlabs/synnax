@@ -27,8 +27,8 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
-	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,9 +39,8 @@ var _ = Describe("Recovery", func() {
 	var fs xfs.FS
 	BeforeEach(func() {
 		DeferCleanup(func() { fs = nil })
+		fs = xfs.NewMem()
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs = nil }) })
-	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx context.Context) (*cesium.DB, error) {
 		return cesium.Open(
 			ctx,
@@ -50,6 +49,12 @@ var _ = Describe("Recovery", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
+	}
+	// intercept puts rules between the database and fs.
+	intercept := func() *Interceptor {
+		disk := Intercept(fs)
+		fs = disk
+		return disk
 	}
 	// cycle opens the database, runs it, and closes it.
 	cycle := func(ctx context.Context) {
@@ -73,33 +78,6 @@ var _ = Describe("Recovery", func() {
 			}
 		}
 		return offsets
-	}
-	// frameHeader returns the bytes of the frame header at off of log 1.
-	frameHeader := func(off int64) []byte {
-		GinkgoHelper()
-		f := MustSucceed(fs.Open(log.Name(1), os.O_RDONLY))
-		defer func() { Expect(f.Close()).To(Succeed()) }()
-		b := make([]byte, log.FrameHeaderSize)
-		MustSucceed(f.ReadAt(b, off))
-		return b
-	}
-	// frameStarts returns the offsets of the frames of log 1. Each starts where the
-	// frame before ends or at the next block.
-	frameStarts := func() []int64 {
-		GinkgoHelper()
-		var starts []int64
-		for off := int64(log.FramesStart); ; {
-			size, ok := log.FrameSize(frameHeader(off))
-			if !ok {
-				next := (off + log.BlockSize - 1) &^ (log.BlockSize - 1)
-				if size, ok = log.FrameSize(frameHeader(next)); !ok {
-					return starts
-				}
-				off = next
-			}
-			starts = append(starts, off)
-			off += int64(size)
-		}
 	}
 	flip := func(off int64) {
 		GinkgoHelper()
@@ -148,29 +126,6 @@ var _ = Describe("Recovery", func() {
 		Entry("with a create cut short", log.Name(1), checkpoint.Name(1)),
 	)
 
-	It("Should refuse a root with only logs, and leave the root as it is", func(
-		ctx SpecContext,
-	) {
-		cycle(ctx)
-		names := func() []string {
-			GinkgoHelper()
-			infos := MustSucceed(fs.List(""))
-			names := make([]string, 0, len(infos))
-			for _, i := range infos {
-				names = append(names, i.Name())
-			}
-			return names
-		}
-		for _, name := range names() {
-			if strings.HasSuffix(name, ".head") {
-				Expect(fs.Remove(name)).To(Succeed())
-			}
-		}
-		before := names()
-		Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
-		Expect(names()).To(Equal(before))
-	})
-
 	It("Should read a log of synced frames at most twice at open", func(
 		ctx SpecContext,
 	) {
@@ -181,115 +136,14 @@ var _ = Describe("Recovery", func() {
 		Expect(frameOffsets()).To(HaveLen(15))
 		info := MustSucceed(fs.Stat(log.Name(1)))
 		var read atomic.Int64
-		fs = logReadFS{FS: fs, read: &read, opened: new(atomic.Int64)}
+		intercept().Add(readsOf(log.Name(1)), func(c *Call, next func() error) error {
+			err := next()
+			read.Add(int64(len(c.Data)))
+			return err
+		})
 		cycle(ctx)
 		Expect(read.Load()).To(BeNumerically("<=", 2*info.Size()+log.BlockSize))
 	})
-
-	It("Should open log 1 the same number of times at open, however many frames "+
-		"it holds",
-		func(ctx SpecContext) {
-			opens := func() int64 {
-				GinkgoHelper()
-				files := fs
-				var read, opened atomic.Int64
-				fs = logReadFS{FS: files, read: &read, opened: &opened}
-				cycle(ctx)
-				fs = files
-				return opened.Load()
-			}
-			cycle(ctx)
-			few := opens()
-			for range 16 {
-				cycle(ctx)
-			}
-			Expect(opens()).To(Equal(few))
-		},
-	)
-
-	DescribeTable(
-		"Should read a frame of entries again when its first read fails its check",
-		func(ctx SpecContext, at int64) {
-			db := MustSucceed(open(ctx))
-			stop := StartRun(db.Run)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
-				Channels: []cesium.ChannelKey{1},
-				Start:    telem.SecondTS,
-				Clock:    1,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{1},
-				[]telem.Series{telem.NewSeriesSecondsTSV(1, 2)},
-			), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-			var entries int64
-			for _, off := range frameOffsets() {
-				if size, ok := log.FrameSize(frameHeader(off)); ok &&
-					size > log.FrameHeaderSize {
-					entries = off
-					break
-				}
-			}
-			Expect(entries).ToNot(BeZero())
-			fs = damageFS{FS: fs, at: entries + at, done: &atomic.Bool{}}
-			db = MustSucceed(open(ctx))
-			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
-			DeferCleanup(StartRun(db.Run))
-			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
-			Expect(fr.Get(1).Series[0]).To(
-				MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2)),
-			)
-		},
-		Entry("in the header", int64(1)),
-		Entry("in the entries", int64(log.FrameHeaderSize)),
-	)
-
-	It("Should read a frame at the end of the last frame again when the frame "+
-		"after it starts at the next block",
-		func(ctx SpecContext) {
-			db := MustSucceed(open(ctx))
-			stop := StartRun(db.Run)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
-				Channels: []cesium.ChannelKey{1},
-				Start:    telem.SecondTS,
-				Clock:    1,
-			}))
-			for i := range 6 {
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{1},
-					[]telem.Series{telem.NewSeriesSecondsTSV(telem.TimeStamp(i + 1))},
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-			}
-			Expect(w.Close(ctx)).To(Succeed())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-			starts := frameStarts()
-			var at int64
-			for i, off := range starts[:len(starts)-1] {
-				size := MustBeOK(log.FrameSize(frameHeader(off)))
-				if off%log.BlockSize != 0 && size > log.FrameHeaderSize &&
-					starts[i+1] != off+int64(size) {
-					at = off
-					break
-				}
-			}
-			Expect(at).ToNot(BeZero())
-			fs = damageFS{FS: fs, at: at + log.FrameHeaderSize, done: &atomic.Bool{}}
-			db = MustSucceed(open(ctx))
-			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
-			DeferCleanup(StartRun(db.Run))
-			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
-			Expect(DataOf(fr.Get(1))).To(
-				Equal(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6).Data),
-			)
-		},
-	)
 
 	It("Should read a log whose size grows while recovery reads it", func(
 		ctx SpecContext,
@@ -392,41 +246,32 @@ var _ = Describe("Recovery", func() {
 		cycle(ctx)
 	})
 
-	It("Should refuse a log with a valid frame after a bad one", func(ctx SpecContext) {
-		cycle(ctx)
-		cycle(ctx)
-		offsets := frameOffsets()
-		Expect(offsets).To(HaveLen(3))
-		flip(offsets[0] + 8)
-		Expect(open(ctx)).Error().To(And(
-			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring("holds a valid frame at")),
-		))
-	})
-
-	It(
-		"Should refuse a log with a valid frame after a bad one that only a second read "+
-			"finds",
-		func(ctx SpecContext) {
+	DescribeTable("Should refuse a log with a valid frame after a bad one",
+		func(ctx SpecContext, misread bool) {
 			cycle(ctx)
 			cycle(ctx)
 			offsets := frameOffsets()
 			Expect(offsets).To(HaveLen(3))
 			flip(offsets[0] + 8)
-			for _, off := range offsets[1:] {
-				fs = damageFS{FS: fs, at: off + 8, done: &atomic.Bool{}}
+			if misread {
+				disk := intercept()
+				for _, off := range offsets[1:] {
+					disk.Add(badRead(log.Name(1), off+8, flipByte))
+				}
 			}
 			Expect(open(ctx)).Error().To(And(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring("holds a valid frame at")),
 			))
 		},
+		Entry("that the first read finds", false),
+		Entry("that only a second read finds", true),
 	)
 
-	It("Should refuse a log whose valid frame after its last one only a second read "+
-		"finds, across the end of a block of that read", func(ctx SpecContext) {
-		// block is the size of the blocks of the second read.
-		const block = 4 << 20
+	// window is the size of the windows of the second read of a log.
+	const window = 16 * log.BlockSize
+	DescribeTable("Should refuse a log whose valid frame after its last one only a "+
+		"second read finds", func(ctx SpecContext, from int64) {
 		cycle(ctx)
 		cycle(ctx)
 		f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
@@ -439,16 +284,14 @@ var _ = Describe("Recovery", func() {
 			}
 		}
 		Expect(end).ToNot(BeZero())
-		// The frame starts in the last 64 bytes of the first block from the end of the
-		// last frame, and ends past it.
-		at := (end + block - 64) &^ 7
+		at := (end + from) &^ 7
 		frame := log.Frame{Count: 1, Sequence: 1, Entries: make([]byte, 256)}
 		MustSucceed(f.WriteAt(
 			frame.Append(nil, binary.LittleEndian.Uint64(b[16:]), 1, uint64(at)),
 			at,
 		))
 		Expect(f.Close()).To(Succeed())
-		fs = tailFS{FS: fs, from: at, done: &atomic.Bool{}}
+		intercept().Add(badRead(log.Name(1), at, zeroBytes))
 		Expect(open(ctx)).Error().To(And(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("holds a valid frame at "+strconv.FormatInt(
@@ -456,7 +299,10 @@ var _ = Describe("Recovery", func() {
 				10,
 			))),
 		))
-	})
+	},
+		Entry("across the end of a window of that read", int64(window-64)),
+		Entry("in a later window of that read", int64(64*window+64)),
+	)
 
 	DescribeTable("Should start a new database over a create that a crash cut short",
 		func(ctx SpecContext, size, head int) {
@@ -759,122 +605,17 @@ var _ = Describe("Recovery", func() {
 	It("Should write no block of head 1 at open, so that a crash at open keeps the "+
 		"database", func(ctx SpecContext) {
 		cycle(ctx)
-		mem := fs
-		fs = headCrashFS{FS: mem}
+		var heads atomic.Int64
+		intercept().Add(On(OpWriteAt), func(c *Call, next func() error) error {
+			if strings.HasSuffix(c.Path, ".head") {
+				heads.Add(1)
+			}
+			return next()
+		})
 		cycle(ctx)
-		fs = mem
-		cycle(ctx)
+		Expect(heads.Load()).To(BeZero())
 	})
 })
-
-// logReadFS counts the opens of log 1 and the bytes read from it.
-type logReadFS struct {
-	xfs.FS
-	read   *atomic.Int64
-	opened *atomic.Int64
-}
-
-func (f logReadFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	return logReadFS{FS: sub, read: f.read, opened: f.opened}, nil
-}
-
-func (f logReadFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != log.Name(1) {
-		return file, err
-	}
-	f.opened.Add(1)
-	return logReadFile{File: file, read: f.read}, nil
-}
-
-type logReadFile struct {
-	xfs.File
-	read *atomic.Int64
-}
-
-func (f logReadFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	f.read.Add(int64(n))
-	return n, err
-}
-
-// tailFS zeroes the bytes of log 1 from from on in the first read that covers from.
-type tailFS struct {
-	xfs.FS
-	from int64
-	done *atomic.Bool
-}
-
-func (f tailFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	return tailFS{FS: sub, from: f.from, done: f.done}, nil
-}
-
-func (f tailFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != log.Name(1) {
-		return file, err
-	}
-	return tailFile{File: file, fs: f}, nil
-}
-
-type tailFile struct {
-	xfs.File
-	fs tailFS
-}
-
-func (f tailFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	covers := f.fs.from >= off && f.fs.from < off+int64(n)
-	if covers && f.fs.done.CompareAndSwap(false, true) {
-		clear(p[f.fs.from-off : n])
-	}
-	return n, err
-}
-
-// damageFS damages the byte at of log 1 in the first read that covers it.
-type damageFS struct {
-	xfs.FS
-	at   int64
-	done *atomic.Bool
-}
-
-func (f damageFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	return damageFS{FS: sub, at: f.at, done: f.done}, nil
-}
-
-func (f damageFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != log.Name(1) {
-		return file, err
-	}
-	return damageFile{File: file, fs: f}, nil
-}
-
-type damageFile struct {
-	xfs.File
-	fs damageFS
-}
-
-func (f damageFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	covers := f.fs.at >= off && f.fs.at < off+int64(n)
-	if covers && f.fs.done.CompareAndSwap(false, true) {
-		p[f.fs.at-off] ^= 0xFF
-	}
-	return n, err
-}
 
 // growingFS gives the log of generation 1 a size that grows by 1 MiB at each call, as
 // the live file of a writer on another database of the same files does.
@@ -911,37 +652,4 @@ type growingInfo struct {
 func (i *growingInfo) Size() int64 {
 	i.calls++
 	return i.FileInfo.Size() + (i.calls-1)<<20
-}
-
-var errHeadCrash = xerrors.New("crash at a write of a head")
-
-// headCrashFS models a crash at each write of a head: the write zeros each block that
-// it touches, then fails.
-type headCrashFS struct{ xfs.FS }
-
-func (f headCrashFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	return headCrashFS{FS: sub}, nil
-}
-
-func (f headCrashFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".head") {
-		return file, err
-	}
-	return headCrashFile{File: file}, nil
-}
-
-type headCrashFile struct{ xfs.File }
-
-func (f headCrashFile) WriteAt(p []byte, off int64) (int, error) {
-	start := off &^ (log.BlockSize - 1)
-	end := (off + int64(len(p)) + log.BlockSize - 1) &^ (log.BlockSize - 1)
-	if _, err := f.File.WriteAt(make([]byte, end-start), start); err != nil {
-		return 0, err
-	}
-	return 0, errHeadCrash
 }

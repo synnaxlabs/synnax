@@ -397,6 +397,60 @@ var _ = Describe("Writes on a full disk", func() {
 		Expect(stored(ctx)).To(Equal([]int64{11}))
 	})
 
+	DescribeTable("Should store again once a delete of most of the open file of the "+
+		"writer gave its space back", func(ctx SpecContext, writes bool) {
+		mem := fs.NewMem()
+		db = openTestDB(ctx, mem)
+		key := db.createStored(ctx, telem.Int64T)
+		keys = channel.Keys{channel.Key(key)}
+		cfg := controlConfig("task", 200, keys...)
+		cfg.EnableAutoCommit = new(true)
+		// The delete takes only samples that are durable.
+		cfg.AutoIndexPersistInterval = writer.AlwaysIndexPersistOnAutoCommit
+		w := MustOpen(db.svc.Open(ctx, cfg))
+		put := func(first, n int) {
+			GinkgoHelper()
+			seconds, values := make([]telem.TimeStamp, n), make([]int64, n)
+			for i := range n {
+				seconds[i], values[i] = telem.TimeStamp(first+i), int64(first+i)
+			}
+			Expect(w.Write(
+				timedFrame(w, seconds, keys, telem.NewSeries(values)),
+			)).To(BeTrue())
+		}
+		// checkDisk sets the disk full while the files of key take more than room.
+		const room = 1 << 18
+		checkDisk := func() bool {
+			GinkgoHelper()
+			var size int64
+			for _, info := range MustSucceed(mem.List(keys[0].String())) {
+				size += info.Size()
+			}
+			db.full.Store(size > room)
+			return size > room
+		}
+		const n = 1 << 16
+		put(1, n)
+		Expect(checkDisk()).To(BeTrue())
+		if writes {
+			put(n+1, 1)
+		}
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{key},
+			nil,
+			telem.SecondTS.Range((n-9)*telem.SecondTS),
+		)).To(Succeed())
+		Eventually(checkDisk).Should(BeFalse())
+		put(n+2, 1)
+		Expect(stored(ctx)).To(Equal([]int64{
+			n - 9, n - 8, n - 7, n - 6, n - 5, n - 4, n - 3, n - 2, n - 1, n, n + 2,
+		}))
+	},
+		Entry("with no write while the disk is full", false),
+		Entry("with a write that only streams while the disk is full", true),
+	)
+
 	DescribeTable("Should refuse the writes of a time_of writer while the disk is full",
 		func(ctx SpecContext, fullAtOpen bool) {
 			derived := channel.Key(db.createStored(ctx, telem.Int64T))

@@ -121,13 +121,14 @@ protected:
         read_task->stop("stop_cmd", true);
     }
 
-    /// @brief points server, the device of the base config, at the slave on port.
-    void serve(const std::uint16_t port) {
+    /// @brief starts slave and points server, the device of the base config, at it.
+    void serve(testutil::Slave &slave) {
+        ASSERT_NIL(slave.start());
         server = ASSERT_NIL_P(
             testutil::create_server(
                 *client,
                 rack.key,
-                device::ConnectionConfig{"127.0.0.1", port}
+                device::ConnectionConfig{"127.0.0.1", slave.port()}
             )
         );
     }
@@ -359,9 +360,7 @@ TEST_F(ModbusReadTest, testBasicReadTask) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("data_channel"),
@@ -408,7 +407,6 @@ TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
     slave_cfg.port = 0;
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     auto data_channel = ASSERT_NIL_P(
         client->channels.create(make_unique_channel_name("data"), x::telem::UINT8_T)
@@ -460,7 +458,6 @@ TEST_F(ModbusReadTest, testStopEndsReadThatHoldsTurn) {
     slave_cfg.port = 0;
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     auto data_channel = ASSERT_NIL_P(
         client->channels.create(make_unique_channel_name("data"), x::telem::UINT8_T)
@@ -497,7 +494,7 @@ TEST_F(ModbusReadTest, testReconnectAfterServerRestart) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = ASSERT_NIL_P(testutil::start_restartable(slave_cfg));
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave->port()));
+    ASSERT_NO_FATAL_FAILURE(this->serve(*slave));
 
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("data_channel"),
@@ -539,9 +536,7 @@ TEST_F(ModbusReadTest, testDiscreteInputRead) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
@@ -569,10 +564,8 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
@@ -612,7 +605,6 @@ void expect_pi_from_word_swapped_device(
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     const auto dev = ASSERT_NIL_P(
         testutil::create_server(
@@ -685,9 +677,7 @@ TEST_F(ModbusReadTest, testMultiChannelRead) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     // Create channels for different types
     auto coil_ch = create_virtual_channel(*client, x::telem::UINT8_T, "coil");
@@ -745,9 +735,7 @@ TEST_F(ModbusReadTest, testMultipleUint8InputRegisters) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     // Create three UINT8 channels for sequential input registers
     auto input0 = ASSERT_NIL_P(client->channels.create(
@@ -791,9 +779,7 @@ TEST_F(ModbusReadTest, testMultipleUint8HoldingRegisters) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     // Create three UINT8 channels for sequential holding registers
     auto holding0 = ASSERT_NIL_P(client->channels.create(
@@ -837,9 +823,7 @@ TEST_F(ModbusReadTest, testAutoStartTrue) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
@@ -899,9 +883,7 @@ TEST_F(ModbusReadTest, testAutoStartFalse) {
     slave_cfg.host = "127.0.0.1";
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
@@ -968,9 +950,7 @@ TEST_F(ModbusReadTest, testHoldsSampleRate) {
     slave_cfg.input_registers[0] = 42;
     slave_cfg.host = "127.0.0.1";
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     const auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("rate_input"),
@@ -1085,9 +1065,7 @@ TEST_F(ModbusReadTest, testStringAndBitRead) {
     slave_cfg.holding_registers[0] = static_cast<uint16_t>('O' << 8 | 'K');
     slave_cfg.holding_registers[1] = static_cast<uint16_t>(0b10);
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     auto str = ASSERT_NIL_P(
         client->channels.create(make_unique_channel_name("str"), x::telem::STRING_T)
@@ -1194,9 +1172,7 @@ TEST_F(ModbusReadTest, testKeepsReadingAfterDroppedConnection) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     testutil::Slave slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     auto data_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("coil"),
@@ -1241,9 +1217,7 @@ TEST_F(ModbusReadTest, testClearsFrameOnReadError) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     testutil::Slave slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     auto data_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("coil"),
@@ -1299,9 +1273,7 @@ TEST_F(ModbusReadTest, testReadWritesOneGroupTimePerFrame) {
     slave_cfg.coils[1] = 0;
     slave_cfg.host = "127.0.0.1";
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     const auto a = create_stored_channel(*client, x::telem::UINT8_T);
     const auto b = create_stored_channel(*client, x::telem::UINT8_T);
@@ -1328,9 +1300,7 @@ TEST_F(ModbusReadTest, testVirtualOnlyTaskDeclaresNoGroup) {
     slave_cfg.coils[1] = 0;
     slave_cfg.host = "127.0.0.1";
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     const auto v = create_virtual_channel(*client, x::telem::UINT8_T, "coil_virtual");
     auto cfg = create_base_config();
@@ -1378,9 +1348,7 @@ TEST_F(ModbusReadTest, testCoreStoresTheGroupTimeForEachChannel) {
     slave_cfg.coils[1] = 0;
     slave_cfg.host = "127.0.0.1";
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     const auto a = create_stored_channel(*client, x::telem::UINT8_T);
     const auto b = create_stored_channel(*client, x::telem::UINT8_T);

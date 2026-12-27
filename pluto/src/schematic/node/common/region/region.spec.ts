@@ -569,8 +569,8 @@ describe("Region.normalizeElement", () => {
       Region.normalizeElement(svg, readResolver);
       const nested = svg.querySelector("svg")!;
       expect(nested.hasAttribute("data-region-id")).toBe(false);
-      const rect = nested.querySelector("rect")! as SVGElement;
-      expect(Region.selector(rect)).toMatch(/^\[data-region-id="region-.+"\]$/);
+      const rect = nested.querySelector("rect")!;
+      expect(rect.getAttribute("data-region-id")).toMatch(/^region-.+$/);
     });
 
     it("should skip a region-N that a shape already takes", () => {
@@ -762,15 +762,15 @@ describe("Region.parseSVG", () => {
   });
 });
 
-describe("Region.selector", () => {
-  it("should match the selector that extract stores for the element", () => {
+describe("Region.extract selectors", () => {
+  it("should match an element whose id starts with a digit", () => {
     const doc = new DOMParser().parseFromString(
       '<svg xmlns="http://www.w3.org/2000/svg"><rect id="1" stroke="#f00" /></svg>',
       "image/svg+xml",
     );
     const svg = doc.documentElement as unknown as SVGElement;
-    const rect = svg.querySelector("rect") as SVGElement;
-    expect(Region.extract(svg)[0].selectors).toEqual([Region.selector(rect)]);
+    const [selector] = Region.extract(svg)[0].selectors;
+    expect(svg.querySelector(selector)).toBe(svg.querySelector("rect"));
   });
 });
 

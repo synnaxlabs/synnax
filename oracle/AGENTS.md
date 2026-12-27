@@ -473,7 +473,8 @@ line in every client, and Go calls `Match<Line>` once per value of the operator.
 `nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
 
 `@request <name> "<doc>"` on a filter adds a retrieve option to its request: a bool that
-is false by default, with doc as its doc comment.
+is false by default, with doc as its doc comment. `@request <name> <Type> "<doc>"` adds
+an optional field of that type instead, such as a key.
 
 `@search secondary` on a field puts its text in a second text function: a match in it
 ranks below the same match in the other `@search` fields, and an empty value indexes
@@ -494,6 +495,17 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
 declaration order of an enum is not a sort order. `@index then name` is then required:
 it names the `@index sorted` text field that orders records with the same member. A
 status `variant` gives `OrderByVariant`, and its cursor holds the variant and the name.
+
+`@index sibling` on a record's `name` makes the name unique at the record's place. The
+values name the fields that hold the place: `@index sibling group project` is the group,
+or the project with no group, `@index sibling project` is the project, and a mark with
+no value is the whole Core. The name of a global record is also taken in each project.
+`@index exempt <field>` beside it leaves out each record whose `field` is set, such as
+the drafts of panels, and `@index exempt <field> "<value>"` each record whose string
+`field` has the value. One mark can name several fields. Go gets an index and a `named`
+method that returns a `group.NamedTable`: the writer of the service creates records
+through it, and its service adds `NumberDuplicateNames` to the list in
+`core/pkg/service/layer.go`.
 
 ## Rules
 

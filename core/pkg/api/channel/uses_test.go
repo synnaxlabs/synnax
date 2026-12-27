@@ -18,13 +18,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -42,32 +39,13 @@ var _ = Describe("Uses", func() {
 		sch schematic.Schematic
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-		))
+		u = CreateUser(ctx, db, layer)
 		ch = createChannel(ctx, telem.Float32T)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		proj := project.Project{Name: "Uses"}
-		var value schematic.ReadoutNodeConfig
-		value.SetDefaults()
-		value.Channel = ch.Key()
-		sch = schematic.Schematic{
-			Name:    "pid",
-			Project: &proj.Key,
-			Nodes: []schematic.Node{{
-				Key:    "value",
-				Config: schematic.NodeConfig{Variant: value},
-			}},
-		}
+		sch = createSchematic(ctx, ch.Key())
 		tsk = modbustestutil.NewReadTask(dev.Key, ch.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
-				return err
-			}
-			if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-				return err
-			}
-			if err := layer.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 				return err
 			}
 			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
@@ -80,7 +58,7 @@ var _ = Describe("Uses", func() {
 		for i, t := range types {
 			ids[i] = resource.ID{Type: t}
 		}
-		grantOn(ctx, u.ResourceID(), []access.Action{access.ActionRetrieve}, ids...)
+		GrantRetrieve(ctx, db, layer, u, ids...)
 	}
 
 	retrieve := func(ctx SpecContext, uses bool) apichannel.Channel {
@@ -197,15 +175,8 @@ var _ = Describe("Built-in channels", func() {
 	})
 
 	It("Should report a built-in channel as built-in", func(ctx SpecContext) {
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-		))
-		grantOn(
-			ctx,
-			u.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
-			channel.ResourceID(builtin.Key()),
-		)
+		u := CreateUser(ctx, db, layer)
+		GrantRetrieve(ctx, db, layer, u, channel.ResourceID(builtin.Key()))
 		res := MustSucceed(
 			retrieveChannels(AuthedCtx(ctx, u), apichannel.RetrieveRequest{
 				Where: &channel.Where{
@@ -230,23 +201,9 @@ var _ = Describe("Built-in channels", func() {
 	It("Should list each built-in channel through the built-in filter", func(
 		ctx SpecContext,
 	) {
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-		))
-		grantOn(
-			ctx,
-			u.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
-			resource.ID{Type: resource.TypeChannel},
-		)
-		plain := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.JSONT,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &plain)
-		})).To(Succeed())
+		u := CreateUser(ctx, db, layer)
+		GrantRetrieve(ctx, db, layer, u, resource.ID{Type: resource.TypeChannel})
+		plain := createChannel(ctx, telem.JSONT)
 		chs := retrieveBuiltin(ctx, u)
 		keys := make([]channel.Key, 0, len(chs))
 		for _, ch := range chs {
@@ -260,9 +217,7 @@ var _ = Describe("Built-in channels", func() {
 	It("Should leave out the built-in channels a subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-		))
+		u := CreateUser(ctx, db, layer)
 		Expect(retrieveBuiltin(ctx, u)).To(BeEmpty())
 	})
 })

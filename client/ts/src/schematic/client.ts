@@ -15,7 +15,7 @@ import { actions } from "@/actions";
 import { group } from "@/group";
 import { project } from "@/project";
 import { query } from "@/query";
-import { createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
+import { compact, createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
 import {
   type Action,
   dispatchReqZ,
@@ -65,6 +65,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   schematics: schematicZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ schematics: schematicZ.array() });
 
@@ -120,6 +121,7 @@ export class Client extends actions.Retriever<
       ),
       encode,
       kindOf,
+      compact,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
@@ -177,15 +179,15 @@ export class Client extends actions.Retriever<
 
   async create(
     schematic: New,
-    opts?: query.WriteOptions<Schematic[]>,
+    opts?: query.CreateOptions<Schematic[]>,
   ): Promise<Schematic>;
   async create(
     schematics: New[],
-    opts?: query.WriteOptions<Schematic[]>,
+    opts?: query.CreateOptions<Schematic[]>,
   ): Promise<Schematic[]>;
   async create(
     schematics: New | New[],
-    opts: query.WriteOptions<Schematic[]> = {},
+    opts: query.CreateOptions<Schematic[]> = {},
   ): Promise<Schematic | Schematic[]> {
     const isMany = Array.isArray(schematics);
     const optimistic = array
@@ -200,7 +202,11 @@ export class Client extends actions.Retriever<
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/schematic/create",
-              { dispatchKey, schematics: optimistic },
+              {
+                dispatchKey,
+                schematics: optimistic,
+                renameIfTaken: opts.renameIfTaken,
+              },
               createReqZ,
               createResZ,
             ),

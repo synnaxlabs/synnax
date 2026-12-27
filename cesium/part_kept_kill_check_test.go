@@ -106,17 +106,17 @@ func (r *partFailRun) advance(ctx context.Context) {
 // the head after it cannot read the part that the next head wrote.
 func (r *partFailRun) unreadSwitch(ctx context.Context, during func()) {
 	GinkgoHelper()
-	before, gate := r.newest(), r.fault.hold()
+	before, hold := r.newest(), r.fs.Hold(createsHead)
 	r.advance(ctx)
-	Eventually(gate.opened).Should(BeClosed())
+	Eventually(hold.Held).Should(BeClosed())
 	during()
-	r.fault.arm(true)
+	r.arm()
 	r.advance(ctx)
 	Eventually(func() (bool, error) { return partFailLive(r.disk, before+2) }).
 		Should(BeTrue(), "the switch to the log after the held head")
 	r.nudge(ctx)
 	Expect(r.newest()).To(Equal(before))
-	close(gate.release)
+	hold.Release()
 	r.taken.await(before + 2)
 	Expect(r.newest()).To(Equal(before + 2))
 	Eventually(r.events).Should(ContainElement(
@@ -174,7 +174,7 @@ var _ = Describe(
 					ContainSubstring(errPartFail.Error()),
 				)))
 
-				r.fault.arm(false)
+				r.armed.Stop()
 				kept := MustSucceed(partKeptSizes(r.disk))
 				Expect(kept).To(HaveKeyWithValue(partDelData, 20*8*telem.Byte))
 				r.open(ctx)
@@ -222,7 +222,7 @@ var _ = Describe(
 					// The kill of the first cut stays over a second head.
 					r.switchHead(ctx)
 				}
-				r.fault.arm(false)
+				r.armed.Stop()
 				if last > first {
 					r.cut(ctx, first, last)
 					r.switchHead(ctx)

@@ -81,22 +81,11 @@ const Grip = ({
     const actions = drag.current(distance, true).updates.flatMap(schematic.setChanged);
     if (actions.length > 0) dispatch(actions);
   };
-  const finish = (canceled: boolean): void => {
-    if (canceled) move(0);
+  const finish = (): void => {
     drag.current = null;
     setAnchor(null);
     onHover();
   };
-  useEffect(() => {
-    if (!dragging) return;
-    const handleKey = (e: KeyboardEvent): void => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      finish(true);
-    };
-    window.addEventListener("keydown", handleKey, true);
-    return () => window.removeEventListener("keydown", handleKey, true);
-  }, [dragging, finish]);
   const start = Cursor.useDrag({
     preventDefault: true,
     onStart: (_, el) => {
@@ -108,7 +97,11 @@ const Grip = ({
       const { signedWidth, signedHeight } = box.signedDims(b);
       move((sign * (horizontal ? signedWidth : signedHeight) * grip.multiplier) / zoom);
     },
-    onEnd: (_, e) => finish(e.type === "pointercancel"),
+    onEnd: finish,
+    onCancel: () => {
+      move(0);
+      finish();
+    },
   });
   if (node?.measured.width == null || node.measured.height == null) return null;
   // The drawing sits one pixel inside its node. Turn in the saved frame, even for
@@ -208,7 +201,7 @@ export const DimensionGrips = ({
   const configs = useConfigs({ keys: selected });
   const pinned = usePinned();
   const parentOf = useParentOf();
-  const tubesOf = Handle.useTubes();
+  const tubesOf = Handle.useAllTubes();
   const targets = measurementsOf(configs, tubesOf).filter(
     (t): t is Target =>
       t.grip != null && !pinned.has(t.key) && !configs.has(parentOf.get(t.key) ?? ""),

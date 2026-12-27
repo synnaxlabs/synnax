@@ -70,7 +70,7 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 				// sample is value at the second value of w's clock.
 				sample := func(w *writer.Writer, value int64) frame.Frame {
 					return frame.NewUnary(
-						w.Clocks[key],
+						w.Clocks()[key],
 						telem.NewSeriesSecondsTSV(telem.TimeStamp(10+value)),
 					).Append(key, telem.NewSeriesV(value))
 				}

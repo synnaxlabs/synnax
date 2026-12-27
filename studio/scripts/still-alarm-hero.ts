@@ -175,20 +175,26 @@ type CellConfig = Cell["config"];
 /** limitTable lays out every reading with its live value, units, and limits. */
 const limitTable = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig): Cell => ({ key: `cell-${count++}`, config });
+  const add = (config: CellConfig, fillColor?: Cell["fillColor"]): Cell => ({
+    key: `cell-${count++}`,
+    config,
+    fillColor,
+  });
   const quiet = (value: string): Cell =>
     add({ variant: "text", value, level: "h5", textColor: QUIET });
   const header = {
     size: HEADER_HEIGHT,
     cells: ["Sensor", "Value", "", "Warning", "Error"].map((value, i) =>
-      add({
-        variant: "text",
-        value,
-        level: "h5",
-        weight: 600,
-        align: i === 0 ? "start" : "center",
-        fillColor: HEADER_FILL,
-      }),
+      add(
+        {
+          variant: "text",
+          value,
+          level: "h5",
+          weight: 600,
+          align: i === 0 ? "start" : "center",
+        },
+        HEADER_FILL,
+      ),
     ),
   };
   const rows = LIMITS.map((limit) => {
