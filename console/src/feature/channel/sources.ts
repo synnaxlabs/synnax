@@ -75,3 +75,25 @@ export const split = (uses: readonly channel.Use[]): Split => {
     ],
   };
 };
+
+/** Where a channel sits: the record that feeds or takes it, and its place on a device. */
+export interface Place extends Omit<channel.Point, "device"> {
+  /** The record that writes the channel, or else the task that sends it to a device. */
+  source?: resource.ID;
+  device?: resource.ID;
+}
+
+/**
+ * @returns the first place of a channel in the order of {@link split}, or undefined when
+ * no known record feeds it or takes it.
+ */
+export const placeOf = (uses: readonly channel.Use[]): Place | undefined => {
+  const { sources, outputs } = split(uses);
+  const [first] = [...sources, ...outputs];
+  if (first == null) return undefined;
+  const { id, points } = first;
+  const point = points.find(({ device }) => device != null) ?? points.at(0);
+  const { address = "", disabled = false } = point ?? {};
+  if (DEVICES.has(id.type)) return { device: id, address, disabled };
+  return { source: id, device: point?.device, address, disabled };
+};

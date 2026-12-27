@@ -190,4 +190,26 @@ const TreeItem = Tree.createItem({
   ContextMenu: TreeContextMenu,
 });
 
-export const TREE_ITEMS = { channel: TreeItem } satisfies Tree.Items;
+// A calculation has no page, so its editor opens.
+const useOpenCalculation = () => {
+  const client = PSynnax.use();
+  const handleError = Status.useErrorHandler();
+  const openCalculated = Channel.useCalculatedModal();
+  return ({ id: { key }, name }: Tree.Resource) =>
+    handleError(async () => {
+      if (client == null) return;
+      const { output } = await client.calculations.retrieve({ key });
+      openCalculated({ channelKey: output });
+    }, `Failed to open ${name}`);
+};
+
+const CalculationTreeItem = Tree.createItem({
+  icon: <Icon.Calculation />,
+  typeName: "Calculation",
+  useOnSelect: useOpenCalculation,
+});
+
+export const TREE_ITEMS = {
+  channel: TreeItem,
+  calculation: CalculationTreeItem,
+} satisfies Tree.Items;

@@ -30,7 +30,7 @@ const AnyOf = <V,>({ value }: View.Filter.ConditionProps<V[]>): ReactElement => 
 );
 
 /** @returns the names of the groups from the top down to the group with the key. */
-export const groupPath = (key: group.Key, groups: group.Group[]): string[] => {
+const groupPath = (key: group.Key, groups: group.Group[]): string[] => {
   const byKey = new Map(groups.map((g) => [g.key, g]));
   const names: string[] = [];
   let current = byKey.get(key);
@@ -56,7 +56,7 @@ const GroupItem = ({
       {item.name}
       {parents.length > 0 && (
         <Text.Text level="small" color={9} overflow="fade">
-          {parents.join(" / ")}
+          {parents.join(".")}
         </Text.Text>
       )}
     </Select.Item>

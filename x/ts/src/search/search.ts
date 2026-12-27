@@ -81,13 +81,14 @@ interface Score {
   matched: number;
 }
 
-const score = (tokens: string[], words: string[]): Score => {
+const score = (tokens: string[], words: string[], typos: boolean = true): Score => {
   let total = 0;
   let matched = 0;
   for (const word of words) {
     const runes = Array.from(word);
     let best = 0;
     for (const token of tokens) best = Math.max(best, weight(word, runes, token));
+    if (!typos && best === FUZZY_WEIGHT) best = 0;
     if (best > 0) {
       total += best;
       matched++;
@@ -139,13 +140,24 @@ export class Index<K> {
   }
 }
 
+export interface MatchOptions {
+  /** Whether a word also matches within one edit. Defaults to true. */
+  typos?: boolean;
+}
+
 /**
  * Returns true if every word of term matches a word of text by the rules of
  * {@link Index}, or if term has no words.
  */
-export const matches = (text: string, term: string): boolean => {
+export const matches = (
+  text: string,
+  term: string,
+  { typos = true }: MatchOptions = {},
+): boolean => {
   const words = queryWords(term);
-  return words.length === 0 || score(tokenize(text), words).matched === words.length;
+  return (
+    words.length === 0 || score(tokenize(text), words, typos).matched === words.length
+  );
 };
 
 /** A word of a text, and how much of its start a term matches. */

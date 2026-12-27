@@ -24,12 +24,15 @@ export interface ItemsProps<K extends record.Key = record.Key>
   contextMenu?: Menu.ContextMenuProps["menu"];
   /** Shows when the list holds nothing. Defaults to a line that names the type. */
   emptyContent?: ReactNode;
+  /** Shows above the items, inside the box that scrolls. */
+  top?: ReactNode;
 }
 
 export const Items = <K extends record.Key>({
   contextMenu,
   children,
   emptyContent,
+  top,
   ...rest
 }: ItemsProps<K>): ReactElement => {
   const menuProps = Menu.useContextMenu();
@@ -37,6 +40,7 @@ export const Items = <K extends record.Key>({
   return (
     <Menu.ContextMenu menu={contextMenu} {...menuProps}>
       <List.Scroll grow onContextMenu={menuProps.open} {...rest}>
+        {top}
         <List.Items<K> emptyContent={answered && (emptyContent ?? defaultEmptyContent)}>
           {children}
         </List.Items>
