@@ -106,7 +106,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		}
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, readAll)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), readAll)
 			write, err := imp.Decode(LoadEnvelope(path), name)
 			if err != nil {
 				return err

@@ -135,7 +135,11 @@ func (s *Service) Import(
 	}
 	opts.Retrievable = rights.Allowed(access.ActionRetrieve)
 	opts.Allows = rights.Allows
-	imp := session.NewImport(ctx, s.internal, s.channel, tx, opts.Retrievable)
+	proj, err := session.ProjectOf(s.internal, req, opts)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	imp := session.NewImport(ctx, s.internal, s.channel, tx, proj, opts.Retrievable)
 	write, err := imp.Decode(req, opts.Filename)
 	if err != nil {
 		return ImportResponse{}, err

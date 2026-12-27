@@ -130,6 +130,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     channelSvc,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
+		TaskPoints:  svc.TaskPoints,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))

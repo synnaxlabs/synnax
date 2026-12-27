@@ -15,6 +15,7 @@ import { Enumeration as PEnumeration, Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Pane } from "@/feature/schematic/symbol/edit/pane";
+import { useUpdate } from "@/feature/schematic/symbol/edit/useUpdate";
 import { useValues } from "@/feature/schematic/symbol/edit/useValues";
 import { Enumeration } from "@/platform/enumeration";
 
@@ -79,14 +80,8 @@ export const StateInspector = ({
 }: StateInspectorProps): ReactElement | null => {
   const states = Form.useFieldValue(path.data.states);
   const state = states.find((s) => s.key === key);
-  const { get, set } = Form.useContext();
+  const update = useUpdate(path.data.states[key]);
   if (state == null) return null;
-  // A late commit of a number field reads the state as it is then.
-  const update = (next: Partial<schematic.symbol.State>) => {
-    const current = get(path.data.states[key], { optional: true })?.value;
-    if (current != null)
-      set(path.data.states[key], { ...current, ...next } as schematic.symbol.State);
-  };
   return (
     <Pane.Pane>
       <Pane.Header title={state.name} detail="A node reads its value from a channel" />

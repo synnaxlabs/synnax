@@ -10,35 +10,39 @@
 import { schematic } from "@synnaxlabs/client";
 import { id, xy } from "@synnaxlabs/x";
 
-import { coilOf, fitsCoil, jacketOf, type Tank } from "@/schematic/assembly/geometry";
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
-import { mountOf as unitMount } from "@/schematic/node/builtins";
-import { placed } from "@/schematic/node/vessels/tank/nozzles";
 import { wall } from "@/schematic/wall";
 import { Diagram } from "@/vis/diagram";
 
+/** Accessory is a kind of part that a tank takes. */
 export type Accessory = "coil" | "jacket" | "agitator";
 type Preset = Exclude<Accessory, "agitator">;
 const COVERAGE = 75;
 
-export const isHost = (n: schematic.Node): n is Tank =>
-  n.config.variant === "tank" && n.config.jacketCoverage == null;
+/** Host is a tank that takes accessories. */
+export type Host = schematic.Node & { config: schematic.TankNodeConfig };
 
-export const isAssembly = (config: schematic.ElementConfig | undefined): boolean =>
-  config?.variant === "group_box" && config.assembly === true;
+/** isHost returns whether the node is a tank that takes accessories, not a jacket. */
+export const isHost = (n: schematic.Node): n is Host =>
+  n.config.variant === "tank" && !Node.Tank.isJacket(n.config);
 
+/** kindOf returns the accessory that the node draws, if any. */
 export const kindOf = ({ config }: schematic.Node): Accessory | undefined => {
-  if (config.variant === "tank" && config.jacketCoverage != null) return "jacket";
+  if (Node.Tank.isJacket(config)) return "jacket";
   if (config.variant !== "symbol" || config.spec.type !== "builtin") return;
   if (config.spec.name === "immersion_coil") return "coil";
   return Node.definitionOf(config.spec)?.mounted === true ? "agitator" : undefined;
 };
 
-const partOf = (tank: Tank, parent: string, kind: Preset): schematic.Node => {
+const partOf = (tank: Host, parent: string, kind: Preset): schematic.Node => {
   const key = id.create();
   if (kind === "jacket") {
-    const { position, ...shape } = jacketOf(tank, COVERAGE);
+    const { position, ...shape } = Node.Tank.jacketOf(
+      tank.position,
+      tank.config,
+      COVERAGE,
+    );
     return schematic.nodeZ.parse({
       key,
       parent,
@@ -47,7 +51,7 @@ const partOf = (tank: Tank, parent: string, kind: Preset): schematic.Node => {
       config: { variant: "tank", ...shape, jacketCoverage: COVERAGE },
     });
   }
-  const { position, scale } = coilOf(tank);
+  const { position, scale } = Node.Coil.placeIn(tank.position, tank.config.dimensions);
   return schematic.nodeZ.parse({
     key,
     parent,
@@ -60,12 +64,12 @@ const partOf = (tank: Tank, parent: string, kind: Preset): schematic.Node => {
   });
 };
 
-const boxOf = (key: string, tank: Tank, part: schematic.Node) => ({
+const boxOf = (key: string, tank: Host, part: schematic.Node) => ({
   key,
   parent: tank.parent,
   name: "Tank assembly",
   zIndex: -1,
-  config: { variant: "group_box" as const, assembly: true },
+  config: { variant: Node.GroupBox.VARIANT, assembly: true },
   position: {
     x: Math.min(tank.position.x, part.position.x) - Node.GroupBox.PADDING,
     y: Math.min(tank.position.y, part.position.y) - Node.GroupBox.TOP_PADDING,
@@ -82,7 +86,7 @@ export const placement = (
   const { name } = config.spec;
   if (name !== "heat_exchanger_jacketed" && name !== "heat_exchanger_coil")
     return [schematic.setNode({ node })];
-  const tank: Tank = {
+  const tank: Host = {
     key: id.create(),
     name: nodeName,
     position,
@@ -108,20 +112,20 @@ export const placement = (
   ];
 };
 
-const ownerOf = (tank: Tank, nodes: readonly schematic.Node[]): string | undefined =>
+const ownerOf = (tank: Host, nodes: readonly schematic.Node[]): string | undefined =>
   tank.parent != null &&
-  nodes.some((n) => n.key === tank.parent && isAssembly(n.config))
+  nodes.some((n) => n.key === tank.parent && Node.GroupBox.isAssembly(n.config))
     ? tank.parent
     : undefined;
 
 // Prefer the free center mount. A free point beside a pipe stays clear of its fillets.
-const mountOf = (tank: Tank, edges: readonly schematic.Edge[]) => {
+const mountOf = (tank: Host, edges: readonly schematic.Edge[]) => {
   const held = new Map<string, number>();
   for (const edge of edges)
     for (const { node, param } of [edge.source, edge.target])
       if (node === tank.key)
         held.set(param, Math.max(held.get(param) ?? 0, wall.halfOf(edge)));
-  const points = Object.entries(placed(tank.config.nozzles)).filter(
+  const points = Object.entries(Node.Tank.placed(tank.config.nozzles)).filter(
     ([, n]) => n.edge === "top",
   );
   const width = tank.config.dimensions.width;
@@ -151,8 +155,9 @@ const mountOf = (tank: Tank, edges: readonly schematic.Edge[]) => {
   return null;
 };
 
+/** accessoriesOf returns the parts that the tank has, and whether an agitator fits. */
 export const accessoriesOf = (
-  tank: Tank,
+  tank: Host,
   nodes: readonly schematic.Node[],
   edges: readonly schematic.Edge[],
 ) => {
@@ -167,28 +172,28 @@ export const accessoriesOf = (
   };
 };
 
-const agitator = (tank: Tank, parent: string, edges: readonly schematic.Edge[]) => {
+const agitator = (tank: Host, parent: string, edges: readonly schematic.Edge[]) => {
   const mount = mountOf(tank, edges);
   if (mount == null) return null;
   const { spot, held } = mount;
   const key = id.create();
   const param = mount.param ?? id.create();
   const actions: schematic.Action[] = [];
-  if (mount.param == null) {
-    const nozzles = Node.Tank.add(tank.config.nozzles, held, param, spot.nozzle);
+  if (mount.param == null)
     actions.push(
-      ...schematic.setChanged({
-        key: tank.key,
-        base: tank.config,
-        next: { ...tank.config, nozzles },
+      ...Node.Tank.add({
+        tank: tank.key,
+        config: tank.config,
+        held,
+        key: param,
+        nozzle: spot.nozzle,
       }),
     );
-  }
   const neck = Diagram.snap.GRID;
   const center = xy.translate(tank.position, spot.point);
   const position = xy.sub(
     { x: center.x, y: center.y - neck },
-    unitMount({ type: "builtin", name: "agitator" })!,
+    Node.mountOf({ type: "builtin", name: "agitator" })!,
   );
   const node = schematic.nodeZ.parse({
     key,
@@ -216,13 +221,17 @@ const agitator = (tank: Tank, parent: string, edges: readonly schematic.Edge[]) 
   return { node, actions };
 };
 
+/**
+ * attach returns the actions that add an accessory to the tank, in the assembly that
+ * holds the tank or in a new one.
+ */
 export const attach = (
-  tank: Tank,
+  tank: Host,
   kind: Accessory,
   nodes: readonly schematic.Node[],
   edges: readonly schematic.Edge[],
 ): schematic.Action[] => {
-  if (kind === "coil" && !fitsCoil(tank.config)) return [];
+  if (kind === "coil" && !Node.Coil.fits(tank.config)) return [];
   const owner = ownerOf(tank, nodes);
   if (owner != null && nodes.some((n) => n.parent === owner && kindOf(n) === kind))
     return [];

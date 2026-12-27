@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -33,12 +34,13 @@ func resets(ops []Operation) []channel.Key {
 	return keys
 }
 
-// newAnalyzer returns an analyzer that resolves channels through symbols, reads folders
-// through snap, and records the reads of the channels that each analysis keeps in
-// lookups. lookups may be nil when no caller checks the reads again.
+// newAnalyzer returns an analyzer that resolves channels through symbols, as
+// compiler.NewAnalyzer takes it, reads folders through snap, and records the reads of
+// the channels that each analysis keeps in lookups. lookups may be nil when no caller
+// checks the reads again.
 func (s *Service) newAnalyzer(
 	snap gorp.Snapshot,
-	symbols arc.SymbolResolver,
+	symbols func(reader *project.Key) arc.SymbolResolver,
 	lookups *resolver.Lookups,
 ) *compiler.Analyzer {
 	return compiler.NewAnalyzer(symbols, snap).WithChannels(s.channels, lookups)
@@ -59,11 +61,11 @@ func (s *Service) Inputs(
 		return nil, err
 	}
 	var inputs channel.Keys
-	analyzer := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil)
+	analyzer := s.newAnalyzer(snap, resolver.ByReader(s.channels, snap), nil)
 	for len(level) > 0 {
 		var next channel.Keys
 		for _, c := range level {
-			reads, err := calculationReads(ctx, analyzer, c)
+			reads, err := s.calculationReads(ctx, snap, analyzer, c)
 			if err != nil {
 				return nil, err
 			}
@@ -84,12 +86,13 @@ func (s *Service) Inputs(
 
 // calculationReads returns the channels that c reads, as analyze resolves them, and the
 // channels that reset its operations.
-func calculationReads(
+func (s *Service) calculationReads(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	analyzer *compiler.Analyzer,
 	c Calculation,
 ) (channel.Keys, error) {
-	result, err := analyze(ctx, analyzer, c)
+	result, err := s.analyze(ctx, snap, analyzer, c)
 	if err != nil {
 		return nil, err
 	}
@@ -99,20 +102,50 @@ func calculationReads(
 // analyze returns what an analysis of the expression of c resolved. The analysis keeps
 // the stored reads of c, which can be empty after an upgrade. An expression that fails
 // analysis is no error.
-func analyze(
+func (s *Service) analyze(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	analyzer *compiler.Analyzer,
 	c Calculation,
 ) (compiler.AnalysisResult, error) {
-	result, err := analyzer.AnalyzeExpression(
-		ctx,
-		channel.Channel{RawKey: c.Output},
-		c.Expression,
-		compiler.HasDerivative(c.Operations),
-		c.Reads...,
-	)
+	result, err := s.analyzeStored(ctx, snap, analyzer, c)
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return compiler.AnalysisResult{}, err
 	}
 	return result, nil
+}
+
+// analyzeStored analyzes the expression of c, whose output snap holds, as a compile of
+// c does.
+func (s *Service) analyzeStored(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	analyzer *compiler.Analyzer,
+	c Calculation,
+) (compiler.AnalysisResult, error) {
+	output, err := s.output(ctx, snap, c)
+	if err != nil {
+		return compiler.AnalysisResult{}, err
+	}
+	return analyzer.AnalyzeExpression(
+		ctx,
+		output,
+		c.Expression,
+		compiler.HasDerivative(c.Operations),
+		c.Reads...,
+	)
+}
+
+// output returns the channel that c writes as snap holds it.
+func (s *Service) output(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c Calculation,
+) (channel.Channel, error) {
+	var output channel.Channel
+	err := s.channels.NewRetrieve().
+		Where(channel.MatchKeys(c.Output)).
+		Entry(&output).
+		Exec(ctx, snap)
+	return output, err
 }

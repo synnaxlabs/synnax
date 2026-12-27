@@ -8,15 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 
-from playwright.sync_api import Locator
-
 from console.schematic.symbol import Properties, Symbol
 
 
 class Valve(Symbol):
     """Schematic valve symbol"""
-
-    _symbol_group: str | None = "Valves"
 
     def __init__(
         self,
@@ -27,7 +23,6 @@ class Valve(Symbol):
         show_control_icon: bool = True,
         activation_delay: float | None = None,
         symbol_type: str = "Gate",
-        rotatable: bool = True,
     ):
         """Initialize a valve symbol with configuration.
 
@@ -39,9 +34,8 @@ class Valve(Symbol):
         :param activation_delay: Milliseconds the valve must be held before it actuates
             (optional)
         :param symbol_type: The name of the symbol in the toolbar (default: "Gate")
-        :param rotatable: Whether the symbol can be rotated (default: True)
         """
-        super().__init__(label=label, symbol_type=symbol_type, rotatable=rotatable)
+        super().__init__(label=label, symbol_type=symbol_type)
         self.state_channel = state_channel
         self.command_channel = command_channel
         self.show_control_icon = show_control_icon
@@ -74,9 +68,7 @@ class Valve(Symbol):
             self.layout.fill_input_field("Delay", str(activation_delay))
             self.page.keyboard.press("Enter")
         if show_control_icon is not None:
-            icon_toggle = self._control_icon_toggle()
-            if icon_toggle.is_checked() != show_control_icon:
-                icon_toggle.click()
+            self.layout.set_toggle("Control icon", show_control_icon)
 
     def get_properties(self) -> Properties:
         """Get the channels of the valve's state and its control icon."""
@@ -85,24 +77,5 @@ class Valve(Symbol):
         return {
             "state_channel": state_channel,
             "command_channel": command_channel,
-            "show_control_icon": self._control_icon_toggle().is_checked(),
+            "show_control_icon": self.layout.get_toggle("Control icon"),
         }
-
-    def _control_icon_toggle(self) -> Locator:
-        return (
-            self.page.locator("text=Control icon")
-            .locator("..")
-            .locator("input[type='checkbox']")
-        )
-
-    def press(self) -> None:
-        self._disable_edit_mode()
-        self.click()
-
-    def open(self) -> None:
-        """Press if closed, do nothing if open"""
-        raise NotImplementedError("Not implemented")
-
-    def close(self) -> None:
-        """Press if open, do nothing if closed"""
-        raise NotImplementedError("Not implemented")
