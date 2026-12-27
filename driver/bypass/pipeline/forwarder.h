@@ -357,9 +357,9 @@ struct ForwarderConfig {
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
-    /// @brief the clock that times each op the Core takes, the stall bound, the waits
-    /// of paced writes, held_wait, the slices of a replay, and the time between live
-    /// overlaps.
+    /// @brief the clock that times each op the Core takes, each live commit, the stall
+    /// bound, the waits of paced writes, held_wait, the slices of a replay, and the
+    /// time between live overlaps.
     std::function<std::chrono::steady_clock::time_point()>
         clock = std::chrono::steady_clock::now;
 };
@@ -582,7 +582,7 @@ class Forwarder {
     std::deque<Entry> unconfirmed;
     /// @brief the bytes of the frames of unconfirmed.
     size_t unconfirmed_bytes = 0;
-    /// @brief true once the last commit of live frames took SLOW_COMMIT.
+    /// @brief true once the last commit of the open live writer took SLOW_COMMIT.
     bool slow_commit = false;
     /// @brief when the live writer last committed, or opened.
     std::chrono::steady_clock::time_point confirmed_at;
@@ -1483,9 +1483,9 @@ class Forwarder {
             return x::errors::NIL;
         const auto start = this->clock();
         const auto err = writer.commit();
-        this->slow_commit = this->clock() - start >= SLOW_COMMIT;
         // A writer that lacks control of a channel still gets the reply of the Core.
         if (err && !err.matches(x::errors::UNAUTHORIZED)) return err;
+        this->slow_commit = this->clock() - start >= SLOW_COMMIT;
         this->confirm();
         return x::errors::NIL;
     }
@@ -3992,6 +3992,7 @@ class Forwarder {
             this->first_op = true;
             this->live_claimed = false;
             this->slow_ops = 0;
+            this->slow_commit = false;
             this->settle();
             this->failures = 0;
             this->refusals.record(x::errors::NIL);

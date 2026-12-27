@@ -312,8 +312,12 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
                 if (this->factory.live_commits < this->factory.slow_commits)
                     this->factory.commit_clock += this->factory.commit_time;
                 this->factory.commit_sizes.push_back(this->factory.uncommitted);
-                this->factory.live_commits++;
                 this->factory.uncommitted = 0;
+                if (this->factory.live_commits + 1 == this->factory.lose_at_commit) {
+                    this->factory.unreachable = true;
+                    this->factory.loss = freighter::UNREACHABLE;
+                }
+                this->factory.live_commits++;
             }
             if (this->factory.unreachable) return this->factory.loss;
             const auto &since = this->factory.values;
@@ -428,6 +432,9 @@ public:
     std::atomic<std::int64_t> commit_clock = 0;
     /// @brief the live commits that take commit_time, before later ones take none.
     std::atomic<size_t> slow_commits = std::numeric_limits<size_t>::max();
+    /// @brief loses the Core at the live commit with this count, from 1. 0 never loses
+    /// it.
+    std::atomic<size_t> lose_at_commit = 0;
     /// @brief the frames of each live commit. Read it only after the forwarder closes.
     std::vector<size_t> commit_sizes;
     /// @brief fails each open at authority 0 as unreachable.
@@ -1277,6 +1284,30 @@ TEST(ForwarderTest, CommitsLessOftenWhileCommitsAreSlow) {
         ASSERT_LE(sizes[i], SLOW_COMMIT_FRAMES);
     }
     ASSERT_LE(sizes[3], FAST_COMMIT_FRAMES);
+}
+
+/// @brief it should commit after 512 KB on a new Core writer, though the commits of the
+/// last one were slow, also the one that failed.
+TEST(ForwarderTest, CommitsSoonAfterAReopen) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(10000);
+    server->commit_time = SLOW_COMMIT_TIME;
+    server->lose_at_commit = 2;
+    auto cfg = on_commit_clock(server);
+    cfg.breaker = {.base_interval = x::telem::MILLISECOND};
+    Forwarder forwarder(server, {.channels = {1}}, cfg);
+    LargeFrames large;
+    large.write(forwarder, FAST_COMMIT_FRAMES + SLOW_COMMIT_FRAMES);
+    ASSERT_AWAITED_SAME(server->live_commits.load(), 2);
+    server->restore();
+    large.write(forwarder, SLOW_COMMIT_FRAMES);
+    ASSERT_AWAITED_AT_LEAST(server->live_commits.load(), 3);
+    ASSERT_NIL(forwarder.close());
+    const auto &sizes = server->commit_sizes;
+    ASSERT_GE(sizes.size(), 3);
+    ASSERT_GT(sizes[1], SLOW_COMMIT_FRAMES / 2);
+    ASSERT_GT(sizes[2], 0);
+    ASSERT_LE(sizes[2], FAST_COMMIT_FRAMES);
 }
 
 /// @brief it should commit after 512 KB, also while commits are slow, once the frames
