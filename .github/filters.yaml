@@ -274,6 +274,8 @@ manager:
 
 manager_shell:
   - core/testdata/manager/**
+  # A test compares the colors of the frame on Windows with these.
+  - lyra/src/theming/static/theme-*.css
   - manager/src-tauri/**
 
 desktop_shell:
