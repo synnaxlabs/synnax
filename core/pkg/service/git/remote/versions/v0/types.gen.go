@@ -25,7 +25,7 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^(https://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?|ssh://([A-Za-z0-9._-]+@)?(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?)(/[A-Za-z0-9._~%+-]+)+/?$")
+var validatePattern0 = regexp.MustCompile("^(https://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?|ssh://[A-Za-z0-9._-]+@(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?)(/[A-Za-z0-9._~%+-]+)+/?$")
 
 // Key uniquely identifies a Git remote.
 type Key = uuid.UUID
