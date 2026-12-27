@@ -1126,32 +1126,15 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 		}
 		n := l.at(o.stamp)
 		if n < 0 {
-			Expect(l.behind).To(
-				BeTrue(), "an output at %.9f s, which has none, %s",
-				o.stamp, l.describe(got[max(0, i-2):]),
-			)
-			Expect(i).To(BeNumerically(">", 0))
-			Expect(useStamp(o.stamp)).To(
-				Equal(useStamp(got[i-1].stamp)+1), "the output of a late value",
-			)
+			l.expectLateValue(got, i)
 		} else {
 			for _, w := range l.want[next:n] {
 				first := !resumed && l.arrival(w.stamp).at <= ready+together
 				if first && i > 0 {
 					known = w.stamp
 				}
-				started := !first && (i > 0 || !resumed)
-				if started && !l.late(w.stamp, o.stamp) {
-					Fail(fmt.Sprintf(
-						"no output at %v s, arrived %+v: output %d is %v, arrived %+v, "+
-							"the first are %v",
-						w.stamp,
-						l.arrival(w.stamp),
-						i,
-						o,
-						l.arrival(o.stamp),
-						got[:min(5, len(got))],
-					))
+				if !first && (i > 0 || !resumed) {
+					l.expectLate(got, i, w.stamp)
 				}
 			}
 			next, stamp = n+1, o.stamp
@@ -1173,6 +1156,39 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 	Expect(
 		got[len(got)-1].value,
 	).To(Equal(l.want[len(l.want)-1].value), "the last value")
+}
+
+// expectLateValue checks output i of got, at a stamp with no output: a calculation that
+// is behind sends the output of a late value just after the one before it.
+func (l liveRule) expectLateValue(got []useOutput, i int) {
+	GinkgoHelper()
+	Expect(l.behind).To(
+		BeTrue(), "an output at %.9f s, which has none, %s",
+		got[i].stamp, l.describe(got[max(0, i-2):]),
+	)
+	Expect(i).To(BeNumerically(">", 0))
+	Expect(useStamp(got[i].stamp)).To(
+		Equal(useStamp(got[i-1].stamp)+1), "the output of a late value",
+	)
+}
+
+// expectLate checks that the output at stamp, which got does not hold, was late for
+// output i of got.
+func (l liveRule) expectLate(got []useOutput, i int, stamp float64) {
+	GinkgoHelper()
+	o := got[i]
+	if l.late(stamp, o.stamp) {
+		return
+	}
+	Fail(fmt.Sprintf(
+		"no output at %v s, arrived %+v: output %d is %v, arrived %+v, the first are %v",
+		stamp,
+		l.arrival(stamp),
+		i,
+		o,
+		l.arrival(o.stamp),
+		got[:min(5, len(got))],
+	))
 }
 
 // expectExact expects got and numbers to be those of l.live, and then those of history

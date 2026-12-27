@@ -306,23 +306,16 @@ func (s *Service) planSource(
 	if err != nil {
 		return holderText{}, false, err
 	}
-	misread, err := s.misread(ctx, snap, ht.lookups, c, id, scopeAt, src)
-	if err != nil {
-		return holderText{}, false, err
-	}
 	var refused []text.Reference
-	if ht.edits, refused, err = text.EditPaths(
+	if ht.edits, refused, err = s.editPaths(
 		ctx,
-		src,
-		parser.Config{},
+		snap,
+		ht.lookups,
+		c,
+		id,
 		scopeAt,
 		parsed,
-		func(ref text.Reference, ch *symbol.Symbol) (string, bool) {
-			if ch != nil && misread.Contains(channel.Key(ch.ID)) {
-				return "", false
-			}
-			return c.to(ref, ch)
-		},
+		src,
 	); err != nil {
 		return holderText{}, false, err
 	}
@@ -349,6 +342,38 @@ func (s *Service) planSource(
 	}
 	ht.notes = slices.Sorted(maps.Keys(notes))
 	return ht, true, nil
+}
+
+// editPaths returns the edits that keep each path of src, the text of the record id, on
+// its channel after c, and the paths that it cannot edit. It leaves the channels of
+// misread alone.
+func (s *Service) editPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+	c change,
+	id resource.ID,
+	scopeAt func(line, column int) *symbol.Symbol,
+	parsed bool,
+	src string,
+) ([]text.Edit, []text.Reference, error) {
+	misread, err := s.misread(ctx, snap, lookups, c, id, scopeAt, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	return text.EditPaths(
+		ctx,
+		src,
+		parser.Config{},
+		scopeAt,
+		parsed,
+		func(ref text.Reference, ch *symbol.Symbol) (string, bool) {
+			if ch != nil && misread.Contains(channel.Key(ch.ID)) {
+				return "", false
+			}
+			return c.to(ref, ch)
+		},
+	)
 }
 
 // readersOf returns the project of the record that holds t before and after c, as snap

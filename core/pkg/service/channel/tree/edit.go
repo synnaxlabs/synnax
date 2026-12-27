@@ -187,17 +187,9 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 			if err != nil {
 				return nil, err
 			}
-			places := make(map[group.Key]place, len(folders))
-			for _, f := range folders {
-				to, err := target(ctx, snap, f.Key)
-				if err != nil {
-					return nil, err
-				}
-				dir, err := parentPlace(ctx, snap, to)
-				if err != nil {
-					return nil, err
-				}
-				places[f.Key] = dir.in(f.Name)
+			places, err := movedPlaces(ctx, snap, folders, target)
+			if err != nil {
+				return nil, err
 			}
 			return s.folderPaths(ctx, snap, places, nil)
 		},
@@ -222,6 +214,29 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 			return nil
 		},
 	}
+}
+
+// movedPlaces returns the place of each of folders, as snap sees it, in the parent that
+// target gives it.
+func movedPlaces(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	folders []group.Group,
+	target func(context.Context, gorp.Snapshot, group.Key) (*resource.ID, error),
+) (map[group.Key]place, error) {
+	places := make(map[group.Key]place, len(folders))
+	for _, f := range folders {
+		to, err := target(ctx, snap, f.Key)
+		if err != nil {
+			return nil, err
+		}
+		dir, err := parentPlace(ctx, snap, to)
+		if err != nil {
+			return nil, err
+		}
+		places[f.Key] = dir.in(f.Name)
+	}
+	return places, nil
 }
 
 // Plan returns the plan of e, as seen by snap, with the picks of opts, and the token
