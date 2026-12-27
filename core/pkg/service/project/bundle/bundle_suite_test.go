@@ -205,8 +205,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:   statusSvc,
 		DB:       db,
 	}))
-	Expect(imexSvc.RegisterImportExporter(colorSvc)).To(Succeed())
-	Expect(imexSvc.RegisterImportExporter(panelSvc)).To(Succeed())
 })
 
 // textOf returns the text of the text-mode Arc b, failing the spec otherwise.

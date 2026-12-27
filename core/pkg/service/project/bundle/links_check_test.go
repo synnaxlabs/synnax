@@ -154,6 +154,9 @@ var _ = Describe("Import link checks", func() {
 				Panel:    panelSvc,
 				ImEx:     registry,
 				Channel:  channelSvc,
+				Arc:      arcSvc,
+				Rack:     rackSvc,
+				Status:   statusSvc,
 				DB:       db,
 			}))
 			files := zip.Files{

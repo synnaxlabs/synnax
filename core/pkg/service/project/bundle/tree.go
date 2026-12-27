@@ -102,20 +102,16 @@ func (s *Service) onlyRack(
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
 	if len(made.Unmatched) > 0 {
-		lines := make([]string, len(made.Unmatched))
-		for i, u := range made.Unmatched {
-			lines[i] = unmatchedLine(u)
+		description := "This Core has no match for the records below, so the links to " +
+			"them are empty. Set each one before you use it."
+		for _, u := range made.Unmatched {
+			description += "\n" + unmatchedLine(u)
 		}
 		out = append(out, status.Status[any]{
-			Name:    made.Project.Name,
-			Variant: status.VariantError,
-			Message: "Imported with empty links",
-			Description: "This Core has no match for the records below, so the links to " +
-				"them are empty. Set each one before you use it.\n" +
-				strings.Join(
-					lines,
-					"\n",
-				),
+			Name:        made.Project.Name,
+			Variant:     status.VariantError,
+			Message:     "Imported with empty links",
+			Description: description,
 		})
 	}
 	if len(made.Kept) > 0 {
