@@ -108,7 +108,7 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         if (writable != null) await writable.abort().catch(console.error);
         // The picker made the file, or cleared it, and only a whole download fills it.
         throw new Error(`${location} is empty, because the download failed`, {
-          cause: error,
+          cause: errors.fromUnknown(error),
         });
       }
       addFinishStatus(location);
@@ -121,10 +121,19 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
       });
       if (savePath == null) return;
+      const location = Status.inlineCode(savePath);
       const stream = await open();
-      addStartStatus(Status.inlineCode(savePath));
-      await writeFile(savePath, stream);
-      addFinishStatus(Status.inlineCode(savePath));
+      addStartStatus(location);
+      try {
+        await writeFile(savePath, stream);
+      } catch (error) {
+        // The cancel of a stream that failed rejects with the error that ended it.
+        await stream.cancel().catch(() => {});
+        throw new Error(`${location} may be incomplete, because the download failed`, {
+          cause: errors.fromUnknown(error),
+        });
+      }
+      addFinishStatus(location);
       return;
     }
     // The fallback loads the file into memory.

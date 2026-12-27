@@ -288,6 +288,48 @@ describe("Runtime.useDownload", () => {
       });
     });
 
+    it("should say that the file may be incomplete when the write fails", async () => {
+      const { result } = await renderDownload();
+      mocks.engine = "tauri";
+      saveMock.mockResolvedValue("/home/user/data.csv");
+      writeFileMock.mockRejectedValue("no space left on device");
+      const canceled = vi.fn();
+      const stream = new ReadableStream<Uint8Array>({ cancel: canceled });
+      await act(async () => {
+        await expect(
+          result.current.download({
+            open: async () => stream,
+            name: "data",
+            extension: "csv",
+          }),
+        ).rejects.toMatchObject({
+          message:
+            "`/home/user/data.csv` may be incomplete, because the download failed",
+          cause: { message: '"no space left on device"' },
+        });
+      });
+      expect(canceled).toHaveBeenCalledTimes(1);
+      const { statuses } = result.current.notifications;
+      expect(statuses.map(({ message }) => message)).toEqual(["Downloading file"]);
+    });
+
+    it("should not write the file when the Core refuses the request", async () => {
+      const { result } = await renderDownload();
+      mocks.engine = "tauri";
+      saveMock.mockResolvedValue("/home/user/data.csv");
+      await act(async () => {
+        await expect(
+          result.current.download({
+            open: async () => await Promise.reject(new Error("access denied")),
+            name: "data",
+            extension: "csv",
+          }),
+        ).rejects.toThrow("access denied");
+      });
+      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(result.current.notifications.statuses).toHaveLength(0);
+    });
+
     it("should request nothing when the save dialog is dismissed", async () => {
       const { result } = await renderDownload();
       mocks.engine = "tauri";
