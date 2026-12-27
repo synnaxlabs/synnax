@@ -12,6 +12,9 @@
 .console-free-ports {
     display: flex;
     flex-shrink: 0;
+
+    /* The padding of the button would widen the gaps of the line. */
+    margin-inline: -1rem;
 }
 
 .console-free-ports__dialog {
