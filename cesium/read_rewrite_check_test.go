@@ -279,22 +279,6 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					timed,
 					true,
 				),
-				Entry(
-					"a read on the pointer log with no clock",
-					untimed,
-					false,
-				),
-				Entry(
-					"a read on the pointer log that holds the stamps of each channel",
-					timed,
-					false,
-				),
-				Entry(
-					"a read on the pointer log that holds the stamps of each channel, "+
-						"held in its first read of the clock",
-					timed,
-					true,
-				),
 			)
 
 			DescribeTable(

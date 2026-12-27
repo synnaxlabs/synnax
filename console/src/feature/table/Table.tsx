@@ -12,7 +12,6 @@ import "@/feature/table/Table.css";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Panel as PPanel, Table as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -21,6 +20,7 @@ import { Controller } from "@/feature/table/Controller";
 import { CellMenu } from "@/feature/table/menu/CellMenu";
 import { PropertiesCommands } from "@/feature/table/PropertiesCommands";
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
+import { useConfirmReplace } from "@/feature/table/useConfirmLosses";
 import { useView } from "@/feature/table/view";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
@@ -34,19 +34,10 @@ const Internal: Panel.Content = () => {
   const dispatch = Session.useDispatch();
   const visible = Session.Panel.useSelectIsTabVisible();
   const changeVariant = useChangeVariant();
-  const handleError = Status.useErrorHandler();
+  const confirmReplace = useConfirmReplace();
 
   const handleSelectionChange = (cells: string[]) =>
-    dispatch(
-      Session.Table.setSelectedCells({ key, cells, anchor: cells.at(-1) ?? null }),
-    );
-
-  const handleChangeVariant = (cells: string[], variant: Base.Cell.Variant) => {
-    dispatch(Session.Table.selectToolbarTab({ key, tab: "cells" }));
-    handleError(async () => {
-      await changeVariant(cells, variant);
-    }, "Failed to change cell type");
-  };
+    dispatch(Session.Table.setSelectedCells({ key, cells }));
 
   const handleDoubleClick = () => {
     if (editing) dispatch(Session.Nav.showBottom({}));
@@ -59,7 +50,8 @@ const Internal: Panel.Content = () => {
         commands={<PropertiesCommands />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
-        onChangeVariant={handleChangeVariant}
+        onChangeVariant={changeVariant}
+        confirmLosses={confirmReplace}
         editable={editing}
         visible={visible}
         showIndicators={editing || indicatorsVisible}
@@ -83,7 +75,7 @@ const TableControls = (): ReactElement => {
         tooltipLocation={location.BOTTOM_LEFT}
         tooltip={centered ? "Align table to top left" : "Center table"}
       >
-        {centered ? <Icon.Align.BoxCenter /> : <Icon.Align.BoxTopLeft />}
+        {centered ? <Icon.Align.BoxTopLeft /> : <Icon.Align.BoxCenter />}
       </Button.Toggle>
       {!editing && (
         <Button.Toggle

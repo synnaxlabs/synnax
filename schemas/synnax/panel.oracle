@@ -127,6 +127,8 @@ Panel struct {
     }
     name    string       {
         @doc value         "is a human-readable name for the panel."
+        @index exempt      owner
+        @index sibling     project
         @index sorted
         @search
         @validate required

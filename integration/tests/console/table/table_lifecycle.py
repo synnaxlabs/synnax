@@ -19,7 +19,16 @@ from framework.utils import (
     create_virtual_channels,
     get_fixture_path,
 )
+from tests.console.open_page import assert_opened
 from x import random_name
+
+
+def _grow(table: Table, *, rows: int, cols: int) -> None:
+    """Add rows and columns to table until it has at least rows by cols cells."""
+    while table.get_row_count() < rows:
+        table.add_row()
+    while table.get_column_count() < cols:
+        table.add_column()
 
 
 class TableLifecycle(ConsoleCase):
@@ -106,6 +115,8 @@ class TableLifecycle(ConsoleCase):
             self.test_edit_toggle_gates_editing(interaction)
             self.test_multi_cell_variant_swap(interaction)
             self.test_drop_cell_type(interaction)
+            self.test_drop_channel(interaction)
+            self.test_fill_handle(interaction)
             self.test_multi_cell_color_grouping(interaction)
             self.test_multi_cell_mixed_and_selection_recolor(interaction)
             self.test_multi_cell_level_bulk_apply(interaction)
@@ -191,15 +202,7 @@ class TableLifecycle(ConsoleCase):
         self.log("Testing open table from resources toolbar")
 
         table = self.console.pages.open(Table, self.main_table_name)
-        assert table.is_pane_visible, (
-            f"Table '{self.main_table_name}' pane not visible after opening"
-        )
-
-        opened_link = table.copy_link()
-        assert opened_link == self.main_table_link, (
-            f"Link mismatch: expected {self.main_table_link}, got {opened_link}"
-        )
-        table.close()
+        assert_opened(table, self.main_table_link)
 
     def test_drag_table_onto_mosaic(self) -> None:
         """Test dragging a table from the resources toolbar onto the mosaic."""
@@ -207,15 +210,7 @@ class TableLifecycle(ConsoleCase):
         self.log("Testing drag table onto mosaic")
 
         table = self.console.pages.drag_to_mosaic(Table, self.main_table_name)
-        assert table.is_pane_visible, (
-            f"Table '{self.main_table_name}' pane not visible after drag"
-        )
-
-        opened_link = table.copy_link()
-        assert opened_link == self.main_table_link, (
-            f"Link mismatch: expected {self.main_table_link}, got {opened_link}"
-        )
-        table.close()
+        assert_opened(table, self.main_table_link)
 
     def test_open_table_from_search(self) -> None:
         """Test opening a table by searching its name in the command palette."""
@@ -223,15 +218,7 @@ class TableLifecycle(ConsoleCase):
         self.log("Testing open table from search palette")
 
         table = self.console.pages.open_from_search(Table, self.main_table_name)
-        assert table.is_pane_visible, (
-            f"Table '{self.main_table_name}' pane not visible after search"
-        )
-
-        opened_link = table.copy_link()
-        assert opened_link == self.main_table_link, (
-            f"Link mismatch: expected {self.main_table_link}, got {opened_link}"
-        )
-        table.close()
+        assert_opened(table, self.main_table_link)
 
     def test_import_table_from_file(self) -> None:
         """Test importing a table from a JSON file."""
@@ -385,10 +372,7 @@ class TableLifecycle(ConsoleCase):
         """
         self.log("Testing copy/paste within current table bounds")
         # Grow the table to a known 2x2 starting shape and seed source cells.
-        while table.get_row_count() < 2:
-            table.add_row()
-        while table.get_column_count() < 2:
-            table.add_column()
+        _grow(table, rows=2, cols=2)
         table.set_cell_text(0, 0, "src-a")
         table.set_cell_text(0, 1, "src-b")
         table.set_cell_text(1, 0, "dst-a")
@@ -421,10 +405,7 @@ class TableLifecycle(ConsoleCase):
         self.log("Testing copy/paste of a readout cell")
         # The grid is left in some prior shape by earlier interaction tests;
         # normalize to a clean 2x2 of text cells before seeding the source.
-        while table.get_row_count() < 2:
-            table.add_row()
-        while table.get_column_count() < 2:
-            table.add_column()
+        _grow(table, rows=2, cols=2)
         table.set_cell_text(0, 0, "kept")
         table.set_cell_text(1, 0, "overwritten")
 
@@ -652,8 +633,8 @@ class TableLifecycle(ConsoleCase):
     def test_undo_redo_text_edit(self, table: Table) -> None:
         """Test that Cmd+Z reverts a text edit and Cmd+Shift+Z re-applies it.
 
-        Successive set_cell dispatches on the same cell coalesce into one
-        undo entry (that's the "typing in a cell is one undo" feature). To
+        Successive edits to the text of one cell coalesce into one undo
+        entry (that's the "typing in a cell is one undo" feature). To
         verify a single-edit undo, an edit on a different cell sits between
         the two edits on cell (0,0) and breaks the coalesce chain.
         """
@@ -677,10 +658,7 @@ class TableLifecycle(ConsoleCase):
         """Test that a click on the cells tab changes the type of every selected
         cell."""
         self.log("Testing multi-cell variant swap via toolbar")
-        while table.get_row_count() < 1:
-            table.add_row()
-        while table.get_column_count() < 2:
-            table.add_column()
+        _grow(table, rows=1, cols=2)
         table.set_cell_text(0, 0, "swap-a")
         table.set_cell_text(0, 1, "swap-b")
 
@@ -719,6 +697,30 @@ class TableLifecycle(ConsoleCase):
             f"Undo should bring the text cell back, got '{table.get_toolbar_variant()}'"
         )
 
+    def test_drop_channel(self, table: Table) -> None:
+        """Test that a channel dropped on a cell with text makes a readout of it."""
+        self.log("Testing a drop of a channel")
+        table.set_cell_text(0, 0, "replaced")
+        table.drop_channel(self.data_name, channels=self.console.channels, row=0, col=0)
+        assert table.has_channel(self.data_name, row=0, col=0), (
+            f"Cell (0,0) should show the channel '{self.data_name}'"
+        )
+        table.undo()
+        table.expect_cell_text(0, 0, "replaced")
+
+    def test_fill_handle(self, table: Table) -> None:
+        """Test that a drag of the fill handle counts on from a cell with a number."""
+        self.log("Testing the fill handle")
+        _grow(table, rows=2, cols=1)
+        table.set_cell_text(0, 0, "Heater 1")
+        table.set_cell_text(1, 0, "replaced")
+        table.select_cell(0, 0)
+        table.drag_fill_handle(1, 0)
+        table.expect_cell_text(1, 0, "Heater 2")
+        table.expect_cell_text(0, 0, "Heater 1")
+        table.undo()
+        table.expect_cell_text(1, 0, "replaced")
+
     def test_paste_properties(self, table: Table) -> None:
         """Test that pasted properties style a whole block and keep its text."""
         self.log("Testing copy and paste of cell properties")
@@ -740,10 +742,7 @@ class TableLifecycle(ConsoleCase):
         """Test that the multi-cell toolbar sets a fill on cells that store no color,
         then lists the shared fill as one Selection swatch."""
         self.log("Testing multi-cell color grouping")
-        while table.get_row_count() < 1:
-            table.add_row()
-        while table.get_column_count() < 2:
-            table.add_column()
+        _grow(table, rows=1, cols=2)
         table.set_cell_text(0, 0, "group-a")
         table.set_cell_text(0, 1, "group-b")
 
@@ -763,10 +762,7 @@ class TableLifecycle(ConsoleCase):
         """Test that differing fills show Mixed, and that a Selection swatch recolors
         only the cells that hold its color."""
         self.log("Testing Mixed and a Selection swatch recolor on cells")
-        while table.get_row_count() < 1:
-            table.add_row()
-        while table.get_column_count() < 3:
-            table.add_column()
+        _grow(table, rows=1, cols=3)
         for col in range(3):
             table.set_cell_text(0, col, f"recolor-{col}")
         table.layout.show_visualization_toolbar()
@@ -798,10 +794,7 @@ class TableLifecycle(ConsoleCase):
         """Test that the toolbar's Size selector bulk-applies a level to
         every selected cell when 2+ cells are selected."""
         self.log("Testing multi-cell level bulk-apply")
-        while table.get_row_count() < 1:
-            table.add_row()
-        while table.get_column_count() < 3:
-            table.add_column()
+        _grow(table, rows=1, cols=3)
         table.set_cell_text(0, 0, "level-a")
         table.set_cell_text(0, 1, "level-b")
         table.set_cell_text(0, 2, "level-c")
@@ -834,10 +827,7 @@ class TableLifecycle(ConsoleCase):
         cells disagreed.
         """
         self.log("Testing multi-cell size empty when cells disagree")
-        while table.get_row_count() < 1:
-            table.add_row()
-        while table.get_column_count() < 2:
-            table.add_column()
+        _grow(table, rows=1, cols=2)
         table.set_cell_text(0, 0, "disagree-a")
         table.set_cell_text(0, 1, "disagree-b")
 

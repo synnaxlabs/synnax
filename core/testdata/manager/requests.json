@@ -1,5 +1,12 @@
 {
+  "core_commands": [
+    "update 0.64.0 --detached",
+    "update 0.64.0 --detached --when-idle",
+    "update resume",
+    "update resume --when-idle"
+  ],
   "macos": {
+    "state_folder": "/Library/Application Support/synnax-core/state",
     "socket": "/var/run/com.synnaxlabs.core.control.sock",
     "right": "com.synnaxlabs.core.manage",
     "requests": [
@@ -12,6 +19,8 @@
       "set encryption off",
       "set other-computers on",
       "set other-computers off",
+      "set console-updates on",
+      "set console-updates off",
       "log",
       "support-file",
       "update 0.64.0",
@@ -20,12 +29,14 @@
       "update-file-when-idle",
       "update-resume",
       "update-cancel",
+      "update-retry",
       "undo",
       "setup",
       "uninstall"
     ]
   },
   "windows": {
+    "state_folder": "C:\\ProgramData\\Synnax\\state",
     "pipe": "\\\\.\\pipe\\synnax-core-",
     "firewall_rules": [
       "Synnax Core (private and domain networks)",
@@ -40,6 +51,8 @@
       "service set encryption off",
       "service set other-computers on",
       "service set other-computers off",
+      "service set console-updates on",
+      "service set console-updates off",
       "service log",
       "service support-file",
       "update 0.64.0",
@@ -48,6 +61,7 @@
       "update --file - --when-idle",
       "update resume",
       "update cancel",
+      "update retry",
       "update undo --yes",
       "service setup"
     ]

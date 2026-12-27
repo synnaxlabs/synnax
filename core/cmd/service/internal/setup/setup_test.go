@@ -10,6 +10,7 @@
 package setup_test
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/pem"
@@ -286,9 +287,7 @@ var _ = Describe("Finish", func() {
 		return func() (string, error) { return password, nil }
 	}
 	never := func() (string, error) {
-		defer GinkgoRecover()
-		Fail("Finish asked for a password")
-		return "", nil
+		return "", errors.New("Finish asked for a password")
 	}
 	logIn := func(ctx SpecContext, password string) error {
 		GinkgoHelper()
@@ -418,24 +417,40 @@ var _ = Describe("Finish", func() {
 			server.Start()
 			return server
 		}
+		// listenBoth listens on one port at ip and on the loopback interface. Another
+		// program can hold a port on only one of them, so it tries until one port is
+		// free on both.
+		listenBoth := func(ip string) (net.Listener, net.Listener) {
+			GinkgoHelper()
+			for range 100 {
+				lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
+				if err != nil {
+					Skip("this computer has no address " + ip)
+				}
+				addr, ok := lis.Addr().(*net.TCPAddr)
+				Expect(ok).To(BeTrue())
+				loopback, err := net.Listen(
+					"tcp",
+					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
+				)
+				if err == nil {
+					return lis, loopback
+				}
+				Expect(lis.Close()).To(Succeed())
+			}
+			Fail("found no port that is free at " + ip + " and at 127.0.0.1")
+			return nil, nil
+		}
 		// listen starts the API of the Core at ip only, and a program that holds the
 		// same port on the loopback interface. It returns whether that program got a
 		// request.
 		listen := func(ctx context.Context, ip string) *atomic.Bool {
 			GinkgoHelper()
-			lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
-			if err != nil {
-				Skip("this computer has no address " + ip)
-			}
-			addr, ok := lis.Addr().(*net.TCPAddr)
-			Expect(ok).To(BeTrue())
+			lis, loopback := listenBoth(ip)
 			serve(ctx, at(lis, router), ip)
 			var asked atomic.Bool
 			other := at(
-				MustSucceed(net.Listen(
-					"tcp",
-					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
-				)),
+				loopback,
 				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 					asked.Store(true)
 				}),
@@ -600,10 +615,15 @@ var _ = Describe("Finish", func() {
 			addr, ok := silent.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			got := make(chan []byte, 1)
+			finishing, stop := context.WithCancel(ctx)
+			defer stop()
 			go func() {
 				defer GinkgoRecover()
 				conn := MustSucceed(silent.Accept())
-				got <- MustSucceed(io.ReadAll(conn))
+				hello := bufio.NewReader(conn)
+				MustSucceed(hello.Peek(1))
+				stop()
+				got <- MustSucceed(io.ReadAll(hello))
 				Expect(conn.Close()).To(Succeed())
 			}()
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
@@ -617,14 +637,11 @@ var _ = Describe("Finish", func() {
 			Eventually(installation.ReadState).WithContext(ctx).
 				WithArguments(cfg.StateDir).
 				Should(HaveField("Phase", installation.PhaseRunning))
-			short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-			defer cancel()
-			Expect(setup.Finish(short, cfg, ask("mine"))).
-				To(MatchError(context.DeadlineExceeded))
+			Expect(setup.Finish(finishing, cfg, ask("mine"))).
+				To(MatchError(context.Canceled))
 			var hello []byte
-			Eventually(got).Should(Receive(&hello))
+			Eventually(ctx, got).Should(Receive(&hello))
 			// 22 is the type of a TLS handshake record.
-			Expect(hello).ToNot(BeEmpty())
 			Expect(hello[0]).To(Equal(byte(22)))
 			Expect(string(hello)).ToNot(Or(
 				ContainSubstring(made),

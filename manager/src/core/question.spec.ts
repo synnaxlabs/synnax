@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
+import type { installation } from "@synnaxlabs/client/installation/internal";
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -91,6 +91,7 @@ describe("questions", () => {
     it("should name both versions of an update, and what the backup leaves out", () => {
       const update = pretendUpdate({ phase: "waiting", to: "0.65.0" });
       const snapshot = pretendSnapshot("running", {
+        state: { activities: [] },
         snapshot: { latest: "0.64.0", update },
       });
       const { message, detail } = Core.describeQuestion("update", snapshot);
@@ -103,8 +104,26 @@ describe("questions", () => {
       );
     });
 
+    it.each<Core.Question>(["update", "update_file", "resume_update"])(
+      "should first say what an update interrupts for %s",
+      (question) => {
+        expect(ask(question, [writer, task("A", false)]).detail).toMatch(
+          /^An update now interrupts 2 recordings\. After that, one task stays stopped/,
+        );
+      },
+    );
+
+    it("should not say that an update interrupts a Core that is stopped", () => {
+      const stopped = pretendSnapshot("stopped", { state: { activities: [writer] } });
+      const { detail } = Core.describeQuestion("update", stopped);
+      expect(detail).not.toContain("interrupts");
+    });
+
     it("should name the file of an update, and that it needs a signature", () => {
-      const snapshot = pretendSnapshot("running", { snapshot: { file: "core.exe" } });
+      const snapshot = pretendSnapshot("running", {
+        state: { activities: [] },
+        snapshot: { file: "core.exe" },
+      });
       expect(Core.describeQuestion("update_file", snapshot).detail).toMatch(
         /^`core\.exe` installs only with the signature of Synnax\./,
       );
@@ -273,6 +292,25 @@ describe("questions", () => {
       expect(Core.canAsk("update", pretendSnapshot("running"))).toBe(false);
       expect(Core.canAsk("update_file", pretendSnapshot("running"))).toBe(true);
       expect(Core.canAsk("update_file", pretendSnapshot("held"))).toBe(false);
+    });
+
+    it("should not offer a version that the Core refuses, only a newer one", () => {
+      const offers = (question: Core.Question, latest: string): boolean =>
+        Core.canAsk(
+          question,
+          pretendSnapshot("running", { snapshot: { refused: "0.64.0", latest } }),
+        );
+      expect(offers("update", "0.64.0")).toBe(false);
+      expect(offers("update", "0.64.1")).toBe(true);
+      expect(offers("update_file", "0.64.0")).toBe(true);
+    });
+
+    it("should offer a version again that failed but is not refused", () => {
+      const update = pretendUpdate({ phase: "failed" });
+      const snapshot = { update, latest: "0.64.0" };
+      expect(Core.canAsk("update", pretendSnapshot("running", { snapshot }))).toBe(
+        true,
+      );
     });
 
     it("should offer to install an update now only while it waits", () => {

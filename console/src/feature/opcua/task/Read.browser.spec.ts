@@ -27,6 +27,7 @@ import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement, Fragment } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -38,6 +39,7 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
+import type { Task } from "@/platform/task";
 import {
   answerCommand,
   answerNextCommand,
@@ -118,7 +120,10 @@ const ZERO_DRAFT: task.New<OPCUA.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<OPCUA.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const retrieveConfig = async (key: string) =>
   (await client.tasks.retrieve({ key, schemas: OPCUA.Task.READ_SCHEMAS })).config;
@@ -244,10 +249,14 @@ describe("Read", () => {
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
     // A draft with no server leaves the device out, as the create hook does.
-    const draft = await client.tasks.create({
-      ...ZERO_DRAFT,
-      config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
-    });
+    const draft = await client.tasks.create(
+      {
+        ...ZERO_DRAFT,
+        config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
+      },
+      undefined,
+      { renameIfTaken: true },
+    );
     await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
       client,
       taskKey: draft.key,
@@ -803,7 +812,7 @@ describe("Read", () => {
     await screen.findByText(new RegExp(speed.nodeName));
     fireEvent.click(screen.getByRole("button", { name: "Export channels to CSV" }));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
-    expect(downloads.anchors[0].download).toBe("OPC UA read task_channels.csv");
+    expect(downloads.anchors[0].download).toBe(`${draft.name}_channels.csv`);
     expect(new TextDecoder().decode(await downloads.blobs[0].arrayBuffer())).toBe(
       [
         "name,node_name,node_id,field,data_type,enabled,time",
@@ -1161,6 +1170,52 @@ describe("Read", () => {
       expect.objectContaining({ variant: "loading", name: folder.name }),
     );
     expect(await retrieveChannels(draft.key)).toEqual([held]);
+  });
+
+  it("should take no node from the browser of another server", async () => {
+    const [node, other] = [
+      createVariableNode("float64"),
+      createVariableNode("float64"),
+    ];
+    const scanned = [
+      await createScannedDevice(client),
+      await createScannedDevice(client),
+    ];
+    const roots = [
+      await answerNextCommand(client, scanned[0].scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: [node] },
+      }),
+      await answerNextCommand(client, scanned[1].scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: [other] },
+      }),
+    ];
+    const held = createReadChannel();
+    const draft = await createDraft(
+      client,
+      createReadConfig(scanned[0].device.key, [held]),
+    );
+    const Read = OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE];
+    const target = await OPCUA.Device.retrieveTarget(client, scanned[1].device.key);
+    const ReadBesideOther = (props: Task.FormTabProps) =>
+      createElement(
+        Fragment,
+        null,
+        createElement(Read, props),
+        createElement(OPCUA.Device.Browser, { target }),
+      );
+    await renderTaskFormTab(ReadBesideOther, { client, taskKey: draft.key });
+    await awaitEditableForm();
+    await Promise.all(roots.map(async ({ answered }) => await answered));
+    await dragNode(other.name, held);
+    await dragNode(node.name, held);
+    await waitFor(async () =>
+      expect((await retrieveChannels(draft.key)).map(({ nodeId }) => nodeId)).toEqual([
+        held.nodeId,
+        node.nodeId,
+      ]),
+    );
   });
 
   it("should add a node dragged from the details", async () => {

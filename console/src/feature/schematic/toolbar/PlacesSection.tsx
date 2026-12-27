@@ -19,6 +19,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, OS, Schematic } from "@synnaxlabs/pluto";
 import {
+  array,
   bounds,
   box,
   deep,
@@ -30,24 +31,25 @@ import {
 import {
   type PointerEvent,
   type ReactElement,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 
-import { type TabProps, useChange, useSpecOf } from "@/feature/schematic/toolbar/tab";
+import {
+  isLabeled,
+  type Labeled,
+  type TabProps,
+  useChange,
+  useSpecOf,
+} from "@/feature/schematic/toolbar/tab";
 import { CSS } from "@/platform/css";
 import { MultiEdit } from "@/platform/multiedit";
 
-type Labeled = Schematic.Node.LabeledNodeConfig;
 type Items = Schematic.Node.Places.Placeable[];
 type Side = Schematic.Node.Places.Side;
 type Sides = Schematic.Node.Places.Sides;
 type Spot = Schematic.Node.Places.Spot;
-
-const isLabeled = (config: Schematic.ElementConfig): config is Labeled =>
-  Schematic.Node.isConfig(config) && Schematic.Node.isLabeled(config);
 
 // The picture has a fixed size and its own scale, in pixels.
 const PICTURE: dimensions.Dimensions = { width: 240, height: 114 };
@@ -210,8 +212,6 @@ const Picture = ({
   const [size, setSize] = useState(dimensions.ZERO);
   const [drag, setDrag] = useState<Drag | null>(null);
   const pressed = useRef("");
-  const escape = useRef<AbortController | null>(null);
-  useEffect(() => () => escape.current?.abort(), []);
 
   const body = placeBody(items, sides, size);
   const boxes = locateAll(items, sides, body);
@@ -233,32 +233,14 @@ const Picture = ({
   const landing = drag == null ? null : landingOf(drag);
 
   const startDrag = Cursor.useDrag({
-    onStart: () => {
-      const listeners = new AbortController();
-      escape.current = listeners;
-      // Escape ends the drag only, and the selection stays.
-      const handleKey = (e: KeyboardEvent): void => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        e.preventDefault();
-        listeners.abort();
-        setDrag(null);
-      };
-      const options = { capture: true, signal: listeners.signal };
-      window.addEventListener("keydown", handleKey, options);
-      setDrag({ itemKey: pressed.current, offset: xy.ZERO });
-    },
+    onStart: () => setDrag({ itemKey: pressed.current, offset: xy.ZERO }),
     onMove: (pointer) => {
-      if (escape.current?.signal.aborted === false) {
-        const offset = xy.construct(box.signedDims(pointer));
-        setDrag({ itemKey: pressed.current, offset });
-      }
+      const offset = xy.construct(box.signedDims(pointer));
+      setDrag({ itemKey: pressed.current, offset });
     },
-    onEnd: (pointer, e) => {
-      const cancelled = escape.current?.signal.aborted !== false;
-      escape.current?.abort();
+    onCancel: () => setDrag(null),
+    onEnd: (pointer) => {
       setDrag(null);
-      if (cancelled || e.type === "pointercancel") return;
       const offset = xy.construct(box.signedDims(pointer));
       const itemKey = pressed.current;
       const { target } = landingOf({ itemKey, offset });
@@ -332,6 +314,14 @@ const ALIGNS = {
   ],
 } as const;
 
+// The names of the symbols alone, so a drag on the canvas does not render the section.
+const useNames = Schematic.Scope.bindHook(
+  Schematic.createSelector<string[], Schematic.NodesParams>((s, { keys }, client) => {
+    const names = client.schematics.namesOf(s);
+    return keys.map((key) => names.get(key) ?? "");
+  }, array.equal),
+);
+
 /**
  * PlacesSection places the items around the selected symbols. The symbol with the most
  * items stands for the rest in the picture, and a change goes to every symbol. It shows
@@ -345,8 +335,7 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     isLabeled(base) ? [{ key, base }] : [],
   );
   const specOf = useSpecOf(labeled.map(({ base }) => base));
-  const nodes = Schematic.useNodes({ keys: labeled.map(({ key }) => key) });
-  const names = new Map(nodes.map(({ key, name }) => [key, name]));
+  const names = useNames({ keys: labeled.map(({ key }) => key) });
   const deleted = Channel.useDeletedKeys(
     labeled.flatMap(({ base }) => [
       ...Schematic.Node.channelsOf(base),
@@ -354,9 +343,8 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     ]),
   );
   const symbols = labeled
-    .map(({ key, base }) => {
-      const name = names.get(key) ?? "";
-      const items = Schematic.Node.itemsOf(base, { specOf, name, deleted });
+    .map(({ key, base }, i) => {
+      const items = Schematic.Node.itemsOf(base, { specOf, name: names[i], deleted });
       return { key, base, items };
     })
     .filter(({ items }) => items.length > 0);

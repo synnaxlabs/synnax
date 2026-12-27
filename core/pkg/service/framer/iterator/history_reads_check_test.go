@@ -609,7 +609,7 @@ func storeTurns(
 		}
 		authority(200)
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 			[]telem.Series{
 				telem.NewSeries(stampsAt(t.seconds...)),
 				telem.NewSeries(t.values(scale)),

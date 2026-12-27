@@ -595,7 +595,7 @@ const file_core_pkg_service_tcp_server_pb_tcp_server_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xe4\x01\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xea\x01\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -604,7 +604,8 @@ const file_core_pkg_service_tcp_server_pb_tcp_server_proto_rawDesc = "" +
 	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\x05\x10\x06J\x04\b\x06\x10\a\"A\n" +
+	"\x06_groupJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\t\x10\n" +
+	"\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.tcp_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -621,7 +622,7 @@ const file_core_pkg_service_tcp_server_pb_tcp_server_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\".service.tcp_server.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xcd\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xd3\x03\n" +
 	"\x05Where\x122\n" +
 	"\x03and\x18\x01 \x01(\v2 .service.tcp_server.pb.WhereListR\x03and\x120\n" +
 	"\x02or\x18\x02 \x01(\v2 .service.tcp_server.pb.WhereListR\x02or\x123\n" +
@@ -636,7 +637,8 @@ const file_core_pkg_service_tcp_server_pb_tcp_server_proto_rawDesc = "" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedB\xd5\x01\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"B\xd5\x01\n" +
 	"\x19com.service.tcp_server.pbB\x0eTcpServerProtoP\x01Z6github.com/synnaxlabs/synnax/pkg/service/tcp/server/pb\xa2\x02\x03STP\xaa\x02\x14Service.TcpServer.Pb\xca\x02\x14Service\\TcpServer\\Pb\xe2\x02 Service\\TcpServer\\Pb\\GPBMetadata\xea\x02\x16Service::TcpServer::Pbb\x06proto3"
 
 var (

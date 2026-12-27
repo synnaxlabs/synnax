@@ -74,7 +74,7 @@ var _ = Describe("ClockMigration", func() {
 				ControlSubject:   control.Subject{Name: "clock_migrate"},
 			}))
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks[data.Key()], data.Key()},
+				channel.Keys{w.Clocks()[data.Key()], data.Key()},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(1, 2, 3),
 					telem.NewSeriesV[float32](1, 2, 3),

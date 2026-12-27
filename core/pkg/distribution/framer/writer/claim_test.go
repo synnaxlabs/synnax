@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -193,3 +195,83 @@ var _ = Describe("Delete claim on a stored channel", func() {
 		},
 	)
 })
+
+var _ = Describe("A refused delete names the writer that holds the time range",
+	func() {
+		var (
+			host testutil.Node
+			keys channel.Keys
+		)
+		BeforeEach(func(ctx SpecContext) {
+			host = testutil.NewNode(ctx)
+			keys = createData(ctx, host, "named_holder")
+		})
+		open := func(
+			ctx SpecContext,
+			subject control.Subject,
+			start telem.TimeStamp,
+			mode writer.Mode,
+		) *writer.Writer {
+			GinkgoHelper()
+			w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+				ControlSubject:   subject,
+				Keys:             keys,
+				Start:            start,
+				Mode:             mode,
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+			return w
+		}
+		// write writes one sample at each of seconds.
+		write := func(w *writer.Writer, seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(w.Write(clockedFrame(w, keys, seconds...))).To(BeTrue())
+		}
+		heldBy := func(subject control.Subject) string {
+			return fmt.Sprintf("because writer %v holds it", subject)
+		}
+
+		It("Should name a writer whose domain starts before the start it opened at",
+			func(ctx SpecContext) {
+				early := control.Subject{Key: "early", Name: "Early"}
+				w := open(ctx, early, 10*telem.SecondTS, 0)
+				write(w, 5, 6, 7)
+				Expect(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "backfill", Name: "Backfill"},
+					Keys:           keys,
+					Start:          8 * telem.SecondTS,
+					Mode:           writer.ModePersistOnly,
+				})).Error().To(SatisfyAll(
+					MatchError(control.ErrUnauthorized),
+					MatchError(ContainSubstring(heldBy(early))),
+				))
+			})
+
+		It("Should name the persist only writer that holds a time range, not a live "+
+			"writer that opened before it", func(ctx SpecContext) {
+			live := control.Subject{Key: "live", Name: "Live"}
+			liveW := open(ctx, live, 10*telem.SecondTS, 0)
+			write(liveW, 100, 101)
+			backfill := control.Subject{Key: "backfill", Name: "Backfill"}
+			backfillW := open(
+				ctx,
+				backfill,
+				1*telem.SecondTS,
+				writer.ModePersistOnly,
+			)
+			write(backfillW, 1, 2, 3)
+			_, authorized := MustSucceed2(backfillW.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(host.Framer.DeleteTimeRange(
+				ctx,
+				keys,
+				(1 * telem.SecondTS).Range(5*telem.SecondTS),
+			)).To(SatisfyAll(
+				MatchError(control.ErrUnauthorized),
+				MatchError(ContainSubstring(heldBy(backfill))),
+				Not(MatchError(ContainSubstring(heldBy(live)))),
+			))
+		})
+	})

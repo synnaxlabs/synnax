@@ -17,6 +17,7 @@ import {
   createTestClient,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -419,6 +420,13 @@ describe("UDP socket", async () => {
         key,
         id: udp.socket.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a socket into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.udp.sockets, key });
     });
   });
 });

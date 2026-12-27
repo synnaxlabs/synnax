@@ -19,8 +19,11 @@ import { Group } from "@/group";
 /** The key of the palette that holds the named colors in no palette. */
 export const NO_PALETTE = "";
 
+// One object for every caller, because the client parses each new query object once.
+const ALL = {};
+
 const useAll = (): color.Named[] => {
-  const list = useResultList({});
+  const list = useResultList(ALL);
   return list.variant === "success" ? list.data : [];
 };
 
@@ -52,7 +55,7 @@ export const usePalettes = (): Color.Palette[] => {
  * Returns the series colors in palette order. The caller re-renders only when one of
  * them changes.
  */
-export const useSeries = (): color.Named[] => useResultSeries({}).data ?? [];
+export const useSeries = (): color.Named[] => useResultSeries(ALL).data ?? [];
 
 /** Returns the series colors in palette order, resolved for the theme. */
 export const useSeriesValues = (): xcolor.Color[] => {

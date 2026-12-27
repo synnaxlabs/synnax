@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -224,7 +225,7 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 		tcp := server.TCPConnection{
 			BaseConnection: base,
 			Address:        net.Address{Host: host},
-			UnitID:         unitID(c.UnitID, 255),
+			UnitID:         lo.FromPtrOr(c.UnitID, 255),
 		}
 		if c.Port != defaultPort {
 			tcp.Address.Port = new(c.Port)
@@ -237,17 +238,10 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 			BaudRate:       server.BaudRate(c.BaudRate),
 			Parity:         server.Parity(c.Parity),
 			StopBits:       server.StopBits(c.StopBits),
-			UnitID:         unitID(c.UnitID, 1),
+			UnitID:         lo.FromPtrOr(c.UnitID, 1),
 		}
 	default:
 		return next, "the transport is unknown"
 	}
 	return next, ""
-}
-
-func unitID(id *uint8, def uint8) uint8 {
-	if id == nil {
-		return def
-	}
-	return *id
 }

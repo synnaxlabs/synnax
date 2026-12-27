@@ -88,10 +88,17 @@ cc_test(
 
 cc_library(
     name = "tasks",
-    srcs = ["factory.cpp"],
-    hdrs = ["serial.h"],
+    srcs = [
+        "factory.cpp",
+        "scan_task.cpp",
+    ],
+    hdrs = [
+        "scan_task.h",
+        "serial.h",
+    ],
     visibility = ["//visibility:public"],
     deps = [
+        ":list",
         ":ports",
         ":serial",
         "//client/cpp:synnax",
@@ -99,13 +106,35 @@ cc_library(
         "//client/cpp/serial",
         "//client/cpp/serial/port",
         "//client/cpp/status",
+        "//client/cpp/task",
         "//driver/bus:factory",
+        "//driver/common",
         "//driver/task",
         "//driver/transport",
+        "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/uuid",
+    ],
+)
+
+cc_test(
+    name = "scan_task_test",
+    size = "small",
+    srcs = ["scan_task_test.cpp"],
+    deps = [
+        ":list",
+        ":tasks",
+        "//client/cpp/status",
+        "//client/cpp/task",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -222,9 +251,11 @@ cc_test(
         "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/icd",
+        "//client/cpp/rack",
         "//client/cpp/serial",
         "//client/cpp/serial/port",
         "//client/cpp/status",
+        "//client/cpp/task",
         "//client/cpp/testutil",
         "//driver/bus/testutil",
         "//driver/task",

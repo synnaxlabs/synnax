@@ -249,6 +249,30 @@ var _ = Describe("Imports", Ordered, func() {
 		).To(Equal([]channel.Key{kept.Key()}))
 	})
 
+	It("Should number a taken name when the params ask for it", func(ctx SpecContext) {
+		u := createImporter(ctx)
+		up := importOf()
+		up.file = apiimpact.ImportFile(
+			`{"version":2,"type":"log","name":"Fridge","channels":[]}`,
+		)
+		up.params.Token = MustSucceed(plan(AuthedCtx(ctx, u), up)).Token
+		MustSucceed(apply(AuthedCtx(ctx, u), up))
+		Expect(apply(AuthedCtx(ctx, u), up)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("Fridge already exists")),
+		))
+		up.params.RenameIfTaken = true
+		up.params.Token = MustSucceed(plan(AuthedCtx(ctx, u), up)).Token
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), up))
+		Expect(applied.Records).To(HaveLen(1))
+		var l log.Log
+		Expect(layer.Log.NewRetrieve().
+			Where(log.MatchKeys(uuid.MustParse(applied.Records[0].Key))).
+			Entry(&l).
+			Exec(ctx, db)).To(Succeed())
+		Expect(l.Name).To(Equal("Fridge (1)"))
+	})
+
 	It("Should refuse an apply with the token of a plan that changed", func(
 		ctx SpecContext,
 	) {

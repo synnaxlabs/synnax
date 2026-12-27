@@ -362,12 +362,16 @@ type RetrieveRequest struct {
 	Limit *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
 	// include_path includes the path of each record.
 	IncludePath bool `protobuf:"varint,7,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
+	// project is the project to read each path of the where in, and each name of a strict
+	// where: from the top of the project and of the Global tier. An absent project reads
+	// them in every project. A project that does not exist fails as not found.
+	Project *string `protobuf:"bytes,8,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	// strict looks up each key, name, and path of the where as the Core does: a name is
 	// the channel of that name at the top level, and a missing one fails as not found. A
 	// strict where holds only key, name, and path matches, at the top level or as the
 	// branches of one or. A strict retrieve takes no search term, order, cursor, or
-	// limit.
-	Strict        bool `protobuf:"varint,8,opt,name=strict,proto3" json:"strict,omitempty"`
+	// limit. A name or path at which several projects hold a channel fails.
+	Strict        bool `protobuf:"varint,9,opt,name=strict,proto3" json:"strict,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -442,6 +446,13 @@ func (x *RetrieveRequest) GetIncludePath() bool {
 		return x.IncludePath
 	}
 	return false
+}
+
+func (x *RetrieveRequest) GetProject() string {
+	if x != nil && x.Project != nil {
+		return *x.Project
+	}
+	return ""
 }
 
 func (x *RetrieveRequest) GetStrict() bool {
@@ -539,7 +550,7 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x1a.api.channel.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\xd1\x02\n" +
+	"descending\"\xfc\x02\n" +
 	"\x0fRetrieveRequest\x124\n" +
 	"\x05where\x18\x01 \x01(\v2\x19.service.channel.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
@@ -547,12 +558,15 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05order\x18\x03 \x01(\v2\x15.api.channel.pb.OrderH\x01R\x05order\x88\x01\x01\x121\n" +
 	"\x05after\x18\x04 \x01(\v2\x16.api.channel.pb.CursorH\x02R\x05after\x88\x01\x01\x12\x19\n" +
 	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12!\n" +
-	"\finclude_path\x18\a \x01(\bR\vincludePath\x12\x16\n" +
-	"\x06strict\x18\b \x01(\bR\x06strictB\b\n" +
+	"\finclude_path\x18\a \x01(\bR\vincludePath\x12\x1d\n" +
+	"\aproject\x18\b \x01(\tH\x04R\aproject\x88\x01\x01\x12\x16\n" +
+	"\x06strict\x18\t \x01(\bR\x06strictB\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limitJ\x04\b\x06\x10\a\"Y\n" +
+	"\x06_limitB\n" +
+	"\n" +
+	"\b_projectJ\x04\b\x06\x10\a\"Y\n" +
 	"\x10RetrieveResponse\x123\n" +
 	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +

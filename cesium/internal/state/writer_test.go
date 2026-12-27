@@ -1163,6 +1163,19 @@ var _ = Describe("Writer", func() {
 			Expect(w.ClaimFor(ctx, 201, 210)).To(Equal(telem.TimeStampMax))
 			Expect(w.ClaimFor(ctx, 100, 199)).To(Equal(telem.TimeStamp(200)))
 		})
+
+		It("Should return no room when ctx ends during the wait for a delete, and "+
+			"the room once the delete ends", func(ctx SpecContext) {
+			w := open(clockWriter(300, false, 5))
+			d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 150, 180))
+			stored()
+			short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancel()
+			Expect(w.ClaimFor(short, 100, 120)).Error().
+				To(MatchError(context.DeadlineExceeded))
+			Expect(d.Release()).To(Succeed())
+			Expect(w.ClaimFor(ctx, 100, 120)).To(Equal(telem.TimeStamp(200)))
+		})
 	})
 
 	Describe("ClaimFrom", func() {
@@ -1180,7 +1193,7 @@ var _ = Describe("Writer", func() {
 		It("Should hold no time before it", func(ctx SpecContext) {
 			w := open(idle(false))
 			Expect(MustSucceed(
-				s.BeginDelete([]uint32{5}, s.Drops(), 50, 300),
+				beginDelete(s, []uint32{5}, s.Drops(), 50, 300),
 			).Release()).To(Succeed())
 			b := open(clockWriter(200, true, 5))
 			id := MustSucceed(b.NewSegment(5))
@@ -1219,7 +1232,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should wait for a delete that it reaches", func(ctx SpecContext) {
 			w := open(idle(false))
-			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 150, 250))
+			d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 150, 250))
 			claimed := make(chan error, 1)
 			go func() { claimed <- w.ClaimFrom(ctx, 200) }()
 			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
@@ -1236,7 +1249,7 @@ var _ = Describe("Writer", func() {
 		) {
 			GinkgoHelper()
 			w = open(idle(false))
-			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 150, 250))
+			d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 150, 250))
 			claimed = make(chan error, 1)
 			go func() { claimed <- w.ClaimFrom(ctx, 200) }()
 			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
@@ -1337,7 +1350,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			w := open(clockWriter(100, false, 5))
-			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 50, 80))
+			d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 50, 80))
 			claimed := make(chan error, 1)
 			go func() { claimed <- w.ClaimFrom(ctx, 60) }()
 			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
@@ -1350,7 +1363,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			w := open(clockWriter(100, false, 5))
-			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 50, 80))
+			d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 50, 80))
 			waitCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			claimed := make(chan error, 1)
@@ -1360,7 +1373,7 @@ var _ = Describe("Writer", func() {
 			Eventually(claimed).Should(Receive(MatchError(context.Canceled)))
 			Expect(d.Release()).To(Succeed())
 			Expect(MustSucceed(
-				s.BeginDelete([]uint32{5}, s.Drops(), 60, 61),
+				beginDelete(s, []uint32{5}, s.Drops(), 60, 61),
 			).Release()).To(Succeed())
 		})
 
@@ -1376,7 +1389,7 @@ var _ = Describe("Writer", func() {
 			))
 			Expect(live.Close()).To(Succeed())
 			Expect(MustSucceed(
-				s.BeginDelete([]uint32{5}, s.Drops(), 60, 61),
+				beginDelete(s, []uint32{5}, s.Drops(), 60, 61),
 			).Release()).To(Succeed())
 		})
 
@@ -2232,7 +2245,7 @@ var _ = Describe("Writer", func() {
 				durable(create(clockID, 5, 5), clockStamp)
 				Expect(clock.Close()).To(Succeed())
 				Expect(data.Close()).To(Succeed())
-				d = MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 110, 121))
+				d = MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 110, 121))
 			})
 
 			// tombstone logs the delete of the stamps from 110 to 121.
@@ -2444,7 +2457,7 @@ var _ = Describe("Writer", func() {
 			"move once the delete ends", func(ctx SpecContext) {
 			first := open(clockWriter(100, false, 5))
 			w := next(50, 5)
-			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 60, 70))
+			d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 60, 70))
 			moved := make(chan bool, 1)
 			go func() {
 				defer GinkgoRecover()
@@ -2629,7 +2642,7 @@ var _ = Describe("Writer", func() {
 			first := open(clockWriter(100, false, 5))
 			w := inheriting(50, 5)
 			Expect(first.Close()).To(Succeed())
-			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 60, 70))
+			d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 60, 70))
 			claimed := make(chan []uint32, 1)
 			go func() {
 				defer GinkgoRecover()
@@ -2830,7 +2843,7 @@ var _ = Describe("Writer", func() {
 		It("Should wait for a delete that the claim at the first stamp reaches, and "+
 			"take the clock once the delete ends", func(ctx SpecContext) {
 			data := against(true)
-			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 250, 260))
+			d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 250, 260))
 			took := make(chan error, 1)
 			go func() {
 				defer GinkgoRecover()
@@ -3280,7 +3293,7 @@ var _ = Describe("Writer", func() {
 			}),
 			Entry("the claim of a delete", func() {
 				DeferCleanup(
-					MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 125, 126)).
+					MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 125, 126)).
 						Release,
 				)
 			}),

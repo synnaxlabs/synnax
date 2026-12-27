@@ -192,6 +192,14 @@ describe("Panel", () => {
       expect(change).not.toHaveBeenCalled();
     });
 
+    it("should not offer a version that the Core refuses", () => {
+      const update = pretendUpdate({ phase: "failed", refused: true });
+      const snapshot = { latest: "0.64.0", refused: "0.64.0", update };
+      renderPanel(pretendSnapshot("running", { snapshot }));
+      expect(screen.getByText("Failed to update to 0.64.0")).toBeTruthy();
+      expect(screen.queryByText(/^Update to/)).toBeNull();
+    });
+
     it("should cancel an update that waits, and offer no second one", () => {
       const { change } = renderPanel(
         pretendSnapshot("running", {
@@ -199,7 +207,10 @@ describe("Panel", () => {
         }),
       );
       expect(screen.queryByText(/Update to/)).toBeNull();
-      fireEvent.click(item(/^Cancel update to 0\.64\.0…/));
+      const cancel = item(/^Cancel update to 0\.64\.0/);
+      expect(cancel.textContent).not.toContain("…");
+      expect(within(cancel).getByLabelText("Needs an administrator")).toBeTruthy();
+      fireEvent.click(cancel);
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "cancel_update" });
     });
 

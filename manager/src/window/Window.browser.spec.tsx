@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { installation } from "@synnaxlabs/client";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -29,7 +29,8 @@ const renderWindow = async (
   snapshot: Core.Snapshot,
   overrides?: Partial<Native.Bridge>,
 ) => {
-  await page.viewport(420, 640);
+  // As in `window.rs`, where Windows draws the title bar outside of the page.
+  await page.viewport(420, overrides?.platform === "windows" ? 626 : 668);
   return await renderThemed(
     <Native.Provider bridge={pretend(snapshot, overrides)}>
       <Window />
@@ -135,6 +136,16 @@ describe("Window", () => {
       expect(first?.bottom).toBeLessThan(group?.getBoundingClientRect().bottom ?? 0);
     },
   );
+
+  it("should show the lock beside a switch in the text color of the theme", async () => {
+    const { getByRole } = await renderWindow(pretendSnapshot("running"));
+    const lock = getByRole("checkbox", { name: "Allow updates from the Console" })
+      .element()
+      .closest(".manager-window__line")
+      ?.querySelector("[aria-label='Needs an administrator']");
+    if (lock == null) throw new Error("the line has no lock");
+    expect(getComputedStyle(lock).color).toBe(resolve("var(--pluto-gray-l10)"));
+  });
 
   it("should take the room for a failed update from the space around the mark", async () => {
     const measureMark = async (snapshot: Partial<Core.Snapshot>): Promise<DOMRect> => {

@@ -35,17 +35,17 @@ const Tooltip = ({ children, command }: TooltipProps): ReactElement => (
 );
 
 export const Controls = (): ReactElement => {
-  const { live, playing, recorded, speed, step, toggle, returnToLive, setSpeed } =
+  const { live, playing, hasRecording, speed, step, toggle, returnToLive, setSpeed } =
     Video.usePlayback();
   const pinned = live ? undefined : Vis.CONTROLS_PINNED_CLASS;
   const wide = CSS.cls(CSS.BE("video-controls", "wide"), pinned);
   const nextSpeed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
   let toggleText = "Pause video";
-  if (!playing) toggleText = recorded ? "Play video" : "Return to live";
+  if (!playing) toggleText = hasRecording ? "Play video" : "Return to live";
   return (
     <Vis.Controls x align="stretch" className={CSS.B("video-controls")}>
       <Video.Sign className={Vis.CONTROLS_PINNED_CLASS} />
-      {recorded && !live && (
+      {hasRecording && !live && (
         <>
           <Button.Button size="small" className={pinned} onClick={returnToLive}>
             Live
@@ -62,7 +62,7 @@ export const Controls = (): ReactElement => {
           </Button.Button>
         </>
       )}
-      {recorded && (
+      {hasRecording && (
         <>
           <Button.Button
             size="small"

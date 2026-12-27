@@ -151,6 +151,7 @@ Endpoint create_message_endpoint(
         payload
     );
     auto ep = message_endpoint(path, std::move(payload), std::move(channels), sent);
+    ep.ic.name += " " + ep.ic.key.to_string();
     EXPECT_NIL(client.icds.create(ep.ic));
     return ep;
 }
