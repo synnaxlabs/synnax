@@ -289,6 +289,7 @@ describe("Table editing", () => {
       const { onSelectionChange } = await setup();
       await openMenu("b1");
       await choose("Delete row 1");
+      await userEvent.keyboard("{ArrowDown}");
       expect(onSelectionChange).toHaveBeenLastCalledWith(["b2"]);
       await userEvent.keyboard("{ArrowDown}");
       expect(onSelectionChange).toHaveBeenLastCalledWith(["b3"]);
@@ -379,6 +380,16 @@ describe("Table editing", () => {
       fireEvent.click(cellOf("a2"), { shiftKey: true });
       await userEvent.keyboard("{Enter}");
       await expectAlways(() => expect(editing()).toBeNull());
+    });
+
+    it("should edit the one cell that is left when Delete removes the others", async () => {
+      await setup({ start: ["a1"] });
+      fireEvent.click(get("#resizer-y-r2"), { ctrlKey: true });
+      await userEvent.keyboard("{Delete}");
+      await expect.poll(() => document.querySelector("#a2")).toBeNull();
+      await userEvent.keyboard("{F2}");
+      await expect.poll(editing).not.toBeNull();
+      expect(cellOf("a1").contains(editing())).toBe(true);
     });
 
     it("should clear the selection on Escape, but not from a text under edit", async () => {

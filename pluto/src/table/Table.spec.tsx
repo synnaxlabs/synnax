@@ -1290,6 +1290,7 @@ describe("Table", () => {
     const BINDINGS = {
       [Table.SELECT_ALL_COMMAND]: ["Mod+A"],
       [Table.ERASE_COMMAND]: ["Delete"],
+      [Table.CLEAR_SELECTION_COMMAND]: ["Escape"],
     };
 
     // renderSelectable renders a table of four rows and three columns that keeps its
@@ -1473,32 +1474,40 @@ describe("Table", () => {
         const c = await renderSelectable();
         fireEvent.click(c.getByText(name));
         c.press("Delete", { code: "Delete" });
+        c.press("ArrowDown");
         c.expectSelected(cell);
       },
     );
 
-    it("should keep the selection when Delete leaves its cells", async () => {
+    it("should remove one row when Delete is pressed twice", async () => {
       const c = await renderSelectable();
-      fireEvent.click(c.getByText("cell a2"));
-      c.press("ArrowRight", SHIFT);
+      fireEvent.click(c.getByText("2"));
       c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("Delete", { code: "Delete" });
+      await act(async () => {});
+      expect(c.queryByText("cell a3")).not.toBeNull();
+    });
+
+    it("should go on from the place of a row that another person removes", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      await act(async () => {
+        await client.tables.dispatch(c.tableKey, table.removeRow({ key: "r2" }));
+      });
       await waitFor(() => expect(c.queryByText("cell b2")).toBeNull());
-      c.expectSelected("a2", "b2");
+      c.press("ArrowUp");
+      c.expectSelected("b3");
+      c.press("ArrowUp");
+      c.expectSelected("b1");
     });
 
-    it("should keep only the cells that are left when Delete removes some", async () => {
+    it("should select nothing on an arrow key once Escape clears the cells", async () => {
       const c = await renderSelectable();
-      fireEvent.click(c.getByText("cell b4"));
-      fireEvent.click(c.getByText("2"), CTRL);
-      c.press("Delete", { code: "Delete" });
-      c.expectSelected("b4");
-    });
-
-    it("should select nothing once every cell is deleted", async () => {
-      const c = await renderSelectable();
-      fireEvent.click(c.getByText("cell a1"));
-      c.press("a", { code: "KeyA", ctrlKey: true });
-      c.press("Delete", { code: "Delete" });
+      fireEvent.click(c.getByText("cell b2"));
+      c.press("Escape", { code: "Escape" });
+      c.expectSelected();
+      c.press("ArrowDown");
       c.expectSelected();
     });
 

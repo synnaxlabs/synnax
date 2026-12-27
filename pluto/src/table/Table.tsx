@@ -118,7 +118,7 @@ export interface TableProps
 }
 
 export const Table = ({
-  selected = [],
+  selected: given = [],
   onSelectionChange,
   editable = false,
   showIndicators = true,
@@ -141,6 +141,9 @@ export const Table = ({
   const inset = showIndicators ? Indicator.SIZE : 0;
   const sizes = useSizes(rows, columns);
   const total = totalOf(sizes);
+  // The caller can still hold cells that are gone.
+  const present = new Set(rows.flatMap(({ cells }) => cells));
+  const selected = given.filter((key) => present.has(key));
   const { touched, whole } = coverageOf(rows, selected);
 
   const tableElRef = useRef<HTMLTableElement>(null);

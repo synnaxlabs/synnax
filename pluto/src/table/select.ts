@@ -34,6 +34,15 @@ interface Ends {
   head: string;
 }
 
+// cornerOf returns the position of the top left cell of a block, or null when one of its
+// ends is not in the table.
+const cornerOf = (rows: RowLayout[], { anchor, head }: Ends): xy.XY | null => {
+  const a = findCellPosition(rows, anchor);
+  const b = findCellPosition(rows, head);
+  if (a == null || b == null) return null;
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) };
+};
+
 // indexAt returns which of the rows or columns holds pos. Past an end, it is the last
 // one at that end.
 const indexAt = (items: { size: number }[], pos: number): number => {
@@ -113,6 +122,8 @@ export const useSelect = ({
   const selectedRef = useSyncedRef(selected);
   const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Ends | null>(null);
+  // Where the block was, for when an edit, an undo, or another person removes its cells.
+  const cornerRef = useRef<xy.XY | null>(null);
   const pressedRef = useRef("");
 
   // The caller owns the selection and can change it, so a block with an end that is no
@@ -131,6 +142,7 @@ export const useSelect = ({
   const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
     blockRef.current = block;
+    cornerRef.current = block == null ? null : cornerOf(rowsRef.current, block);
     onChange?.(cells);
   };
 
@@ -223,6 +235,17 @@ export const useSelect = ({
       ?.querySelector(`td[id="${cell}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
+  // The cell now at the place of a block whose cells are gone, or the nearest one at the
+  // end of the table.
+  const removedAt = (): string | undefined => {
+    const rows = rowsRef.current;
+    const at = cornerRef.current;
+    if (at == null || blockRef.current == null) return undefined;
+    if (cornerOf(rows, blockRef.current) != null) return undefined;
+    const row = rows.at(Math.min(at.y, rows.length - 1));
+    return row?.cells.at(Math.min(at.x, row.cells.length - 1));
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent): void => {
     if (!editable || isComposing(e.nativeEvent)) return;
     const isTyping = isInputOrContentEditable(e);
@@ -241,7 +264,14 @@ export const useSelect = ({
       ref.current?.focus({ preventScroll: true });
     }
     const at = from == null ? null : findCellPosition(rows, from);
-    if (at == null) return;
+    if (at == null) {
+      const removed = removedAt();
+      if (removed == null) return;
+      e.preventDefault();
+      select([removed]);
+      reveal(removed);
+      return;
+    }
     e.preventDefault();
     const back = e.shiftKey ? -1 : 1;
     let next: xy.XY | null;
