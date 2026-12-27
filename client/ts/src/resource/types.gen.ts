@@ -49,6 +49,7 @@ export const TYPES = [
   "color",
   "icd",
   "enumeration",
+  "scale",
   "mqtt_broker",
   "kafka_cluster",
   "sift_environment",

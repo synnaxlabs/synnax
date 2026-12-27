@@ -1,0 +1,102 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package scale
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+)
+
+// Writer creates, changes, and deletes scales in a transaction.
+type Writer struct {
+	tx         gorp.Tx
+	table      *gorp.Table[Key, *Scale]
+	named      group.NamedTable[Key, *Scale]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PT-104 (1)", to a scale whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
+func (w Writer) create(ctx context.Context, s *Scale) error {
+	if s.Key == uuid.Nil() {
+		s.Key = uuid.New()
+	}
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Scale: *s}))
+	return nil
+}
+
+// CreateMany creates the scales and gives each one with no key a key, stopping at the
+// first error. It returns an error wrapping validate.ErrValidation when a scale is not
+// valid, a scale with its key exists, or another one has its name in its project. The
+// commit broadcasts a create action that holds each stored scale.
+func (w Writer) CreateMany(ctx context.Context, scales []Scale) error {
+	for i := range scales {
+		if err := w.create(ctx, &scales[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Apply applies the actions to the scale with the given key, and the commit broadcasts
+// them. It returns an error wrapping validate.ErrValidation when an action is a create
+// or the result fails the checks of CreateMany, and one wrapping query.ErrNotFound when
+// no scale has the key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if err := w.table.
+		NewUpdate().
+		Where(gorp.MatchKeys[Key, *Scale](key)).
+		ChangeErr(func(_ gorp.Context, s *Scale) (*Scale, error) {
+			next, err := Reduce(*s, acts...)
+			if err != nil {
+				return nil, err
+			}
+			if err := next.Validate(); err != nil {
+				return nil, err
+			}
+			return &next, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return group.SiblingError(err)
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// Delete deletes the scales with the given keys. A key with no scale is not an error.
+// It returns an error wrapping validate.ErrValidation for a scale that a record uses,
+// and then deletes none of them.
+func (w Writer) Delete(ctx context.Context, keys ...Key) error {
+	return w.table.NewDelete().
+		Where(gorp.MatchKeys[Key, *Scale](keys...)).
+		Exec(ctx, w.tx)
+}

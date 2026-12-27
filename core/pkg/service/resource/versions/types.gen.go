@@ -82,6 +82,8 @@ const (
 	TypeICD Type = v0.TypeICD
 	// TypeEnumeration identifies an enumeration.
 	TypeEnumeration Type = v0.TypeEnumeration
+	// TypeScale identifies a scale.
+	TypeScale Type = v0.TypeScale
 	// TypeMqttBroker identifies an MQTT broker.
 	TypeMqttBroker Type = v0.TypeMqttBroker
 	// TypeKafkaCluster identifies a Kafka cluster.

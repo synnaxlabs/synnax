@@ -147,6 +147,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_ICD, nil
 	case resource.TypeEnumeration:
 		return Type_TYPE_ENUMERATION, nil
+	case resource.TypeScale:
+		return Type_TYPE_SCALE, nil
 	case resource.TypeMqttBroker:
 		return Type_TYPE_MQTT_BROKER, nil
 	case resource.TypeKafkaCluster:
@@ -255,6 +257,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeICD, nil
 	case Type_TYPE_ENUMERATION:
 		return resource.TypeEnumeration, nil
+	case Type_TYPE_SCALE:
+		return resource.TypeScale, nil
 	case Type_TYPE_MQTT_BROKER:
 		return resource.TypeMqttBroker, nil
 	case Type_TYPE_KAFKA_CLUSTER:

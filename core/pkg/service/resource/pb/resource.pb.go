@@ -73,19 +73,20 @@ const (
 	Type_TYPE_COLOR            Type = 35
 	Type_TYPE_ICD              Type = 36
 	Type_TYPE_ENUMERATION      Type = 37
-	Type_TYPE_MQTT_BROKER      Type = 38
-	Type_TYPE_KAFKA_CLUSTER    Type = 39
-	Type_TYPE_SIFT_ENVIRONMENT Type = 40
-	Type_TYPE_TCP_SERVER       Type = 41
-	Type_TYPE_UDP_SOCKET       Type = 42
-	Type_TYPE_SERIAL_PORT      Type = 43
-	Type_TYPE_CAN_BUS          Type = 44
-	Type_TYPE_CALCULATION      Type = 45
-	Type_TYPE_WEBSOCKET_SERVER Type = 46
-	Type_TYPE_RTSP_CAMERA      Type = 47
-	Type_TYPE_VIDEO            Type = 48
-	Type_TYPE_LOGIX_CONTROLLER Type = 49
-	Type_TYPE_COMMIT           Type = 50
+	Type_TYPE_SCALE            Type = 38
+	Type_TYPE_MQTT_BROKER      Type = 39
+	Type_TYPE_KAFKA_CLUSTER    Type = 40
+	Type_TYPE_SIFT_ENVIRONMENT Type = 41
+	Type_TYPE_TCP_SERVER       Type = 42
+	Type_TYPE_UDP_SOCKET       Type = 43
+	Type_TYPE_SERIAL_PORT      Type = 44
+	Type_TYPE_CAN_BUS          Type = 45
+	Type_TYPE_CALCULATION      Type = 46
+	Type_TYPE_WEBSOCKET_SERVER Type = 47
+	Type_TYPE_RTSP_CAMERA      Type = 48
+	Type_TYPE_VIDEO            Type = 49
+	Type_TYPE_LOGIX_CONTROLLER Type = 50
+	Type_TYPE_COMMIT           Type = 51
 )
 
 // Enum value maps for Type.
@@ -128,19 +129,20 @@ var (
 		35: "TYPE_COLOR",
 		36: "TYPE_ICD",
 		37: "TYPE_ENUMERATION",
-		38: "TYPE_MQTT_BROKER",
-		39: "TYPE_KAFKA_CLUSTER",
-		40: "TYPE_SIFT_ENVIRONMENT",
-		41: "TYPE_TCP_SERVER",
-		42: "TYPE_UDP_SOCKET",
-		43: "TYPE_SERIAL_PORT",
-		44: "TYPE_CAN_BUS",
-		45: "TYPE_CALCULATION",
-		46: "TYPE_WEBSOCKET_SERVER",
-		47: "TYPE_RTSP_CAMERA",
-		48: "TYPE_VIDEO",
-		49: "TYPE_LOGIX_CONTROLLER",
-		50: "TYPE_COMMIT",
+		38: "TYPE_SCALE",
+		39: "TYPE_MQTT_BROKER",
+		40: "TYPE_KAFKA_CLUSTER",
+		41: "TYPE_SIFT_ENVIRONMENT",
+		42: "TYPE_TCP_SERVER",
+		43: "TYPE_UDP_SOCKET",
+		44: "TYPE_SERIAL_PORT",
+		45: "TYPE_CAN_BUS",
+		46: "TYPE_CALCULATION",
+		47: "TYPE_WEBSOCKET_SERVER",
+		48: "TYPE_RTSP_CAMERA",
+		49: "TYPE_VIDEO",
+		50: "TYPE_LOGIX_CONTROLLER",
+		51: "TYPE_COMMIT",
 	}
 	Type_value = map[string]int32{
 		"TYPE_ARC":              0,
@@ -180,19 +182,20 @@ var (
 		"TYPE_COLOR":            35,
 		"TYPE_ICD":              36,
 		"TYPE_ENUMERATION":      37,
-		"TYPE_MQTT_BROKER":      38,
-		"TYPE_KAFKA_CLUSTER":    39,
-		"TYPE_SIFT_ENVIRONMENT": 40,
-		"TYPE_TCP_SERVER":       41,
-		"TYPE_UDP_SOCKET":       42,
-		"TYPE_SERIAL_PORT":      43,
-		"TYPE_CAN_BUS":          44,
-		"TYPE_CALCULATION":      45,
-		"TYPE_WEBSOCKET_SERVER": 46,
-		"TYPE_RTSP_CAMERA":      47,
-		"TYPE_VIDEO":            48,
-		"TYPE_LOGIX_CONTROLLER": 49,
-		"TYPE_COMMIT":           50,
+		"TYPE_SCALE":            38,
+		"TYPE_MQTT_BROKER":      39,
+		"TYPE_KAFKA_CLUSTER":    40,
+		"TYPE_SIFT_ENVIRONMENT": 41,
+		"TYPE_TCP_SERVER":       42,
+		"TYPE_UDP_SOCKET":       43,
+		"TYPE_SERIAL_PORT":      44,
+		"TYPE_CAN_BUS":          45,
+		"TYPE_CALCULATION":      46,
+		"TYPE_WEBSOCKET_SERVER": 47,
+		"TYPE_RTSP_CAMERA":      48,
+		"TYPE_VIDEO":            49,
+		"TYPE_LOGIX_CONTROLLER": 50,
+		"TYPE_COMMIT":           51,
 	}
 )
 
@@ -293,7 +296,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"+core/pkg/service/resource/pb/resource.proto\x12\x13service.resource.pb\"E\n" +
 	"\x02ID\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.service.resource.pb.TypeR\x04type\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key*\xd9\a\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key*\xe9\a\n" +
 	"\x04Type\x12\f\n" +
 	"\bTYPE_ARC\x10\x00\x12\x10\n" +
 	"\fTYPE_BUILTIN\x10\x01\x12\x10\n" +
@@ -338,21 +341,23 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\n" +
 	"TYPE_COLOR\x10#\x12\f\n" +
 	"\bTYPE_ICD\x10$\x12\x14\n" +
-	"\x10TYPE_ENUMERATION\x10%\x12\x14\n" +
-	"\x10TYPE_MQTT_BROKER\x10&\x12\x16\n" +
-	"\x12TYPE_KAFKA_CLUSTER\x10'\x12\x19\n" +
-	"\x15TYPE_SIFT_ENVIRONMENT\x10(\x12\x13\n" +
-	"\x0fTYPE_TCP_SERVER\x10)\x12\x13\n" +
-	"\x0fTYPE_UDP_SOCKET\x10*\x12\x14\n" +
-	"\x10TYPE_SERIAL_PORT\x10+\x12\x10\n" +
-	"\fTYPE_CAN_BUS\x10,\x12\x14\n" +
-	"\x10TYPE_CALCULATION\x10-\x12\x19\n" +
-	"\x15TYPE_WEBSOCKET_SERVER\x10.\x12\x14\n" +
-	"\x10TYPE_RTSP_CAMERA\x10/\x12\x0e\n" +
+	"\x10TYPE_ENUMERATION\x10%\x12\x0e\n" +
 	"\n" +
-	"TYPE_VIDEO\x100\x12\x19\n" +
-	"\x15TYPE_LOGIX_CONTROLLER\x101\x12\x0f\n" +
-	"\vTYPE_COMMIT\x102\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
+	"TYPE_SCALE\x10&\x12\x14\n" +
+	"\x10TYPE_MQTT_BROKER\x10'\x12\x16\n" +
+	"\x12TYPE_KAFKA_CLUSTER\x10(\x12\x19\n" +
+	"\x15TYPE_SIFT_ENVIRONMENT\x10)\x12\x13\n" +
+	"\x0fTYPE_TCP_SERVER\x10*\x12\x13\n" +
+	"\x0fTYPE_UDP_SOCKET\x10+\x12\x14\n" +
+	"\x10TYPE_SERIAL_PORT\x10,\x12\x10\n" +
+	"\fTYPE_CAN_BUS\x10-\x12\x14\n" +
+	"\x10TYPE_CALCULATION\x10.\x12\x19\n" +
+	"\x15TYPE_WEBSOCKET_SERVER\x10/\x12\x14\n" +
+	"\x10TYPE_RTSP_CAMERA\x100\x12\x0e\n" +
+	"\n" +
+	"TYPE_VIDEO\x101\x12\x19\n" +
+	"\x15TYPE_LOGIX_CONTROLLER\x102\x12\x0f\n" +
+	"\vTYPE_COMMIT\x103\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 
 var (
