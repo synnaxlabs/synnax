@@ -13,7 +13,7 @@ import type { ReactElement } from "react";
 
 import { Access } from "@/access";
 import { Fields } from "@/scale/Fields";
-import { formSchema, useForm } from "@/scale/queries";
+import { type formSchema, useForm } from "@/scale/queries";
 
 export interface EditorProps {
   scale: scale.Key;
