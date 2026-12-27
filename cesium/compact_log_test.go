@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
@@ -757,6 +758,46 @@ var _ = Describe("Compaction on the pointer log", func() {
 				Expect(errs.sent()).To(BeEmpty())
 			})
 
+		It("Should make a file that only encodes for each 4 MiB of Rate, and one that "+
+			"frees space at once", func(ctx SpecContext) {
+			base = fake.Pending()
+			const segments = 3
+			for i := range segments {
+				write(ctx, data, telem.NewSeries(count(blocks)), i<<22)
+				deleteRange(ctx, data, i<<22+2, i<<22+cut)
+			}
+			write(ctx, data, last, segments<<22)
+			closeDB(ctx)
+			before := all()
+			open(ctx)
+			const step = 10 * time.Millisecond
+			var took time.Duration
+			// rewritten returns the time on the clock until each segment of key but the
+			// last has a new file.
+			rewritten := func(key cesium.ChannelKey) time.Duration {
+				GinkgoHelper()
+				Eventually(func() int {
+					if fake.Pending() > base {
+						fake.Advance(step)
+						took += step
+					}
+					return lo.CountBy(lo.Keys(files(key)), func(f string) bool {
+						_, ok := before[f]
+						return ok
+					})
+				}).WithTimeout(time.Minute).WithPolling(time.Millisecond).
+					Should(Equal(1))
+				return took
+			}
+			// Rate is 1 MiB, so a file that only encodes counts as 4 seconds.
+			Expect(rewritten(data)).To(BeNumerically("<", time.Second))
+			Expect(rewritten(idx)).To(And(
+				BeNumerically(">=", (segments-1)*4*time.Second),
+				BeNumerically("<", segments*4*time.Second),
+			))
+			Expect(errs.sent()).To(BeEmpty())
+		})
+
 		It("Should write a clock that a delete cut once, as progressions", func(
 			ctx SpecContext,
 		) {
@@ -800,6 +841,34 @@ var _ = Describe("Compaction on the pointer log", func() {
 			deleteRange(ctx, data, 1<<22+2, 1<<22+cut)
 			_, keys := rewrites(before, 4)
 			Expect(keys).To(Equal([]cesium.ChannelKey{data, idx, data, idx}))
+			Expect(errs.sent()).To(BeEmpty())
+		})
+
+		It("Should free the space of a delete that comes during an encode with no "+
+			"wait for the next one", func(ctx SpecContext) {
+			for i := range 2 {
+				write(ctx, data, telem.NewSeries(count(blocks)), i<<22)
+			}
+			write(ctx, data, last, 2<<22)
+			closeDB(ctx)
+			clocks := len(files(idx))
+			cutFile := slices.Min(slices.Collect(maps.Keys(files(data))))
+			open(ctx)
+			Eventually(func() map[string]int64 { return files(idx) }).
+				Should(HaveLen(clocks+1), "the encode waits on the rate")
+			deleteRange(ctx, data, 2, cut)
+			const step = 10 * time.Millisecond
+			var took time.Duration
+			Eventually(func() map[string]int64 {
+				if fake.Pending() > 0 {
+					fake.Advance(step)
+					took += step
+				}
+				return files(data)
+			}).WithTimeout(time.Minute).WithPolling(time.Millisecond).
+				ShouldNot(HaveKey(cutFile))
+			// Rate is 1 MiB, so the next encode waits 4 seconds.
+			Expect(took).To(BeNumerically("<", 2*time.Second))
 			Expect(errs.sent()).To(BeEmpty())
 		})
 

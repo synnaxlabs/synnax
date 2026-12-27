@@ -262,19 +262,19 @@ var _ = Describe("CreateProjectGroup", func() {
 	) {
 		node := testutil.NewNode(ctx)
 		svc := layer.Start(ctx, node)
-		p, g := CreateProjectGroup(ctx, node.DB, svc, "Shared")
+		p, g := CreateProjectGroup(ctx, node.DB, svc)
 		var storedP project.Project
 		Expect(svc.Project.NewRetrieve().
 			Where(project.MatchKeys(p.Key)).
 			Entry(&storedP).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(storedP.Name).To(Equal("Shared"))
+		Expect(storedP.Name).To(Equal(p.Name))
 		var storedG group.Group
 		Expect(svc.Group.NewRetrieve().
 			Where(group.MatchKeys(g.Key)).
 			Entry(&storedG).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(storedG.Name).To(Equal("Shared"))
+		Expect(storedG.Name).To(Equal(p.Name))
 		Expect(storedG.Parent).To(HaveValue(Equal(p.ResourceID())))
 	})
 })

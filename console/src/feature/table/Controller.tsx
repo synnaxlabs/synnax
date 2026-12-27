@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { Access, Control, Table } from "@synnaxlabs/pluto";
+import { Control, Table } from "@synnaxlabs/pluto";
 import type { PropsWithChildren, ReactElement } from "react";
 
+import { useView } from "@/feature/table/view";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
@@ -22,8 +23,7 @@ export interface ControllerProps extends PropsWithChildren {}
 export const Controller = ({ children }: ControllerProps): ReactElement => {
   const key = Table.useKey();
   const name = Table.useName();
-  const editable = Session.Table.useSelectEditable();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
+  const { editing } = useView();
   const dispatch = Session.useDispatch();
   const handleStatusChange = (status: Control.Status) =>
     dispatch(Session.Table.setControlStatus({ key, status }));
@@ -32,7 +32,7 @@ export const Controller = ({ children }: ControllerProps): ReactElement => {
       name={name}
       source={table.resourceID(key)}
       authority={AUTHORITY}
-      editable={hasUpdatePermission && editable}
+      editable={editing}
       onStatusChange={handleStatusChange}
     >
       <Control.Parts.Provider>{children}</Control.Parts.Provider>

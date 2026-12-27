@@ -8,13 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { id, type location, math } from "@synnaxlabs/x";
+import { direction, id, type location, math } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
 import { setCellLine } from "@/table/format";
 
-const BASE_ROW_SIZE = table.rowZ.parse({}).size;
-const BASE_COL_SIZE = table.columnZ.parse({}).size;
+const SIZES: Record<direction.Direction, number> = {
+  x: table.columnZ.parse({}).size,
+  y: table.rowZ.parse({}).size,
+};
+
+/** The sides of a column (x) or a row (y) that can be the edge of the table. */
+export const ENDS = {
+  x: { first: "left", last: "right" },
+  y: { first: "top", last: "bottom" },
+} as const satisfies Record<direction.Direction, Record<string, location.Outer>>;
 
 export interface InsertOptions {
   /** Where the first new row or column goes. The end when absent. */
@@ -36,7 +44,7 @@ export const clearCopy = (config: Cell.Config): Cell.Config =>
 
 const copyCell = (
   { config, fillColor, borders }: table.Cell,
-  sides: location.Outer[],
+  sides: readonly location.Outer[],
 ): table.Cell => ({
   key: id.create(),
   config,
@@ -59,10 +67,26 @@ const byKey = (
 ): Record<string, table.Cell> =>
   Object.fromEntries(axis.map(({ key }, i) => [key, cells[i]]));
 
+/** A cell, and the key of the row that holds it. */
+interface Place {
+  row: string;
+  cell: table.Cell;
+}
+
+// placesOf returns the cells of the column (x) or the row (y) at an index.
+const placesOf = (
+  { rows }: table.Table,
+  dir: direction.Direction,
+  index: number,
+): Place[] =>
+  dir === "y"
+    ? rows[index].cells.map((cell) => ({ row: rows[index].key, cell }))
+    : rows.map(({ key, cells }) => ({ row: key, cell: cells[index] }));
+
 // takeLines moves the lines on one side of a table's outer cells to the new cells that
 // are now outside them.
 const takeLines = (
-  from: { row: string; cell: table.Cell }[],
+  from: Place[],
   to: table.Cell[],
   side: location.Outer,
 ): table.Action[] =>
@@ -73,26 +97,31 @@ const takeLines = (
     return setCellLine(row, cell, side);
   });
 
-// firstCol and firstRow return the action that gives a table its first column or row.
-const firstCol = (): table.Action =>
-  table.addCol({ index: 0, size: BASE_COL_SIZE, cellTemplate: defaultCell() });
-const firstRow = (): table.Action =>
-  table.addRow({ index: 0, size: BASE_ROW_SIZE, cellTemplate: defaultCell() });
-
-/** The actions that add rows and columns to a table, and the table after them. */
-export interface Growth {
-  actions: table.Action[];
-  grown: table.Table;
-}
+const add = (
+  dir: direction.Direction,
+  index: number,
+  size: number,
+  cells: Record<string, table.Cell> = {},
+): table.Action => {
+  const payload = {
+    index: Math.min(index, math.MAX_UINT32),
+    size,
+    cells,
+    // Fills a row or column that someone else adds before this one arrives.
+    cellTemplate: defaultCell(),
+  };
+  return dir === "y" ? table.addRow(payload) : table.addCol(payload);
+};
 
 /**
- * @returns the actions that add rows. Each takes the types, the fills, and the left and
- * right lines of the row it is like, so a line under a header does not repeat. A row
- * added at the top or the end of the table takes over its outer line. A table with no
- * columns also gets one.
+ * @returns the actions that add columns (x) or rows (y). Each takes the types, the
+ * fills, and the lines at its two ends from the one it is like, so a line under a
+ * header does not repeat. A new first or last one takes over the outer line there. A
+ * table with no rows or no columns also gets one.
  */
-export const addRows = (
-  { rows, columns }: table.Table,
+export const insert = (
+  t: table.Table,
+  dir: direction.Direction,
   {
     index = math.MAX_UINT32,
     count = 1,
@@ -100,88 +129,43 @@ export const addRows = (
     clear = Cell.clearContent,
   }: InsertOptions,
 ): table.Action[] => {
-  const source = rows.at(like ?? -1);
-  if (source == null || columns.length === 0) {
-    const added = Array.from({ length: count }, () =>
-      table.addRow({ index, size: BASE_ROW_SIZE, cellTemplate: defaultCell() }),
+  const other = direction.swap(dir);
+  const [items, across] = dir === "y" ? [t.rows, t.columns] : [t.columns, t.rows];
+  const { length } = items;
+  if (length === 0 || across.length === 0) {
+    const added = Array.from({ length: count }, (_, i) =>
+      add(dir, index + i, SIZES[dir]),
     );
-    return columns.length === 0 ? [firstCol(), ...added] : added;
+    return across.length === 0 ? [add(other, 0, SIZES[other]), ...added] : added;
   }
-  const cleared = source.cells.map((c) => ({ ...c, config: clear(c.config) }));
+  const source = like ?? length - 1;
+  const cleared = placesOf(t, dir, source).map(({ cell }) => ({
+    ...cell,
+    config: clear(cell.config),
+  }));
+  const sides = Object.values(ENDS[other]);
   const added = Array.from({ length: count }, () =>
-    cleared.map((cell) => copyCell(cell, ["left", "right"])),
+    cleared.map((cell) => copyCell(cell, sides)),
   );
-  const cellsOf = ({ key, cells }: table.Row) =>
-    cells.map((cell) => ({ row: key, cell }));
+  const { first, last } = ENDS[dir];
   const moved: table.Action[] = [];
-  if (index === 0) moved.push(...takeLines(cellsOf(rows[0]), added[0], "top"));
-  // The bottom line of a table with one row is under its header, so it stays there.
-  else if (index >= rows.length && rows.length > 1)
-    moved.push(
-      ...takeLines(cellsOf(rows[rows.length - 1]), added[count - 1], "bottom"),
-    );
+  if (index === 0) moved.push(...takeLines(placesOf(t, dir, 0), added[0], first));
+  // The last line of a table with one row or column is at its header, so it stays.
+  else if (index >= length && length > 1)
+    moved.push(...takeLines(placesOf(t, dir, length - 1), added[count - 1], last));
   return [
     ...moved,
     ...added.map((cells, i) =>
-      table.addRow({
-        index: Math.min(index + i, math.MAX_UINT32),
-        size: source.size,
-        cells: byKey(columns, cells),
-        // Fills a column that someone else adds before this row arrives.
-        cellTemplate: defaultCell(),
-      }),
+      add(dir, index + i, items[source].size, byKey(across, cells)),
     ),
   ];
 };
 
-/**
- * @returns the actions that add columns. Each takes the types, the fills, and the top
- * and bottom lines of the column it is like. A column added at the start or the end of
- * the table takes over its outer line. A table with no rows also gets one.
- */
-export const addCols = (
-  { rows, columns }: table.Table,
-  {
-    index = math.MAX_UINT32,
-    count = 1,
-    like = columns.length - 1,
-    clear = Cell.clearContent,
-  }: InsertOptions,
-): table.Action[] => {
-  const source = columns.at(like);
-  if (source == null || rows.length === 0) {
-    const added = Array.from({ length: count }, () =>
-      table.addCol({ index, size: BASE_COL_SIZE, cellTemplate: defaultCell() }),
-    );
-    return rows.length === 0 ? [firstRow(), ...added] : added;
-  }
-  const cleared = rows.map(({ cells: { [like]: c } }) => ({
-    ...c,
-    config: clear(c.config),
-  }));
-  const added = Array.from({ length: count }, () =>
-    cleared.map((cell) => copyCell(cell, ["top", "bottom"])),
-  );
-  const cellsOf = (x: number) =>
-    rows.map(({ key, cells }) => ({ row: key, cell: cells[x] }));
-  const moved: table.Action[] = [];
-  if (index === 0) moved.push(...takeLines(cellsOf(0), added[0], "left"));
-  // The right line of a table with one column is beside its header, so it stays there.
-  else if (index >= columns.length && columns.length > 1)
-    moved.push(...takeLines(cellsOf(columns.length - 1), added[count - 1], "right"));
-  return [
-    ...moved,
-    ...added.map((cells, i) =>
-      table.addCol({
-        index: Math.min(index + i, math.MAX_UINT32),
-        size: source.size,
-        cells: byKey(rows, cells),
-        // Fills a row that someone else adds before this column arrives.
-        cellTemplate: defaultCell(),
-      }),
-    ),
-  ];
-};
+/** The actions that add rows and columns to a table, and the table after them. */
+export interface Growth {
+  actions: table.Action[];
+  grown: table.Table;
+}
 
 /**
  * @returns what gives a table at least a number of rows and columns. The new ones go at
@@ -191,12 +175,15 @@ export const addCols = (
 export const growTo = (t: table.Table, rows: number, columns: number): Growth => {
   const addedRows =
     rows > t.rows.length
-      ? addRows(t, { count: rows - t.rows.length, clear: clearCopy })
+      ? insert(t, "y", { count: rows - t.rows.length, clear: clearCopy })
       : [];
   const taller = table.reduceAll(t, addedRows).next;
   const addedCols =
     columns > taller.columns.length
-      ? addCols(taller, { count: columns - taller.columns.length, clear: clearCopy })
+      ? insert(taller, "x", {
+          count: columns - taller.columns.length,
+          clear: clearCopy,
+        })
       : [];
   return {
     actions: [...addedRows, ...addedCols],

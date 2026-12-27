@@ -1517,8 +1517,9 @@ describe("use connection changes", () => {
 
 describe("useTombstone", () => {
   it("reads a deletion as a value and clears it once the record returns", async () => {
+    const name = `Tombstone Label ${id.create()}`;
     const lbl = await client.labels.create({
-      name: "Tombstone Label",
+      name,
       color: { type: "fixed", value: color.construct("#000000") },
     });
     let cached: query.Cached<label.Label> | undefined = lbl;
@@ -1542,7 +1543,7 @@ describe("useTombstone", () => {
       cached = new query.Deleted(lbl, TimeStamp.now());
       handler?.(cached);
     });
-    expect(result.current?.name).toEqual("Tombstone Label");
+    expect(result.current?.name).toEqual(name);
 
     // The restore heals the read on its own: no boundary reset, no refetch.
     act(() => {

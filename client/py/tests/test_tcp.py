@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 import synnax as sy
 from tests.task_targets import TaskTargets
+from x.strings import random_name
 from x.testutil import untyped
 
 SERVER = {
@@ -102,7 +103,7 @@ class TestTCPTask:
         """Should configure a task on a server and put it on the rack of the
         server."""
         server = task_targets.tcp_server()
-        task = client.tasks.configure(task_type(name="Pump", device=server))
+        task = client.tasks.configure(task_type(name=random_name(), device=server))
         stored = client.tasks.retrieve(key=task.key)
         assert stored.rack == task_targets.rack
         assert task_type(stored).config.device == server
@@ -116,7 +117,7 @@ class TestTCPTask:
     ) -> None:
         """Should keep the server of a task when task_targets attaches its config."""
         server = task_targets.tcp_server()
-        task = task_type(name="Pump", device=server)
+        task = task_type(name=random_name(), device=server)
         task_targets.attach(task.config)
         assert task.config.device == server
         client.tasks.configure(task)
@@ -131,4 +132,4 @@ class TestTCPTask:
         with pytest.raises(
             sy.ValidationError, match=r"config\.device: tcp_server \S+ does not exist"
         ):
-            client.tasks.configure(task_type(name="Pump", device=uuid4()))
+            client.tasks.configure(task_type(name=random_name(), device=uuid4()))

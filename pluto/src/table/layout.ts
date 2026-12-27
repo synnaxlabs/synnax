@@ -17,28 +17,9 @@ export interface RowLayout {
   cells: string[];
 }
 
-/**
- * @returns the rows, without the cells that have no column. An undo can bring a row
- * back after another client removed a column, so a row can hold more cells than the
- * table has columns.
- */
-export const placedRows = ({
-  rows,
-  columns,
-}: Pick<table.Table, "rows" | "columns">): table.Row[] =>
-  rows.map((row) =>
-    row.cells.length <= columns.length
-      ? row
-      : { ...row, cells: row.cells.slice(0, columns.length) },
-  );
-
 /** @returns the layout of each row, without the cell configs. */
-export const layoutOf = (t: Pick<table.Table, "rows" | "columns">): RowLayout[] =>
-  placedRows(t).map(({ key, size, cells }) => ({
-    key,
-    size,
-    cells: cells.map((c) => c.key),
-  }));
+export const layoutOf = ({ rows }: Pick<table.Table, "rows">): RowLayout[] =>
+  rows.map(({ key, size, cells }) => ({ key, size, cells: cells.map((c) => c.key) }));
 
 // findCellPosition returns the (x, y) grid coordinates of the cell with the given key
 // in the given rows, or null if the cell isn't referenced by any row.
@@ -50,30 +31,21 @@ export const findCellPosition = (rows: RowLayout[], cellKey: string): xy.XY | nu
   return null;
 };
 
-// nextCellPosition returns the (x, y) grid coordinates of the cell one step forward
-// (dir=1) or backward (dir=-1) from pos in row-major order. At a row's end (forward)
-// the position wraps to the start of the next row; (backward) to the end of the
-// previous row. Returns null when the move would step past the first or last cell of
-// the table, when pos's row is out of range, or when the resulting row has no cells
-// (e.g. a ragged asymmetric state).
+// nextCellPosition returns the position one cell forward (1) or backward (-1), row by
+// row, or null past the first or the last cell of the table.
 export const nextCellPosition = (
   rows: RowLayout[],
-  pos: xy.XY,
+  { x, y }: xy.XY,
   dir: 1 | -1,
 ): xy.XY | null => {
-  if (rows[pos.y] == null) return null;
-  const x = pos.x + dir;
-  if (x >= 0 && x < rows[pos.y].cells.length) return { x, y: pos.y };
-  const y = pos.y + dir;
-  if (y < 0 || y >= rows.length) return null;
-  const row = rows[y];
-  if (row.cells.length === 0) return null;
-  return { x: dir === 1 ? 0 : row.cells.length - 1, y };
+  const width = rows[0].cells.length;
+  const next = y * width + x + dir;
+  if (next < 0 || next >= rows.length * width) return null;
+  return { x: next % width, y: Math.floor(next / width) };
 };
 
-// cellsInRegion returns the cell keys inside the inclusive axis-aligned rectangle
-// defined by start and end. Rows or row slots outside the rectangle are skipped
-// silently; ragged rows produce a sparse region.
+// cellsInRegion returns the keys of the cells in the rectangle from start to end, both
+// included. It leaves out the part that is outside the table.
 export const cellsInRegion = (rows: RowLayout[], start: xy.XY, end: xy.XY): string[] =>
   grid
     .region(start, end)
@@ -121,19 +93,19 @@ export const coverageOf = (rows: RowLayout[], cellKeys: string[]): Coverage => {
     touched: { rows: [], columns: [] },
     whole: { rows: [], columns: [] },
   };
-  const add = (axis: keyof Indices, index: number, lane: (string | undefined)[]) => {
-    const count = lane.filter((key) => key != null && keys.has(key)).length;
+  const add = (axis: keyof Indices, index: number, cells: string[]) => {
+    const count = cells.filter((key) => keys.has(key)).length;
     if (count === 0) return;
     coverage.touched[axis].push(index);
-    if (count === lane.length) coverage.whole[axis].push(index);
+    if (count === cells.length) coverage.whole[axis].push(index);
   };
   rows.forEach(({ cells }, y) => add("rows", y, cells));
-  const width = Math.max(0, ...rows.map(({ cells }) => cells.length));
-  for (let x = 0; x < width; x++)
+  rows[0]?.cells.forEach((_, x) =>
     add(
       "columns",
       x,
       rows.map(({ cells }) => cells[x]),
-    );
+    ),
+  );
   return coverage;
 };

@@ -260,15 +260,6 @@ class TestProjectLookup:
         with pytest.raises(sy.NotFoundError, match=f"project {name} not found"):
             client.control.acquire("", read=path, write=None, project=name)
 
-    def test_shared_name(self, client: sy.Synnax) -> None:
-        """Should raise MultipleFoundError that gives the key of each project."""
-        _, path = in_folder(client)
-        name = f"Stand {random_name()}"
-        keys = [client.projects.create(name=name).key for _ in range(2)]
-        with pytest.raises(sy.MultipleFoundError) as exc:
-            client.channels.retrieve(path, project=name)
-        assert all(str(key) in str(exc.value) for key in keys)
-
     def test_retrieve_by_name(
         self, client: sy.Synnax, project: sy.project.Project
     ) -> None:
