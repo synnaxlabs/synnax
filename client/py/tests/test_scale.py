@@ -1,0 +1,157 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from uuid import uuid4
+
+import pytest
+
+import synnax as sy
+from synnax import scale
+from x.testutil import untyped
+
+
+def _create(client: sy.Synnax) -> scale.Scale:
+    return client.scales.create(name=str(uuid4()), curve=sy.curve.linear())
+
+
+@pytest.mark.scale
+class TestScaleClient:
+    """Tests for the scale client."""
+
+    def test_create_from_kwargs(self, client: sy.Synnax) -> None:
+        """Should create a scale with the facts from a calibration sheet."""
+        calibrated = sy.Timestamp.now()
+        curve = sy.curve.map((0.5, 4.5), (0, 500))
+        created = client.scales.create(
+            name=f"PT-104 {uuid4()}",
+            serial_number="88213",
+            input_unit="V",
+            output_unit="psi",
+            curve=curve,
+            calibrated=calibrated,
+            due=calibrated + 365 * sy.TimeSpan.DAY,
+        )
+        stored = client.scales.retrieve(key=created.key)
+        assert stored == created
+        assert stored.curve == curve
+        assert stored.serial_number == "88213"
+        assert (stored.input_unit, stored.output_unit) == ("V", "psi")
+        assert stored.calibrated == calibrated
+        assert stored.due == calibrated + 365 * sy.TimeSpan.DAY
+
+    def test_create_requires_name_and_curve(self, client: sy.Synnax) -> None:
+        """Should reject a keyword create that leaves out the name or the curve."""
+        for kwargs in ({"curve": sy.curve.linear()}, {"name": str(uuid4())}):
+            with pytest.raises(sy.ValidationError, match="needs a name and a curve"):
+                untyped(client.scales.create)(**kwargs)
+
+    def test_create_many(self, client: sy.Synnax) -> None:
+        """Should create a list of scales and return a list."""
+        scales = [
+            scale.Scale(name=str(uuid4()), curve=sy.curve.linear()) for _ in range(2)
+        ]
+        created = client.scales.create(scales)
+        assert [s.key for s in created] == [s.key for s in scales]
+
+    @pytest.mark.parametrize(
+        "curve",
+        [
+            sy.curve.linear(125, -62.5),
+            sy.curve.table([(0, 0), (1, 20), (2, 50)]),
+            sy.curve.polynomial([1, 2, 3]),
+        ],
+    )
+    def test_create_each_curve(self, client: sy.Synnax, curve: sy.curve.Curve) -> None:
+        """Should store each kind of curve."""
+        created = client.scales.create(name=str(uuid4()), curve=curve)
+        assert client.scales.retrieve(key=created.key).curve == curve
+
+    def test_retrieve_by_name(self, client: sy.Synnax) -> None:
+        """Should retrieve a scale by its name."""
+        created = _create(client)
+        assert client.scales.retrieve(name=created.name) == created
+
+    def test_retrieve_by_names(self, client: sy.Synnax) -> None:
+        """Should retrieve several scales by their names."""
+        a, b = _create(client), _create(client)
+        res = client.scales.retrieve(names=[a.name, b.name])
+        assert {s.key for s in res} == {a.key, b.key}
+
+    def test_retrieve_by_serial_number(self, client: sy.Synnax) -> None:
+        """Should find a scale by the serial number of its sensor."""
+        serial_number = uuid4().hex
+        created = client.scales.create(
+            name=str(uuid4()), curve=sy.curve.linear(), serial_number=serial_number
+        )
+        res = client.scales.retrieve(search_term=serial_number)
+        assert [s.key for s in res] == [created.key]
+
+    def test_retrieve_by_project(self, client: sy.Synnax) -> None:
+        """Should create a scale in a project and retrieve it by that project."""
+        project = client.projects.create(name=str(uuid4()))
+        created = client.scales.create(
+            name=str(uuid4()), curve=sy.curve.linear(), project=project.key
+        )
+        assert created.project == project.key
+        assert client.scales.retrieve(projects=project.key) == [created]
+
+    def test_retrieve_unused(self, client: sy.Synnax) -> None:
+        """Should retrieve empty uses for a scale that nothing uses."""
+        created = _create(client)
+        assert client.scales.retrieve(key=created.key, include_uses=True).uses == []
+        assert client.scales.retrieve(key=created.key).uses is None
+
+    def test_retrieve_key_not_found(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError when no scale has the key."""
+        with pytest.raises(sy.NotFoundError):
+            client.scales.retrieve(key=uuid4())
+
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply actions to a scale."""
+        created = _create(client)
+        name = str(uuid4())
+        client.scales.dispatch(
+            created.key,
+            [
+                scale.set(scale.SetPayload(path=["name"], value=name)),
+                scale.set(
+                    scale.SetPayload(
+                        path=["curve"],
+                        value=sy.curve.polynomial([1, 2]).model_dump(),
+                    )
+                ),
+            ],
+        )
+        stored = client.scales.retrieve(key=created.key)
+        assert stored.name == name
+        assert stored.curve == sy.curve.polynomial([1, 2])
+
+    def test_dispatch_bad_curve(self, client: sy.Synnax) -> None:
+        """Should reject an action that leaves a curve with no coefficients."""
+        created = _create(client)
+        with pytest.raises(sy.ValidationError):
+            client.scales.dispatch(
+                created.key,
+                scale.set(
+                    scale.SetPayload(
+                        path=["curve"], value={"type": "polynomial", "coeffs": []}
+                    )
+                ),
+            )
+
+    def test_delete(self, client: sy.Synnax) -> None:
+        """Should delete a scale."""
+        created = _create(client)
+        client.scales.delete(created.key)
+        with pytest.raises(sy.NotFoundError):
+            client.scales.retrieve(key=created.key)
+
+    def test_delete_missing(self, client: sy.Synnax) -> None:
+        """Should not fail on a key with no scale."""
+        client.scales.delete(uuid4())

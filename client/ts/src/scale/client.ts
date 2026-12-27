@@ -13,6 +13,8 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { batch } from "@/batch";
+import { project } from "@/project";
+import { query } from "@/query";
 import { createOf, encode, reduceAll } from "@/scale/actions";
 import {
   type Action,
@@ -21,14 +23,14 @@ import {
   scopedActionZ,
 } from "@/scale/actions.gen";
 import {
-  type Scale,
-  scaleZ,
   type Key,
   keyZ,
   type New,
   type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
+  type Scale,
+  scaleZ,
   TYPE_RESOURCE_ID,
 } from "@/scale/types.gen";
 import {
@@ -40,8 +42,6 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/scale/where.gen";
-import { project } from "@/project";
-import { query } from "@/query";
 import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_scale_action_set";
@@ -132,11 +132,7 @@ export class Client extends query.Retriever<
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
         matches: (scale, req) =>
-          uses.match(
-            scale,
-            req,
-            matches(project.MEMBER_LINES, scale, req.where),
-          ),
+          uses.match(scale, req, matches(project.MEMBER_LINES, scale, req.where)),
         serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
         triggers: [uses.trigger],
       },
@@ -149,14 +145,8 @@ export class Client extends query.Retriever<
     this.uses = uses;
   }
 
-  async create(
-    scale: New,
-    opts?: query.CreateOptions<Scale[]>,
-  ): Promise<Scale>;
-  async create(
-    scales: New[],
-    opts?: query.CreateOptions<Scale[]>,
-  ): Promise<Scale[]>;
+  async create(scale: New, opts?: query.CreateOptions<Scale[]>): Promise<Scale>;
+  async create(scales: New[], opts?: query.CreateOptions<Scale[]>): Promise<Scale[]>;
   async create(
     scales: New | New[],
     opts: query.CreateOptions<Scale[]> = {},
@@ -203,11 +193,11 @@ export class Client extends query.Retriever<
       .toArray(scales)
       .map((s) => zod.parse(scaleZ, s, { label: "scale" }));
     const keys = parsed.map(({ key }) => key);
-    const req = this.dispatcher.createRequest(
-      "/scale/create",
-      keys,
-      (dispatchKey) => ({ scales: parsed, dispatchKey, renameIfTaken }),
-    );
+    const req = this.dispatcher.createRequest("/scale/create", keys, (dispatchKey) => ({
+      scales: parsed,
+      dispatchKey,
+      renameIfTaken,
+    }));
     return {
       ...req,
       apply: () => {
@@ -223,9 +213,7 @@ export class Client extends query.Retriever<
       },
       applyResponse: (res) => {
         req.applyResponse(res);
-        this.store.set(
-          zod.parse(createResZ, res, { label: "create response" }).scales,
-        );
+        this.store.set(zod.parse(createResZ, res, { label: "create response" }).scales);
       },
     };
   }
@@ -272,9 +260,7 @@ export class Client extends query.Retriever<
     };
   }
 
-  private async execRetrieve(
-    params: RetrieveRequest,
-  ): Promise<query.Answer<Scale>> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Scale>> {
     const res = await this.unary.send(
       "/scale/retrieve",
       params,
