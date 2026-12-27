@@ -19,10 +19,10 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Calculation, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
 import type { DragEvent, ReactElement } from "react";
 
-import { Place, Source, Uses } from "@/feature/channel/explorer/Chips";
+import { Places, Sources, Uses } from "@/feature/channel/explorer/Chips";
 import {
+  channelKeysOf,
   type EntryKey,
-  isHeadingKey,
   type Line as LineEntry,
 } from "@/feature/channel/explorer/groups";
 import { Value } from "@/feature/channel/explorer/Values";
@@ -73,7 +73,8 @@ const Fault = ({ channel: { payload } }: KindProps): ReactElement | null => {
   );
 };
 
-const useRename = ({ key, name, builtin }: channel.Channel) => {
+const useRename = ({ key: itemKey, channel: ch }: LineEntry) => {
+  const { key, name, builtin } = ch;
   const canRename = Access.useUpdateGranted(channel.resourceID(key));
   const plan = Impact.useDialog();
   const handleError = Status.useErrorHandler();
@@ -82,7 +83,7 @@ const useRename = ({ key, name, builtin }: channel.Channel) => {
     handleError(async () => {
       const change = impact.renameChannel(key, next);
       const applied = await plan({ change, names: [name] });
-      if (applied == null) Text.revert(List.itemNameID(key), next);
+      if (applied == null) Text.revert(List.itemNameID(itemKey), next);
     }, `Failed to rename ${name}`);
 };
 
@@ -94,9 +95,7 @@ const useDrag = ({ key, payload }: channel.Channel) => {
     draggable: true,
     onDragStart: (event: DragEvent) => {
       const { value } = getState();
-      const selected = Array.isArray(value)
-        ? value.filter((k): k is channel.Key => !isHeadingKey(k))
-        : [];
+      const selected = Array.isArray(value) ? channelKeysOf(value) : [];
       const keys = selected.includes(key) ? selected : [key];
       startDrag({
         event,
@@ -111,23 +110,22 @@ const useDrag = ({ key, payload }: channel.Channel) => {
 interface ContentProps {
   line: LineEntry;
   grouping: view.ChannelGrouping;
-  item: List.ItemRenderProps<channel.Key>;
+  item: List.ItemRenderProps<LineEntry["key"]>;
 }
 
 const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
-  const { channel: ch, folder, source, device, address, disabled } = line;
+  const { key, channel: ch, folder, places } = line;
   const { term } = View.useSearch();
   const highlight = term === "" ? undefined : term;
-  const rename = useRename(ch);
+  const rename = useRename(line);
   const drag = useDrag(ch);
   const openTab = Panel.useOpenTab();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const open = (): void => {
     openTab({ variant: "resource", resource: channel.resourceID(ch.key) });
   };
-  const inGroup = grouping === "task" && source?.id.type === "task";
   return (
-    <Select.Item<channel.Key>
+    <Select.Item<LineEntry["key"]>
       {...item}
       {...drag}
       role="listitem"
@@ -139,7 +137,7 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
       <Kind channel={ch} />
       <span className={CSS.BE(B, "title")}>
         <Text.MaybeEditable
-          id={List.itemNameID(ch.key)}
+          id={List.itemNameID(key)}
           value={ch.name}
           onChange={rename}
           allowDoubleClick={false}
@@ -163,29 +161,21 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
         )}
       </span>
       <Fault channel={ch} />
-      <Uses channel={ch} />
-      {source != null && source.id.type !== "calculation" && !inGroup && (
-        <Source source={source} highlight={highlight} />
-      )}
-      <Place
-        device={device}
-        address={address}
-        disabled={disabled}
-        short={grouping === "device"}
-        highlight={highlight}
-      />
+      <Uses itemKey={key} channel={ch} />
+      {grouping !== "task" && <Sources places={places} highlight={highlight} />}
+      <Places places={places} short={grouping === "device"} highlight={highlight} />
       <Value channel={ch.key} />
     </Select.Item>
   );
 };
 
-interface LineProps extends List.ItemRenderProps<channel.Key> {
+interface LineProps extends List.ItemRenderProps<LineEntry["key"]> {
   grouping: view.ChannelGrouping;
 }
 
 /** One channel of the list. A click opens its page. */
 export const Line = ({ grouping, ...item }: LineProps): ReactElement | null => {
-  const line = List.useItem<channel.Key, LineEntry>(item.itemKey);
+  const line = List.useItem<LineEntry["key"], LineEntry>(item.itemKey);
   if (line == null) return null;
   return <Content line={line} grouping={grouping} item={item} />;
 };

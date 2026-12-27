@@ -84,16 +84,15 @@ export interface Place extends Omit<channel.Point, "device"> {
 }
 
 /**
- * @returns the first place of a channel in the order of {@link split}, or undefined
- * when no known record feeds it or takes it.
+ * @returns the place that each known record gives a channel, in the order of
+ * {@link split}. Empty when no known record feeds it or takes it.
  */
-export const placeOf = (uses: readonly channel.Use[]): Place | undefined => {
+export const placesOf = (uses: readonly channel.Use[]): Place[] => {
   const { sources, outputs } = split(uses);
-  const [first] = [...sources, ...outputs];
-  if (first == null) return undefined;
-  const { id, points } = first;
-  const point = points.find(({ device }) => device != null) ?? points.at(0);
-  const { address = "", disabled = false } = point ?? {};
-  if (DEVICES.has(id.type)) return { device: id, address, disabled };
-  return { source: id, device: point?.device, address, disabled };
+  return [...sources, ...outputs].map(({ id, points }) => {
+    const point = points.find(({ device }) => device != null) ?? points.at(0);
+    const { address = "", disabled = false } = point ?? {};
+    if (DEVICES.has(id.type)) return { device: id, address, disabled };
+    return { source: id, device: point?.device, address, disabled };
+  });
 };

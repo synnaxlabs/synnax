@@ -238,12 +238,15 @@ const listed = (): (string | null)[] =>
     .map((item) => item.getAttribute("aria-label"));
 
 /** @returns the button of the heading of a group, which holds its name and count. */
+const queryHeading = (name: string, count: number): HTMLElement | undefined =>
+  within(screen.getByRole("list", { name: "Channels" }))
+    .queryAllByRole("button")
+    .find(({ textContent }) => textContent === `${name}${count}`);
+
 const findHeading = async (name: string, count: number): Promise<HTMLElement> => {
-  const list = await screen.findByRole("list", { name: "Channels" });
+  await screen.findByRole("list", { name: "Channels" });
   return await waitFor(() => {
-    const heading = within(list)
-      .getAllByRole("button")
-      .find(({ textContent }) => textContent === `${name}${count}`);
+    const heading = queryHeading(name, count);
     assertDefined(heading);
     return heading;
   });
@@ -344,17 +347,18 @@ describe("channel explorer", () => {
       // Only the lines near the screen are drawn.
       expect(listed().length).toBeLessThan(60);
       const { top } = list.getBoundingClientRect();
-      const topOf = async (name: string) =>
-        (await findHeading(name, 60)).getBoundingClientRect().top - top;
-      const rest = await topOf(above);
+      // The heading leaves the list and is drawn again as it sticks, so each try reads
+      // the one on screen.
+      const topOf = (name: string): number => {
+        const heading = queryHeading(name, 60);
+        assertDefined(heading);
+        return heading.getBoundingClientRect().top - top;
+      };
+      const rest = topOf(above);
       list.scrollTo({ top: 1600 });
-      await waitFor(async () =>
-        expect(Math.abs((await topOf(above)) - rest)).toBeLessThan(12),
-      );
+      await waitFor(() => expect(Math.abs(topOf(above) - rest)).toBeLessThan(12));
       list.scrollTo({ top: 61 * 40 + 1200 });
-      await waitFor(async () =>
-        expect(Math.abs((await topOf(below)) - rest)).toBeLessThan(12),
-      );
+      await waitFor(() => expect(Math.abs(topOf(below) - rest)).toBeLessThan(12));
     });
 
     it("should name the project of a folder only when another has the same name", async () => {
@@ -407,6 +411,28 @@ describe("channel explorer", () => {
       expect(line.queryByText(device.name)).toBeNull();
     });
 
+    it("should list a channel under each device that a task reads it from", async () => {
+      const ch = await createVirtualChannel(client);
+      const [first, second] = [
+        await createRead([[ch, "AIN0"]]),
+        await createRead([[ch, "AIN7"]]),
+      ];
+      await renderExplorer(await createViewOf("device", [ch]));
+      await findHeading(first.device.name, 1);
+      await findHeading(second.device.name, 1);
+      expect(listed()).toEqual([ch.name, ch.name]);
+      for (const [{ tsk }, port] of [
+        [first, "AIN0"],
+        [second, "AIN7"],
+      ] as const) {
+        const line = screen
+          .getAllByRole("listitem", { name: ch.name })
+          .find((item) => within(item).queryByText(port) != null);
+        assertDefined(line);
+        expect(within(line).getByText(tsk.name)).toBeVisible();
+      }
+    });
+
     it("should follow a rename of the device", async () => {
       const ch = await createVirtualChannel(client);
       const { device } = await createRead([[ch, "AIN0"]]);
@@ -429,6 +455,26 @@ describe("channel explorer", () => {
       expect(line.queryByText(tsk.name)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: `Open ${tsk.name}` }));
       expect(openTask).toHaveBeenLastCalledWith(tsk.name);
+    });
+
+    it("should list a channel under each task that uses it, and rename the line clicked", async () => {
+      const [ch, other] = [
+        await createVirtualChannel(client),
+        await createVirtualChannel(client),
+      ];
+      const first = await createRead([[ch, "AIN0"]]);
+      const second = await createRead([
+        [ch, "AIN0"],
+        [other, "AIN1"],
+      ]);
+      await renderExplorer(await createViewOf("task", [ch, other]));
+      await findHeading(first.tsk.name, 1);
+      await findHeading(second.tsk.name, 2);
+      const lines = screen.getAllByRole("listitem", { name: ch.name });
+      expect(lines).toHaveLength(2);
+      fireEvent.contextMenu(lines[1]);
+      fireEvent.click(await screen.findByText("Rename"));
+      await waitFor(() => expect(lines[1].contains(document.activeElement)).toBe(true));
     });
 
     it("should move a channel out of the group of a task that is deleted", async () => {
@@ -461,6 +507,18 @@ describe("channel explorer", () => {
       const first = await findLine(alpha);
       expect(listed()).toEqual([alpha.name, zulu.name]);
       expect(within(first).getByText(`${outer.name}.${inner.name}`)).toBeVisible();
+    });
+
+    it("should list a channel once, and count the tasks and devices that use it", async () => {
+      const ch = await createVirtualChannel(client);
+      const { tsk } = await createRead([[ch, "AIN0"]]);
+      await createRead([[ch, "AIN7"]]);
+      await renderExplorer(await createViewOf("none", [ch]));
+      const line = within(await findLine(ch));
+      expect(await line.findByText("2 tasks")).toBeVisible();
+      expect(line.getByText("2 devices")).toBeVisible();
+      search(`${tsk.name} AIN0`);
+      await waitFor(() => expect(listed()).toEqual([ch.name]));
     });
   });
 
@@ -685,7 +743,13 @@ describe("channel explorer", () => {
       const shown = await createView("folder", { within: [inner.key] });
       const viewer = createTestClient();
       await viewer.connect();
-      failRequests(viewer, "/channel/retrieve", new Error("channel read failed"));
+      // Only the query of the view, since other specs change channels at the same time.
+      failRequests(
+        viewer,
+        (target, req) =>
+          target === "/channel/retrieve" && JSON.stringify(req).includes(inner.key),
+        new Error("channel read failed"),
+      );
       await renderExplorer(shown, { viewer });
       await screen.findByText("Failed to list channels");
       expect(

@@ -29,6 +29,7 @@ import { TAB_TYPE } from "@/feature/channel/explorer/external";
 import { Filter } from "@/feature/channel/explorer/filter";
 import {
   arrange,
+  channelKeysOf,
   type Entry,
   type EntryKey,
   isHeadingKey,
@@ -86,13 +87,16 @@ const NoChannels = (): ReactElement => {
 
 const NO_CHANNELS = <NoChannels />;
 
-const ListMenu = ({ keys, target }: Menu.ContextMenuMenuProps): ReactElement => (
-  <ContextMenu
-    // The menu gives each key as text, and a selection can hold headings.
-    keys={keys.map(Number).filter((key) => !Number.isNaN(key))}
-    onRename={({ key }) => Text.edit(List.itemNameID(key), target)}
-  />
-);
+const ListMenu = ({ keys, target }: Menu.ContextMenuMenuProps): ReactElement => {
+  // A selection can hold headings.
+  const line = keys.find((key) => !isHeadingKey(key));
+  return (
+    <ContextMenu
+      keys={channelKeysOf(keys)}
+      onRename={({ key }) => Text.edit(List.itemNameID(line ?? key), target)}
+    />
+  );
+};
 
 const listMenu = Component.renderProp(ListMenu);
 

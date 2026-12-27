@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel as PChannel, Flux, Synnax } from "@synnaxlabs/pluto";
+import { Channel as PChannel, Flux, Project, Synnax } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { ContextMenu, type MenuItemKey } from "@/feature/channel/ContextMenu";
@@ -179,6 +179,22 @@ const VIEWS: Record<Open.View, { label: string; icon: Icon.ReactElement }> = {
   video: { label: "Video", icon: <Icon.Video /> },
 };
 
+interface RootProps {
+  ch: channel.Channel;
+}
+
+/** Where a channel in no folder sits: its project, or Global. */
+const Root = ({ ch: { project } }: RootProps): ReactElement => {
+  const { data } = Project.useResult(project == null ? null : { key: project });
+  const name = project == null ? "Global" : (data?.name ?? "No folder");
+  return (
+    <>
+      {data == null ? <Icon.Group /> : <Icon.Project />}
+      {name}
+    </>
+  );
+};
+
 /** The folder of the channel, on the line where the page of a range has its parents. */
 const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
   const client = Synnax.use();
@@ -192,8 +208,14 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
         overflow="fade"
         className={CSS.BE("channel-overview", "folder")}
       >
-        <Icon.Group />
-        {folder ?? "No folder"}
+        {folder == null ? (
+          <Root ch={ch} />
+        ) : (
+          <>
+            <Icon.Group />
+            {folder}
+          </>
+        )}
       </Text.Text>
     );
   return (
@@ -206,6 +228,7 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
           }, `Failed to change the folder of ${ch.name}`)
         }
         triggerProps={FOLDER_TRIGGER_PROPS}
+        noneLabel={<Root ch={ch} />}
       />
     </div>
   );

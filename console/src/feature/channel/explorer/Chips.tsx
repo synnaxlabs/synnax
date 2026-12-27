@@ -15,9 +15,10 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
+import { unique } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
-import type { Line } from "@/feature/channel/explorer/groups";
+import type { Line, Place } from "@/feature/channel/explorer/groups";
 import { split } from "@/feature/channel/sources";
 import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
@@ -35,7 +36,7 @@ interface SourceProps extends HighlightProps {
 }
 
 /** The record that feeds a channel or takes its values. A click opens it. */
-export const Source = ({ source, highlight }: SourceProps): ReactElement => {
+const Source = ({ source, highlight }: SourceProps): ReactElement => {
   const Item = Tree.useItems()[source.id.type] ?? Tree.DefaultItem;
   return (
     <Item.OnSelect>
@@ -61,32 +62,74 @@ export const Source = ({ source, highlight }: SourceProps): ReactElement => {
   );
 };
 
+interface SourcesProps extends HighlightProps, Pick<Line, "places"> {}
+
+/** The records that feed a channel or take its values. Several show as their count. */
+export const Sources = ({ places, highlight }: SourcesProps): ReactElement | null => {
+  const items = Tree.useItems();
+  // The icon of a calculated channel already says what feeds it.
+  const sources = unique.by(
+    places.flatMap(({ source }) =>
+      source == null || source.id.type === "calculation" ? [] : [source],
+    ),
+    ({ key }) => key,
+  );
+  const [first] = sources;
+  if (first == null) return null;
+  if (sources.length === 1) return <Source source={first} highlight={highlight} />;
+  const isTask = first.id.type === "task";
+  return (
+    <Tooltip.Dialog>
+      <Text.Text level="small">{sources.map(({ name }) => name).join(", ")}</Text.Text>
+      <span className={CSS.cls(CSS.B(B), CSS.BM(B, "source"))}>
+        {isTask ? <Icon.Task /> : items[first.id.type]?.icon(first)}
+        <Text.Text el="span" level="small" overflow="fade">
+          {`${sources.length} ${isTask ? "tasks" : "automations"}`}
+        </Text.Text>
+      </span>
+    </Tooltip.Dialog>
+  );
+};
+
 // A port, such as "port0/line31". A node ID or a topic is longer.
 const SHORT_ADDRESS = 14;
 
-interface PlaceProps
-  extends HighlightProps, Pick<Line, "device" | "address" | "disabled"> {
+const describe = ({ device, address, disabled }: Place): string => {
+  const text = [device?.name, address].filter(Boolean).join(" ");
+  return disabled ? `${text}, disabled in its task` : text;
+};
+
+interface PlacesProps extends HighlightProps, Pick<Line, "places"> {
   /** Leaves the device out, for a line under the heading of the device. */
   short: boolean;
 }
 
-/** The device and the port of a channel, such as "DAQ left ai0". */
-export const Place = ({
-  device,
-  address,
-  disabled,
+/**
+ * The device and the port of a channel, such as "DAQ left ai0". Several ports or
+ * devices show as their count.
+ */
+export const Places = ({
+  places,
   short,
   highlight,
-}: PlaceProps): ReactElement | null => {
+}: PlacesProps): ReactElement | null => {
   const items = Tree.useItems();
-  const shown = short ? undefined : device;
+  const known = unique.by(
+    places.filter(({ device, address }) => device != null || address !== ""),
+    ({ device, address }) => `${device?.key ?? ""} ${address}`,
+  );
+  const [first] = known;
+  if (first == null) return null;
+  const devices = unique.unique(known.map(({ device }) => device?.key));
+  const shown = short || devices.length > 1 ? undefined : first.device;
+  let { address } = first;
+  if (devices.length > 1) address = `${devices.length} devices`;
+  else if (known.length > 1) address = `${known.length} ports`;
   if (shown == null && address === "") return null;
-  const text = [device?.name, address].filter(Boolean).join(" ");
+  const disabled = places.every(({ disabled }) => disabled);
   return (
     <Tooltip.Dialog>
-      <Text.Text level="small">
-        {disabled ? `${text}, disabled in its task` : text}
-      </Text.Text>
+      <Text.Text level="small">{known.map(describe).join(", ")}</Text.Text>
       <span
         className={CSS.cls(
           CSS.B(B),
@@ -94,6 +137,7 @@ export const Place = ({
           disabled && CSS.BM(B, "disabled"),
         )}
       >
+        {devices.length > 1 && <Icon.Device />}
         {shown != null && (
           <>
             {items[shown.id.type]?.icon(shown) ?? <Icon.Device />}
@@ -133,11 +177,13 @@ export const Place = ({
 };
 
 interface UsesProps {
+  /** The key of the line. */
+  itemKey: Line["key"];
   channel: channel.Channel;
 }
 
 /** How many other records use a channel. It opens the list of them. */
-export const Uses = ({ channel: ch }: UsesProps): ReactElement | null => {
+export const Uses = ({ itemKey, channel: ch }: UsesProps): ReactElement | null => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const { rest } = split(ch.uses ?? []);
   if (rest.length === 0) return null;
@@ -148,7 +194,7 @@ export const Uses = ({ channel: ch }: UsesProps): ReactElement | null => {
       onClick={stopPropagation}
     >
       <UsedBy.Popover
-        itemKey={`channel-explorer-${ch.key}`}
+        itemKey={`channel-explorer-${itemKey}`}
         kind="channel"
         anchor={anchor}
         uses={rest}

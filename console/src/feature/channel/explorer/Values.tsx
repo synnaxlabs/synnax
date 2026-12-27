@@ -14,7 +14,7 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Synnax } from "@synnaxlabs/pluto";
-import { errors, notation, type TelemValue, TimeSpan } from "@synnaxlabs/x";
+import { errors, notation, type TelemValue, TimeSpan, unique } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
 
 import {
@@ -93,13 +93,15 @@ export const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const { clockSkew } = details;
   const visible = Session.Panel.useSelectIsTabVisible();
   const { items, getItem } = List.useData<EntryKey, Entry>();
-  const shown = items.flatMap(({ key }) => {
+  const channels = items.flatMap(({ key }) => {
     if (isHeadingKey(key)) return [];
     const entry = getItem?.(key);
     return entry != null && "channel" in entry && hasValue(entry.channel)
       ? [entry.channel]
       : [];
   });
+  // A channel that several tasks use can have several lines on screen.
+  const shown = unique.by(channels, ({ key }) => key);
   const readable = new Set(
     Access.useRetrievable(shown.map(({ key }) => framer.resourceID(String(key)))).map(
       ({ key }) => key,

@@ -8,18 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, group, project, resource, type view } from "@synnaxlabs/client";
-import { compare, search } from "@synnaxlabs/x";
+import { compare, search, unique } from "@synnaxlabs/x";
 
-import { placeOf } from "@/feature/channel/sources";
+import { placesOf } from "@/feature/channel/sources";
 
-/** A channel in the list, with the records that its group and its chips name. */
-export interface Line {
-  key: channel.Key;
-  channel: channel.Channel;
-  /** The names of the folders that hold the channel, joined by dots. */
-  folder?: string;
-  /** The name of the project that holds the channel. Absent when global. */
-  project?: string;
+/** What a record does with a channel: the names that the chips of a line show. */
+export interface Place {
   /** The record that feeds the channel, or that takes its values. */
   source?: resource.Resource;
   device?: resource.Resource;
@@ -29,7 +23,22 @@ export interface Line {
   disabled: boolean;
 }
 
-/** The heading of a group of channels. Its key is text, unlike the key of a line. */
+/**
+ * A channel in the list. A channel that several tasks or devices use has a line in the
+ * group of each, so its lines differ in key.
+ */
+export interface Line {
+  key: channel.Key | string;
+  channel: channel.Channel;
+  /** The names of the folders that hold the channel, joined by dots. */
+  folder?: string;
+  /** The name of the project that holds the channel. Absent when global. */
+  project?: string;
+  /** The places of the channel that belong to the group of the line. */
+  places: Place[];
+}
+
+/** The heading of a group of channels. */
 export interface Heading {
   key: string;
   name: string;
@@ -45,7 +54,21 @@ export type Entry = Line | Heading;
 
 export type EntryKey = Entry["key"];
 
-export const isHeadingKey = (key: EntryKey): key is string => typeof key === "string";
+const createCopyKey = (key: channel.Key, group: string): string => `${key}/${group}`;
+
+/** @returns the key of the channel of a line, or null for the key of a heading. */
+export const channelKeyOf = (key: EntryKey): channel.Key | null => {
+  // The key of a line starts with the key of its channel, and that of a heading with a
+  // letter.
+  const parsed = Number.parseInt(String(key), 10);
+  return Number.isNaN(parsed) ? null : parsed;
+};
+
+export const isHeadingKey = (key: EntryKey): key is string => channelKeyOf(key) == null;
+
+/** @returns the key of each channel that the entries hold, once. */
+export const channelKeysOf = (keys: readonly EntryKey[]): channel.Key[] =>
+  unique.unique(keys.flatMap((key) => channelKeyOf(key) ?? []));
 
 /** The records that lines name, by the text of their ID. */
 export type Records = ReadonlyMap<string, resource.Resource>;
@@ -54,9 +77,9 @@ export type Records = ReadonlyMap<string, resource.Resource>;
 export const recordIDs = (channels: readonly channel.Channel[]): resource.ID[] => {
   const ids = new Map<string, resource.ID>();
   channels.forEach(({ uses = [], project: key }) => {
-    const place = placeOf(uses);
     const holder = key == null ? undefined : project.resourceID(key);
-    [place?.source, place?.device, holder].forEach((id) => {
+    const named = placesOf(uses).flatMap(({ source, device }) => [source, device]);
+    [...named, holder].forEach((id) => {
       if (id != null) ids.set(resource.idToString(id), id);
     });
   });
@@ -73,27 +96,32 @@ export const toLines = (
 ): Line[] => {
   const find = (id?: resource.ID) =>
     id == null ? undefined : records.get(resource.idToString(id));
-  return channels.map((ch) => {
-    const { source, device, address, disabled } = placeOf(ch.uses ?? []) ?? {
-      address: "",
-      disabled: false,
-    };
-    return {
-      key: ch.key,
-      channel: ch,
-      folder: folderOf(ch),
-      project:
-        ch.project == null ? undefined : find(project.resourceID(ch.project))?.name,
+  return channels.map((ch) => ({
+    key: ch.key,
+    channel: ch,
+    folder: folderOf(ch),
+    project:
+      ch.project == null ? undefined : find(project.resourceID(ch.project))?.name,
+    places: placesOf(ch.uses ?? []).map(({ source, device, ...rest }) => ({
+      ...rest,
       source: find(source),
       device: find(device),
-      address,
-      disabled,
-    };
-  });
+    })),
+  }));
 };
 
-const textOf = ({ channel: { name }, folder, source, device, address }: Line): string =>
-  [folder, name, device?.name, address, source?.name].filter(Boolean).join(" ");
+const textOf = ({ channel: { name }, folder, places }: Line): string =>
+  [
+    folder,
+    name,
+    ...places.flatMap(({ device, address, source }) => [
+      device?.name,
+      address,
+      source?.name,
+    ]),
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 // Ports differ by one character, so a line with a typo shows only when no line matches
 // the term as typed.
@@ -131,23 +159,59 @@ const NO_FOLDER = ofRest("no-folder", "No folder");
 const NO_DEVICE = ofRest("no-device", "No known device");
 const NO_TASK = ofRest("no-task", "No known task");
 
-const GROUPS: Record<Exclude<view.ChannelGrouping, "none">, (line: Line) => Group> = {
-  folder: ({ channel: { group: key }, folder, project: holder }) => {
-    if (key == null) return NO_FOLDER;
-    if (folder == null) return UNKNOWN_FOLDER;
-    return {
-      ...ofRecord({ id: group.resourceID(key), name: folder }),
-      project: holder,
-    };
-  },
-  device: ({ device, channel: { calculated } }) => {
-    if (device != null) return ofRecord(device);
-    return calculated ? CALCULATED : NO_DEVICE;
-  },
-  task: ({ source, channel: { calculated } }) => {
-    if (source?.id.type === "task") return ofRecord(source);
-    return calculated ? CALCULATED : NO_TASK;
-  },
+interface Member {
+  group: Group;
+  line: Line;
+}
+
+const toFolder = ({ channel: ch, folder, project: holder }: Line): Group => {
+  if (ch.group == null) return NO_FOLDER;
+  if (folder == null) return UNKNOWN_FOLDER;
+  return {
+    ...ofRecord({ id: group.resourceID(ch.group), name: folder }),
+    project: holder,
+  };
+};
+
+/**
+ * Puts a line in the group of each record that its places name, with only the places of
+ * that record. A line whose places name none goes in a group of the rest.
+ */
+const byRecord = (
+  line: Line,
+  recordOf: (place: Place) => resource.Resource | undefined,
+  rest: Group,
+): Member[] => {
+  const members = new Map<string, Member>();
+  line.places.forEach((place) => {
+    const record = recordOf(place);
+    if (record == null) return;
+    const group = ofRecord(record);
+    const held = members.get(group.key);
+    if (held != null) {
+      held.line.places.push(place);
+      return;
+    }
+    const key =
+      members.size === 0 ? line.key : createCopyKey(line.channel.key, group.key);
+    members.set(group.key, { group, line: { ...line, key, places: [place] } });
+  });
+  if (members.size > 0) return [...members.values()];
+  return [{ group: line.channel.calculated ? CALCULATED : rest, line }];
+};
+
+const MEMBERS: Record<
+  Exclude<view.ChannelGrouping, "none">,
+  (line: Line) => Member[]
+> = {
+  folder: (line) => [{ group: toFolder(line), line }],
+  device: (line) => byRecord(line, ({ device }) => device, NO_DEVICE),
+  task: (line) =>
+    byRecord(
+      line,
+      ({ source }) => (source?.id.type === "task" ? source : undefined),
+      NO_TASK,
+    ),
 };
 
 const GROUP_ORDER = compare.chain<Group>(
@@ -158,7 +222,7 @@ const GROUP_ORDER = compare.chain<Group>(
 );
 
 const ADDRESS_ORDER = compare.by<Line, string>(
-  ({ address }) => address,
+  ({ places }) => places.at(0)?.address ?? "",
   compare.natural,
 );
 
@@ -181,10 +245,9 @@ export const arrange = (
 ): Entry[] => {
   const shown = filter(lines, term);
   if (grouping === "none") return [...shown];
-  const groupOf = GROUPS[grouping];
+  const membersOf = MEMBERS[grouping];
   const groups = new Map<string, { group: Group; lines: Line[] }>();
-  shown.forEach((line) => {
-    const group = groupOf(line);
+  shown.flatMap(membersOf).forEach(({ group, line }) => {
     const held = groups.get(group.key);
     if (held == null) groups.set(group.key, { group, lines: [line] });
     else held.lines.push(line);
