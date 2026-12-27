@@ -1,0 +1,108 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package link
+
+import (
+	"context"
+	"strings"
+
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/freighter/http"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
+)
+
+const (
+	checkPath   = "/api/v1/connectivity/check"
+	loginPath   = "/api/v1/auth/session/create"
+	connectPath = "/api/v1/link/connect"
+)
+
+// newErrorCodec returns the codec of the errors with which another Core refuses a link.
+func newErrorCodec() *errors.Codec {
+	return errors.NewCodec(
+		freighter.ErrorProvider(),
+		query.ErrorProvider(),
+		validate.ErrorProvider(),
+		auth.ErrorProvider(),
+		license.ErrorProvider(),
+	)
+}
+
+type checkResponse struct {
+	NodeVersion string `json:"node_version"`
+}
+
+// checkRelease returns ErrRelease when the Core that client calls, which people here
+// call name, runs another minor release than ours.
+func checkRelease(
+	ctx context.Context,
+	client *http.Client,
+	name, ours string,
+) error {
+	res, err := client.Send[struct{}, checkResponse](ctx, checkPath, "", struct{}{})
+	if err != nil {
+		return err
+	}
+	if minor(res.NodeVersion) == minor(ours) {
+		return nil
+	}
+	return newReleaseError(name, res.NodeVersion, ours)
+}
+
+// minor returns the major and the minor of a semantic version, such as "0.63".
+func minor(version string) string {
+	major, rest, _ := strings.Cut(version, ".")
+	minor, _, _ := strings.Cut(rest, ".")
+	return major + "." + minor
+}
+
+type (
+	loginRequest struct {
+		Proof auth.Proof  `json:"proof"`
+		Scope *auth.Scope `json:"scope"`
+	}
+	loginResponse struct {
+		Token   string `json:"token"`
+		Session struct {
+			Scope *auth.Scope `json:"scope"`
+		} `json:"session"`
+	}
+)
+
+// logIn logs in to the Core that client calls and returns the token of a session that
+// scope narrows. It refuses a session without the scope, which a Core that does not
+// know scopes opens.
+func logIn(
+	ctx context.Context,
+	client *http.Client,
+	key []byte,
+	scope auth.Scope,
+) (string, error) {
+	res, err := client.Send[loginRequest, loginResponse](
+		ctx, loginPath, "", loginRequest{
+			Proof: auth.Proof{Variant: auth.APIKeyProof{
+				APIKeyCredentials: auth.APIKeyCredentials{Key: string(key)},
+			}},
+			Scope: &scope,
+		},
+	)
+	if err != nil {
+		return "", err
+	}
+	if got := res.Session.Scope; got == nil || got.Name != scope.Name ||
+		len(got.Permissions) != len(scope.Permissions) {
+		return "", errors.New("the other Core opened a session with too many rights")
+	}
+	return res.Token, nil
+}

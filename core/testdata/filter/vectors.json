@@ -4529,5 +4529,222 @@
         "expected": []
       }
     ]
+  },
+  "links": {
+    "records": {
+      "a": {
+        "key": "00000000-0000-4000-8000-00000000090a",
+        "name": "Core A Boiler",
+        "route": {
+          "type": "dial",
+          "address": {
+            "host": "boiler.example.com"
+          },
+          "transport": {
+            "type": "plaintext"
+          },
+          "serve": false
+        },
+        "secret": "00000000-0000-4000-8000-0000000009ee"
+      },
+      "b": {
+        "key": "00000000-0000-4000-8000-00000000090b",
+        "name": "Core A Pump",
+        "route": {
+          "type": "answer",
+          "user": "00000000-0000-4000-8000-0000000009f1"
+        },
+        "secret": "00000000-0000-4000-8000-0000000009ee"
+      },
+      "c": {
+        "key": "00000000-0000-4000-8000-00000000090c",
+        "name": "Gateway",
+        "route": {
+          "type": "answer",
+          "user": "00000000-0000-4000-8000-0000000009f2"
+        },
+        "secret": "00000000-0000-4000-8000-0000000009ee"
+      }
+    },
+    "cases": [
+      {
+        "name": "an empty where matches every link",
+        "where": {},
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "key eq",
+        "where": {
+          "key": {
+            "eq": "00000000-0000-4000-8000-00000000090a"
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "key in",
+        "where": {
+          "key": {
+            "in": [
+              "00000000-0000-4000-8000-00000000090a",
+              "00000000-0000-4000-8000-00000000090c"
+            ]
+          }
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "an empty key in matches nothing",
+        "where": {
+          "key": {
+            "in": []
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "a missing key matches nothing",
+        "where": {
+          "key": {
+            "eq": "00000000-0000-4000-8000-0000000009ff"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "a missing key leaves the other keys",
+        "where": {
+          "key": {
+            "in": [
+              "00000000-0000-4000-8000-00000000090a",
+              "00000000-0000-4000-8000-0000000009ff"
+            ]
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "name eq",
+        "where": {
+          "name": {
+            "eq": "Core A Pump"
+          }
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "name in",
+        "where": {
+          "name": {
+            "in": ["Core A Boiler", "Gateway"]
+          }
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "name contains",
+        "where": {
+          "name": {
+            "contains": "Core"
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "name contains compares case",
+        "where": {
+          "name": {
+            "contains": "core"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "name starts_with",
+        "where": {
+          "name": {
+            "starts_with": "Gat"
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "name eq ignores case",
+        "where": {
+          "name": {
+            "eq": "core a boiler",
+            "case_insensitive": true
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "name regex",
+        "where": {
+          "name": {
+            "regex": "^Core"
+          }
+        },
+        "expected": ["a", "b"],
+        "server_computed": true
+      },
+      {
+        "name": "an empty and matches every link",
+        "where": {
+          "and": []
+        },
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "an empty or matches nothing",
+        "where": {
+          "or": []
+        },
+        "expected": []
+      },
+      {
+        "name": "not",
+        "where": {
+          "not": {
+            "name": {
+              "contains": "Core"
+            }
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "not of an empty node matches nothing",
+        "where": {
+          "not": {}
+        },
+        "expected": []
+      },
+      {
+        "name": "users matches the links that a user opens",
+        "where": {
+          "users": ["00000000-0000-4000-8000-0000000009f1"]
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "users matches any of the users",
+        "where": {
+          "users": [
+            "00000000-0000-4000-8000-0000000009f1",
+            "00000000-0000-4000-8000-0000000009f2",
+            "00000000-0000-4000-8000-0000000009ff"
+          ]
+        },
+        "expected": ["b", "c"]
+      },
+      {
+        "name": "no users match nothing",
+        "where": {
+          "users": []
+        },
+        "expected": []
+      }
+    ]
   }
 }

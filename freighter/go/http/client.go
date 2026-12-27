@@ -1,0 +1,113 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package http
+
+import (
+	"bytes"
+	"context"
+	nethttp "net/http"
+
+	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// ClientConfig is the configuration of a Client.
+type ClientConfig struct {
+	// Transport sends the requests.
+	//
+	// [REQUIRED]
+	Transport nethttp.RoundTripper
+	// Errors decodes the errors that the server returns.
+	//
+	// [REQUIRED]
+	Errors *errors.Codec
+	// URL is the scheme and the host of the server.
+	//
+	// [REQUIRED]
+	URL string
+}
+
+var _ config.Config[ClientConfig] = ClientConfig{}
+
+// Override implements config.Config.
+func (c ClientConfig) Override(other ClientConfig) ClientConfig {
+	if other.Transport != nil {
+		c.Transport = other.Transport
+	}
+	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.URL = override.String(c.URL, other.URL)
+	return c
+}
+
+// Validate implements config.Config.
+func (c ClientConfig) Validate() error {
+	v := validate.New()
+	v.Ternary("transport", c.Transport == nil, "must be non-nil")
+	v.NotNil("errors", c.Errors)
+	v.NotEmptyString("url", c.URL)
+	return v.Error()
+}
+
+// Client calls the unary routes of a Router with JSON.
+type Client struct{ cfg ClientConfig }
+
+// NewClient returns a Client. It returns a validation error when the configuration is
+// invalid.
+func NewClient(cfgs ...ClientConfig) (*Client, error) {
+	cfg, err := config.New(ClientConfig{}, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{cfg: cfg}, nil
+}
+
+// Send calls the route at path with req and returns its response, or the error that the
+// server returns. An empty token sends no login. Send never sends a request again.
+func (c *Client) Send[RQ, RS any](
+	ctx context.Context,
+	path, token string,
+	req RQ,
+) (res RS, err error) {
+	body, err := json.Codec.Encode(req)
+	if err != nil {
+		return res, err
+	}
+	r, err := nethttp.NewRequestWithContext(
+		ctx, nethttp.MethodPost, c.cfg.URL+path, bytes.NewReader(body),
+	)
+	if err != nil {
+		return res, err
+	}
+	r.Header.Set(headerContentType, json.Codec.ContentType())
+	r.Header.Set(headerAccept, json.Codec.ContentType())
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	answer, err := c.cfg.Transport.RoundTrip(r)
+	if err != nil {
+		return res, err
+	}
+	defer func() { err = errors.Combine(err, answer.Body.Close()) }()
+	switch answer.StatusCode {
+	case nethttp.StatusOK:
+		return res, json.Codec.DecodeStream(answer.Body, &res)
+	case nethttp.StatusBadRequest:
+		var refusal errors.Payload
+		if err := json.Codec.DecodeStream(answer.Body, &refusal); err != nil {
+			return res, errors.Wrapf(err, "the server answered %s", answer.Status)
+		}
+		return res, c.cfg.Errors.Decode(refusal)
+	default:
+		return res, errors.Newf("the server answered %s", answer.Status)
+	}
+}

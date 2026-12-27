@@ -61,6 +61,7 @@ func ParseUUIDKey(id ID) (uuid.UUID, error) {
 // nouns holds the words for each type whose own spelling is not its words.
 var nouns = map[Type]string{
 	TypeCANBus:          "CAN bus",
+	TypeCoreLink:        "link",
 	TypeEtherCATMaster:  "EtherCAT master",
 	TypeEtherCATSlave:   "EtherCAT slave",
 	TypeHTTPServer:      "HTTP server",

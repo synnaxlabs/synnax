@@ -81,8 +81,9 @@ class Timeout(Error):
 
 
 class Interrupted(Error):
-    """Raised when a target stops while it handles a request. The request may or may
-    not have taken effect, so a retry is not safe.
+    """Raised when a target stops while it handles a request, or when a server that
+    passes the request on loses the target. The request may or may not have taken
+    effect, so a retry is not safe.
     """
 
     TYPE = _FREIGHTER_EXCEPTION_TYPE + "interrupted"

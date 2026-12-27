@@ -178,6 +178,7 @@ markers = [
     "kafka: mark test as a kafka test",
     "labjack: mark test as a labjack test",
     "lineplot: mark test as a line plot test",
+    "link: mark test as a link test",
     "log: mark test as a log test",
     "video: mark test as a video view test",
     "multi_node: mark test as a multi_node test",

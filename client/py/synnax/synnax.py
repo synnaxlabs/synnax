@@ -50,6 +50,7 @@ from synnax import (
     labjack as labjack_,
     license as license_,
     lineplot,
+    link,
     log,
     logix as logix_,
     modbus as modbus_,
@@ -480,6 +481,11 @@ class Synnax(framer.Client):
     def kafka(self) -> kafka_.Client:
         """The clients of the Kafka resources in the Core."""
         return kafka_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def links(self) -> link.Client:
+        """The client of the links from the Core to other Cores."""
+        return link.Client(client=self._transport.unary)
 
     @_Lazy
     def mqtt(self) -> mqtt_.Client:

@@ -48,6 +48,7 @@ import (
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/api/link"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -943,6 +944,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/slave/delete",
 		),
+		// LINK
+		LinkCreate: unary[link.CreateRequest, link.CreateResponse](
+			router,
+			"/api/v1/link/create",
+		),
+		LinkRetrieve: unary[link.RetrieveRequest, link.RetrieveResponse](
+			router,
+			"/api/v1/link/retrieve",
+		),
+		LinkDispatch: unary[link.DispatchRequest, struct{}](
+			router,
+			"/api/v1/link/dispatch",
+		),
+		LinkDelete: unary[link.DeleteRequest, struct{}](
+			router,
+			"/api/v1/link/delete",
+		),
+
 		// SIFT ENVIRONMENT
 		SiftEnvironmentCreate: unary[
 			environment.CreateRequest,

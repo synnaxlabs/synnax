@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/api/link"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -353,6 +354,12 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apistatus.DispatchRequest,
 		apistatus.DispatchResponse,
 	]{}
+
+	// LINK
+	t.LinkCreate = noop.UnaryServer[link.CreateRequest, link.CreateResponse]{}
+	t.LinkRetrieve = noop.UnaryServer[link.RetrieveRequest, link.RetrieveResponse]{}
+	t.LinkDispatch = noop.UnaryServer[link.DispatchRequest, struct{}]{}
+	t.LinkDelete = noop.UnaryServer[link.DeleteRequest, struct{}]{}
 
 	// SIFT ENVIRONMENT
 	t.SiftEnvironmentCreate = noop.UnaryServer[

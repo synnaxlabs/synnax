@@ -1,0 +1,103 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/secret/v1"
+import "schemas/synnax/versions/status/v2"
+import "schemas/synnax/versions/tls/v0"
+import "schemas/synnax/versions/user/v1"
+import "schemas/x/versions/net/v0"
+
+Key = uuid {
+    @doc value "uniquely identifies a link."
+}
+
+Route union on type {
+    dial {
+        address   net.Address   {
+            @doc value """
+                is the address of the port that serves the Console of the other Core.
+                Absent port takes 9090.
+            """
+        }
+        transport tls.Transport = tls {
+            @doc value """
+                is how this Core connects to the other one, and which certificates it
+                trusts.
+            """
+        }
+        serve     bool = false  {
+            @doc value """
+                is true when the other Core may also call this one. Each call logs in
+                here, so it can do what its user can do.
+            """
+        }
+
+        @doc value "is a link that this Core opens."
+    }
+    answer {
+        user user.Key {
+            @doc value     """
+                is the user that the other Core logs in as to open the link. A user
+                opens at most one link.
+            """
+        }
+
+        @doc value "is a link that the other Core opens."
+    }
+
+    @doc value  "is which of the two Cores opens the connection of a link."
+    @go marshal
+}
+
+StatusDetails struct {
+    link      Key {
+        @doc value "is the key of the link."
+    }
+    connected bool = false {
+        @doc value "is true while the two Cores are connected."
+    }
+
+    @doc value "identifies the link that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of a link."
+}
+
+Link struct {
+    key    Key = create {
+        @doc value "uniquely identifies the link."
+        @key
+    }
+    name   string     {
+        @doc value         "is a human-readable name for the link."
+    }
+    route  Route      {
+        @doc value "is which Core opens the connection, and how."
+    }
+    secret secret.Key {
+        @doc value         """
+            is the secret that holds the API key with which this Core logs in to the
+            other one.
+        """
+    }
+    status Status?    {
+        @doc value  "is the current connection status of the link."
+        @go marshal omit
+    }
+
+    @doc value     """
+        connects this Core to another one, so that a person on either of them can use
+        the data and the schematics of the other.
+    """
+    @go entry      "core_link"
+    @go marshal
+    @go migrate
+    @resource type "core_link"
+}

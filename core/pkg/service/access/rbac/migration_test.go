@@ -327,3 +327,57 @@ var _ = Describe("Built-in role keys", func() {
 		)...))
 	})
 })
+
+var _ = Describe("Access to links", func() {
+	DescribeTable("Should reach each built-in role of a v0.62.1 store",
+		func(ctx SpecContext, name string, allowed []access.Action) {
+			db := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(db.Run)
+			r := role.Role{Key: uuid.New(), Name: name, Internal: true}
+			Expect(gorp.WrapWriter[role.Key, *role.Role](db).Set(ctx, &r)).
+				To(Succeed())
+			Expect(gorp.WrapWriter[policy.Key, *policy.Policy](db).Set(
+				ctx,
+				&policy.Policy{
+					Key:      uuid.New(),
+					Name:     name,
+					Role:     r.Key,
+					Objects:  []resource.ID{{Type: resource.TypeChannel}},
+					Actions:  []access.Action{access.ActionRetrieve},
+					Internal: true,
+				},
+			)).To(Succeed())
+			u := user.User{Key: uuid.New(), Name: "u", Role: r.Key}
+			Expect(gorp.WrapWriter[user.Key, *user.User](db).Set(ctx, &u)).
+				To(Succeed())
+			markApplied(ctx, db, types.Name[role.Role](), roleversions.Migrations)
+			markApplied(ctx, db, types.Name[policy.Policy](), policyversions.Migrations)
+			markApplied(ctx, db, types.Name[user.User](), userversions.Migrations)
+			markApplied(ctx, db, "RBAC", []gorp.Migration{
+				migrate.New("v0.permission_assignment", nil),
+				migrate.New("v1.user_role", nil),
+			})
+
+			svc := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
+				DB:     db,
+				User:   MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: db})),
+				Status: MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db})),
+			})).RBAC
+
+			Expect(lo.Filter(access.AllActions, func(a access.Action, _ int) bool {
+				err := svc.NewEnforcer(db).Enforce(ctx, access.Request{
+					Subject: rbactestutil.Subject(u.ResourceID()),
+					Action:  a,
+					Objects: []resource.ID{{Type: resource.TypeCoreLink, Key: "1"}},
+				})
+				Expect(err).To(Or(Succeed(), MatchError(access.ErrDenied)))
+				return err == nil
+			})).To(ConsistOf(allowed))
+		},
+		Entry("Owner", "Owner", access.AllActions),
+		Entry("Engineer", "Engineer", []access.Action{access.ActionRetrieve}),
+		Entry("Operator", "Operator", []access.Action{access.ActionRetrieve}),
+		Entry("Viewer", "Viewer", []access.Action{access.ActionRetrieve}),
+		Entry("Driver", "Driver", nil),
+	)
+})

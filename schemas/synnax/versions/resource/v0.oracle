@@ -140,6 +140,9 @@ Type enum {
     commit           = "commit" {
         @doc value "identifies the commit that a unit last applied."
     }
+    core_link        = "core_link" {
+        @doc value "identifies a link to another Core."
+    }
 
     @doc value           "is the type of the resource."
     @removed range_alias "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"

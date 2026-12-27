@@ -71,8 +71,9 @@ export class RequestTooLarge
 export class Timeout extends /* @__PURE__ */ FreighterError.sub("timeout") {}
 
 /**
- * Thrown when the target stops while it handles a request. The request may or may not
- * have taken effect, so it is not safe to resend it.
+ * Thrown when the target stops while it handles a request, or when a server that passes
+ * the request on loses the target. The request may or may not have taken effect, so it
+ * is not safe to resend it.
  */
 export class Interrupted extends /* @__PURE__ */ FreighterError.sub("interrupted") {}
 
