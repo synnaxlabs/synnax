@@ -221,6 +221,9 @@ func (c *compactor) pass(ctx context.Context) error {
 	paced := false
 	yields := func() bool { return paced && len(c.e.rewrites.wake) > 0 }
 	for _, u := range c.units(candidates) {
+		if u.old != nil && !c.olds.has(u.old) {
+			continue
+		}
 		if u.rank != reclaims {
 			// A new delete gets nothing from the wait, so look for one first.
 			if yields() {

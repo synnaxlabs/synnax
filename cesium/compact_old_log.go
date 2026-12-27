@@ -117,6 +117,13 @@ func (o *oldFiles) search(f oldFile) (int, bool) {
 	})
 }
 
+// has reports whether d still waits for a copy. A failed read of the records of a key
+// takes out each file of the key, those that a pass has yet to reach too.
+func (o *oldFiles) has(d *oldData) bool {
+	_, ok := o.search(d.oldFile)
+	return ok
+}
+
 // refreshOld reads again the old segments that changed names, and the size of each file
 // that has none yet. It drops each file that is gone or has no live segment left. It
 // also drops each file whose size it cannot read, and each file of a key whose records

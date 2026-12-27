@@ -461,8 +461,6 @@ var _ = Describe("Copies of old data files", func() {
 			Expect(db.DeleteTimeRange(
 				ctx, keys, nil, stamp(0).Range(stamp(deleted)),
 			)).To(Succeed())
-			awaitSwitchArmed(fake)
-			base := fake.Pending()
 			closeDB()
 			// At this rate, the read of a file takes half a second, and a new file
 			// counts as 4.
@@ -472,15 +470,17 @@ var _ = Describe("Copies of old data files", func() {
 				cesium.WithClock(fake),
 				cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
 			)
-			const step = 10 * time.Millisecond
 			var took time.Duration
 			Eventually(func() ([]string, error) {
-				if fake.Pending() > base {
-					fake.Advance(step)
-					took += step
+				for _, at := range fake.Deadlines() {
+					// The other timer switches the log, after a day.
+					if wait := at.Sub(fake.Now()); wait < time.Hour {
+						fake.Advance(wait)
+						took += wait
+					}
 				}
 				return olds()
-			}).WithTimeout(time.Minute).WithPolling(time.Millisecond).Should(BeEmpty())
+			}).Should(BeEmpty())
 			Expect(took).To(And(
 				BeNumerically(">=", least), BeNumerically("<", most),
 			))
@@ -801,6 +801,78 @@ var _ = Describe("Copies of old data files", func() {
 			closeDB()
 		}
 	})
+
+	It(
+		"Should report once a part that does not read during the copies, and leave each "+
+			"old data file of its channel",
+		func(ctx SpecContext) {
+			const files = 3
+			key := oldlayout.Key{
+				Channel: oldlayout.Channel{
+					Name:     "time",
+					Key:      oldIndex,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+					Version:  3,
+				},
+				Counter:  files,
+				Pointers: make([]oldlayout.Pointer, 0, files*oldBound),
+				Files:    make(map[uint16][]byte, files),
+			}
+			stamps := secondsTo(files * oldBound)
+			names := make([]string, files)
+			for i := range files {
+				n := uint16(i + 1)
+				names[i] = fmt.Sprintf("1/%d.domain", n)
+				of := stamps[i*oldBound : (i+1)*oldBound]
+				key.Files[n] = telem.NewSeries(of).Data
+				// A part with this many pointers is too large to load whole at the
+				// open.
+				for j, at := range of {
+					key.Pointers = append(key.Pointers, oldlayout.Pointer{
+						Start:  at,
+						End:    at + 1,
+						File:   n,
+						Offset: uint32(8 * j),
+						Size:   8,
+					})
+				}
+			}
+			Expect(oldlayout.Write(disk, key)).To(Succeed())
+			part := cesium.WithPartSize(1)
+			fake := timetestutil.NewClock(time.Unix(0, 0))
+			watch, taken := watchHeads()
+			_, closeDB := open(ctx, nil, part, watch, cesium.WithClock(fake))
+			Eventually(func() (map[cesium.ChannelKey]int, error) {
+				return checkFiles(disk, oldIndex)
+			}).Should(HaveEach(files))
+			// The switch leaves no entry whose replay loads the records of the channel.
+			awaitSwitchArmed(fake)
+			switchHead(fake, taken.logs)
+			closeDB()
+			unread := &unreadFS{FS: disk}
+			asked := 0
+			// A pass asks for the room right before a copy. The signal of the checks
+			// starts the second pass, so no signal ends that one between two files.
+			room := func() telem.Size {
+				if asked++; asked == 1 {
+					return 0
+				}
+				unread.fail(".part")
+				return math.MaxInt64
+			}
+			_, closeDB = openConverted(ctx, unread, options(room, part)...)
+			Eventually(errs.sent).ShouldNot(BeEmpty())
+			Consistently(errs.sent).Should(ConsistOf(SatisfyAll(
+				MatchError(cesium.ErrPartReadFailed),
+				MatchError(ContainSubstring(
+					"the old data files of channel 1 stay as they are until the next open",
+				)),
+			)))
+			closeDB()
+			Expect(olds()).To(Equal(names))
+		},
+	)
 
 	It("Should log an old data file that no record names", func(ctx SpecContext) {
 		write(oldSamples)
