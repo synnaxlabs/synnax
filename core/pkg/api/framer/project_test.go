@@ -32,7 +32,9 @@ var _ = Describe("Channels of one time group in two projects", func() {
 		units = map[string]*project.Key{global: nil}
 		for _, unit := range []string{stand3, stand4} {
 			p := project.Project{Name: uuid.New().String()}
-			Expect(svc.Project.NewWriter(db).Create(ctx, &p)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Project.NewWriter(tx).Create(ctx, &p)
+			})).To(Succeed())
 			units[unit] = &p.Key
 		}
 	})
