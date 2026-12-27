@@ -141,6 +141,11 @@ var _ = Describe("Writer", func() {
 					r.URL = "http://git.example.com/fridge/rig.git"
 				},
 			),
+			Entry("an address that is none", "url", "must be a valid address",
+				func(_ context.Context, r *remote.Remote) {
+					r.URL = "https://git.example.com/fridge/%zz.git"
+				},
+			),
 			Entry("a token for an address of SSH", "url", "must start with https://",
 				func(_ context.Context, r *remote.Remote) {
 					r.URL = "ssh://git@git.example.com/fridge/rig.git"
@@ -155,7 +160,7 @@ var _ = Describe("Writer", func() {
 					}
 				},
 			),
-			Entry("a host key that is none", "auth.host_key", "",
+			Entry("a host key that is none", "auth.host_key", "must be a public key",
 				func(ctx context.Context, r *remote.Remote) {
 					r.URL = "ssh://git@git.example.com/fridge/rig.git"
 					r.Auth.Variant = remote.SSHAuth{
@@ -164,7 +169,7 @@ var _ = Describe("Writer", func() {
 					}
 				},
 			),
-			Entry("a GitHub App and no repository", "url", "",
+			Entry("a GitHub App and no repository", "url", "the owner and the name",
 				func(ctx context.Context, r *remote.Remote) {
 					r.URL = "https://git.example.com/fridge/stands/rig.git"
 					r.Auth.Variant = remote.GithubAppAuth{
@@ -192,7 +197,7 @@ var _ = Describe("Writer", func() {
 			Entry("a folder of Windows", "folder", "must be a path",
 				func(_ context.Context, r *remote.Remote) { r.Folder = `synnax\rig` },
 			),
-			Entry("a secret that is not there", "token", "",
+			Entry("a secret that is not there", "token", "does not exist",
 				func(_ context.Context, r *remote.Remote) {
 					r.Auth.Variant = remote.TokenAuth{
 						TLS:      systemRoots,
