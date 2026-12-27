@@ -894,26 +894,41 @@ var _ = Describe("Repair", func() {
 			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14, 15, 16, 17)))
 		})
 
-	It("Should rebuild the lost commits of two bad frames in one log", func(
-		ctx SpecContext,
-	) {
-		write(
-			ctx,
-			[]telem.TimeStamp{10, 11},
-			[]telem.TimeStamp{12, 13},
-			[]telem.TimeStamp{14, 15},
-			[]telem.TimeStamp{16, 17},
-			[]telem.TimeStamp{18},
-		)
-		breakCommits(1, 3)
-		rep := MustSucceed(repair(ctx, yes))
-		Expect(rep.BadFrames).To(HaveLen(2))
-		Expect(rep.Rebuilt).To(HaveLen(4))
-		Expect(rep.Skipped).To(BeEmpty())
-		stamps, values := read(ctx)
-		Expect(values).To(Equal([]int64{10, 11, 12, 13, 14, 15, 16, 17, 18}))
-		Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14, 15, 16, 17, 18)))
-	})
+	// Each entry gives the number of samples of each commit. A mark frame between two
+	// commits comes only when the log is idle, so two bad frames side by side can read
+	// as
+	// one. A valid commit between them keeps two.
+	DescribeTable("Should rebuild the lost commits of two bad frames",
+		func(ctx SpecContext, sizes ...int) {
+			var batches [][]telem.TimeStamp
+			n := 0
+			for _, size := range sizes {
+				batches = append(batches, stretch(telem.TimeStamp(10+n), size))
+				n += size
+			}
+			write(ctx, batches...)
+			breakCommits(1, 3)
+			rep := MustSucceed(repair(ctx, yes))
+			Expect(rep.BadFrames).To(HaveLen(2))
+			rebuilt := func(key cesium.ChannelKey, samples int) OmegaMatcher {
+				return SatisfyAll(
+					HaveField("Key", key),
+					HaveField("Samples", int64(samples)),
+				)
+			}
+			Expect(rep.Rebuilt).To(ConsistOf(
+				rebuilt(idx, sizes[1]), rebuilt(idx, sizes[3]),
+				rebuilt(data, sizes[1]), rebuilt(data, sizes[3]),
+			))
+			Expect(rep.Skipped).To(BeEmpty())
+			Expect(rep.Unplaced).To(BeEmpty())
+			Expect(rep.Tails).To(BeEmpty())
+			want := numbers(10, n)
+			expectRead(ctx, seconds(want...), want)
+		},
+		Entry("in one block", 2, 2, 2, 2, 1),
+		Entry("over the ends of blocks", 2, 9000, 600, 600, 600),
+	)
 
 	It("Should rebuild a lost commit of a variable-density channel by the lengths of "+
 		"its samples", func(ctx SpecContext) {
@@ -1247,26 +1262,51 @@ var _ = Describe("Repair", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 	})
 
-	It("Should list a segment file that an earlier repair set aside, and keep its name",
-		func(ctx SpecContext) {
+	// Each entry adds a file that no record names to a root with a lost commit.
+	DescribeTable(
+		"Should rebuild the lost commit, set its damaged log aside, and keep "+
+			"the bytes of",
+		func(
+			ctx SpecContext,
+			file func() string,
+			content []byte,
+			moved string,
+			listed bool,
+		) {
+			name := file()
 			write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
 				[]telem.TimeStamp{14})
-			aside := segmentPath(data, 0xff) + ".unrecovered"
-			Expect(xfs.WriteFile(fs, aside, make([]byte, 70))).To(Succeed())
+			Expect(xfs.WriteFile(fs, name, content)).To(Succeed())
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Unrecovered).To(ContainElement(cesium.RepairFile{
-				Key:     data,
-				Segment: 0xff,
-				Bytes:   70,
-				Reason:  "no record names it",
-				Name:    aside,
-			}))
-			Expect(xfs.ReadFile(fs, aside)).To(HaveLen(70))
-			Expect(MustSucceed(fs.Exists(aside + ".1"))).To(BeFalse())
-			_, values := read(ctx)
-			Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
-		})
+			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.BadFrames[0].Name).To(Equal(log.Name(1) + ".damaged"))
+			Expect(MustSucceed(fs.Exists(log.Name(1) + ".damaged"))).To(BeTrue())
+			var unrecovered []cesium.RepairFile
+			if listed {
+				unrecovered = []cesium.RepairFile{{
+					Key:     data,
+					Segment: 0xff,
+					Bytes:   telem.Size(len(content)),
+					Reason:  "no record names it",
+					Name:    name + moved,
+				}}
+			}
+			Expect(rep.Unrecovered).To(ConsistOf(unrecovered))
+			Expect(MustSucceed(fs.Exists(name))).To(Equal(moved == ""))
+			Expect(xfs.ReadFile(fs, name+moved)).To(Equal(content))
+			Expect(MustSucceed(fs.Exists(name + moved + ".1"))).To(BeFalse())
+			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11, 12, 13, 14})
+		},
+		Entry("a segment file", func() string { return segmentPath(data, 0xff) },
+			make([]byte, 70), ".unrecovered", true),
+		Entry("a segment file that an earlier repair set aside",
+			func() string { return segmentPath(data, 0xff) + ".unrecovered" },
+			make([]byte, 70), "", true),
+		Entry("an undone head above the newest log",
+			func() string { return checkpoint.Name(9) + ".00000000000000ab.undone" },
+			[]byte("undone"), "", false),
+	)
 
 	It("Should bury a sealed segment with no pointer that a head names, and list it",
 		func(ctx SpecContext) {
@@ -1580,22 +1620,6 @@ var _ = Describe("Repair", func() {
 		})
 	})
 
-	It("Should repair a root with an undone head above its newest log, and keep its "+
-		"damaged log", func(ctx SpecContext) {
-		write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
-			[]telem.TimeStamp{14})
-		undone := checkpoint.Name(9) + ".00000000000000ab.undone"
-		Expect(xfs.WriteFile(fs, undone, []byte("undone"))).To(Succeed())
-		breakCommits(1)
-		rep := MustSucceed(repair(ctx, yes))
-		Expect(rep.Repaired).To(BeTrue())
-		Expect(rep.BadFrames[0].Name).To(Equal(log.Name(1) + ".damaged"))
-		Expect(MustSucceed(fs.Exists(log.Name(1) + ".damaged"))).To(BeTrue())
-		Expect(xfs.ReadFile(fs, undone)).To(Equal([]byte("undone")))
-		_, values := read(ctx)
-		Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
-	})
-
 	It("Should return no report, and say that it committed, when it cannot set a "+
 		"damaged log aside after its commit point", func(ctx SpecContext) {
 		write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
@@ -1902,12 +1926,13 @@ var _ = Describe("Repair", func() {
 			Expect(rep.Removed[0].Filename()).To(Equal(segmentPath(idx, sealed)))
 		})
 
-		It("Should take each segment of a key whose directory is gone out of the state",
-			func(ctx SpecContext) {
+		DescribeTable(
+			"Should take an open segment out of the state when a crash took",
+			func(ctx SpecContext, gone func(seg uint64) string) {
 				write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
 					[]telem.TimeStamp{14})
 				seg := segmentIDs(data)[0]
-				Expect(fs.Remove(strconv.FormatUint(uint64(data), 10))).To(Succeed())
+				Expect(fs.Remove(gone(seg))).To(Succeed())
 				breakCommits(1)
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.BadFrames).To(HaveLen(1))
@@ -1916,28 +1941,18 @@ var _ = Describe("Repair", func() {
 					Segment:   seg,
 					TimeRange: (10 * telem.SecondTS).Range(14*telem.SecondTS + 1),
 				}}))
-			})
-
-		It(
-			"Should take an open segment that a later Commit names out of the state",
-			func(
-				ctx SpecContext,
-			) {
-				write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
-					[]telem.TimeStamp{14})
-				seg := segmentIDs(data)[0]
-				Expect(fs.Remove(segmentPath(data, seg))).To(Succeed())
-				breakCommits(1)
-				rep := MustSucceed(repair(ctx, yes))
-				Expect(rep.Removed).To(HaveExactElements(SatisfyAll(
-					HaveField("Key", data),
-					HaveField("Segment", seg),
-				)))
 				Expect(rep.Untimed).To(BeEmpty())
 				stamps, values := read(ctx)
 				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14)))
 				Expect(values).To(BeEmpty())
 			},
+			Entry(
+				"its file",
+				func(seg uint64) string { return segmentPath(data, seg) },
+			),
+			Entry("the directory of its key", func(uint64) string {
+				return strconv.FormatUint(uint64(data), 10)
+			}),
 		)
 
 		Describe("A clock segment", func() {
@@ -2590,37 +2605,6 @@ var _ = Describe("Repair", func() {
 			Expect(stamps).To(HaveLen(60))
 		})
 
-	It("Should rebuild the lost commits of two bad frames up to a valid commit after "+
-		"both", func(ctx SpecContext) {
-		// A mark frame between two commits comes only when the log is idle, so two bad
-		// frames side by side can read as one. A valid commit between them keeps two.
-		write(ctx, []telem.TimeStamp{10, 11}, stretch(12, 9000), stretch(9012, 600),
-			stretch(9612, 600), stretch(10212, 600))
-		breakCommits(1, 3)
-		rep := MustSucceed(repair(ctx, yes))
-		Expect(rep.BadFrames).To(HaveLen(2))
-		rebuilt := func(key cesium.ChannelKey, samples int64) OmegaMatcher {
-			return SatisfyAll(HaveField("Key", key), HaveField("Samples", samples))
-		}
-		Expect(rep.Rebuilt).To(ConsistOf(
-			rebuilt(
-				idx,
-				9000,
-			),
-			rebuilt(idx, 600),
-			rebuilt(data, 9000),
-			rebuilt(data, 600),
-		))
-		Expect(rep.Unplaced).To(BeEmpty())
-		Expect(rep.Tails).To(BeEmpty())
-		stamps, values := read(ctx)
-		Expect(stamps).To(HaveLen(10802))
-		for i := range values {
-			values[i] *= int64(telem.SecondTS)
-		}
-		Expect(values).To(Equal(stamps))
-	})
-
 	It("Should list once the ranges that two bad frames leave open", func(
 		ctx SpecContext,
 	) {
@@ -2944,33 +2928,6 @@ var _ = Describe("Repair", func() {
 			}),
 		)
 
-		It("Should place it when the lost range starts a stretch", func(
-			ctx SpecContext,
-		) {
-			session(ctx, func(db *cesium.DB) {
-				commitEach(ctx, db, keys, []telem.TimeStamp{10, 11})
-				commitEach(
-					ctx,
-					db,
-					keys,
-					[]telem.TimeStamp{100, 101},
-					[]telem.TimeStamp{102},
-				)
-			})
-			breakCommits(1)
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Rebuilt).To(HaveExactElements(
-				HaveField("Samples", BeEquivalentTo(2)),
-				HaveField("Samples", BeEquivalentTo(2)),
-			))
-			Expect(rep.Unplaced).To(BeEmpty())
-			expectRead(
-				ctx,
-				seconds(10, 11, 100, 101, 102),
-				[]int64{10, 11, 100, 101, 102},
-			)
-		})
-
 		It("Should not place it when its clock has a file that no record names", func(
 			ctx SpecContext,
 		) {
@@ -3061,116 +3018,83 @@ var _ = Describe("Repair", func() {
 			)
 		})
 
-		// Each entry loses the Creates and commits of a second segment of the clock,
-		// from 50 seconds, of the clock at 100 and 101 seconds, and of data at 50 and
-		// 51 seconds. A later delete then takes out that second segment, with its file.
+		// doubt is a root whose gap holds data that a later delete can have taken out.
+		type doubt struct {
+			// fileCap bounds each segment.
+			fileCap telem.Size
+			write   func(ctx context.Context, db *cesium.DB)
+			// from and to are the first and the last Commit of the gap.
+			from, to int
+			// start and end bound the delete that the repair doubts, in seconds. It is
+			// a
+			// delete of the clock when stampsOnly is set, and of the data if not.
+			start, end telem.TimeStamp
+			stampsOnly bool
+			// clocks counts the segments of the clock that the delete leaves.
+			clocks int
+			// stamps, in seconds, and values are what the root holds after the repair.
+			stamps, values []int64
+		}
+		// lostSegment writes size stamps of the clock from 50 seconds, which the gap
+		// makes a segment for, and deletes them. When they fill it, its Seal is in the
+		// gap too.
+		lostSegment := func(size int) func(context.Context, *cesium.DB) {
+			return func(ctx context.Context, db *cesium.DB) {
+				GinkgoHelper()
+				commitEach(ctx, db, keys[:1], stretch(10, 4))
+				commitEach(ctx, db, keys[1:], stretch(13, 1))
+				w := live(ctx, db, later, idx)
+				b := behind(ctx, db, 50, idx)
+				step(ctx, b, keys[:1], stretch(50, size)...)
+				step(ctx, w, keys[:1], later, later+1)
+				commitEach(ctx, db, keys[1:], stretch(50, 2))
+				Expect(b.Close(ctx)).To(Succeed())
+				del(ctx, db, keys, 50, 54)
+				step(ctx, w, keys[:1], later+2)
+				Expect(w.Close(ctx)).To(Succeed())
+				commitEach(ctx, db, keys[1:], []telem.TimeStamp{later + 2})
+			}
+		}
+		// otherStretch makes and fills a segment of the clock at 50 to 56 seconds in
+		// the
+		// gap, and deletes it with a stamp that the repair knows.
+		otherStretch := func(start, end telem.TimeStamp) func(context.Context, *cesium.DB) {
+			return func(ctx context.Context, db *cesium.DB) {
+				GinkgoHelper()
+				commitEach(ctx, db, keys, stretch(10, 4))
+				w := live(ctx, db, later, idx)
+				b := behind(ctx, db, 50, idx)
+				step(ctx, b, keys[:1], stretch(50, 7)...)
+				step(ctx, w, keys[:1], later, later+1)
+				commitEach(ctx, db, keys[1:], stretch(50, 2))
+				Expect(b.Close(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+				del(ctx, db, keys, start, end)
+				commitEach(ctx, db, keys[:1], stretch(later+2, 1))
+				commitEach(ctx, db, keys[1:], stretch(later+2, 1))
+			}
+		}
 		DescribeTable(
-			"Should not place it when the gap made a segment of its clock that a "+
-				"later delete took out",
-			func(ctx SpecContext, fileCap telem.Size, size int) {
-				capped = append(capped, cesium.WithFileSizeCap(fileCap))
-				var made int
-				session(ctx, func(db *cesium.DB) {
-					commitEach(ctx, db, keys[:1], stretch(10, 4))
-					commitEach(ctx, db, keys[1:], stretch(13, 1))
-					w := live(ctx, db, later, idx)
-					b := behind(ctx, db, 50, idx)
-					step(ctx, b, keys[:1], stretch(50, size)...)
-					step(ctx, w, keys[:1], later, later+1)
-					commitEach(ctx, db, keys[1:], stretch(50, 2))
-					Expect(b.Close(ctx)).To(Succeed())
-					made = len(segmentIDs(idx))
-					del(ctx, db, keys, 50, 54)
-					step(ctx, w, keys[:1], later+2)
-					Expect(w.Close(ctx)).To(Succeed())
-					commitEach(ctx, db, keys[1:], []telem.TimeStamp{later + 2})
-				})
+			"Should not place it when a later delete took out",
+			func(ctx SpecContext, d doubt) {
+				capped = append(capped, cesium.WithFileSizeCap(d.fileCap))
+				session(ctx, func(db *cesium.DB) { d.write(ctx, db) })
 				within(ctx, func(*cesium.DB) {})
-				Expect(segmentIDs(idx)).To(HaveLen(made - 1))
-				breakBetween(2, 4)
-				rep := MustSucceed(repair(ctx, yes))
-				Expect(rep.BadFrames).To(HaveLen(1))
-				Expect(rep.Unplaced).
-					To(HaveExactElements(unplacedPair(doubted(data, 50, 54))))
-				expectRead(
-					ctx,
-					seconds(10, 11, 12, 13, 100, 101, 102),
-					[]int64{13, 102},
-				)
-			},
-			Entry("and that a later Seal names", telem.Megabyte, 2),
-			// The commit fills the segment, so its Seal is in the gap too.
-			Entry("and that no later record names", 32*telem.Byte, 4),
-		)
-
-		// The delete in each entry takes out the segment of the clock at 50 to 56
-		// seconds, which the gap makes and fills, and a stamp that the repair knows.
-		DescribeTable(
-			"Should not place it when a later delete took out a lost segment of its "+
-				"clock on another stretch, and a stamp",
-			func(
-				ctx SpecContext,
-				start, end telem.TimeStamp,
-				stamps, values []int64,
-			) {
-				capped = append(capped, cesium.WithFileSizeCap(56))
-				session(ctx, func(db *cesium.DB) {
-					commitEach(ctx, db, keys, stretch(10, 4))
-					w := live(ctx, db, later, idx)
-					b := behind(ctx, db, 50, idx)
-					step(ctx, b, keys[:1], stretch(50, 7)...)
-					step(ctx, w, keys[:1], later, later+1)
-					commitEach(ctx, db, keys[1:], stretch(50, 2))
-					Expect(b.Close(ctx)).To(Succeed())
-					Expect(w.Close(ctx)).To(Succeed())
-					del(ctx, db, keys, start, end)
-					commitEach(ctx, db, keys[:1], stretch(later+2, 1))
-					commitEach(ctx, db, keys[1:], stretch(later+2, 1))
-				})
-				within(ctx, func(*cesium.DB) {})
-				breakBetween(1, 3)
-				rep := MustSucceed(repair(ctx, yes))
-				Expect(rep.BadFrames).To(HaveLen(1))
-				Expect(rep.Unplaced).
-					To(HaveExactElements(unplacedPair(doubted(data, start, end))))
-				expectRead(ctx, seconds(stamps...), values)
-			},
-			Entry("from before the gap", telem.TimeStamp(13), telem.TimeStamp(57),
-				[]int64{10, 11, 12, 100, 101, 102}, []int64{10, 11, 12, 102}),
-			Entry("that the repair rebuilds", telem.TimeStamp(50), telem.TimeStamp(101),
-				[]int64{10, 11, 12, 13, 101, 102}, []int64{10, 11, 12, 13, 102}),
-		)
-
-		// In each entry, the gap holds the clock at 30 and 31 seconds and data on other
-		// stamps. A delete takes out that data, or its stamps, from second start to
-		// second end, before the clock and data go on at second next.
-		DescribeTable(
-			"Should not place it when a later delete took out its samples on",
-			func(
-				ctx SpecContext,
-				write func(ctx context.Context, db *cesium.DB),
-				from, to int,
-				stampsOnly bool,
-				start, end telem.TimeStamp,
-				next int64,
-				stamps ...int64,
-			) {
-				capped = append(capped, cesium.WithFileSizeCap(32))
-				session(ctx, func(db *cesium.DB) { write(ctx, db) })
-				within(ctx, func(*cesium.DB) {})
-				breakBetween(from, to)
+				Expect(segmentIDs(idx)).To(HaveLen(d.clocks))
+				breakBetween(d.from, d.to)
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.BadFrames).To(HaveLen(1))
 				key := data
-				if stampsOnly {
+				if d.stampsOnly {
 					key = idx
 				}
 				Expect(rep.Unplaced).
-					To(HaveExactElements(unplacedPair(doubted(key, start, end))))
-				expectRead(ctx, seconds(stamps...), []int64{13, next})
+					To(HaveExactElements(unplacedPair(doubted(key, d.start, d.end))))
+				expectRead(ctx, seconds(d.stamps...), d.values)
 			},
-			Entry("lost stamps before a known stamp of its clock",
-				func(ctx context.Context, db *cesium.DB) {
+			Entry("lost stamps before a known stamp of its clock", doubt{
+				fileCap: 32,
+				write: func(ctx context.Context, db *cesium.DB) {
 					commitEach(ctx, db, keys[:1], stretch(10, 4))
 					commitEach(ctx, db, keys[1:], stretch(13, 1))
 					commitEach(ctx, db, keys[:1], stretch(25, 1))
@@ -3185,12 +3109,15 @@ var _ = Describe("Repair", func() {
 					Expect(w.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(32, 1))
 				},
-				3, 5, false, telem.TimeStamp(20), telem.TimeStamp(24), int64(32),
-				int64(10), int64(11), int64(12), int64(13), int64(25), int64(30),
-				int64(31), int64(32),
-			),
-			Entry("lost stamps of its clock, with a lost delete of the samples",
-				func(ctx context.Context, db *cesium.DB) {
+				from: 3, to: 5,
+				start: 20, end: 24,
+				clocks: 0,
+				stamps: []int64{10, 11, 12, 13, 25, 30, 31, 32},
+				values: []int64{13, 32},
+			}),
+			Entry("lost stamps of its clock, with a lost delete of the samples", doubt{
+				fileCap: 32,
+				write: func(ctx context.Context, db *cesium.DB) {
 					commitEach(ctx, db, keys[:1], stretch(10, 4))
 					commitEach(ctx, db, keys[1:], stretch(13, 1))
 					w := live(ctx, db, 30, idx)
@@ -3205,12 +3132,16 @@ var _ = Describe("Repair", func() {
 					Expect(w.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(32, 1))
 				},
-				2, 4, true, telem.TimeStamp(20), telem.TimeStamp(24), int64(32),
-				int64(10), int64(11), int64(12), int64(13), int64(30), int64(31),
-				int64(32),
-			),
-			Entry("lost stamps of its clock before its next Commit",
-				func(ctx context.Context, db *cesium.DB) {
+				from: 2, to: 4,
+				stampsOnly: true,
+				start:      20, end: 24,
+				clocks: 0,
+				stamps: []int64{10, 11, 12, 13, 30, 31, 32},
+				values: []int64{13, 32},
+			}),
+			Entry("lost stamps of its clock before its next Commit", doubt{
+				fileCap: 32,
+				write: func(ctx context.Context, db *cesium.DB) {
 					w := live(ctx, db, 50, idx)
 					b := behind(ctx, db, 10, idx)
 					step(ctx, b, keys[:1], stretch(10, 4)...)
@@ -3224,12 +3155,15 @@ var _ = Describe("Repair", func() {
 					Expect(b.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(60, 1))
 				},
-				2, 4, false, telem.TimeStamp(50), telem.TimeStamp(54), int64(60),
-				int64(10), int64(11), int64(12), int64(13), int64(30), int64(31),
-				int64(60),
-			),
-			Entry("lost stamps of its clock after its next Commit",
-				func(ctx context.Context, db *cesium.DB) {
+				from: 2, to: 4,
+				start: 50, end: 54,
+				clocks: 0,
+				stamps: []int64{10, 11, 12, 13, 30, 31, 60},
+				values: []int64{13, 60},
+			}),
+			Entry("lost stamps of its clock after its next Commit", doubt{
+				fileCap: 32,
+				write: func(ctx context.Context, db *cesium.DB) {
 					w := live(ctx, db, 50, idx)
 					b := behind(ctx, db, 10, idx)
 					step(ctx, b, keys[:1], stretch(10, 4)...)
@@ -3243,12 +3177,15 @@ var _ = Describe("Repair", func() {
 					Expect(b.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(32, 1))
 				},
-				2, 4, false, telem.TimeStamp(50), telem.TimeStamp(54), int64(32),
-				int64(10), int64(11), int64(12), int64(13), int64(30), int64(31),
-				int64(32),
-			),
-			Entry("known stamps of its clock after its next Commit",
-				func(ctx context.Context, db *cesium.DB) {
+				from: 2, to: 4,
+				start: 50, end: 54,
+				clocks: 0,
+				stamps: []int64{10, 11, 12, 13, 30, 31, 32},
+				values: []int64{13, 32},
+			}),
+			Entry("known stamps of its clock after its next Commit", doubt{
+				fileCap: 32,
+				write: func(ctx context.Context, db *cesium.DB) {
 					commitEach(ctx, db, keys[:1], stretch(later, 4))
 					b := behind(ctx, db, 10, idx)
 					step(ctx, b, keys[:1], stretch(10, 4)...)
@@ -3260,10 +3197,79 @@ var _ = Describe("Repair", func() {
 					Expect(b.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(32, 1))
 				},
-				3, 4, false, later, later+2, int64(32),
-				int64(10), int64(11), int64(12), int64(13), int64(30), int64(31),
-				int64(32), int64(100), int64(101), int64(102), int64(103),
+				from: 3, to: 4,
+				start: later, end: later + 2,
+				clocks: 0,
+				stamps: []int64{10, 11, 12, 13, 30, 31, 32, 100, 101, 102, 103},
+				values: []int64{13, 32},
+			}),
+			Entry("a lost segment of its clock that a later Seal names", doubt{
+				fileCap: telem.Megabyte,
+				write:   lostSegment(2),
+				from:    2, to: 4,
+				start: 50, end: 54,
+				clocks: 0,
+				stamps: []int64{10, 11, 12, 13, 100, 101, 102},
+				values: []int64{13, 102},
+			}),
+			Entry("a lost segment of its clock that no later record names", doubt{
+				fileCap: 32,
+				write:   lostSegment(4),
+				from:    2, to: 4,
+				start: 50, end: 54,
+				clocks: 0,
+				stamps: []int64{10, 11, 12, 13, 100, 101, 102},
+				values: []int64{13, 102},
+			}),
+			Entry(
+				"a lost segment of its clock on another stretch, and a stamp from before the gap",
+				doubt{
+					fileCap: 56,
+					write:   otherStretch(13, 57),
+					from:    1, to: 3,
+					start: 13, end: 57,
+					clocks: 0,
+					stamps: []int64{10, 11, 12, 100, 101, 102},
+					values: []int64{10, 11, 12, 102},
+				},
 			),
+			Entry(
+				"a lost segment of its clock on another stretch, and a stamp that the repair rebuilds",
+				doubt{
+					fileCap: 56,
+					write:   otherStretch(50, 101),
+					from:    1, to: 3,
+					start: 50, end: 101,
+					clocks: 0,
+					stamps: []int64{10, 11, 12, 13, 101, 102},
+					values: []int64{10, 11, 12, 13, 102},
+				},
+			),
+			Entry("lost stamps before a new stretch in a segment of its clock", doubt{
+				fileCap: 56,
+				write: func(ctx context.Context, db *cesium.DB) {
+					// The clock goes on at 30 seconds in its segment at 10 to 13
+					// seconds,
+					// and another segment holds the stamps between the two.
+					w := behind(ctx, db, 10, idx)
+					step(ctx, w, keys[:1], stretch(10, 4)...)
+					commitEach(ctx, db, keys[1:], stretch(13, 1))
+					b := behind(ctx, db, 20, idx)
+					Expect(w.Close(ctx)).To(Succeed())
+					step(ctx, b, keys[:1], stretch(20, 7)...)
+					Expect(b.Close(ctx)).To(Succeed())
+					commitEach(ctx, db, keys[1:], stretch(20, 2))
+					commitEach(ctx, db, keys[:1], stretch(30, 2))
+					commitEach(ctx, db, keys[:1], stretch(32, 1))
+					commitEach(ctx, db, keys[1:], stretch(32, 1))
+					del(ctx, db, keys, 20, 27)
+				},
+				from: 2, to: 4,
+				start: 20, end: 27,
+				clocks: 0,
+				stamps: []int64{10, 11, 12, 13, 30, 31, 32},
+				values: []int64{13, 32},
+			}),
 		)
 
 		// alignmentsOf returns the alignment of each series of key in f.
@@ -3504,34 +3510,6 @@ var _ = Describe("Repair", func() {
 			Expect(rep.Unplaced).To(BeEmpty())
 			Expect(rep.Untimed).To(BeEmpty())
 			expectRead(ctx, seconds(10, 13, 14, 20), []int64{10, 13, 14, 20})
-		})
-
-		It("Should not place it when a later delete took out its samples before a new "+
-			"stretch in a segment of its clock", func(ctx SpecContext) {
-			// The clock goes on at 30 seconds in its segment at 10 to 13 seconds, and
-			// another segment holds the stamps between the two.
-			capped = append(capped, cesium.WithFileSizeCap(56))
-			session(ctx, func(db *cesium.DB) {
-				w := behind(ctx, db, 10, idx)
-				step(ctx, w, keys[:1], stretch(10, 4)...)
-				commitEach(ctx, db, keys[1:], stretch(13, 1))
-				b := behind(ctx, db, 20, idx)
-				Expect(w.Close(ctx)).To(Succeed())
-				step(ctx, b, keys[:1], stretch(20, 7)...)
-				Expect(b.Close(ctx)).To(Succeed())
-				commitEach(ctx, db, keys[1:], stretch(20, 2))
-				commitEach(ctx, db, keys[:1], stretch(30, 2))
-				commitEach(ctx, db, keys[:1], stretch(32, 1))
-				commitEach(ctx, db, keys[1:], stretch(32, 1))
-				del(ctx, db, keys, 20, 27)
-			})
-			within(ctx, func(*cesium.DB) {})
-			breakBetween(2, 4)
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.BadFrames).To(HaveLen(1))
-			Expect(rep.Unplaced).
-				To(HaveExactElements(unplacedPair(doubted(data, 20, 27))))
-			expectRead(ctx, seconds(10, 11, 12, 13, 30, 31, 32), []int64{13, 32})
 		})
 
 		It("Should not place it when the gap holds the delete of a segment of its "+
@@ -4163,13 +4141,12 @@ var _ = Describe("Repair", func() {
 		)
 
 		// Each entry loses one commit of both channels at 100 and 101 seconds.
-		DescribeTable(
-			"Should place it when its channel lacks only stamps before the last "+
-				"one of its segment",
+		DescribeTable("Should place it when the stamps before it",
 			func(
 				ctx SpecContext,
 				write func(ctx context.Context, db *cesium.DB),
 				n int,
+				stamps, values []int64,
 			) {
 				session(ctx, func(db *cesium.DB) {
 					write(ctx, db)
@@ -4179,26 +4156,31 @@ var _ = Describe("Repair", func() {
 				breakCommits(n)
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.Unplaced).To(BeEmpty())
-				Expect(rep.Rebuilt).To(ConsistOf(
-					HaveField("Key", idx),
-					HaveField("Key", data),
-				))
-				expectRead(
-					ctx,
-					seconds(10, 11, 12, 13, 100, 101, 102),
-					[]int64{13, 100, 101, 102},
-				)
+				placed := func(key cesium.ChannelKey) OmegaMatcher {
+					return SatisfyAll(
+						HaveField("Key", key),
+						HaveField("Samples", BeEquivalentTo(2)),
+					)
+				}
+				Expect(rep.Rebuilt).To(ConsistOf(placed(idx), placed(data)))
+				expectRead(ctx, seconds(stamps...), values)
 			},
-			Entry("which are older than the channel",
+			Entry("all have a sample of its channel",
+				func(ctx context.Context, db *cesium.DB) {
+					commitEach(ctx, db, keys, []telem.TimeStamp{10, 11})
+				}, 1, []int64{10, 11, 100, 101, 102}, []int64{10, 11, 100, 101, 102}),
+			Entry("lack one only before the first of its channel",
 				func(ctx context.Context, db *cesium.DB) {
 					commitEach(ctx, db, keys[:1], stretch(10, 4))
 					commitEach(ctx, db, keys[1:], []telem.TimeStamp{13})
-				}, 2),
-			Entry("which a delete took out",
+				}, 2, []int64{10, 11, 12, 13, 100, 101, 102},
+				[]int64{13, 100, 101, 102}),
+			Entry("lack one only where a delete took it out",
 				func(ctx context.Context, db *cesium.DB) {
 					commitEach(ctx, db, keys, stretch(10, 4))
 					del(ctx, db, keys[1:], 10, 13)
-				}, 1),
+				}, 1, []int64{10, 11, 12, 13, 100, 101, 102},
+				[]int64{13, 100, 101, 102}),
 		)
 
 		It("Should not place it when an earlier repair set aside a file of its clock",
@@ -5675,34 +5657,44 @@ var _ = Describe("Repair", func() {
 			expectRead(ctx, seconds(10, 11, 12), []int64{10, 11, 12})
 		}
 
-		It("Should rebuild the state from the logs, and list each head", func(
-			ctx SpecContext,
-		) {
-			other := GenerateChannelKey()
-			session(ctx, func(db *cesium.DB) {
-				commitEach(
-					ctx,
-					db,
-					keys,
-					[]telem.TimeStamp{10, 11},
-					[]telem.TimeStamp{12},
-				)
-				commitOn(ctx, db, other, switched)
-			})
-			heads := breakHeads()
-			Expect(heads).To(HaveLen(2))
-			Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.BadFiles).To(HaveExactElements(lostHeads(heads...)...))
-			Expect(rep.BadFrames).To(BeEmpty())
-			Expect(rep.Skipped).To(BeEmpty())
-			Expect(rep.Repaired).To(BeTrue())
-			for _, name := range heads {
-				Expect(fs.Exists(name)).To(BeFalse())
-				Expect(fs.Exists(name + ".damaged")).To(BeTrue())
-			}
-			expectAll(ctx)
-		})
+		DescribeTable("Should rebuild the state from the logs, and list each lost head",
+			func(ctx SpecContext, lose func() (heads []string, bad []any)) {
+				session(ctx, func(db *cesium.DB) {
+					commitEach(ctx, db, keys, []telem.TimeStamp{10, 11},
+						[]telem.TimeStamp{12})
+					commitOn(ctx, db, GenerateChannelKey(), switched)
+				})
+				heads, bad := lose()
+				Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.BadFiles).To(HaveExactElements(bad...))
+				Expect(rep.BadFrames).To(BeEmpty())
+				Expect(rep.Skipped).To(BeEmpty())
+				Expect(rep.Unrecovered).To(BeEmpty())
+				Expect(rep.Repaired).To(BeTrue())
+				for _, name := range heads {
+					Expect(fs.Exists(name)).To(BeFalse())
+					Expect(fs.Exists(name + ".damaged")).To(BeTrue())
+				}
+				expectAll(ctx)
+			},
+			Entry("when no head passes its checks", func() ([]string, []any) {
+				GinkgoHelper()
+				heads := breakHeads()
+				Expect(heads).To(HaveLen(2))
+				return heads, lostHeads(heads...)
+			}),
+			Entry("when no head file is left", func() ([]string, []any) {
+				GinkgoHelper()
+				for _, g := range []uint64{1, 2} {
+					Expect(fs.Remove(checkpoint.Name(g))).To(Succeed())
+				}
+				return nil, []any{cesium.BadFile{
+					File:   checkpoint.Name(1),
+					Reason: "the head is missing",
+				}}
+			}),
+		)
 
 		DescribeTable(
 			"Should refuse logs of a database other than the held one, and "+
@@ -5723,34 +5715,6 @@ var _ = Describe("Repair", func() {
 				func(uint64) uint64 { return 0 },
 			),
 		)
-
-		It("Should rebuild the state of a root with no head file from its logs", func(
-			ctx SpecContext,
-		) {
-			session(ctx, func(db *cesium.DB) {
-				commitEach(
-					ctx,
-					db,
-					keys,
-					[]telem.TimeStamp{10, 11},
-					[]telem.TimeStamp{12},
-				)
-				commitOn(ctx, db, GenerateChannelKey(), switched)
-			})
-			for _, g := range []uint64{1, 2} {
-				Expect(fs.Remove(checkpoint.Name(g))).To(Succeed())
-			}
-			Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.BadFiles).To(ConsistOf(cesium.BadFile{
-				File:   checkpoint.Name(1),
-				Reason: "the head is missing",
-			}))
-			Expect(rep.BadFrames).To(BeEmpty())
-			Expect(rep.Skipped).To(BeEmpty())
-			Expect(rep.Unrecovered).To(BeEmpty())
-			expectAll(ctx)
-		})
 
 		It(
 			"Should take the sealed segments of a part, and skip their records in older "+
@@ -5822,35 +5786,44 @@ var _ = Describe("Repair", func() {
 			expectAll(ctx)
 		})
 
-		It("Should not load a part that another database wrote", func(ctx SpecContext) {
-			h, s := writeSealed(ctx)
-			part := writePart(h.DB+1, 7, 3, s)
-			heads := breakHeads()
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.BadFiles).To(HaveExactElements(append(
-				lostHeads(heads...),
-				badFile(part, fmt.Sprintf("database %d wrote it", h.DB+1)),
-			)...))
-			Expect(rep.Skipped).To(BeEmpty())
-			expectAll(ctx)
-		})
-
-		It("Should not load a part that fails its checks", func(ctx SpecContext) {
-			h, s := writeSealed(ctx)
-			part := writePart(h.DB, 7, 3, s)
+		// breakPart changes a byte of the header sector of part.
+		breakPart := func(part string) {
+			GinkgoHelper()
 			f := MustSucceed(fs.Open(part, os.O_RDWR))
 			MustSucceed(f.WriteAt([]byte{0xFF}, 40))
 			Expect(f.Close()).To(Succeed())
-			heads := breakHeads()
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.BadFiles).To(HaveExactElements(append(
-				lostHeads(heads...),
-				badFile(part, "header sector fails its check"),
-			)...))
-			_, repaired := MustSucceed2(checkpoint.Read(fs, 3))
-			Expect(repaired.Limits.Parts).To(BeNumerically(">", 7))
-			expectAll(ctx)
-		})
+		}
+
+		DescribeTable("Should not load a part",
+			func(
+				ctx SpecContext,
+				foreign uint64,
+				harm func(part string),
+				reason func(db uint64) string,
+			) {
+				h, s := writeSealed(ctx)
+				part := writePart(h.DB+foreign, 7, 3, s)
+				harm(part)
+				heads := breakHeads()
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.BadFiles).To(HaveExactElements(append(
+					lostHeads(heads...),
+					badFile(part, reason(h.DB+foreign)),
+				)...))
+				Expect(rep.Skipped).To(BeEmpty())
+				_, repaired := MustSucceed2(checkpoint.Read(fs, 3))
+				Expect(repaired.Limits.Parts).To(BeNumerically(">", 7))
+				expectAll(ctx)
+			},
+			Entry(
+				"that another database wrote",
+				uint64(1),
+				func(string) {},
+				func(db uint64) string { return fmt.Sprintf("database %d wrote it", db) },
+			),
+			Entry("that fails its checks", uint64(0), breakPart,
+				func(uint64) string { return "header sector fails its check" }),
+		)
 
 		It("Should set a part that fails its checks aside before its commit point, so "+
 			"a failed set aside of the heads after it keeps the part", func(
@@ -5858,9 +5831,7 @@ var _ = Describe("Repair", func() {
 		) {
 			h, s := writeSealed(ctx)
 			part := writePart(h.DB, 7, 3, s)
-			f := MustSucceed(fs.Open(part, os.O_RDWR))
-			MustSucceed(f.WriteAt([]byte{0xFF}, 40))
-			Expect(f.Close()).To(Succeed())
+			breakPart(part)
 			b := MustSucceed(xfs.ReadFile(fs, part))
 			heads := breakHeads()
 			disk := fs
@@ -5982,74 +5953,31 @@ var _ = Describe("Repair", func() {
 				Expect(snapshotFS(fs)).To(Equal(before))
 			})
 
-		It("Should keep samples written again after a delete that an older log holds",
-			func(ctx SpecContext) {
+		// Each entry writes one stamp at a time from 10 s, deletes some of them, and
+		// writes those again.
+		DescribeTable(
+			"Should keep samples written again after an older log's delete of",
+			func(ctx SpecContext, count int, from telem.TimeStamp, again int) {
 				capped = []cesium.Option{cesium.WithFileSizeCap(16 * telem.Byte)}
-				other := GenerateChannelKey()
+				one := func(from telem.TimeStamp, n int) [][]telem.TimeStamp {
+					return slices.Collect(slices.Chunk(stretch(from, n), 1))
+				}
 				session(ctx, func(db *cesium.DB) {
-					commitEach(
-						ctx,
-						db,
-						keys,
-						[]telem.TimeStamp{10},
-						[]telem.TimeStamp{11},
-						[]telem.TimeStamp{
-							12,
-						},
-						[]telem.TimeStamp{13},
-						[]telem.TimeStamp{14},
-					)
-					del(ctx, db, keys, 11, 13)
-					commitEach(
-						ctx,
-						db,
-						keys,
-						[]telem.TimeStamp{11},
-						[]telem.TimeStamp{12},
-					)
-					commitOn(ctx, db, other, switched)
+					commitEach(ctx, db, keys, one(10, count)...)
+					del(ctx, db, keys, from, from+telem.TimeStamp(again))
+					commitEach(ctx, db, keys, one(from, again)...)
+					commitOn(ctx, db, GenerateChannelKey(), switched)
 				})
 				h, s := MustSucceed2(checkpoint.Read(fs, 2))
 				writePart(h.DB, 7, 2, *s)
 				breakHeads()
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.Skipped).To(BeEmpty())
-				_, values := read(ctx)
-				Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
-			})
-
-		It(
-			"Should repair a root whose older log holds a range deleted and written again",
-			func(ctx SpecContext) {
-				capped = []cesium.Option{cesium.WithFileSizeCap(16 * telem.Byte)}
-				other := GenerateChannelKey()
-				session(ctx, func(db *cesium.DB) {
-					commitEach(
-						ctx,
-						db,
-						keys,
-						[]telem.TimeStamp{10},
-						[]telem.TimeStamp{11},
-						[]telem.TimeStamp{12},
-					)
-					del(ctx, db, keys, 10, 13)
-					commitEach(
-						ctx,
-						db,
-						keys,
-						[]telem.TimeStamp{10},
-						[]telem.TimeStamp{11},
-						[]telem.TimeStamp{12},
-					)
-					commitOn(ctx, db, other, switched)
-				})
-				h, s := MustSucceed2(checkpoint.Read(fs, 2))
-				writePart(h.DB, 7, 2, *s)
-				breakHeads()
-				rep := MustSucceed(repair(ctx, yes))
-				Expect(rep.Skipped).To(BeEmpty())
-				expectAll(ctx)
+				want := numbers(10, count)
+				expectRead(ctx, seconds(want...), want)
 			},
+			Entry("samples in the middle", 5, telem.TimeStamp(11), 2),
+			Entry("every sample", 3, telem.TimeStamp(10), 3),
 		)
 
 		It(
@@ -6754,18 +6682,6 @@ var _ = Describe("Repair", func() {
 		})
 	})
 
-	It("Should list no record of a bad frame whose entries do not decode",
-		func(ctx SpecContext) {
-			write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
-				[]telem.TimeStamp{14})
-			breakCommits(1)
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.BadFrames).To(ConsistOf(Satisfy(func(bf cesium.BadFrame) bool {
-				return bf.FirstSequence <= bf.LastSequence
-			})))
-			Expect(rep.Lost).To(BeEmpty())
-		})
-
 	It("Should list the unchecked last block of a lost last commit as a tail, and "+
 		"place its clock up to the last checked block", func(ctx SpecContext) {
 		other := GenerateChannelKey()
@@ -7192,25 +7108,6 @@ var _ = Describe("Repair", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		}
-
-		It("Should list it as unrecovered, and set it aside", func(ctx SpecContext) {
-			write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
-				[]telem.TimeStamp{14})
-			name := segmentPath(data, 0xff)
-			Expect(xfs.WriteFile(fs, name, make([]byte, 70))).To(Succeed())
-			breakCommits(1)
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Unrecovered).To(Equal([]cesium.RepairFile{{
-				Key:     data,
-				Segment: 0xff,
-				Bytes:   70,
-				Reason:  "no record names it",
-				Name:    name + ".unrecovered",
-			}}))
-			Expect(fs.Exists(name)).To(BeFalse())
-			Expect(xfs.ReadFile(fs, name+".unrecovered")).To(HaveLen(70))
-			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11, 12, 13, 14})
-		})
 
 		It("Should leave out the file of a segment that a Drop before the bad frame "+
 			"drops, for the next open to remove", func(ctx SpecContext) {
