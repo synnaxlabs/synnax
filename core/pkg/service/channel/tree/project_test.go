@@ -365,6 +365,21 @@ var _ = Describe("Projects", Ordered, func() {
 			To(Equal("return " + parent.Name + "." + path))
 	})
 
+	It("Should follow a folder out of a project only in the text of that project", func(
+		ctx SpecContext,
+	) {
+		folder, name := UniqueChannelName(), UniqueChannelName()
+		mine, theirs := folderAt(ctx, stand3, folder), folderAt(ctx, stand4, folder)
+		deleteShown(ctx, stand3, mine, name)
+		deleteShown(ctx, stand4, theirs, name)
+		path := folder + "." + name
+		a, b := arcOf(ctx, stand3, path), arcOf(ctx, stand4, path)
+		parent := folderAt(ctx, nil, UniqueChannelName())
+		moveFolders(ctx, &parent.Key, mine.Key)
+		Expect(arcText(ctx, a)).To(Equal(fn(parent.Name + "." + path)))
+		Expect(arcText(ctx, b)).To(Equal(fn(path)))
+	})
+
 	It("Should follow a move between projects only in what moves with it", func(
 		ctx SpecContext,
 	) {
@@ -428,6 +443,32 @@ var _ = Describe("Projects", Ordered, func() {
 		Expect(moved.Group).To(BeNil())
 		Expect(moved.Project).To(Equal(stand3))
 		Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
+	})
+
+	It("Should move the members of each folder of one ungroup to the parent of that "+
+		"folder", func(ctx SpecContext) {
+		var (
+			first  = folderAt(ctx, stand3, UniqueChannelName())
+			second = folderAt(ctx, stand3, UniqueChannelName())
+			top    = folderAt(ctx, stand3, UniqueChannelName())
+			keys   []group.Key
+			in     []channel.Key
+		)
+		for _, g := range []group.Group{
+			folderIn(ctx, first, UniqueChannelName()),
+			folderIn(ctx, second, UniqueChannelName()),
+			top,
+		} {
+			keys = append(keys, g.Key)
+			in = append(in, channelIn(ctx, g, UniqueChannelName()).Key())
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.ApplyUngroup(ctx, tx, keys, nil, nil, "")
+			return err
+		})).To(Succeed())
+		Expect(stored(ctx, in[0]).Group).To(HaveValue(Equal(first.Key)))
+		Expect(stored(ctx, in[1]).Group).To(HaveValue(Equal(second.Key)))
+		Expect(stored(ctx, in[2]).Group).To(BeNil())
 	})
 
 	It("Should follow a dispatch that takes a channel out of its folder", func(
