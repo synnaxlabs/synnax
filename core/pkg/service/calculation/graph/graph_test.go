@@ -592,20 +592,33 @@ var _ = Describe("Graph", func() {
 						telem.Float32T,
 						telem.Uint16T,
 					}
-					keys := make([]channel.Key, len(types))
+					outputs := make([]channel.Channel, len(types))
 					for i, t := range types {
-						keys[i] = createStoredCalc(ctx, channel.Channel{
-							Name:     fmt.Sprintf("hy_cycle_%d", i),
-							RawKey:   channel.FreeKey + 9110 + channel.Key(i),
+						outputs[i] = channel.Channel{
+							Name: fmt.Sprintf(
+								"hy_cycle_%d",
+								i,
+							),
 							DataType: t,
 							Virtual:  true,
-						}, fmt.Sprintf("return hy_cycle_%d + 1", (i+1)%len(types))).Key()
+						}
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).CreateMany(ctx, &outputs)
+					})).To(Succeed())
+					for i, out := range outputs {
+						createStoredCalc(ctx, out, fmt.Sprintf(
+							"return hy_cycle_%d + 1", (i+1)%len(outputs),
+						))
 					}
 					openGraph(ctx)
-					settled := retrieveChannelDataType(ctx, keys[0])
+					settled := retrieveChannelDataType(ctx, outputs[0].Key())
 					Expect(types).To(ContainElement(settled))
-					Expect(retrieveChannelDataType(ctx, keys[1])).To(Equal(settled))
-					Expect(retrieveChannelDataType(ctx, keys[2])).To(Equal(settled))
+					for _, out := range outputs {
+						Expect(
+							retrieveChannelDataType(ctx, out.Key()),
+						).To(Equal(settled))
+					}
 				},
 			)
 
