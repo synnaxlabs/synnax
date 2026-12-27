@@ -12,10 +12,12 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,6 +37,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -58,6 +61,15 @@ type storeSpec struct {
 	opened map[string]*writer.Writer
 	// silent holds the writers that stream nothing.
 	silent set.Set[string]
+	// streamed holds where each write that went to the relay lies.
+	streamed map[channel.Key][]place
+}
+
+// place is where the samples of a write of a writer lie on a clock.
+type place struct {
+	writer string
+	clock  channel.Key
+	bounds telem.AlignmentBounds
 }
 
 func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
@@ -67,6 +79,8 @@ func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
 		clock:  timetestutil.NewClock(time.Unix(0, 0)),
 		opened: make(map[string]*writer.Writer),
 		silent: make(set.Set[string]),
+
+		streamed: make(map[channel.Key][]place),
 	}
 	s.gates = Intercept(s.disk)
 	s.db = openEndGateDB(ctx, s.gates, s.clock, opts...)
@@ -240,10 +254,12 @@ func closeStep(name string) storeStep {
 	}}
 }
 
-func setStep(name string, auth control.Authority) storeStep {
+// setStep sets the authority on each of keys, or on every channel with no key.
+func setStep(name string, auth control.Authority, keys ...channel.Key) storeStep {
 	return storeStep{text: "set " + name, call: func(_ context.Context, s *storeSpec) {
 		GinkgoHelper()
 		Expect(s.opened[name].SetAuthority(writer.Config{
+			Keys:        keys,
 			Authorities: []control.Authority{auth},
 		})).To(Succeed())
 	}}
@@ -282,6 +298,61 @@ func refusedStep(
 			Expect(res.Frame.KeysSlice()).To(ConsistOf(
 				slices.Concat(landed, clocksOf(w, lo.Without(landed, keyV))),
 			))
+			for _, key := range lo.Without(landed, keyV) {
+				s.expectPlaced(name, res.Frame, key, 10*t, 10*t+1)
+			}
+		},
+	}
+}
+
+// expectPlaced expects fr, a frame that name streamed, to hold the samples of key at
+// seconds, whose values are the seconds, beside one series of their times. They lie at
+// alignments of their clock that no earlier frame of key had, and in a domain of the
+// clock where no other writer streamed key.
+func (s *storeSpec) expectPlaced(
+	name string,
+	fr frame.Frame,
+	key channel.Key,
+	seconds ...telem.TimeStamp,
+) {
+	GinkgoHelper()
+	Expect(fr.Get(key).Series).To(HaveLen(1))
+	series := fr.Get(key).Series[0]
+	Expect(series).To(MatchSeriesData(telem.NewSeries(
+		lo.Map(seconds, func(t telem.TimeStamp, _ int) int64 { return int64(t) }),
+	)))
+	clock := s.opened[name].Clocks()[key]
+	p := place{writer: name, clock: clock, bounds: series.AlignmentBounds()}
+	times := fr.Get(clock).Series
+	Expect(times).To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(seconds...))))
+	Expect(times[0].AlignmentBounds()).To(Equal(p.bounds))
+	for _, q := range s.streamed[key] {
+		if p.clock != q.clock {
+			continue
+		}
+		if p.writer != q.writer {
+			Expect(p.bounds.Lower.DomainIndex()).
+				ToNot(Equal(q.bounds.Lower.DomainIndex()), "%v and %v", p, q)
+		}
+		Expect(p.bounds.Lower < q.bounds.Upper && q.bounds.Lower < p.bounds.Upper).
+			To(BeFalse(), "%v repeats the alignments of %v", p, q)
+	}
+	s.streamed[key] = append(s.streamed[key], p)
+}
+
+// timesStep writes a sample to keyA at each of seconds, which can fall, and commits.
+func timesStep(name string, seconds ...telem.TimeStamp) storeStep {
+	return storeStep{
+		text: "write " + name,
+		call: func(_ context.Context, s *storeSpec) {
+			GinkgoHelper()
+			w := s.opened[name]
+			Expect(w.Write(clockedFrame(w, groupA, seconds...))).To(BeTrue())
+			var res relay.Response
+			Expect(s.db.writes.Outlet()).To(Receive(&res))
+			s.expectPlaced(name, res.Frame, keyA, seconds...)
+			_, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
 		},
 	}
 }
@@ -328,6 +399,11 @@ func pairs(
 			return []telem.TimeStamp{10 * t, 10*t + 1}
 		},
 	)...)
+}
+
+// untimed returns a frame of keyA with no time.
+func untimed(*writer.Writer) frame.Frame {
+	return frame.NewUnary(keyA, telem.NewSeriesV[int64](11))
 }
 
 var _ = Describe("Session", func() {
@@ -459,6 +535,163 @@ var _ = Describe("Session", func() {
 			writeStep("w", 10, keyB),
 			commitStep("w", after(10), true).holds("B 10"),
 		),
+		Entry(
+			"a writer only streams",
+			openStep(streamsOnly(groupsConfig("s", 5, groupA))),
+			writeStep("s", 10, keyA),
+			commitStep("s", after(10), true),
+		),
+		Entry(
+			"a writer that only streams starts inside stored samples",
+			openStep(groupsConfig("w", 5, groupA)),
+			writeStep("w", 10, keyA),
+			writeStep("w", 11, keyA),
+			writeStep("w", 12, keyA),
+			commitStep("w", after(12), true).holds("A 10 11 12"),
+			closeStep("w"),
+			openStep(streamsOnly(from(groupsConfig("s", 5, groupA), 11))),
+			writeStep("s", 11, keyA),
+			writeStep("s", 20, keyA),
+			commitStep("s", after(20), true),
+			closeStep("s"),
+		),
+		Entry(
+			"a writer that only streams lacks control, and gets it",
+			openStep(groupsConfig("w", 6, groupA)),
+			openStep(streamsOnly(groupsConfig("s", 5, groupA))),
+			refusedStep("s", 10, groupA, keyA),
+			closeStep("w"),
+			writeStep("s", 11, keyA),
+		),
+		Entry(
+			"a writer that only streams closes before another stores",
+			openStep(streamsOnly(groupsConfig("s", 6, groupA))),
+			openStep(groupsConfig("w", 5, groupA)),
+			writeStep("s", 10, keyA),
+			closeStep("s"),
+			writeStep("w", 11, keyA),
+			commitStep("w", after(11), true).holds("A 11"),
+		),
+		Entry(
+			"a writer that only streams lowers its authority before another stores",
+			openStep(streamsOnly(groupsConfig("s", 6, groupA))),
+			openStep(groupsConfig("w", 5, groupA)),
+			writeStep("s", 10, keyA),
+			setStep("s", 4),
+			writeStep("w", 11, keyA),
+			commitStep("w", after(11), true).holds("A 11"),
+		),
+		Entry(
+			"control moves five times between a writer and one that only streams",
+			openStep(groupsConfig("w", 6, groupAA)),
+			openStep(streamsOnly(groupsConfig("s", 5, groupAA))),
+			refusedStep("s", 10, groupAA, groupAA...),
+			writeStep("w", 10, groupAA...),
+			setStep("w", 4),
+			refusedStep("w", 11, groupAA, groupAA...),
+			writeStep("s", 11, groupAA...),
+			setStep("w", 6),
+			refusedStep("s", 12, groupAA, groupAA...),
+			writeStep("w", 12, groupAA...),
+			setStep("w", 4),
+			refusedStep("w", 13, groupAA, groupAA...),
+			writeStep("s", 13, groupAA...),
+			setStep("w", 6),
+			refusedStep("s", 14, groupAA, groupAA...),
+			writeStep("w", 14, groupAA...),
+			commitStep("w", after(14), false).holds("A 10 12 14", "A2 10 12 14"),
+		),
+		Entry(
+			"a writer that only streams gives back one channel of a group, then the "+
+				"other, and its commit ends after the next write",
+			openStep(groupsConfig("w", 5, groupAA)),
+			openStep(streamsOnly(groupsConfig("s", 4, groupAA))),
+			writeStep("w", 10, groupAA...),
+			setStep("s", 6),
+			writeStep("s", 13, groupAA...),
+			commitStep("s", after(13), true),
+			setStep("s", 4, keyA),
+			refusedStep("w", 11, channel.Keys{keyA2}, groupAA...),
+			setStep("s", 4, keyA2),
+			writeStep("w", 12, groupAA...),
+			commitStep("w", after(12), false).holds("A 10 11 12", "A2 10 12"),
+		),
+		Entry(
+			"a writer that only streams wrote times that fall",
+			openStep(streamsOnly(groupsConfig("s", 6, groupA))),
+			openStep(groupsConfig("w", 5, groupA)),
+			timesStep("s", 300, 50),
+			timesStep("s", 40),
+			closeStep("s"),
+			writeStep("w", 10, keyA),
+			commitStep("w", after(10), true).holds("A 10"),
+		),
+	)
+
+	It(
+		"Should store each commit behind the end of a stream-only commit in the next file",
+		func(ctx SpecContext) {
+			s := newStoreSpec(ctx, cesium.WithFileSizeCap(8*telem.Byte))
+			var created atomic.Int64
+			opens := dataCalls(keyA, OpOpen)
+			s.gates.After(func(c *Call) bool {
+				return opens(c) && c.Flag&os.O_CREATE != 0
+			}, func() { created.Add(1) })
+			s.play(
+				ctx, s.visible,
+				openStep(groupsConfig("w", 5, groupAA)),
+				openStep(streamsOnly(groupsConfig("s", 4, groupAA))),
+				writeStep("w", 10, groupAA...),
+				setStep("s", 6),
+				writeStep("s", 20, groupAA...),
+				commitStep("s", after(20), true),
+				setStep("s", 4),
+				writeStep("w", 11, groupAA...),
+				commitStep("w", after(11), true).holds("A 10 11", "A2 10 11"),
+				writeStep("w", 12, groupAA...),
+				commitStep("w", after(12), true).holds("A 10 11 12", "A2 10 11 12"),
+			)
+			Expect(created.Load()).To(BeNumerically(">", 1), "no file switched")
+		},
+	)
+
+	It(
+		"Should store the samples of the next holder after the commit of a writer failed "+
+			"over stored samples",
+		func(ctx SpecContext) {
+			overlap := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("its stored data from")),
+			)
+			s.play(
+				ctx, s.visible,
+				openStep(groupsConfig("before", 5, groupA)),
+				writeStep("before", 10, keyA),
+				writeStep("before", 11, keyA),
+				writeStep("before", 12, keyA),
+				commitStep("before", after(12), true).holds("A 10 11 12"),
+				closeStep("before"),
+				openStep(from(groupsConfig("first", 7, groupA), 9)),
+			)
+			failing := MustSucceed(s.db.svc.Open(
+				context.WithoutCancel(ctx),
+				from(groupsConfig("failing", 6, groupA), 11),
+			))
+			s.opened["failing"] = failing
+			s.play(
+				ctx, s.visible,
+				openStep(from(groupsConfig("next", 5, groupA), 13)),
+				closeStep("first"),
+				writeStep("failing", 11, keyA),
+			)
+			Expect(failing.Commit()).Error().To(overlap)
+			Expect(failing.Close()).To(overlap)
+			s.play(
+				ctx, s.visible,
+				writeStep("next", 13, keyA),
+				commitStep("next", after(13), true).holds("A 10 11 12 | 13"),
+			)
+		},
 	)
 
 	It("Should store no held sample twice after another writer rolled the file over",
@@ -613,12 +846,13 @@ var _ = Describe("Session", func() {
 		"Should fail a write, store nothing of it, and close with its error, when",
 		func(
 			ctx SpecContext,
+			mode writer.Mode,
 			autoCommit bool,
 			frameOf func(*writer.Writer) frame.Frame,
 			text string,
 		) {
 			cfg := groupsConfig("w", 5, groupA, groupB)
-			cfg.EnableAutoCommit = new(autoCommit)
+			cfg.Mode, cfg.EnableAutoCommit = mode, new(autoCommit)
 			w := MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), cfg))
 			failure := SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -630,14 +864,36 @@ var _ = Describe("Session", func() {
 			Expect(w.Close()).To(failure)
 			Expect(s.visible(ctx)).To(BeEmpty())
 		},
-		Entry("a channel has no time", false, func(*writer.Writer) frame.Frame {
-			return frame.NewUnary(keyA, telem.NewSeriesV[int64](11))
-		}, "has no time in the write"),
-		Entry("the times of the second group are out of order", false,
+		Entry("a channel has no time", writer.ModePersistStream, false,
+			untimed, "has no time in the write"),
+		Entry("a channel of a writer that only streams has no time",
+			writer.ModeStreamOnly, false, untimed, "has no time in the write"),
+		Entry("a writer that only streams gets another type",
+			writer.ModeStreamOnly, false, func(w *writer.Writer) frame.Frame {
+				return timedFrame(w, []telem.TimeStamp{100, 101}, groupA,
+					telem.NewSeriesV[float64](1, 2))
+			}, "invalid data type, expected int64, got float64"),
+		Entry("a writer that only streams gets more samples than times",
+			writer.ModeStreamOnly, false, func(w *writer.Writer) frame.Frame {
+				return timedFrame(w, []telem.TimeStamp{100, 101}, groupA,
+					telem.NewSeriesV[int64](1, 2, 3))
+			}, "frame must have the same length for all series"),
+		Entry("a writer that only streams gets times of another type",
+			writer.ModeStreamOnly, true, func(w *writer.Writer) frame.Frame {
+				return frame.NewMulti(
+					channel.Keys{w.Clocks()[keyA], keyA},
+					[]telem.Series{
+						telem.NewSeriesV[float32](1, 2), telem.NewSeriesV[int64](1, 2),
+					},
+				)
+			}, "expected timestamp, got float32"),
+		Entry("the times of the second group are out of order",
+			writer.ModePersistStream, false,
 			func(w *writer.Writer) frame.Frame {
 				return pairs(w, groupA, 10).Extend(clockedFrame(w, groupB, 102, 101))
 			}, "time out of order"),
-		Entry("the second group of an auto commit has more samples than times", true,
+		Entry("the second group of an auto commit has more samples than times",
+			writer.ModePersistStream, true,
 			func(w *writer.Writer) frame.Frame {
 				return pairs(w, groupA, 10).Extend(timedFrame(
 					w, []telem.TimeStamp{100}, groupB, telem.NewSeriesV[int64](3, 4),

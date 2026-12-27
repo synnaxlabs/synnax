@@ -173,6 +173,14 @@ var _ = Describe("End domain", func() {
 		"Should refuse an end, and keep the domain, when another writer holds",
 		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
 		Entry(
+			"the channel of a writer that only streams",
+			openStep(groupsConfig("x", 6, groupA)),
+			openStep(streamsOnly(groupsConfig("s", 5, groupA))),
+			endStep("s", false, keyA),
+			closeStep("x"),
+			endStep("s", true, keyA),
+		),
+		Entry(
 			"the channel, and writes on",
 			openStep(groupsConfig("w", 5, groupA)),
 			openStep(groupsConfig("x", 6, groupA)),
