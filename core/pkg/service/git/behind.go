@@ -94,6 +94,9 @@ func (r Reader) Behind(
 	if len(open) == 0 {
 		return distances, nil
 	}
+	// The first parents never held the files of the rest. The branch can still hold the
+	// commit through a merge that also changed the folder, and the changes then count
+	// from where the two histories meet.
 	branch, err := h.ancestors(tip.Hash)
 	if err != nil {
 		return nil, err
