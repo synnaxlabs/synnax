@@ -95,9 +95,13 @@ var _ = Describe("Log", func() {
 
 	It("Should drop the log of a deleted rack", func(ctx SpecContext) {
 		r := rack.Rack{Name: "deleted"}
-		Expect(svc.NewWriter(db).Create(ctx, &r)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
 		svc.AppendLog(r.Key, entry(1, "one"))
-		Expect(svc.NewWriter(db).Delete(ctx, nil, r.Key)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, nil, r.Key)
+		})).To(Succeed())
 		Expect(svc.Log(r.Key)).To(BeEmpty())
 	})
 })
