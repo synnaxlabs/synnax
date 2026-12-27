@@ -11,6 +11,10 @@ import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
 import * as z from "zod";
 
 import type { connection } from "@/connection";
+import type { resource } from "@/resource";
+
+/** The right to back up the Core is to create on this object. */
+export const BACKUP_RESOURCE_ID: resource.ID = { type: "builtin", key: "backup" };
 
 const RENAME_ENDPOINT = "/core/rename";
 const BACKUP_ENDPOINT = "/core/backup";

@@ -21,8 +21,11 @@ interface WindowWithShowSaveFilePicker extends Window {
 }
 
 export interface DownloadParams {
-  /** The stream to download. */
-  stream: ReadableStream<Uint8Array>;
+  /**
+   * Opens the stream to download. It is called once the user has picked a place, because
+   * the Core cuts off a reader that waits.
+   */
+  stream: () => ReadableStream<Uint8Array> | Promise<ReadableStream<Uint8Array>>;
   /**
    * The resource name. It titles the save dialog and names the statuses; its sanitized
    * form names the file.
@@ -84,42 +87,48 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         description: `Saved to ${location}.`,
       });
     const method = getMethod();
-    if (method === "picker")
+    if (method === "picker") {
+      let fileHandle: FileSystemFileHandle;
       try {
-        const fileHandle = await (
-          window as WindowWithShowSaveFilePicker
-        ).showSaveFilePicker({ suggestedName: nameWithExtension });
+        fileHandle = await (window as WindowWithShowSaveFilePicker).showSaveFilePicker({
+          suggestedName: nameWithExtension,
+        });
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        throw errors.fromUnknown(error);
+      }
+      const source = await stream();
+      try {
         const writable = await fileHandle.createWritable();
         addStartStatus(Status.inlineCode(fileHandle.name));
-        await stream.pipeTo(writable);
-        addFinishStatus(Status.inlineCode(fileHandle.name));
-        return;
+        await source.pipeTo(writable);
       } catch (error) {
         // A rejection before pipeTo starts leaves the response stream open, so cancel
         // it. After a pipeTo failure, pipeTo has canceled the source and this cancel
         // rejects.
-        await stream.cancel().catch(console.error);
-        if (error instanceof DOMException && error.name === "AbortError") return;
+        await source.cancel().catch(console.error);
         throw errors.fromUnknown(error);
       }
+      addFinishStatus(Status.inlineCode(fileHandle.name));
+      return;
+    }
     if (method === "tauri") {
       const savePath = await save({
         title: `Download ${name}`,
         defaultPath: nameWithExtension,
         filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
       });
-      if (savePath == null) {
-        await stream.cancel();
-        return;
-      }
+      if (savePath == null) return;
+      const source = await stream();
       addStartStatus(Status.inlineCode(savePath));
-      await writeFile(savePath, stream);
+      await writeFile(savePath, source);
       addFinishStatus(Status.inlineCode(savePath));
       return;
     }
     // The fallback loads the file into memory.
+    const source = await stream();
     addStartStatus("Downloads");
-    const blob = await new Response(stream).blob();
+    const blob = await new Response(source).blob();
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = nameWithExtension;

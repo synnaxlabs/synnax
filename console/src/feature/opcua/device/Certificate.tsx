@@ -205,7 +205,7 @@ const useDownloadCertificate = () => {
     handleError(
       async () =>
         await download({
-          stream: Runtime.toStream(toDER(certificate.pem)),
+          stream: () => Runtime.toStream(toDER(certificate.pem)),
           name,
           extension: "der",
         }),

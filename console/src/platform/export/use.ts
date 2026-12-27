@@ -39,7 +39,11 @@ export const use = (): ((params: Params) => void) => {
     handleError(
       async () => {
         if (client == null) throw new DisconnectedError();
-        await download({ stream: await stream(client), name, extension });
+        await download({
+          stream: async () => await stream(client),
+          name,
+          extension,
+        });
       },
       { message: "Failed to export", name },
     );

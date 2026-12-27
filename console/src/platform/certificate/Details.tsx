@@ -79,9 +79,8 @@ const Download = ({ certificate: c }: DownloadProps): ReactElement => {
     handleError(
       async () =>
         await download({
-          stream: Runtime.toStream(
-            format === "pem" ? encoder.encode(c.pem) : leafDER(c.pem),
-          ),
+          stream: () =>
+            Runtime.toStream(format === "pem" ? encoder.encode(c.pem) : leafDER(c.pem)),
           name: c.name,
           extension: format,
         }),

@@ -144,11 +144,12 @@ const Header = <C extends Channel>({
     handleError(
       async () =>
         await download({
-          stream: Runtime.toStream(
-            new TextEncoder().encode(
-              CSV.encode(getChannels(), { timed, time: getTime() }),
+          stream: () =>
+            Runtime.toStream(
+              new TextEncoder().encode(
+                CSV.encode(getChannels(), { timed, time: getTime() }),
+              ),
             ),
-          ),
           name: `${ctx.get(root.name).value}_channels`,
           extension: "csv",
         }),

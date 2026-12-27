@@ -53,8 +53,10 @@ the page with the steps.
 ## Back up the Core
 
 A backup is a copy of the whole data folder, made while the Core is stopped. The Core is
-down during the copy, so clients cannot read or write data. The Core has no online
-backup. Before each update, the Core backs up its metadata, but not telemetry. See
+down during the copy, so clients cannot read or write data. To back up only the
+metadata, you do not have to stop it. See
+[Save the metadata of a running Core](#save-the-metadata-of-a-running-core). Before each
+update, the Core also backs up its metadata, but not telemetry. See
 [before you upgrade](/reference/enterprise/upgrade#before-you-upgrade).
 
 To restore, stop the Core, replace the data folder with the copy, and start the Core.
@@ -142,6 +144,28 @@ docker start synnax
 
 </Fragment>
 </Platform.Tabs>
+
+### Save the metadata of a running Core
+
+An administrator can save a backup of the metadata while the Core stays in use: its
+channels, ranges, users, projects, and other records, but no telemetry. In the Console,
+open **Settings**, select **About**, then select **Save backup**. In Python:
+
+```python
+client.core.download_backup("synnax-backup.tar")
+```
+
+<Note.Note variant="warning">
+  The file holds the license key, the password hashes, and the encrypted secrets of the
+  Core. Keep it as safe as the Core itself.
+</Note.Note>
+
+The file does not hold `secrets.key`, which opens the secrets and the password hashes.
+Keep a copy of that key in another place. To use the backup:
+
+1. Extract the file into an empty data folder.
+2. Copy the `secrets.key` of the old Core into that folder.
+3. Start a Core of the same version with that folder.
 
 <Divider.Divider x />
 

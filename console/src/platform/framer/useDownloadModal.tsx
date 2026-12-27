@@ -247,12 +247,11 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
         const opts = {
           reduction: { variant: "stride" as const, factor: downsampleFactor },
         };
-        const stream =
-          format === "tdms"
-            ? await client.readTDMS(timeRanges, channels, opts)
-            : await client.readCSV(timeRanges, channels, opts);
         await download({
-          stream,
+          stream: async () =>
+            format === "tdms"
+              ? await client.readTDMS(timeRanges, channels, opts)
+              : await client.readCSV(timeRanges, channels, opts),
           name,
           extension: format,
           onDownloadStart: handleFinish,

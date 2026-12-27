@@ -10,6 +10,7 @@
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { core } from "@/core";
 import { AccessDeniedError, ValidationError } from "@/errors";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
@@ -55,7 +56,7 @@ describe("core", () => {
     it("should need create on the backups", async () => {
       const reader = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [{ type: "builtin", key: "backup" }],
+        objects: [core.BACKUP_RESOURCE_ID],
         actions: ["retrieve"],
       });
       await expect(reader.core.retrieveBackup()).rejects.toThrow(AccessDeniedError);
