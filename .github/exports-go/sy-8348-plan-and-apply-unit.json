@@ -1,0 +1,35 @@
+[
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/commit",
+    "receiver": "Service",
+    "name": "NewRetrieve",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/commit",
+    "receiver": "Service",
+    "name": "NewWriter",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/commit",
+    "name": "MatchUnit",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/commit",
+    "name": "Writer",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/commit",
+    "receiver": "Writer",
+    "name": "Set",
+    "caller": "sy-8348-plan-and-apply-unit"
+  }
+]

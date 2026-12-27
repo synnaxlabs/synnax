@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -167,12 +168,7 @@ func (w *waitDB) write(ctx context.Context, commits ...int) {
 
 func (w *waitDB) read(ctx context.Context) []float64 {
 	GinkgoHelper()
-	fr := MustSucceed(w.db.Read(ctx, telem.TimeRangeMax, waitData))
-	out := make([]float64, 0, 4*waitSamples)
-	for _, s := range fr.Get(waitData).Series {
-		out = append(out, s.Unmarshal[float64]()...)
-	}
-	return out
+	return readValues[float64](ctx, w.db, waitData)
 }
 
 // nudge commits one sample to the nudge channel, so the live log holds an entry and a
@@ -181,18 +177,13 @@ func (w *waitDB) nudge(ctx context.Context) {
 	GinkgoHelper()
 	w.nudges++
 	stamp := telem.TimeStamp(10_000+w.nudges) * telem.SecondTS
-	wr := MustSucceed(w.db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: []cesium.ChannelKey{waitNudge},
-		Clock:    waitNudge,
-		Start:    stamp,
-		Types:    testutil.Types(waitChannels...),
-	}))
-	MustSucceed2(wr.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{waitNudge},
-		[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
-	), nil))
-	MustSucceed2(wr.Commit(ctx, nil))
-	Expect(wr.Close(ctx)).To(Succeed())
+	Expect(commitOn(
+		ctx, w.db, waitNudge, stamp, testutil.Types(waitChannels...),
+		telem.MultiFrame(
+			[]cesium.ChannelKey{waitNudge},
+			[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
+		),
+	)).To(Succeed())
 }
 
 // switchHead moves the clock past the switch interval after a nudge, and waits until
@@ -274,11 +265,22 @@ func waitSegments(files map[string]int64) int {
 
 // waitNewest returns the generation of the newest head that reads whole.
 func waitNewest(fs xfs.FS) uint64 {
+	newest, _ := readNewest(fs)
+	return newest
+}
+
+// readNewest returns the generation and the state of the newest head that reads whole,
+// or a nil state when none does. The DB can remove a head once it writes a newer one,
+// so the state comes from the same read that found the head.
+func readNewest(fs xfs.FS) (uint64, *state.Snapshot) {
 	entries, err := fs.List("")
 	if err != nil {
-		return 0
+		return 0, nil
 	}
-	var newest uint64
+	var (
+		newest uint64
+		snap   *state.Snapshot
+	)
 	for _, e := range entries {
 		hex, ok := strings.CutSuffix(e.Name(), ".head")
 		if !ok {
@@ -288,11 +290,11 @@ func waitNewest(fs xfs.FS) uint64 {
 		if err != nil || g <= newest {
 			continue
 		}
-		if _, _, err = checkpoint.Read(fs, g); err == nil {
-			newest = g
+		if _, s, err := checkpoint.Read(fs, g); err == nil {
+			newest, snap = g, s
 		}
 	}
-	return newest
+	return newest, snap
 }
 
 // openWaiting opens a DB with three commits, where the rewrite of the data segment of
@@ -305,7 +307,7 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 	w := &waitDB{
 		disk:  disk,
 		fs:    disk,
-		rate:  rewriteFast,
+		rate:  unpaced,
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 	}
 	w.open(ctx)

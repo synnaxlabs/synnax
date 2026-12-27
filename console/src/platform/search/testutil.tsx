@@ -11,7 +11,7 @@ import type { resource, Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { canvas, value } from "@synnaxlabs/pluto/ether";
+import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, type RenderOptions, screen } from "@testing-library/react";
@@ -68,7 +68,11 @@ export const renderPanes = async ({
   };
   const { wrapper, store } = await createConsoleWrapper({
     client,
-    additionalRegistry: { ...canvas.REGISTRY, ...value.REGISTRY },
+    additionalRegistry: {
+      ...canvas.REGISTRY,
+      ...latestSample.REGISTRY,
+      ...value.REGISTRY,
+    },
     telemetry: true,
   });
   // The window draws the modals that a pane's actions open, under the tree provider of

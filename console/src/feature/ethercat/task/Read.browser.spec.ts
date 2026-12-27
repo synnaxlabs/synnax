@@ -102,7 +102,10 @@ const ZERO_DRAFT: task.New<EtherCAT.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<EtherCAT.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.

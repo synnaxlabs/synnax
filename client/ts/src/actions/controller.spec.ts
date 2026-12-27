@@ -103,6 +103,7 @@ const setupStore = (
   opts: Partial<{
     isUndoable: (a: Action) => boolean;
     kindOf: (acts: Action[]) => string;
+    compact: (acts: Action[]) => Action[];
     coalesceWindow: TimeSpan;
     stackCap: number;
     now: () => TimeStamp;
@@ -138,6 +139,7 @@ const setupStore = (
     encode: opts.encode,
     isUndoable: opts.isUndoable,
     kindOf: opts.kindOf,
+    compact: opts.compact,
     createOf: (a) => (a.type === "create" ? a.doc : undefined),
     coalesceWindow: opts.coalesceWindow,
     stackCap: opts.stackCap,
@@ -319,6 +321,23 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 1 } });
         expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
       });
+
+      it("keeps the stale marks of a foreign change when its send fails", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0, b: 0 });
+        const recorded = controller.dispatch("k", [set("b", 1)]);
+        calls[0].resolve();
+        await recorded;
+        controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
+        const unrecorded = controller.dispatch("k", [set("a", 2)], {
+          unrecorded: true,
+        });
+        controller.applyRemote("k", 2, "foreign", [set("b", 7)]);
+        calls[1].reject(new Error("boom"));
+        await expect(unrecorded).rejects.toThrow("boom");
+        expect(controller.prepareUndo("k")).toBeNull();
+      });
     });
 
     it("removes the local apply and the undo entry when the send fails", async () => {
@@ -367,6 +386,57 @@ describe("actions.Controller", () => {
       calls[0].reject(new Error("boom"));
       await expect(dispatched).rejects.toThrow("boom");
       expect(docs.get("k")).toEqual({ values: { a: 0, b: 7 } });
+    });
+
+    it("keeps an entry stale that a foreign change touched before a failed send", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0, b: 0 });
+      const first = controller.dispatch("k", [set("b", 1)]);
+      calls[0].resolve();
+      await first;
+      controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      controller.applyRemote("k", 2, "foreign", [set("b", 7)]);
+      calls[1].reject(new Error("boom"));
+      await expect(dispatched).rejects.toThrow("boom");
+      expect(docs.get("k")).toEqual({ values: { a: 0, b: 7 } });
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it.each(["undo", "redo"] as const)(
+      "keeps an entry stale that a foreign change touched before a failed %s",
+      async (side) => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0, b: 0 });
+        recordSet(controller, "k", "b", 1, 0);
+        recordSet(controller, "k", "a", 1, 0);
+        if (side === "redo") controller.prepareUndo("k")?.commit();
+        const reversed = controller[side]("k");
+        controller.applyRemote("k", 1, "foreign", [set("b", 7)]);
+        calls[0].reject(new Error("boom"));
+        await expect(reversed).rejects.toThrow("boom");
+        if (side === "undo") controller.prepareUndo("k")?.commit();
+        expect(controller.prepareUndo("k")).toBeNull();
+      },
+    );
+
+    it("keeps an edit live that it makes again on top of a foreign change", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0, b: 0, c: 0 });
+      recordSet(controller, "k", "c", 1, 0);
+      const failed = controller.dispatch("k", [set("a", 1)]);
+      const queued = controller.dispatch("k", [set("b", 1)]);
+      controller.applyRemote("k", 1, "foreign", [set("b", 7)]);
+      calls[0].reject(new Error("boom"));
+      await expect(failed).rejects.toThrow("boom");
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+      calls[1].resolve();
+      await queued;
+      expect(docs.get("k")).toEqual({ values: { a: 0, b: 1, c: 0 } });
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 7)]);
     });
 
     it("holds the dispatch pending until its echo arrives", async () => {
@@ -716,6 +786,33 @@ describe("actions.Controller", () => {
       ]);
     });
 
+    it("compacts the actions of an undo and a redo, not the entry", async () => {
+      const compact = (acts: Action[]) =>
+        actions.compact(
+          acts,
+          (a) => (a.type === "set" ? a.key : undefined),
+          () => true,
+        );
+      const { docs, controller, send } = setupStore({ compact });
+      prime(docs, "k", { a: 0, b: 0 });
+      const tx = controller.transaction("k");
+      for (let i = 1; i <= 5; i++)
+        await controller.dispatch("k", [set("a", i), set("b", -i)]);
+      await tx.commit({ gathers: true });
+      send.mockClear();
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+      expect(await controller.redo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 5, b: -5 });
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+      expect(send.mock.calls.map(([, acts]) => acts)).toEqual([
+        [set("b", 0), set("a", 0)],
+        [set("a", 5), set("b", -5)],
+        [set("b", 0), set("a", 0)],
+      ]);
+    });
+
     it("undo → redo → undo cycle restores state correctly at each step", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -727,6 +824,45 @@ describe("actions.Controller", () => {
       expect(docs.get("k")?.values.a).toBe(1);
       expect(await controller.undo("k")).toBe(true);
       expect(docs.get("k")?.values.a).toBe(0);
+    });
+
+    describe("a redo after another writer added a value", () => {
+      // Sets every value of the doc, so a redo can change more than the edit did.
+      const keysOf = (state: Doc, key: string): string[] =>
+        key === "all" ? Object.keys(state.values) : [key];
+      const setAll: actions.Reducer<Doc, Action> = (state, acts) =>
+        reducer(
+          state,
+          acts.flatMap((a) =>
+            a.type === "set"
+              ? keysOf(state, a.key).map((key) => set(key, a.value))
+              : [a],
+          ),
+        );
+      const redoAfterAdd = async () => {
+        const store = setupStore({ reduce: setAll });
+        const { docs, controller } = store;
+        prime(docs, "k", { a: 1 });
+        await controller.dispatch("k", [set("all", 0)]);
+        expect(await controller.undo("k")).toBe(true);
+        await controller.dispatch("k", [set("b", 2)], { unrecorded: true });
+        expect(await controller.redo("k")).toBe(true);
+        expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+        return store;
+      };
+
+      it("undoes all that the redo did", async () => {
+        const { docs, controller } = await redoAfterAdd();
+        expect(await controller.undo("k")).toBe(true);
+        expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 });
+      });
+
+      it("keeps an edit that another writer made to that value after the redo", async () => {
+        const { docs, controller } = await redoAfterAdd();
+        await controller.dispatch("k", [set("b", 5)], { unrecorded: true });
+        expect(await controller.undo("k")).toBe(false);
+        expect(docs.get("k")?.values).toEqual({ a: 0, b: 5 });
+      });
     });
   });
 
@@ -2239,6 +2375,28 @@ describe("actions.Controller", () => {
       expect(valuesSeen(encode)).toEqual([{ a: 0 }, { a: 1 }, { a: 1, b: 2 }]);
     });
 
+    it("reduces the actions before a path action together, and none after the last one", async () => {
+      const encode = createEncode();
+      const reduce = vi.fn(reducer);
+      const { docs, controller, send } = setupStore({ encode, reduce });
+      prime(docs, "k", { a: 0 });
+      const tag = (key: string): Action => ({ type: "tag", key, tag: "t" });
+      const around = (path: Action): Action[] => [
+        tag("x"),
+        tag("y"),
+        path,
+        tag("z"),
+        tag("w"),
+      ];
+      const sent = around(set("a", 1));
+      await controller.dispatch("k", around(set("A", 1)));
+      expect(send).toHaveBeenCalledWith("k", sent, expect.any(String));
+      expect(reduce.mock.calls.map(([, acts]) => acts)).toEqual([
+        sent.slice(0, 2),
+        sent,
+      ]);
+    });
+
     it("sends undo and redo actions as they are stored", async () => {
       const encode = createEncode();
       const { docs, controller, send } = setupStore({ encode });
@@ -3472,6 +3630,19 @@ describe("actions.Controller", () => {
       docs.ingest("k", { values: { a: 5 } }, { mode: "set", seq: 3 });
       controller.applyRemote("k", 3, "foreign", [set("a", 5)]);
       expect(docs.get("k")).toEqual({ values: { a: 5 } });
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it("keeps the stale mark of a late frame when an unrecorded send fails", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      docs.ingest("k", { values: { a: 0 } }, { seq: 1 });
+      recordSet(controller, "k", "a", 1, 0);
+      docs.ingest("k", { values: { a: 5 } }, { mode: "set", seq: 3 });
+      const unrecorded = controller.dispatch("k", [set("a", 6)], { unrecorded: true });
+      controller.applyRemote("k", 3, "foreign", [set("a", 5)]);
+      calls[0].reject(new Error("boom"));
+      await expect(unrecorded).rejects.toThrow("boom");
       expect(controller.prepareUndo("k")).toBeNull();
     });
 

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -25,3 +26,12 @@ func TestCalculator(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// groupOf returns a group of calcs that has reported nothing.
+func groupOf(calcs ...*calculator.Calculator) calculator.Group {
+	g := make(calculator.Group, len(calcs))
+	for i, c := range calcs {
+		g[i] = &calculator.Member{Calculator: c}
+	}
+	return g
+}

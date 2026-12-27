@@ -9,6 +9,8 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { location, primitive, type text, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -18,6 +20,7 @@ import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
 import { Options } from "@/vis/options";
 import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
@@ -51,9 +54,9 @@ const Unnamed = ({
     fill,
     box,
     location: location.CENTER,
-    telem: Value.stringSource({ channel }),
+    telem: telem.streamChannelValue({ channel }),
     minWidth: 0,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   return (
     <div
@@ -87,6 +90,7 @@ export const Name = ({
     },
   } = rest;
   const resolve = Color.useResolve();
+  const t = Theming.use();
   const { states, ready, entry, unnamed, stale } = Readout.useEntry({
     aetherKey: nodeKey,
     loading,
@@ -95,6 +99,7 @@ export const Name = ({
     stalenessTimeout,
   });
   const color = resolve(textColor);
+  const fill = resolve(fillColor);
   const unknown = ready && entry == null && primitive.isNonZero(channel);
   Lens.useReport(nodeKey, {
     reading: true,
@@ -109,7 +114,7 @@ export const Name = ({
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       names={states.map(Options.optionName)}
       strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       strip={
         states.some((s) => s.color != null) ? (
           <Primitive.StateStrip value={entry?.color} />
@@ -117,11 +122,17 @@ export const Name = ({
       }
     >
       {entry != null && (
-        <Text.Text level={level} variant="numeric" color={color}>
+        <Text.Text
+          level={level}
+          variant="numeric"
+          color={color ?? theme.textOn(t, t.colors.gray.l11, fill)}
+        >
           {Options.optionName(entry)}
         </Text.Text>
       )}
-      {ready && entry == null && !unnamed && <Primitive.Placeholder level={level} />}
+      {ready && entry == null && !unnamed && (
+        <Readout.Placeholder level={level} fill={fill} />
+      )}
       {unnamed && (
         <Unnamed
           nodeKey={nodeKey}
@@ -129,7 +140,7 @@ export const Name = ({
           position={position}
           level={level}
           color={color}
-          fill={resolve(fillColor)}
+          fill={fill}
         />
       )}
     </Frame>

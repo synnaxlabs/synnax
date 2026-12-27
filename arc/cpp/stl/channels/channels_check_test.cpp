@@ -27,6 +27,10 @@ namespace {
 class OnMarkCheck : public ::testing::Test {
 protected:
     ir::IR ir;
+    std::shared_ptr<State> channels = std::make_shared<State>(
+        std::vector<Digest>{{10, ::x::telem::FLOAT32_T}},
+        std::vector<Group>{}
+    );
     std::shared_ptr<runtime::state::State> s;
     std::unique_ptr<runtime::node::Node> node;
 
@@ -44,14 +48,8 @@ protected:
         n.outputs.push_back(output);
         n.inputs.push_back(channel);
         this->ir.nodes.push_back(n);
-        const runtime::state::Config cfg{
-            .ir = this->ir,
-            .channels = {{10, ::x::telem::FLOAT32_T}},
-        };
-        this->s = ASSERT_NIL_P(
-            runtime::state::State::open(cfg, runtime::errors::noop_handler)
-        );
-        Module module(nullptr, nullptr);
+        this->s = ASSERT_NIL_P(runtime::state::State::open(this->ir));
+        Module module(this->channels, nullptr);
         this->node = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
@@ -87,13 +85,16 @@ protected:
         ::x::telem::Frame frame(1);
         frame.emplace(10, std::move(data));
         frame.emplace_time(::x::telem::NO_GROUP, std::move(time));
-        this->s->ingest(frame);
+        this->channels->ingest(frame);
     }
 
     /// @brief drops every read series but the latest on each channel, as a flush does.
     void clear_reads() const {
         ::x::telem::Frame out;
-        this->s->flush_into(out, ::x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
+        this->channels->flush_into(
+            out,
+            ::x::telem::Timestamp(1000LL * 1000 * 1000 * 1000)
+        );
     }
 
     /// @brief resets the node as a stage entry at now does.

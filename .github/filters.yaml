@@ -75,6 +75,7 @@ ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
   - .github/scripts/apt_drop_microsoft.sh
+  - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/specs_without_core.sh
@@ -220,10 +221,11 @@ client_ts: &client_ts
   - *ts
   - *x_ts
   - client/ts/**
-  # The client's filter, orphan, and path specs read the Core's shared vectors.
+  # The client's filter, orphan, path, and reduce specs read the Core's shared vectors.
   - core/testdata/filter/**
   - core/testdata/orphans/**
   - core/testdata/paths/**
+  - core/testdata/schematic_reduce/**
   # The codec specs read the golden frames that all four codecs share.
   - core/testdata/framecodec/**
 
@@ -272,6 +274,8 @@ manager:
 
 manager_shell:
   - core/testdata/manager/**
+  # A test compares the colors of the frame on Windows with these.
+  - lyra/src/theming/static/theme-*.css
   - manager/src-tauri/**
 
 desktop_shell:
@@ -577,6 +581,7 @@ ci_scripts:
   - deploy/preview/**
   - infra/agent-cli/**
   - integration/scripts/download_artifacts.sh
+  - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
 

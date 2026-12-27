@@ -74,7 +74,9 @@ func createLabels(ctx context.Context, n int) []label.Label {
 	base := uuid.New()
 	labels := make([]label.Label, n)
 	for i := range labels {
-		labels[i] = label.Label{Key: base, Name: "label", Color: labelColor}
+		labels[i] = label.Label{
+			Key: base, Name: uuid.New().String(), Color: labelColor,
+		}
 		labels[i].Key[15] = byte(i)
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

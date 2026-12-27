@@ -258,8 +258,7 @@ func (r tornRoot) convertLogs() ([]int, *observer.ObservedLogs) {
 				if file > 1 {
 					off += doffs[r.dataRolls[file-2]]
 				}
-				from, ok := slices.BinarySearch(doffs, off)
-				Expect(ok).To(BeTrue())
+				from := MustBeOK(slices.BinarySearch(doffs, off))
 				Expect(base).To(HaveKey(num))
 				for i := range int(p.Samples) {
 					Expect(r.values[from+i]).To(

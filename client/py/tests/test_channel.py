@@ -381,14 +381,14 @@ class TestChannel:
         device = client.modbus.servers.create(
             sy.modbus.server.Server(
                 rack=rack.key,
-                name="plc",
+                name=f"plc {uuid4()}",
                 connection=sy.modbus.server.TCPConnection(
                     address=net.Address(host="127.0.0.1")
                 ),
             )
         )
         task = client.tasks.create(
-            name="read",
+            name=f"read {uuid4()}",
             type="modbus_read",
             rack=rack.key,
             config={
@@ -799,7 +799,7 @@ class TestChannelRetrieveFilters:
 
 
 class TestChannelRetriever:
-    """Tests methods internal to the channel retriever that are not publicly availble
+    """Tests methods internal to the channel retriever that are not publicly available
     through the ChannelClient.
     """
 
@@ -876,7 +876,7 @@ class TestChannelRetrieveAccess:
         role = client.access.roles.create(sy.Role(name=f"retrieve_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="retrieve",
+                name=f"retrieve_{random_name()}",
                 objects=[ch.resource_id],
                 actions=["retrieve"],
                 role=role.key,

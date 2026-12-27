@@ -10,15 +10,12 @@
 package channel_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -33,9 +30,7 @@ import (
 var _ = Describe("Leaseholder and concurrency", func() {
 	var u user.User
 	BeforeEach(func(ctx SpecContext) {
-		u = MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc, user.User{Name: "lease-" + uuid.New().String()},
-		))
+		u = CreateUser(ctx, db, layer)
 		grantOn(
 			ctx,
 			u.ResourceID(),

@@ -104,6 +104,10 @@ const (
 	TypeRTSPCamera Type = v0.TypeRTSPCamera
 	// TypeVideo identifies a video view.
 	TypeVideo Type = v0.TypeVideo
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = v0.TypeLogixController
+	// TypeCommit identifies the commit that a unit last applied.
+	TypeCommit Type = v0.TypeCommit
 )
 
 // ID is a unique identifier for a Resource. An example:

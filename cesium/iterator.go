@@ -186,7 +186,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 	if i.view == nil || len(i.internal)+len(i.pending) == 0 {
 		return nil, nil
 	}
-	g := i.view.e.appends
+	g := i.view.shared.e.appends
 	if !g.enter() {
 		return nil, ErrDBClosed
 	}
@@ -194,8 +194,8 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 }
 
 // startCall starts a public seek, Next, Prev, or chunk read as enterRead does, after it
-// checks that no Delete took a channel of the read. A Delete during the call takes
-// effect at the next call.
+// checks that no Delete took a channel of the read. load checks again after the first
+// load of the call. A Delete after that takes effect at the next call.
 func (i *Iterator) startCall() (*appendGate, error) {
 	if !i.closed && i.gone == nil {
 		i.checkChannels()
@@ -209,19 +209,29 @@ func (i *Iterator) startCall() (*appendGate, error) {
 // checkChannels sets gone when a Delete took a channel of the read since its open. The
 // key gets new Reads at its next segment, which the read does not read.
 func (i *Iterator) checkChannels() {
-	deletes := i.db.deletes.Load()
+	deletes := i.db.engine.keys.deletes.Load()
 	if deletes == i.deletes {
 		return
 	}
-	i.db.mu.RLock()
-	defer i.db.mu.RUnlock()
+	i.db.engine.keys.RLock()
+	defer i.db.engine.keys.RUnlock()
 	i.deletes = deletes
 	for _, u := range i.internal {
-		if i.db.engine.heldReads(u.Channel.Key) != u.Reads() {
+		if i.db.reads.held(u.Channel.Key) != u.Reads() {
 			i.gone = channel.Wrap(u.Channel.Key, channel.ErrNotFound)
 			return
 		}
 	}
+}
+
+// load loads the state for a call that startCall started, and checks the channels
+// again. A Delete between the first check and this load leaves its channel out of the
+// load, and the read would end early with no error. Later loads of the call keep each
+// channel that this one holds.
+func (i *Iterator) load() error {
+	i.view.load()
+	i.checkChannels()
+	return i.gone
 }
 
 func (i *Iterator) chunks(
@@ -417,6 +427,9 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 		})
 		i.taken = errors.Join(parts.err(), takenErr)
 	}
+	if i.err = i.load(); i.err != nil {
+		return false
+	}
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -456,6 +469,9 @@ func (i *Iterator) read(
 	i.frame = Frame{}
 	i.reset()
 	i.stamps.Reset()
+	if err := i.load(); err != nil {
+		return false, err
+	}
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
@@ -519,20 +535,11 @@ func (i *Iterator) readInChunks(
 			// The chunk ends on each clock that the channels have now.
 			i.view.load()
 		}
-		n := i.share()
-		end := last
 		clear(probed)
-		for j, u := range i.internal {
-			if u.View().End >= ends[j] {
-				continue
-			}
-			chunkEnd, err := i.probe(ctx, j, n, probed)
-			if err != nil {
-				return false, err
-			}
-			end = min(end, chunkEnd)
+		var end telem.TimeStamp
+		if end, err = i.chunkEnd(ctx, ends, last, probed); err != nil {
+			return false, err
 		}
-		end = i.cutToBytes(ctx, ends, end)
 		var (
 			chunk  Frame
 			stamps frameStamps
@@ -565,6 +572,29 @@ func (i *Iterator) readInChunks(
 			return ok, nil
 		}
 	}
+}
+
+// chunkEnd returns the end of the next chunk, at most last, at which the chunk keeps to
+// chunkSize and chunkBytes. ends holds the end of the range of each iterator, and
+// probed the clocks that the call probes, none at the start.
+func (i *Iterator) chunkEnd(
+	ctx context.Context,
+	ends []telem.TimeStamp,
+	last telem.TimeStamp,
+	probed set.Set[channel.Key],
+) (telem.TimeStamp, error) {
+	n, end := i.share(), last
+	for j, u := range i.internal {
+		if u.View().End >= ends[j] {
+			continue
+		}
+		clockEnd, err := i.probe(ctx, j, n, probed)
+		if err != nil {
+			return 0, err
+		}
+		end = min(end, clockEnd)
+	}
+	return i.cutToBytes(ctx, ends, end), nil
 }
 
 // share returns the most stamps that a chunk takes on each clock, so that it holds at

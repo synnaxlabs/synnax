@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -39,11 +40,23 @@ type tails struct {
 }
 
 func (t *tails) fail(clock ChannelKey, err error) {
+	t.markFailed(clock)
+	t.errs = append(t.errs, err)
+}
+
+func (t *tails) markFailed(clock ChannelKey) {
 	if t.failed == nil {
 		t.failed = set.New[ChannelKey]()
 	}
 	t.failed.Add(clock)
-	t.errs = append(t.errs, err)
+}
+
+// notResumed marks the clock of seg, a segment that a takeover could not resume, as
+// failed, unless t holds a proved loss of seg.
+func (t *tails) notResumed(seg state.Segment) {
+	if _, short := t.damaged[seg.Clock][seg.ID]; !short {
+		t.markFailed(seg.Clock)
+	}
 }
 
 // A failed checksum alone cannot prove a tear. Return the boundary, whether the
@@ -57,7 +70,7 @@ func (e *engine) inspectTail(
 	if err != nil || !damaged {
 		return 0, false, err
 	}
-	info, err := e.fs.Stat(segmentName(s.Key, s.ID))
+	info, err := e.fs.Stat(names.Segment(s.Key, s.ID))
 	if err != nil {
 		return 0, false, err
 	}
@@ -116,8 +129,8 @@ func (e *engine) scanTails() tails {
 		if seg.Length == 0 {
 			continue
 		}
-		h := e.budget.Open(e.fs, segmentName(key, seg.ID))
-		s := e.committed(key, seg)
+		h := e.files.open(key, seg)
+		s := e.files.committed(key, seg)
 		from, short, err := e.inspectTail(rd, h, s)
 		if closeErr := h.Close(); closeErr != nil {
 			err, short = errors.Join(err, closeErr), false
@@ -509,8 +522,8 @@ func (e *engine) sampleBoundary(
 	k uint32,
 	from int64,
 ) (uint32, int64, error) {
-	h := e.budget.Open(e.dataFS(seg.File), dataFileName(key, seg.ID, seg.File))
-	s := e.committed(key, *seg)
+	h := e.files.open(key, *seg)
+	s := e.files.committed(key, *seg)
 	n, off, err := s.Cut(h, int64(p.Offset), p.Samples, k, from)
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, 0, errors.Wrapf(err, "cut of segment %d of channel %d", seg.ID, key)
@@ -556,8 +569,8 @@ func (e *engine) stampIn(
 		if a < p.Alignment || a >= p.Alignment.AddSamples(p.Samples) {
 			continue
 		}
-		h := e.budget.Open(e.dataFS(seg.File), dataFileName(clock, seg.ID, seg.File))
-		s := e.committed(clock, *seg)
+		h := e.files.open(clock, *seg)
+		s := e.files.committed(clock, *seg)
 		stamp, err := s.Stamp(
 			segment.NewReader(nil),
 			h,
@@ -694,6 +707,20 @@ func (t *tails) report(e *engine, records []log.Record) {
 	}
 }
 
+// reportHeld gives the error handler errs, the errors of the segments that a takeover
+// could not resume, and then those of t: as one error when t holds a proved loss, and
+// one by one when it holds none.
+func (t *tails) reportHeld(e *engine, errs []error) {
+	t.errs = append(errs, t.errs...)
+	if len(t.damaged) > 0 {
+		t.report(e, nil)
+		return
+	}
+	for _, err := range t.errs {
+		e.errorHandler(err)
+	}
+}
+
 // regroup reads the clock group of r again, keeping only keys, since a delete may have
 // split a pointer while BeginDelete waited for its claim.
 func (e *engine) regroup(r *repair, keys []uint32) error {
@@ -716,12 +743,16 @@ func (e *engine) regroup(r *repair, keys []uint32) error {
 
 // repairHeld cuts the damaged ranges of t at a takeover by the writer st, whose claims
 // do not refuse the cut. It refuses a cut that reaches committed, the time range of the
-// commits of st, since the cut would take the stamps of those samples.
+// commits of st, since the cut would take the stamps of those samples. With no damage,
+// it does nothing.
 func (e *engine) repairHeld(
 	st *state.Writer,
 	committed telem.TimeRange,
 	t *tails,
 ) error {
+	if len(t.damaged) == 0 {
+		return nil
+	}
 	if !e.appends.enter() {
 		return ErrDBClosed
 	}

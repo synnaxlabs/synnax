@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v0"
-import "schemas/synnax/versions/color/v0"
-import "schemas/synnax/versions/enumeration/v0"
+import "schemas/synnax/versions/color/v1"
+import "schemas/synnax/versions/enumeration/v1"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
@@ -834,6 +834,12 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
     }
     readout extends LabeledConfig, vis.ReadoutConfig {
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill behind the content, a named color or a fixed color. Absent
+                paints no fill.
+            """
+        }
         stroke_color color.Ref? {
             @doc value """
                 is the color of the readout's border and units divider, a named color or

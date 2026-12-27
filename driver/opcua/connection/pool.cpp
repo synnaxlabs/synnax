@@ -21,6 +21,8 @@
 #include "absl/log/log.h"
 #include "open62541/client_highlevel.h"
 
+#include "x/cpp/strings/strings.h"
+
 #include "driver/opcua/connection/connection.h"
 #include "driver/opcua/errors/errors.h"
 
@@ -227,9 +229,19 @@ struct Pending {
     }
 };
 
+/// @returns whether node ID text can hold the identifier of id.
+bool has_text(const UA_NodeId &id) {
+    if (id.identifierType != UA_NODEIDTYPE_STRING) return true;
+    const auto &text = id.identifier.string;
+    return x::strings::valid_utf8(
+        {reinterpret_cast<const char *>(text.data), text.length}
+    );
+}
+
 /// @brief adds the children that raw lists to out, with the namespace indexes of the
 /// server, and takes one from room for each. Sets out.truncated when raw lists a child
 /// after room runs out. A failed browse sets the error of out and drops its children.
+/// Counts in out.unnamed, and leaves out, a child that no node ID text can name.
 void add_references(
     const UA_BrowseResult &raw,
     types::BrowseResult &out,
@@ -251,6 +263,10 @@ void add_references(
         const auto &ref = raw.references[i];
         if (ref.nodeId.serverIndex != 0) continue;
         UA_NodeId id = ref.nodeId.nodeId;
+        if (!has_text(id)) {
+            ++out.unnamed;
+            continue;
+        }
         if (const auto &uri = ref.nodeId.namespaceUri; uri.length > 0) {
             const auto it = std::ranges::find(
                 namespaces,

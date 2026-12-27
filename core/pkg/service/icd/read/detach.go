@@ -30,14 +30,12 @@ func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 	changed := false
 	out := slices.Clone(msgs)
 	for j, rm := range out {
-		i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-			return m.Key == rm.Message
-		})
-		if i < 0 {
+		msg, ok := ic.Message(rm.Message)
+		if !ok {
 			continue
 		}
 		fields := set.New(lo.Map(
-			ic.Messages[i].Payload.FieldBases(),
+			msg.Payload.FieldBases(),
 			func(b icd.BaseField, _ int) icd.FieldKey { return b.Key },
 		)...)
 		held := func(f icd.FieldKey) bool { return f == uuid.Nil() || fields.Contains(f) }

@@ -70,7 +70,10 @@ const ZERO_DRAFT: task.New<LabJack.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<LabJack.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 describe("Read", () => {
   it("should tare a float channel from its button while the task runs", async () => {

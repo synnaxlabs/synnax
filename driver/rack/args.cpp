@@ -38,6 +38,7 @@ x::errors::Error Config::load_args(x::args::Parser &args) {
         std::erase_if(this->integrations, [&](const std::string &i) {
             return std::ranges::find(disable, i) != disable.end();
         });
+    args.reject_unread();
     return args.error();
 }
 }

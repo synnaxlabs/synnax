@@ -560,7 +560,7 @@ func (s *Service) evaluate(lic License, version string) Info {
 }
 
 // versionCovered reports whether version's major and minor are at most ceiling's. An
-// unparseable version, such as an empty one, passes every ceiling.
+// unparsable version, such as an empty one, passes every ceiling.
 func versionCovered(version, ceiling string) bool {
 	maj, minor, ok := parseMinor(version)
 	if !ok {

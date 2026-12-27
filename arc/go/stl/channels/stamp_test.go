@@ -64,8 +64,7 @@ var _ = Describe("Stamps", func() {
 				telem.NewSeriesSecondsTSV(5, 6, 7),
 				al(0),
 			)
-			value, ok := cs.ReadValue(10)
-			Expect(ok).To(BeTrue())
+			value := MustBeOK(cs.ReadValue(10))
 			Expect(value.ValueAt[float32](-1)).To(Equal(float32(3)))
 			Expect(cs.ReadStamp(10)).To(Equal(7 * telem.SecondTS))
 		})

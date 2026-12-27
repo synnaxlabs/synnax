@@ -61,8 +61,9 @@ var hoverDocs = map[string]string{
 	"@filter": "**@filter**\n\nRetrieve requests can filter on this field.",
 	"@search": "**@search**\n\nRetrieve requests can search the text of this field." +
 		"\n\nExpressions: `secondary` (its matches rank below the other @search fields)",
-	"@request": "**@request**\n\nAdds a retrieve option to a filter's request: a " +
-		"bool that is false by default.\n\nUse `@request <name> \"<doc>\"`.",
+	"@request": "**@request**\n\nAdds a retrieve option to a filter's request: an " +
+		"optional value of the type, or a bool that is false by default when the " +
+		"option names no type.\n\nUse `@request <name> [<Type>] \"<doc>\"`.",
 	"@response": "**@response**\n\nSets the record type of a filter's retrieve " +
 		"response.\n\nUse `@response type <Type>`.",
 	"@include": "**@include**\n\nRetrieve requests can ask the Core to fill this " +
@@ -72,8 +73,9 @@ var hoverDocs = map[string]string{
 	"@ref": "**@ref**\n\nThe field holds the keys of other resources.\n\n" +
 		"Expressions: `on_delete cascade|restrict|detach|inline|weak` (required), " +
 		"`kind place|use` (required), `types` (required for resource IDs), " +
-		"`unique`, `acyclic`, `direction read|write`. A `@ref` with only a " +
-		"`direction` sets it for the references below the field.",
+		"`owner` (the target owns the record), `unique`, `acyclic`, " +
+		"`direction read|write`. A `@ref` with only a `direction` sets it for the " +
+		"references below the field.",
 	"@resource": "**@resource**\n\nResource type.\n\nUse `@resource type \"name\"`.",
 	"@go": "**@go**\n\nGo output configuration.\n\nUse `output \"path\"` " +
 		"to set the output directory; `marshal` to generate a codec; " +

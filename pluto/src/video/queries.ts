@@ -51,6 +51,8 @@ export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 export const useChannel = Scope.bindHook(createSelector(({ channel }) => channel));
 
+export const useRange = Scope.bindHook(createSelector(({ range }) => range));
+
 export const {
   useDispatch,
   useUndo: useUndoBase,
@@ -84,6 +86,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, video.Vi
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.videos.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });

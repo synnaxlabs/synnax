@@ -52,6 +52,22 @@ export const bounds = (
   };
 };
 
+/** join returns the edges around both rects. */
+export const join = (a: Rect, b: Rect): Rect => ({
+  left: Math.min(a.left, b.left),
+  right: Math.max(a.right, b.right),
+  top: Math.min(a.top, b.top),
+  bottom: Math.max(a.bottom, b.bottom),
+});
+
+/** translate returns r moved by shift. */
+export const translate = (r: Rect, { x, y }: xy.XY): Rect => ({
+  left: r.left + x,
+  right: r.right + x,
+  top: r.top + y,
+  bottom: r.bottom + y,
+});
+
 /** overlaps returns whether the insides of two rects meet. */
 export const overlaps = (a: Rect, b: Rect): boolean =>
   a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;

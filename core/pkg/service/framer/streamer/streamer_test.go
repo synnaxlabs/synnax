@@ -69,19 +69,10 @@ var _ = Describe("Streamer", Ordered, func() {
 			DB:        node.DB,
 			NameRules: NameRules(),
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groups,
-		}))
+		channelSvc = OpenService(ctx, node, statusSvc, groups)
 		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		}))
 		creator = calctestutil.Creator{
 			DB:          node.DB,
@@ -106,7 +97,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Status:      statusSvc,
 			Group:       groups,
 		}))
-		calc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		calc = MustOpen(calculation.OpenService(calculation.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
@@ -589,7 +580,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:           keys,
 				ControlSubject: testSubject,
 			}))
-			keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+			keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:        []channel.Key{calculation.Key()},
@@ -636,7 +627,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Keys:           keys,
 					ControlSubject: testSubject,
 				}))
-				keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+				keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:        []channel.Key{},
@@ -700,14 +691,14 @@ var _ = Describe("Streamer", Ordered, func() {
 					ControlSubject: testSubject,
 				}))
 				keysB := channel.Keys{dataB.Key()}
-				keysA = append(channel.Keys{wA.Clocks[dataA.Key()]}, keysA...)
+				keysA = append(channel.Keys{wA.Clocks()[dataA.Key()]}, keysA...)
 				wB := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          telem.SecondTS,
 					Keys:           keysB,
 					ControlSubject: testSubject,
 					Sync:           new(true),
 				}))
-				keysB = append(channel.Keys{wB.Clocks[dataB.Key()]}, keysB...)
+				keysB = append(channel.Keys{wB.Clocks()[dataB.Key()]}, keysB...)
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:        []channel.Key{calculation.Key()},
@@ -842,7 +833,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:           keys,
 				ControlSubject: testSubject,
 			}))
-			keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+			keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:        []channel.Key{calculation.Key()},
 				SendOpenAck: true,
@@ -894,7 +885,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				}))
 			}
 			broken, healthy := createDouble(), createDouble()
-			calc := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
+			calc := MustSucceed(calculation.OpenService(calculation.ServiceConfig{
 				DB:           node.DB,
 				Framer:       node.Framer,
 				Writer:       writerSvc,
@@ -1277,7 +1268,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				samples ...[]byte,
 			) frame.Frame {
 				return frame.NewMulti(
-					[]channel.Key{s.w.Clocks[s.video], s.video},
+					[]channel.Key{s.w.Clocks()[s.video], s.video},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(second),
 						video(samples...),
@@ -1320,7 +1311,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			) {
 				s := openWith(ctx, streamer.Config{}, true)
 				write(s, frame.NewMulti(
-					[]channel.Key{s.w.Clocks[s.video], s.video},
+					[]channel.Key{s.w.Clocks()[s.video], s.video},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 						video(delta(1), delta(2), key(3), delta(4)),
@@ -1363,7 +1354,7 @@ var _ = Describe("Streamer", Ordered, func() {
 
 			It("Should keep the times that the reader asks for", func(ctx SpecContext) {
 				s := openWith(ctx, streamer.Config{Backlog: 3}, true)
-				clock := s.w.Clocks[s.video]
+				clock := s.w.Clocks()[s.video]
 				update(s, s.video, clock)
 				queueFrame(s, timed(s, 10, key(1)))
 				s.now.Add(int64(3 * telem.Second))
@@ -1622,7 +1613,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Keys:           keys,
 					ControlSubject: testSubject,
 				}))
-				keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+				keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:             []channel.Key{calculation.Key()},
@@ -1693,7 +1684,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:           keys,
 				ControlSubject: testSubject,
 			}))
-			keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+			keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:             []channel.Key{total.Key()},
 				SendOpenAck:      true,
@@ -1867,7 +1858,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ControlSubject: testSubject,
 			}))
 			return source{
-				clock:  w.Clocks[input.Key()],
+				clock:  w.Clocks()[input.Key()],
 				input:  input.Key(),
 				sum:    sum.Key(),
 				double: calculate("return %s * 2", input.Name).Key(),

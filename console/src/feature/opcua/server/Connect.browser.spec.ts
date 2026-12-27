@@ -49,9 +49,7 @@ const DEPRECATED_POLICY_WARNING =
   "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
 
 const openOnRunningRack = async (
-  createParams: (key: rack.Key) => Promise<Device.ConnectParams> = async (key) => ({
-    rack: key,
-  }),
+  createParams?: (key: rack.Key) => Promise<Device.ConnectParams>,
 ) => {
   const running = await createRunningRack(client, "opc");
   const scan = await running.createTask({
@@ -61,11 +59,15 @@ const openOnRunningRack = async (
   });
   const { result } = await renderModalOpener(
     OPCUA.Server.useConnectModal,
-    [await createParams(running.key)],
+    [(await createParams?.(running.key)) ?? { rack: running.key }],
     { client },
   );
   const endpoint = await screen.findByLabelText(/^Endpoint/);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
+  if (createParams == null)
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: uniqueName("opcua_server") },
+    });
   return { scan, result };
 };
 
@@ -86,6 +88,8 @@ const DRIVER_THUMBPRINT = "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23
 
 const NEXT_DRIVER_THUMBPRINT =
   "89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF";
+
+const SERVER_THUMBPRINT = "FF:65:16:FC:E0:22:F9:7F:23:B6:F6:79:17:9D:B7:FE:68:CB:2D:9C";
 
 const answerGetCertificate = async (
   scan: task.Task,
@@ -264,6 +268,42 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.opcua.servers.retrieve({ key });
     expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
+  });
+
+  it("should ask for a name when a new server has none", async () => {
+    const rack = await createRunningRack(client, "opc");
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+  });
+
+  it("should suggest a password name for a server with no name", async () => {
+    const rack = await createRunningRack(client, "opc");
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("User name"));
+    fireEvent.click(await findDialogTriggerByText("No secret"));
+    fireEvent.click(await screen.findByText("New secret"));
+    const input = await screen.findByLabelText("Secret name");
+    expect(input).toHaveProperty("value", "OPC UA server password");
+  });
+
+  it("should suggest a certificate name for a server with no name", async () => {
+    const rack = await createRunningRack(client, "opc");
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Sign"));
+    fireEvent.click(await screen.findByText("Saved certificate"));
+    fireEvent.click(await findDialogTriggerByText("Select a certificate"));
+    fireEvent.click(await screen.findByText("New certificate"));
+    const input = await screen.findByLabelText("Certificate name");
+    expect(input).toHaveProperty("value", "OPC UA server client certificate");
   });
 
   it("should log in with a user name", async () => {
@@ -691,6 +731,32 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(connection.security).toMatchObject({
       serverTrust: { type: "pinned", certificate: pinned.key },
     });
+  });
+
+  it("should show the thumbprint of the certificate that a stored server trusts", async () => {
+    const saved = await client.certificates.create({
+      name: uniqueName("opcua_server_certificate"),
+      source: "stored",
+      pem: SERVER_CERTIFICATE.pem,
+    });
+    await openStored(async () => pinned(saved.key));
+    await screen.findByText(SERVER_THUMBPRINT);
+  });
+
+  it("should show no thumbprint until a pinned certificate is picked", async () => {
+    const saved = await client.certificates.create({
+      name: uniqueName("opcua_server_certificate"),
+      source: "stored",
+      pem: SERVER_CERTIFICATE.pem,
+    });
+    await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    fireEvent.click(await screen.findByText("Pinned certificate"));
+    const trigger = await findDialogTriggerByText("Select a certificate");
+    expect(screen.queryByText(SERVER_THUMBPRINT)).toBeNull();
+    fireEvent.click(trigger);
+    fireEvent.click(await findOption("certificate", saved.name));
+    await screen.findByText(SERVER_THUMBPRINT);
   });
 
   it("should accept any certificate once the user picks it", async () => {

@@ -127,7 +127,8 @@ schematic. Each channel adds a symbol that shows it:
 - A numeric, `string`, `json`, or `bytes` channel -> a **Readout**.
 - A `<name>_cmd` and a `<name>_state` channel of the same data type, dragged together ->
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
-  writes to the `_cmd` channel and shows the `_state` channel.
+  writes to the `_cmd` channel and shows the `_state` channel. With no `<name>_state`
+  channel in the drag, a `<name>` channel takes its place.
 
 `timestamp`, `uuid`, and `video` channels add no symbol. Each symbol takes the name of
 its channel, and a pair takes `<name>`. The first symbol goes with its top left corner

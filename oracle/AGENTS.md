@@ -473,7 +473,8 @@ line in every client, and Go calls `Match<Line>` once per value of the operator.
 `nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
 
 `@request <name> "<doc>"` on a filter adds a retrieve option to its request: a bool that
-is false by default, with doc as its doc comment.
+is false by default, with doc as its doc comment. `@request <name> <Type> "<doc>"` adds
+an optional field of that type instead, such as a key.
 
 `@search secondary` on a field puts its text in a second text function: a match in it
 ranks below the same match in the other `@search` fields, and an empty value indexes
@@ -489,6 +490,29 @@ or a recursive type fails generation.
 sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and
 `OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
 `SortedIndex.FilterRange`.
+
+`@index sibling` on a record's `name` makes the name unique at the record's place. The
+values name the fields that hold the place: `@index sibling group project` is the group,
+or the project with no group, `@index sibling project` is the project, and a mark with
+no value is the whole Core. The name of a global record is also taken in each project.
+`@index exempt <field>` beside it leaves out each record whose `field` is set, such as
+the drafts of panels, and `@index exempt <field> "<value>"` each record whose string
+`field` has the value. One mark can name several fields. `@index space "<name>"` beside
+it shares the names with every type that has the same space: the device types share
+`"device"`, so an NI device and an OPC UA server in one project cannot have one name. Go
+gets an index and a `named` method that returns a `group.NamedTable`: the writer of the
+service creates records through it, and its service adds `NumberDuplicateNames` to the
+list in `core/pkg/service/layer.go`.
+
+## Owners of records
+
+`@ref owner` on a record's `project` field, or on the field that names the record it
+belongs to, such as `Calculation.output`, says that the target owns the record. Gorp
+follows owners up to a record that has none, and refuses a `kind use` link to a record
+of another owner. A record type can have one owner field: one key, directly on the
+record, with `kind place`. Give each new record type that belongs to a project the mark.
+A `kind use` link needs no mark. A table whose records can use those of any owner sets
+`LinksAnyOwner` in Go, as ranges do.
 
 ## Rules
 

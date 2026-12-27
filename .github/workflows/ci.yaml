@@ -929,7 +929,7 @@ jobs:
           rust-src-dir: console/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-llvm-cov@0.9.2
 
@@ -983,7 +983,7 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-audit@0.23.0
 
@@ -1069,10 +1069,11 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus and the CAN session run on their own threads, a streamer can set its
-  # channels while it reads, and the Arc loop wakes from another thread, so their suites
-  # also run under TSan. The GCC TSan runtime on the build bots aborts on the kernel's
-  # address randomization, so the tests run with it off.
+  # The EtherCAT bus and the CAN session run on their own threads, libplctag calls back
+  # from its own thread, a streamer can set its channels while it reads, and the Arc loop
+  # wakes from another thread, so their suites also run under TSan. The GCC TSan runtime
+  # on the build bots aborts on the kernel's address randomization, so the tests run with
+  # it off.
   driver-tsan:
     name: Driver (TSan)
     needs: [changes, core-image]
@@ -1087,7 +1088,8 @@ jobs:
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
         //driver/can:sender_test //driver/can:session_test //driver/can:socketcan_test
-        //driver/can:tasks_test //driver/ethercat/...
+        //driver/can:tasks_test //driver/ethercat/... //driver/logix/browse/...
+        //driver/logix/connection/... //driver/logix/tags/...
       test_flags: --config=tsan-no-aslr
       test_tags: -hardware
     secrets:
@@ -1612,7 +1614,7 @@ jobs:
           rust-src-dir: manager/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-llvm-cov@0.9.2
 
@@ -1861,6 +1863,29 @@ jobs:
       ubuntu: false
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Checks the spelling of the lines that the change adds. An unknown word that is real
+  # goes in cspell-words.txt.
+  spelling:
+    name: Spelling
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Check spelling
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: python3 .github/scripts/check_spelling.py "$BASE"
 
   studio:
     name: Studio
@@ -2240,6 +2265,7 @@ jobs:
       - runners
       - site-common
       - soem
+      - spelling
       - spec0-py
       - studio
       - stylelint

@@ -12,17 +12,12 @@
 #include "x/cpp/telem/series.h"
 #include "x/cpp/testutil/testutil.h"
 
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
-#include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/stl/series/state.h"
 #include "arc/cpp/stl/stateful/state.h"
 #include "arc/cpp/stl/strings/state.h"
 
 namespace arc::runtime::state {
-
-/// @brief stands in for the cycle stamp a runtime loop passes to flush_into.
-constexpr auto FLUSH_NOW = x::telem::Timestamp(1000LL * 1000 * 1000 * 1000);
 
 /// @brief builds a value param with the given name, kind, and configured value.
 types::Param
@@ -56,7 +51,7 @@ std::shared_ptr<State> open_state(ir::Nodes nodes, ir::Edges edges = {}) {
     ir::IR ir;
     ir.nodes = std::move(nodes);
     ir.edges = std::move(edges);
-    return ASSERT_NIL_P(State::open(Config{.ir = ir, .channels = {}}));
+    return ASSERT_NIL_P(State::open(ir));
 }
 
 /// @brief opens the state of a producer node that feeds a consumer node over one edge
@@ -82,24 +77,6 @@ TEST(StateTest, CreateStateAndGetNode) {
     auto state = ASSERT_NIL_P(s->node("test"));
 }
 
-/// @brief it should return no merged groups for a program with no time groups.
-TEST(MergedGroups, ReturnsNoGroupsForAProgramWithNone) {
-    EXPECT_TRUE(merged_groups(ir::IR{}).empty());
-}
-
-/// @brief it should return the channels of each time group of a program, in order.
-TEST(MergedGroups, ReturnsTheChannelsOfEachTimeGroup) {
-    ir::IR prog;
-    prog.time_groups = std::vector<ir::TimeGroup>{
-        {.channels = {1, 3}},
-        {.channels = {2, 4, 5}},
-    };
-    const auto merged = merged_groups(prog);
-    ASSERT_EQ(merged.size(), 2);
-    EXPECT_EQ(merged[0], std::vector<types::ChannelKey>({1, 3}));
-    EXPECT_EQ(merged[1], std::vector<types::ChannelKey>({2, 4, 5}));
-}
-
 /// @brief it should fail to open the state of a program whose node output has a type
 /// that holds no data type, such as the output of a flow over a bytes channel.
 TEST(StateTest, OpenRejectsAnOutputWithNoDataType) {
@@ -107,7 +84,7 @@ TEST(StateTest, OpenRejectsAnOutputWithNoDataType) {
     ir.nodes.push_back(
         make_node("on_in_0", "on", {}, {value_param("output", types::Kind::Invalid)})
     );
-    const auto [s, err] = State::open(Config{.ir = ir, .channels = {}});
+    const auto [s, err] = State::open(ir);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
         err.data(),
@@ -388,186 +365,6 @@ std::shared_ptr<State> create_minimal_state() {
     return open_state({make_node("test", "test")});
 }
 
-TEST(ChannelStateTest, FlushPreservesLatestSeries) {
-    stl::channels::State s;
-
-    auto series1 = x::telem::Series(x::telem::FLOAT32_T, 3);
-    series1.write(1.0f);
-    series1.write(2.0f);
-    series1.write(3.0f);
-    s.ingest(x::telem::Frame(10, std::move(series1)));
-
-    auto series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    series2.write(4.0f);
-    series2.write(5.0f);
-    s.ingest(x::telem::Frame(10, std::move(series2)));
-
-    auto [data_before, ok_before] = s.read_value(10);
-    ASSERT_TRUE(ok_before);
-    ASSERT_EQ(data_before.series.size(), 2);
-
-    x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
-
-    auto [data_after, ok_after] = s.read_value(10);
-    ASSERT_TRUE(ok_after);
-    ASSERT_EQ(data_after.series.size(), 1);
-    EXPECT_EQ(data_after.series[0].size(), 2);
-    EXPECT_EQ(data_after.series[0].at<float>(0), 4.0f);
-    EXPECT_EQ(data_after.series[0].at<float>(1), 5.0f);
-}
-
-TEST(ChannelStateTest, FlushPreservesMultipleChannels) {
-    stl::channels::State s;
-
-    auto series1 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    series1.write(1.0f);
-    series1.write(2.0f);
-    s.ingest(x::telem::Frame(10, std::move(series1)));
-
-    auto series2 = x::telem::Series(x::telem::FLOAT64_T, 3);
-    series2.write(10.0);
-    series2.write(20.0);
-    series2.write(30.0);
-    s.ingest(x::telem::Frame(20, std::move(series2)));
-
-    x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
-
-    auto [data10, ok10] = s.read_value(10);
-    ASSERT_TRUE(ok10);
-    ASSERT_EQ(data10.series.size(), 1);
-    EXPECT_EQ(data10.series[0].at<float>(-1), 2.0f);
-
-    auto [data20, ok20] = s.read_value(20);
-    ASSERT_TRUE(ok20);
-    ASSERT_EQ(data20.series.size(), 1);
-    EXPECT_EQ(data20.series[0].at<double>(-1), 30.0);
-}
-
-TEST(ChannelStateTest, PreservedDataAvailableNextCycle) {
-    stl::channels::State s;
-
-    auto series1 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    series1.write(1.0f);
-    series1.write(2.0f);
-    s.ingest(x::telem::Frame(10, std::move(series1)));
-    x::telem::Frame out1;
-    s.flush_into(out1, FLUSH_NOW);
-
-    auto series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    series2.write(3.0f);
-    series2.write(4.0f);
-    s.ingest(x::telem::Frame(20, std::move(series2)));
-
-    auto [data10, ok10] = s.read_value(10);
-    ASSERT_TRUE(ok10);
-    EXPECT_EQ(data10.series[0].at<float>(-1), 2.0f);
-
-    auto [data20, ok20] = s.read_value(20);
-    ASSERT_TRUE(ok20);
-    EXPECT_EQ(data20.series[0].at<float>(-1), 4.0f);
-
-    x::telem::Frame out2;
-    s.flush_into(out2, FLUSH_NOW);
-
-    auto [data10_2, ok10_2] = s.read_value(10);
-    ASSERT_TRUE(ok10_2);
-    EXPECT_EQ(data10_2.series[0].at<float>(-1), 2.0f);
-
-    auto [data20_2, ok20_2] = s.read_value(20);
-    ASSERT_TRUE(ok20_2);
-    EXPECT_EQ(data20_2.series[0].at<float>(-1), 4.0f);
-}
-
-TEST(ChannelStateTest, NewDataOverwritesPreserved) {
-    stl::channels::State s;
-
-    auto series1 = x::telem::Series(x::telem::FLOAT32_T, 1);
-    series1.write(100.0f);
-    s.ingest(x::telem::Frame(10, std::move(series1)));
-    x::telem::Frame out1;
-    s.flush_into(out1, FLUSH_NOW);
-
-    auto [data1, ok1] = s.read_value(10);
-    ASSERT_TRUE(ok1);
-    EXPECT_EQ(data1.series[0].at<float>(-1), 100.0f);
-
-    auto series2 = x::telem::Series(x::telem::FLOAT32_T, 1);
-    series2.write(200.0f);
-    s.ingest(x::telem::Frame(10, std::move(series2)));
-    x::telem::Frame out2;
-    s.flush_into(out2, FLUSH_NOW);
-
-    auto [data2, ok2] = s.read_value(10);
-    ASSERT_TRUE(ok2);
-    ASSERT_EQ(data2.series.size(), 1);
-    EXPECT_EQ(data2.series[0].at<float>(-1), 200.0f);
-}
-
-TEST(ChannelStateTest, SingleSeriesNoOp) {
-    stl::channels::State s;
-
-    auto series = x::telem::Series(x::telem::INT32_T, 3);
-    series.write(1);
-    series.write(2);
-    series.write(3);
-    s.ingest(x::telem::Frame(10, std::move(series)));
-
-    x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
-
-    auto [data, ok] = s.read_value(10);
-    ASSERT_TRUE(ok);
-    ASSERT_EQ(data.series.size(), 1);
-    EXPECT_EQ(data.series[0].size(), 3);
-    EXPECT_EQ(data.series[0].at<int32_t>(0), 1);
-    EXPECT_EQ(data.series[0].at<int32_t>(1), 2);
-    EXPECT_EQ(data.series[0].at<int32_t>(2), 3);
-}
-
-TEST(ChannelStateTest, EmptyState) {
-    stl::channels::State s;
-
-    x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
-
-    auto [data, ok] = s.read_value(10);
-    ASSERT_FALSE(ok);
-    EXPECT_TRUE(data.series.empty());
-}
-
-TEST(ChannelStateTest, UnknownChannel) {
-    stl::channels::State s;
-
-    auto series = x::telem::Series(x::telem::FLOAT32_T, 1);
-    series.write(1.0f);
-    s.ingest(x::telem::Frame(10, std::move(series)));
-
-    auto [data, ok] = s.read_value(99);
-    ASSERT_FALSE(ok);
-    EXPECT_TRUE(data.series.empty());
-}
-
-TEST(ChannelStateTest, ResetClearsReadsAndWrites) {
-    stl::channels::State s;
-
-    auto series = x::telem::Series(x::telem::FLOAT32_T, 2);
-    series.write(1.0f);
-    series.write(2.0f);
-    s.ingest(x::telem::Frame(10, std::move(series)));
-
-    auto [data_before, ok_before] = s.read_value(10);
-    ASSERT_TRUE(ok_before);
-    ASSERT_EQ(data_before.series.size(), 1);
-
-    s.reset();
-
-    auto [data_after, ok_after] = s.read_value(10);
-    ASSERT_FALSE(ok_after);
-    EXPECT_TRUE(data_after.series.empty());
-}
-
 /// @brief Test that Node::reset leaves an edge-fed input consumed, so a re-entered
 /// stage does not re-emit a value it already emitted.
 TEST(StateTest, NodeReset_KeepsAnEdgeFedInputConsumed) {
@@ -807,12 +604,10 @@ TEST(StateTest, ResetKeepsLiteralStrings) {
     auto strings = std::make_shared<stl::strings::State>();
     const auto s = ASSERT_NIL_P(
         State::open(
-            Config{.ir = {}, .channels = {}},
-            std::make_shared<stl::channels::State>(),
+            {},
             strings,
             std::make_shared<stl::series::State>(),
-            std::make_shared<stl::stateful::Variables>(),
-            arc::runtime::errors::noop_handler
+            std::make_shared<stl::stateful::Variables>()
         )
     );
     const auto literal = strings->create_literal("hello");
@@ -909,7 +704,7 @@ std::shared_ptr<State> new_linked_state() {
         ir::Handle("src", ir::default_output_param),
         ir::Handle("dst", ir::default_input_param)
     );
-    return ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    return ASSERT_NIL_P(State::open(prog));
 }
 
 /// @brief new_pair_state builds a and b (i32 outputs) -> target (two i32 inputs).
@@ -941,7 +736,7 @@ std::shared_ptr<State> new_pair_state() {
         ir::Handle("b", ir::default_output_param),
         ir::Handle("target", ir::rhs_input_param)
     );
-    return ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    return ASSERT_NIL_P(State::open(prog));
 }
 
 /// @brief new_ref_state builds reader with a chan-typed reference input edge-fed from
@@ -964,7 +759,7 @@ std::shared_ptr<State> new_ref_state() {
         ir::Handle("reg", ir::default_output_param),
         ir::Handle("reader", "channel")
     );
-    return ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    return ASSERT_NIL_P(State::open(prog));
 }
 
 /// @brief reset() should not re-arm a consumed variable register read.
@@ -985,7 +780,7 @@ TEST(StateTest, Reset_DoesNotRearmAConsumedVariableRegisterRead) {
         ir::Handle("v", ir::default_output_param),
         ir::Handle("reader", ir::default_input_param)
     );
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     const auto v = ASSERT_NIL_P(s->node("v"));
     auto reader = ASSERT_NIL_P(s->node("reader"));
     emit<int32_t>(v, 1, 10);
@@ -1021,7 +816,7 @@ TEST(StateTest, Reset_RearmsASelfWriteFeederOnlyOnReset) {
         ir::Handle("reader", ir::default_output_param),
         ir::Handle("v", ir::default_input_param)
     );
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     const auto v = ASSERT_NIL_P(s->node("v"));
     auto reader = ASSERT_NIL_P(s->node("reader"));
     emit<int32_t>(v, 1, 10);
@@ -1030,6 +825,79 @@ TEST(StateTest, Reset_RearmsASelfWriteFeederOnlyOnReset) {
     ASSERT_FALSE(reader.refresh_inputs());
     reader.reset();
     ASSERT_TRUE(reader.refresh_inputs());
+}
+
+/// @brief reset() should re-arm the trigger of a node that feeds the variable it reads
+/// only on Reset.
+TEST(StateTest, Reset_RearmsTheTriggerOfAVariableFeederOnlyOnReset) {
+    ir::IR prog;
+    prog.nodes.push_back(make_node(
+        "trigger",
+        "trigger",
+        {},
+        {value_param(ir::default_output_param, types::Kind::I32)}
+    ));
+    prog.nodes.push_back(make_node(
+        "v",
+        "stateful_variable",
+        {value_param(ir::default_input_param, types::Kind::I32)},
+        {value_param(ir::default_output_param, types::Kind::I32)}
+    ));
+    prog.nodes.push_back(make_node(
+        "feeder",
+        "f",
+        {var_param("count", types::Kind::I32, "v", 0)},
+        {value_param(ir::default_output_param, types::Kind::I32)}
+    ));
+    prog.edges.emplace_back(
+        ir::Handle("trigger", ir::default_output_param),
+        ir::Handle("feeder", ir::default_input_param)
+    );
+    prog.edges.emplace_back(
+        ir::Handle("feeder", ir::default_output_param),
+        ir::Handle("v", ir::default_input_param)
+    );
+    const auto s = ASSERT_NIL_P(State::open(prog));
+    const auto trigger = ASSERT_NIL_P(s->node("trigger"));
+    auto feeder = ASSERT_NIL_P(s->node("feeder"));
+    emit<int32_t>(trigger, 1, 10);
+    ASSERT_TRUE(feeder.refresh_inputs());
+    emit<int32_t>(trigger, 2, 20);
+    ASSERT_FALSE(feeder.refresh_inputs());
+    feeder.reset();
+    ASSERT_TRUE(feeder.refresh_inputs());
+}
+
+/// @brief init_input() should give its value to each reader of the source.
+TEST(StateTest, InitInput_GivesItsValueToEachReaderOfTheSource) {
+    ir::IR prog;
+    prog.nodes.push_back(make_node(
+        "src",
+        "src",
+        {},
+        {value_param(ir::default_output_param, types::Kind::I32)}
+    ));
+    for (const std::string key: {"first", "second"}) {
+        prog.nodes.push_back(make_node(
+            key,
+            "dst",
+            {value_param(ir::default_input_param, types::Kind::I32)}
+        ));
+        prog.edges.emplace_back(
+            ir::Handle("src", ir::default_output_param),
+            ir::Handle(key, ir::default_input_param)
+        );
+    }
+    const auto s = ASSERT_NIL_P(State::open(prog));
+    auto first = ASSERT_NIL_P(s->node("first"));
+    auto second = ASSERT_NIL_P(s->node("second"));
+    first.init_input(
+        0,
+        x::mem::make_local_shared<x::telem::Series>(std::vector<int32_t>{7}),
+        x::mem::make_local_shared<x::telem::Series>(x::telem::Timestamp(1))
+    );
+    ASSERT_TRUE(second.refresh_inputs());
+    ASSERT_EQ(second.input(0)->at<int32_t>(0), 7);
 }
 
 /// @brief reset() should absorb a derived variable's pending data so only later
@@ -1061,7 +929,7 @@ TEST(StateTest, Reset_AbsorbsADerivedVariablesPendingData) {
         ir::Handle("v", ir::default_output_param),
         ir::Handle("reader", ir::default_input_param)
     );
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     const auto v = ASSERT_NIL_P(s->node("v"));
     auto reader = ASSERT_NIL_P(s->node("reader"));
     emit<int32_t>(v, 1, 10);
@@ -1131,7 +999,7 @@ TEST(RefInputTest, ReportsAnUnedgedReferenceInputAsUnsourced) {
     prog.nodes.push_back(
         make_node("reader", "reader", {chan_param("channel", types::Kind::F32)})
     );
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     const auto reader = ASSERT_NIL_P(s->node("reader"));
     EXPECT_FALSE(reader.ref_sourced(0));
     EXPECT_TRUE(reader.ref_input(0) == nullptr);
@@ -1273,7 +1141,7 @@ std::shared_ptr<State> new_literal_and_edge_state() {
         ir::Handle("src", ir::default_output_param),
         ir::Handle("sink", ir::rhs_input_param)
     );
-    return ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    return ASSERT_NIL_P(State::open(prog));
 }
 
 /// @brief time_source_idx should skip a literal input and pick the edge-fed one.
@@ -1309,7 +1177,7 @@ TEST(TimeSourceIdxTest, ReportsNoneWhenEveryInputIsALiteral) {
         {value_param(ir::lhs_input_param, types::Kind::I32, 5)},
         {value_param(ir::default_output_param, types::Kind::I32)}
     ));
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     auto sink = ASSERT_NIL_P(s->node("sink"));
     ASSERT_TRUE(sink.refresh_inputs());
     EXPECT_EQ(sink.time_source_idx(), -1);
@@ -1324,7 +1192,7 @@ TEST(StampCycleTest, ReplacesOutputTimeWithTheCycleStamp) {
         {value_param(ir::lhs_input_param, types::Kind::I32, 5)},
         {value_param(ir::default_output_param, types::Kind::I32)}
     ));
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     auto sink = ASSERT_NIL_P(s->node("sink"));
     *sink.output_time(0) = x::telem::Series(std::vector<int64_t>{10, 20, 30});
     sink.stamp_cycle(x::telem::Timestamp(1234), 0);
@@ -1354,7 +1222,7 @@ TEST(ResetTest, ReArmsALiteralInput) {
         {value_param(ir::lhs_input_param, types::Kind::I32, 5)},
         {value_param(ir::default_output_param, types::Kind::I32)}
     ));
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     auto sink = ASSERT_NIL_P(s->node("sink"));
     ASSERT_TRUE(sink.refresh_inputs());
     ASSERT_FALSE(sink.refresh_inputs());
@@ -1516,7 +1384,7 @@ std::shared_ptr<State> new_string_input_state() {
         {var_param("tag", types::Kind::String, "v", "init"),
          value_param("plain", types::Kind::String, "cfg")}
     ));
-    return ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    return ASSERT_NIL_P(State::open(prog));
 }
 
 /// @brief string_input should return the referenced variable's latest value.
@@ -1565,7 +1433,7 @@ std::shared_ptr<State> new_numeric_input_state() {
         {var_param("gain", types::Kind::U8, "v", 5),
          value_param("offset", types::Kind::U8, 9)}
     ));
-    return ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    return ASSERT_NIL_P(State::open(prog));
 }
 
 /// @brief numeric_input should return the referenced variable's latest value.
@@ -1615,7 +1483,7 @@ std::shared_ptr<State> new_unit_input_state(
     span.type.elem->unit = from;
     span.type.unit = to;
     prog.nodes.push_back(make_node("c", "consumer", {span}));
-    return ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    return ASSERT_NIL_P(State::open(prog));
 }
 
 /// @brief numeric_input should convert the latest value to the unit of the input.
@@ -1851,7 +1719,7 @@ TEST(GatingTest, GatesAValueFedNodeOnAnEdgeIntoAnUndeclaredParam) {
         ir::Handle("trigger", ir::default_output_param),
         ir::Handle("target", ir::default_input_param)
     );
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     auto target = ASSERT_NIL_P(s->node("target"));
     ASSERT_FALSE(target.refresh_inputs())
         << "the gate has no data yet, so the node must not fire";
@@ -1884,7 +1752,7 @@ TEST(GatingTest, SkipsReferenceAndUnsourcedInputsWhenAbsorbing) {
         ir::Handle("ghost", ir::default_output_param),
         ir::Handle("reader", "gate")
     );
-    const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
+    const auto s = ASSERT_NIL_P(State::open(prog));
     const auto bind = ASSERT_NIL_P(s->node("bind"));
     auto reader = ASSERT_NIL_P(s->node("reader"));
     *bind.output(0) = x::telem::Series(std::vector<uint32_t>{9});
@@ -1908,15 +1776,12 @@ create_state_with_vars(const std::shared_ptr<stl::stateful::Variables> &vars) {
     ir.nodes.push_back(ir_node);
     ir.functions.push_back(fn);
 
-    const Config cfg{.ir = ir, .channels = {}};
     return ASSERT_NIL_P(
         State::open(
-            cfg,
-            std::make_shared<stl::channels::State>(),
+            ir,
             std::make_shared<stl::strings::State>(),
             std::make_shared<stl::series::State>(),
-            vars,
-            arc::runtime::errors::noop_handler
+            vars
         )
     );
 }

@@ -106,7 +106,7 @@ var _ = Describe("NewReference", func() {
 			},
 		}))
 		valve = enumeration.Enumeration{
-			Name: "Valve",
+			Name: "Vent",
 			Entries: []enumeration.Entry{
 				{Key: "closed", Value: 0, Name: "Closed"},
 				{Key: "open", Value: 1, Name: "Open"},
@@ -136,7 +136,7 @@ var _ = Describe("NewReference", func() {
 		})).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(
-				`entries.1: enumeration "Valve" has no entry "stuck": validation error`,
+				`entries.1: enumeration "Vent" has no entry "stuck": validation error`,
 			),
 		))
 	})

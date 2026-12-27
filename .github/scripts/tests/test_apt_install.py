@@ -7,19 +7,19 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+# cspell:words libasound libnss libsystemd ELIFECYCLE
+
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import LOGGED_SUDO, read_lines, stub_env, write_stubs
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / ".github" / "scripts" / "apt_install.sh"
 BOUND = "timeout -k 10 120"
-# The one file that still lets Playwright run apt with no time limit.
-UNBOUNDED = REPO / ".github" / "actions" / "setup-browsers" / "action.yaml"
 
 # Prints the status abbreviation stored in $STATUS_DIR/<package>, or fails as dpkg-query
 # does for a package it does not know.
@@ -27,12 +27,6 @@ DPKG_QUERY = """#!/usr/bin/env bash
 file="$STATUS_DIR/${@: -1}"
 [[ -f $file ]] || exit 1
 cat "$file"
-"""
-
-# Logs the command, then runs it.
-SUDO = """#!/usr/bin/env bash
-echo "$*" >> "$SUDO_LOG"
-exec "$@"
 """
 
 # Hangs for the first $STALLS calls that start with $STALL, or exits with $FAIL when the
@@ -88,7 +82,7 @@ class Harness:
             "apt-get": APT_GET,
             "dpkg-query": DPKG_QUERY,
             "playwright": PLAYWRIGHT,
-            "sudo": SUDO,
+            "sudo": LOGGED_SUDO,
             "timeout": TIMEOUT,
         }
         bin_dir = write_stubs(path / "bin", stubs)
@@ -139,9 +133,7 @@ class Harness:
 
     def sudo_calls(self) -> list[str]:
         """The calls of sudo, without the write of the apt config."""
-        if not self.sudo_log.exists():
-            return []
-        lines = self.sudo_log.read_text().splitlines()
+        lines = read_lines(self.sudo_log)
         return [line for line in lines if not line.startswith("tee ")]
 
 
@@ -327,8 +319,6 @@ class TestPlaywright:
         ]
         bounded = 0
         for file in files:
-            if file == UNBOUNDED:
-                continue
             lines = file.read_text().splitlines()
             code = " ".join(li for li in lines if not li.lstrip().startswith("#"))
             text = " ".join(code.replace("\\", " ").split())

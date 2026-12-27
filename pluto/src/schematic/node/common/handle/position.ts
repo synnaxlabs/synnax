@@ -10,7 +10,7 @@
 import type { location } from "@synnaxlabs/x";
 import { Position as RFPosition } from "@xyflow/react";
 
-export const ORIENTATION_RF_POSITIONS: Record<
+const ORIENTATION_RF_POSITIONS: Record<
   location.Outer,
   Record<location.Outer, RFPosition>
 > = {

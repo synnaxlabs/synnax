@@ -11,11 +11,7 @@
 
 package v0
 
-import (
-	"uuid"
-
-	"github.com/synnaxlabs/x/validate"
-)
+import "uuid"
 
 // Key is a unique identifier for a directory of Arcs.
 type Key = uuid.UUID
@@ -28,12 +24,4 @@ type Directory struct {
 	Name string `json:"name" msgpack:"name"`
 	// Parent is the directory that holds this directory. The root has none.
 	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (d Directory) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("name", d.Name)
-	return v.Error()
 }

@@ -96,6 +96,9 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
+// ScanTaskType is the type of the task that finds EtherCAT masters and slaves.
+const ScanTaskType = "ethercat_scan"
+
 // danglingSlaves clears each config reference to a slave that did not move into the
 // typed slave table, such as a dropped device.
 const danglingSlaves = "v63_ethercat_config_dangling_slaves"
@@ -127,6 +130,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Slaves) {
 		return nil, err
 	}
+	s.Masters.OnProjectSet(s.Slaves.FollowMaster)
 	slaves := slavesOf(s.Slaves)
 	if cfg.Legacy != nil {
 		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -142,6 +146,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
+			Points:          readPoints,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_read",
 			Rates:           readRates,
@@ -183,6 +188,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
+			Points:          writePoints,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_write",
 			Rates:           writeRates,
@@ -217,7 +223,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "ethercat_scan",
+			Type:            ScanTaskType,
 			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
