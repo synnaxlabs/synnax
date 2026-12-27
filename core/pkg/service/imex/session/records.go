@@ -41,7 +41,9 @@ type records struct {
 	byID map[resource.ID]record
 	// byPlace holds each record of types that a path may name.
 	byPlace map[place][]record
-	folders map[resource.ID]resource.Placed
+	// siblings holds each record of types in the project of the files.
+	siblings map[sibling]resource.ID
+	folders  map[resource.ID]resource.Placed
 	// listed are the types of folder that folders holds.
 	listed set.Set[resource.Type]
 }
@@ -65,6 +67,7 @@ func newRecords(
 		types:     make(map[resource.Type][]record),
 		byID:      make(map[resource.ID]record),
 		byPlace:   make(map[place][]record),
+		siblings:  make(map[sibling]resource.ID),
 		folders:   make(map[resource.ID]resource.Placed),
 		listed:    make(set.Set[resource.Type]),
 	}
@@ -87,6 +90,23 @@ type place struct {
 	typ     resource.Type
 	project resource.ID
 	path    string
+}
+
+// sibling is the name of a record of one type in a folder. The zero folder is the place
+// outside every folder.
+type sibling struct {
+	typ    resource.Type
+	folder resource.ID
+	name   string
+}
+
+// newSibling returns the sibling with name in folder. The path of a device holds no
+// folder, so every device is a sibling in the zero folder.
+func newSibling(t resource.Type, folder resource.ID, name string) sibling {
+	if isDevice(t) {
+		folder = resource.ID{}
+	}
+	return sibling{typ: t, folder: folder, name: name}
 }
 
 // folder returns the folder that holds the record, or the zero ID for none.
@@ -117,17 +137,11 @@ func (r *records) at(
 	folder resource.ID,
 	name string,
 ) (id resource.ID, ok bool, err error) {
-	all, err := r.of(t)
-	if err != nil {
+	if _, err = r.of(t); err != nil {
 		return resource.ID{}, false, err
 	}
-	for _, rec := range all {
-		if rec.Name == name && rec.project == r.project &&
-			(isDevice(t) || rec.folder() == folder) {
-			return rec.ID, true, nil
-		}
-	}
-	return resource.ID{}, false, nil
+	id, ok = r.siblings[newSibling(t, folder, name)]
+	return id, ok, nil
 }
 
 // named returns the records of type t that path names in a file of the project: each
@@ -342,6 +356,9 @@ func (r *records) of(t resource.Type) ([]record, error) {
 		}
 		all = append(all, rec)
 		r.byID[rec.ID] = rec
+		if rec.project == r.project {
+			r.siblings[newSibling(t, rec.folder(), rec.Name)] = rec.ID
+		}
 		if rec.readable {
 			at := place{typ: t, project: rec.project, path: rec.path()}
 			r.byPlace[at] = append(r.byPlace[at], rec)
