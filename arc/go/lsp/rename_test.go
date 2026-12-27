@@ -172,6 +172,23 @@ var _ = Describe("Rename", func() {
 			},
 		)
 
+		It("Should place an edit after a non-BMP character in UTF-16 units", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, docURI, `func test() {
+    x i32 := 42
+    /* 😀 */ y := x + 1
+}`)
+			result := MustSucceed(rename(ctx, 2, 18, "value"))
+			Expect(result.Changes[docURI]).To(ContainElement(protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: 2, Character: 18},
+					End:   protocol.Position{Line: 2, Character: 19},
+				},
+				NewText: "value",
+			}))
+		})
+
 		It("should rename function parameter", func(ctx SpecContext) {
 			content := `func multiply() {x f64, y f64} f64 {
     return x * y
@@ -637,6 +654,44 @@ func main() {
 				"from the path in a placeholder",
 				protocol.Position{Line: 3, Character: 27},
 			),
+		)
+
+		It(
+			"Should place a channel edit after a non-BMP character in UTF-16 units",
+			func(
+				ctx SpecContext,
+			) {
+				OpenArcDocument(server, ctx, docURI, `func test() {
+    /* 😀 */ x f32 := pt_01 + 1.0
+}`)
+				result := MustSucceed(rename(ctx, 1, 23, "pt_02"))
+				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 1, Character: 22},
+						End:   protocol.Position{Line: 1, Character: 27},
+					},
+					NewText: "pt_02",
+				}}))
+			},
+		)
+
+		It(
+			"Should prepare a quoted name after a non-BMP character in UTF-16 units",
+			func(
+				ctx SpecContext,
+			) {
+				OpenArcDocument(server, ctx, docURI, `func test() {
+    /* 😀 */ x f32 := 'stand.pt_01' + 1.0
+}`)
+				result := MustSucceed(prepareRename(ctx, 30))
+				Expect(result).To(Equal(&protocol.PrepareRenamePlaceholder{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 1, Character: 29},
+						End:   protocol.Position{Line: 1, Character: 34},
+					},
+					Placeholder: "pt_01",
+				}))
+			},
 		)
 
 		It(
