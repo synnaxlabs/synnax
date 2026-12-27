@@ -823,6 +823,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+suspendable
 svcarc
 svcauth
 svcchannel
