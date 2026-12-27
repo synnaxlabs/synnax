@@ -13,7 +13,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { http } from "@/http";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   describeNameOrder,
@@ -21,7 +20,7 @@ import {
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -389,16 +388,16 @@ describe("HTTP server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const name = token();
       const s = await create(name);
-      const types: resource.Type[] = ["http_server"];
-      const list = await subscribeSearch(client, { searchTerm: name, types });
-      await client.http.servers.dispatch(
-        s.key,
-        http.server.set({ path: ["name"], value: `${name} renamed` }),
+      await expectSearchRename(
+        client,
+        http.server.resourceID(s.key),
+        name,
+        async (to) =>
+          await client.http.servers.dispatch(
+            s.key,
+            http.server.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(http.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
     });
   });
 

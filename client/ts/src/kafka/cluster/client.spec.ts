@@ -13,14 +13,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { NotFoundError, ValidationError } from "@/index";
 import { kafka } from "@/kafka";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   expectClientCertificateSet,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -298,16 +297,16 @@ describe("Kafka cluster", async () => {
     it("should rename a cluster in a subscribed search", async () => {
       const name = token();
       const b = await create(name);
-      const types: resource.Type[] = ["kafka_cluster"];
-      const list = await subscribeSearch(client, { searchTerm: name, types });
-      await client.kafka.clusters.dispatch(
-        b.key,
-        kafka.cluster.set({ path: ["name"], value: `${name} renamed` }),
+      await expectSearchRename(
+        client,
+        kafka.cluster.resourceID(b.key),
+        name,
+        async (to) =>
+          await client.kafka.clusters.dispatch(
+            b.key,
+            kafka.cluster.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(kafka.cluster.resourceID(b.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
     });
   });
 

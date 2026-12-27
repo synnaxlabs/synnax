@@ -13,13 +13,12 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { can } from "@/can";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   describeNameOrder,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -345,17 +344,12 @@ describe("CAN bus", async () => {
     it("should rename a bus in a subscribed search", async () => {
       const token = `can${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["can_bus" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.can.buses.dispatch(
-        s.key,
-        can.bus.set({ path: ["name"], value: `${token} renamed` }),
-      );
-      const key = resource.idToString(can.bus.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(client, can.bus.resourceID(s.key), token, async (to) => {
+        await client.can.buses.dispatch(
+          s.key,
+          can.bus.set({ path: ["name"], value: to }),
+        );
+      });
     });
   });
 

@@ -12,7 +12,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import { rtsp } from "@/rtsp";
 import {
   createTestClient,
@@ -20,7 +19,7 @@ import {
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -426,16 +425,16 @@ describe("RTSP camera", async () => {
     it("should rename a camera in a subscribed search", async () => {
       const name = token();
       const c = await create(name);
-      const types: resource.Type[] = ["rtsp_camera"];
-      const list = await subscribeSearch(client, { searchTerm: name, types });
-      await client.rtsp.cameras.dispatch(
-        c.key,
-        rtsp.camera.set({ path: ["name"], value: `${name} renamed` }),
+      await expectSearchRename(
+        client,
+        rtsp.camera.resourceID(c.key),
+        name,
+        async (to) =>
+          await client.rtsp.cameras.dispatch(
+            c.key,
+            rtsp.camera.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(rtsp.camera.resourceID(c.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
     });
   });
 

@@ -13,14 +13,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { NotFoundError, ValidationError } from "@/index";
 import { mqtt } from "@/mqtt";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   expectClientCertificateSet,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -394,16 +393,16 @@ describe("MQTT broker", async () => {
     it("should rename a broker in a subscribed search", async () => {
       const name = token();
       const b = await create(name);
-      const types: resource.Type[] = ["mqtt_broker"];
-      const list = await subscribeSearch(client, { searchTerm: name, types });
-      await client.mqtt.brokers.dispatch(
-        b.key,
-        mqtt.broker.set({ path: ["name"], value: `${name} renamed` }),
+      await expectSearchRename(
+        client,
+        mqtt.broker.resourceID(b.key),
+        name,
+        async (to) =>
+          await client.mqtt.brokers.dispatch(
+            b.key,
+            mqtt.broker.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(mqtt.broker.resourceID(b.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
     });
   });
 
