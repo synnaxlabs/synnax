@@ -15,6 +15,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	stdpem "encoding/pem"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -160,6 +161,19 @@ var _ = Describe("Run", func() {
 		Expect(files(ctx, "main")).To(Equal(map[string]string{"channels.json": "[2]"}))
 	})
 
+	It("Should follow a branch back to an older commit", func(ctx SpecContext) {
+		older := repository.Commit(map[string]string{"channels.json": "{}"})
+		repository.Commit(map[string]string{"channels.json": "[1]"})
+		repository.Commit(map[string]string{"channels.json": "[2]"})
+		r := e.create(ctx, e.viaToken(ctx, repository.ServeHTTPS(nil)))
+		StartRun(e.svc.Run)
+		e.expectStatus(ctx, r.Key, "Fetched main")
+		repository.Git(nil, "update-ref", "refs/heads/main", older)
+		e.tick()
+		Eventually(remoteHead(ctx, "main")).Should(Equal(older))
+		Expect(files(ctx, "main")).To(Equal(map[string]string{"channels.json": "{}"}))
+	})
+
 	It("Should wait for the first commit of a repository", func(ctx SpecContext) {
 		r := e.create(ctx, e.viaToken(ctx, repository.ServeHTTPS(nil)))
 		StartRun(e.svc.Run)
@@ -173,11 +187,21 @@ var _ = Describe("Run", func() {
 
 	It("Should store a repository with many files in parts", func(ctx SpecContext) {
 		many := make(map[string]string)
+		var commit strings.Builder
+		commit.WriteString("commit refs/heads/main\n" +
+			"committer Ada <ada@example.com> 0 +0000\ndata 0\n")
 		for i := range 1200 {
-			name := "site/sensor_" + time.Duration(i).String() + "/channels.json"
+			name := fmt.Sprintf("site/sensor_%d/channels.json", i)
 			many[name] = name
+			fmt.Fprintf(
+				&commit,
+				"M 644 inline %s\ndata %d\n%s\n",
+				name,
+				len(name),
+				name,
+			)
 		}
-		repository.Commit(many)
+		repository.Git(strings.NewReader(commit.String()), "fast-import", "--quiet")
 		r := e.create(ctx, e.viaToken(ctx, repository.ServeHTTPS(nil)))
 		StartRun(e.svc.Run)
 		e.expectStatus(ctx, r.Key, "Fetched main")

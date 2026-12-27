@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
@@ -205,16 +204,10 @@ var _ = Describe("Writer", func() {
 			Entry("a client certificate with no key", "auth.client_certificate",
 				"certificate has no private key",
 				func(ctx context.Context, r *remote.Remote) {
-					c := certificate.Certificate{Variant: certificate.FileCertificate{
-						Base: certificate.Base{Name: "Fridge"},
-						Path: "/certs/client.pem",
-						Rack: 1,
-					}}
-					Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-						return e.certs.NewWriter(tx).Create(ctx, &c, nil)
-					})).To(Succeed())
+					trusted := e.trust(ctx, testutil.NewRepository().ServeHTTPS(nil)).
+						ServerTrust.Variant.(tls.CertificateAuthorityServerTrust)
 					t := systemRoots
-					t.ClientCertificate = new(c.Base().Key)
+					t.ClientCertificate = &trusted.Certificate
 					auth := r.Auth.Variant.(remote.TokenAuth)
 					auth.TLS = t
 					r.Auth.Variant = auth
