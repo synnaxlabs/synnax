@@ -524,7 +524,7 @@ func (s *Service) retrieve(
 // of snap can see, in unit (channel.Retrieve.InUnit), or in every unit when unit is
 // nil.
 func (s *Service) visible(snap bind.Snapshot, unit *project.Key) channel.Retrieve {
-	r := s.internal.NewRetrieve().AllowFolders(snap.Allowed)
+	r := s.internal.NewRetrieve().Allow(snap.Allowed)
 	if unit != nil {
 		r = r.InUnit(*unit)
 	}

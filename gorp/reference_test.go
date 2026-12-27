@@ -1317,6 +1317,50 @@ var _ = Describe("Reference", func() {
 		)
 	})
 
+	Describe("DB.Uses", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should list the records that use a target", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			createLabels(ctx, "l1", "l2")
+			Expect(createDevice(ctx, &refDevice{
+				Key:    "a",
+				Rack:   1,
+				Labels: []string{"l1"},
+			})).To(Succeed())
+			Expect(db.Uses(ctx, db, gorp.Target{Table: "label", Key: "l1"})).
+				To(Equal([]gorp.Target{{Table: "device", Key: "a"}}))
+			Expect(db.Uses(ctx, db, gorp.Target{Table: "label", Key: "l2"})).
+				To(BeEmpty())
+		})
+
+		It("Should leave out the records placed in the target", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			Expect(createDevice(ctx, &refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(db.Uses(ctx, db, gorp.Target{Table: "rack", Key: "1"})).
+				To(BeEmpty())
+		})
+
+		It("Should see writes staged in the same transaction", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			createLabels(ctx, "l1")
+			tx := DeferClose(db.OpenTx())
+			Expect(devices.NewCreate().
+				Entry(&refDevice{Key: "a", Rack: 1, Labels: []string{"l1"}}).
+				Exec(ctx, tx)).To(Succeed())
+			label := gorp.Target{Table: "label", Key: "l1"}
+			Expect(db.Uses(ctx, tx, label)).
+				To(Equal([]gorp.Target{{Table: "device", Key: "a"}}))
+			Expect(db.Uses(ctx, db, label)).To(BeEmpty())
+		})
+
+		It("Should return none for a table that no reference points at", func(
+			ctx SpecContext,
+		) {
+			Expect(db.Uses(ctx, db, gorp.Target{Table: "none", Key: "a"})).To(BeEmpty())
+		})
+	})
+
 	Describe("PlacedIn", func() {
 		BeforeEach(func(ctx SpecContext) { open(ctx) })
 

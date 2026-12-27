@@ -708,6 +708,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// The calculation graph changes data types on a goroutine of its own from the time
 	// it opens, which is before the line plot service opens.
 	var linePlots linePlotHandoff
+	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
@@ -739,6 +740,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
+		},
+		DeviceChannels: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			devices []resource.ID,
+		) (channel.Keys, error) {
+			return taskConfigs.DeviceChannels(ctx, cfg.Distribution.DB, snap, devices)
 		},
 	}); !ok(err, l.Channel) {
 		return nil, err
@@ -1624,8 +1632,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
 		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
 	)
-	taskConfigs, err := taskconfig.NewRegistry(configStores...)
-	if !ok(err, nil) {
+	if taskConfigs, err = taskconfig.NewRegistry(configStores...); !ok(err, nil) {
 		return nil, err
 	}
 	l.TaskPoints = taskConfigs.Points
