@@ -19,6 +19,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -38,7 +39,7 @@ import (
 )
 
 // copyTypes are the types of the records of a project that a copy holds. A file of a
-// type names no record of a type after it.
+// type names no record of a type after it. A schematic can name another one.
 var copyTypes = []resource.Type{
 	resource.TypeColor,
 	resource.TypeEnumeration,
@@ -46,24 +47,20 @@ var copyTypes = []resource.Type{
 	resource.TypeICD,
 	resource.TypeLineplot,
 	resource.TypeLog,
-	resource.TypeSchematic,
 	resource.TypeTable,
 	resource.TypeVideo,
+	resource.TypeSchematic,
 	resource.TypeTask,
 	resource.TypeArc,
 	resource.TypePanel,
 }
 
 // carriedTypes are the types of the global records that a copy of a project holds when
-// a file of the copy names them. A file of a type names no record of a type after it.
-var carriedTypes = []resource.Type{
-	resource.TypeColor,
-	resource.TypeEnumeration,
-	resource.TypeSchematicSymbol,
-	resource.TypeICD,
-	resource.TypeTask,
-	resource.TypeArc,
-}
+// a file of the copy names them, in the order of copyTypes. No file names a panel.
+var carriedTypes = slices.DeleteFunc(
+	slices.Clone(copyTypes),
+	func(t resource.Type) bool { return t == resource.TypePanel },
+)
 
 // CopierConfig is the configuration for creating a Copier.
 type CopierConfig struct {
@@ -139,11 +136,12 @@ func NewCopier(cfgs ...CopierConfig) (*Copier, error) {
 
 // Export returns the files of a copy of the project with key as snap holds it, sorted
 // by path, and the records and folders that they show. The files are those of a tree
-// with that project and each global color, enumeration, custom symbol, ICD, task, and
-// Arc that they name. An Arc also names each module that its text imports. No link of a
-// file names a record that readable refuses, but Export also writes the records of the
-// project that readable refuses, so the caller checks each record that Export returns.
-// It returns query.ErrNotFound when the project does not exist.
+// with that project and each global record that they name. An Arc also names each
+// module
+// that its text imports. No link of a file names a record that readable refuses, but
+// Export also writes the records of the project that readable refuses, so the caller
+// checks each record that Export returns. It returns query.ErrNotFound when the project
+// does not exist.
 func (c *Copier) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -177,7 +175,7 @@ func (c *Copier) Export(
 	// A file of a type adds the records that it names to global.only, so the types that
 	// name others come first.
 	for _, typ := range slices.Backward(carriedTypes) {
-		carried, err := global.Files(typ)
+		carried, err := global.closure(typ)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -200,6 +198,27 @@ func (c *Copier) Export(
 	return files, slices.SortedFunc(maps.Keys(shown), func(a, b resource.ID) int {
 		return cmp.Compare(a.String(), b.String())
 	}), nil
+}
+
+// closure returns the files of the records of type typ in t.only, and of each record of
+// typ that such a file names, such as the page of a schematic.
+func (t *Tree) closure(typ resource.Type) ([]TreeFile, error) {
+	for {
+		before := t.countOnly(typ)
+		if before == 0 {
+			return nil, nil
+		}
+		files, err := t.Files(typ)
+		if err != nil || t.countOnly(typ) == before {
+			return files, err
+		}
+	}
+}
+
+func (t *Tree) countOnly(typ resource.Type) int {
+	return lo.CountBy(slices.Collect(maps.Keys(t.only)), func(id resource.ID) bool {
+		return id.Type == typ
+	})
 }
 
 // nameModules adds to named each module that an Arc of files or of named imports and
@@ -559,14 +578,23 @@ func (w *copyWriter) checkChannels(recs []fileRecord) error {
 	return w.imp.Err()
 }
 
-// create makes the records of recs of type t, and the folders that hold them.
+// create makes the records of recs of type t, and the folders that hold them. It writes
+// a record that names another one of its type again once each of them is there, since
+// two schematics can open each other.
 func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
-	var wrong []error
+	type half struct {
+		rec fileRecord
+		id  resource.ID
+	}
+	var (
+		wrong  []error
+		halves []half
+	)
 	for _, rec := range recs {
 		if rec.typ != t {
 			continue
 		}
-		id, err := w.createOne(rec)
+		id, whole, err := w.createOne(rec)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return rec.at(err)
 		}
@@ -577,37 +605,44 @@ func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
 		w.made.Add(id)
 		w.recs.match(rec.path(), id, w.out.Project.ResourceID())
 		w.out.Records = append(w.out.Records, id)
+		if !whole {
+			halves = append(halves, half{rec: rec, id: id})
+		}
 	}
-	return errors.Join(wrong...)
+	if len(wrong) > 0 || len(halves) == 0 {
+		return errors.Join(wrong...)
+	}
+	made := newRecords(
+		w.ctx, w.tx, w.cfg.Resource, w.readable, w.out.Project.ResourceID(),
+	)
+	for _, h := range halves {
+		stored, _, err := made.get(h.id)
+		if err != nil {
+			return err
+		}
+		if err = w.complete(h.rec, stored.Resource); err != nil {
+			return h.rec.at(err)
+		}
+	}
+	return nil
 }
 
-func (w *copyWriter) createOne(rec fileRecord) (resource.ID, error) {
-	format, err := w.cfg.ImEx.Format(rec.env)
-	if err != nil {
-		return resource.ID{}, err
-	}
-	env, err := openFile(rec.env, format, rec.beside)
-	if err != nil {
-		return resource.ID{}, err
-	}
-	if env, err = resolveLinks(env, recordLinks(format), w.recs, func(
-		l imex.Link,
-		at []string,
-		name imex.Name,
-	) bool {
-		if slices.Contains(carriedTypes, l.Type) {
+// createOne makes the record of rec. whole is false when the record is without a link
+// to
+// another one of its type.
+func (w *copyWriter) createOne(rec fileRecord) (id resource.ID, whole bool, err error) {
+	whole = true
+	env, format, unmatched, err := w.resolve(rec, func(l imex.Link) bool {
+		if l.Type != rec.typ {
 			return false
 		}
-		w.out.Unmatched = append(w.out.Unmatched, Unmatched{
-			File: rec.file,
-			Path: slices.Concat(rec.entry, at),
-			Type: l.Type,
-			Name: name.Text,
-		})
+		whole = false
 		return true
-	}); err != nil {
-		return resource.ID{}, err
+	})
+	if err != nil {
+		return resource.ID{}, false, err
 	}
+	w.out.Unmatched = append(w.out.Unmatched, unmatched...)
 	switch rec.typ {
 	case resource.TypeArc:
 		env, err = w.withoutTask(rec, env)
@@ -616,16 +651,78 @@ func (w *copyWriter) createOne(rec fileRecord) (resource.ID, error) {
 	default:
 	}
 	if err != nil {
-		return resource.ID{}, err
+		return resource.ID{}, false, err
 	}
+	id, err = w.write(rec, env, nil)
+	return id, whole, err
+}
+
+// complete writes rec to stored, the record that createOne made for it, with its links
+// to the other records of its type.
+func (w *copyWriter) complete(rec fileRecord, stored resource.Resource) error {
+	env, _, _, err := w.resolve(rec, func(imex.Link) bool { return false })
+	if err != nil {
+		return err
+	}
+	// The record has another name than its file when a global one held its name.
+	env.Name = stored.Name
+	_, err = w.write(rec, env, &stored.ID)
+	return err
+}
+
+// resolve returns the file of rec with the key of each record that it names, and its
+// format. It leaves out each link that names no record and that later accepts, and each
+// link to a record that no copy brings, which it returns.
+func (w *copyWriter) resolve(
+	rec fileRecord,
+	later func(l imex.Link) bool,
+) (imex.Envelope, imex.Format, []Unmatched, error) {
+	format, err := w.cfg.ImEx.Format(rec.env)
+	if err != nil {
+		return imex.Envelope{}, imex.Format{}, nil, err
+	}
+	env, err := openFile(rec.env, format, rec.beside)
+	if err != nil {
+		return imex.Envelope{}, imex.Format{}, nil, err
+	}
+	var unmatched []Unmatched
+	env, err = resolveLinks(env, recordLinks(format), w.recs, func(
+		l imex.Link,
+		at []string,
+		name imex.Name,
+	) bool {
+		// A new record of the project names no project, so it cannot keep a link that a
+		// global record has to a record of a project.
+		if name.Project == "" && slices.Contains(carriedTypes, l.Type) {
+			return later(l)
+		}
+		unmatched = append(unmatched, Unmatched{
+			File: rec.file,
+			Path: slices.Concat(rec.entry, at),
+			Type: l.Type,
+			Name: name.Text,
+		})
+		return true
+	})
+	return env, format, unmatched, err
+}
+
+// write writes env, the file of rec with its links resolved, to the record at, or to a
+// new one when at is nil. It returns the record.
+func (w *copyWriter) write(
+	rec fileRecord,
+	env imex.Envelope,
+	at *resource.ID,
+) (resource.ID, error) {
 	opts := imex.ImportOptions{
 		Parent:        w.out.Project.ResourceID(),
 		Tree:          true,
 		RenameIfTaken: true,
+		Record:        at,
 		Retrievable:   w.readable,
 		Allows:        w.opts.Allows,
 	}
-	if err = w.place(rec, &opts); err != nil {
+	if err := w.place(rec, &opts); err != nil {
 		return resource.ID{}, err
 	}
 	write, err := w.imp.Decode(env, rec.file)

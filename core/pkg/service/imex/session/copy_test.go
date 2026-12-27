@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -240,6 +241,50 @@ var _ = Describe("Copier", func() {
 		return p
 	}
 
+	// createPages makes two schematics in owner that open each other, and returns the
+	// first one.
+	createPages := func(
+		ctx SpecContext, on core, owner *project.Key,
+	) schematic.Schematic {
+		GinkgoHelper()
+		pair := []schematic.Schematic{
+			{Key: uuid.New(), Name: "Overview", Project: owner},
+			{Key: uuid.New(), Name: "Detail", Project: owner},
+		}
+		on.write(ctx, func(tx gorp.Tx) error {
+			for i := range pair {
+				ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+				ref.Page = schematic.Page{
+					Type: schematic.PageTypeSchematic, Key: pair[1-i].Key.String(),
+				}
+				pair[i].Nodes = []schematic.Node{{
+					Key: "page", Config: schematic.NodeConfig{Variant: ref},
+				}}
+				err := on.Schematic.NewWriter(tx).Create(ctx, &pair[i])
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		return pair[0]
+	}
+	// createPanel makes a panel in owner with a tab for each of shown.
+	createPanel := func(ctx SpecContext, owner project.Key, shown ...resource.ID) {
+		GinkgoHelper()
+		tabs := make([]panel.Tab, len(shown))
+		for i, id := range shown {
+			tabs[i].Variant = panel.ResourceTab{Key: uuid.New(), Resource: id}
+		}
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.Panel.NewWriter(tx).Create(ctx, &panel.Panel{
+				Name:    "Operations",
+				Project: &owner,
+				Root:    panel.Node{Variant: panel.LeafNode{Tabs: tabs}},
+			})
+		})
+	}
+
 	Describe("NewCopier", func() {
 		It("Should name each missing service", func() {
 			Expect(session.NewCopier()).Error().To(SatisfyAll(
@@ -356,6 +401,32 @@ var _ = Describe("Copier", func() {
 			},
 		)
 
+		It("Should hold a global view that a panel shows, and each page that it opens",
+			func(ctx SpecContext) {
+				p := c.createProject(ctx, "Stand 3")
+				overview := createPages(ctx, c, nil)
+				shown := defaults.Fill(log.Log{Name: "Pressures"})
+				c.write(ctx, func(tx gorp.Tx) error {
+					w := c.Log.NewWriter(tx)
+					if err := w.Create(ctx, &shown); err != nil {
+						return err
+					}
+					return w.Create(ctx, new(defaults.Fill(log.Log{Name: "Unused"})))
+				})
+				createPanel(ctx, p.Key, overview.ResourceID(), shown.ResourceID())
+				Expect(slices.Sorted(maps.Keys(export(ctx, c, p.Key)))).To(Equal(
+					[]string{
+						"logs/pressures.json",
+						"projects/stand 3/panels/operations.json",
+						"projects/stand 3/project.json",
+						"schematics/detail.json",
+						"schematics/overview.json",
+						"synnax.json",
+					},
+				))
+			},
+		)
+
 		It("Should return not found for a project that does not exist", func(
 			ctx SpecContext,
 		) {
@@ -467,6 +538,78 @@ var _ = Describe("Copier", func() {
 			Entry("this Core", true),
 			Entry("the Core of the files", false),
 		)
+
+		It("Should make two schematics that open each other", func(ctx SpecContext) {
+			p := c.createProject(ctx, "Stand 3")
+			createPages(ctx, c, &p.Key)
+			files := export(ctx, c, p.Key)
+			next := openCore(ctx)
+			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
+			Expect(made.Records).To(HaveLen(2))
+			Expect(made.Unmatched).To(BeEmpty())
+			Expect(export(ctx, next, made.Project.Key)).To(Equal(files))
+		})
+
+		It("Should link the schematics of a copy that get a free name", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			createPages(ctx, c, &p.Key)
+			files := export(ctx, c, p.Key)
+			next := openCore(ctx)
+			createPages(ctx, next, nil)
+			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
+			out := export(ctx, next, made.Project.Key)
+			Expect(out["projects/stand 3/schematics/overview (1).json"]).
+				To(ContainSubstring(`"key":"Detail (1)"`))
+			Expect(out["projects/stand 3/schematics/detail (1).json"]).
+				To(ContainSubstring(`"key":"Overview (1)"`))
+		})
+
+		It("Should make each global view a record of the new project", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			createPanel(ctx, p.Key, createPages(ctx, c, nil).ResourceID())
+			next := openCore(ctx)
+			made := MustSucceed(create(
+				ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+			))
+			out := export(ctx, next, made.Project.Key)
+			Expect(out).To(SatisfyAll(
+				HaveKey("projects/stand 3/schematics/overview.json"),
+				HaveKey("projects/stand 3/schematics/detail.json"),
+				HaveKeyWithValue(
+					"projects/stand 3/panels/operations.json",
+					ContainSubstring(
+						`"resource":{"type":"schematic","key":"Overview"}`,
+					),
+				),
+			))
+		})
+
+		It("Should leave out the page of a global schematic that is in a project", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			overview := createPages(ctx, c, &p.Key)
+			c.write(ctx, func(tx gorp.Tx) error {
+				// A schematic keeps its pages when it leaves its project.
+				_, err := c.Schematic.NewWriter(tx).Apply(ctx, overview.Key,
+					schematic.NewRemoveAction(schematic.RemovePayload{Key: "project"}))
+				return err
+			})
+			made := MustSucceed(create(
+				ctx, openCore(ctx), export(ctx, c, p.Key), session.CopyOptions{},
+			))
+			Expect(made.Records).To(HaveLen(2))
+			Expect(made.Unmatched).To(Equal([]session.Unmatched{{
+				File: "schematics/overview.json",
+				Path: []string{"nodes", "0", "config", "page"},
+				Type: resource.TypeSchematic,
+				Name: "Detail",
+			}}))
+		})
 
 		It("Should give a folder and a record a free name when a global one holds it, "+
 			"and keep each link",
@@ -835,17 +978,25 @@ var _ = Describe("Copier", func() {
 				red := c.createColor(ctx, "Alarm red", nil, nil)
 				bench := createPlot(ctx, "Bench", lab.Key, nil, red.Key)
 				key := uuid.New()
+				view := panel.Panel{
+					Name:    "Operations",
+					Project: &lab.Key,
+					Root: panel.Node{Variant: panel.LeafNode{Tabs: []panel.Tab{
+						{Variant: panel.ResourceTab{
+							Key: key, Resource: bench.ResourceID(),
+						}},
+						{Variant: panel.ViewTab{Key: uuid.New(), Type: "docs"}},
+					}}},
+				}
 				c.write(ctx, func(tx gorp.Tx) error {
-					return c.Panel.NewWriter(tx).Create(ctx, &panel.Panel{
-						Name:    "Operations",
-						Project: &p.Key,
-						Root: panel.Node{Variant: panel.LeafNode{Tabs: []panel.Tab{
-							{Variant: panel.ResourceTab{
-								Key: key, Resource: bench.ResourceID(),
-							}},
-							{Variant: panel.ViewTab{Key: uuid.New(), Type: "docs"}},
-						}}},
-					})
+					w := c.Panel.NewWriter(tx)
+					if err := w.Create(ctx, &view); err != nil {
+						return err
+					}
+					// A panel keeps its tabs when it moves into another project.
+					return w.Apply(ctx, view.Key, panel.NewSetAction(panel.SetPayload{
+						Path: []string{"project"}, Value: p.Key,
+					}))
 				})
 				files, _ := MustSucceed2(copierOf(c).Export(ctx, c.db, p.Key, nil))
 				Expect(files).To(ContainElement(SatisfyAll(

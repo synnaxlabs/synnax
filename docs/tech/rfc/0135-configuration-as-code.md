@@ -483,15 +483,14 @@ confirms or changes it before the copy applies. Racks, hardware facts, and secre
 never travel. The copy binds secrets and certificates by name. The plan lists each link
 with no match on the target, such as a secret or a global channel.
 
-A copy carries each global record that its files name, of these types: custom symbol,
-named color, enumeration, ICD, task, and Arc. It also carries each Arc module that the
-text of its Arcs imports, since that text would not compile without it. A copy of a
-whole tree keeps the tier of each one. A copy of one project makes each one a record of
-the new project, so it needs no global access. On the target, a missing one is created.
-One at the same path with other contents keeps the target's version by default, and the
-plan offers the copied one with its uses. This departs from RFC 0114's rule that a
-schematic import carries no symbols, because a copied view with missing symbols is
-broken.
+A copy carries each global record that its files name, such as a named color, a custom
+symbol, or a view that a panel shows. It also carries each Arc module that the text of
+its Arcs imports, since that text would not compile without it. A copy of a whole tree
+keeps the tier of each one. A copy of one project makes each one a record of the new
+project, so it needs no global access. On the target, a missing one is created. One at
+the same path with other contents keeps the target's version by default, and the plan
+offers the copied one with its uses. This departs from RFC 0114's rule that a schematic
+import carries no symbols, because a copied view with missing symbols is broken.
 
 A copied Arc is not deployed, and the import lists each one that was. A copied task
 keeps its auto start, so a stand that moves to a new Core comes back after a restart.

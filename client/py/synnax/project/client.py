@@ -163,8 +163,7 @@ class Client:
         """Exports a project as a zip archive, streaming it into dest.
 
         The archive has one file per record, in a folder per type. It also holds each
-        global color, enumeration, custom symbol, ICD, task, and Arc that the project
-        uses.
+        global item that the project uses.
 
         :param key: The key of the project to export.
         :param dest: The path to write the archive to. It must have a ``.zip``
