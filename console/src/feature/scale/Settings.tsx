@@ -13,7 +13,6 @@ import { scale } from "@synnaxlabs/client";
 import { Caret } from "@synnaxlabs/lyra/caret";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -196,8 +195,8 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
 const menu = Component.renderProp(SettingsMenu);
 
 /**
- * Every scale, by name, with its units and its sensor. A click shows its fields under it
- * to edit in place.
+ * Every scale, by name, with its units and its sensor. A click shows its fields under
+ * it to edit in place.
  */
 export const Settings = (): ReactElement => {
   const list = Flux.useList((client) => client.scales, {
