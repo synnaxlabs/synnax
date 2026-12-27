@@ -18,10 +18,12 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -58,11 +60,17 @@ type storeSpec struct {
 	disk   *fault.FS
 	gates  *Interceptor
 	clock  *timetestutil.Clock
-	opened map[string]*writer.Writer
-	// silent holds the writers that stream nothing.
-	silent set.Set[string]
+	opened map[string]*specWriter
 	// streamed holds where each write that went to the relay lies.
 	streamed map[channel.Key][]place
+}
+
+// specWriter is a writer that a storeSpec opened.
+type specWriter struct {
+	*writer.Writer
+	cfg writer.Config
+	// doomed is true when the close of the writer fails.
+	doomed bool
 }
 
 // place is where the samples of a write of a writer lie on a clock.
@@ -77,12 +85,11 @@ func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
 	s := &storeSpec{
 		disk:     MustSucceed(fault.New(fault.Config{})),
 		clock:    timetestutil.NewClock(time.Unix(0, 0)),
-		opened:   make(map[string]*writer.Writer),
-		silent:   make(set.Set[string]),
+		opened:   make(map[string]*specWriter),
 		streamed: make(map[channel.Key][]place),
 	}
 	s.gates = Intercept(s.disk)
-	s.db = openEndGateDB(ctx, s.gates, s.clock, opts...)
+	s.db = openClockedDB(ctx, s.gates, s.clock, opts...)
 	Expect(s.db.CreateChannel(
 		ctx,
 		storedChannel(keyA),
@@ -97,13 +104,36 @@ func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
 func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer {
 	GinkgoHelper()
 	name := cfg.ControlSubject.Name
-	w := MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), cfg))
-	DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-	s.opened[name] = w
-	if cfg.Mode == writer.ModePersistOnly {
-		s.silent.Add(name)
+	w := &specWriter{
+		Writer: MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), cfg)),
+		cfg:    cfg,
 	}
-	return w
+	DeferCleanup(func() {
+		if !w.doomed {
+			Expect(within("the close of "+name, w.Close)).To(Succeed())
+		}
+	})
+	s.opened[name] = w
+	return w.Writer
+}
+
+func (s *storeSpec) close(name string) error {
+	GinkgoHelper()
+	return within("the close of "+name, s.opened[name].Close)
+}
+
+func (s *storeSpec) commit(name string) (end telem.TimeStamp, ok bool, err error) {
+	GinkgoHelper()
+	err = within("the commit of "+name, func() (err error) {
+		end, ok, err = s.opened[name].Commit()
+		return err
+	})
+	return end, ok, err
+}
+
+// segmentSync matches each sync of a segment file.
+func segmentSync(c *Call) bool {
+	return c.Op == OpSync && path.Ext(c.Path) == ".seg"
 }
 
 // samples returns the channels of ts that store samples and the time of each write to
@@ -153,20 +183,48 @@ func (s *storeSpec) visible(ctx context.Context) []string {
 	return samples(ctx, s.db.DB)
 }
 
-// durable returns the samples that a restart after a crash at this point reads.
-func (s *storeSpec) durable(ctx context.Context) []string {
+// durable returns the samples that a restart after a crash at this point reads, when
+// the disk keeps the synced bytes alone.
+func (s *storeSpec) durable(ctx context.Context) (held []string) {
 	GinkgoHelper()
+	s.restart(ctx, 0, func(ts *cesium.DB) {
+		GinkgoHelper()
+		held = samples(ctx, ts)
+	})
+	return held
+}
+
+// afterCrash calls check with a DB that restarts after a crash at this point, when the
+// disk keeps the synced bytes alone, and when it keeps every written byte. The second
+// one still holds the samples that a failed sync lost, which must not come back.
+func (s *storeSpec) afterCrash(ctx context.Context, check func(*cesium.DB)) {
+	GinkgoHelper()
+	s.restart(ctx, 0, check)
+	s.restart(ctx, 1, check)
+}
+
+// restart calls use with a DB on what a crash at this point leaves, with the share kept
+// of the changes that no sync covers.
+func (s *storeSpec) restart(
+	ctx context.Context,
+	kept float64,
+	use func(*cesium.DB),
+) {
+	GinkgoHelper()
+	By(fmt.Sprintf("Restarting with %v of the changes that no sync covers", kept))
 	probe := MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(MustSucceed(s.disk.Crash(fault.CrashConfig{}))),
+		cesium.WithFS(MustSucceed(s.disk.Crash(
+			fault.CrashConfig{DataSurvivalRate: kept, EntrySurvivalRate: kept},
+		))),
 		cesium.WithIdentity(s.db.Identity().DB),
 		cesium.WithLogFileSize(logFileSize),
 	))
 	defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 	stop := StartRun(probe.Run)
 	defer stop()
-	return samples(ctx, probe)
+	use(probe)
 }
 
 // storeStep is a call that a named writer makes, and what the store holds after it.
@@ -174,12 +232,21 @@ type storeStep struct {
 	text string
 	call func(context.Context, *storeSpec)
 	held []string
+	// synced is what a restart after a crash reads after the step. It is nil when the
+	// step does not check it.
+	synced []string
 }
 
 // holds returns s with the samples of the store after it, in the form of the function
-// samples. A step without them changes no sample.
+// samples. A step without holds changes no sample, and holds() is an empty store.
 func (s storeStep) holds(samples ...string) storeStep {
-	s.held = samples
+	s.held = append([]string{}, samples...)
+	return s
+}
+
+// syncs returns s with the samples that a restart after a crash at its end reads.
+func (s storeStep) syncs(samples ...string) storeStep {
+	s.synced = append([]string{}, samples...)
 	return s
 }
 
@@ -198,6 +265,12 @@ func (s *storeSpec) play(
 			held = step.held
 		}
 		Expect(read(ctx)).To(Equal(held))
+		if step.synced != nil {
+			s.afterCrash(ctx, func(ts *cesium.DB) {
+				GinkgoHelper()
+				Expect(samples(ctx, ts)).To(Equal(step.synced), "after a crash")
+			})
+		}
 		Expect(s.db.writes.Outlet()).ToNot(Receive(), "a frame that no write sent")
 	}
 }
@@ -243,6 +316,13 @@ func autoCommits(cfg writer.Config, interval telem.TimeSpan) writer.Config {
 	return cfg
 }
 
+// autoHourly returns cfg for a writer that commits each write and syncs its commits
+// every hour, so a spec sees no sync of them.
+func autoHourly(cfg writer.Config) writer.Config { return autoCommits(cfg, telem.Hour) }
+
+// eio matches the error of a sync that whileSyncsFail fails.
+var eio = MatchError(syscall.EIO)
+
 func openStep(cfg writer.Config) storeStep {
 	return storeStep{
 		text: "open " + cfg.ControlSubject.Name,
@@ -259,8 +339,69 @@ func closeStep(name string) storeStep {
 		s *storeSpec,
 	) {
 		GinkgoHelper()
-		Expect(s.opened[name].Close()).To(Succeed())
+		Expect(s.close(name)).To(Succeed())
 	}}
+}
+
+// failedCommit commits, and expects err.
+func failedCommit(name string, err types.GomegaMatcher) storeStep {
+	return storeStep{text: "commit " + name, call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		Expect(s.commit(name)).Error().To(err)
+	}}
+}
+
+// laterFailedCommit commits until a sync in the background fails, whose error err the
+// next commit returns.
+func laterFailedCommit(name string, err types.GomegaMatcher) storeStep {
+	return storeStep{text: "commit " + name + " until it fails", call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		var got error
+		Eventually(func() bool {
+			_, _, got = s.commit(name)
+			return got != nil
+		}, callLimit).Should(BeTrue())
+		Expect(got).To(err)
+	}}
+}
+
+// failedClose closes a writer, and expects err.
+func failedClose(name string, err types.GomegaMatcher) storeStep {
+	return storeStep{text: "close " + name, call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		s.opened[name].doomed = true
+		Expect(s.close(name)).To(err)
+	}}
+}
+
+// whileSyncsFail makes each of steps while each sync of a segment file fails with EIO.
+// At least one of them has to meet such a sync. It reads no store between them, so
+// holds and syncs go on the step that it returns.
+func whileSyncsFail(steps ...storeStep) storeStep {
+	texts := lo.Map(steps, func(s storeStep, _ int) string { return s.text })
+	return storeStep{
+		text: strings.Join(texts, ", ") + ", while syncs fail",
+		call: func(ctx context.Context, s *storeSpec) {
+			GinkgoHelper()
+			rule := s.gates.Add(
+				segmentSync,
+				func(*Call, func() error) error { return syscall.EIO },
+			)
+			for _, step := range steps {
+				step.call(ctx, s)
+			}
+			rule.Stop()
+		},
+	}
 }
 
 // setStep sets the authority on each of keys, or on every channel with no key.
@@ -280,12 +421,29 @@ func writeStep(name string, t telem.TimeStamp, keys ...channel.Key) storeStep {
 }
 
 // refusedStep writes the pair of t to each of keys, and expects the writer to lack
-// control of refused alone. The one frame that the write sends holds the others.
+// control of refused alone.
 func refusedStep(
 	name string,
 	t telem.TimeStamp,
 	refused channel.Keys,
 	keys ...channel.Key,
+) storeStep {
+	return refusedSpan(name, refused, keys, t)
+}
+
+// spanStep writes the pairs of times to each of keys in one frame, and expects all of
+// them to land.
+func spanStep(name string, keys channel.Keys, times ...telem.TimeStamp) storeStep {
+	return refusedSpan(name, nil, keys, times...)
+}
+
+// refusedSpan writes the pairs of times to each of keys in one frame, and expects the
+// writer to lack control of refused alone. The one frame that the write sends holds the
+// others.
+func refusedSpan(
+	name string,
+	refused, keys channel.Keys,
+	times ...telem.TimeStamp,
 ) storeStep {
 	return storeStep{
 		text: "write " + name,
@@ -293,22 +451,26 @@ func refusedStep(
 			GinkgoHelper()
 			w := s.opened[name]
 			stored := lo.Without(keys, keyV)
-			fr := pairs(w, stored, t)
+			fr := pairs(w.Writer, stored, times...)
 			if slices.Contains(keys, keyV) {
-				fr = fr.Append(keyV, telem.NewSeriesV(int64(t)))
+				fr = fr.Append(keyV, telem.NewSeriesV(int64(times[0])))
 			}
 			Expect(w.Write(fr)).To(Equal(len(refused) == 0))
-			if s.silent.Contains(name) {
+			if w.cfg.Mode == writer.ModePersistOnly {
 				return
 			}
 			var res relay.Response
 			Expect(s.db.writes.Outlet()).To(Receive(&res))
 			landed := lo.Without(keys, refused...)
+			if w.cfg.TimeOf != 0 {
+				s.expectTimed(name, res.Frame, landed, times)
+				return
+			}
 			Expect(res.Frame.KeysSlice()).To(ConsistOf(
-				slices.Concat(landed, clocksOf(w, lo.Without(landed, keyV))),
+				slices.Concat(landed, clocksOf(w.Writer, lo.Without(landed, keyV))),
 			))
 			for _, key := range lo.Without(landed, keyV) {
-				s.expectPlaced(name, res.Frame, key, 10*t, 10*t+1)
+				s.expectPlaced(name, res.Frame, key, pairSeconds(times...)...)
 			}
 		},
 	}
@@ -339,12 +501,115 @@ func (s *storeSpec) expectPlaced(
 		if p.clock != q.clock {
 			Expect(p.bounds.Lower.DomainIndex()).
 				ToNot(Equal(q.bounds.Lower.DomainIndex()), "%v and %v", p, q)
-			continue
 		}
-		Expect(p.bounds.Lower < q.bounds.Upper && q.bounds.Lower < p.bounds.Upper).
+	}
+	s.notePlace(key, p)
+}
+
+// notePlace notes that a write streamed samples of key at p, and expects no earlier one
+// to lie there.
+func (s *storeSpec) notePlace(key channel.Key, p place) {
+	GinkgoHelper()
+	for _, q := range s.streamed[key] {
+		Expect(p.clock == q.clock &&
+			p.bounds.Lower < q.bounds.Upper && q.bounds.Lower < p.bounds.Upper).
 			To(BeFalse(), "%v repeats the alignments of %v", p, q)
 	}
 	s.streamed[key] = append(s.streamed[key], p)
+}
+
+// expectTimed expects fr, a frame that name streamed, to hold the pairs of times of
+// each of keys, whose data take the stamps of another channel. Its clocks are those
+// that the stamps lie on, so the samples of a key can come in several series. Each one
+// names its clock and lies beside one series of its times, and the frame holds no other
+// times.
+func (s *storeSpec) expectTimed(
+	name string,
+	fr frame.Frame,
+	keys channel.Keys,
+	times []telem.TimeStamp,
+) {
+	GinkgoHelper()
+	want := lo.Map(
+		pairSeconds(times...), func(t telem.TimeStamp, _ int) int64 { return int64(t) },
+	)
+	clocks := lo.Without(lo.Uniq(fr.KeysSlice()), keys...)
+	placed := make(set.Set[place])
+	for _, key := range keys {
+		var values []int64
+		for _, series := range fr.Get(key).Series {
+			part := series.Unmarshal[int64]()
+			values = append(values, part...)
+			stamps := telem.NewSeriesSecondsTSV(lo.Map(
+				part,
+				func(v int64, _ int) telem.TimeStamp { return telem.TimeStamp(v) },
+			)...)
+			beside := lo.Filter(clocks, func(clock channel.Key, _ int) bool {
+				return slices.ContainsFunc(
+					fr.Get(clock).Series,
+					func(t telem.Series) bool {
+						return t.AlignmentBounds() == series.AlignmentBounds() &&
+							slices.Equal(t.Data, stamps.Data)
+					},
+				)
+			})
+			Expect(beside).To(HaveLen(1), "the clocks beside %v", part)
+			Expect(series.Clock).To(Equal(uint32(beside[0])))
+			p := place{writer: name, clock: beside[0], bounds: series.AlignmentBounds()}
+			s.notePlace(key, p)
+			placed.Add(p)
+		}
+		Expect(values).To(Equal(want))
+	}
+	Expect(placed).To(HaveLen(lo.SumBy(clocks, func(clock channel.Key) int {
+		return len(fr.Get(clock).Series)
+	})))
+}
+
+// failedOpen opens a writer, and expects err.
+func failedOpen(cfg writer.Config, err types.GomegaMatcher) storeStep {
+	return storeStep{
+		text: "open " + cfg.ControlSubject.Name,
+		call: func(ctx context.Context, s *storeSpec) {
+			GinkgoHelper()
+			Expect(s.db.svc.Open(ctx, cfg)).Error().To(err)
+		},
+	}
+}
+
+// failedWrite writes the pair of t to each of keys, and expects err.
+func failedWrite(
+	name string,
+	t telem.TimeStamp,
+	err types.GomegaMatcher,
+	keys ...channel.Key,
+) storeStep {
+	return failedSpan(name, err, keys, t)
+}
+
+// failedSpan writes the pairs of times to each of keys in one frame, and expects err.
+func failedSpan(
+	name string,
+	err types.GomegaMatcher,
+	keys channel.Keys,
+	times ...telem.TimeStamp,
+) storeStep {
+	return storeStep{text: "write " + name, call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		w := s.opened[name]
+		w.doomed = true
+		Expect(w.Write(pairs(w.Writer, keys, times...))).Error().To(err)
+	}}
+}
+
+// advanceStep moves the time that the sessions read.
+func advanceStep(span telem.TimeSpan) storeStep {
+	return storeStep{text: "advance", call: func(_ context.Context, s *storeSpec) {
+		s.clock.Advance(span.Duration())
+	}}
 }
 
 // timesStep writes a sample to keyA at each of seconds, which can fall, and commits.
@@ -354,7 +619,7 @@ func timesStep(name string, seconds ...telem.TimeStamp) storeStep {
 		call: func(_ context.Context, s *storeSpec) {
 			GinkgoHelper()
 			w := s.opened[name]
-			Expect(w.Write(clockedFrame(w, groupA, seconds...))).To(BeTrue())
+			Expect(w.Write(clockedFrame(w.Writer, groupA, seconds...))).To(BeTrue())
 			var res relay.Response
 			Expect(s.db.writes.Outlet()).To(Receive(&res))
 			s.expectPlaced(name, res.Frame, keyA, seconds...)
@@ -371,7 +636,7 @@ func commitStep(name string, end telem.TimeStamp, authorized bool) storeStep {
 		s *storeSpec,
 	) {
 		GinkgoHelper()
-		gotEnd, gotAuthorized := MustSucceed2(s.opened[name].Commit())
+		gotEnd, gotAuthorized := MustSucceed2(s.commit(name))
 		Expect(gotEnd).To(Equal(end))
 		Expect(gotAuthorized).To(Equal(authorized))
 	}}
@@ -382,7 +647,7 @@ func endStep(name string, authorized bool, keys ...channel.Key) storeStep {
 	return storeStep{text: "end " + name, call: func(_ context.Context, s *storeSpec) {
 		GinkgoHelper()
 		w := s.opened[name]
-		Expect(w.EndDomain(clocksOf(w, keys))).To(Equal(authorized))
+		Expect(w.EndDomain(clocksOf(w.Writer, keys))).To(Equal(authorized))
 	}}
 }
 
@@ -390,6 +655,13 @@ func endStep(name string, authorized bool, keys ...channel.Key) storeStep {
 // commit whose last samples are of that write.
 func at(t telem.TimeStamp) telem.TimeStamp    { return 10 * t * telem.SecondTS }
 func after(t telem.TimeStamp) telem.TimeStamp { return at(t) + telem.SecondTS + 1 }
+
+// pairSeconds returns the seconds of the two samples of the write at each of times.
+func pairSeconds(times ...telem.TimeStamp) []telem.TimeStamp {
+	return lo.FlatMap(times, func(t telem.TimeStamp, _ int) []telem.TimeStamp {
+		return []telem.TimeStamp{10 * t, 10*t + 1}
+	})
+}
 
 // pairs returns a frame for w that holds, for each of times, two samples on each of
 // keys, one second apart. The first and the last sample of a write differ, so a spec
@@ -400,12 +672,7 @@ func pairs(
 	times ...telem.TimeStamp,
 ) frame.Frame {
 	GinkgoHelper()
-	return clockedFrame(w, keys, lo.FlatMap(
-		times,
-		func(t telem.TimeStamp, _ int) []telem.TimeStamp {
-			return []telem.TimeStamp{10 * t, 10*t + 1}
-		},
-	)...)
+	return clockedFrame(w, keys, pairSeconds(times...)...)
 }
 
 // untimed returns a frame of keyA with no time.
@@ -679,22 +946,12 @@ var _ = Describe("Session", func() {
 				commitStep("before", after(12), true).holds("A 10 11 12"),
 				closeStep("before"),
 				openStep(from(keysConfig("first", 7, groupA...), 9)),
-			)
-			failing := MustSucceed(s.db.svc.Open(
-				context.WithoutCancel(ctx),
-				from(keysConfig("failing", 6, groupA...), 11),
-			))
-			s.opened["failing"] = failing
-			s.play(
-				ctx, s.visible,
+				openStep(from(keysConfig("failing", 6, groupA...), 11)),
 				openStep(from(keysConfig("next", 5, groupA...), 13)),
 				closeStep("first"),
 				writeStep("failing", 11, keyA),
-			)
-			Expect(failing.Commit()).Error().To(overlap)
-			Expect(failing.Close()).To(overlap)
-			s.play(
-				ctx, s.visible,
+				failedCommit("failing", overlap),
+				failedClose("failing", overlap),
 				writeStep("next", 13, keyA),
 				commitStep("next", after(13), true).holds("A 10 11 12 | 13"),
 			)
@@ -819,7 +1076,7 @@ var _ = Describe("Session", func() {
 				openStep(groupsConfig("taker", 6, groupA)),
 			)
 			s.clock.Advance(200 * time.Millisecond)
-			w := s.opened["holder"]
+			w := s.opened["holder"].Writer
 			Expect(w.Write(pairs(w, groupA, 14))).To(BeFalse())
 			Eventually(ctx, func() []string { return s.durable(ctx) }).
 				Should(Equal([]string{"A 10"}))
@@ -832,7 +1089,7 @@ var _ = Describe("Session", func() {
 				openStep(groupsConfig("w", 5, groupA, groupB)),
 				writeStep("w", 10, keyB))
 			// The write to B before parts the alignments of the two groups.
-			w := s.opened["w"]
+			w := s.opened["w"].Writer
 			Expect(w.Write(pairs(w, groupA, 11).Extend(pairs(w, groupB, 11, 12)))).
 				To(BeTrue())
 			fr := receive(ctx, s.db.writes.Outlet()).Frame
