@@ -126,6 +126,9 @@ export const ARRANGE_COMMANDS = {
   }),
 };
 
+/** A command of {@link ARRANGE_COMMANDS}. */
+export type ArrangeCommand = keyof typeof ARRANGE_COMMANDS;
+
 /**
  * The commands that copy the properties of the one selected element and paste them onto
  * the selection. A schematic in edit mode provides them, their keys act only while the

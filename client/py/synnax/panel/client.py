@@ -31,6 +31,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     panels: list[Panel]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,13 +49,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> Panel: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> Panel: ...
 
     @overload
-    def create(self, panels: Panel) -> Panel: ...
+    def create(
+        self,
+        panels: Panel,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Panel: ...
 
     @overload
-    def create(self, panels: list[Panel]) -> list[Panel]: ...
+    def create(
+        self,
+        panels: list[Panel],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Panel]: ...
 
     def create(
         self,
@@ -62,6 +79,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Panel | list[Panel]:
         """Create one or more panels.
 
@@ -70,6 +88,9 @@ class Client:
         :param name: The name of the panel to create when ``panels`` is omitted.
         :param project: The key of the project that holds the panel when ``panels`` is
             omitted.
+        :param rename_if_taken: Whether a panel whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created panel, or a list of created panels when ``panels`` is a
             list.
         :raises ValidationError: If a panel does not belong to a project.
@@ -77,7 +98,7 @@ class Client:
         is_single = not isinstance(panels, list)
         if panels is None:
             panels = [Panel(name=name, project=project)]
-        req = _CreateRequest(panels=normalize(panels))
+        req = _CreateRequest(panels=normalize(panels), rename_if_taken=rename_if_taken)
         res = self._client.send("/panel/create", req, _CreateResponse)
         return res.panels[0] if is_single else res.panels
 

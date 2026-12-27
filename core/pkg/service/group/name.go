@@ -1,0 +1,226 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package group
+
+import (
+	"context"
+	"slices"
+	"strconv"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+)
+
+// NewNameIndex returns the index that keeps the name of each record of type t unique
+// among the records of that type at its place. siblingOf returns the place of a record,
+// and false for a record that can share its name. A folder never clashes with a record
+// of the index.
+func NewNameIndex[K gorp.Key, E gorp.Entry[K]](
+	t resource.Type,
+	siblingOf func(E) (Sibling, bool),
+) *gorp.UniqueIndex[K, E, Sibling] {
+	return gorp.NewOwnedUniqueIndex("sibling", "name."+string(t), siblingOf)
+}
+
+// NamedTable is a table whose index keeps each name unique at its place.
+type NamedTable[K gorp.Key, E gorp.Entry[K]] struct {
+	// Type is the resource type of the entries.
+	Type resource.Type
+	// Table holds the entries.
+	Table *gorp.Table[K, E]
+	// Index keeps the names of the entries unique.
+	Index *gorp.UniqueIndex[K, E, Sibling]
+	// SiblingOf returns the place of an entry, and false when Index exempts it.
+	SiblingOf func(E) (Sibling, bool)
+	// SetName sets the name of an entry.
+	SetName func(e E, name string)
+	// RenameIfTaken makes Create give an entry whose name is taken a free name.
+	RenameIfTaken bool
+}
+
+// Create stores e. When another entry holds its name at its place, Create returns the
+// validation error of SiblingError, or, with RenameIfTaken, gives e the first number
+// that is free, such as "Overview (1)". It returns an error wrapping
+// validate.ErrValidation when an entry with the key of e exists.
+func (t NamedTable[K, E]) Create(ctx context.Context, tx gorp.Tx, e E) error {
+	if err := t.TakeFreeName(ctx, tx, e); err != nil {
+		return err
+	}
+	return SiblingError(t.Table.NewCreate().Exclusive().Entry(e).Exec(ctx, tx))
+}
+
+// TakeFreeName gives e the name that Create stores it with, for a writer that needs the
+// name before the create. It changes nothing without RenameIfTaken.
+func (t NamedTable[K, E]) TakeFreeName(ctx context.Context, tx gorp.Tx, e E) error {
+	s, ok := t.SiblingOf(e)
+	if !ok || !t.RenameIfTaken {
+		return nil
+	}
+	name, err := t.FreeName(ctx, tx, s)
+	if err != nil {
+		return err
+	}
+	t.SetName(e, name)
+	return nil
+}
+
+// FreeName returns the name of s, or, when an entry in tx holds it at the place of s,
+// the name with the first number that is free, such as "Overview (1)".
+func (t NamedTable[K, E]) FreeName(
+	ctx context.Context,
+	tx gorp.Tx,
+	s Sibling,
+) (string, error) {
+	free, err := firstFree(s, func(s Sibling) (bool, error) {
+		return withoutClash(t.Index.Taken(ctx, tx, s))
+	})
+	return free.Name, err
+}
+
+// withoutClash drops the clash from the results of gorp.UniqueIndex.Taken.
+func withoutClash(_ gorp.UniqueError, taken bool, err error) (bool, error) {
+	return taken, err
+}
+
+// firstFree returns s, or s with the first number after its name, that is not taken.
+func firstFree(s Sibling, taken func(Sibling) (bool, error)) (Sibling, error) {
+	name := s.Name
+	for i := 1; ; i++ {
+		held, err := taken(s)
+		if err != nil || !held {
+			return s, err
+		}
+		s.Name = name + " (" + strconv.Itoa(i) + ")"
+	}
+}
+
+// Rename is a new name that NamedTable.NumberDuplicates gave a record or a group.
+type Rename struct {
+	// ID is the record or the group.
+	ID resource.ID
+	// From is its old name, and To its new one.
+	From, To string
+}
+
+// NumberDuplicates gives a free name, as Create does, to each stored entry whose name
+// another entry holds at its place, and returns the renames. An entry of builtins keeps
+// the name, or else the global entry, or else the entry with the lowest key.
+func (t NamedTable[K, E]) NumberDuplicates(
+	ctx context.Context,
+	tx gorp.Tx,
+	builtins ...K,
+) ([]Rename, error) {
+	entries, err := t.placed(ctx, tx, builtins)
+	if err != nil {
+		return nil, err
+	}
+	stored, kept := newPlaces(len(entries)), newPlaces(len(entries))
+	for _, e := range entries {
+		stored.add(e.place)
+	}
+	var renames []Rename
+	for _, e := range entries {
+		if !kept.taken(e.place) {
+			kept.add(e.place)
+			continue
+		}
+		// A write outside the table does not reach the index before the commit, so the
+		// stored places answer here, not the index.
+		free, err := firstFree(e.place, func(s Sibling) (bool, error) {
+			return stored.taken(s), nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		stored.add(free)
+		if err := t.Table.NewUpdate().
+			Where(gorp.MatchKeys[K, E](e.key)).
+			Change(func(_ gorp.Context, entry E) E {
+				t.SetName(entry, free.Name)
+				return entry
+			}).
+			Exec(ctx, tx); err != nil {
+			return nil, err
+		}
+		renames = append(renames, Rename{
+			ID:   resource.ID{Type: t.Type, Key: gorp.FormatKey(e.key)},
+			From: e.place.Name,
+			To:   free.Name,
+		})
+	}
+	return renames, nil
+}
+
+// placedEntry is the key and the place of an entry.
+type placedEntry[K gorp.Key] struct {
+	key   K
+	place Sibling
+}
+
+// placed returns the stored entries that have a place, in key order: first the
+// builtins, then the others with no project, then those of a project.
+func (t NamedTable[K, E]) placed(
+	ctx context.Context,
+	tx gorp.Tx,
+	builtins []K,
+) (placed []placedEntry[K], err error) {
+	stored, closer, err := gorp.WrapReader[K, E](tx).OpenNexter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Combine(err, closer.Close()) }()
+	var global, owned []placedEntry[K]
+	for e := range stored {
+		place, ok := t.SiblingOf(e)
+		if !ok {
+			continue
+		}
+		entry := placedEntry[K]{key: e.GorpKey(), place: place}
+		if slices.Contains(builtins, entry.key) {
+			placed = append(placed, entry)
+		} else if _, isOwned := place.Unowned(); isOwned {
+			owned = append(owned, entry)
+		} else {
+			global = append(global, entry)
+		}
+	}
+	return slices.Concat(placed, global, owned), nil
+}
+
+// places is a set of siblings that answers which place a new one can take.
+type places struct {
+	// held holds each sibling, and shared the same siblings without their projects.
+	held, shared set.Set[Sibling]
+}
+
+func newPlaces(size int) places {
+	return places{
+		held:   make(set.Set[Sibling], size),
+		shared: make(set.Set[Sibling], size),
+	}
+}
+
+func (p places) add(s Sibling) {
+	p.held.Add(s)
+	unowned, _ := s.Unowned()
+	p.shared.Add(unowned)
+}
+
+// taken reports whether a sibling of p refuses s: the same one, or the same name in the
+// other tier.
+func (p places) taken(s Sibling) bool {
+	unowned, owned := s.Unowned()
+	if !owned {
+		return p.shared.Contains(s)
+	}
+	return p.held.Contains(s) || p.held.Contains(unowned)
+}

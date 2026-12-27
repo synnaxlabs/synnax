@@ -36,7 +36,11 @@ export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
   onChange: (config: C) => void;
 };
 
+/** @returns the DOM id of the text of a cell, which an edit in place starts from. */
+export const textID = (cellKey: string): string => `${cellKey}-text`;
+
 export const Text = ({
+  cellKey,
   onChange,
   value,
   align,
@@ -55,6 +59,7 @@ export const Text = ({
   return (
     <Content kind="text">
       <BaseText.Editable
+        id={textID(cellKey)}
         level={level}
         value={value}
         weight={weight}

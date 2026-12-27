@@ -9,6 +9,8 @@
 
 import type { runtime } from "@synnaxlabs/x";
 
+import { isComposing } from "@/util";
+
 /**
  * One key plus the modifiers held with it. Mod is ⌘ on macOS and Ctrl elsewhere.
  * Control is ⌃ on macOS. Elsewhere it is the Ctrl key, so a binding with Control
@@ -149,10 +151,7 @@ const positionKey = (code: string): string | null => {
  * digit row. A symbol that Shift typed, such as "?", also matches without Shift.
  */
 export const eventChords = (e: KeyboardEvent, os: runtime.OS | undefined): Chord[] => {
-  // The input method owns a key while it composes. Safari marks the first such key only
-  // with the keyCode.
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  if (e.isComposing || e.keyCode === 229) return [];
+  if (isComposing(e)) return [];
   if (e.getModifierState("AltGraph")) return [];
   const mac = isMac(os);
   if (e.metaKey && !mac) return [];

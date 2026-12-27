@@ -72,9 +72,8 @@ var _ = Describe("PreviewDelete", func() {
 			in += n
 		}
 		Expect(in).To(Equal(p.Size))
-		for _, s := range spans {
-			r.delete(ctx, s.first, s.end, keys...)
-		}
+		// With a delete for each span, a rewrite between two of them can free less.
+		Expect(r.db.DeleteTimeRange(ctx, keys, clocks, trs...)).To(Succeed())
 		Expect(stored(ctx)).To(BeNumerically("~", size-p.Size, 100))
 		freed := Equal(files - p.Freed)
 		Eventually(func() telem.Size { return r.fileSize() }).Should(freed)

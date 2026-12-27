@@ -57,7 +57,10 @@ const ZERO_DRAFT: task.New<NI.Task.DigitalReadSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.DigitalReadSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.DIGITAL_READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.DIGITAL_READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderDigitalRead = async (
   config: task.Payload<NI.Task.DigitalReadSchemas>["config"],

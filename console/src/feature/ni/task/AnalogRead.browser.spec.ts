@@ -69,7 +69,9 @@ const ZERO_DRAFT: task.New<NI.Task.AnalogReadSchemas> = {
 };
 
 const createDraft = async (config: task.Payload<NI.Task.AnalogReadSchemas>["config"]) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_READ_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderAnalogRead = async (
   config: task.Payload<NI.Task.AnalogReadSchemas>["config"],

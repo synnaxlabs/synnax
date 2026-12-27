@@ -649,6 +649,20 @@ var _ = Describe("Projects", func() {
 			Expect(retrieveTask(ctx, db, deployed(ctx, a)).Project).To(Equal(stand3))
 		})
 
+		It("Should give a task to each of two Arcs that share a name", func(
+			ctx SpecContext,
+		) {
+			const name = "pressure_interlock"
+			for _, dir := range []string{"interlocks", "valves"} {
+				d := createDirectory(ctx, dir, root, stand3)
+				a := createArc(ctx, arc.TypeAutomation, stand3, name, "")
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.Move(ctx, root, d.Key, a.ResourceID())
+				})).To(Succeed())
+				Expect(retrieveTask(ctx, db, deployed(ctx, a)).Name).To(Equal(name))
+			}
+		})
+
 		DescribeTable("Should move the task in the write that moves its Arc",
 			func(ctx SpecContext, move func(SpecContext, arc.Arc) error) {
 				a := createArc(ctx, arc.TypeAutomation, nil, "pressure_interlock", "")

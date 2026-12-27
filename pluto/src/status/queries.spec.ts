@@ -32,7 +32,7 @@ describe("Status queries", () => {
   describe("list", () => {
     it("should list the statuses with a label", async () => {
       const lbl = await client.labels.create({
-        name: "Filter Label",
+        name: `Filter Label ${id.create()}`,
         color: { type: "fixed", value: "#000000" },
       });
       const [labeled] = await client.statuses.set([
@@ -342,11 +342,11 @@ describe("Status queries", () => {
 
     it("should handle status with labels", async () => {
       const label1 = await client.labels.create({
-        name: "Label 1",
+        name: `Label 1 ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const label2 = await client.labels.create({
-        name: "Label 2",
+        name: `Label 2 ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const { result } = renderHook(() => Status.useForm({ query: null }), { wrapper });
@@ -375,15 +375,15 @@ describe("Status queries", () => {
 
     it("should replace the labels of an existing status on save", async () => {
       const kept = await client.labels.create({
-        name: "Kept",
+        name: `Kept ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const dropped = await client.labels.create({
-        name: "Dropped",
+        name: `Dropped ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const added = await client.labels.create({
-        name: "Added",
+        name: `Added ${id.create()}`,
         color: { type: "fixed", value: "#0000FF" },
       });
       const key = uuid.create();
@@ -534,15 +534,15 @@ describe("Status queries", () => {
 
     it("should handle adding and removing labels", async () => {
       const label1 = await client.labels.create({
-        name: "Add Label 1",
+        name: `Add Label 1 ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const label2 = await client.labels.create({
-        name: "Add Label 2",
+        name: `Add Label 2 ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const label3 = await client.labels.create({
-        name: "Add Label 3",
+        name: `Add Label 3 ${id.create()}`,
         color: { type: "fixed", value: "#0000FF" },
       });
       const key = uuid.create();
@@ -576,11 +576,11 @@ describe("Status queries", () => {
 
     it("should sync label changes from external updates", async () => {
       const label1 = await client.labels.create({
-        name: "Sync Label 1",
+        name: `Sync Label 1 ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const label2 = await client.labels.create({
-        name: "Sync Label 2",
+        name: `Sync Label 2 ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const key = uuid.create();
