@@ -20,6 +20,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -234,7 +235,7 @@ func (a *appended) reserves() []log.Reserve {
 func config(a *appended) state.Config {
 	return state.Config{
 		Versions: set.New[uint16](0, 1),
-		Version:  1,
+		Version:  testutil.Version(1),
 		Append:   a.append,
 		Executor: func(f func()) { go f() },
 		OnHead:   a.onHead,
@@ -353,7 +354,7 @@ func deadSegment(segment uint64, key uint32, sequence uint64) types.GomegaMatche
 func deleteRange(s *state.State, t *log.Tombstone) {
 	GinkgoHelper()
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
-	d := MustSucceed(s.BeginDelete([]uint32{t.Key}, s.Drops(), start, end))
+	d := MustSucceed(beginDelete(s, []uint32{t.Key}, s.Drops(), start, end))
 	Expect(d.Log([]*log.Tombstone{t})).To(Succeed())
 }
 

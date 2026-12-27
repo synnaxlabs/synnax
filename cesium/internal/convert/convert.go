@@ -24,13 +24,14 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/migrate"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/encoding"
@@ -63,6 +64,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Pointers int
+	// Progress is called with the count of channels with storage that Read converted,
+	// and their total: first with done at 0, then after each channel. A pass that
+	// starts again, without a file that it cannot read, counts from 0 again. No two
+	// calls overlap. An error of Progress ends Read, which returns it.
+	//
+	// [OPTIONAL]
+	Progress func(done, total int) error
 }
 
 // Plan is what Read builds from a root of the old layout.
@@ -246,12 +254,34 @@ type reader struct {
 	ranges map[fileKey]telem.TimeRange
 	// next is the next alignment number.
 	next uint64
+	// mu guards done, the count of converted channels, ended, the error of Progress,
+	// and each call of Progress.
+	mu    sync.Mutex
+	done  int
+	ended error
+}
+
+// advance adds n to the count of converted channels, and calls Progress until it fails.
+func (r *reader) advance(n int) error {
+	if r.Progress == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ended == nil {
+		r.done += n
+		r.ended = r.Progress(r.done, len(r.channels))
+	}
+	return r.ended
 }
 
 // read reads the channels, then numbers the stretches of each index, then splits the
 // pointers of each data key, then drops the pointers whose bytes overlap.
 func (r *reader) read() error {
 	if err := r.list(); err != nil {
+		return err
+	}
+	if err := r.advance(0); err != nil {
 		return err
 	}
 	if err := r.indexes(); err != nil {
@@ -336,14 +366,23 @@ func (r *reader) dropOverlapsIn(
 }
 
 // each runs f for each index below n, readWidth at a time, and returns the error of the
-// lowest index that failed.
+// lowest index that failed. It starts no further call after a failure.
 func each(n int, f func(i int) error) error {
-	errs := make([]error, n)
-	var g errgroup.Group
+	var (
+		errs   = make([]error, n)
+		failed atomic.Bool
+		g      errgroup.Group
+	)
 	g.SetLimit(readWidth)
+	// The calls start in order, so each index below the first failure has started.
 	for i := range n {
+		if failed.Load() {
+			break
+		}
 		g.Go(func() error {
-			errs[i] = f(i)
+			if errs[i] = f(i); errs[i] != nil {
+				failed.Store(true)
+			}
 			return nil
 		})
 	}
@@ -382,19 +421,13 @@ type dir struct {
 // list reads the channel of each directory that a key names, then the old pointers of
 // each channel whose index Read keeps, readWidth directories at a time.
 func (r *reader) list() error {
-	infos, err := r.FS.List("")
+	keys, err := names.ListDirs(r.FS)
 	if err != nil {
 		return err
 	}
-	var dirs []dir
-	for _, info := range infos {
-		// The old layout names the directory of key K exactly as FormatUint writes K,
-		// so a name such as 07 is not a channel directory.
-		key, err := strconv.ParseUint(info.Name(), 10, 32)
-		if err == nil && info.IsDir() &&
-			strconv.FormatUint(key, 10) == info.Name() {
-			dirs = append(dirs, dir{key: uint32(key)})
-		}
+	dirs := make([]dir, len(keys))
+	for i, key := range keys {
+		dirs[i].key = key
 	}
 	if err = each(
 		len(dirs),
@@ -423,9 +456,8 @@ func (r *reader) list() error {
 }
 
 // keep adds the channel of each kept directory of dirs, and each directory that it
-// skips with a warning, in rising order of key.
+// skips with a warning. dirs is in rising order of key.
 func (r *reader) keep(dirs []dir) {
-	slices.SortFunc(dirs, func(a, b dir) int { return cmp.Compare(a.key, b.key) })
 	r.names = make(map[uint32]string, len(dirs))
 	skip := func(d dir, cause error, msg string, fields ...zap.Field) {
 		r.w.warn(d.key, msg, fields...)
@@ -471,7 +503,7 @@ func (r *reader) keep(dirs []dir) {
 // readMeta reads the channel of d. It marks d invalid for a meta.json that the old
 // layout's Open skips as invalid.
 func (r *reader) readMeta(d *dir) (err error) {
-	name := path.Join(strconv.FormatUint(uint64(d.key), 10), meta.File)
+	name := path.Join(names.Dir(d.key), meta.File)
 	ok, err := r.FS.Exists(name)
 	if d.missing = !ok; !ok || err != nil {
 		return err
@@ -517,7 +549,7 @@ func (r *reader) channel(
 			meta.ErrInvalid,
 		)
 	}
-	sub, err := r.FS.Sub(strconv.FormatUint(uint64(key), 10))
+	sub, err := r.FS.Sub(names.Dir(key))
 	if err != nil {
 		return channel.Channel{}, "", false, err
 	}

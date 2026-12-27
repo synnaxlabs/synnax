@@ -233,7 +233,7 @@ const appendQueryParams = (
 
 /* * Reports whether this engine implements streaming request bodies. */
 const detectRequestStreams = (): boolean => {
-  let duplexRead = false;
+  let duplexRead = false as boolean;
   try {
     const request = new Request("http://request.streams.probe", {
       method: "POST",
@@ -259,7 +259,8 @@ const isStream = (body: unknown): body is ReadableStream<Uint8Array> =>
   typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
 
 // The Response of React Native has no body stream.
-const responseStreams = (): boolean => "body" in Response.prototype;
+const responseStreams = (): boolean =>
+  "body" in (Response.prototype as Partial<Response>);
 
 const readAll = async (
   stream: ReadableStream<Uint8Array>,
@@ -373,7 +374,7 @@ export class HTTPClient
     params: Record<string, string> = {},
     onResponseError?: (error: Error) => void,
   ): Promise<z.infer<RS>> {
-    let res: z.infer<RS> | null = null;
+    let res = null as z.infer<RS> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       { ...this.context(url), params: { ...params } },
@@ -402,10 +403,9 @@ export class HTTPClient
           );
         }
         if (httpRes.ok) {
-          if (resSchema != null)
-            res = this.encoder.decode<RS>(data, resSchema, {
-              label: `${target} response`,
-            });
+          res = this.encoder.decode<RS>(data, resSchema, {
+            label: `${target} response`,
+          });
           return outCtx;
         }
         throw this.decodeError(data, httpRes, ctx.target, onResponseError);
@@ -421,7 +421,7 @@ export class HTTPClient
     options: FileOptions<P>,
     resSchema: RS,
   ): Promise<z.infer<RS>> {
-    let res: z.infer<RS> | null = null;
+    let res = null as z.infer<RS> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       this.context(url),
@@ -463,7 +463,7 @@ export class HTTPClient
     reqSchema: RQ,
     options: FileOptions<P>,
   ): Promise<ReadableStream<Uint8Array>> {
-    let stream: ReadableStream<Uint8Array> | null = null;
+    let stream = null as ReadableStream<Uint8Array> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       this.context(url),

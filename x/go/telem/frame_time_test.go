@@ -29,7 +29,7 @@ func placed(s telem.Series, clock, sample uint32) telem.Series {
 // stampsOf returns the times of the series at raw position i of fr.
 func stampsOf(fr telem.Frame[uint32], i int) []telem.TimeStamp {
 	GinkgoHelper()
-	t := MustBeOk(fr.Time(i))
+	t := MustBeOK(fr.Time(i))
 	stamps := make([]telem.TimeStamp, t.Len())
 	for j := range stamps {
 		stamps[j] = t.ValueAt[telem.TimeStamp](j)
@@ -71,7 +71,7 @@ var _ = Describe("Time", func() {
 				placed(telem.NewSeriesV[float32](10, 20), 5, 0),
 			},
 		)
-		t := MustBeOk(fr.Time(1))
+		t := MustBeOK(fr.Time(1))
 		Expect(t.DataType).To(Equal(telem.TimestampT))
 		Expect(t.Alignment).To(Equal(telem.NewAlignment(1, 0)))
 		Expect(t.TimeRange).To(Equal(telem.TimeRange{
@@ -140,7 +140,7 @@ var _ = Describe("Time", func() {
 				placed(telem.NewSeriesV[float32](30, 40), 5, 2),
 			},
 		)
-		t := MustBeOk(fr.Time(1))
+		t := MustBeOK(fr.Time(1))
 		Expect(t.Alignment).To(Equal(telem.NewAlignment(1, 2)))
 		Expect(
 			stampsOf(fr, 1),

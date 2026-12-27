@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service"
 	servicetest "github.com/synnaxlabs/synnax/cmd/service/testutil"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sync/errgroup"
@@ -83,7 +84,7 @@ var _ = Describe("Service", func() {
 				systemctl.Install("/var/lib/synnax", "/usr/local/bin/synnax", args...)
 				inst, installed := MustSucceed2(service.Lookup())
 				Expect(installed).To(BeTrue())
-				Expect(inst).To(Equal(service.Installation{
+				Expect(inst).To(Equal(installation.Installation{
 					Binary: "/usr/local/bin/synnax",
 					Data:   data,
 				}))
@@ -154,8 +155,8 @@ log-file-max-size: 50
 		})
 	})
 
-	It("Should start and stop the service", func() {
-		Expect(service.Start()).To(Succeed())
+	It("Should start and stop the service", func(ctx SpecContext) {
+		Expect(service.Launch(ctx, GinkgoWriter)).To(Succeed())
 		Expect(service.Stop()).To(Succeed())
 		Expect(systemctl.Calls()).To(Equal([]string{"start synnax", "stop synnax"}))
 	})
@@ -1190,6 +1191,45 @@ log-file-max-size: 50
 				Expect(service.DataDir()).To(Equal(MustSucceed(os.Getwd())))
 			},
 		)
+	})
+
+	Describe("CertsDir", func() {
+		It("Should return no directory when there is no service", func() {
+			Expect(service.CertsDir()).To(BeEmpty())
+		})
+
+		It("Should return the directory in the config file of the service", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+			Expect(os.WriteFile(path, []byte("certs-dir: /mnt/certs\n"), 0o600)).
+				To(Succeed())
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config="+path,
+			)
+			Expect(service.CertsDir()).To(Equal("/mnt/certs"))
+		})
+
+		It("Should return the directory in the command of the service", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--certs-dir=certs",
+			)
+			Expect(service.CertsDir()).To(Equal("/var/lib/synnax/certs"))
+		})
+
+		It("Should fail when it cannot read the config file", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config="+filepath.Join(GinkgoT().TempDir(), "config.yaml"),
+			)
+			Expect(service.CertsDir()).Error().To(MatchError(fs.ErrNotExist))
+		})
 	})
 
 	Describe("FormatStatus", func() {

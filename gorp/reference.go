@@ -568,8 +568,8 @@ func (r *reference[K, E, T]) Get(
 // it counts the entries of a commit in flight, which can fail. in runs while the index
 // is locked, so it must not read the index.
 //
-// Referenced waits for the index to populate, or for ctx to end. It scans the table
-// when the index failed to populate.
+// Referenced waits for the index to populate, or for ctx to end. It fails if
+// population failed.
 func (r *reference[K, E, T]) Referenced(
 	ctx context.Context,
 	snap Snapshot,
@@ -579,9 +579,7 @@ func (r *reference[K, E, T]) Referenced(
 	if err := checkOpen(snap); err != nil {
 		return nil, err
 	}
-	if err := r.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-		return r.scanReferenced(ctx, snap, in, targets)
-	} else if err != nil {
+	if err := r.store.Wait(ctx); err != nil {
 		return nil, err
 	}
 	committing := r.store.CommittingEach(targets)
@@ -601,8 +599,8 @@ func (r *reference[K, E, T]) Referenced(
 // staged against snap, and like Get, it counts the entries of a commit in flight, which
 // can fail.
 //
-// AllReferenced waits for the index to populate, or for ctx to end. It scans the table
-// when the index failed to populate.
+// AllReferenced waits for the index to populate, or for ctx to end. It fails if
+// population failed.
 func (r *reference[K, E, T]) AllReferenced(
 	ctx context.Context,
 	snap Snapshot,
@@ -610,9 +608,7 @@ func (r *reference[K, E, T]) AllReferenced(
 	if err := checkOpen(snap); err != nil {
 		return nil, err
 	}
-	if err := r.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-		return r.scanAllReferenced(ctx, snap)
-	} else if err != nil {
+	if err := r.store.Wait(ctx); err != nil {
 		return nil, err
 	}
 	held, err := r.indexedValues(snap)
@@ -677,51 +673,6 @@ func (r *reference[K, E, T]) heldTargets(
 	return nil
 }
 
-// scanAllReferenced is AllReferenced for an index that failed to populate.
-func (r *reference[K, E, T]) scanAllReferenced(
-	ctx context.Context,
-	snap Snapshot,
-) ([]T, error) {
-	var holders []E
-	if err := NewRetrieve[K, E]().Entries(&holders).Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	held := make(set.Set[T])
-	for i := range holders {
-		held.Add(r.targetsOf(holders[i])...)
-	}
-	return held.Slice(), nil
-}
-
-// scanReferenced is Referenced for an index that failed to populate.
-func (r *reference[K, E, T]) scanReferenced(
-	ctx context.Context,
-	snap Snapshot,
-	in func(K) bool,
-	targets []T,
-) (set.Set[T], error) {
-	var holders []E
-	if err := NewRetrieve[K, E]().
-		Where(r.Filter(targets...)).
-		Entries(&holders).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	wanted := set.New(targets...)
-	held := make(set.Set[T])
-	for i := range holders {
-		if !in(holders[i].GorpKey()) {
-			continue
-		}
-		for _, t := range r.targetsOf(holders[i]) {
-			if wanted.Contains(t) {
-				held.Add(t)
-			}
-		}
-	}
-	return held, nil
-}
-
 // Filter returns a Filter matching entries that hold any of targets. It sees the
 // changes staged in the transaction it runs in.
 func (r *reference[K, E, T]) Filter(targets ...T) Filter[K, E] {
@@ -732,7 +683,7 @@ func (r *reference[K, E, T]) Filter(targets ...T) Filter[K, E] {
 // returns when the query runs. It matches as Filter does: it probes r for the holders
 // of the targets, with the changes staged against the query's snapshot and the keys
 // of each commit in flight, and checks the targets of each entry that the query
-// decodes. When r failed to populate, the filter checks every entry.
+// decodes.
 func (r *reference[K, E, T]) FilterFunc(f func(ctx Context) ([]T, error)) Filter[K, E] {
 	return indexFilterFunc[K, E, T](r, f)
 }
@@ -747,14 +698,11 @@ func (r *reference[K, E, T]) holds(e E, in func(T) bool) bool {
 
 // FilterHolding returns a Filter matching entries that hold at least one target when
 // holding is true, and entries that hold none when holding is false. It sees the
-// changes staged in the transaction it runs in, and falls back to a scan when the
-// index failed to populate.
+// changes staged in the transaction it runs in.
 func (r *reference[K, E, T]) FilterHolding(holding bool) Filter[K, E] {
 	return Filter[K, E]{
 		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
-			if err := r.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-				return resolved[K, E]{}, nil
-			} else if err != nil {
+			if err := r.store.Wait(ctx); err != nil {
 				return resolved[K, E]{}, err
 			}
 			// eval drops the keys of a commit in flight that fails.
@@ -777,8 +725,7 @@ func (r *reference[K, E, T]) FilterHolding(holding bool) Filter[K, E] {
 // FilterAs returns a Filter on entries of type F that matches the entries holding any
 // of targets. Use it when the reference's table stores entries of type F, such as a
 // Status[D] read from a table of Status[any]. It sees the changes staged in the
-// transaction it runs in. Unlike Filter, it leaves out the commits in flight, and it
-// fails with ErrIndexInvalid instead of a scan when the index failed to populate.
+// transaction it runs in. Unlike Filter, it leaves out the commits in flight.
 func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
 	captured := slices.Clone(targets)
 	return Filter[K, F]{

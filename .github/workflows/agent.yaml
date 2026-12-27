@@ -215,11 +215,12 @@ jobs:
             exit 1
           fi
 
-      # A PR branch can predate the wrapper or the submodule script, so the job runs
+      # A PR branch can predate the wrapper or a script, so the job and the agent run
       # this revision's copies.
       - name: Keep the wrapper
         run: |
           cp -R scripts/agent "$RUNNER_TEMP/agent"
+          cp -R .github/scripts "$RUNNER_TEMP/scripts"
           cp .github/scripts/update_submodules.sh "$RUNNER_TEMP/update_submodules.sh"
 
       # The sandbox and the setup of a task install apt packages. This step comes before
@@ -232,7 +233,7 @@ jobs:
       # checkout, so the versions are those of this revision.
       - name: Install the agent CLIs
         run: |
-          cp -R .github/agents/cli "$RUNNER_TEMP/cli"
+          cp -R infra/agent-cli "$RUNNER_TEMP/cli"
           pnpm install --frozen-lockfile --dir "$RUNNER_TEMP/cli"
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
 
@@ -259,8 +260,7 @@ jobs:
           exec 9> /tmp/agent-sandbox.lock
           flock 9
           if ! command -v bwrap > /dev/null || ! command -v socat > /dev/null; then
-            .github/scripts/apt_lock_retry.sh sudo apt-get update -qq
-            .github/scripts/apt_lock_retry.sh sudo apt-get install -y -qq bubblewrap socat
+            .github/scripts/apt_install.sh bubblewrap socat
           fi
           restricted=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)
           if [ "$restricted" = 1 ]; then

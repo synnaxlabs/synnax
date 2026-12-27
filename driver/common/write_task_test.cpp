@@ -848,7 +848,7 @@ struct BusTest {
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 pipeline::testutil::simple_streamer_factory({1, 4}, this->core_frames),
                 this->bus,
-                x::control::Subject{.key = "test", .name = "test"},
+                x::control::WriterSubject{.name = "test"},
                 x::breaker::Config{}
             ),
             MAX_COMMAND_AGE,

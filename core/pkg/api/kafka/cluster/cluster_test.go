@@ -10,6 +10,7 @@
 package cluster_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -60,27 +61,12 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			clusterType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, clusterType)
 	}
 	// grantWrites lets u write any Kafka cluster, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, clusterType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, clusterType, r.ResourceID())
 	}
 	retrieveCluster := func(ctx SpecContext, key cluster.Key) cluster.Cluster {
 		GinkgoHelper()
@@ -261,6 +247,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, clusterType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newCluster()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apicluster.CreateRequest{
+				Clusters:      []cluster.Cluster{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Clusters[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

@@ -29,14 +29,14 @@ const csvFlushSize = 64 << 10
 // column, then each data channel. A channel named "time" takes its name and key, such
 // as "time (1048577)". Each row holds one stamp of the samples of the read, in time
 // order, and the sample of each channel at that stamp. The cell of a channel with no
-// sample there is empty. An empty variable-length
-// sample is written as "", so it differs from a missing one. A channel name, string,
-// JSON, or bytes cell that starts with =, +, -, @, a tab, or a carriage return, and is
-// not only a decimal number, gets a leading ' and quotes, so a spreadsheet does not run
-// it as a formula. A cell that starts with ' gets one more ' when formula text follows
-// its ' characters. A latest or earliest read holds only the newest or oldest rows. A
-// read of a channel with no time, or a read under a limit reduction, fails before the
-// first byte. A read that fails after the first byte truncates the body.
+// sample there is empty. An empty variable-length sample is written as "", so it
+// differs from a missing one. A channel name, string, JSON, or bytes cell that starts
+// with =, +, -, @, a tab, or a carriage return, and is not only a decimal number, gets
+// a leading ' and quotes, so a spreadsheet does not run it as a formula. A cell that
+// starts with ' gets one more ' when formula text follows its ' characters. A latest or
+// earliest read holds only the newest or oldest rows. A read of a channel with no time
+// or of a video channel, or a read under a limit reduction, fails before the first
+// byte. A read that fails after the first byte truncates the body.
 func NewCSVEncoder() http.Encoder { return csvEncoder{} }
 
 type csvEncoder struct{}
@@ -51,7 +51,7 @@ func (csvEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) erro
 	if err != nil {
 		return err
 	}
-	read, err := newColumns(res)
+	read, err := newColumns(ctx, res)
 	if err != nil {
 		return err
 	}

@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -15,10 +16,11 @@ import { mqtt } from "@/mqtt";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -35,7 +37,7 @@ describe("MQTT broker", async () => {
     name: "mqtt-broker-test",
     integrations: ["mqtt"],
   });
-  const create = async (name = "Plant"): Promise<mqtt.broker.Broker> =>
+  const create = async (name = uniqueName("Plant")): Promise<mqtt.broker.Broker> =>
     await client.mqtt.brokers.create({
       rack: rack.key,
       name,
@@ -53,11 +55,12 @@ describe("MQTT broker", async () => {
     });
 
     it("should create several brokers", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const brokers = await client.mqtt.brokers.create([
-        { rack: rack.key, name: "A", address: { host: "a.example.com" } },
-        { rack: rack.key, name: "B", address: { host: "b.example.com" } },
+        { rack: rack.key, name: a, address: { host: "a.example.com" } },
+        { rack: rack.key, name: b, address: { host: "b.example.com" } },
       ]);
-      expect(brokers.map(({ name }) => name)).toEqual(["A", "B"]);
+      expect(brokers.map(({ name }) => name)).toEqual([a, b]);
     });
 
     it("should throw a ValidationError for a rack that does not run MQTT", async () => {
@@ -191,11 +194,6 @@ describe("MQTT broker", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const b = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await client.mqtt.brokers.dispatch(
         b.key,
         mqtt.broker.set({
@@ -205,36 +203,24 @@ describe("MQTT broker", async () => {
       );
       await other.mqtt.brokers.retrieve({ key: b.key });
       await waitForStreamLive(other.connection);
-      const local = client.mqtt.brokers.watch(b.key);
-      const remote = other.mqtt.brokers.watch(b.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.mqtt.brokers.dispatch(
-          b.key,
-          mqtt.broker.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.mqtt.brokers.dispatch(
+            b.key,
+            mqtt.broker.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.mqtt.brokers.watch(b.key),
+        remote: other.mqtt.brokers.watch(b.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const b = await create();
       await client.mqtt.brokers.dispatch(
         b.key,
-        mqtt.broker.set({ path: ["name"], value: "Renamed" }),
+        mqtt.broker.set({ path: ["name"], value: name }),
       );
       await client.mqtt.brokers.dispatch(
         b.key,
@@ -244,7 +230,7 @@ describe("MQTT broker", async () => {
         }),
       );
       const retrieved = await client.mqtt.brokers.retrieve({ key: b.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.transport).toMatchObject({ type: "tls" });
       expect(retrieved.address).toEqual(b.address);
     });
@@ -273,7 +259,7 @@ describe("MQTT broker", async () => {
     it("should set and clear the password in both sessions", async () => {
       const b = await create();
       const password = await client.secrets.create({
-        name: "MQTT password",
+        name: `MQTT password ${id.create()}`,
         source: "stored",
         value: "broker-password",
       });
@@ -308,16 +294,17 @@ describe("MQTT broker", async () => {
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
+      const name = uniqueName("Remote");
       const b = await create();
       await other.mqtt.brokers.retrieve({ key: b.key });
       await waitForStreamLive(other.connection);
       await client.mqtt.brokers.dispatch(
         b.key,
-        mqtt.broker.set({ path: ["name"], value: "Remote" }),
+        mqtt.broker.set({ path: ["name"], value: name }),
       );
       await expect
         .poll(async () => (await other.mqtt.brokers.retrieve({ key: b.key })).name)
-        .toBe("Remote");
+        .toBe(name);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {
@@ -434,6 +421,13 @@ describe("MQTT broker", async () => {
         key,
         id: mqtt.broker.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a broker into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.mqtt.brokers, key });
     });
   });
 });

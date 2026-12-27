@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,18 +55,8 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		GinkgoHelper()
 		ch := MustSucceed(channel.ParseKey(createChannel(ctx).Key))
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		tsk := task.Task{
-			Name: UniqueChannelName(),
-			Type: "modbus_read",
-			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type":    "coil",
-					"key":     "coil-1",
-					"channel": ch,
-				}},
-			},
-		}
+		tsk := modbustestutil.NewReadTask(dev.Key, ch)
+		tsk.Name = UniqueChannelName()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
@@ -119,7 +108,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 	// fail with the plan as it is now, and to delete nothing.
 	expectStale := func(ctx SpecContext, ids []resource.ID, planned impact.Plan) {
 		GinkgoHelper()
-		changed := MustBeOk(errors.AsType[impact.PlanChangedError](
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](
 			apply(ctx, ids, planned.Token),
 		))
 		Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
@@ -216,7 +205,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Delete(ctx, key, false)
 		})).To(Succeed())
-		changed := MustBeOk(errors.AsType[impact.PlanChangedError](
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](
 			apply(ctx, ids, planned.Token),
 		))
 		Expect(changed.Plan).To(Equal(plan(ctx, ids)))
@@ -233,7 +222,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Task.NewWriter(tx).Delete(ctx, key, false)
 		})).To(Succeed())
-		changed := MustBeOk(errors.AsType[impact.PlanChangedError](
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](
 			apply(ctx, ids, planned.Token),
 		))
 		Expect(changed.Plan).To(Equal(plan(ctx, ids)))

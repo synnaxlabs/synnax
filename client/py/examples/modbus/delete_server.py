@@ -29,9 +29,8 @@ Configuration:
     Modify the constants below to match your Modbus server name.
 """
 
-import sys
-
 import synnax as sy
+from examples.common import registration
 
 # Configuration
 DEVICE_NAME = "Modbus Server"
@@ -39,62 +38,13 @@ DEVICE_NAME = "Modbus Server"
 # Connect to Synnax
 client = sy.Synnax()
 
-print("=" * 70)
-print("Modbus TCP Server Deletion Script")
-print("=" * 70)
-print(f"Target Server Name: {DEVICE_NAME}")
-print()
-
-# Check if server exists
-existing = client.modbus.servers.retrieve(name=[DEVICE_NAME])
-
-if not existing:
-    print("✓ Server not found - nothing to delete.")
-    print()
-    print("The server is already disconnected from Synnax.")
-    print("=" * 70)
-    sys.exit(0)
-
-# Server found - show info and prompt for confirmation
-print("Server found:")
-print(f"- Name: {existing[0].name}")
-print(f"- Key: {existing[0].key}")
-print()
-print("Are you sure you want to delete this server? [Y/N]: ", end="", flush=True)
-
-try:
-    response = input().strip().lower()
-except (KeyboardInterrupt, EOFError):
-    print("\n")
-    response = "n"
-
-if response in ("y", "yes"):
-    # Delete the server
-    print()
-    print("Deleting server...")
-
-    try:
-        client.modbus.servers.delete(existing[0].key)
-
-        print("✓ Server deleted successfully!")
-        print()
-        print("The Modbus server has been disconnected from Synnax.")
-        print("=" * 70)
-        sys.exit(0)
-
-    except Exception as e:
-        print(f"✗ Failed to delete server: {e}")
-        print()
-        print("Please try deleting manually in the Synnax Console:")
-        print("1. Open Synnax Console")
-        print("2. Go to Resources → Devices")
-        print(f"3. Find '{DEVICE_NAME}' and delete it")
-        print("=" * 70)
-        sys.exit(1)
-
-else:
-    # User cancelled
-    print()
-    print("Deletion cancelled - server preserved.")
-    print("=" * 70)
-    sys.exit(0)
+registration.delete(
+    title="Modbus TCP Server Deletion Script",
+    noun="server",
+    name=DEVICE_NAME,
+    details=[f"Target Server Name: {DEVICE_NAME}"],
+    find=lambda: next(iter(client.modbus.servers.retrieve(name=[DEVICE_NAME])), None),
+    describe=lambda server: [f"- Name: {server.name}", f"- Key: {server.key}"],
+    remove=lambda server: client.modbus.servers.delete(server.key),
+    deleted=["", "The Modbus server has been disconnected from Synnax."],
+)

@@ -47,6 +47,7 @@ enum Mode {
 
 // Base carries the fields that every Arc shares.
 message Base {
+  reserved 7;
   // key is the unique identifier for this module.
   string key = 1;
   // name is a human-readable name for the module.
@@ -92,6 +93,7 @@ message UuidSet {
 
 // Where is a filter that selects Arcs.
 message Where {
+  reserved 7;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

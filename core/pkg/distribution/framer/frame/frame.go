@@ -99,12 +99,6 @@ func (f Frame) ExcludeKeys(keys channel.Keys) Frame {
 	return Frame{Frame: f.Frame.ExcludeKeys(keys)}
 }
 
-// ShallowCopy creates a shallow copy of the frame. The keys and series slices are
-// copied, but the series data itself is not duplicated.
-func (f Frame) ShallowCopy() Frame {
-	return Frame{Frame: f.Frame.ShallowCopy()}
-}
-
 // Merge combines multiple frames into a single frame in one allocation.
 func Merge(frames []Frame) Frame {
 	switch len(frames) {

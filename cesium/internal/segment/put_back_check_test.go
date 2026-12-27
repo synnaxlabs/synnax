@@ -59,7 +59,8 @@ var _ = Describe("Put back check", func() {
 		length, tail := w.Commit()
 		fail = true
 		Expect(w.Write(data[16:32])).To(MatchError(errWrite))
-		Expect(w.Len()).To(Equal(int64(length)))
+		pending, _ := w.Pending()
+		Expect(pending).To(Equal(length))
 		fail = false
 		Expect(w.Write(data[32:])).To(Succeed())
 		again, againTail := w.Commit()

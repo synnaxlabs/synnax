@@ -63,13 +63,12 @@ var (
 	panelSvc   *panel.Service
 	userSvc    *user.Service
 	apiSvc     *apiproject.Service
-	// create, del, dispatch, importBundle, retrieve, and export run their routes as
+	// create, dispatch, importBundle, retrieve, and export run their routes as
 	// the API layer binds them.
 	create freighter.UnaryHandler[
 		apiproject.CreateRequest,
 		apiproject.CreateResponse,
 	]
-	del          freighter.UnaryHandler[apiproject.DeleteRequest, struct{}]
 	dispatch     freighter.UnaryHandler[apiproject.DispatchRequest, apiproject.DispatchResponse]
 	importBundle freighter.UnaryHandler[
 		apiproject.ImportRequest,
@@ -164,7 +163,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held:              apiauth.HeldTables(),
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
-	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	importBundle = bind.WritePrepared(binder, apiSvc.PrepareImport, apiSvc.Import)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -15,10 +16,11 @@ import { kafka } from "@/kafka";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -35,7 +37,7 @@ describe("Kafka cluster", async () => {
     name: "kafka-cluster-test",
     integrations: ["kafka"],
   });
-  const create = async (name = "Plant"): Promise<kafka.cluster.Cluster> =>
+  const create = async (name = uniqueName("Plant")): Promise<kafka.cluster.Cluster> =>
     await client.kafka.clusters.create({
       rack: rack.key,
       name,
@@ -53,11 +55,12 @@ describe("Kafka cluster", async () => {
     });
 
     it("should create several clusters", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const clusters = await client.kafka.clusters.create([
-        { rack: rack.key, name: "A", brokers: [{ host: "a.example.com" }] },
-        { rack: rack.key, name: "B", brokers: [{ host: "b.example.com" }] },
+        { rack: rack.key, name: a, brokers: [{ host: "a.example.com" }] },
+        { rack: rack.key, name: b, brokers: [{ host: "b.example.com" }] },
       ]);
-      expect(clusters.map(({ name }) => name)).toEqual(["A", "B"]);
+      expect(clusters.map(({ name }) => name)).toEqual([a, b]);
     });
 
     it("should throw a ValidationError for a rack that does not run Kafka", async () => {
@@ -153,11 +156,6 @@ describe("Kafka cluster", async () => {
   describe("dispatch", () => {
     it("should set and clear the client certificate in both sessions", async () => {
       const b = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await client.kafka.clusters.dispatch(
         b.key,
         kafka.cluster.set({
@@ -167,36 +165,24 @@ describe("Kafka cluster", async () => {
       );
       await other.kafka.clusters.retrieve({ key: b.key });
       await waitForStreamLive(other.connection);
-      const local = client.kafka.clusters.watch(b.key);
-      const remote = other.kafka.clusters.watch(b.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.kafka.clusters.dispatch(
-          b.key,
-          kafka.cluster.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.kafka.clusters.dispatch(
+            b.key,
+            kafka.cluster.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.kafka.clusters.watch(b.key),
+        remote: other.kafka.clusters.watch(b.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const b = await create();
       await client.kafka.clusters.dispatch(
         b.key,
-        kafka.cluster.set({ path: ["name"], value: "Renamed" }),
+        kafka.cluster.set({ path: ["name"], value: name }),
       );
       await client.kafka.clusters.dispatch(
         b.key,
@@ -206,22 +192,23 @@ describe("Kafka cluster", async () => {
         }),
       );
       const retrieved = await client.kafka.clusters.retrieve({ key: b.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.transport).toMatchObject({ type: "tls" });
       expect(retrieved.brokers).toEqual(b.brokers);
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
+      const name = uniqueName("Remote");
       const b = await create();
       await other.kafka.clusters.retrieve({ key: b.key });
       await waitForStreamLive(other.connection);
       await client.kafka.clusters.dispatch(
         b.key,
-        kafka.cluster.set({ path: ["name"], value: "Remote" }),
+        kafka.cluster.set({ path: ["name"], value: name }),
       );
       await expect
         .poll(async () => (await other.kafka.clusters.retrieve({ key: b.key })).name)
-        .toBe("Remote");
+        .toBe(name);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {
@@ -338,6 +325,13 @@ describe("Kafka cluster", async () => {
         key,
         id: kafka.cluster.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a cluster into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.kafka.clusters, key });
     });
   });
 });

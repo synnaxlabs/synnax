@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
@@ -46,7 +48,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// Channel is the distribution-layer channel allocator, which assigns local keys.
+	// Channel is the distribution-layer channel allocator, which assigns keys.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -63,7 +65,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// HostKey is the key of the host node, the default leaseholder of new channels.
+	// HostKey is the key of the host node, the leaseholder of each channel that is not
+	// free.
 	//
 	// [REQUIRED]
 	HostKey node.Key
@@ -154,8 +157,10 @@ type Service struct {
 	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
-	indexes      indexes
-	state        *actions.State[Key, Action]
+	// retiredClocks holds the index channels of v0.62 that no longer time a channel.
+	retiredClocks *gorp.Table[Key, *RetiredClock]
+	indexes       indexes
+	state         *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
@@ -179,6 +184,8 @@ type Service struct {
 		// and takes them out again when its commit fails. A write removes keys only
 		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
+		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to.
+		owedTimes map[Key]owedCopy
 	}
 }
 
@@ -192,15 +199,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{
-		cfg:     cfg,
-		db:      cfg.DB,
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
-	}
-	s.builtins.Store(&builtinSet{})
-	s.builtinFilters = newBuiltinFilters(&s.builtins)
-	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
+	s = newService(cfg)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
@@ -216,25 +215,24 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); !ok(err, s.pendingDrops) {
 		return nil, err
 	}
+	if s.retiredClocks, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[Key, *RetiredClock]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(err, s.retiredClocks) {
+		return nil, err
+	}
 	// The channel limit counts each non-virtual channel, and checkStorage raises the
 	// key counters above each key. Declare takes the built-ins out after the scan. This
 	// is the only walk of the table: no index holds Virtual.
 	var channels []Channel
-	if err = gorp.BindValues(s.table.NewRetrieve(), &channels).
-		Exec(ctx, cfg.DB); !ok(
-		err,
-		nil,
-	) {
+	err = gorp.BindValues(s.table.NewRetrieve(), &channels).Exec(ctx, cfg.DB)
+	if !ok(err, nil) {
 		return nil, err
 	}
-	keys := KeysFromChannels(channels)
-	nonVirtual := make(Keys, 0, len(keys))
-	for i, c := range channels {
-		if !c.Virtual {
-			nonVirtual = append(nonVirtual, keys[i])
-		}
-	}
-	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	keys := s.countChannels(channels)
 	// The pending drops that checkStorage runs end their clocks only once storage knows
 	// the recorded ones.
 	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
@@ -253,7 +251,36 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
+	cfg.Framer.SetClocks(clocks{db: s.db})
 	return s, nil
+}
+
+// newService returns a Service of cfg with no table open.
+func newService(cfg ServiceConfig) *Service {
+	s := &Service{
+		cfg:     cfg,
+		db:      cfg.DB,
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
+	}
+	s.builtins.Store(&builtinSet{})
+	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
+	return s
+}
+
+// countChannels adds the non-virtual channels of channels, the stored ones, to the set
+// that the channel limit counts, and returns the keys of all.
+func (s *Service) countChannels(channels []Channel) Keys {
+	keys := KeysFromChannels(channels)
+	nonVirtual := make(Keys, 0, len(keys))
+	for i, c := range channels {
+		if !c.Virtual {
+			nonVirtual = append(nonVirtual, keys[i])
+		}
+	}
+	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	return keys
 }
 
 // openTable opens the channel table with its migrations, indexes, and references.
@@ -266,11 +293,23 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], er
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		Indexes:         s.indexes.all(),
-		References:      append(s.indexes.references(), indexReference()),
+		References:      s.indexes.references(),
 		Issued:          s.cfg.Channel.Issued,
 		Instrumentation: s.cfg.Instrumentation,
 	})
 }
+
+// Leaseholder returns the node that leases the channel with key: node.KeyFree for a
+// free channel, and the host for every other one.
+func (s *Service) Leaseholder(key Key) node.Key {
+	if key.Free() {
+		return node.KeyFree
+	}
+	return s.HostKey()
+}
+
+// HostKey returns the key of the host, which leases every channel that is not free.
+func (s *Service) HostKey() node.Key { return s.cfg.HostKey }
 
 // Idempotency returns the idempotency index of channels.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
@@ -280,10 +319,11 @@ func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
-		folders: &folderAccess{},
+		paths:   &pathAccess{},
 		builtin: &s.builtinFilters,
 		filters: &s.filters,
 		groups:  s.cfg.Group,
+		host:    s.cfg.HostKey,
 	}
 }
 
@@ -351,6 +391,17 @@ func (r distributionResolver) Resolve(
 	return records, nil
 }
 
+// clocks tells the distribution layer which clocks a delete of samples can cut.
+type clocks struct{ db *gorp.DB }
+
+// Unheld implements deleter.Clocks.
+func (c clocks) Unheld(
+	ctx context.Context,
+	keys []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	return unheld(ctx, c.db, keys)
+}
+
 // NewWriter returns a Writer scoped to tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -358,6 +409,29 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// MoveGroups moves the channels in groups into the project top, or makes them global
+// when top is nil, in tx, after those groups move under top. It returns an error
+// wrapping validate.ErrValidation when groups hold a channel and top is not a project.
+func (s *Service) MoveGroups(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups []group.Key,
+	top *resource.ID,
+) error {
+	var moved []Channel
+	if err := s.NewRetrieve().
+		Where(MatchGroups(groups...)).
+		Entries(&moved).
+		Exec(ctx, tx); err != nil || len(moved) == 0 {
+		return err
+	}
+	p, err := project.TopParentProject(top, resource.TypeChannel)
+	if err != nil {
+		return err
+	}
+	return s.NewWriter(tx).setProject(ctx, p, moved)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

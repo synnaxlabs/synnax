@@ -216,6 +216,26 @@ var _ = Describe("Cutover", func() {
 			Expect(tcp.Address.Port).To(Equal(new(uint16(5020))))
 		})
 
+		DescribeTable("Should move a host that v0.62.1 opened",
+			func(ctx SpecContext, host, moved string) {
+				s := move(ctx, map[string]any{
+					"connection": map[string]any{"host": host, "port": 502},
+				})
+				tcp := variant[server.TCPConnection](s.Connection.Variant)
+				Expect(tcp.Address.Host).To(BeEquivalentTo(moved))
+			},
+			Entry("with leading zeros", "192.168.001.005", "192.168.1.5"),
+			Entry("with an underscore", "pump_plc", "pump_plc"),
+			Entry("with a final dot", "plc.local.", "plc.local."),
+			Entry("with an IPv6 zone", "fe80::1%eth0", "fe80::1%eth0"),
+		)
+
+		It("Should drop a host that can mean two addresses", func(ctx SpecContext) {
+			dropped(ctx, map[string]any{
+				"connection": map[string]any{"host": "192.168.1.010", "port": 502},
+			})
+		})
+
 		It("Should move a serial connection", func(ctx SpecContext) {
 			s := move(ctx, map[string]any{
 				"connection": map[string]any{
@@ -280,6 +300,43 @@ var _ = Describe("Cutover", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
+		It("Should give a limit out of its range the nearest value", func(
+			ctx SpecContext,
+		) {
+			s := move(ctx, map[string]any{
+				"connection": map[string]any{
+					"host":       "10.0.0.5",
+					"port":       502,
+					"timeout_ms": 90_000,
+					"retries":    300,
+				},
+				"requests": map[string]any{
+					"max_registers": 0,
+					"max_gap":       70_000,
+					"delay_ms":      -1,
+				},
+			})
+			tcp := variant[server.TCPConnection](s.Connection.Variant)
+			Expect(tcp.Timeout).To(Equal(60 * telem.Second))
+			Expect(tcp.Retries).To(Equal(uint8(10)))
+			Expect(s.RequestPolicy.MaxReadRegisters).To(BeEquivalentTo(1))
+			Expect(s.RequestPolicy.MaxGap).To(BeEquivalentTo(125))
+			Expect(s.RequestPolicy.Delay).To(BeZero())
+			var all []status.Status[any]
+			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, cdb)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Message", "Changed limits in the update"),
+				HaveField("Description", And(
+					ContainSubstring("`timeout_ms` 90000 is now 60000"),
+					ContainSubstring("`retries` 300 is now 10"),
+					ContainSubstring("`max_registers` 0 is now 1"),
+					ContainSubstring("`max_gap` 70000 is now 125"),
+					ContainSubstring("`delay_ms` -1 is now 0"),
+				)),
+			)))
+		})
+
 		DescribeTable("Should drop a device", func(
 			ctx SpecContext,
 			props map[string]any,
@@ -316,20 +373,17 @@ var _ = Describe("Cutover", func() {
 			index = svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &index)
 			})).To(Succeed())
 			temp = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			flag = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Uint8T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint8T,
 			}
 			valve = svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -337,9 +391,8 @@ var _ = Describe("Cutover", func() {
 				Virtual:  true,
 			}
 			text = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.StringT,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.StringT,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channels.NewWriter(tx)
@@ -467,15 +520,13 @@ var _ = Describe("Cutover", func() {
 			other := svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &other)
 			})).To(Succeed())
 			moved := svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: other.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &moved)

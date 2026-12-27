@@ -174,6 +174,12 @@ var _ = Describe("Duration defaults", func() {
 			Entry("with a step that does not fit the type", `
 				Cfg struct { count uint8 { @validate multiple_of 300 } }
 			`, "test.Cfg.count has a multiple_of rule, but its step does not fit in a uint8"),
+			Entry("with a step that does not fit a uint12", `
+				Cfg struct { count uint12 { @validate multiple_of 5000 } }
+			`, "test.Cfg.count has a multiple_of rule, but its step does not fit in a uint12"),
+			Entry("with a step that does not fit a uint20", `
+				Cfg struct { count uint20 { @validate multiple_of 2000000 } }
+			`, "test.Cfg.count has a multiple_of rule, but its step does not fit in a uint20"),
 			Entry("with a step where its type sets one", `
 				Span int64 { @validate multiple_of 1000 }
 				Cfg struct { span Span { @validate multiple_of 7 } }

@@ -102,15 +102,8 @@ func sessionCookieMiddleware() freighter.Middleware {
 		_, hasHeader := ctx.Get("Authorization")
 		injected := !hasHeader && fromCookie != ""
 		if injected {
-			origin, _ := ctx.GetDefault("Origin", "").(string)
-			if !sameOrigin(origin, host) {
-				return freighter.Context{}, errors.Wrapf(
-					svcauth.ErrAccessDenied,
-					"session cookie sent from origin %q to host %q; a reverse proxy "+
-						"must forward the Host header the browser sent",
-					origin,
-					host,
-				)
+			if err := checkCookieOrigin(ctx, host); err != nil {
+				return freighter.Context{}, err
 			}
 			ctx.Set("Authorization", "Bearer "+fromCookie)
 		}
@@ -145,6 +138,22 @@ func sessionCookieMiddleware() freighter.Middleware {
 		oCtx.Set("Set-Cookie", lines)
 		return oCtx, err
 	})
+}
+
+// checkCookieOrigin returns [svcauth.ErrAccessDenied] when a page on an origin other
+// than host sent the request of ctx.
+func checkCookieOrigin(ctx freighter.Context, host string) error {
+	origin, _ := ctx.GetDefault("Origin", "").(string)
+	if !sameOrigin(origin, host) {
+		return errors.Wrapf(
+			svcauth.ErrAccessDenied,
+			"session cookie sent from origin %q to host %q; a reverse proxy "+
+				"must forward the Host header the browser sent",
+			origin,
+			host,
+		)
+	}
+	return nil
 }
 
 // sameOrigin reports whether a request came from a page on the Core's own host and
@@ -188,16 +197,14 @@ func sessionCookieValue(params freighter.Params, name string) string {
 	if !ok {
 		return ""
 	}
-	cookies, err := nethttp.ParseCookie(line)
+	// A request skips each cookie that does not parse, but ParseCookie fails on one, so
+	// a cookie that another service on the host set would hide the session.
+	r := nethttp.Request{Header: nethttp.Header{"Cookie": {line}}}
+	c, err := r.Cookie(name)
 	if err != nil {
 		return ""
 	}
-	for _, c := range cookies {
-		if c.Name == name {
-			return c.Value
-		}
-	}
-	return ""
+	return c.Value
 }
 
 // sessionCookieHeader clears the cookie for a zero lifetime.

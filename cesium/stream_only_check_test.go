@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Stream-only alignment checks", func() {
@@ -134,6 +135,52 @@ var _ = Describe("Stream-only alignment checks", func() {
 			Expect(stored(ctx, a)).To(Equal(storedTurns))
 		},
 		Entry("on the pointer log"),
+	)
+
+	It("Should stream over the clock that a group names, beside its stored writer",
+		func(ctx SpecContext) {
+			setup(ctx)
+			s := open(ctx, false, 10*telem.SecondTS, index, a)
+			write(ctx, s, onlyA(), 10, 11, 12)
+			u := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{
+					Keys:  []cesium.ChannelKey{a},
+					Clock: index,
+				}},
+				Start:    10 * telem.SecondTS,
+				Unstored: true,
+				Types:    map[cesium.ChannelKey]telem.DataType{a: telem.Int64T},
+			}))
+			Expect(u.Clocks()).To(Equal([]cesium.ChannelKey{index}))
+			write(ctx, u, onlyA(), 13, 14, 15)
+			write(ctx, s, onlyA(), 16, 17, 18)
+			expectUnique()
+			Expect(mustCommit(ctx, s)).To(Equal(18*telem.SecondTS + 1))
+			Expect(stored(ctx, a)).To(Equal([]int64{10, 11, 12, 16, 17, 18}))
+		})
+
+	DescribeTable("Should refuse a group that names its clock",
+		func(ctx SpecContext, unstored bool, timeOf func() cesium.ChannelKey) {
+			setup(ctx)
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{
+					Keys:   []cesium.ChannelKey{a},
+					Clock:  index,
+					TimeOf: timeOf(),
+				}},
+				Start:    10 * telem.SecondTS,
+				Unstored: unstored,
+				Types:    types,
+			})).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"groups.0.clock: needs an unstored writer and no time_of",
+				)),
+			))
+		},
+		Entry("in a writer that stores", false,
+			func() cesium.ChannelKey { return 0 }),
+		Entry("and is a time_of", true, func() cesium.ChannelKey { return b }),
 	)
 
 	DescribeTable(

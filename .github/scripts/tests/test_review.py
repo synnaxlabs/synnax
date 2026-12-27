@@ -675,6 +675,14 @@ class TestReviewed:
         gh.edits = [summary_edit(b), summary_edit(a), summary_edit(b)]
         assert reviewed(TARGET, gh) == [b, a]
 
+    def test_should_skip_an_edit_by_a_person_named_like_the_bot(
+        self, gh: FakeGH
+    ) -> None:
+        edit = summary_edit("a" * 40)
+        edit["editor"]["__typename"] = "User"
+        gh.edits = [edit]
+        assert reviewed(TARGET, gh) == []
+
     def test_should_skip_an_edit_by_another_author(self, gh: FakeGH) -> None:
         gh.edits = [summary_edit("a" * 40, login="pat"), {"editor": None, "diff": None}]
         assert reviewed(TARGET, gh) == []
@@ -700,6 +708,7 @@ class TestReplies:
             member,
             conversation(3, "@sedosaur it is fine.", "reader"),
             conversation(4, "@sedosaur it is fine.", "dependabot", "Bot"),
+            conversation(7, "@sedosaur it is fine.", "synnax-codex"),
             conversation(5, "Looks good to me.", "member"),
             conversation(6, "> @sedosaur review\n\nThanks.", "member"),
             agent,

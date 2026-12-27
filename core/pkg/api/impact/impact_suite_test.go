@@ -35,7 +35,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -166,24 +165,13 @@ func createRunningTask(
 		}
 		return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
 	})).To(Succeed())
-	t := task.Task{
-		Name: "modbus_read",
-		Type: "modbus_read",
-		Rack: new(r.Key),
-		Config: msgpack.EncodedJSON{
-			"device": dev.Key,
-			"channels": []any{map[string]any{
-				"type":    "coil",
-				"key":     "coil-1",
-				"channel": ch,
-			}},
-		},
-		Status: &task.Status{
-			Variant: status.VariantSuccess,
-			Message: "Task is running",
-			Time:    telem.Now(),
-			Details: task.StatusDetails{Running: true},
-		},
+	t := modbustestutil.NewReadTask(dev.Key, ch)
+	t.Rack = new(r.Key)
+	t.Status = &task.Status{
+		Variant: status.VariantSuccess,
+		Message: "Task is running",
+		Time:    telem.Now(),
+		Details: task.StatusDetails{Running: true},
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return layer.Task.NewWriter(tx).Create(ctx, &t)

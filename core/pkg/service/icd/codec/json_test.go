@@ -301,30 +301,41 @@ func (f decodeFixture) checkCases(decode decodeFunc) {
 		default:
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ok).To(BeTrue())
-			Expect(f.Messages[m].Name).To(Equal(c.Message))
-			bindings := f.Messages[m].Bindings
-			Expect(c.Samples).To(HaveLen(len(bindings)))
-			if len(c.Failures) == 0 {
-				Expect(failures).To(BeNil())
-			}
-			Expect(failures).To(HaveLen(len(c.Failures)))
-			for j, want := range c.Failures {
-				Expect(failures[j].Binding).To(Equal(want.Binding))
-				Expect(failures[j].Missing).To(Equal(want.Missing))
-				Expect(failures[j].Err).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(want.Error),
-				))
-				Expect(string(c.Samples[want.Binding])).To(Equal("null"))
-			}
-			for k, b := range bindings {
-				expectSample(b.DataType, samples[m][k], c.Samples[k], k)
-			}
-			for other := range samples {
-				if other != m {
-					Expect(samples[other]).ToNot(ContainElement(Not(BeEmpty())))
-				}
-			}
+			f.checkDecoded(c, m, samples, failures)
+		}
+	}
+}
+
+// checkDecoded checks that c decodes to message m with samples and failures.
+func (f decodeFixture) checkDecoded(
+	c decodeCase,
+	m int,
+	samples [][][]byte,
+	failures []codec.Failure,
+) {
+	GinkgoHelper()
+	Expect(f.Messages[m].Name).To(Equal(c.Message))
+	bindings := f.Messages[m].Bindings
+	Expect(c.Samples).To(HaveLen(len(bindings)))
+	if len(c.Failures) == 0 {
+		Expect(failures).To(BeNil())
+	}
+	Expect(failures).To(HaveLen(len(c.Failures)))
+	for j, want := range c.Failures {
+		Expect(failures[j].Binding).To(Equal(want.Binding))
+		Expect(failures[j].Missing).To(Equal(want.Missing))
+		Expect(failures[j].Err).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(want.Error),
+		))
+		Expect(string(c.Samples[want.Binding])).To(Equal("null"))
+	}
+	for k, b := range bindings {
+		expectSample(b.DataType, samples[m][k], c.Samples[k], k)
+	}
+	for other := range samples {
+		if other != m {
+			Expect(samples[other]).ToNot(ContainElement(Not(BeEmpty())))
 		}
 	}
 }
@@ -402,8 +413,7 @@ var _ = Describe("JSON", func() {
 			Key: uuid.New(), Name: "doc", Scale: 1, Pointer: "/doc",
 		}}, telem.JSONT)
 		samples := [][][]byte{make([][]byte, 1)}
-		_, ok := decode(dec, []byte(`{"doc": null}`), samples)
-		Expect(ok).To(BeTrue())
+		MustBeOK(decode(dec, []byte(`{"doc": null}`), samples))
 		Expect(string(samples[0][0][4:])).To(Equal("null"))
 	})
 
@@ -414,8 +424,7 @@ var _ = Describe("JSON", func() {
 				Default: new(`{"id": 9007199254740993}`),
 			}}, telem.JSONT)
 			samples := [][][]byte{make([][]byte, 1)}
-			_, ok := decode(dec, []byte(`{}`), samples)
-			Expect(ok).To(BeTrue())
+			MustBeOK(decode(dec, []byte(`{}`), samples))
 			Expect(string(samples[0][0][4:])).To(Equal(`{"id":9007199254740993}`))
 		})
 
@@ -466,8 +475,7 @@ var _ = Describe("JSON", func() {
 				Key: uuid.New(), Name: "v", Scale: 1, Pointer: "/v",
 			}}, telem.JSONT)
 			samples := [][][]byte{make([][]byte, 1)}
-			_, ok := decode(dec, []byte(`{"v": `+value+`}`), samples)
-			Expect(ok).To(BeTrue())
+			MustBeOK(decode(dec, []byte(`{"v": `+value+`}`), samples))
 			Expect(string(samples[0][0][4:])).To(Equal(expected))
 		},
 		Entry("a fraction with a trailing zero", `1.0`, `1.0`),
@@ -491,8 +499,7 @@ var _ = Describe("JSON", func() {
 		}))
 		samples := [][][]byte{make([][]byte, 1)}
 		for _, doc := range []string{`{"v": 1}`, `{"v": 2}`} {
-			_, ok := decode(dec, []byte(doc), samples)
-			Expect(ok).To(BeTrue())
+			MustBeOK(decode(dec, []byte(doc), samples))
 		}
 		Expect(decodeError(dec, []byte(`{"v": "x"}`), samples)).
 			To(MatchError(`field v: invalid number "x": validation error`))

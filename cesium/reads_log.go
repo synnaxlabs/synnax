@@ -18,12 +18,24 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// keyReads holds the Reads of each key and its home clock, from the first lookup that
-// finds a segment of the key to its delete. A key that segments name again after a
-// delete gets new Reads, so a read that opened before the delete can tell.
-type keyReads struct {
+// reads holds what the reads of a database share.
+type reads struct {
+	e *engine
+	// cursors, readers, and views pool the *logCursor, *logReader, and *logView
+	// values that a Close gave back, for the reads of every key. A Close clears each
+	// value first, so a pooled value holds nothing of its key or its read, and no value
+	// that a cursor, a reader, or an iterator returned holds pooled memory.
+	cursors, readers, views sync.Pool
+	// mu guards keys.
 	mu sync.Mutex
-	m  map[ChannelKey]clockedReads
+	// keys holds the Reads of each key and its home clock, from the first lookup that
+	// finds a segment of the key to its delete. A key that segments name again after a
+	// delete gets new Reads, so a read that opened before the delete can tell.
+	keys map[ChannelKey]clockedReads
+}
+
+func newReads(e *engine) *reads {
+	return &reads{e: e, keys: make(map[ChannelKey]clockedReads)}
 }
 
 // clockedReads is the Reads of a key and its home clock.
@@ -57,7 +69,7 @@ func stateSegment(ch *state.Channel) (seg state.Segment, ok, parted bool) {
 // partSegment returns the record of the pointer that ends last in the parts of key,
 // when only parts hold key and one of them holds a stamp in bounds. It returns false
 // otherwise, and the error of a part that it cannot read. It reads parts, so the
-// caller must not hold db.mu.
+// caller must not hold the lock of the keys.
 func (e *engine) partSegment(
 	key ChannelKey,
 	bounds telem.TimeRange,
@@ -79,68 +91,64 @@ func (e *engine) partSegment(
 	return r.Segment, ok, err
 }
 
-// readsAt returns the Reads of key and its home clock, the clock of its last sample in
-// ch, which a load of the state gave key. A read of several keys takes each ch from one
-// load, so keys that got their first samples from one commit join together. readsAt
-// returns nil Reads when a delete of key runs or ch holds no sample, with parted true
-// when only parts hold key and the engine holds no Reads of it yet. The caller then
-// finds the newest record with partSegment and gives it to readsOfSegment. readsAt
-// reads no part. The caller holds db.mu since before the load.
-func (db *DB) readsAt(
+// at returns the Reads of key and its home clock, the clock of its last sample in ch,
+// which a load of the state gave key. A read of several keys takes each ch from one
+// load, so keys that got their first samples from one commit join together. at returns
+// nil Reads when a delete of key runs or ch holds no sample, with parted true when only
+// parts hold key and r holds no Reads of it yet. The caller then finds the newest
+// record with partSegment and gives it to ofSegment. at reads no part. The caller holds
+// the lock of the keys since before the load.
+func (r *reads) at(
 	key ChannelKey,
 	ch *state.Channel,
 ) (_ *unary.Reads, _ ChannelKey, parted bool) {
-	if db.deleteRunning(key) {
+	if r.e.deleteRunning(key) {
 		return nil, 0, false
 	}
 	seg, ok, parted := stateSegment(ch)
 	if ok {
-		return db.engine.readsOfSegment(key, seg), seg.Clock, false
+		return r.ofSegment(key, seg), seg.Clock, false
 	}
 	if !parted {
 		return nil, 0, false
 	}
-	e := db.engine
-	e.reads.mu.Lock()
-	defer e.reads.mu.Unlock()
-	if h, held := e.reads.m[key]; held {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h, held := r.keys[key]; held {
 		return h.reads, h.clock, false
 	}
 	return nil, 0, true
 }
 
-// readsOfSegment returns the Reads of key that the engine holds, else makes them from
-// seg, the newest segment of key: the key is an index when the segment names it as its
-// clock. Each read takes the type of its own segment. The caller holds db.mu.
-func (e *engine) readsOfSegment(key ChannelKey, seg state.Segment) *unary.Reads {
-	e.reads.mu.Lock()
-	defer e.reads.mu.Unlock()
-	if h, held := e.reads.m[key]; held {
+// ofSegment returns the Reads of key that r holds, else makes them from seg, the newest
+// segment of key: the key is an index when the segment names it as its clock. Each read
+// takes the type of its own segment. The caller holds the lock of the keys.
+func (r *reads) ofSegment(key ChannelKey, seg state.Segment) *unary.Reads {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h, held := r.keys[key]; held {
 		return h.reads
 	}
-	if e.reads.m == nil {
-		e.reads.m = make(map[ChannelKey]clockedReads)
-	}
-	r := unary.NewReads(e.Instrumentation, channel.Channel{
+	made := unary.NewReads(r.e.Instrumentation, channel.Channel{
 		Key:      key,
 		DataType: telem.DataTypeCode(seg.DataType).DataType(),
 		IsIndex:  seg.Clock == key,
 		Index:    seg.Clock,
 	})
-	e.reads.m[key] = clockedReads{reads: r, clock: seg.Clock}
-	return r
+	r.keys[key] = clockedReads{reads: made, clock: seg.Clock}
+	return made
 }
 
-// heldReads returns the Reads of key that the engine holds, or nil.
-func (e *engine) heldReads(key ChannelKey) *unary.Reads {
-	e.reads.mu.Lock()
-	defer e.reads.mu.Unlock()
-	return e.reads.m[key].reads
+// held returns the Reads of key that r holds, or nil.
+func (r *reads) held(key ChannelKey) *unary.Reads {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.keys[key].reads
 }
 
-// dropReads removes the Reads of key at its delete. The caller holds db.mu.
-func (e *engine) dropReads(key ChannelKey) {
-	e.reads.mu.Lock()
-	defer e.reads.mu.Unlock()
-	delete(e.reads.m, key)
+// drop removes the Reads of key at its delete. The caller holds the lock of the keys.
+func (r *reads) drop(key ChannelKey) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.keys, key)
 }

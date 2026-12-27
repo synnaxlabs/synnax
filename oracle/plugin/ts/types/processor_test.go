@@ -128,7 +128,7 @@ var _ = Describe("FieldProcessor", func() {
 					}
 				`, "board", loader)
 				board := req.Resolutions.MustGet("board.Board")
-				tile := MustBeOk(
+				tile := MustBeOK(
 					resolution.MustForm[resolution.StructForm](board).Field("tile"),
 				)
 				fp := &types.FieldProcessor{

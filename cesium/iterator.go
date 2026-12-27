@@ -39,6 +39,7 @@ type IteratorConfig struct {
 	AutoChunkSize int64
 	// Reduction reduces the samples of each channel the iterator reads. A stride keeps
 	// the samples whose alignment is a multiple of its factor and never reads the rest.
+	// A stride above 1 fails at stored video, whose frames need the ones before them.
 	// A limit reduces each channel in Bounds to about PointLimit points. Either way,
 	// every channel on one index keeps the same alignments.
 	Reduction telem.Reduction
@@ -185,7 +186,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 	if i.view == nil || len(i.internal)+len(i.pending) == 0 {
 		return nil, nil
 	}
-	g := i.view.e.appends
+	g := i.view.shared.e.appends
 	if !g.enter() {
 		return nil, ErrDBClosed
 	}
@@ -193,8 +194,8 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 }
 
 // startCall starts a public seek, Next, Prev, or chunk read as enterRead does, after it
-// checks that no Delete took a channel of the read. A Delete during the call takes
-// effect at the next call.
+// checks that no Delete took a channel of the read. load checks again after the first
+// load of the call. A Delete after that takes effect at the next call.
 func (i *Iterator) startCall() (*appendGate, error) {
 	if !i.closed && i.gone == nil {
 		i.checkChannels()
@@ -212,15 +213,25 @@ func (i *Iterator) checkChannels() {
 	if deletes == i.deletes {
 		return
 	}
-	i.db.mu.RLock()
-	defer i.db.mu.RUnlock()
+	i.db.engine.keys.RLock()
+	defer i.db.engine.keys.RUnlock()
 	i.deletes = deletes
 	for _, u := range i.internal {
-		if i.db.engine.heldReads(u.Channel.Key) != u.Reads() {
+		if i.db.reads.held(u.Channel.Key) != u.Reads() {
 			i.gone = channel.Wrap(u.Channel.Key, channel.ErrNotFound)
 			return
 		}
 	}
+}
+
+// load loads the state for a call that startCall started, and checks the channels
+// again. A Delete between the first check and this load leaves its channel out of the
+// load, and the read would end early with no error. Later loads of the call keep each
+// channel that this one holds.
+func (i *Iterator) load() error {
+	i.view.load()
+	i.checkChannels()
+	return i.gone
 }
 
 func (i *Iterator) chunks(
@@ -416,6 +427,9 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 		})
 		i.taken = errors.Join(parts.err(), takenErr)
 	}
+	if i.err = i.load(); i.err != nil {
+		return false
+	}
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -455,6 +469,9 @@ func (i *Iterator) read(
 	i.frame = Frame{}
 	i.reset()
 	i.stamps.Reset()
+	if err := i.load(); err != nil {
+		return false, err
+	}
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
@@ -462,8 +479,9 @@ func (i *Iterator) read(
 		i.capAuto(ctx, prev)
 	}
 	var (
-		fr, stamps Frame
-		ok         bool
+		fr     Frame
+		stamps frameStamps
+		ok     bool
 	)
 	for _, u := range i.internal {
 		if u.Error() != nil {
@@ -482,11 +500,11 @@ func (i *Iterator) read(
 		ok = true
 		fr = fr.Extend(u.Value())
 		if i.stamps != nil {
-			stamps = i.addStamps(stamps, u.Time())
+			stamps.add(u.Time(), i.requested)
 		}
 	}
 	if i.stamps != nil {
-		fr = fr.Extend(stamps)
+		fr = fr.Extend(stamps.frame)
 	}
 	if err := emitFrame(emit, fr, false); err != nil {
 		return false, err
@@ -517,21 +535,15 @@ func (i *Iterator) readInChunks(
 			// The chunk ends on each clock that the channels have now.
 			i.view.load()
 		}
-		n := i.share()
-		end := last
 		clear(probed)
-		for j, u := range i.internal {
-			if u.View().End >= ends[j] {
-				continue
-			}
-			chunkEnd, err := i.probe(ctx, j, n, probed)
-			if err != nil {
-				return false, err
-			}
-			end = min(end, chunkEnd)
+		var end telem.TimeStamp
+		if end, err = i.chunkEnd(ctx, ends, last, probed); err != nil {
+			return false, err
 		}
-		end = i.cutToBytes(ctx, ends, end)
-		var chunk, stamps Frame
+		var (
+			chunk  Frame
+			stamps frameStamps
+		)
 		for j, u := range i.internal {
 			stop := min(end, ends[j])
 			if stop <= u.View().End {
@@ -547,11 +559,11 @@ func (i *Iterator) readInChunks(
 			ok = true
 			chunk = chunk.Extend(u.Value())
 			if i.stamps != nil {
-				stamps = i.addStamps(stamps, u.Time())
+				stamps.add(u.Time(), i.requested)
 			}
 		}
 		if i.stamps != nil {
-			chunk = chunk.Extend(stamps)
+			chunk = chunk.Extend(stamps.frame)
 		}
 		if err = emitFrame(emit, chunk, end < last); err != nil {
 			return false, err
@@ -560,6 +572,29 @@ func (i *Iterator) readInChunks(
 			return ok, nil
 		}
 	}
+}
+
+// chunkEnd returns the end of the next chunk, at most last, at which the chunk keeps to
+// chunkSize and chunkBytes. ends holds the end of the range of each iterator, and
+// probed the clocks that the call probes, none at the start.
+func (i *Iterator) chunkEnd(
+	ctx context.Context,
+	ends []telem.TimeStamp,
+	last telem.TimeStamp,
+	probed set.Set[channel.Key],
+) (telem.TimeStamp, error) {
+	n, end := i.share(), last
+	for j, u := range i.internal {
+		if u.View().End >= ends[j] {
+			continue
+		}
+		clockEnd, err := i.probe(ctx, j, n, probed)
+		if err != nil {
+			return 0, err
+		}
+		end = min(end, clockEnd)
+	}
+	return i.cutToBytes(ctx, ends, end), nil
 }
 
 // share returns the most stamps that a chunk takes on each clock, so that it holds at
@@ -637,21 +672,51 @@ func (i *Iterator) startChunks(
 	return ends, last
 }
 
-// addStamps adds to stamps each series of src that no series of the same clock in
-// stamps covers. It leaves out each clock that is a channel of the read.
-func (i *Iterator) addStamps(stamps, src Frame) Frame {
-	for clock, s := range src.Entries() {
-		if !i.requested.Contains(clock) && !holdsStamps(stamps, clock, s) {
-			stamps = stamps.Append(clock, s)
-		}
-	}
-	return stamps
+// frameStamps is the stamps that a read adds to one frame.
+type frameStamps struct {
+	frame   Frame
+	byClock map[channel.Key]clockStamps
 }
 
-// holdsStamps reports whether stamps holds a series of clock that covers s.
-func holdsStamps(stamps Frame, clock channel.Key, s telem.Series) bool {
-	for key, held := range stamps.Entries() {
-		if key == clock && covers(held, s) {
+// clockStamps is the series of one clock in a frameStamps.
+type clockStamps struct {
+	series []telem.Series
+	// next is the position after the last series that a search found. Channels on one
+	// clock mostly hold the same pieces in the same order, so a search starts there.
+	next int
+	// upper is the highest upper alignment bound in series.
+	upper telem.Alignment
+}
+
+// add adds each series of src that no series of the same clock covers. It leaves out
+// each clock in requested, which are the channels of the read.
+func (f *frameStamps) add(src Frame, requested set.Set[channel.Key]) {
+	for clock, s := range src.Entries() {
+		if requested.Contains(clock) {
+			continue
+		}
+		held := f.byClock[clock]
+		if !held.find(s) {
+			held.series = append(held.series, s)
+			held.upper = max(held.upper, s.AlignmentBounds().Upper)
+			f.frame = f.frame.Append(clock, s)
+		}
+		if f.byClock == nil {
+			f.byClock = make(map[channel.Key]clockStamps)
+		}
+		f.byClock[clock] = held
+	}
+}
+
+// find reports whether a series of c covers s, and moves next after that series.
+func (c *clockStamps) find(s telem.Series) bool {
+	if s.AlignmentBounds().Upper > c.upper {
+		return false
+	}
+	for i := range c.series {
+		at := (c.next + i) % len(c.series)
+		if covers(c.series[at], s) {
+			c.next = at + 1
 			return true
 		}
 	}

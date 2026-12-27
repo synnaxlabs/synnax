@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -60,15 +61,6 @@ var _ = Describe("Links", Ordered, func() {
 		alsoSecret channel.Channel
 		deleted    channel.Key
 	)
-	folder := func(tx gorp.Tx, ctx SpecContext, name string, parent *group.Key) group.Key {
-		GinkgoHelper()
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(group.ResourceID(*parent))
-		}
-		Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-		return g.Key
-	}
 	create := func(tx gorp.Tx, ctx SpecContext, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
@@ -89,16 +81,20 @@ var _ = Describe("Links", Ordered, func() {
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		stand, sensors = UniqueChannelName(), UniqueChannelName()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			standKey := folder(tx, ctx, stand, nil)
-			sensorsKey := folder(tx, ctx, sensors, &standKey)
+			standKey := createFolder(ctx, tx, groupSvc, stand, nil)
+			sensorsKey := createFolder(ctx, tx, groupSvc, sensors, &standKey)
 			hush = UniqueChannelName()
-			secret = folder(tx, ctx, hush, &standKey)
-			accented = create(tx, ctx, new(folder(tx, ctx, "Caf\u00e9", nil)))
+			secret = createFolder(ctx, tx, groupSvc, hush, &standKey)
+			accented = create(
+				tx,
+				ctx,
+				new(createFolder(ctx, tx, groupSvc, "Caf\u00e9", nil)),
+			)
 			root = create(tx, ctx, nil)
 			top = create(tx, ctx, &standKey)
 			nested = create(tx, ctx, &sensorsKey)
 			beside = create(tx, ctx, &sensorsKey)
-			twin = create(tx, ctx, new(folder(tx, ctx, sensors, nil)))
+			twin = create(tx, ctx, new(createFolder(ctx, tx, groupSvc, sensors, nil)))
 			hidden = create(tx, ctx, nil)
 			inSecret = create(tx, ctx, &secret)
 			alsoSecret = create(tx, ctx, &secret)
@@ -242,7 +238,7 @@ var _ = Describe("Links", Ordered, func() {
 		}
 		reader := func(ctx SpecContext) *channel.LinkReader {
 			GinkgoHelper()
-			return svc.NewLinkReader(ctx, db, readable)
+			return svc.NewLinkReader(ctx, db, uuid.Nil(), readable)
 		}
 
 		It(
@@ -275,7 +271,7 @@ var _ = Describe("Links", Ordered, func() {
 			"Should keep the raw key of no live channel that the subject cannot "+
 				"retrieve",
 			func(ctx SpecContext) {
-				r := svc.NewLinkReader(ctx, db, func(id resource.ID) bool {
+				r := svc.NewLinkReader(ctx, db, uuid.Nil(), func(id resource.ID) bool {
 					return id != channel.ResourceID(deleted) &&
 						id != channel.ResourceID(4_000_000)
 				})
@@ -285,6 +281,24 @@ var _ = Describe("Links", Ordered, func() {
 					List:    []channel.Key{deleted, root.Key()},
 				}))
 				Expect(r.RawKeys()).To(Equal(sorted(root.Key(), deleted, 4_000_000)))
+			},
+		)
+
+		It(
+			"Should keep the raw key of a retired clock, unless Drop has it",
+			func(ctx SpecContext) {
+				clocks := gorp.WrapWriter[channel.Key, *channel.RetiredClock](db)
+				Expect(clocks.Set(ctx, &channel.RetiredClock{
+					Key: deleted, Path: "daq_time", Users: channel.Keys{root.Key()},
+				})).To(Succeed())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(clocks.Delete(ctx, deleted)).To(Succeed())
+				})
+				data := `{"list": [4000000, ` + deleted.String() + `]}`
+				r := reader(ctx)
+				Expect(read(r, data).List).To(Equal([]channel.Key{0, deleted}))
+				r.Drop(deleted)
+				Expect(read(r, data).List).To(Equal([]channel.Key{0, 0}))
 			},
 		)
 
@@ -429,9 +443,7 @@ var _ = Describe("Links", Ordered, func() {
 		It("Should read each folder once for all the paths through it",
 			func(ctx SpecContext) {
 				snap := &countingSnapshot{Snapshot: db}
-				r := svc.NewLinkReader(ctx, snap, readable)
-				read(r, `{"channel": "`+root.Name+`"}`)
-				atTop := snap.reads
+				r := svc.NewLinkReader(ctx, snap, uuid.Nil(), readable)
 				inSensors := stand + "." + sensors + "."
 				read(r, `{"channel": "`+inSensors+nested.Name+`"}`)
 				snap.reads = 0
@@ -439,7 +451,8 @@ var _ = Describe("Links", Ordered, func() {
 					"`+stand+"."+top.Name+`",
 					"`+inSensors+beside.Name+`"
 				]}`).List).To(Equal([]channel.Key{top.Key(), beside.Key()}))
-				Expect(snap.reads).To(Equal(2 * atTop))
+				// One read for each channel, and none for a folder.
+				Expect(snap.reads).To(Equal(2))
 				Expect(r.Err()).To(Succeed())
 			})
 
@@ -485,7 +498,7 @@ var _ = Describe("Links", Ordered, func() {
 		})
 
 		It("Should read every channel when readable is nil", func(ctx SpecContext) {
-			r := svc.NewLinkReader(ctx, db, nil)
+			r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
 			Expect(read(r, `{"channel": "`+hidden.Name+`"}`).Channel).
 				To(Equal(hidden.Key()))
 			Expect(r.Err()).To(Succeed())
@@ -539,7 +552,7 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(
 				ctx,
 				&channel.Channel{
-					LocalKey: local,
+					RawKey:   channel.Key(local),
 					Name:     "key_" + channel.Key(local).String(),
 					DataType: telem.Float32T,
 					Virtual:  true,
@@ -558,7 +571,7 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 			svc.LinkWriter(ctx, db, nil),
 		))
 		Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
-		r := svc.NewLinkReader(ctx, db, nil)
+		r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
 		var v linkHolder
 		Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
 		Expect(v.Channel).To(Equal(ch.Key()))

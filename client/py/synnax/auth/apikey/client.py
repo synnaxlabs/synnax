@@ -20,6 +20,7 @@ from synnax.auth.apikey.types_gen import (
     LongestExpiry,
 )
 from synnax.telem import TimeSpan, Timestamp
+from synnax.util import DeleteRequest
 from x.sensitive import SensitiveModel
 
 
@@ -50,10 +51,6 @@ class _RetrieveRequest(BaseModel):
 
 class _RetrieveResponse(BaseModel):
     keys: list[APIKey] = []
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key] = []
 
 
 class _MethodsResponse(BaseModel):
@@ -123,4 +120,4 @@ class Client:
 
     def delete(self, *keys: Key) -> None:
         """Deletes API keys and ends their sessions. Unknown keys are ignored."""
-        self._client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)
+        self._client.send(_DELETE_ENDPOINT, DeleteRequest[Key](keys=list(keys)), Empty)

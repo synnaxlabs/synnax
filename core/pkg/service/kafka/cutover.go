@@ -10,7 +10,9 @@
 package kafka
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"uuid"
@@ -75,14 +77,20 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, reads: reads}
+				m := move{
+					svc: s, tx: tx, ins: ins, d: d, reads: reads, renames: &renames,
+				}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
 				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			if err := clearMissingClusters(
 				ctx, tx, s.Clusters, ins, func(c *ReadConfig) **cluster.Key {
@@ -107,6 +115,7 @@ type move struct {
 	d       device.Device
 	reads   map[cluster.Key][]cluster.Read
 	secrets []secret.Key
+	renames *device.Renames
 	certs   []certificate.Key
 }
 
@@ -119,16 +128,16 @@ func (m *move) run(ctx context.Context) error {
 		return err
 	}
 	var p legacyProperties
-	if err = m.d.Properties.Unmarshal(&p); err != nil {
-		m.dropDevice(errors.Wrap(err, "properties do not decode"))
-		return nil
+	if err = device.Decode(m.d, &p); err != nil {
+		return m.dropDevice(ctx, err)
 	}
 	next := cluster.Cluster{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
-	if next.Brokers, err = parseBrokers(p.Brokers); err != nil {
-		m.dropDevice(err)
-		return nil
+	brokers, left, err := parseBrokers(p.Brokers)
+	if err != nil {
+		return m.dropDevice(ctx, err)
 	}
+	next.Brokers = brokers
 	if next.Reads, err = m.readsOf(ctx, key); err != nil {
 		return err
 	}
@@ -139,7 +148,9 @@ func (m *move) run(ctx context.Context) error {
 	}
 	if next.Transport, err = m.transport(ctx, p); err == nil {
 		if next.Auth, err = m.auth(ctx, p.Sasl); err == nil {
-			err = m.svc.Clusters.NewWriter(m.tx).Create(ctx, &next)
+			err = m.svc.Clusters.NewWriter(m.tx).
+				WithRenameIfTaken(true).
+				Create(ctx, &next)
 		}
 	}
 	if err != nil {
@@ -154,43 +165,78 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); dErr != nil {
 			return dErr
 		}
-		m.dropDevice(err)
-		return nil
+		return m.dropDevice(ctx, err)
+	}
+	m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+	m.d.Name = next.Name
+	if len(left) > 0 {
+		if err = device.Report(
+			ctx, m.tx, m.svc.cfg.Status, m.d, "Removed brokers in the update",
+			fmt.Sprintf(
+				"The addresses of these brokers are not valid, so the update left them "+
+					"out: `%s`.",
+				strings.Join(left, "`, `"),
+			),
+		); err != nil {
+			return err
+		}
 	}
 	return device.CarryStatus[cluster.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	)
 }
 
-func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
+func (m *move) dropDevice(ctx context.Context, reason error) error {
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+}
 
-// parseBrokers splits each host:port at its last colon and drops repeats. An IPv6
-// address with or without brackets and no port is a host with no port.
-func parseBrokers(brokers []string) ([]net.Address, error) {
-	addrs := make([]net.Address, 0, len(brokers))
-	keys := make(set.Set[cluster.BrokerKey], len(brokers))
+// parseBrokers parses each of brokers and drops repeats. It leaves out each broker that
+// is not valid and returns its text, without a login. It fails when no broker is valid.
+func parseBrokers(brokers []string) ([]net.Address, []string, error) {
+	var (
+		addrs = make([]net.Address, 0, len(brokers))
+		keys  = make(set.Set[cluster.BrokerKey], len(brokers))
+		left  []string
+		first error
+	)
 	for _, b := range brokers {
-		addr := net.Address{Host: b}
-		bracketed := strings.HasPrefix(b, "[") && strings.HasSuffix(b, "]")
-		bare := !strings.HasPrefix(b, "[") && strings.Count(b, ":") > 1
-		if bracketed {
-			addr.Host = strings.Trim(b, "[]")
-		} else if host, p, ok := strings.CutLast(b, ":"); ok && !bare {
-			port, err := strconv.ParseUint(p, 10, 16)
-			if err != nil || port == 0 {
-				return nil, errors.Newf("broker %q has a bad port", b)
-			}
-			addr = net.Address{
-				Host: strings.Trim(host, "[]"),
-				Port: new(uint16(port)),
-			}
+		addr, err := parseBroker(b)
+		if err != nil {
+			left = append(left, b[strings.LastIndex(b, "@")+1:])
+			first = cmp.Or(first, err)
+			continue
 		}
 		if k := cluster.NewBrokerKey(addr); !keys.Contains(k) {
 			keys.Add(k)
 			addrs = append(addrs, addr)
 		}
 	}
-	return addrs, nil
+	if len(addrs) == 0 && first != nil {
+		return nil, nil, first
+	}
+	return addrs, left, nil
+}
+
+// parseBroker splits b at its last colon into a host and a port. An IPv6 address with
+// or without brackets and no port is a host with no port.
+func parseBroker(b string) (net.Address, error) {
+	addr := net.Address{Host: b}
+	bracketed := strings.HasPrefix(b, "[") && strings.HasSuffix(b, "]")
+	bare := !strings.HasPrefix(b, "[") && strings.Count(b, ":") > 1
+	if bracketed {
+		addr.Host = strings.Trim(b, "[]")
+	} else if host, p, ok := strings.CutLast(b, ":"); ok && !bare {
+		port, err := strconv.ParseUint(p, 10, 16)
+		if err != nil || port == 0 {
+			return net.Address{}, errors.New("a broker has a bad port")
+		}
+		addr = net.Address{Host: strings.Trim(host, "[]"), Port: new(uint16(port))}
+	}
+	var err error
+	if addr.Host, err = device.NormalHost(addr.Host); err != nil {
+		return net.Address{}, err
+	}
+	return addr, addr.Validate()
 }
 
 func (m *move) transport(
@@ -205,9 +251,10 @@ func (m *move) transport(
 	if p.CaCertificate != "" {
 		c := certificate.Certificate{Variant: certificate.StoredCertificate{
 			Base: certificate.Base{Name: m.d.Name + " CA"},
-			Pem:  p.CaCertificate,
+			Pem:  device.Certificates([]byte(p.CaCertificate)),
 		}}
 		if err := m.svc.cfg.Certificate.NewWriter(m.tx).
+			WithRenameIfTaken(true).
 			Create(ctx, &c, nil); err != nil {
 			return cluster.Transport{}, err
 		}
@@ -237,9 +284,7 @@ func (m *move) auth(ctx context.Context, s legacySASL) (cluster.Auth, error) {
 			return cluster.ScramSha512Auth{Credentials: c}
 		}
 	default:
-		return cluster.Auth{}, errors.Wrapf(
-			validate.ErrValidation, "unknown SASL mechanism %q", s.Mechanism,
-		)
+		return cluster.Auth{}, validate.Errorf("the SASL mechanism is unknown")
 	}
 	if s.Username == "" || s.Password == "" {
 		m.ins.L.Warn(
@@ -254,6 +299,7 @@ func (m *move) auth(ctx context.Context, s legacySASL) (cluster.Auth, error) {
 		Base: secret.Base{Name: m.d.Name + " password"},
 	}}
 	if err := m.svc.cfg.Secret.NewWriter(m.tx).
+		WithRenameIfTaken(true).
 		Create(ctx, &pw, []byte(s.Password)); err != nil {
 		return cluster.Auth{}, err
 	}

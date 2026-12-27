@@ -11,6 +11,7 @@
 package authority
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -30,7 +31,7 @@ const removeTitle = "Remove authority"
 // It checks:
 //  1. Authority values are in range 0-255
 //  2. At most one bare numeric default
-//  3. Channel identifiers exist in the symbol resolver
+//  3. Each entry names a channel or an alias of one
 //  4. No duplicate channel entries
 //  5. Authority blocks appear before function/flow/sequence declarations
 func Analyze(
@@ -40,6 +41,8 @@ func Analyze(
 		config          ir.Authorities
 		seenDeclaration bool
 		hasDefault      bool
+		// names holds the name of the entry that gave each channel its authority.
+		names = make(map[uint32]string)
 	)
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		authBlock := item.AuthorityBlock()
@@ -78,7 +81,7 @@ func Analyze(
 
 		// Grouped form: authority ( ... )
 		for _, entry := range authBlock.AllAuthorityEntry() {
-			analyzeEntry(ctx, entry, &config, &hasDefault)
+			analyzeEntry(ctx, entry, &config, &hasDefault, names)
 		}
 	}
 	return config
@@ -89,9 +92,10 @@ func analyzeEntry(
 	entry parser.IAuthorityEntryContext,
 	config *ir.Authorities,
 	hasDefault *bool,
+	names map[uint32]string,
 ) {
 	if n := parser.AuthorityEntryName(entry); n.Head != "" {
-		analyzeChannelEntry(ctx, entry, n, config)
+		analyzeChannelEntry(ctx, entry, n, config, names)
 		return
 	}
 	if *hasDefault {
@@ -118,6 +122,7 @@ func analyzeChannelEntry(
 	entry parser.IAuthorityEntryContext,
 	n parser.Name,
 	config *ir.Authorities,
+	names map[uint32]string,
 ) {
 	name := n.String()
 	sym, err := ctx.ResolveName(n)
@@ -127,22 +132,42 @@ func analyzeChannelEntry(
 	case err != nil && (!undefined || !n.Bare()):
 		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
 		return
-	// A bare name binds any symbol, as v0.62 bound it. A path must name a channel.
-	case err != nil || (!n.Bare() && sym.Kind != symbol.KindChannel):
+	case err != nil:
 		ctx.Diagnostics.Add(codes.SymbolUndefined.Atf(
 			entry,
 			"channel '%s' not found",
 			name,
 		))
 		return
+	// The declaration of the variable already reports why it has no type.
+	case sym.IsValueVariable() && !sym.Type.IsValid():
+		return
 	}
-	// A bare name and a path can name one channel, so entries compare by key.
-	if _, ok := config.Channels[uint32(sym.ID)]; ok {
-		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
-			entry,
-			"duplicate authority: '%s'",
-			name,
-		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
+	// A bare name, a path, and an alias can name one channel, so entries compare by
+	// key.
+	key, ok, err := sym.ChannelKey(ctx)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
+		return
+	}
+	if !ok {
+		d := codes.ChannelExpected.Atf(entry, "%s is not a channel", name)
+		quoted := parser.Name{Head: name, Quoted: true}
+		if _, err = ctx.Scope.ResolveName(
+			ctx, quoted, symbol.WithoutUsageTracking,
+		); err == nil {
+			d = d.WithNote(parser.QuoteHint(name))
+		}
+		ctx.Diagnostics.Add(d)
+		return
+	}
+	if first, ok := names[key]; ok {
+		message := fmt.Sprintf("duplicate authority: '%s'", name)
+		if name != first {
+			message += fmt.Sprintf(" is the same channel as '%s'", first)
+		}
+		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(entry, "%s", message).
+			WithEdits(removeTitle, formatter.RemoveStatement(entry)))
 		return
 	}
 	v, ok := parseAuthorityValue(
@@ -156,7 +181,8 @@ func analyzeChannelEntry(
 	if config.Channels == nil {
 		config.Channels = make(map[uint32]uint8)
 	}
-	config.Channels[uint32(sym.ID)] = v
+	config.Channels[key] = v
+	names[key] = name
 }
 
 func parseAuthorityValue(

@@ -340,8 +340,7 @@ var _ = Describe("Service", func() {
 				Expect(res.Arcs).To(HaveLen(1))
 				a, ok := res.Arcs[0].Variant.(arc.AutomationArc)
 				Expect(ok).To(BeTrue())
-				_, found := a.Program.Functions.Find("um_api_m.f")
-				Expect(found).To(BeTrue())
+				MustBeOK(a.Program.Functions.Find("um_api_m.f"))
 				Expect(a.Program.WASM).ToNot(BeEmpty())
 			},
 		)
@@ -638,15 +637,12 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			return createNested(ctx, prefix, "return "+prefix+"_base + 1")
 		}
-		// grantChannels grants the author retrieve on each channel and its index.
+		// grantChannels grants the author retrieve on each channel.
 		grantChannels := func(ctx SpecContext, channels ...channel.Channel) {
 			GinkgoHelper()
-			var ids []resource.ID
-			for _, ch := range channels {
-				ids = append(ids, channel.ResourceID(ch.Key()))
-				if ch.Index() != 0 {
-					ids = append(ids, channel.ResourceID(ch.Index()))
-				}
+			ids := make([]resource.ID, len(channels))
+			for i, ch := range channels {
+				ids[i] = channel.ResourceID(ch.Key())
 			}
 			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, ids...)
 		}
@@ -655,7 +651,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			index := channel.Channel{
-				Name: "calc_clock_time", DataType: telem.TimestampT, IsIndex: true,
+				Name: "calc_clock_time", DataType: telem.TimestampT,
 			}
 			base := channel.Channel{Name: "calc_clock_base", DataType: telem.Int64T}
 			inner := channel.Channel{Name: "calc_clock_inner"}
@@ -665,7 +661,6 @@ var _ = Describe("Service", func() {
 				if err := w.Create(ctx, &index); err != nil {
 					return err
 				}
-				base.LocalIndex = index.LocalKey
 				if err := w.Create(ctx, &base); err != nil {
 					return err
 				}

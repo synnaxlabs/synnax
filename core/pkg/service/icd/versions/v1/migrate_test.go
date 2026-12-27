@@ -443,6 +443,47 @@ var _ = Describe("MigrateJSONField", func() {
 	)
 })
 
+var _ = Describe("LiftReadMessage", func() {
+	It("Should bind no channel to the field of a removed channel", func(
+		ctx SpecContext,
+	) {
+		old := v0.ReadMessage{
+			Message: uuid.New(),
+			Bindings: []v0.ReadBinding{
+				{Field: uuid.New(), Channel: 3},
+				{Field: uuid.New(), Channel: 4},
+				{Field: uuid.New(), Channel: 5},
+			},
+		}
+		m := MustSucceed(v1.LiftReadMessage(ctx, old, map[channel.Key]v0.Channel{
+			3: {DataType: telem.TimestampT, Index: true, IndexKey: 3, Removed: true},
+			4: {DataType: telem.Float32T, IndexKey: 3},
+		}))
+		Expect(m.Message).To(Equal(old.Message))
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{
+			{Field: old.Bindings[0].Field},
+			{Field: old.Bindings[1].Field, Channel: 4},
+			{Field: old.Bindings[2].Field, Channel: 5},
+		}))
+		Expect(old.Bindings[0].Channel).To(Equal(channel.Key(3)))
+	})
+
+	It("Should make the field of a removed channel the time field", func(
+		ctx SpecContext,
+	) {
+		index, value := uuid.New(), uuid.New()
+		m := MustSucceed(v1.LiftReadMessage(ctx, v0.ReadMessage{
+			Message: uuid.New(),
+			Index:   &index,
+			Bindings: []v0.ReadBinding{
+				{Field: index, Channel: 3}, {Field: value, Channel: 4},
+			},
+		}, map[channel.Key]v0.Channel{3: {Removed: true}}))
+		Expect(m.Time).To(HaveValue(Equal(index)))
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: value, Channel: 4}}))
+	})
+})
+
 var _ = Describe("MigrateReadMessage", func() {
 	It("Should keep each part and drop an empty binding data type", func(
 		ctx SpecContext,

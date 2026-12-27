@@ -153,21 +153,16 @@ export const hiddenDataTypes = (field: Field): DataType[] =>
 
 /**
  * @returns read, timed by the field of next, or on arrival when next is undefined. The
- * new time field and the old one each keep their data channel and lose a binding to no
+ * new time field and the old one each keep their channel and lose a binding to no
  * channel. The new one keeps a binding when the read would bind nothing without it.
- *
- * @param indexed - Whether the old time field writes an index channel of an older
- * release. It loses that binding, or it would still time the channels on the index.
  */
 export const withTime = (
   read: icd.ReadMessage,
   next: icd.FieldKey | undefined,
-  indexed: boolean,
 ): icd.ReadMessage => {
-  const bindings = read.bindings.filter(({ field, channel }) => {
-    if (field === next) return channel !== 0;
-    return field !== read.time || (channel !== 0 && !indexed);
-  });
+  const bindings = read.bindings.filter(
+    ({ field, channel }) => channel !== 0 || (field !== next && field !== read.time),
+  );
   if (next == null) return { message: read.message, bindings };
   if (bindings.length === 0) bindings.push({ field: next, channel: 0 });
   return { message: read.message, time: next, bindings };

@@ -74,6 +74,10 @@ in a color picker has no "+".
   square ends, corner radii of 1 unit or less, and filled shapes cut by clean gaps.
 - An icon centers on its ink, not its box. A star moves up 3.6% of its box, so it lines
   up with the text and the icons next to it.
+- The Visualizations toolbar and the "Create visualization" tab use a dot chart
+  (`Icon.Visualization`): columns of dots, 2, 4, 1, and 3 high. Do not use the icon of
+  one kind of visualization, such as the line plot. Rejected: a bar chart, whose rising
+  bars read as a signal meter.
 - In the Console and the docs site, a third-party logo takes the text color. Only an
   identity provider logo, on the Console login screen and in the linked accounts, takes
   its brand colors (`Icon.Colored`). The website's integrations grid tints a logo in its

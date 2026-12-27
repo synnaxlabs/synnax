@@ -399,8 +399,6 @@ var _ = Describe("Service", func() {
 			Expect(secret.ResourceID(s.Base().Key)).To(Equal(s.ResourceID()))
 			Expect(secret.ResourceIDs([]secret.Key{s.Base().Key})).
 				To(Equal([]resource.ID{s.ResourceID()}))
-			Expect(secret.ResourceIDsFromSecrets([]secret.Secret{s})).
-				To(Equal([]resource.ID{s.ResourceID()}))
 		})
 	})
 })

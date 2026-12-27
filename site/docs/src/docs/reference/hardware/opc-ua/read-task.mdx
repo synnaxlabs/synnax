@@ -88,9 +88,6 @@ client.tasks.configure(task)
 task.start()
 ```
 
-Always pass `sample_rate` and `stream_rate`. In Python they default to 10 Hz and 5 Hz,
-not to the Console defaults.
-
   </Fragment>
   <Fragment slot="typescript">
 
@@ -234,9 +231,9 @@ In code, set `time` on the task: `time=opcua.TimeNode(node_id="NS=2;S=PLC.Time")
 Python, or `time: { nodeId: "NS=2;S=PLC.Time" }` in the TypeScript config.
 
 Timestamps must increase. When the timestamp from the server is not after the last one
-in the index channel, the task skips the sample for every channel on that index. When
-the timestamps do not increase for 5 seconds, the task shows the warning "Index
-timestamps not increasing".
+that the task wrote, the task skips the sample for every channel in the task. When the
+timestamps do not increase for 5 seconds, the task shows the warning "Timestamps not
+increasing".
 
 When you use server time for a task that already has data, check the clock of the
 server. If it is behind the last stored sample, the task stores nothing until the server
@@ -255,11 +252,11 @@ Driver cannot convert are Bad values too. The task shows the warning "Received b
 values" with the name of the channel and the status, such as `BadSensorFailure`, and
 keeps running. When the value becomes good again, the task records it.
 
-By default, a Bad value skips the sample for every channel on the same index. Turn on
-**NaN fill** to write `NaN` for a float channel instead, so that the other channels keep
-their samples. A line plot shows `NaN` as a gap. A Bad value of a channel that is not a
-float still skips its index. A Bad value of the [time node](#use-server-timestamps)
-skips the sample for every channel that it times, with NaN fill on or off.
+By default, a Bad value skips the sample for every channel in the task. Turn on **NaN
+fill** to write `NaN` for a float channel instead, so that the other channels keep their
+samples. A line plot shows `NaN` as a gap. A Bad value of a channel that is not a float
+still skips the sample for every channel. A Bad value of the
+[time node](#use-server-timestamps) does the same, with NaN fill on or off.
 
 <Divider.Divider x />
 
@@ -285,17 +282,17 @@ be running.
 
 ## Task options
 
-| Field                  | Default                 | Notes                                                                                                                         |
-| ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `device`               |                         | **OPC UA server** in the Console. The key of the server.                                                                      |
-| `sampling`             | `{"type": "unary"}`     | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays).                                               |
-| `sample_rate`          | 50 Hz (10 Hz in Python) | Reads per second. At most 10,000.                                                                                             |
-| `stream_rate`          | 25 Hz (5 Hz in Python)  | Frames per second sent to the Core. At most the sample rate. Not in array mode.                                               |
-| `sampling.size`        | `1`                     | Values in each array node.                                                                                                    |
-| `nan_fill_enabled`     | `false`                 | See [bad values](#bad-values).                                                                                                |
-| `time`                 |                         | **Time** in the Console. Unset, the Driver times each read by its own clock. See [server timestamps](#use-server-timestamps). |
-| `data_saving_disabled` | `false`                 | See [data saving](/reference/hardware/tasks#data-saving).                                                                     |
-| `auto_start`           | `false`                 | Starts the task each time the Driver starts.                                                                                  |
+| Field                  | Default             | Notes                                                                                                                         |
+| ---------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `device`               |                     | **OPC UA server** in the Console. The key of the server.                                                                      |
+| `sampling`             | `{"type": "unary"}` | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays).                                               |
+| `sample_rate`          | 50 Hz               | Reads per second. At most 10,000.                                                                                             |
+| `stream_rate`          | 25 Hz               | Frames per second sent to the Core. At most the sample rate. Not in array mode.                                               |
+| `sampling.size`        | `1`                 | Values in each array node.                                                                                                    |
+| `nan_fill_enabled`     | `false`             | See [bad values](#bad-values).                                                                                                |
+| `time`                 |                     | **Time** in the Console. Unset, the Driver times each read by its own clock. See [server timestamps](#use-server-timestamps). |
+| `data_saving_disabled` | `false`             | See [data saving](/reference/hardware/tasks#data-saving).                                                                     |
+| `auto_start`           | `false`             | Starts the task each time the Driver starts.                                                                                  |
 
 See [timing](/reference/hardware/tasks#timing). When a task has more nodes than the
 server accepts in one request, the Driver splits each read into smaller requests.
@@ -393,11 +390,11 @@ Check the device that the server reads the node from.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Index timestamps not increasing"}>
+<Problem.Item message={"Timestamps not increasing"}>
 <Problem.Cause>
 
-The timestamp from the server has not changed, or is before the last one in the index
-channel. The task skips each sample until the timestamp is after the last one. See
+The timestamp from the server has not changed, or is before the last one that the task
+wrote. The task skips each sample until the timestamp is after the last one. See
 [server timestamps](#use-server-timestamps).
 
 </Problem.Cause>
@@ -421,19 +418,6 @@ The task lost the connection to the server. It tries again until the server answ
 
 Check the
 [server connection](/reference/hardware/opc-ua/connect-server#troubleshooting).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"Channel ... already exists as ..."}>
-<Problem.Cause>
-
-Another task already reads the node into that channel.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Move the channels to one task.
 
 </Problem.Fix>
 </Problem.Item>

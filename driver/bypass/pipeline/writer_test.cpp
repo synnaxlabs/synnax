@@ -26,11 +26,15 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bypass/pipeline/writer.h"
+#include "driver/control/testutil.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::bypass::pipeline {
 namespace {
+/// @brief what the writer of a task tells about its subject.
+const auto TASK = control::testutil::writer_subject({.key = "task", .name = "task"});
+
 /// @brief returns a channel for each of the given keys.
 std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> channels_of(
     const std::vector<synnax::channel::Key> &keys,
@@ -65,7 +69,9 @@ std::unique_ptr<::driver::pipeline::Writer> open_writer(
     const x::control::Subject &subject
 ) {
     return ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1}, .authorities = {authority}, .subject = subject},
+        {.channels = {1},
+         .authorities = {authority},
+         .subject = control::testutil::writer_subject(subject)},
         nullptr
     ));
 }
@@ -208,7 +214,7 @@ TEST(WriterTest, RewrittenFrameReachesBusOnce) {
             channels_of,
             ForwarderConfig{.breaker = {.base_interval = x::telem::MICROSECOND * 10}}
         ),
-        synnax::framer::WriterConfig{.channels = {1}},
+        synnax::framer::WriterConfig{.channels = {1}, .subject = TASK},
         std::make_shared<CountingSource>(),
         x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
     );
@@ -249,7 +255,7 @@ TEST(WriterTest, ReopensWriterWhileSubjectTaken) {
             channels_of,
             ForwarderConfig{.breaker = {.base_interval = x::telem::MICROSECOND * 10}}
         ),
-        synnax::framer::WriterConfig{.channels = {1}},
+        synnax::framer::WriterConfig{.channels = {1}, .subject = TASK},
         std::make_shared<CountingSource>(),
         x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
     );
@@ -266,7 +272,9 @@ TEST(WriterTest, PublishesToBusAndForwardsToCore) {
     auto sub = bus->subscribe({1});
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     ASSERT_NIL(writer->write(frame));
@@ -284,7 +292,9 @@ TEST(WriterTest, WriteAndClearMovesTheFrameToTheCore) {
     auto sub = bus->subscribe({1});
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     x::telem::Frame frame(1, x::telem::Series(static_cast<float>(42.0)));
     ASSERT_NIL(writer->write_and_clear(frame));
     ASSERT_TRUE(frame.empty());
@@ -305,12 +315,14 @@ TEST(WriterTest, HoldDelaysBusUntilControlIsRead) {
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
     const x::control::Subject owner{.key = "owner", .name = "owner"};
     const x::control::Subject other{.key = "other", .name = "other"};
-    auto owned = ASSERT_NIL_P(
-        factory.open_writer({.channels = {1}, .subject = owner}, nullptr)
-    );
-    auto unowned = ASSERT_NIL_P(
-        factory.open_writer({.channels = {1}, .subject = other}, nullptr)
-    );
+    auto owned = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1}, .subject = control::testutil::writer_subject(owner)},
+        nullptr
+    ));
+    auto unowned = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1}, .subject = control::testutil::writer_subject(other)},
+        nullptr
+    ));
     states->hold();
     for (const double v: {1.0, 2.0})
         ASSERT_NIL(owned->write(x::telem::Frame(1, x::telem::Series(v))));
@@ -330,7 +342,9 @@ TEST(WriterTest, WritesWithNoSubscribers) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     ASSERT_NIL(writer->write(frame));
@@ -342,7 +356,9 @@ TEST(WriterTest, LateSubscriberReceivesFrames) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     auto sub = bus->subscribe({1});
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
@@ -357,7 +373,9 @@ TEST(WriterTest, DelegatesSetAuthority) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     ::driver::pipeline::Authorities auth{.keys = {1}, .authorities = {200}};
     ASSERT_NIL(writer->set_authority(auth));
     ASSERT_EVENTUALLY_EQ(mock_factory->authority_changes->size(), 1);
@@ -368,7 +386,9 @@ TEST(WriterTest, DelegatesClose) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     ASSERT_NIL(writer->close());
 }
 
@@ -382,7 +402,7 @@ TEST(WriterTest, PropagatesOpenError) {
     );
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
     ASSERT_OCCURRED_AS_P(
-        factory.open_writer({.channels = {1}}, nullptr),
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr),
         x::errors::VALIDATION
     );
 }
@@ -392,7 +412,9 @@ TEST(WriterTest, OpensWhileTheCoreIsUnreachable) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();
     auto factory = unreachable_core(bus, states);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     ASSERT_NIL(writer->close());
 }
 
@@ -401,7 +423,9 @@ TEST(WriterTest, InjectsGroupIntoWriterConfig) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 77, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     ASSERT_EVENTUALLY_EQ(mock_factory->writer_opens.load(), 1);
     ASSERT_EQ(mock_factory->config.subject.group, 77);
 }
@@ -414,7 +438,7 @@ TEST(WriterTest, DoesNotOverrideExistingGroup) {
     auto writer = ASSERT_NIL_P(factory.open_writer(
         {
             .channels = {1},
-            .subject = x::control::Subject{"w", "w", 99},
+            .subject = control::testutil::writer_subject({"w", "w", 99}),
         },
         nullptr
     ));
@@ -427,9 +451,27 @@ TEST(WriterTest, DoesNotInjectGroupWhenZero) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     ASSERT_EVENTUALLY_EQ(mock_factory->writer_opens.load(), 1);
     ASSERT_EQ(mock_factory->config.subject.group, 0);
+}
+
+/// @brief it should refuse a writer that names no task, since the mirror files each
+/// local writer by its task.
+TEST(WriterTest, RefusesAWriterWithNoTask) {
+    WriterFactory factory(
+        std::make_shared<::driver::pipeline::testutil::WriterFactory>(),
+        std::make_shared<Bus>(),
+        std::make_shared<control::States>(),
+        0,
+        channels_of
+    );
+    ASSERT_OCCURRED_AS_P(
+        factory.open_writer({.channels = {1}, .subject = {.name = "arc"}}, nullptr),
+        x::errors::VALIDATION
+    );
 }
 
 TEST(WriterTest, SetAuthorityIncreaseUpdatesMirror) {
@@ -440,7 +482,7 @@ TEST(WriterTest, SetAuthorityIncreaseUpdatesMirror) {
     auto writer = ASSERT_NIL_P(factory.open_writer(
         {
             .channels = {1, 2},
-            .subject = x::control::Subject{"arc", "arc-1"},
+            .subject = control::testutil::writer_subject({"arc", "arc-1"}),
         },
         nullptr
     ));
@@ -464,7 +506,7 @@ TEST(WriterTest, OpenAppliesItsAuthoritiesToTheMirror) {
         {
             .channels = {1, 2},
             .authorities = {200, 50},
-            .subject = arc,
+            .subject = control::testutil::writer_subject(arc),
         },
         nullptr
     ));
@@ -582,7 +624,7 @@ TEST(WriterTest, SetAuthorityGlobalKeysExpandsToWriterChannels) {
     auto writer = ASSERT_NIL_P(factory.open_writer(
         {
             .channels = {1, 2, 3},
-            .subject = x::control::Subject{"arc", "arc-1"},
+            .subject = control::testutil::writer_subject({"arc", "arc-1"}),
         },
         nullptr
     ));
@@ -634,7 +676,7 @@ TEST(WriterTest, WriteFiltersUnauthorizedChannelsFromBus) {
         {
             .channels = {1, 2},
             .authorities = {100},
-            .subject = arc,
+            .subject = control::testutil::writer_subject(arc),
         },
         nullptr
     ));
@@ -676,7 +718,7 @@ TEST(WriterTest, WriteStillPublishesWhenNoAuthorityState) {
     auto writer = ASSERT_NIL_P(factory.open_writer(
         {
             .channels = {1},
-            .subject = x::control::Subject{"arc", "arc-1"},
+            .subject = control::testutil::writer_subject({"arc", "arc-1"}),
         },
         nullptr
     ));
@@ -737,7 +779,9 @@ TEST(WriterTest, WriteErrorPropagatesFromCore) {
         std::vector<int>{0, 0}
     );
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     ASSERT_NIL(writer->write(frame));
@@ -758,7 +802,9 @@ TEST(WriterTest, CloseIgnoresAnUnreachableCore) {
         std::vector<x::errors::Error>{freighter::UNREACHABLE}
     );
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     ASSERT_EVENTUALLY_EQ(mock_factory->writer_opens.load(), 1);
     ASSERT_NIL(writer->close());
 }
@@ -786,7 +832,7 @@ TEST(WriterTest, SetAuthorityRetriesAfterAnUnreachableCore) {
     auto writer = ASSERT_NIL_P(factory.open_writer(
         {
             .channels = {1},
-            .subject = x::control::Subject{"arc", "arc-1"},
+            .subject = control::testutil::writer_subject({"arc", "arc-1"}),
         },
         nullptr
     ));
@@ -815,7 +861,9 @@ TEST(WriterTest, ReopensWithTheAuthoritiesInEffect) {
         channels_of,
         {.breaker = {.base_interval = x::telem::MICROSECOND}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     ASSERT_NIL(writer->set_authority({.keys = {1}, .authorities = {200}}));
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
@@ -851,7 +899,9 @@ TEST(WriterTest, WritesWhileTheCoreIsUnreachable) {
         channels_of,
         {.breaker = {.base_interval = x::telem::MILLISECOND * 20}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     for (int i = 0; i < 3; i++) {
         x::telem::Frame frame;
         frame.emplace(1, x::telem::Series(static_cast<float>(i)));
@@ -871,7 +921,9 @@ TEST(WriterTest, SetAuthorityRejectsMismatchedSizes) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1, 2, 3}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1, 2, 3}, .subject = TASK}, nullptr)
+    );
     ASSERT_OCCURRED_AS(
         writer->set_authority({.keys = {1, 2, 3}, .authorities = {100, 200}}),
         x::errors::VALIDATION
@@ -884,7 +936,9 @@ TEST(WriterTest, SetAuthoritySingleAuthorityBroadcast) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1, 2, 3}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1, 2, 3}, .subject = TASK}, nullptr)
+    );
     ASSERT_NIL(writer->set_authority({.keys = {1, 2, 3}, .authorities = {200}}));
 }
 
@@ -894,7 +948,9 @@ TEST(WriterTest, SetAuthorityMatchingSizes) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, channels_of);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1, 2}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1, 2}, .subject = TASK}, nullptr)
+    );
     ASSERT_NIL(writer->set_authority({.keys = {1, 2}, .authorities = {100, 200}}));
 }
 
@@ -915,7 +971,7 @@ TEST(WriterTest, FailsToOpenWhenChannelsCannotBeRetrieved) {
         retrieve
     );
     ASSERT_OCCURRED_AS_P(
-        factory.open_writer({.channels = {1}}, nullptr),
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr),
         x::errors::VALIDATION
     );
 }
@@ -948,7 +1004,9 @@ TEST(WriterTest, OpensWhileChannelsCannotBeRetrieved) {
         retrieve,
         {.breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {2}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {2}, .subject = TASK}, nullptr)
+    );
     x::telem::Frame fr;
     fr.emplace(2, x::telem::Series(1.0f));
     ASSERT_NIL(writer->write(fr));
@@ -1009,7 +1067,7 @@ TEST(WriterTest, StartsEachRunWithNoDrops) {
                 .breaker = {.base_interval = x::telem::MILLISECOND},
             }
         ),
-        synnax::framer::WriterConfig{.channels = {1}},
+        synnax::framer::WriterConfig{.channels = {1}, .subject = TASK},
         source,
         x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
     );
@@ -1214,7 +1272,9 @@ TEST(WriterTest, ReopensAtOnceOnReconnect) {
         channels_of,
         {.breaker = {.base_interval = x::telem::HOUR}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     ASSERT_NIL(writer->write(frame(0)));
     states->disconnect();
     states->set({});
@@ -1245,9 +1305,7 @@ TEST(WriterTest, SpoolsWithTheChannelsOfTheWriter) {
         cluster
     );
     auto writer = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1, 2, 3},
-         .subject = {.name = "task"},
-         .time_groups = {{1, 2, 3}}},
+        {.channels = {1, 2, 3}, .subject = TASK, .time_groups = {{1, 2, 3}}},
         nullptr
     ));
     x::telem::Frame fr;
@@ -1302,7 +1360,7 @@ TEST(WriterTest, SpoolsInTheTypesThatTheWriterNames) {
     auto writer = ASSERT_NIL_P(factory.open_writer(
         {
             .channels = {1, 2},
-            .subject = {.name = "task"},
+            .subject = TASK,
             .data_types = {{2, x::telem::FLOAT32_T}},
         },
         nullptr
@@ -1520,13 +1578,13 @@ TEST(WriterTest, SpoolsTheChannelsItHeldAtALiveWrite) {
     auto high = ASSERT_NIL_P(factory.open_writer(
         {.channels = {2},
          .authorities = {200},
-         .subject = {.key = "high", .name = "high"}},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         nullptr
     ));
     auto low = ASSERT_NIL_P(factory.open_writer(
         {.channels = {1, 2},
          .authorities = {100, 100},
-         .subject = {.key = "low", .name = "low"}},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         nullptr
     ));
     x::telem::Frame fr;
@@ -1572,7 +1630,9 @@ TEST(WriterTest, KeepsFramesOutOfTheSpoolBeforeItGetsTheChannels) {
          .breaker = {.base_interval = x::telem::HOUR}},
         {.spool = spool, .header = {.cluster = x::uuid::create()}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
+    );
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(1.5f));
     ASSERT_NIL(writer->write(fr));
@@ -1602,13 +1662,13 @@ TEST(WriterTest, SpoolsOnlyTheChannelsThatTheTaskHeldAtTheWrite) {
     auto low = ASSERT_NIL_P(factory.open_writer(
         {.channels = {1, 2},
          .authorities = {200},
-         .subject = {.key = "low", .name = "low"}},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         nullptr
     ));
     auto high = ASSERT_NIL_P(factory.open_writer(
         {.channels = {2},
          .authorities = {250},
-         .subject = {.key = "high", .name = "high"}},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         nullptr
     ));
     x::telem::Frame some;
@@ -1662,9 +1722,10 @@ TEST(WriterTest, SetsTheWriterAndGroupsOnTheBusOnly) {
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory
         factory(mock_factory, bus, std::make_shared<control::States>(), 0, channels_of);
-    auto writer = ASSERT_NIL_P(
-        factory.open_writer({.channels = {1, 2}, .time_groups = {{1}, {2}}}, nullptr)
-    );
+    auto writer = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2}, .subject = TASK, .time_groups = {{1}, {2}}},
+        nullptr
+    ));
     ASSERT_NIL(writer->write(timed({1, 2}, {0, 1})));
     x::telem::Frame received;
     ASSERT_TRUE(sub->try_pop(received));
@@ -1700,13 +1761,15 @@ TEST(WriterTest, SpoolsTheTimeOfTheGroupsItHolds) {
     auto high = ASSERT_NIL_P(factory.open_writer(
         {.channels = {2},
          .authorities = {200},
-         .subject = {.key = "high", .name = "high"}},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         nullptr
     ));
     auto grouped = ASSERT_NIL_P(factory.open_writer(
         {.channels = {1, 2},
          .authorities = {100},
-         .subject = {.key = "grouped", .name = "grouped"},
+         .subject = control::testutil::writer_subject(
+             {.key = "grouped", .name = "grouped"}
+         ),
          .time_groups = {{1}, {2}}},
         nullptr
     ));
@@ -1741,13 +1804,15 @@ TEST(WriterTest, SpoolsTheTimeOfTheGroupsItHoldsDuringAHold) {
     auto high = ASSERT_NIL_P(factory.open_writer(
         {.channels = {2},
          .authorities = {200},
-         .subject = {.key = "high", .name = "high"}},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         nullptr
     ));
     auto grouped = ASSERT_NIL_P(factory.open_writer(
         {.channels = {1, 2},
          .authorities = {100},
-         .subject = {.key = "grouped", .name = "grouped"},
+         .subject = control::testutil::writer_subject(
+             {.key = "grouped", .name = "grouped"}
+         ),
          .time_groups = {{1}, {2}}},
         nullptr
     ));
@@ -1771,9 +1836,10 @@ TEST(WriterTest, PublishesAGroupWhileTheCoreIsDown) {
         std::make_shared<control::States>(),
         unreachable
     );
-    auto writer = ASSERT_NIL_P(
-        factory.open_writer({.channels = {1}, .time_groups = {{1}}}, nullptr)
-    );
+    auto writer = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1}, .subject = TASK, .time_groups = {{1}}},
+        nullptr
+    ));
     for (const std::uint32_t want: {0, 1}) {
         ASSERT_NIL(writer->write(timed({1}, {0})));
         x::telem::Frame received;
@@ -1802,7 +1868,11 @@ TEST(WriterTest, PublishesAFrameHeldPastItsCloseInANewStretch) {
         0,
         channels_of
     );
-    const synnax::framer::WriterConfig cfg{.channels = {1}, .time_groups = {{1}}};
+    const synnax::framer::WriterConfig cfg{
+        .channels = {1},
+        .subject = TASK,
+        .time_groups = {{1}}
+    };
     auto first = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
     ASSERT_EQ(bus->open_writers(), 1);
     ASSERT_NIL(first->write(timed({1}, {0})));

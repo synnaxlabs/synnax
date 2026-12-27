@@ -721,7 +721,7 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x04rack\x18\x04 \x01(\rH\x00R\x04rack\x88\x01\x01\x120\n" +
 	"\x04data\x18\x05 \x01(\v2\x17.google.protobuf.StructH\x01R\x04data\x88\x01\x01B\a\n" +
 	"\x05_rackB\a\n" +
-	"\x05_data\"\x93\x02\n" +
+	"\x05_data\"\x99\x02\n" +
 	"\x04Task\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
 	"\x04rack\x18\x02 \x01(\rH\x00R\x04rack\x88\x01\x01\x12\x12\n" +
@@ -733,7 +733,8 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\binternal\x18\a \x01(\bR\binternal\x126\n" +
 	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\a\n" +
 	"\x05_rackB\t\n" +
-	"\a_status\";\n" +
+	"\a_statusJ\x04\b\t\x10\n" +
+	"\";\n" +
 	"\tWhereList\x12.\n" +
 	"\x06values\x18\x01 \x03(\v2\x16.service.task.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -748,7 +749,7 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x12,\n" +
 	"\x02in\x18\x02 \x01(\v2\x1c.service.task.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xc7\x04\n" +
+	"\x03_eq\"\xcd\x04\n" +
 	"\x05Where\x12,\n" +
 	"\x03and\x18\x01 \x01(\v2\x1a.service.task.pb.WhereListR\x03and\x12*\n" +
 	"\x02or\x18\x02 \x01(\v2\x1a.service.task.pb.WhereListR\x02or\x12-\n" +
@@ -769,7 +770,7 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x05_rackB\n" +
 	"\n" +
 	"\b_on_rackB\v\n" +
-	"\t_internal\"\xa9\x01\n" +
+	"\t_internalJ\x04\b\f\x10\r\"\xa9\x01\n" +
 	"\aCommand\x12\x12\n" +
 	"\x04task\x18\x01 \x01(\tR\x04task\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x10\n" +

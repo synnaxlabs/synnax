@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -67,15 +68,7 @@ var _ = Describe("Write config", func() {
 		cmd, valves channel.Channel
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
@@ -86,12 +79,9 @@ var _ = Describe("Write config", func() {
 		other = jsonMessage("Other", jsonField("v", "/v", icd.FloatJSONField{}))
 		other.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPost, Path: "/other"}
 		ic = icd.ICD{Name: "Plant", Messages: []icd.Message{m, other}}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &ic)
-		})).To(Succeed())
-		idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-		cmd = createChannel(ctx, telem.Float64T, idx)
-		valves = createChannel(ctx, telem.Float64T, idx)
+		createICD(ctx, &ic)
+		cmd = createChannel(ctx, telem.Float64T)
+		valves = createChannel(ctx, telem.Float64T)
 	})
 
 	It("Should make the task a use that reads each command channel it binds", func(
@@ -114,7 +104,7 @@ var _ = Describe("Write config", func() {
 		ping.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/ping"}
 		pings := icd.ICD{Name: "Pings", Messages: []icd.Message{ping}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &pings)
+			return icdtestutil.Create(ctx, tx, icdSvc, &pings)
 		})).To(Succeed())
 		key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(map[string]any{
 			"key":     uuid.New().String(),
@@ -321,9 +311,9 @@ var _ = Describe("Write config", func() {
 				jsonField("unit", "/unit", icd.StringJSONField{}),
 			)
 			pair.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/pair"}
-			pairs := icd.ICD{Name: "Pairs", Messages: []icd.Message{pair}}
+			pairs := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{pair}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdSvc.NewWriter(tx).Create(ctx, &pairs)
+				return icdtestutil.Create(ctx, tx, icdSvc, &pairs)
 			})).To(Succeed())
 			ep := writeEndpoint(pairs, pair, cmd, extra(pair, valves))
 			Expect(svc.Write.Prepare(

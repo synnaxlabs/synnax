@@ -43,7 +43,7 @@ html {
     }
 }
 
-/* A button paints the highlight as its own fill. Any other target draws it on an
+/* A button draws the highlight in `Button.css`. Any other target draws it on an
    overlay, and a positioned target keeps its own position. */
 :where([data-droppable]:not(.lyra-btn)) {
     position: relative;

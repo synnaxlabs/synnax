@@ -15,7 +15,7 @@ from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_, node, resource
+from synnax import group as group_, node, project as project_, resource
 from synnax.resource import ID
 from x import control, filter, telem
 from x.filter import shorthand
@@ -49,16 +49,20 @@ class CommandStatePair(BaseModel):
     state: Key | None = Field(default=None, ge=0, le=4294967295)
 
 
-class Use(BaseModel):
-    """Is a record that reads or writes a channel.
+class Point(BaseModel):
+    """Is a place where a task reads or writes a channel.
 
     Attributes:
-        id: Is the record that uses the channel.
-        direction: Is how the record uses the channel.
+        device: Is the device. Absent when the task names none, or when the caller
+            cannot retrieve it.
+        address: Names the place on the device, such as a port, a register, or a topic.
+            Empty when the task names only the device.
+        disabled: Is whether the task skips the point.
     """
 
-    id: resource.ID
-    direction: Direction
+    device: resource.ID | None = None
+    address: str = ""
+    disabled: bool = False
 
 
 class CountLimitedResponse(BaseModel):
@@ -81,9 +85,9 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
-        leaseholder: Selects by leaseholder.
+        leaseholder: Matches the channels that any of the given nodes holds the lease
+            of.
         data_type: Selects by data_type.
-        is_index: Matches the index channels, or every other channel when false.
         builtin: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels, or every other channel when false.
         path: Matches the channels at full paths: the names of the folders from the top,
@@ -98,6 +102,7 @@ class Where(BaseModel):
         used: Matches channels that a record reads or writes through a stored link, or
             channels with no such link when false. Records the caller cannot retrieve
             count.
+        projects: Matches the channels in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -109,7 +114,6 @@ class Where(BaseModel):
     name: filter.String | None = None
     leaseholder: filter.Set[node.Key] | None = None
     data_type: filter.Set[telem.DataType] | None = None
-    is_index: filter.Bool | None = None
     builtin: filter.Bool | None = None
     virtual: bool | None = None
     path: filter.Set[str] | None = None
@@ -118,8 +122,9 @@ class Where(BaseModel):
     grouped: bool | None = None
     calculated: bool | None = None
     used: filter.Bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", "within", mode="before")
+    @field_validator("groups", "within", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -137,7 +142,6 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "leaseholder": filter.SetInput[node.Key],
         "data_type": filter.SetInput[telem.DataType],
-        "is_index": filter.BoolInput,
         "builtin": filter.BoolInput,
         "virtual": bool,
         "path": filter.SetInput[str],
@@ -146,6 +150,7 @@ WhereInput = TypedDict(
         "grouped": bool,
         "calculated": bool,
         "used": filter.BoolInput,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -175,6 +180,57 @@ class Cursor(BaseModel):
     name: Name | None = None
 
 
+class Use(BaseModel):
+    """Is a record that reads or writes a channel.
+
+    Attributes:
+        id: Is the record that uses the channel.
+        direction: Is how the record uses the channel.
+        points: Are the places where the record, a task, uses the channel, in the order
+            of its config. Empty for a record that names no place, such as a line plot.
+    """
+
+    id: resource.ID
+    direction: Direction
+    points: list[Point] = Field(default_factory=list)
+
+
+class RetrieveRequest(BaseModel):
+    """Is a request to retrieve channels.
+
+    Attributes:
+        where: Selects the channels to retrieve. An absent where selects all of them.
+        search_term: Keeps the channels that match the term, closest match first.
+        order: Sorts the channels. An absent order returns them in no set order.
+        after: Starts the channels strictly past this position in their order.
+        limit: Is the most channels to return.
+        include_uses: Includes the uses of each record.
+        include_path: Includes the path of each record.
+        project: Is the project to read each path of the where in, and each name of a
+            strict where: from the top of the project and of the Global tier. An absent
+            project reads them in every project. A project that does not exist fails as
+            not found.
+        strict: Looks up each key, name, and path of the where as the Core does: a name
+            is the channel of that name at the top level, and a missing one fails as not
+            found. A strict where holds only key, name, and path matches, at the top
+            level or as the branches of one or. A strict retrieve takes no search term,
+            order, cursor, or limit. A name or path at which several projects hold a
+            channel fails.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    where: Where | None = None
+    search_term: str = ""
+    order: Order | None = None
+    after: Cursor | None = None
+    limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
+    include_path: bool = False
+    project: project_.Key | None = None
+    strict: bool = False
+
+
 class Payload(BaseModel):
     """Is a logical collection of samples emitted by or representing values from a
     single source. Channels are the fundamental unit of telemetry storage and streaming
@@ -188,11 +244,6 @@ class Payload(BaseModel):
             internal use.
         data_type: Is the data type of samples stored in this channel (e.g., float64,
             int32, timestamp).
-        is_index: Is true if this is an index channel. Index channels must have int64
-            values (TIMESTAMP data type) written in ascending order, and are most
-            commonly Unix nanosecond timestamps.
-        index: Is the channel used to index this channel's values, associating each
-            value with a timestamp.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
         builtin: Is true for a channel that a Core service makes for its own work.
@@ -208,14 +259,13 @@ class Payload(BaseModel):
         description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
+        project: Is the project that holds the channel. Absent when global.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
     name: Name = Field(min_length=1)
     leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
     data_type: telem.DataType
-    is_index: bool = False
-    index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
     builtin: bool = False
     concurrency: control.Concurrency = control.Concurrency.exclusive
@@ -224,40 +274,11 @@ class Payload(BaseModel):
     path: str | None = None
     description: str = Field(max_length=1024, default="")
     calculated: bool = False
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-
-class RetrieveRequest(BaseModel):
-    """Is a request to retrieve channels.
-
-    Attributes:
-        where: Selects the channels to retrieve. An absent where selects all of them.
-        search_term: Keeps the channels that match the term, closest match first.
-        order: Sorts the channels. An absent order returns them in no set order.
-        after: Starts the channels strictly past this position in their order.
-        limit: Is the most channels to return.
-        include_uses: Includes the uses of each record.
-        include_path: Includes the path of each record.
-        strict: Looks up each key, name, and path of the where as the Core does: a name
-            is the channel of that name at the top level, and a missing one fails as not
-            found. A strict where holds only key, name, and path matches, at the top
-            level or as the branches of one or. A strict retrieve takes no search term,
-            order, cursor, or limit.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    where: Where | None = None
-    search_term: str = ""
-    order: Order | None = None
-    after: Cursor | None = None
-    limit: int | None = Field(default=None, ge=0, le=4294967295)
-    include_uses: bool = False
-    include_path: bool = False
-    strict: bool = False
 
 
 class New(Payload):

@@ -69,19 +69,21 @@ vent valve until the pressure is below 5 psi, and waits for the next start.
 
 The Press sequence has a higher [control authority](/reference/control/authority) (100)
 than the Tank schematic (1), so a click on a valve has no effect while the sequence
-runs. To take a valve from the sequence, click its control chip. The chip takes control
-at 255, the highest authority.
+runs. To take a valve from the sequence, click its control icon. The icon takes control
+at 101, one above the sequence.
 
-1. Click the control chip next to **Vent valve**. The chip turns green.
+1. Click the control icon next to **Vent valve**. It turns into a blue person, because
+   you have control.
 2. Click **Vent valve**. The vent valve opens.
 3. Click **Start**. The Press sequence opens the press valve, but its command to close
    the vent valve has no effect. The pressure stops near 140 psi, because the gas goes
    out through the vent valve as fast as it comes in.
 4. Click **Vent valve** to close it. The pressure climbs again.
-5. Click the green chip to give the vent valve back. The test continues as in step 2.
+5. Click the icon again to return control of the vent valve. The test continues as in
+   step 2.
 
-The control chip next to each valve shows which writer has control. Hover over a chip to
-see a description. For more, see [manual control](/reference/control/manual).
+The control icon next to each valve shows who has control. Point at an icon to read it.
+For more, see [manual control](/reference/control/manual).
 
 <Video
   id="get-started/sample-project/take-control"
@@ -96,8 +98,8 @@ see a description. For more, see [manual control](/reference/control/manual).
 2. Before the hold ends, click **Abort**.
 
 The Press sequence closes the press valve and opens the vent valve. In the abort stage,
-the sequence raises its authority to 255, the same as a control chip, so its commands
-also reach a valve that an operator holds. See
+the sequence raises its authority to 255, the highest, so its commands also reach a
+valve that an operator controls. See
 [virtual channels](/reference/control/authority#virtual-channels). The sequence also
 aborts by itself when the pressure goes above 450 psi.
 

@@ -1,0 +1,173 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/color"
+import "schemas/synnax/enumeration"
+import "schemas/x/color"
+import "schemas/x/notation"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/vis"
+@py output "client/py/synnax/vis"
+@ts output "client/ts/src/vis"
+
+NumericTelemConfig struct {
+    channel         channel.Key = 0 {
+        @doc value     """
+            is the channel whose value the visualization shows, or 0 when it shows none.
+        """
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
+    }
+    rolling_average uint16 = 1 {
+        @doc value """
+            is the number of samples in the rolling average. 1 shows each sample as it
+            arrives.
+        """
+    }
+    precision       uint8?            {
+        @doc value """
+            is the number of decimal places shown, from 0 to 17. Absent shows 2.
+        """
+    }
+    notation        notation.Notation = notation.NotationStandard {
+        @doc value "is the numeric notation used to format the value."
+    }
+
+    @doc value  """
+        is how a visualization reads a channel and shows its value as a number.
+    """
+    @go marshal
+}
+
+ReadoutConfig struct extends NumericTelemConfig, StalenessConfig {
+    enumeration enumeration.Key? {
+        @doc value     """
+            is the enumeration whose entries name the values of the channel. Absent
+            shows the number.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    units       string = "" {
+        @doc value "is the unit suffix shown after a number."
+    }
+    redline     color.Scale = {} {
+        @doc value "holds the threshold bands of a number."
+    }
+    text_color  color.Ref?       {
+        @doc value """
+            is the color of the content, a named color or a fixed color. Absent takes
+            the color from the theme.
+        """
+    }
+
+    @doc value  """
+        is a readout of a channel: a number, text, or the name of an enumeration entry.
+    """
+    @go marshal
+}
+
+CommandConfig struct {
+    command_channel channel.Key = 0 {
+        @doc value     """
+            is the channel that the control writes to, or 0 when it writes to none.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete weak
+    }
+    on_click_delay  telem.TimeSpan = 0s {
+        @doc value "is how long a press lasts before its click runs."
+        @ts type   telem.NumericTimeSpan
+    }
+    fill_color      color.Ref?     {
+        @doc value """
+            is the color of the control, a named color or a fixed color. Absent takes
+            the color from the theme.
+        """
+    }
+
+    @doc value  "is a control that writes to a channel."
+    @go marshal
+}
+
+SettableConfig struct extends CommandConfig, StalenessConfig {
+    state_channel channel.Key = 0 {
+        @doc value     """
+            is the channel that reports the value the device holds, or 0 when none does.
+        """
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
+    }
+
+    @doc value  """
+        is a control that sets a value and shows the value that the device reports.
+    """
+    @go marshal
+}
+
+SelectConfig struct extends SettableConfig {
+    enumeration enumeration.Key? {
+        @doc value     "is the enumeration whose entries the select offers."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is a list to pick a value from."
+    @go marshal
+}
+
+ButtonMode enum {
+    fire      = "fire" {
+        @doc value "writes once on click."
+    }
+    momentary = "momentary" {
+        @doc value "writes on press and clears on release."
+    }
+    pulse     = "pulse" {
+        @doc value "writes a one-cycle pulse."
+    }
+
+    @doc value """
+        is the actuation behavior of a button: fire writes once on click, momentary
+        writes on press and clears on release, and pulse writes a one-cycle pulse.
+    """
+}
+
+StalenessConfig struct {
+    staleness_timeout telem.TimeSpan = 5s {
+        @doc value "is the span after which the value is considered stale."
+        @ts type   telem.NumericTimeSpan
+    }
+
+    @doc value  "is when a value that a visualization reads counts as stale."
+    @go marshal
+}
+
+ButtonConfig struct extends CommandConfig {
+    mode ButtonMode = ButtonModeFire {
+        @doc value "is the actuation behavior of the button."
+    }
+
+    @doc value  "is a button that writes to a channel."
+    @go marshal
+}
+
+SetpointConfig struct extends SettableConfig {
+    units string = "" {
+        @doc value "is the unit suffix shown after the value."
+    }
+
+    @doc value  "is a number that a person sets."
+    @go marshal
+}

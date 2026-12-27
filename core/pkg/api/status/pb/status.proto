@@ -21,6 +21,7 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/status/pb";
 enum OrderField {
   ORDER_FIELD_UNSPECIFIED = 0;
   ORDER_FIELD_NAME = 1;
+  ORDER_FIELD_TIME = 2;
 }
 
 // Cursor is a position in an order of statuses: the sort value and the key of a status.
@@ -29,6 +30,8 @@ message Cursor {
   string key = 1;
   // name is the name of the status at the position, when the order sorts by it.
   optional string name = 2;
+  // time is the time of the status at the position, when the order sorts by it.
+  optional int64 time = 3;
 }
 
 // Order is a sort of statuses.

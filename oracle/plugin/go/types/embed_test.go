@@ -26,7 +26,7 @@ var _ = Describe("CanEmbed", func() {
 		GinkgoHelper()
 		table := MustGenerateRequest(source, "test", NewMockFileLoader()).
 			Resolutions
-		form, ok := MustBeOk(table.Get("test.Child")).Form.(resolution.StructForm)
+		form, ok := MustBeOK(table.Get("test.Child")).Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue(), "Child is not a struct")
 		return form, table
 	}

@@ -28,15 +28,14 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
-import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Flow } from "@/schematic/flow";
-import { fixedEnds, scalable } from "@/schematic/node/builtins";
+import { ownsEnds, scalable, scaleBounds } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
 import {
   readoutShown,
@@ -45,7 +44,9 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
+import { Coil } from "@/schematic/node/vessels/coil";
 import { Synnax } from "@/synnax";
+import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
@@ -138,10 +139,10 @@ const EnumerationFields = ({
 }: EnumerationFieldsProps): ReactElement => {
   const shown = binding.enumeration ?? state.enumeration;
   const value = binding.default ?? state.default;
-  // A valve that draws hollow shows no default, so a pick of any entry sets one.
+  // A valve that shows no state shows no default, so a pick of any entry sets one.
   const stateless = Custom.isStateless(
     { ...state, enumeration: shown },
-    { builtin, sourced: bind.sourced(binding), defaulted: binding.default != null },
+    { builtin, sourced: Bind.sourced(binding), defaulted: binding.default != null },
   );
   const match = binding.match ?? state.match;
   const setDefault = (next: number): void => onChange({ default: next });
@@ -498,7 +499,7 @@ const ControlForm = (): ReactElement => {
               label={single ? "Channel" : command.name}
             />
           ))}
-          <NodeForm.ControlChipField />
+          <NodeForm.ControlIconField />
         </Base.Section>
       )}
       {clickable(spec) && (
@@ -508,7 +509,7 @@ const ControlForm = (): ReactElement => {
             label="Clickable"
             padHelpText={false}
           />
-          <NodeForm.ActivationDelayField />
+          <Command.DelayField />
         </Base.Section>
       )}
     </Base.Sections>
@@ -522,8 +523,8 @@ const StyleForm = ({
   const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
   const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
   const ref = config.spec;
-  const fitted = useFittedCoils().has(nodeKey);
-  const fixed = ref.type === "builtin" && fixedEnds(ref.name);
+  const fitted = Coil.useFitted().has(nodeKey);
+  const fixed = ownsEnds(ref);
   const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (
     <Base.Sections x>
@@ -545,7 +546,7 @@ const StyleForm = ({
       <Base.Section title="Appearance">
         <NodeForm.ColorField path={path.color} label="Color" />
         {scalable(config, fitted) && (
-          <NodeForm.ScaleField path={path.scale} config={config} />
+          <NodeForm.ScaleField path={path.scale} bounds={scaleBounds([config])} />
         )}
         <NodeForm.NegatedSwitchField
           path={path.motionDisabled}

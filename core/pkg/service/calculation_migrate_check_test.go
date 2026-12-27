@@ -35,14 +35,14 @@ var _ = Describe("Calculation records upgrade checks", func() {
 		) {
 			n := testutil.NewNode(ctx)
 			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
+				{Name: "windowed", RawKey: distchannel.FreeKey, Virtual: true},
 			}))
 			unissued := distchannel.NewKey(node.KeyFree, 1<<19)
 			Expect(n.Channel.Issued(unissued)).To(BeFalse())
 			windowed := channelv1.Channel{
 				Name:        keys[0].Name,
 				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
+				LocalKey:    keys[0].Key().LocalKey(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Expression:  "return 3",
@@ -118,8 +118,6 @@ var _ = Describe("Calculation records upgrade checks", func() {
 				output:          "doubled",
 				namesake:        "doubled",
 			}))
-			Expect(storedChannel(ctx, n, l.Channel, output).Index()).To(BeZero())
-			Expect(storedChannel(ctx, n, l.Channel, namesake).LocalIndex).To(BeZero())
 			Expect(l.Channel.NewRetrieve().
 				Where(channel.MatchNames("doubled_time")).
 				Count(ctx, n.DB)).To(BeZero())

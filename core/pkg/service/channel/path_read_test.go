@@ -105,7 +105,7 @@ var _ = Describe("Path reads", func() {
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		corruptChannel(ctx, fresh.DB, ch.Key())
+		corrupt[channel.Channel](ctx, fresh.DB, ch.Key())
 		retrieve := func(w channel.Where) error {
 			GinkgoHelper()
 			var chs []channel.Channel
@@ -155,9 +155,13 @@ func (t *pausingTx) Commit(ctx context.Context, opts ...any) error {
 	return t.Tx.Commit(ctx, wrapped...)
 }
 
-func corruptChannel(ctx context.Context, db *gorp.DB, key channel.Key) {
+// corrupt overwrites the stored T with key, so that each decode of it fails.
+func corrupt[T any, E interface {
+	*T
+	gorp.Entry[channel.Key]
+}](ctx context.Context, db *gorp.DB, key channel.Key) {
 	GinkgoHelper()
-	iter := MustSucceed(gorp.WrapReader[channel.Key, *channel.Channel](db).
+	iter := MustSucceed(gorp.WrapReader[channel.Key, E](db).
 		OpenIterator(gorp.IterOptions{}))
 	var raw []byte
 	for iter.First(); iter.Valid(); iter.Next() {

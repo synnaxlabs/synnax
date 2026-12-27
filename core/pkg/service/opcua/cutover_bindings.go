@@ -168,6 +168,20 @@ func taskConfigs(
 			}
 		}
 	}
+	storedReads, storedWrites, err := storedConfigs(ctx, tx, snapshots)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(reads, storedReads...), append(writes, storedWrites...), nil
+}
+
+// storedConfigs returns the configs in the tables of the read and write tasks, less
+// those of the tasks in snapshots.
+func storedConfigs(
+	ctx context.Context,
+	tx gorp.Tx,
+	snapshots set.Set[uuid.UUID],
+) ([]ReadConfig, []WriteConfig, error) {
 	// The stored configs hold legacy device keys until the v3 migrations run, after the
 	// move.
 	var (
@@ -188,6 +202,8 @@ func taskConfigs(
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
+	reads := make([]ReadConfig, 0, len(storedReads))
+	writes := make([]WriteConfig, 0, len(storedWrites))
 	for _, c := range storedReads {
 		next, err := v3.MigrateReadConfig(ctx, c)
 		if err != nil {
@@ -262,7 +278,7 @@ func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 // drops a read of an index channel, since the time node of a task needs no binding. It
 // drops, with a warning, a binding to a missing channel, a second binding to one
 // channel, and a binding that the server refuses.
-func (m move) bind(
+func (m *move) bind(
 	ctx context.Context,
 	d device.Device,
 	p legacyProperties,

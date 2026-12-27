@@ -56,19 +56,6 @@ var _ = Describe("Unique names", Ordered, func() {
 	virtual := func(name string) channel.Channel {
 		return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
 	}
-	// storeName writes name to the channel with key k past the writer, as a Core that
-	// ran with the old flag could store a duplicate.
-	storeName := func(ctx SpecContext, k channel.Key, name string) {
-		GinkgoHelper()
-		var ch channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(k)).
-			Entry(&ch).
-			Exec(ctx, db)).To(Succeed())
-		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
-			To(Succeed())
-	}
 	createAgain := func(ctx SpecContext, ch *channel.Channel) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, ch, channel.RetrieveIfNameExists())
@@ -149,8 +136,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			Expect(err).To(MatchError(ContainSubstring(
 				fmt.Sprintf("duplicate channel name '%s' in request", name),
 			)))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		},
 		Entry("at the top level", false),
@@ -196,7 +182,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			)))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
-			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+			Expect(next.Key()).To(Equal(first.Key() + 1))
 		},
 		Entry("at the top level", false, ""),
 		Entry("in a folder", true, " in the same group"),
@@ -229,7 +215,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			)))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
-			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+			Expect(next.Key()).To(Equal(first.Key() + 1))
 		},
 		Entry("at the top level", false, ""),
 		Entry("in a folder", true, " in the same group"),
@@ -251,12 +237,11 @@ var _ = Describe("Unique names", Ordered, func() {
 				"a channel named %s already exists",
 				first.Name,
 			))))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"50", "name"}))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
-			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+			Expect(next.Key()).To(Equal(first.Key() + 1))
 		})
 
 	It("Should fail one of two concurrent creates into one name", func(
@@ -430,8 +415,7 @@ var _ = Describe("Unique names", Ordered, func() {
 				"a channel named %s already exists",
 				holder.Name,
 			))))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		},
 		Entry("with the lower key first", false),
@@ -448,8 +432,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			return svc.NewWriter(tx).CreateMany(ctx, &chs)
 		})
 		Expect(err).To(MatchError(validate.ErrValidation))
-		pathErr, ok := errors.AsType[validate.PathError](err)
-		Expect(ok).To(BeTrue())
+		pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 		Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 	})
 
@@ -457,8 +440,8 @@ var _ = Describe("Unique names", Ordered, func() {
 		a, b := virtual(UniqueChannelName()), virtual(UniqueChannelName())
 		Expect(create(ctx, &a)).To(Succeed())
 		Expect(create(ctx, &b)).To(Succeed())
-		storeName(ctx, a.Key(), "dup_flag")
-		storeName(ctx, b.Key(), "dup_flag")
+		storeName(ctx, db, svc, a.Key(), "dup_flag")
+		storeName(ctx, db, svc, b.Key(), "dup_flag")
 		Expect(move(ctx, b.Key(), &folder.Key)).To(Succeed())
 		Expect(rename(ctx, b.Key(), "dup_flag_2")).To(Succeed())
 		Expect(rename(ctx, b.Key(), "dup_flag")).To(Succeed())

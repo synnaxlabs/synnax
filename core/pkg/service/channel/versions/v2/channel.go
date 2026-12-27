@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package v2 holds the version 2 format of a stored channel, which is the current
-// format. Its migration drops the internal flag of stored channels.
+// Package v2 holds the version 2 format of a stored channel, from before the Core
+// stored the key of a channel whole. Its migration drops the internal flag of stored
+// channels.
 package v2
 
 import (
@@ -41,24 +42,13 @@ func (c Channel) GorpKey() Key { return c.Key() }
 
 var _ gorp.Entry[Key] = Tombstone{}
 
+// CopyOwed reports whether the stamps of r that time no channel are still to be copied
+// to its extra channel.
+func (r RetiredClock) CopyOwed() bool { return r.Extra != nil && !r.Copied }
+
 // Free returns true if the channel is not leased to a particular node i.e. it is a
 // non-leased virtual channel.
 func (c Channel) Free() bool { return c.Leaseholder == node.KeyFree }
-
-// Distribution returns the minimal distribution-layer representation of the channel,
-// carrying only the storage and routing metadata the distribution layer needs.
-func (c Channel) Distribution() channel.Channel {
-	return channel.Channel{
-		Name:        c.Name,
-		Leaseholder: c.Leaseholder,
-		DataType:    c.DataType,
-		IsIndex:     c.IsIndex,
-		LocalKey:    c.LocalKey,
-		LocalIndex:  c.LocalIndex,
-		Virtual:     c.Virtual,
-		Concurrency: c.Concurrency,
-	}
-}
 
 // Equals returns true if the two channels are meaningfully equal to each other. If the
 // exclude parameter is provided, the function will ignore the fields specified in the

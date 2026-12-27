@@ -268,11 +268,8 @@ TEST(ClibChannel, testCreatesChannelsThatStoreTheTimeOfTheirGroup) {
         cpp_client.channels.retrieve(std::vector<std::uint32_t>{keys[0], keys[1]})
     );
     ASSERT_EQ(created.size(), 2);
-    for (const auto &ch: created) {
+    for (const auto &ch: created)
         EXPECT_FALSE(ch.is_virtual);
-        EXPECT_FALSE(ch.is_index);
-        EXPECT_EQ(ch.index, 0);
-    }
 
     const auto now = x::telem::Timestamp::now();
     const int64_t time = now.nanoseconds();

@@ -13,6 +13,7 @@ import { test } from "vitest";
 
 import type { channel } from "@/channel";
 import { grid } from "@/framer/cache/grid";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { tile } from "@/framer/cache/tile";
 import { SyntheticCore } from "@/testutil";
@@ -29,8 +30,10 @@ const createCore = (channels: number): SyntheticCore =>
 
 const createReader = (core: SyntheticCore, budget?: Size): tile.Reader =>
   new tile.Reader({
-    readRemote: async (tr, keys, reduction) => core.read(tr, keys, reduction),
-    batchDebounce: TimeSpan.ZERO,
+    reduced: cacheReader.createReduced({
+      readRemote: async (tr, keys, reduction) => core.read(tr, keys, reduction),
+      batchDebounce: TimeSpan.ZERO,
+    }),
     store: new cacheStore.Store({ budget }),
   });
 
@@ -70,7 +73,6 @@ const miss = (channels: number): (() => Promise<void>) => {
   return async () => {
     const reader = createReader(core);
     await readAll(reader, all);
-    reader.close();
   };
 };
 
@@ -116,18 +118,19 @@ const insertPastBudget = async (held: number): Promise<() => Promise<void>> => {
       ),
     ),
   );
-  sizer.close();
   let remoteReads = 0;
   // The budget fits the held tiles, with a tenth to spare for each tile's overhead.
   const store = new cacheStore.Store({
     budget: Size.bytes(1.1 * sizes.reduce((sum, b) => sum + b, 0)),
   });
   const reader = new tile.Reader({
-    readRemote: async (tr, keys, reduction) => {
-      remoteReads++;
-      return core.read(tr, keys, reduction);
-    },
-    batchDebounce: TimeSpan.ZERO,
+    reduced: cacheReader.createReduced({
+      readRemote: async (tr, keys, reduction) => {
+        remoteReads++;
+        return core.read(tr, keys, reduction);
+      },
+      batchDebounce: TimeSpan.ZERO,
+    }),
     store,
   });
   await readAll(reader, heldSpecs);

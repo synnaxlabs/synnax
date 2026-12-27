@@ -20,7 +20,6 @@ import (
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -109,7 +108,7 @@ func NewDependencies(
 	shared := make(set.Set[channel.Key])
 	for _, ch := range channels {
 		names[ch.Key()] = ch.Name
-		if ch.Virtual || ch.Concurrency == control.ConcurrencyShared {
+		if ch.Virtual {
 			shared.Add(ch.Key())
 		}
 		channelDigests = append(channelDigests, stlchannels.Digest{

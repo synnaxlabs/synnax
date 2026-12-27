@@ -27,6 +27,8 @@ class ReadTask(
         the task binds it to the path on the camera, for every task that reads the path.
         When it is 0, the binding on the camera stays as it is.
     :param name: A human-readable name for the task.
+    :param data_saving_disabled: Whether to only stream the video for real-time
+        consumption instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically.
     """
 
@@ -42,12 +44,18 @@ class ReadTask(
         path: str = "",
         channel: channel_.Key = 0,
         name: str = "",
+        data_saving_disabled: bool = False,
         auto_start: bool = False,
     ) -> None:
         self._channel = channel
         if self._wrap(internal, name, ReadConfig):
             return
-        self.config = ReadConfig(device=device, path=path, auto_start=auto_start)
+        self.config = ReadConfig(
+            device=device,
+            path=path,
+            data_saving_disabled=data_saving_disabled,
+            auto_start=auto_start,
+        )
 
     @override
     def write_bindings(self, client: UnaryClient) -> None:

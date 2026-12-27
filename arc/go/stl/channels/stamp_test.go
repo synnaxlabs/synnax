@@ -64,8 +64,7 @@ var _ = Describe("Stamps", func() {
 				telem.NewSeriesSecondsTSV(5, 6, 7),
 				al(0),
 			)
-			value, ok := cs.ReadValue(10)
-			Expect(ok).To(BeTrue())
+			value := MustBeOK(cs.ReadValue(10))
 			Expect(value.ValueAt[float32](-1)).To(Equal(float32(3)))
 			Expect(cs.ReadStamp(10)).To(Equal(7 * telem.SecondTS))
 		})
@@ -100,6 +99,17 @@ var _ = Describe("Stamps", func() {
 			fr = fr.Append(10, onClock(at(telem.NewSeriesV[float32](2), al(4)), 31))
 			cs.Ingest(fr)
 			Expect(cs.ReadStamp(10)).To(Equal(8 * telem.SecondTS))
+		})
+
+		It("Should keep the stamp of a sample while its clock goes on", func() {
+			write(telem.NewSeriesV[float32](1), telem.NewSeriesSecondsTSV(5), al(0))
+			for i := range uint32(3) {
+				cs.ClearReads()
+				cs.Ingest(clocked(clocks, telem.UnaryFrame[uint32](
+					99, at(telem.NewSeriesSecondsTSV(telem.TimeStamp(6+i)), al(1+i)),
+				)))
+				Expect(cs.ReadStamp(10)).To(Equal(5 * telem.SecondTS))
+			}
 		})
 
 		It("Should cut the stamps of a series that a wider time series holds", func() {

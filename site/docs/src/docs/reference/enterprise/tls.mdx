@@ -21,6 +21,10 @@ not use `0.0.0.0`. Use `localhost` only when every client runs on the same compu
 
 `--insecure` turns off TLS only. Users still log in.
 
+A Core from the Windows or macOS installer makes its own certificate. See
+[Let other computers connect](/reference/enterprise/service#let-other-computers-connect).
+This page is for a Core that you start with flags.
+
 <Divider.Divider x />
 
 ## Choose a certificate
@@ -43,9 +47,13 @@ not use `0.0.0.0`. Use `localhost` only when every client runs on the same compu
 
    The Core creates a certificate authority (CA) and a certificate for the `--listen`
    host. It writes `ca.crt`, `ca.key`, `node.crt`, and `node.key` to
-   `/usr/local/synnax/certs`. To use a different folder, set `--certs-dir`.
+   `/usr/local/synnax/certs`, or to `%LOCALAPPDATA%\Synnax\certs` on Windows. To use a
+   different folder, set `--certs-dir`.
 
-2. [Install `ca.crt`](/reference/enterprise/certificates) on each client computer.
+2. In the desktop Console,
+   [compare the certificate code](/reference/enterprise/console#compare-the-certificate-code).
+   For each other client, [install `ca.crt`](/reference/enterprise/certificates) on its
+   computer.
 
 The certificate covers only the `--listen` host. It does not cover `localhost` or other
 names of the computer. If you change the host, the next start replaces `node.crt` and
@@ -336,8 +344,23 @@ that each listener serves as a status. A CA status is named `CA certificate <hex
 the first 8 hex digits of the CA's SHA-256 fingerprint, and a listener status is named
 `Certificate of <address>`. Each status is "Certificate valid" until 30 days before the
 certificate expires, then "Certificate expires soon", and then "Certificate expired".
-The description gives the date. The certificates that `--auto-cert` makes are valid for
-one year.
+The description gives the date.
+
+A CA that the Core makes is valid for 20 years. A CA from a version before 0.63 is valid
+for one year, and the Core keeps it. The certificates that the Core signs are valid for
+one year. An `auto` listener renews its certificate by itself. The Core does not renew
+`node.crt`.
+
+### Replace the CA
+
+Do this when the CA certificate ends soon, or when someone else can have read `ca.key`:
+
+1. Stop the Core.
+2. Move `ca.crt`, `ca.key`, `node.crt`, and `node.key` out of its certificate folder.
+3. Start the Core. A Core with `--auto-cert` or an `auto` listener makes a new CA. For
+   other listeners, run `synnax cert ca` and `synnax cert node <host>` first.
+4. In each Console, edit the Core, click **Forget** beside the old code, and compare the
+   new one. Install the new `ca.crt` for each other client.
 
 When a CA in the CA file, or a CA in the chain that a listener serves, has an ECDSA
 P-256 key, the status is "CA uses a P-256 key". From March 15, 2027, Chrome intends to

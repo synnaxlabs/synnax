@@ -86,16 +86,17 @@ const createChannel = async (
     ...overrides,
   });
 
-/** Creates a LabJack T7 that reads ch on a port, so it blocks a delete of ch. */
-const createLabJack = async (ch: channelClient.Channel) => {
-  const rack = await client.racks.create({ name: uniqueName("rack") });
-  return await client.labjack.devices.create({
+/** Creates an RTSP camera with a stream that writes ch, so it blocks a delete of ch. */
+const createCamera = async (ch: channelClient.Channel) => {
+  const rack = await client.racks.create({
+    name: uniqueName("rack"),
+    integrations: ["rtsp"],
+  });
+  return await client.rtsp.cameras.create({
     rack: rack.key,
-    name: uniqueName("t7"),
-    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-    connection: "LJM_ctUSB",
-    model: "t7",
-    ports: { model: "t7", analogInput: { AIN0: ch.key } },
+    name: uniqueName("camera"),
+    address: { host: "10.0.0.5", port: 554 },
+    reads: [{ path: "/main", channel: ch.key }],
   });
 };
 
@@ -235,7 +236,7 @@ describe("channel/tree", () => {
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       expect(tab.resource.type).toBe("lineplot");
-      const plot = await client.lineplots.retrieve(tab.resource.key);
+      const plot = await client.linePlots.retrieve(tab.resource.key);
       expect(plot.name).toBe("Line plot");
       expect(plot.channels.y1).toContain(ch.key);
     });
@@ -245,7 +246,7 @@ describe("channel/tree", () => {
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: proj.key,
         name: uniqueName("plot"),
       });
@@ -277,7 +278,7 @@ describe("channel/tree", () => {
       );
       fireEvent.doubleClick(await findTreeRow(ch.name));
       await waitFor(async () => {
-        const { channels } = await client.lineplots.retrieve(plot.key);
+        const { channels } = await client.linePlots.retrieve(plot.key);
         expect(channels.y1).toContain(ch.key);
       });
     });
@@ -568,10 +569,10 @@ describe("channel/tree", () => {
 
     it("offers no choice for a blocker that the delete cannot remove", async () => {
       const index = await createChannel();
-      const device = await createLabJack(index);
+      const camera = await createCamera(index);
       await openDelete(client, [index]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      await within(blocks).findByText(device.name);
+      await within(blocks).findByText(camera.name);
       expect(within(blocks).queryByRole("checkbox")).toBeNull();
       await clickDelete();
       await screen.findByText("1 record blocks the delete");
@@ -581,7 +582,7 @@ describe("channel/tree", () => {
 
     it("says what to do when only some blockers offer a choice", async () => {
       const ch = await createChannel();
-      await createLabJack(ch);
+      await createCamera(ch);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await findChoiceOf(task.name);

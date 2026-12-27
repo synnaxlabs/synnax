@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
@@ -252,15 +251,7 @@ var _ = Describe("ICDMigration", func() {
 		logs *observer.ObservedLogs
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -345,7 +336,8 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should move the staged fields of each config into an ICD named after its task",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Tank farm")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v5.StagedFieldsKVKey(key))).Error().
@@ -360,7 +352,7 @@ var _ = Describe("ICDMigration", func() {
 				Where(icd.MatchKeys(*ep.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Tank farm"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(2))
 			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
 			Expect(ic.Messages[1].Name).To(Equal("GET /level response"))
@@ -369,8 +361,9 @@ var _ = Describe("ICDMigration", func() {
 	)
 
 	It("Should store reads that a later save accepts", func(ctx SpecContext) {
-		idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-		value := createChannel(ctx, telem.Float64T, idx)
+		idx := createChannel(ctx, telem.TimestampT)
+		value := createChannel(ctx, telem.Float64T)
+		stageIndex(ctx, idx, value)
 		key := stageEndpoint(
 			ctx,
 			"Tank farm",
@@ -444,7 +437,7 @@ var _ = Describe("ICDMigration", func() {
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
 		p, ok := ic.Messages[1].Payload.Variant.(icd.JSONPayload)
-		mode := MustBeOk(p, ok).Fields[0]
+		mode := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
@@ -455,13 +448,15 @@ var _ = Describe("ICDMigration", func() {
 			enumeration.Entry{Value: 2, Name: "running"},
 		)
 		f, ok := mode.Variant.(icd.FloatJSONField)
-		Expect(MustBeOk(f, ok).Default).To(HaveValue(BeEquivalentTo(2)))
+		Expect(MustBeOK(f, ok).Default).To(HaveValue(BeEquivalentTo(2)))
 	})
 
 	It("Should keep two time fields that time no other field as data fields",
 		func(ctx SpecContext) {
-			sent := createChannel(ctx, telem.TimestampT, channel.Channel{})
-			received := createChannel(ctx, telem.TimestampT, channel.Channel{})
+			sent := createChannel(ctx, telem.TimestampT)
+			received := createChannel(ctx, telem.TimestampT)
+			stageIndex(ctx, sent)
+			stageIndex(ctx, received)
 			key := stageEndpoint(
 				ctx,
 				"Tank farm",
@@ -499,10 +494,12 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should store the fields of a second time in the config of a new task",
 		func(ctx SpecContext) {
-			sent := createChannel(ctx, telem.TimestampT, channel.Channel{})
-			level := createChannel(ctx, telem.Float64T, sent)
-			polled := createChannel(ctx, telem.TimestampT, channel.Channel{})
-			flow := createChannel(ctx, telem.Float64T, polled)
+			sent := createChannel(ctx, telem.TimestampT)
+			level := createChannel(ctx, telem.Float64T)
+			polled := createChannel(ctx, telem.TimestampT)
+			flow := createChannel(ctx, telem.Float64T)
+			stageIndex(ctx, sent, level)
+			stageIndex(ctx, polled, flow)
 			key := stageEndpoint(
 				ctx,
 				"Tank farm",
@@ -563,15 +560,7 @@ var _ = Describe("WriteICDMigration", func() {
 		logs *observer.ObservedLogs
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -633,7 +622,8 @@ var _ = Describe("WriteICDMigration", func() {
 
 	It("Should move the staged channel and fields of each config into an ICD",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Valves")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v5.StagedWriteFieldsKVKey(key))).Error().
@@ -646,7 +636,7 @@ var _ = Describe("WriteICDMigration", func() {
 				Where(icd.MatchKeys(*ep.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("PUT /setpoint"))
 			Expect(ic.Messages[0].HTTP.Method).To(Equal(xhttp.MethodPut))
@@ -669,11 +659,12 @@ var _ = Describe("WriteICDMigration", func() {
 
 	It("Should store a write with a header name that is not a token, which a later "+
 		"edit keeps and a new config refuses", func(ctx SpecContext) {
-		key := stage(ctx, "Valves")
+		name := uuid.New().String()
+		key := stage(ctx, name)
 		Expect(run(ctx)).To(Succeed())
 		data := MustSucceed(svc.Write.Read(ctx, db, key))
-		MustSucceed2(svc.Write.Edit(ctx, db, key, "Valves", resetEndpoints(data)))
-		Expect(svc.Write.Prepare(ctx, db, uuid.New(), "Valves", data)).Error().
+		MustSucceed2(svc.Write.Edit(ctx, db, key, name, resetEndpoints(data)))
+		Expect(svc.Write.Prepare(ctx, db, uuid.New(), name, data)).Error().
 			To(MatchError(ContainSubstring(`header name "X Key" must be a token`)))
 	})
 
@@ -687,7 +678,7 @@ var _ = Describe("WriteICDMigration", func() {
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		value := MustBeOk(p, ok).Fields[0]
+		value := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,

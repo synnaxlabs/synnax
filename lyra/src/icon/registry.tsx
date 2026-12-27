@@ -222,6 +222,7 @@ import {
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
   PiSwatches,
+  PiTreeStructureBold,
   PiTreeViewBold,
   PiUploadSimple,
   PiWaveformBold,
@@ -258,6 +259,7 @@ import {
   SiPagerduty,
   SiPnpm,
   SiPython,
+  SiRockwellautomation,
   SiTypescript,
   SiYarn,
 } from "react-icons/si";
@@ -272,7 +274,15 @@ import {
   TbArrowsSplit,
   TbArrowUp,
   TbBaselineDensitySmall,
+  TbBorderBottom,
   TbBorderCornerSquare,
+  TbBorderHorizontal,
+  TbBorderLeft,
+  TbBorderNone,
+  TbBorderOuter,
+  TbBorderRight,
+  TbBorderTop,
+  TbBorderVertical,
   TbBoxAlignTopLeft,
   TbBoxModel2,
   TbChartArcs,
@@ -320,7 +330,12 @@ import { withBrandColor } from "@/icon/Colored";
 import { Device } from "@/icon/Device";
 import { EtherCAT } from "@/icon/EtherCAT";
 import { Fitting } from "@/icon/Fitting";
-import { type IconProps, type ReactElement, wrapSVGIcon } from "@/icon/Icon";
+import {
+  createFromPath,
+  type IconProps,
+  type ReactElement,
+  wrapSVGIcon,
+} from "@/icon/Icon";
 import {
   Duo,
   Google,
@@ -396,6 +411,11 @@ export const Acquire = wrapSVGIcon(FaStream, "acquire");
 export const Analyze = wrapSVGIcon(FaBezierCurve, "analyze");
 export const Concepts = wrapSVGIcon(BsLightbulbFill, "concepts");
 export const Visualize = wrapSVGIcon(MdAreaChart, "visualize");
+// A dot chart: four columns of dots, 2, 4, 1, and 3 high.
+export const Visualization = createFromPath(
+  "visualization",
+  "M2.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM2.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,9.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,4.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM12.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,9.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0z",
+);
 export const Panel = wrapSVGIcon(HiSquare2Stack, "panel");
 export const LinePlot = wrapSVGIcon(MdAreaChart, "line-plot");
 export const Expand = wrapSVGIcon(BiExpandAlt, "expand");
@@ -518,6 +538,7 @@ export const Logo = {
   OPCUA,
   PagerDuty: wrapSVGIcon(SiPagerduty, "logo-pagerduty"),
   PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
+  Rockwell: wrapSVGIcon(SiRockwellautomation, "logo-rockwell"),
   Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
   Sift,
   Windows: wrapSVGIcon(FaWindows, "logo-windows"),
@@ -569,10 +590,22 @@ export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
+export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
 export const Angle = wrapSVGIcon(TbAngle, "angle");
 export const Table = wrapSVGIcon(FiTable, "table");
+/** Each icon is a block of cells that shows the lines it names. */
+export const Border = {
+  None: wrapSVGIcon(TbBorderNone, "border-none"),
+  Outside: wrapSVGIcon(TbBorderOuter, "border-outside"),
+  BetweenRows: wrapSVGIcon(TbBorderHorizontal, "border-between-rows"),
+  BetweenColumns: wrapSVGIcon(TbBorderVertical, "border-between-columns"),
+  Top: wrapSVGIcon(TbBorderTop, "border-top"),
+  Bottom: wrapSVGIcon(TbBorderBottom, "border-bottom"),
+  Left: wrapSVGIcon(TbBorderLeft, "border-left"),
+  Right: wrapSVGIcon(TbBorderRight, "border-right"),
+};
 export const Insert = {
   Row: {
     Above: wrapSVGIcon(TbRowInsertTop, "insert-row-above"),
@@ -785,6 +818,7 @@ const icons = {
   UsageData,
   Concepts,
   Visualize,
+  Visualization,
   Panel,
   LinePlot,
   Expand,
@@ -796,6 +830,7 @@ const icons = {
   Caret,
   Settings,
   Reference,
+  UsedBy,
   Bolt,
   Download,
   DownloadData,

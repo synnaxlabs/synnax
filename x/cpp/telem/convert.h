@@ -19,6 +19,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/sample_value.h"
 #include "x/cpp/telem/series.h"
 
 namespace x::telem {
@@ -82,15 +83,14 @@ std::string number_text(const S v) {
 
 /// @brief reports whether T holds v. A float truncates toward zero for an integer T,
 /// and a NaN fits no integer T. Every number fits a bool or a float64, and a float32
-/// holds a float64 within its range, a NaN, and an infinity.
+/// holds a NaN, an infinity, and a float64 that does not round to an infinity.
 template<typename T, typename S>
 bool holds(const S v) {
     if constexpr (std::is_same_v<T, bool>)
         return true;
     else if constexpr (std::is_floating_point_v<T>) {
         if constexpr (std::is_floating_point_v<S> && sizeof(T) < sizeof(S))
-            return std::isnan(v) || std::isinf(v) ||
-                   std::abs(v) <= std::numeric_limits<T>::max();
+            return std::isinf(v) || !std::isinf(static_cast<T>(v));
         else
             return true;
     } else if constexpr (std::is_floating_point_v<S>) {
@@ -164,6 +164,13 @@ bool with_number(const DataType &dt, const F &f) {
 /// uuid or for a pair of types that do not convert.
 [[nodiscard]] std::pair<Series, errors::Error>
 convert(const Series &s, const DataType &dt);
+
+/// @brief returns the number v converted to dt, a number type or boolean, as convert
+/// converts a sample of a series.
+/// @returns OUT_OF_RANGE when dt does not hold v, and CONVERSION_ERROR when v is not a
+/// number or dt is another type.
+[[nodiscard]] std::pair<SampleValue, errors::Error>
+convert(const SampleValue &v, const DataType &dt);
 
 /// @brief reports whether convert drops the fraction of a sample of from in to: from is
 /// a float type and to is an integer type or a timestamp.

@@ -67,9 +67,9 @@ on-call team.
   ]}
 />
 
-A [redline](/reference/alarms/redlines) is different. It colors a value on a schematic
-or a table when the value passes a threshold, but it does not set a status and notifies
-no one.
+A [redline](/reference/alarms/redlines) is different. It shows a color under a value on
+a schematic or a table when the value passes a threshold, but it does not set a status
+and notifies no one.
 
 <Divider.Divider x />
 
@@ -98,8 +98,8 @@ to PagerDuty. An **Error** triggers an alert, and a **Success** resolves it.
 
 ### Show limits on the operator view
 
-A redline turns a value red on a schematic or a table, so an operator sees at a glance
-which value is out of limits.
+A redline shows a bar under a value on a schematic or a table. The bar turns red past a
+limit, so an operator sees at a glance which value is out of limits.
 
 <Divider.Divider x />
 
@@ -107,7 +107,7 @@ which value is out of limits.
 
 | Tool                                           | Notifies        | Use it to                                              |
 | ---------------------------------------------- | --------------- | ------------------------------------------------------ |
-| [Redline](/reference/alarms/redlines)          | No one          | Color a value on a schematic or a table.               |
+| [Redline](/reference/alarms/redlines)          | No one          | Show how close a value is to its limits.               |
 | [Arc alarm](/reference/alarms/arc)             | The Console     | Set a status when a condition is true, or stop a test. |
 | [Status from code](/reference/alarms/statuses) | The Console     | Set a status from a Python or TypeScript script.       |
 | [PagerDuty](/reference/alarms/pagerduty)       | An on-call team | Send statuses outside the Console.                     |

@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import { sizeChecked } from "@/errors";
 import { group } from "@/group";
+import type { query } from "@/query";
 import { resource } from "@/resource";
 
 /**
@@ -41,6 +42,7 @@ const importParamsZ = z
     fileName: z.string().min(1).optional(),
     parent: resource.idZ.transform((id) => resource.idToString(id)).optional(),
     group: group.keyZ.optional(),
+    renameIfTaken: z.boolean().optional(),
   })
   .refine(({ filename, fileName }) => filename != null || fileName != null, {
     error: "required",
@@ -70,7 +72,8 @@ export type FilenameOptions =
 
 /** Options for a single import call. */
 export type ImportOptions = Options &
-  FilenameOptions & {
+  FilenameOptions &
+  query.NameOptions & {
     /**
      * The resource to create the imported resource under, such as the project of a
      * project item. The Core creates the resource with its parent in a single
