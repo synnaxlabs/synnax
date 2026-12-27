@@ -50,15 +50,9 @@ func (f *format) corrupt(format string, args ...any) error {
 	return errors.Wrapf(place.ErrCorrupt, f.name+": "+format, args...)
 }
 
-// decodeSector decodes the header sector of b, the file of a head of generation file or
-// of the part of identity file.
-func (f *format) decodeSector(b []byte, file uint64) (Header, error) {
-	return f.decodeSectorOf(b[:min(len(b), sectorSize)], uint64(len(b)), file)
-}
-
-// decodeSectorOf decodes s, the first bytes up to a header sector of a file of size
-// bytes, as decodeSector does.
-func (f *format) decodeSectorOf(s []byte, size, file uint64) (Header, error) {
+// decodeSector decodes the header sector s of a file of size bytes, the head of
+// generation file or the part of identity file. s is shorter when the file is.
+func (f *format) decodeSector(s []byte, size, file uint64) (Header, error) {
 	if f.kind == kindHead && allZero(s) {
 		return Header{}, ErrIncomplete
 	}
@@ -122,28 +116,10 @@ func chunkCount(h Header) uint64 {
 	return (h.chunks - bodyStart + chunkSize - 1) / chunkSize
 }
 
-func (f *format) checkChunkTable(b []byte, h Header) error {
-	want := binary.LittleEndian.Uint32(b[96:])
-	table := f.place(h.DB, h.Generation, h.chunks, formatVersion)
-	if table.Sum(b[h.chunks:h.length]) != want {
-		return f.corrupt("chunk table fails its check")
-	}
-	return nil
-}
-
 // chunkRange returns the file range of chunk i of h.
 func chunkRange(h Header, i uint64) (lo, hi uint64) {
 	lo = bodyStart + i*chunkSize
 	return lo, min(lo+chunkSize, h.chunks)
-}
-
-func (f *format) checkChunk(b []byte, h Header, i uint64) error {
-	lo, hi := chunkRange(h, i)
-	want := binary.LittleEndian.Uint32(b[h.chunks+4*i:])
-	if f.place(h.DB, h.Generation, lo, formatVersion).Sum(b[lo:hi]) != want {
-		return f.corrupt("chunk at %d fails its check", lo)
-	}
-	return nil
 }
 
 type section struct {

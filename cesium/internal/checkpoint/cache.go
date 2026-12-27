@@ -377,7 +377,7 @@ func (c *Cache) named(id uint64) (*namedPart, bool) {
 // Before reports whether a range ending at end precedes every part of ch. It reads
 // only the bounds that the head names, even if a part is missing on disk.
 func (c *Cache) Before(ch *state.Channel, end telem.TimeStamp) (bool, error) {
-	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+	lo, hi, err := rangeOf(ch)
 	if err != nil {
 		return false, err
 	}
@@ -397,7 +397,7 @@ func (c *Cache) Before(ch *state.Channel, end telem.TimeStamp) (bool, error) {
 // order. It reads no records of a part that is not packed, and gives every clock that
 // the data segments of that part name. It returns the errors of Reaching.
 func (c *Cache) Clocks(ch *state.Channel) ([]uint32, error) {
-	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+	lo, hi, err := rangeOf(ch)
 	if err != nil {
 		return nil, err
 	}
@@ -450,7 +450,7 @@ func (c *Cache) Reaching(
 	first, last telem.TimeStamp,
 	cachedOnly bool,
 ) (bool, error) {
-	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+	lo, hi, err := rangeOf(ch)
 	if err != nil {
 		return false, err
 	}
@@ -498,7 +498,7 @@ func (c *Cache) Next(
 	from telem.TimeStamp,
 	next state.Ref,
 ) (state.Ref, bool, error) {
-	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+	lo, hi, err := rangeOf(ch)
 	if err != nil {
 		return state.Ref{}, false, err
 	}
@@ -537,7 +537,7 @@ func (c *Cache) Next(
 // with its record. It skips parts that cannot improve the pointer that it found. It
 // returns the errors of Reaching.
 func (c *Cache) Newest(ch *state.Channel) (state.Ref, bool, error) {
-	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+	lo, hi, err := rangeOf(ch)
 	if err != nil {
 		return state.Ref{}, false, err
 	}
@@ -587,22 +587,7 @@ func (c *Cache) Scan(
 	if !ok {
 		return errUnnamed(hp.ID)
 	}
-	var (
-		marked map[killTarget]state.Kill
-		key    uint32
-		first  = true
-		holds  bool
-	)
-	if err := c.scan(p, func(i int, k uint32, seg state.Segment) {
-		if first || k != key {
-			var ks []state.Kill
-			ks, holds = kills(k)
-			marked, key, first = latestKills(ks), k, false
-		}
-		if holds && live(hp.Dead, i, p.Generation, k, seg.ID, marked) {
-			yield(k, seg)
-		}
-	}); err != nil {
+	if err := c.scan(p, liveOnly(hp.Dead, p.Generation, kills, yield)); err != nil {
 		return partError(p.part, err)
 	}
 	return nil
@@ -777,21 +762,17 @@ func errUnnamed(id uint64) error {
 	return errors.Newf("part %d is not one that the cache names", id)
 }
 
-// rangeOf returns the positions in parts from that of part oldest to the one after part
-// newest, the part range of key.
-func rangeOf(
-	key uint32,
-	parts []state.Part,
-	oldest, newest uint64,
-) (lo, hi int, err error) {
-	lo, foundOldest := slices.BinarySearchFunc(parts, oldest, byID)
-	hi, foundNewest := slices.BinarySearchFunc(parts, newest, byID)
+// rangeOf returns the positions in the parts of ch from that of its oldest part to the
+// one after its newest.
+func rangeOf(ch *state.Channel) (lo, hi int, err error) {
+	lo, foundOldest := slices.BinarySearchFunc(ch.Parts, ch.Oldest, byID)
+	hi, foundNewest := slices.BinarySearchFunc(ch.Parts, ch.Newest, byID)
 	if !foundOldest || !foundNewest || hi < lo {
 		return 0, 0, errors.Newf(
 			"key %d names parts %d to %d, which its head does not name",
-			key,
-			oldest,
-			newest,
+			ch.Key,
+			ch.Oldest,
+			ch.Newest,
 		)
 	}
 	return lo, hi + 1, nil
@@ -1050,37 +1031,13 @@ func (c *Cache) layout(p *namedPart, cachedOnly bool) (*partLayout, bool, error)
 	return l, true, nil
 }
 
-// open opens the part id, whose file is name, for reads. It tries a failed open again.
-func (c *Cache) open(name string, id uint64) (f xfs.File, err error) {
-	open := func() (err error) {
-		f, err = c.fs.Open(name, os.O_RDONLY)
-		return err
-	}
-	err = again(open(), open)
+// open opens the part id, whose file is name, for reads.
+func (c *Cache) open(name string, id uint64) (xfs.File, error) {
+	f, err := openFile(c.fs, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, missingPart(id)
 	}
 	return f, err
-}
-
-func (c *Cache) header(f xfs.File, p *namedPart, sector []byte) (Header, error) {
-	info, err := f.Stat()
-	if err != nil {
-		return Header{}, err
-	}
-	size := uint64(info.Size())
-	sector = sector[:min(size, sectorSize)]
-	var h Header
-	if err = twice(f, sector, 0, func() (err error) {
-		h, err = partFormat.decodeSectorOf(sector, size, p.ID)
-		return err
-	}); err != nil {
-		return Header{}, err
-	}
-	if err = p.check(h, c.db); err != nil {
-		return Header{}, err
-	}
-	return h, nil
 }
 
 func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
@@ -1112,7 +1069,7 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 		return nil, err
 	}
 	b := buf.data[:got]
-	h, err := partFormat.checkFile(f, b, p.ID)
+	h, err := partFormat.check(f, b, p.ID)
 	if err == nil && got != size-1 {
 		err = p.mismatch()
 	}
@@ -1160,51 +1117,40 @@ func (c *Cache) loadLayout(p *namedPart) (l *partLayout, err error) {
 			l = nil
 		}
 	}()
-	sector := make([]byte, sectorSize)
-	l = &partLayout{}
-	if l.h, err = c.header(f, p, sector); err != nil {
+	info, err := f.Stat()
+	if err != nil {
 		return nil, err
 	}
-	if err = c.loadSums(f, l, sector); err != nil {
+	r := reader{f: &partFormat, file: f}
+	if err = r.header(uint64(info.Size()), p.ID); err != nil {
 		return nil, err
 	}
-	table, err := c.read(f, l, l.h.table, l.h.chunks)
+	if err = p.check(r.h, c.db); err != nil {
+		return nil, err
+	}
+	l = &partLayout{h: r.h, sums: r.sums}
+	table, err := r.read(l.h.table, l.h.chunks)
 	if err != nil {
 		return nil, err
 	}
 	if l.secs, err = partFormat.sectionsOf(table, l.h); err != nil {
 		return nil, err
 	}
-	if err = c.loadChannels(f, l); err != nil {
+	if err = r.loadChannels(l); err != nil {
 		return nil, err
 	}
-	return l, c.loadClocks(f, l)
+	return l, r.loadClocks(l)
 }
 
-// loadSums reads and checks the chunk table of l, whose header sector is sector.
-func (c *Cache) loadSums(f xfs.File, l *partLayout, sector []byte) error {
-	b := make([]byte, l.h.length-l.h.chunks)
-	want := binary.LittleEndian.Uint32(sector[96:])
-	table := partFormat.place(c.db, l.h.Generation, l.h.chunks, formatVersion)
-	if err := twice(f, b, l.h.chunks, func() error {
-		if table.Sum(b) != want {
-			return partFormat.corrupt("chunk table fails its check")
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	l.sums = make([]uint32, len(b)/4)
-	for i := range l.sums {
-		l.sums[i] = binary.LittleEndian.Uint32(b[4*i:])
-	}
-	return nil
+// reader returns a reader of f, a file of the part of l.
+func (l *partLayout) reader(f xfs.File) *reader {
+	return &reader{f: &partFormat, file: f, h: l.h, sums: l.sums}
 }
 
 // loadClocks reads the clocks that the data segments of l name.
-func (c *Cache) loadClocks(f xfs.File, l *partLayout) error {
+func (r *reader) loadClocks(l *partLayout) error {
 	cs := l.secs[sectionClocks]
-	b, err := c.read(f, l, cs.off, cs.off+4*cs.count)
+	b, err := r.read(cs.off, cs.off+4*cs.count)
 	if err != nil {
 		return err
 	}
@@ -1222,10 +1168,10 @@ func (c *Cache) loadClocks(f xfs.File, l *partLayout) error {
 	return nil
 }
 
-func (c *Cache) loadChannels(f xfs.File, l *partLayout) error {
+func (r *reader) loadChannels(l *partLayout) error {
 	cs := l.secs[sectionChans]
 	size := uint64(partFormat.sizes[sectionChans])
-	b, err := c.read(f, l, cs.off, cs.off+cs.count*size)
+	b, err := r.read(cs.off, cs.off+cs.count*size)
 	if err != nil {
 		return err
 	}
@@ -1258,70 +1204,13 @@ func (c *Cache) loadRecords(
 			segs = nil
 		}
 	}()
-	segs, starts, err := c.loadSegments(f, l, uint64(first), uint64(end))
+	r := l.reader(f)
+	segs, starts, err := r.loadSegments(l, uint64(first), uint64(end))
 	if err != nil {
 		return nil, 0, err
 	}
-	if err = c.loadPointers(f, l, segs, starts); err != nil {
+	if err = r.loadPointers(l, segs, starts); err != nil {
 		return nil, 0, err
 	}
 	return segs, first, nil
-}
-
-// read returns bytes lo to hi of the body of the part of l. It reads the whole chunks
-// that hold them and checks each, and reads a chunk a second time when its read or its
-// check fails.
-func (c *Cache) read(f xfs.File, l *partLayout, lo, hi uint64) ([]byte, error) {
-	if lo >= hi {
-		return nil, nil
-	}
-	if lo < bodyStart || hi > l.h.chunks {
-		return nil, partFormat.corrupt(
-			"records at %d to %d are outside the body of part %d",
-			lo,
-			hi,
-			l.h.Generation,
-		)
-	}
-	first, last := (lo-bodyStart)/chunkSize, (hi-1-bodyStart)/chunkSize
-	if last >= uint64(len(l.sums)) {
-		return nil, partFormat.corrupt("part %d has no checksum of chunk %d",
-			l.h.Generation, last)
-	}
-	start, _ := chunkRange(l.h, first)
-	_, stop := chunkRange(l.h, last)
-	b := make([]byte, stop-start)
-	for i := first; i <= last; i++ {
-		clo, chi := chunkRange(l.h, i)
-		chunk := b[clo-start : chi-start]
-		sum := partFormat.place(c.db, l.h.Generation, clo, formatVersion)
-		if err := twice(f, chunk, clo, func() error {
-			if sum.Sum(chunk) != l.sums[i] {
-				return partFormat.corrupt("chunk at %d fails its check", clo)
-			}
-			return nil
-		}); err != nil {
-			return nil, err
-		}
-	}
-	return b[lo-start : hi-start], nil
-}
-
-// twice reads b at off of f and checks it, and reads and checks it a second time when
-// the read or the check fails. Only the second failure decides.
-func twice(f xfs.File, b []byte, off uint64, check func() error) error {
-	return again(readAt(f, b, off, check), func() error {
-		return readAt(f, b, off, check)
-	})
-}
-
-// readAt fills b from off of f, then runs check.
-func readAt(f xfs.File, b []byte, off uint64, check func() error) error {
-	if len(b) == 0 {
-		return check()
-	}
-	if err := readFullAt(f, b, off); err != nil {
-		return err
-	}
-	return check()
 }

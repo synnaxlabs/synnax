@@ -12,7 +12,6 @@ package checkpoint
 import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
 // scanSegments and scanPointers are the most segment and pointer records that a scan of
@@ -40,9 +39,10 @@ func (c *Cache) scan(
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
+	r := l.reader(f)
 	count, ch := l.secs[sectionSegs].count, 0
 	for lo := uint64(0); lo < count; lo += scanSegments {
-		segs, starts, err := c.loadSegments(f, l, lo, min(lo+scanSegments, count))
+		segs, starts, err := r.loadSegments(l, lo, min(lo+scanSegments, count))
 		if err != nil {
 			return err
 		}
@@ -51,7 +51,7 @@ func (c *Cache) scan(
 			for b < len(segs) && starts[b+1]-starts[a] <= scanPointers {
 				b++
 			}
-			if err = c.loadPointers(f, l, segs[a:b], starts[a:b+1]); err != nil {
+			if err = r.loadPointers(l, segs[a:b], starts[a:b+1]); err != nil {
 				return err
 			}
 			for ; a < b; a++ {
@@ -86,18 +86,17 @@ func (c *Cache) scanPacked(
 	return nil
 }
 
-// loadSegments reads the segment records lo to end of the part of l from f, without
-// their pointers. It returns them with the index of the first pointer record of each,
+// loadSegments reads the segment records lo to end of the part of l, without their
+// pointers. It returns them with the index of the first pointer record of each,
 // and then the index after the pointer records of the last one.
-func (c *Cache) loadSegments(
-	f xfs.File,
+func (r *reader) loadSegments(
 	l *partLayout,
 	lo, end uint64,
 ) ([]state.Segment, []uint64, error) {
 	ss := l.secs[sectionSegs]
 	size := uint64(partFormat.sizes[sectionSegs])
 	// The record after the last one gives the end of its pointer records.
-	b, err := c.read(f, l, ss.off+lo*size, ss.off+min(end+1, ss.count)*size)
+	b, err := r.read(ss.off+lo*size, ss.off+min(end+1, ss.count)*size)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -117,16 +116,15 @@ func (c *Cache) loadSegments(
 }
 
 // loadPointers reads the pointers of segs, segment records of the part of l that follow
-// each other, from f. starts holds what loadSegments returns for them.
-func (c *Cache) loadPointers(
-	f xfs.File,
+// each other. starts holds what loadSegments returns for them.
+func (r *reader) loadPointers(
 	l *partLayout,
 	segs []state.Segment,
 	starts []uint64,
 ) error {
 	ps, size := l.secs[sectionPtrs], uint64(partFormat.sizes[sectionPtrs])
 	lo, hi := starts[0], starts[len(segs)]
-	b, err := c.read(f, l, ps.off+lo*size, ps.off+hi*size)
+	b, err := r.read(ps.off+lo*size, ps.off+hi*size)
 	if err != nil {
 		return err
 	}

@@ -72,10 +72,11 @@ func NewIndex(h Header, s *state.Snapshot) *Index {
 
 // index returns p with the key table of channels, the channels of p.
 func index(p part, channels []channel) indexed {
-	ip := indexed{part: p, keyTable: keyTable{
+	ip := indexed{
+		part:   p,
 		keys:   make([]uint32, len(channels)),
 		firsts: make([]uint32, len(channels)),
-	}}
+	}
 	for i, c := range channels {
 		ip.keys[i], ip.firsts[i] = c.key, uint32(ip.count)
 		ip.count += len(c.segs)
@@ -244,6 +245,33 @@ func live(
 	kills map[killTarget]state.Kill,
 ) bool {
 	return !marked(dead, i) && !killed(kills, generation, key, segment)
+}
+
+// liveOnly returns a function that calls yield with each record that it gets and that
+// is live, of the part of dead that the switch of generation wrote. It gets the records
+// of a key one after the other, each with its index in the part. kills returns the
+// kills of a key, and false for a key whose records it leaves out.
+func liveOnly(
+	dead []byte,
+	generation uint64,
+	kills func(key uint32) ([]state.Kill, bool),
+	yield func(key uint32, record state.Segment),
+) func(i int, key uint32, seg state.Segment) {
+	var (
+		last        uint32
+		asked, want bool
+		marked      map[killTarget]state.Kill
+	)
+	return func(i int, key uint32, seg state.Segment) {
+		if !asked || key != last {
+			var ks []state.Kill
+			ks, want = kills(key)
+			marked, last, asked = latestKills(ks), key, true
+		}
+		if want && live(dead, i, generation, key, seg.ID, marked) {
+			yield(key, seg)
+		}
+	}
 }
 
 // marked reports whether the bitmap dead marks record i.

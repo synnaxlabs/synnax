@@ -12,7 +12,6 @@ package checkpoint
 import (
 	"cmp"
 	"encoding/binary"
-	"os"
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -53,12 +52,8 @@ func (c *Cache) Salvage(
 		return Lost{}, errUnnamed(hp.ID)
 	}
 	lost.Keys = make(map[uint32]int)
-	var f xfs.File
-	open := func() (err error) {
-		f, err = c.fs.Open(name, os.O_RDONLY)
-		return err
-	}
-	if again(open(), open) != nil {
+	f, err := openFile(c.fs, name)
+	if err != nil {
 		lost.Unnamed = true
 		return lost, nil
 	}
@@ -132,20 +127,9 @@ func yieldLive(
 	slices.SortFunc(records, func(a, b salvaged) int {
 		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg.ID, b.seg.ID))
 	})
-	for i := 0; i < len(records); {
-		key, j := records[i].key, i+1
-		for j < len(records) && records[j].key == key {
-			j++
-		}
-		if ks, ok := kills(key); ok {
-			marked := latestKills(ks)
-			for _, r := range records[i:j] {
-				if live(dead, r.index, generation, key, r.seg.ID, marked) {
-					yield(key, r.seg)
-				}
-			}
-		}
-		i = j
+	keep := liveOnly(dead, generation, kills, yield)
+	for _, r := range records {
+		keep(r.index, r.key, r.seg)
 	}
 }
 
@@ -348,7 +332,7 @@ func (s *salvage) table() ([]byte, bool) {
 func (s *salvage) header() (sectorRead, sectorOK, ok bool) {
 	sector := s.b[:sectorSize]
 	sectorRead, sectorOK = s.load(0, sectorSize, func() (err error) {
-		s.h, err = partFormat.decodeSectorOf(sector, s.p.Length, s.p.ID)
+		s.h, err = partFormat.decodeSector(sector, s.p.Length, s.p.ID)
 		if err == nil {
 			err = s.p.check(s.h, s.db)
 		}

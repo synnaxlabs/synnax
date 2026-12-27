@@ -705,7 +705,7 @@ var _ = Describe("Parts", func() {
 	DescribeTable("Should refuse a part that passes its checksums, but where a key",
 		func(record uint64, first uint32) {
 			expectRefused(func(b []byte) {
-				put32(b, layoutOf(b, 4).offs[0]+48*record+4, first)
+				put32(b, layoutOf(b, 4).offs[0]+8*record+4, first)
 			}, uint32(record+1), fmt.Sprintf(
 				"channel record %d of part 1 is out of order", record,
 			))
