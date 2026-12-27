@@ -29,7 +29,7 @@ export interface Line {
   disabled: boolean;
 }
 
-/** The heading of a group of channels. Its key is text, and the key of a line is not. */
+/** The heading of a group of channels. Its key is text, unlike the key of a line. */
 export interface Heading {
   key: string;
   name: string;
@@ -164,7 +164,7 @@ const ADDRESS_ORDER = compare.by<Line, string>(
 
 export interface ArrangeParams {
   grouping: view.ChannelGrouping;
-  /** Every word must match the path of a channel, its device, its place, or its task. */
+  /** Every word must match the path, the device, the port, or the task of a channel. */
   term: string;
   /** The keys of the groups that the user closed. A search shows them open. */
   closed: ReadonlySet<string>;

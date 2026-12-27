@@ -14,7 +14,7 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Synnax } from "@synnaxlabs/pluto";
-import { errors, notation, TimeSpan } from "@synnaxlabs/x";
+import { errors, notation, type TelemValue, TimeSpan } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
 
 import {
@@ -57,7 +57,7 @@ const digitsOf = (value: number): number => {
   return size >= 10 ? 1 : 2;
 };
 
-const format = (value: unknown, dataType: DataType): string => {
+const format = (value: TelemValue, dataType: DataType): string => {
   if (dataType.equals(DataType.TIMESTAMP))
     return new TimeStamp(value as bigint).toString("time", "local");
   if (typeof value === "number" && dataType.isFloat)
@@ -105,7 +105,9 @@ export const Provider = ({ children }: PropsWithChildren): ReactElement => {
       ({ key }) => key,
     ),
   );
-  const [samples, setSamples] = useState<ReadonlyMap<channel.Key, Sample>>(new Map());
+  const [samples, setSamples] = useState<ReadonlyMap<channel.Key, Sample>>(
+    () => new Map(),
+  );
   // Text, so a scroll that changes no channel leaves the reads alone.
   const wanted = JSON.stringify(
     createReads(shown.filter(({ key }) => readable.has(String(key)))),

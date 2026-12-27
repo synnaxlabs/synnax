@@ -11,7 +11,7 @@ import {
   channel,
   connection,
   DataType,
-  group,
+  type group,
   panel,
   type rack,
   type Synnax as Client,
@@ -316,6 +316,47 @@ describe("channel explorer", () => {
       await waitFor(() => expect(listed()).toEqual([alpha.name, zulu.name]));
     });
 
+    it("should keep the heading of a group in view while its lines scroll past", async () => {
+      const [first, second] = [
+        await createChannelGroup(client),
+        await createChannelGroup(client),
+      ];
+      const tok = uniqueToken();
+      const created = await client.channels.create(
+        [first, second].flatMap(({ key }) =>
+          Array.from({ length: 60 }, (_, i) => ({
+            name: `${tok}_${String(i).padStart(2, "0")}_${key.slice(0, 4)}`,
+            dataType: DataType.FLOAT32,
+            virtual: true,
+            group: key,
+          })),
+        ),
+      );
+      onTestFinished(
+        async () => await client.channels.delete(created.map(({ key }) => key)),
+      );
+      await renderExplorer(
+        await createView("folder", { within: [first.key, second.key] }),
+      );
+      const [above, below] = [first.name, second.name].sort();
+      await findHeading(above, 60);
+      const list = screen.getByRole("list", { name: "Channels" });
+      // Only the lines near the screen are drawn.
+      expect(listed().length).toBeLessThan(60);
+      const { top } = list.getBoundingClientRect();
+      const topOf = async (name: string) =>
+        (await findHeading(name, 60)).getBoundingClientRect().top - top;
+      const rest = await topOf(above);
+      list.scrollTo({ top: 1600 });
+      await waitFor(async () =>
+        expect(Math.abs((await topOf(above)) - rest)).toBeLessThan(12),
+      );
+      list.scrollTo({ top: 61 * 40 + 1200 });
+      await waitFor(async () =>
+        expect(Math.abs((await topOf(below)) - rest)).toBeLessThan(12),
+      );
+    });
+
     it("should name the project of a folder only when another has the same name", async () => {
       const name = uniqueName("folder");
       const [left, right] = [
@@ -446,9 +487,9 @@ describe("channel explorer", () => {
     it("should find a channel by a term with a typo when nothing matches as typed", async () => {
       const { inner, zulu, alpha } = await createGrouped();
       await renderExplorer(await createView("none", { within: [inner.key] }));
-      await findLine(alpha);
-      search("zuluu");
-      await waitFor(() => expect(listed()).toEqual([zulu.name]));
+      await findLine(zulu);
+      search("aloha");
+      await waitFor(() => expect(listed()).toEqual([alpha.name]));
     });
   });
 

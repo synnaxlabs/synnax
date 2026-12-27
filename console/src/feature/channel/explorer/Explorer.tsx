@@ -302,7 +302,7 @@ const Internal = (): ReactElement => {
   const initial = View.useInitialView("channel");
   const [where, setWhere] = useState(initial.where);
   const [grouping, setGrouping] = View.useField("channel", "grouping");
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const result = PChannel.useResultList({
     where,
     order: BY_NAME,
