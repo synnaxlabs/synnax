@@ -124,6 +124,7 @@ func openService(
 type fixture struct {
 	db     *gorp.DB
 	groups *group.Service
+	status *status.Service
 	svc    *channel.Service
 }
 
@@ -136,6 +137,7 @@ func openFixture(ctx context.Context, cfgs ...channel.ServiceConfig) fixture {
 	return fixture{
 		db:     node.DB,
 		groups: groups,
+		status: cfg.Status,
 		svc: MustOpen(channel.OpenService(
 			ctx,
 			append([]channel.ServiceConfig{cfg}, cfgs...)...,
