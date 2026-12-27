@@ -147,6 +147,7 @@ describe.each([
 ])("%s without an answer", (_, renderHookFor) => {
   it("should not report the zero key", async () => {
     const { result } = await renderHookFor(client, [], 0);
+    await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
   });
 

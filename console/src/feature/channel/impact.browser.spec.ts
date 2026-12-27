@@ -950,6 +950,7 @@ describe("impact dialog", () => {
       await pickChoice(task.name, "Delete task");
       await screen.findByText(UPDATE_FAILED);
       expect(deleteEnabled()).toBe(false);
+      await findChoiceOf(task.name);
       await grant();
       fireEvent.click(findLastButton("Try again"));
       await waitFor(() => expect(screen.queryByText(UPDATE_FAILED)).toBeNull());
