@@ -1,0 +1,143 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/secret"
+import "schemas/synnax/tls"
+import "schemas/x/filter"
+import "schemas/x/patch"
+
+@go output "core/pkg/service/git/remote"
+@py output "client/py/synnax/git/remote"
+@ts output "client/ts/src/git/remote"
+
+Key = uuid {
+    @doc value "uniquely identifies a Git remote."
+}
+
+Auth union on type {
+    github_app extends tls.TLS {
+        client_id   string     {
+            @doc value         "is the client ID of the GitHub App."
+        }
+        private_key secret.Key {
+            @doc value         "is the secret that holds the private key of the App."
+            @ref kind          use
+            @ref on_delete     restrict
+        }
+
+        @doc value """
+            reads a repository on GitHub or GitHub Enterprise Server as a GitHub App.
+        """
+    }
+    gitlab_token extends tls.TLS {
+        token secret.Key {
+            @doc value         "is the secret that holds the access token."
+            @ref kind          use
+            @ref on_delete     restrict
+        }
+
+        @doc value """
+            reads a repository on GitLab with an access token. The Core warns before
+            the token expires.
+        """
+    }
+    token extends tls.TLS {
+        username string     {
+            @doc value         "is the user name that goes with the token."
+        }
+        token    secret.Key {
+            @doc value         "is the secret that holds the token."
+            @ref kind          use
+            @ref on_delete     restrict
+        }
+
+        @doc value "reads a repository over HTTPS with a user name and a token."
+    }
+    ssh {
+        private_key secret.Key {
+            @doc value         "is the secret that holds the private key."
+            @ref kind          use
+            @ref on_delete     restrict
+        }
+        host_key    string     {
+            @doc value         """
+                is the public key of the host, as a line of an authorized_keys file. The
+                Core connects to no host with another key.
+            """
+        }
+
+        @doc value "reads a repository over SSH with a key."
+    }
+
+    @doc value  "is how the Core proves to the host that it may read the repository."
+    @go marshal
+}
+
+Remote struct {
+    key    Key = create {
+        @doc value "uniquely identifies the remote."
+        @key
+    }
+    url    string {
+        @doc value        """
+            is the address of the repository, such as
+            https://github.com/fridge/rig.git or ssh://git@gitlab.com/fridge/rig.git.
+        """
+        @patch
+        @search
+    }
+    branch string = "main" {
+        @doc value "is the branch that the Core follows."
+        @patch
+    }
+    folder string = "" {
+        @doc value """
+            is the folder of the configuration in the repository. Empty for the root.
+        """
+        @patch
+    }
+    auth   Auth   {
+        @doc value "is how the Core proves that it may read the repository."
+        @patch
+    }
+
+    action Create {
+        remote Remote
+
+        @doc value """
+            replaces the remote with the given created state. Emitted by the Core when a
+            remote is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     """
+        is the Git repository that the Core reads its configuration from.
+    """
+    @go entry      "git_remote"
+    @go marshal
+    @go migrate
+    @resource type "git_remote"
+    @retrieve
+}
+
+Where filter Remote {
+    key
+
+    @doc value         "is a filter that selects Git remotes."
+    @go request_output "core/pkg/api/git/remote"
+}

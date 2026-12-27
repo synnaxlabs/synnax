@@ -145,6 +145,9 @@ Type enum {
     commit           = "commit" {
         @doc value "identifies the commit that a unit last applied."
     }
+    git_remote       = "git_remote" {
+        @doc value "identifies the Git repository that the Core reads."
+    }
 
     @doc value           "is the type of the resource."
     @pb legacy_numbers
