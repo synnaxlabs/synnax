@@ -895,13 +895,21 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 
 		DescribeTable("Should change nothing when the file of a device goes back",
 			func(ctx SpecContext, d typedDevice) {
+				// JSON writes a list that is nil as an empty one, as every client reads
+				// it.
+				stored := func() string {
+					GinkgoHelper()
+					devices := MustSucceed(d.stored(ctx, db, stand3))
+					return string(MustSucceed(json.Marshal(devices)))
+				}
 				id := create(ctx, d, &stand3)
-				before := MustSucceed(d.stored(ctx, db, stand3))
+				before := stored()
+				Expect(before).To(ContainSubstring(id.Key))
 				at, text := file(ctx, id.Type, stand3)
 				Expect(at).
 					To(MatchRegexp(`^projects/[^/]+/devices/fridge [^/]+\.json$`))
 				Expect(apply(ctx, text, stand3)).To(Succeed())
-				Expect(d.stored(ctx, db, stand3)).To(Equal(before))
+				Expect(stored()).To(MatchJSON(before))
 			},
 			everyType,
 		)
