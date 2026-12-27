@@ -371,4 +371,25 @@ TEST(StreamerStream, AsksNoEchoOfAnOlderCore) {
     EXPECT_EQ(script->requests.size(), 1);
     ASSERT_NIL(streamer.close());
 }
+
+/// @brief it should send nothing after close_send, since a stream takes no send after
+/// that.
+TEST(StreamerStream, SendsNothingAfterCloseSend) {
+    Response opened, late, echo;
+    opened.set_answers_echoes(true);
+    opened.set_sent((100 * x::telem::SECOND).nanoseconds());
+    late.set_sent((90 * x::telem::SECOND).nanoseconds());
+    echo.set_echo(true);
+    echo.set_sent((100 * x::telem::SECOND).nanoseconds());
+    const auto script = std::make_shared<Script>(
+        Script{.responses = {opened, late, echo}}
+    );
+    const auto client = scripted_client(script);
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{}));
+    streamer.close_send();
+    ASSERT_NIL_P(streamer.read());
+    ASSERT_OCCURRED_AS(streamer.set_channels({}), freighter::STREAM_CLOSED);
+    EXPECT_EQ(script->requests.size(), 1);
+    ASSERT_NIL(streamer.close());
+}
 }

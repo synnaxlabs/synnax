@@ -177,6 +177,7 @@ x::errors::Error Streamer::set_channels(const std::vector<channel::Key> &channel
     grpc::framer::StreamerRequest req;
     this->cfg.to_proto(req);
     std::lock_guard lock(this->conn->mu);
+    if (this->conn->send_closed) return freighter::STREAM_CLOSED;
     return this->conn->stream->send(req);
 }
 

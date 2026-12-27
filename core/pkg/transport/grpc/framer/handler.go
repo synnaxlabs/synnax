@@ -505,7 +505,7 @@ func (s *streamerStream) Send(res *StreamerResponse) error {
 		s.opened = true
 		res.AnswersEchoes = true
 		// The first response shows the client the usual delay of the link.
-		if res.Sent == 0 && res.Frame == nil && len(res.Buffer) == 0 {
+		if res.Ack && res.Sent == 0 {
 			res.Sent = int64(xtime.Uptime())
 		}
 	}
