@@ -989,6 +989,10 @@ func (s *Service) applyRequests(
 		if r := s.state.refused[key]; r.requests > 0 {
 			r.requests--
 			s.keep(key, r)
+			// The error of a request goes with the last one.
+			if r.requests == 0 && !r.stale {
+				s.acceptDefinition(ctx, key)
+			}
 			continue
 		}
 		s.state.graph.Remove(key)
