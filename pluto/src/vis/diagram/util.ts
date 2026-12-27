@@ -26,8 +26,11 @@ export const selectNode = (key: string): HTMLDivElement => {
 /** BOX_SELECTOR matches the box around a selection, which covers its items. */
 export const BOX_SELECTOR = ".react-flow__nodesselection";
 
+/** NODE_SELECTOR matches the nodes of a diagram. */
+export const NODE_SELECTOR = ".react-flow__node";
+
 /** ITEM_SELECTOR matches the nodes and edges of a diagram. */
-export const ITEM_SELECTOR = ".react-flow__node, .react-flow__edge";
+export const ITEM_SELECTOR = `${NODE_SELECTOR}, .react-flow__edge`;
 
 /**
  * itemUnder returns the node or edge that a press at the point would reach if the box

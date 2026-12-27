@@ -34,8 +34,6 @@ import { Tooltip } from "@/schematic/tooltip";
 import type { Hits } from "@/schematic/useHits";
 import { Diagram } from "@/vis/diagram";
 
-const NODE_SELECTOR = ".react-flow__node";
-const EDGE_SELECTOR = ".react-flow__edge";
 const PANE_SELECTOR = ".react-flow__pane";
 
 /** What the open menu acts on, set when it opens. */
@@ -162,9 +160,7 @@ export const useMenu = ({
     const onPane = target?.closest(PANE_SELECTOR) != null;
     const hit = inBox
       ? hits.itemAt(client)
-      : (target
-          ?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)
-          ?.getAttribute("data-id") ?? null);
+      : (target?.closest(Diagram.ITEM_SELECTOR)?.getAttribute("data-id") ?? null);
     const locked =
       editable && (hit != null || onPane) ? hits.pinnedAt(client, hit) : null;
     const key = locked ?? hit;
