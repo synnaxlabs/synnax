@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -134,7 +135,7 @@ func (s *Service) writeTree(
 		if b.Key, err = resource.ParseUUIDKey(*opts.Record); err != nil {
 			return resource.ID{}, err
 		}
-		if err = w.replace(ctx, b); err != nil {
+		if err = s.replace(ctx, w, b); err != nil {
 			return resource.ID{}, err
 		}
 	} else {
@@ -191,9 +192,9 @@ func (w Writer) setTask(
 }
 
 // replace gives the stored Arc with the key of next the name and the source of next, by
-// edits that each open editor applies. It returns a validation error when the source of
-// next has another mode, and query.ErrNotFound when no Arc has the key.
-func (w Writer) replace(ctx context.Context, next Base) error {
+// edits of w that each open editor applies. It returns a validation error when the
+// source of next has another mode, and query.ErrNotFound when no Arc has the key.
+func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 	var a Arc
 	if err := gorp.BindValue(w.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Arc](next.Key)), &a).
@@ -218,7 +219,10 @@ func (w Writer) replace(ctx context.Context, next Base) error {
 		}
 		edits = arctext.Diff(from.Text.Materialize().Raw, to.Text.Raw)
 	case GraphSource:
-		from, ok := prev.Source.Variant.(GraphSource)
+		// Compares in the form that a file gives the graph, so that a file with no
+		// change writes nothing.
+		s.prepareExport(&a)
+		from, ok := versions.RewriteText(a).Base().Source.Variant.(GraphSource)
 		if !ok {
 			return errWrongMode(prev, ModeGraph)
 		}

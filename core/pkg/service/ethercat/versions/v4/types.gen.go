@@ -49,6 +49,8 @@ type StartupParameter = v3.StartupParameter
 // SlaveStartupParameters holds the startup parameters that a read task writes to one
 // slave.
 type SlaveStartupParameters struct {
+	// Key uniquely identifies the entry within the task.
+	Key string `json:"key" msgpack:"key"`
 	// Device is the key of the slave the parameters are written to, if any.
 	Device *slave.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Parameters are the parameters written to the slave, in order.

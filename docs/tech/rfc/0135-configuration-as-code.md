@@ -403,7 +403,7 @@ Driver writes two fields of an OPC UA server:
   also asks when the folder and the name point at different projects. Two folders whose
   `project.json` holds one name are an error, as when a person copies `stand_3` and
   forgets to change the name. A path with no `project.json` is an error too, so no apply
-  deletes a project. `project.json` also holds the Console folder of the project.
+  deletes a project.
 - **Three trees**: An apply reads three trees. The base is the unit's files at the
   commit last applied, read from the folder that held the unit then. The target is the
   unit's files now. The third is the Core's records. A record changed only in the files

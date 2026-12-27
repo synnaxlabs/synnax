@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -54,9 +55,6 @@ const (
 	projectFilename = "project.json"
 	fileExtension   = ".json"
 )
-
-// projectVersion is the version of the file of a project.
-const projectVersion imex.Version = 4
 
 // TreeFile is one file of a tree.
 type TreeFile struct {
@@ -215,7 +213,9 @@ func (t *Tree) Header() (TreeFile, error) {
 		return TreeFile{}, err
 	}
 	env := imex.Envelope{
-		Version: projectVersion, Type: string(resource.TypeProject), Name: p.Name,
+		Version: projectversions.Latest,
+		Type:    string(resource.TypeProject),
+		Name:    p.Name,
 	}
 	if err = env.Encode(struct{}{}); err != nil {
 		return TreeFile{}, err

@@ -19,7 +19,8 @@ import (
 const maxDiffCells = 4_000_000
 
 // Diff returns the edits that turn from into to, in order. Each edit replaces whole
-// lines, and no line that both texts keep in the same order is in one.
+// lines, and holds no line that both texts keep in the same order. A change of
+// thousands of lines is one edit from its first line to its last.
 func Diff(from, to string) []Edit {
 	a, b := lines(from), lines(to)
 	var head int

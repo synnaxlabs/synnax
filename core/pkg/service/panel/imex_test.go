@@ -20,14 +20,21 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ImEx", func() {
-	var tx gorp.Tx
-	BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
+	var (
+		tx    gorp.Tx
+		owner user.User
+	)
+	BeforeEach(func(ctx SpecContext) {
+		owner = createUser(ctx)
+		tx = DeferClose(db.OpenTx())
+	})
 	write := func(
 		ctx SpecContext, text string, opts imex.ImportOptions,
 	) (resource.ID, error) {
@@ -59,7 +66,6 @@ var _ = Describe("ImEx", func() {
 	It("Should leave out the key, the project, and the owner", func(
 		ctx SpecContext,
 	) {
-		owner := createUser(ctx)
 		p := panel.Panel{
 			Name: "Operations", Project: &proj.Key, Owner: &owner.Key,
 		}
@@ -74,7 +80,6 @@ var _ = Describe("ImEx", func() {
 	})
 
 	It("Should create a shared panel in the project", func(ctx SpecContext) {
-		owner := createUser(ctx)
 		id := MustSucceed(write(
 			ctx, file[:len(file)-1]+`,"owner":"`+owner.Key.String()+`"}`, inTree(),
 		))
