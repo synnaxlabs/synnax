@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { labjackDevice } from "@/labjack/device";
+import { scale } from "@/scale";
 import { task } from "@/task";
 
 export const TEMPERATURE_UNITS = ["C", "F", "K"] as const;
@@ -135,8 +136,11 @@ const analogReadChannelZSchema = baseReadChannelZ.extend({
    * devices. When absent, the channel reads against ground.
    */
   negChan: zod.nullToUndefined(zod.uint16.max(127)),
-  /** scale is the scale applied to raw samples after acquisition. */
-  scale: task.scaleZ.prefault({ type: "none" }),
+  /**
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
+   */
+  scale: zod.nullToUndefined(scale.keyZ),
 });
 type AnalogReadChannelZSchema = typeof analogReadChannelZSchema;
 export interface AnalogReadChannelZ extends AnalogReadChannelZSchema {}
@@ -179,8 +183,11 @@ const thermocoupleReadChannelZSchema = baseReadChannelZ.extend({
   cjcOffset: z.number().default(0),
   /** units are the units of the temperature measurement. */
   units: temperatureUnitsZ.default("K"),
-  /** scale is the scale applied to raw samples after acquisition. */
-  scale: task.scaleZ.prefault({ type: "none" }),
+  /**
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
+   */
+  scale: zod.nullToUndefined(scale.keyZ),
 });
 type ThermocoupleReadChannelZSchema = typeof thermocoupleReadChannelZSchema;
 export interface ThermocoupleReadChannelZ extends ThermocoupleReadChannelZSchema {}

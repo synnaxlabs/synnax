@@ -87,3 +87,9 @@ type TableScale = v5.TableScale
 
 // NoneScale applies no scaling; the raw value is used directly.
 type NoneScale = v5.NoneScale
+
+// InlineScale is the scale of a channel from before scales were records.
+type InlineScale = v5.InlineScale
+
+// InlineScales holds the scales of a config from before scales were records.
+type InlineScales = v5.InlineScales

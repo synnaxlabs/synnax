@@ -20,7 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -83,17 +83,12 @@ type EntryReadChannel struct {
 	// Calibrated is true when the Driver turns the raw counts of the entry into
 	// physical values, with the gain and offset that the slave stores for the entry.
 	Calibrated bool `json:"calibrated" msgpack:"calibrated"`
-	// Scale is the scale applied to raw samples after acquisition. A scaled channel
-	// writes to a float Synnax channel.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
 func (EntryReadChannel) isReadChannelVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (e *EntryReadChannel) SetDefaults() {
-	e.Scale.Variant = taskv2.NoneScale{}
-}
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
@@ -102,7 +97,6 @@ func (e EntryReadChannel) Validate() error {
 	if e.DataType != nil {
 		v.NotEmptyString("data_type", *e.DataType)
 	}
-	v.Exec(func() error { return validate.PathedError(e.Scale.Validate(), "scale") })
 	return v.Error()
 }
 
@@ -167,7 +161,6 @@ func (u *ReadChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Type ReadChannelType `json:"type"`
 			EntryReadChannel
 		}
-		v.EntryReadChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
@@ -441,6 +434,9 @@ type ReadConfig struct {
 	Channels []ReadChannel `json:"channels" msgpack:"channels"`
 	// StartupParameters are the startup parameters the task writes to its slaves.
 	StartupParameters []SlaveStartupParameters `json:"startup_parameters" msgpack:"startup_parameters"`
+	// Inline holds the scales of a config from before scales were records. A write
+	// makes a scale for each, and clears them.
+	Inline *task.InlineScales `json:"inline,omitzero" msgpack:"inline,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -483,6 +479,9 @@ func (r ReadConfig) Validate() error {
 	v.Exec(r.ReadConfig.Validate)
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
+	}
+	if r.Inline != nil {
+		v.Exec(func() error { return validate.PathedError(r.Inline.Validate(), "inline") })
 	}
 	return v.Error()
 }

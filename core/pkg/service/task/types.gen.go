@@ -94,6 +94,12 @@ type TableScale = versions.TableScale
 // NoneScale applies no scaling; the raw value is used directly.
 type NoneScale = versions.NoneScale
 
+// InlineScale is the scale of a channel from before scales were records.
+type InlineScale = versions.InlineScale
+
+// InlineScales holds the scales of a config from before scales were records.
+type InlineScales = versions.InlineScales
+
 // Where is a filter that selects tasks.
 type Where struct {
 	// And matches when every child matches.

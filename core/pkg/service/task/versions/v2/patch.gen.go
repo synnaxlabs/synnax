@@ -11,83 +11,7 @@
 
 package v2
 
-import (
-	"github.com/synnaxlabs/x/content"
-	"github.com/synnaxlabs/x/patch"
-)
-
-// Patch applies the path action at c, which is not done, to the value.
-func (s *Scale) Patch(c patch.Cursor) error {
-	switch v := s.Variant.(type) {
-	case LinearScale:
-		c, ok := c.Guard("type", "linear")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(s, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		s.Variant = v
-		return nil
-	case MapScale:
-		c, ok := c.Guard("type", "map")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(s, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		s.Variant = v
-		return nil
-	case PolynomialScale:
-		c, ok := c.Guard("type", "polynomial")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(s, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		s.Variant = v
-		return nil
-	case TableScale:
-		c, ok := c.Guard("type", "table")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(s, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		s.Variant = v
-		return nil
-	case NoneScale:
-		c, ok := c.Guard("type", "none")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(s, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		s.Variant = v
-		return nil
-	default:
-		return patch.Absent(s, c, "type")
-	}
-}
+import "github.com/synnaxlabs/x/content"
 
 // HashContent writes the content of the value to h, without its keys.
 func (s *Scale) HashContent(h *content.Hash) {
@@ -112,44 +36,10 @@ func (s *Scale) HashContent(h *content.Hash) {
 	}
 }
 
-// Patch applies the path action at c, which is not done, to the value.
-func (ls *LinearScale) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "slope":
-		return patch.Defaulted(&ls.Slope, c.Next(), func(def *LinearScale) {
-			ls.Slope = def.Slope
-		})
-	case "offset":
-		return patch.Value(&ls.Offset, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
 // HashContent writes the content of the value to h, without its keys.
 func (ls *LinearScale) HashContent(h *content.Hash) {
 	h.Float(ls.Slope)
 	h.Float(ls.Offset)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (ms *MapScale) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "pre_scaled_min":
-		return patch.Value(&ms.PreScaledMin, c.Next())
-	case "pre_scaled_max":
-		return patch.Defaulted(&ms.PreScaledMax, c.Next(), func(def *MapScale) {
-			ms.PreScaledMax = def.PreScaledMax
-		})
-	case "scaled_min":
-		return patch.Value(&ms.ScaledMin, c.Next())
-	case "scaled_max":
-		return patch.Defaulted(&ms.ScaledMax, c.Next(), func(def *MapScale) {
-			ms.ScaledMax = def.ScaledMax
-		})
-	default:
-		return c.UnknownField()
-	}
 }
 
 // HashContent writes the content of the value to h, without its keys.
@@ -160,33 +50,11 @@ func (ms *MapScale) HashContent(h *content.Hash) {
 	h.Float(ms.ScaledMax)
 }
 
-// Patch applies the path action at c, which is not done, to the value.
-func (ps *PolynomialScale) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "coeffs":
-		return patch.Value(&ps.Coeffs, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
 // HashContent writes the content of the value to h, without its keys.
 func (ps *PolynomialScale) HashContent(h *content.Hash) {
 	h.Len(len(ps.Coeffs))
 	for i0 := range ps.Coeffs {
 		h.Float(ps.Coeffs[i0])
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (ts *TableScale) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "pre_scaled_vals":
-		return patch.Value(&ts.PreScaledVals, c.Next())
-	case "scaled_vals":
-		return patch.Value(&ts.ScaledVals, c.Next())
-	default:
-		return c.UnknownField()
 	}
 }
 
@@ -199,14 +67,6 @@ func (ts *TableScale) HashContent(h *content.Hash) {
 	h.Len(len(ts.ScaledVals))
 	for i0 := range ts.ScaledVals {
 		h.Float(ts.ScaledVals[i0])
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (ns *NoneScale) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	default:
-		return c.UnknownField()
 	}
 }
 

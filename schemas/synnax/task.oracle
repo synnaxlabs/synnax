@@ -334,10 +334,40 @@ Scale union on type {
         @doc value "applies no scaling; the raw value is used directly."
     }
 
+    @cpp omit
     @doc value  """
         determines how the raw values of a hardware read channel are transformed to
         engineering units.
     """
     @go marshal
     @pb omit
+    @py omit
+    @ts omit
+}
+
+InlineScale struct {
+    channel string {
+        @doc value "is the key, within the config, of the channel that has the scale."
+    }
+    scale   Scale = none {
+        @doc value "is the scale."
+    }
+
+    @cpp omit
+    @doc value "is the scale of a channel from before scales were records."
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+InlineScales struct {
+    scales InlineScale[] = [] {
+        @doc value "are the scales, at most one for each channel."
+    }
+
+    @cpp omit
+    @doc value "holds the scales of a config from before scales were records."
+    @pb omit
+    @py omit
+    @ts omit
 }

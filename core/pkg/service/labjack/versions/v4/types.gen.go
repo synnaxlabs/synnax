@@ -19,7 +19,7 @@ import (
 
 	device "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -72,8 +72,9 @@ type AnalogReadChannel struct {
 	// NegChan is the AIN port of the negative input for a differential reading on T7
 	// devices. When absent, the channel reads against ground.
 	NegChan *uint16 `json:"neg_chan,omitzero" msgpack:"neg_chan,omitempty"`
-	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
 func (AnalogReadChannel) isReadChannelVariant() {}
@@ -82,7 +83,6 @@ func (AnalogReadChannel) isReadChannelVariant() {}
 func (a *AnalogReadChannel) SetDefaults() {
 	a.Port = "AIN0"
 	a.Range = 10
-	a.Scale.Variant = taskv2.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -94,7 +94,6 @@ func (a AnalogReadChannel) Validate() error {
 	if a.NegChan != nil {
 		v.LessThanEq("neg_chan", *a.NegChan, 127)
 	}
-	v.Exec(func() error { return validate.PathedError(a.Scale.Validate(), "scale") })
 	return v.Error()
 }
 
@@ -129,8 +128,9 @@ type ThermocoupleReadChannel struct {
 	CJCOffset float64 `json:"cjc_offset" msgpack:"cjc_offset"`
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
-	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
 func (ThermocoupleReadChannel) isReadChannelVariant() {}
@@ -142,7 +142,6 @@ func (t *ThermocoupleReadChannel) SetDefaults() {
 	t.CJCSource = "TEMPERATURE_DEVICE_K"
 	t.CJCSlope = 1
 	t.Units = TemperatureUnitsKelvin
-	t.Scale.Variant = taskv2.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -154,7 +153,6 @@ func (t ThermocoupleReadChannel) Validate() error {
 	if t.NegChan != nil {
 		v.LessThanEq("neg_chan", *t.NegChan, 127)
 	}
-	v.Exec(func() error { return validate.PathedError(t.Scale.Validate(), "scale") })
 	return v.Error()
 }
 
@@ -337,6 +335,9 @@ type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device the task acquires from.
 	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Inline holds the scales of a config from before scales were records. A write
+	// makes a scale for each, and clears them.
+	Inline *task.InlineScales `json:"inline,omitzero" msgpack:"inline,omitempty"`
 	// Channels are the channels the task acquires.
 	Channels []ReadChannel `json:"channels" msgpack:"channels"`
 	// DeviceScanBacklogWarnOnCount is the device-side scan backlog above which the task
@@ -391,6 +392,9 @@ func (r ReadConfig) Validate() error {
 		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
 	)
 	v.Exec(r.ReadConfig.Validate)
+	if r.Inline != nil {
+		v.Exec(func() error { return validate.PathedError(r.Inline.Validate(), "inline") })
+	}
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

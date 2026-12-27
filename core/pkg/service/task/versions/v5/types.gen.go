@@ -12,12 +12,18 @@
 package v5
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"reflect"
+	"strconv"
+
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/validate"
+	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // Key is a unique identifier for a task.
@@ -152,3 +158,59 @@ type TableScale = v4.TableScale
 
 // NoneScale applies no scaling; the raw value is used directly.
 type NoneScale = v4.NoneScale
+
+// InlineScale is the scale of a channel from before scales were records.
+type InlineScale struct {
+	// Channel is the key, within the config, of the channel that has the scale.
+	Channel string `json:"channel" msgpack:"channel"`
+	// Scale is the scale.
+	Scale Scale `json:"scale" msgpack:"scale"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (i *InlineScale) SetDefaults() {
+	i.Scale.Variant = NoneScale{}
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (i *InlineScale) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain InlineScale
+	if reflect.ValueOf(*i).IsZero() {
+		i.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(i))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (i *InlineScale) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain InlineScale
+	if reflect.ValueOf(*i).IsZero() {
+		i.SetDefaults()
+	}
+	return dec.Decode((*plain)(i))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i InlineScale) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(i.Scale.Validate(), "scale") })
+	return v.Error()
+}
+
+// InlineScales holds the scales of a config from before scales were records.
+type InlineScales struct {
+	// Scales are the scales, at most one for each channel.
+	Scales []InlineScale `json:"scales" msgpack:"scales"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (in InlineScales) Validate() error {
+	v := validate.New()
+	for i := range in.Scales {
+		v.Exec(func() error { return validate.PathedError(in.Scales[i].Validate(), "scales", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}

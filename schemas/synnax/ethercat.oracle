@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/ethercat_slave"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -65,11 +66,13 @@ ReadChannel union on type extends BaseReadChannel {
                 values, with the gain and offset that the slave stores for the entry.
             """
         }
-        scale      task.Scale = none {
-            @doc value """
-                is the scale applied to raw samples after acquisition. A scaled channel
-                writes to a float Synnax channel.
+        scale      scale.Key?      {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
             """
+            @ref kind      use
+            @ref on_delete restrict
         }
 
         @doc value "addresses a PDO entry by its CoE index and sub-index."
@@ -179,6 +182,16 @@ ReadConfig struct extends task.ReadConfig {
     }
     startup_parameters SlaveStartupParameters[] = [] {
         @doc value "are the startup parameters the task writes to its slaves."
+    }
+    inline             task.InlineScales?       {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
 
     @doc value           """
