@@ -190,6 +190,17 @@ func checkArgType[T antlr.ParserRuleContext](
 		argType = argType.UnwrapChan()
 	}
 	paramType, check := param.Type, atypes.Check
+	// A constraint lets a literal take a series, as in `s + 1`, so it cannot reject a
+	// scalar for a series parameter.
+	if paramType.Kind != types.KindVariable &&
+		(paramType.Kind == types.KindSeries) != (argType.Kind == types.KindSeries) {
+		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+			arg.AST,
+			"type mismatch: expected %s, got %s in argument '%s' of '%s'",
+			paramType, argType, param.Name, fnName,
+		).WithNote("signature: " + signature))
+		return
+	}
 	// Lowering warns for a flow variable, which can be a constant.
 	if paramType.Unwrap().Kind != types.KindVariable {
 		converts, ok := CheckUnits(ctx, Write{

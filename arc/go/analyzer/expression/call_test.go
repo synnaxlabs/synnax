@@ -80,6 +80,16 @@ var _ = Describe("AnalyzeCall", func() {
 					result := process(x)
 				}
 			`, "argument 'x' of 'process'"),
+			Entry("integer literal to a series parameter", `
+				func count(s series i64) i64 { return len(s) }
+				func main() { result := count(5) }
+			`, "type mismatch: expected series i64, got integer in argument 's' of "+
+				"'count'"),
+			Entry("float literal to a series parameter", `
+				func count(s series f64) i64 { return len(s) }
+				func main() { result := count(1.5) }
+			`, "type mismatch: expected series f64, got float in argument 's' of "+
+				"'count'"),
 		)
 
 		It(
