@@ -23,6 +23,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -30,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -222,24 +225,45 @@ var _ = Describe("Files of a tree", func() {
 				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
 		})
 
-		It("Should refuse a file from before trees and keep the Arc", func(
+		It("Should take a file from before trees, and keep the task", func(
 			ctx SpecContext,
 		) {
 			opts := inProject()
 			opts.Rack = testRack.ResourceID()
-			id := MustSucceed(write(
-				ctx, file("arc-automation", "x := 1\n", `,"task":{}`), opts,
-			))
-			before := exported(ctx, id)
-			Expect(write(ctx, strings.Replace(
-				file("arc-automation", "x := 2\n", ""), `"version":5`, `"version":4`, 1,
-			), update(id))).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"arc-automation version 4 is too old for a tree (oldest: 5)",
-				)),
-			))
-			Expect(exported(ctx, id)).To(Equal(before))
+			id := MustSucceed(write(ctx, file(
+				"arc-automation", "x := 1\n", `,"task":{"auto_start":true}`,
+			), opts))
+			for _, typ := range []string{"arc", "arc-automation"} {
+				Expect(write(ctx, strings.Replace(
+					file(typ, "x := 2\nx => abs (y)\n", ""),
+					`"version":5`, `"version":4`, 1,
+				), update(id))).To(Equal(id))
+				// The text is in the form of the language of today.
+				Expect(textOf(retrieve(ctx, id)).Materialize().Raw).
+					To(Equal("x := 2\nx => abs(y)\n"))
+				Expect(exported(ctx, id)).To(ContainSubstring(`"auto_start":true`))
+			}
+		})
+
+		It("Should give a new Arc of an old file the paths of its channels", func(
+			ctx SpecContext,
+		) {
+			g := group.Group{Name: "feed", Scope: resource.TypeChannel}
+			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+			ch := channel.Channel{
+				Name:     "pressure",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &g.Key,
+			}
+			Expect(channelSvc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
+			b := retrieve(ctx, MustSucceed(write(ctx, strings.Replace(
+				file("arc-automation", "pressure => abs{}\n", ""),
+				`"version":5`, `"version":4`, 1,
+			), inProject())))
+			Expect(b.Project).To(HaveValue(Equal(proj.Key)))
+			Expect(textOf(b).Materialize().Raw).
+				To(Equal("feed.pressure => abs{}\n"))
 		})
 
 		It("Should refuse another mode", func(ctx SpecContext) {

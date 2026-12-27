@@ -231,9 +231,6 @@ func (r *fileReader) readProject(unit, p string) error {
 			env.Type, env.Version, projectversions.Latest,
 		)
 	}
-	if err = checkAge(env); err != nil {
-		return err
-	}
 	if env.Name == "" {
 		return validate.PathedError(validate.ErrRequired, "name")
 	}
@@ -266,6 +263,9 @@ func (r *fileReader) readRecords(p string) error {
 	}
 	env, err := decodeText(File{Text: r.files[p]})
 	if err != nil {
+		return err
+	}
+	if env, err = identify(r.registry, env, p); err != nil {
 		return err
 	}
 	format, err := r.registry.Format(env)
@@ -302,8 +302,8 @@ func (r *fileReader) readRecords(p string) error {
 	return nil
 }
 
-// lifted returns rec in the form that an export writes today. It returns rec as it is
-// beside an error.
+// lifted returns rec in the form that lifter.lift gives its file. It returns rec as it
+// is beside an error.
 func (r *fileReader) lifted(rec fileRecord) (fileRecord, error) {
 	if r.lift == nil {
 		return rec, nil
