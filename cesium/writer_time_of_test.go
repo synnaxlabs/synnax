@@ -734,6 +734,9 @@ var _ = Describe("Writers timed by a source", func() {
 			Eventually(synced).Should(Receive(Succeed()))
 			Eventually(cut).Should(Receive(BeTrue()))
 			Eventually(failed).Should(Receive(Succeed()))
+			// The first commit after a write that skips a group commits none of it.
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(read(ctx, d)).To(BeEmpty())
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(read(ctx, a)).To(HaveLen(2))
