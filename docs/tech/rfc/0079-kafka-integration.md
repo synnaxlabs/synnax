@@ -217,16 +217,20 @@ offsets, and a batch is marked after its write is acknowledged. A write failure 
 error status, leaves the batch unmarked, and stops the task, so a restart resumes from
 the last acknowledged batch. While the disk of the Core is full, the Core streams a
 batch, stores none of it, and acknowledges it, so the task goes on and its live values
-and control never stop. The samples of that time are then not in Synnax, and Kafka still
-holds their records. A crash between the acknowledgment and the offset commit replays
-that batch, and so does a group that reassigns partitions, as after a lost connection.
-At start the task reads the last stored timestamp of each group as its replay boundary,
-and the last written timestamp becomes the boundary on every reassignment. Records at or
-before the boundary that arrive before the first record past it are the replay, and skip
-silently: under the ordering rule, each one was either stored or rejected with a status
-the first time. Any regression after that first record is handled as above. A record
-stamped by Kafka in the same millisecond as the boundary is indistinguishable from the
-replay, so a restart inside that millisecond skips it.
+and control never stop. The task then keeps the range of offsets that it did not save,
+its gap, for each partition. Each commit names the gap in its metadata, as
+`synnax1:<from>-<end>`, so a restart or another member of the group finds it. Once the
+disk has room, a second reader with no group reads the gap again and saves each sample
+whose time holds no data, with a writer that does not stream and takes no control. The
+live reader and its writer do not wait for it. A crash between the acknowledgment and
+the offset commit replays that batch, and so does a group that reassigns partitions, as
+after a lost connection. At start the task reads the last stored timestamp of each group
+as its replay boundary, and the last written timestamp becomes the boundary on every
+reassignment. Records at or before the boundary that arrive before the first record past
+it are the replay, and skip silently: under the ordering rule, each one was either
+stored or rejected with a status the first time. Any regression after that first record
+is handled as above. A record stamped by Kafka in the same millisecond as the boundary
+is indistinguishable from the replay, so a restart inside that millisecond skips it.
 
 Validation at deploy: a device of make `kafka`, a non-empty topic, at least one enabled
 field, a pointer on every enabled field, a `time_format` on every timestamp channel, at

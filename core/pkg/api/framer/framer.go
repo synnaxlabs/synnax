@@ -734,8 +734,9 @@ type WriterResponse struct {
 	End        telem.TimeStamp `json:"end"`
 	Command    WriterCommand   `json:"command"`
 	Authorized bool            `json:"authorized"`
-	// Unsaved is true in the reply to a commit when a write since the last commit
-	// streamed and was not saved, since the disk was full.
+	// Unsaved is true in the reply to a write that streamed and was not saved, since
+	// the
+	// disk was full, and in the reply to the next commit.
 	Unsaved bool `json:"unsaved,omitempty"`
 	// Clocks holds, in the reply to the open command only, the clocks that storage
 	// picked for the writer. A write holds the time of its stored channels under a
