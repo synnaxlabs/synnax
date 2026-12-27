@@ -445,6 +445,37 @@ var _ = Describe("Links", func() {
 				}))
 		})
 
+		It("Should match a line with no key by its axis and its channel", func() {
+			line := func(key, axis, color string) map[string]any {
+				return map[string]any{
+					"key": key, "y_axis": axis, "y_channel": "pt_01", "color": color,
+				}
+			}
+			held := imex.Envelope{Version: testVersion, Type: "drawn", Name: "Feed"}
+			Expect(held.Encode(
+				map[string]any{"lines": []any{
+					line("l1", "y1", "red"), line("l2", "y2", "blue"),
+				}},
+				"lines.*.key",
+			)).To(Succeed())
+			file := read(`{"version":1,"type":"drawn","name":"Feed","lines":[
+				{"y_axis":"y2","y_channel":"pt_01"},
+				{"y_axis":"y1","y_channel":"pt_02"},
+				{"y_axis":"y1","y_channel":"pt_01"}
+			]}`)
+			got := MustSucceed(file.Keep(
+				held,
+				[]imex.Link{{Path: "lines.*.color", Type: resource.TypeColor}},
+				func(imex.Link, string) (bool, error) { return true, nil },
+			))
+			Expect(MustSucceed(got.Decode[map[string]any]())["lines"]).
+				To(Equal([]any{
+					line("l2", "y2", "blue"),
+					map[string]any{"y_axis": "y1", "y_channel": "pt_02"},
+					line("l1", "y1", "red"),
+				}))
+		})
+
 		DescribeTable("Should keep an unnamed link only in the same variant",
 			func(symbol string, want map[string]any) {
 				held := imex.Envelope{Version: testVersion, Type: "drawn", Name: "Feed"}

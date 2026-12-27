@@ -84,11 +84,7 @@ type Format struct {
 // record ships with.
 const BuiltinField = "builtin"
 
-// mapFunc returns the name that replaces from in the field of l at the path at. When
-// keep is false, the field, or the item of its list, is left out, and so is the item
-// that
-// holds the field of a link with Item. l has the type of the record, also when it holds
-// a resource ID.
+// mapFunc is the change of MapLinks.
 type mapFunc func(l Link, at []string, from Name) (to Name, keep bool, err error)
 
 // MapLinks returns e with the name in each field of links replaced by the name that
@@ -352,10 +348,10 @@ func follow(links []Link, name string) (rest []Link, end Link, ok bool) {
 // field that Encode omitted, whatever e holds there, and each field of links whose key
 // unnamed returns true for, when e holds nothing there. An object or a part that e does
 // not hold stays out, with the links in it. Two items of a list are one part when they
-// hold the same key, or the same channel when they have no key. An item that Keep puts
-// back goes after the one that it follows in stored. e must have been unmarshaled, and
-// Encode must have built stored. opts are the options that write the channel links of
-// stored.
+// hold the same key, or the same channel on the same y-axis when one of them has no
+// key. An item that Keep puts back goes after the one that it follows in stored. e must
+// have been unmarshaled, and Encode must have built stored. opts are the options that
+// write the channel links of stored.
 func (e *Envelope) Keep(
 	stored Envelope,
 	links []Link,
@@ -499,10 +495,12 @@ func holdsLink(links []Link, v jsontext.Value) (bool, error) {
 type child struct {
 	// name is the name of the field, or anyStep for an item.
 	name string
-	// key tells apart the items of a list that are objects. It is the text of the key
-	// field, or of the channel field in an item with no key, such as an entry of a log.
-	key   string
-	value jsontext.Value
+	// key and channel tell apart the items of a list that are objects. key is the text
+	// of the key field. channel is the text of the channel of an entry of a log, or of
+	// the y-axis and the channel of a line of a line plot.
+	key     string
+	channel string
+	value   jsontext.Value
 }
 
 // same returns whether c and other are the same field, the same part of a list, or
@@ -511,8 +509,11 @@ func (c child) same(other child) bool {
 	if c.name != anyStep {
 		return c.name == other.name
 	}
-	if c.key != "" {
+	if c.key != "" && other.key != "" {
 		return c.key == other.key
+	}
+	if c.channel != "" {
+		return c.channel == other.channel
 	}
 	return c.value.Kind() == '"' && bytes.Equal(c.value, other.value)
 }
@@ -552,15 +553,17 @@ func childrenOf(v jsontext.Value) ([]child, error) {
 		c.value = value.Clone()
 		if kind == '[' && next == '{' {
 			var part struct {
-				Key     jsontext.Value `json:"key"`
-				Channel jsontext.Value `json:"channel"`
+				Key      jsontext.Value `json:"key"`
+				Channel  jsontext.Value `json:"channel"`
+				YAxis    jsontext.Value `json:"y_axis"`
+				YChannel jsontext.Value `json:"y_channel"`
 			}
 			if err := json.Unmarshal(c.value, &part, decodeOptions); err != nil {
 				return nil, err
 			}
-			c.key = string(part.Key)
-			if c.key == "" && part.Channel != nil {
-				c.key = "channel " + string(part.Channel)
+			c.key, c.channel = string(part.Key), string(part.Channel)
+			if part.YChannel != nil {
+				c.channel = string(part.YAxis) + string(part.YChannel)
 			}
 		}
 		children = append(children, c)
